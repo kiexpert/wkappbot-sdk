@@ -1,14 +1,22 @@
 package kr.kivilab.appbot
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import java.security.SecureRandom
 
 class MainActivity : AppCompatActivity() {
@@ -25,7 +33,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
+        private const val KEY_NOTIF_REQUESTED = "notif_permission_requested"
+        private const val REQ_NOTIFICATIONS = 1001
     }
+
+    private lateinit var checklistContainer: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -38,9 +50,9 @@ class MainActivity : AppCompatActivity() {
                 "Tools: ${McpServer.TOOLS.joinToString(", ")}"
             setPadding(48, 48, 48, 48)
         }
-        val openA11y = Button(this).apply {
-            text = "Open accessibility settings"
-            setOnClickListener { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        checklistContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 0, 48, 24)
         }
         val start = Button(this).apply {
             text = "Start MCP server"
@@ -52,13 +64,36 @@ class MainActivity : AppCompatActivity() {
                 startService(Intent(this@MainActivity, McpServer::class.java).setAction(McpServer.ACTION_STOP))
             }
         }
-        setContentView(LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(info)
-            addView(openA11y)
-            addView(start)
-            addView(stop)
+        // ScrollView: the checklist can run longer than the screen. Start/Stop stay right after
+        // the token info, near the top, so they stay reachable without scrolling either way.
+        setContentView(ScrollView(this).apply {
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(info)
+                addView(start)
+                addView(stop)
+                addView(TextView(this@MainActivity).apply {
+                    text = getString(R.string.checklist_title)
+                    setPadding(48, 24, 48, 0)
+                    textSize = 18f
+                })
+                addView(checklistContainer)
+            })
         })
+        refreshChecklist()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The owner leaves the app to visit a Settings screen and comes back: re-check every gate.
+        refreshChecklist()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_NOTIFICATIONS) refreshChecklist()
     }
 
     /** First-run disclosure, non-dismissable without acknowledgement, shown before any other interaction. */
@@ -74,5 +109,78 @@ class MainActivity : AppCompatActivity() {
                 d.dismiss()
             }
             .show()
+    }
+
+    // --- Setup checklist: four gates Android puts between a sideloaded accessibility app and
+    // actually working. Each row re-checks on every onResume (the owner returns from Settings).
+
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        val want = ComponentName(this, AppBotA11yService::class.java).flattenToString()
+        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+            ?: return false
+        return enabled.split(':').any { it.equals(want, ignoreCase = true) }
+    }
+
+    private fun isIgnoringBatteryOptimizations(): Boolean {
+        val pm = getSystemService(POWER_SERVICE) as PowerManager
+        return pm.isIgnoringBatteryOptimizations(packageName)
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    private data class ChecklistRow(val label: Int, val hint: Int, val button: Int, val done: Boolean, val action: () -> Unit)
+
+    private fun refreshChecklist() {
+        val a11yDone = isAccessibilityServiceEnabled()
+        val rows = listOf(
+            // Android itself gives no direct API to read "restricted settings" state; a11y
+            // becoming enabled is proof it was already lifted, so this row mirrors that result
+            // rather than claiming a check it cannot truthfully make on its own.
+            ChecklistRow(R.string.checklist_item1_label, R.string.checklist_item1_hint, R.string.checklist_item1_button, a11yDone) {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+            },
+            ChecklistRow(R.string.checklist_item2_label, R.string.checklist_item2_hint, R.string.checklist_item2_button, a11yDone) {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            },
+            ChecklistRow(R.string.checklist_item3_label, R.string.checklist_item3_hint, R.string.checklist_item3_button, isIgnoringBatteryOptimizations()) {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+            },
+            ChecklistRow(R.string.checklist_item4_label, R.string.checklist_item4_hint, R.string.checklist_item4_button, hasNotificationPermission()) {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@ChecklistRow
+                val prefs = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+                val askedBefore = prefs.getBoolean(KEY_NOTIF_REQUESTED, false)
+                val canAskAgain = ActivityCompat.shouldShowRequestPermissionRationale(this, android.Manifest.permission.POST_NOTIFICATIONS)
+                if (!askedBefore || canAskAgain) {
+                    prefs.edit().putBoolean(KEY_NOTIF_REQUESTED, true).apply()
+                    ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIFICATIONS)
+                } else {
+                    // Asked before and the system won't show its own dialog again ("don't ask again" was
+                    // chosen): the only way left is the app's own notification settings screen.
+                    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                }
+            },
+        )
+        checklistContainer.removeAllViews()
+        for (row in rows) {
+            checklistContainer.addView(TextView(this).apply {
+                text = getString(row.label) + "  [" +
+                    getString(if (row.done) R.string.checklist_status_done else R.string.checklist_status_pending) + "]"
+                setPadding(0, 24, 0, 0)
+            })
+            checklistContainer.addView(TextView(this).apply {
+                text = getString(row.hint)
+                setPadding(0, 4, 0, 4)
+            })
+            if (!row.done) {
+                checklistContainer.addView(Button(this).apply {
+                    text = getString(row.button)
+                    setOnClickListener { row.action() }
+                })
+            }
+        }
     }
 }
