@@ -4,6 +4,8 @@ import android.content.Context
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.net.Inet4Address
+import java.net.InetAddress
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import kotlin.concurrent.thread
@@ -53,6 +55,37 @@ object TunnelManager {
     private var process: Process? = null
 
     private val urlPattern: Pattern = Pattern.compile("https://[A-Za-z0-9.-]+\\.trycloudflare\\.com")
+    private val registeredPattern: Pattern = Pattern.compile("[Rr]egistered tunnel connection")
+
+    // cloudflared's own edge-discovery DNS lookup (_v2-origintunneld._tcp.argotunnel.com) fails the
+    // same way as the quick-tunnel registration call did (no /etc/resolv.conf on Android) -- and
+    // unlike that one, there is no built-in fallback that actually rescues it in practice (observed:
+    // cloudflared retries a few times, then shuts down). Resolve the two global edge regions
+    // ourselves via Android's own (working) resolver and hand cloudflared the IPs directly via
+    // --edge, which StaticEdge then uses with no further DNS lookup needed. Hostnames and port
+    // confirmed from Cloudflare's own firewall docs (developers.cloudflare.com/cloudflare-one/
+    // networks/connectors/cloudflare-tunnel/configure-tunnels/tunnel-with-firewall/); the hardcoded
+    // IPs there are a fallback only, used solely if resolving those hostnames also fails.
+    private const val EDGE_PORT = 7844
+    private val EDGE_HOSTS = listOf("region1.v2.argotunnel.com", "region2.v2.argotunnel.com")
+    private val EDGE_IP_FALLBACK = listOf(
+        "198.41.192.167", "198.41.192.67", "198.41.192.57",
+        "198.41.200.13", "198.41.200.193", "198.41.200.33"
+    )
+
+    private fun resolveEdgeIps(): List<String> {
+        val ips = mutableListOf<String>()
+        for (host in EDGE_HOSTS) {
+            try {
+                InetAddress.getAllByName(host).filterIsInstance<Inet4Address>().take(3).forEach {
+                    it.hostAddress?.let { addr -> ips.add(addr) }
+                }
+            } catch (_: Exception) {
+                // this region's hostname didn't resolve either -- the other one, or the fallback, covers it
+            }
+        }
+        return ips.ifEmpty { EDGE_IP_FALLBACK }
+    }
 
     private fun binaryPath(ctx: Context): String = ctx.applicationInfo.nativeLibraryDir + "/libcloudflared.so"
 
@@ -88,27 +121,35 @@ object TunnelManager {
                 // stack. See QuickServiceRelay's own doc comment for the source confirming
                 // --quick-service is real and matches the endpoint it forwards to.
                 QuickServiceRelay.start()
+                val edgeArgs = resolveEdgeIps().flatMap { listOf("--edge", "$it:$EDGE_PORT") }
                 val p = ProcessBuilder(
-                    binaryPath(ctx), "tunnel", "--url", "http://127.0.0.1:${McpServer.PORT}",
-                    "--no-autoupdate", "--quick-service", "http://127.0.0.1:${QuickServiceRelay.PORT}"
+                    listOf(
+                        binaryPath(ctx), "tunnel", "--url", "http://127.0.0.1:${McpServer.PORT}",
+                        "--no-autoupdate", "--no-prechecks", "--edge-ip-version", "4",
+                        "--quick-service", "http://127.0.0.1:${QuickServiceRelay.PORT}"
+                    ) + edgeArgs
                 ).redirectErrorStream(true).start()
                 process = p
                 val reader = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8))
                 val deadline = System.currentTimeMillis() + START_TIMEOUT_MS
                 var foundUrl: String? = null
+                var registered = false
                 while (System.currentTimeMillis() < deadline) {
                     val line = reader.readLine() ?: break
                     if (tail.size >= TAIL_LINES) tail.removeFirst()
                     tail.addLast(line)
                     lastOutput = tail.joinToString("\n")
-                    val m = urlPattern.matcher(line)
-                    if (m.find()) {
-                        foundUrl = m.group()
-                        break
+                    if (foundUrl == null) {
+                        val m = urlPattern.matcher(line)
+                        if (m.find()) foundUrl = m.group()
                     }
+                    if (registeredPattern.matcher(line).find()) registered = true
+                    // Both signals matter: the URL alone doesn't mean the edge connection is up --
+                    // a silent retry (or a process that later gives up) must never read as RUNNING.
+                    if (foundUrl != null && registered) break
                     if (!p.isAlive) break
                 }
-                if (foundUrl != null) {
+                if (foundUrl != null && registered) {
                     url = foundUrl
                     state = State.RUNNING
                     // Keep draining so the pipe never fills, and notice if cloudflared later dies.
@@ -134,10 +175,10 @@ object TunnelManager {
                     try { p.destroyForcibly() } catch (_: Exception) {}
                     process = null
                     QuickServiceRelay.stop()
-                    error = if (tail.isEmpty()) {
-                        "no output from cloudflared within ${START_TIMEOUT_MS / 1000}s"
-                    } else {
-                        "no tunnel URL within ${START_TIMEOUT_MS / 1000}s; last output:\n" + tail.joinToString("\n")
+                    error = when {
+                        tail.isEmpty() -> "no output from cloudflared within ${START_TIMEOUT_MS / 1000}s"
+                        foundUrl == null -> "no tunnel URL within ${START_TIMEOUT_MS / 1000}s; last output:\n" + tail.joinToString("\n")
+                        else -> "tunnel URL appeared but no edge connection was ever registered within ${START_TIMEOUT_MS / 1000}s; last output:\n" + tail.joinToString("\n")
                     }
                     state = State.ERROR
                 }
