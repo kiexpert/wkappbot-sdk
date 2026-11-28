@@ -76,4 +76,18 @@ NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted
 echo "tools: $NAMES"
 [ "$COUNT" = "6" ] || { echo "FAIL: expected 6 tools, got $COUNT"; exit 1; }
 [ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,global_action" ] || { echo "FAIL: unexpected tool names"; exit 1; }
-echo "PASS: 401 without token, six tools with token"
+
+# /health needs no token and must never leak the bearer token itself.
+HEALTH="$(curl -s "http://127.0.0.1:8765/health")"
+echo "GET /health -> $HEALTH"
+HEALTH="$HEALTH" TOKEN="$TOKEN" python3 -c "
+import json, os
+h = json.loads(os.environ['HEALTH'])
+assert h['accessibilityServiceEnabled'] is True, h
+assert h['foregroundServiceAlive'] is True, h
+assert h['mcpPortListening'] is True, h
+assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
+assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
+print('health check ok:', h)
+"
+echo "PASS: 401 without token, six tools with token, /health ok and token-free"

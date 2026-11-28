@@ -22,6 +22,12 @@ On first launch, AppBot shows a one-time disclosure of what the Accessibility Se
 does, and the kill switch (disable it any time from Settings → Accessibility, or tap **Stop MCP
 server**). You must acknowledge it before using the app.
 
+Below that, a 설정 체크리스트 (setup checklist) shows four gates Android puts in front of a
+sideloaded accessibility app, each with a button that opens the right screen, and each re-checked
+every time you return to AppBot: restricted settings, the Accessibility Service itself, battery
+optimization exemption, and (Android 13+) the notification permission. A row's button disappears
+once that gate reads done.
+
 ## Connect a model
 
 1. Install the APK, open AppBot, and tap **Open accessibility settings**. Enable AppBot.
@@ -32,6 +38,17 @@ server**). You must acknowledge it before using the app.
    - Header: `Authorization: Bearer <token>`
 
 Only loopback peers are accepted. Tap **Stop** in the notification to disconnect every model.
+
+## Status
+
+`GET /health` needs no bearer token and returns no screen data: app version, signing (debug or
+release), whether the Accessibility Service is enabled and actually bound, the inferred restricted
+settings state, battery optimization exemption, notification permission, whether the foreground
+service and MCP port are up, uptime, and the last tool call's time and error, if any. It never
+includes the bearer token.
+
+In the app, tap **상태 점검** (status check) to see the same JSON, and **상태 복사** (copy status)
+to copy it to the clipboard for pasting elsewhere.
 
 ## Tools
 

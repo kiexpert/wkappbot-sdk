@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
@@ -38,15 +39,51 @@ class McpServer : Service() {
         val TOOLS = listOf(
             "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action"
         )
+
+        @Volatile
+        var instance: McpServer? = null
+            private set
+
+        /**
+         * GET /health status, built whether or not this service is currently running: the setup
+         * checklist and the /health HTTP route (no bearer token required) share this, so they
+         * never disagree about the same gate. Never includes the bearer token.
+         */
+        fun buildHealthJson(ctx: Context): JSONObject {
+            val svc = instance
+            val a11yEnabled = DeviceChecks.isAccessibilityServiceEnabled(ctx)
+            return JSONObject()
+                .put("version", DeviceChecks.appVersionName(ctx))
+                .put("signing", if (DeviceChecks.isDebugBuild(ctx)) "debug" else "release")
+                .put("accessibilityServiceEnabled", a11yEnabled)
+                .put("accessibilityServiceBound", AppBotA11yService.instance != null)
+                .put(
+                    "restrictedSettingsState",
+                    if (a11yEnabled) "lifted (inferred: service is enabled)" else "unknown (no direct API; likely still restricted)"
+                )
+                .put("batteryOptimizationExempt", DeviceChecks.isIgnoringBatteryOptimizations(ctx))
+                .put("notificationPermissionGranted", DeviceChecks.hasNotificationPermission(ctx))
+                .put("foregroundServiceAlive", svc != null)
+                .put("mcpPortListening", svc?.running == true)
+                .put("uptimeSeconds", if (svc != null) (System.currentTimeMillis() - svc.startTimeMs) / 1000 else 0)
+                .put("lastToolCallAtEpochMs", svc?.lastToolCallAtMs ?: JSONObject.NULL)
+                .put("lastToolCallError", svc?.lastToolCallError ?: JSONObject.NULL)
+        }
     }
 
     private var server: ServerSocket? = null
-    @Volatile private var running = false
+    @Volatile var running = false
+        private set
     private lateinit var token: String
+    private var startTimeMs = 0L
+    @Volatile private var lastToolCallAtMs: Long? = null
+    @Volatile private var lastToolCallError: String? = null
 
     override fun onCreate() {
         super.onCreate()
         token = MainActivity.getOrCreateToken(this)
+        startTimeMs = System.currentTimeMillis()
+        instance = this
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -61,6 +98,7 @@ class McpServer : Service() {
 
     override fun onDestroy() {
         running = false
+        instance = null
         try { server?.close() } catch (_: Exception) {}
         super.onDestroy()
     }
@@ -125,6 +163,12 @@ class McpServer : Service() {
                 if (n < 0) break
                 read += n
             }
+            if (requestLine.startsWith("GET /health ")) {
+                // No bearer token required (the owner's measurement screen reads this before
+                // enabling anything), and it carries no screen data and never the token itself.
+                respond(writer, 200, buildHealthJson(this).toString(), "application/json")
+                return
+            }
             if (!requestLine.startsWith("POST /mcp ")) {
                 respond(writer, 404, "")
                 return
@@ -163,7 +207,12 @@ class McpServer : Service() {
                 val params = req.optJSONObject("params") ?: JSONObject()
                 val name = params.optString("name")
                 val args = params.optJSONObject("arguments") ?: JSONObject()
-                result(id, callTool(name, args))
+                lastToolCallAtMs = System.currentTimeMillis()
+                val r = callTool(name, args)
+                lastToolCallError = if (r.optBoolean("isError", false)) {
+                    r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
+                } else null
+                result(id, r)
             }
             else -> error(id, -32601, "method not found: $method")
         }
