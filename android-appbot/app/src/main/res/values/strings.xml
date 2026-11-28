@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">AppBot</string>
     <string name="a11y_description">AppBot reads the screen tree and performs taps, text entry, scrolls and back/home when a model calls the localhost MCP server.</string>
+    <string name="disclosure_title">What AppBot does</string>
+    <string name="disclosure_body">AppBot is an automation tool, not a screen reader. When you enable its Accessibility Service, it can:\n\n• Read the on-screen accessibility tree (text, labels, element positions) of the app in front.\n• Tap, type text, scroll, and send Back/Home, only when a model calls one of its tools.\n\nIt does not read your screen on its own, and it never sends anything off this device: the MCP server only answers requests on 127.0.0.1 (this device), and every request needs the bearer token shown on this screen.\n\nKill switch: tap “Stop MCP server” below, or disable AppBot under Settings → Accessibility, at any time. Both stop every model immediately.</string>
+    <string name="disclosure_ok">I understand</string>
 </resources>

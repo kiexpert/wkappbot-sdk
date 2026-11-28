@@ -15,9 +15,27 @@ android {
         versionName = "0.1.0"
     }
 
+    // Release signing: present only when CI decodes ANDROID_RELEASE_KEYSTORE into this path
+    // (see .github/workflows/android-appbot-build.yml, job build-release-apk). A plain
+    // `gradle assembleRelease` with neither env var set still builds, just unsigned.
+    val releaseKeystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")
+    if (releaseKeystorePath != null) {
+        signingConfigs {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+                keyAlias = "release"
+                keyPassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (releaseKeystorePath != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

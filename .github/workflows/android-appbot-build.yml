@@ -53,6 +53,140 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Secrets can't be read directly in a job-level `if:`, so a cheap first job resolves it once
+  # into a plain boolean output that the gated jobs below can condition on.
+  check-release-secret:
+    name: Check whether a release keystore secret exists
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      has_keystore: ${{ steps.check.outputs.has }}
+    steps:
+      - id: check
+        env:
+          KS: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+        run: echo "has=$([ -n "$KS" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  # One-time: generates a release keystore in this runner (never on a human's machine, never
+  # printed) and drops it through the existing secret-drop-apply.yml road so it lands as repo
+  # secrets. Gated on the secret not existing yet, so it never regenerates or overwrites a real
+  # signing key once one exists -- an upgrade install must always verify against the same key.
+  ensure-release-keystore:
+    name: Generate release keystore (one-time)
+    needs: check-release-secret
+    if: needs.check-release-secret.outputs.has_keystore == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET_HASH: 754961bb6a5574dd
+      T1: ${{ secrets.GH_LICENSE_TOKEN }}
+      T2: ${{ secrets.WKAPPBOT_PAT }}
+      T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+    steps:
+      - name: Find the target repo and a token that can reach it
+        # Same lookup as .github/workflows/secret-drop-apply.yml (same TARGET_HASH: one drop road).
+        run: |
+          set -u
+          for t in "$T1" "$T2" "$T3"; do
+            [ -n "$t" ] || continue
+            names=$(GH_TOKEN="$t" gh repo list kiexpert --visibility private --limit 300 --json nameWithOwner -q '.[].nameWithOwner' 2>/dev/null || true)
+            for n in $names; do
+              if [ "$(printf %s "$n" | sha256sum | cut -c1-16)" = "$TARGET_HASH" ]; then
+                echo "::add-mask::$n"
+                echo "::add-mask::${n#*/}"
+                echo "::add-mask::$t"
+                { echo "REPO=$n"; echo "TOK=$t"; } >> "$GITHUB_ENV"
+                echo "target found"
+                exit 0
+              fi
+            done
+          done
+          echo "no token reaches the target repo"; exit 1
+
+      - name: Generate the keystore (never printed)
+        run: |
+          set -eu
+          PW="$(openssl rand -base64 24 | tr -d '\n=+/' | cut -c1-32)"
+          echo "::add-mask::$PW"
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/release.keystore" \
+            -alias release -keyalg RSA -keysize 2048 -validity 10950 \
+            -storepass "$PW" -keypass "$PW" \
+            -dname "CN=AppBot, OU=wkappbot-sdk, O=kiexpert, C=KR" >/dev/null
+          base64 -w0 "$RUNNER_TEMP/release.keystore" > "$RUNNER_TEMP/keystore.b64"
+          echo "PW=$PW" >> "$GITHUB_ENV"
+          echo "keystore generated (fingerprint only, never the key material):"
+          keytool -list -v -keystore "$RUNNER_TEMP/release.keystore" -storepass "$PW" | grep -E 'SHA256|Valid from'
+
+      - name: Drop it for secret-drop-apply.yml to pick up
+        run: |
+          set -eu
+          rm -rf drop
+          if git clone -q --depth 1 -b relay/secret-drop "https://x-access-token:${TOK}@github.com/${REPO}.git" drop 2>/dev/null; then
+            echo "existing drop branch: adding alongside whatever else is pending"
+          else
+            git clone -q --depth 1 "https://x-access-token:${TOK}@github.com/${REPO}.git" drop
+            git -C drop checkout --orphan relay/secret-drop
+            git -C drop rm -rf --quiet . 2>/dev/null || true
+          fi
+          cp "$RUNNER_TEMP/keystore.b64" drop/ANDROID_RELEASE_KEYSTORE
+          printf '%s' "$PW" > drop/ANDROID_RELEASE_KEY_PASSWORD
+          cd drop
+          git config user.name "android-release-keystore"
+          git config user.email "android-release-keystore@users.noreply.github.com"
+          git add ANDROID_RELEASE_KEYSTORE ANDROID_RELEASE_KEY_PASSWORD
+          git commit -q -m "drop: ANDROID_RELEASE_KEYSTORE + ANDROID_RELEASE_KEY_PASSWORD"
+          for i in 1 2 3; do
+            git push -q "https://x-access-token:${TOK}@github.com/${REPO}.git" HEAD:relay/secret-drop && exit 0
+            [ "$i" = 3 ] && exit 1
+            sleep 5
+            git fetch -q origin relay/secret-drop && git rebase -q origin/relay/secret-drop || true
+          done
+      - name: Clean up local key material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/keystore.b64"
+
+  build-release-apk:
+    name: Build signed release APK
+    needs: check-release-secret
+    if: needs.check-release-secret.outputs.has_keystore == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-appbot
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Decode the release keystore (GitHub masks secrets.* automatically; nothing extra to mask)
+        run: echo "${{ secrets.ANDROID_RELEASE_KEYSTORE }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Build signed release APK
+        env:
+          ANDROID_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-release-apk
+          path: android-appbot/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Clean up the decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
+
   emulator-mcp:
     name: Emulator MCP check (API 34)
     needs: build-apk
@@ -83,9 +217,12 @@ jobs:
           script: bash .github/workflows/scripts/android-appbot-mcp-check.sh
 
   release-apk:
-    name: Publish debug APK release asset
-    needs: [build-apk, emulator-mcp]
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    name: Publish debug (+ release, once signed) APK asset
+    needs: [build-apk, emulator-mcp, build-release-apk]
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
+      needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
+      (needs.build-release-apk.result == 'success' || needs.build-release-apk.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -94,6 +231,11 @@ jobs:
         with:
           name: android-appbot-debug-apk
           path: apk
+      - uses: actions/download-artifact@v4
+        if: needs.build-release-apk.result == 'success'
+        with:
+          name: android-appbot-release-apk
+          path: apk-release
       - name: Create or update the release asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -102,10 +244,19 @@ jobs:
           TAG=android-appbot-v0.1.0-debug
           APK="$(ls apk/*.apk | head -n 1)"
           cp "$APK" apk/appbot-debug.apk
+          NOTES="Debug APK of the AppBot Android app (accessibility-driven phone control with a localhost MCP server). Sideload only; built and emulator-verified by CI run ${{ github.run_id }}."
+          REL="$(ls apk-release/*.apk 2>/dev/null | head -n 1 || true)"
+          if [ -n "$REL" ]; then
+            cp "$REL" apk/appbot-release.apk
+            NOTES="$NOTES Also includes appbot-release.apk, signed with the repo's one stable release key (not a Play Store key; this app is not published to the Play Store) -- an upgrade install keeps its app identity instead of re-triggering every first-install warning."
+          fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
               --title "AppBot Android 0.1.0 (debug build)" \
-              --notes "Debug APK of the AppBot Android app (accessibility-driven phone control with a localhost MCP server). Sideload only; built and emulator-verified by CI run ${{ github.run_id }}."
+              --notes "$NOTES"
+          else
+            gh release edit "$TAG" --notes "$NOTES"
           fi
           gh release upload "$TAG" apk/appbot-debug.apk --clobber
+          [ -n "$REL" ] && gh release upload "$TAG" apk/appbot-release.apk --clobber
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
