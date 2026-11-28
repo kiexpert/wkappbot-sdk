@@ -131,6 +131,16 @@ done
 [ -n "$TUNNEL_URL" ] || { echo "FAIL: no tunnel URL within 40s"; exit 1; }
 echo "tunnel URL: $TUNNEL_URL"
 
+# A freshly minted trycloudflare.com subdomain can take a moment to become resolvable from the
+# runner's own (real, non-Android) network -- wait for that before the curl-through-tunnel checks,
+# rather than letting the first curl's exit 6 (couldn't resolve host) kill the whole script.
+TUNNEL_HOST="$(printf '%s' "$TUNNEL_URL" | sed -E 's#^https?://##; s#/.*##')"
+for i in $(seq 1 20); do
+  python3 -c "import socket; socket.gethostbyname('$TUNNEL_HOST')" 2>/dev/null && break
+  echo "waiting for $TUNNEL_HOST to resolve from the runner ($i/20)..."
+  sleep 1
+done
+
 CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$TUNNEL_URL/mcp")"
 echo "tools/list through tunnel without token -> HTTP $CODE"
 [ "$CODE" = "401" ] || { echo "FAIL: expected 401 through the tunnel without a bearer token"; exit 1; }
