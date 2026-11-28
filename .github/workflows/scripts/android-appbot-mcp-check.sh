@@ -35,6 +35,30 @@ PY
 }
 adb shell am start -n $PKG/.MainActivity
 sleep 3
+# First launch shows a non-cancelable first-run disclosure dialog; dismiss it (best-effort: it may
+# already be gone if this is a later launch of the singleTask activity) before using the real UI.
+tap_if_present() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  coords="$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse("ui.xml")
+except Exception:
+    sys.exit(1)
+for n in tree.iter("node"):
+    if (n.get("text") or "").strip().lower() == want.lower():
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  [ -n "$coords" ] || return 1
+  adb shell input tap $coords
+}
+tap_if_present "I understand" || true
+sleep 1
 tap_button "Start MCP server"
 sleep 5
 adb forward tcp:8765 tcp:8765

@@ -3,6 +3,25 @@
 Minimal Kotlin app that drives the phone through an AccessibilityService and serves a
 localhost MCP endpoint. Status: debug build verified by CI (build + emulator MCP check); not yet exercised on a physical device.
 
+## Install
+
+This is a sideloaded app, not on the Play Store, so Android's own protections will ask you to
+confirm each step:
+
+- **Google Play Protect** blocks or warns on an unknown app that requests an Accessibility
+  Service. On the warning, tap **More details** → **Install anyway**.
+- **Android 13+** hides the Accessibility toggle for a sideloaded app by default. Go to
+  **Settings → Apps → AppBot → App info → Allow restricted settings**, then enable the service
+  as usual.
+- A debug-signed APK (`appbot-debug.apk`) re-triggers these warnings on every reinstall, and
+  Android treats it as a new, unverified app each time a build is debug-signed with a different
+  key. `appbot-release.apk`, when published, is signed with one stable key per install lineage
+  (see Signing below), so upgrades keep their identity.
+
+On first launch, AppBot shows a one-time disclosure of what the Accessibility Service reads and
+does, and the kill switch (disable it any time from Settings → Accessibility, or tap **Stop MCP
+server**). You must acknowledge it before using the app.
+
 ## Connect a model
 
 1. Install the APK, open AppBot, and tap **Open accessibility settings**. Enable AppBot.
@@ -34,3 +53,13 @@ gradle assembleDebug
 ```
 
 CI: `.github/workflows/android-appbot-build.yml` builds the debug APK and proves on an Android emulator that `tools/list` returns the six tools with the bearer token and that a request without it gets HTTP 401. Protocol surface is hand-written JSON-RPC 2.0 (initialize, tools/list, tools/call); no external MCP library.
+
+## Signing
+
+CI generates a release keystore once (if `ANDROID_RELEASE_KEYSTORE` is not yet set as a repo
+secret), via the same secret-drop road the repo already uses for other secrets, and never prints
+the keystore bytes or its password. Once set, every build on `main` also produces
+`appbot-release.apk`, signed with that one stable key, alongside the debug build. This is **not**
+a Play Store signing key and this app is **not** published to the Play Store; it only lets a
+reinstall or upgrade of the sideloaded APK keep the same app identity instead of re-triggering
+every first-install warning.

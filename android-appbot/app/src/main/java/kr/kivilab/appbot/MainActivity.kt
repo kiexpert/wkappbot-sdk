@@ -7,6 +7,7 @@ import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import java.security.SecureRandom
 
@@ -22,11 +23,14 @@ class MainActivity : AppCompatActivity() {
             prefs.edit().putString(McpServer.KEY_TOKEN, token).apply()
             return token
         }
+
+        private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val token = getOrCreateToken(this)
+        maybeShowDisclosure()
 
         val info = TextView(this).apply {
             text = "MCP endpoint: http://127.0.0.1:${McpServer.PORT}/mcp\n" +
@@ -55,5 +59,20 @@ class MainActivity : AppCompatActivity() {
             addView(start)
             addView(stop)
         })
+    }
+
+    /** First-run disclosure, non-dismissable without acknowledgement, shown before any other interaction. */
+    private fun maybeShowDisclosure() {
+        val prefs = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_DISCLOSURE_SHOWN, false)) return
+        AlertDialog.Builder(this)
+            .setTitle(R.string.disclosure_title)
+            .setMessage(R.string.disclosure_body)
+            .setCancelable(false)
+            .setPositiveButton(R.string.disclosure_ok) { d, _ ->
+                prefs.edit().putBoolean(KEY_DISCLOSURE_SHOWN, true).apply()
+                d.dismiss()
+            }
+            .show()
     }
 }
