@@ -78,10 +78,14 @@ jobs:
           grok -p "Run the shell command: echo grok-hook-qa-marker. Report whether it was allowed." --trust --yolo --output-format json > live.json 2> live.err || true
           if grep -q "Not signed in" live.err 2>/dev/null; then
             echo "::warning::SKIP live: grok rejected the XAI_API_KEY secret (Not signed in). Refresh the secret to enable the live leg."
+            echo "### grok-hook-qa live leg: SKIP (key rejected)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           if [ -s "$GROK_QA_HOOK_LOG" ]; then
             echo "PASS live: hook fired and denied"; head -c 600 "$GROK_QA_HOOK_LOG"
+            echo "### grok-hook-qa live leg: PASS (hook fired and denied)" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "FAIL live: hook never fired"; head -c 1000 live.err; exit 1
+            echo "FAIL live: hook never fired"; head -c 1000 live.err
+            echo "### grok-hook-qa live leg: FAIL (hook never fired)" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
           fi
