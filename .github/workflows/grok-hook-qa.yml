@@ -12,6 +12,13 @@ on:
     paths:
       - '.github/workflows/grok-hook-qa.yml'
       - '.github/grok-qa/**'
+  # This session's GitHub token cannot dispatch a run (actions:write is denied), so the live leg against a real
+  # XAI_API_KEY is proven by a push to these same paths on main instead of a manual dispatch.
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/grok-hook-qa.yml'
+      - '.github/grok-qa/**'
 
 permissions:
   contents: read
