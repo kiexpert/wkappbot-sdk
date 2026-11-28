@@ -141,7 +141,16 @@ for i in $(seq 1 20); do
   sleep 1
 done
 
-CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$TUNNEL_URL/mcp")"
+# Cloudflare can serve the new hostname before the tunnel's own edge connection has finished
+# registering (observed: HTTP 530, Cloudflare's own "origin unreachable" response, ~1s after the
+# subdomain first resolved) -- retry the first real request through it for a few seconds.
+CODE=""
+for i in $(seq 1 15); do
+  CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$TUNNEL_URL/mcp")"
+  [ "$CODE" = "401" ] && break
+  echo "tools/list through tunnel -> HTTP $CODE, retrying ($i/15)..."
+  sleep 1
+done
 echo "tools/list through tunnel without token -> HTTP $CODE"
 [ "$CODE" = "401" ] || { echo "FAIL: expected 401 through the tunnel without a bearer token"; exit 1; }
 
