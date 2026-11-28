@@ -71,7 +71,7 @@ object QuickServiceRelay {
                 read += n
             }
             val out = c.getOutputStream()
-            if (!requestLine.startsWith("POST ")) {
+            if (!requestLine.startsWith("POST /tunnel ")) {
                 out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray(Charsets.UTF_8))
                 out.flush()
                 return
