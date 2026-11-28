@@ -45,23 +45,10 @@ object TunnelManager {
 
     private fun binaryPath(ctx: Context): String = ctx.applicationInfo.nativeLibraryDir + "/libcloudflared.so"
 
-    /**
-     * Android ships no /etc/resolv.conf, so cloudflared's own pure-Go DNS resolver has nothing to
-     * read and falls back to a loopback nameserver nothing is listening on (observed: "lookup
-     * api.trycloudflare.com on [::1]:53: ... connection refused"). GODEBUG=netdns=cgo asks Go to
-     * resolve through the platform's own libc getaddrinfo (bionic on Android) instead, which does
-     * know how to reach the device's real DNS. Harmless to set even if this specific binary was
-     * built without cgo support, since Go then just falls back to its own resolver as before.
-     */
-    private fun withResolverEnv(pb: ProcessBuilder): ProcessBuilder {
-        pb.environment()["GODEBUG"] = "netdns=cgo"
-        return pb
-    }
-
     /** Exec smoke test: does the bundled binary for this device's ABI actually run at all? */
     fun checkExecutable(ctx: Context): Boolean {
         return try {
-            val p = withResolverEnv(ProcessBuilder(binaryPath(ctx), "--version").redirectErrorStream(true)).start()
+            val p = ProcessBuilder(binaryPath(ctx), "--version").redirectErrorStream(true).start()
             val finished = p.waitFor(10, TimeUnit.SECONDS)
             if (finished) p.exitValue() == 0 else { p.destroyForcibly(); false }
         } catch (_: Exception) {
@@ -83,11 +70,17 @@ object TunnelManager {
             }
             val tail = ArrayDeque<String>()
             try {
-                val p = withResolverEnv(
-                    ProcessBuilder(
-                        binaryPath(ctx), "tunnel", "--url", "http://127.0.0.1:${McpServer.PORT}", "--no-autoupdate"
-                    ).redirectErrorStream(true)
-                ).start()
+                // cloudflared's own pure-Go DNS resolver can't look up api.trycloudflare.com on
+                // Android (no /etc/resolv.conf to read; confirmed GODEBUG=netdns=cgo is a no-op,
+                // meaning this binary has no cgo resolver compiled in either). QuickServiceRelay
+                // stands in for that one registration call, using Android's own DNS-aware HTTP
+                // stack. See QuickServiceRelay's own doc comment for the source confirming
+                // --quick-service is real and matches the endpoint it forwards to.
+                QuickServiceRelay.start()
+                val p = ProcessBuilder(
+                    binaryPath(ctx), "tunnel", "--url", "http://127.0.0.1:${McpServer.PORT}",
+                    "--no-autoupdate", "--quick-service", "http://127.0.0.1:${QuickServiceRelay.PORT}"
+                ).redirectErrorStream(true).start()
                 process = p
                 val reader = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8))
                 val deadline = System.currentTimeMillis() + START_TIMEOUT_MS
@@ -122,10 +115,12 @@ object TunnelManager {
                             url = null
                         }
                         process = null
+                        QuickServiceRelay.stop()
                     }
                 } else {
                     try { p.destroyForcibly() } catch (_: Exception) {}
                     process = null
+                    QuickServiceRelay.stop()
                     error = if (tail.isEmpty()) {
                         "no output from cloudflared within ${START_TIMEOUT_MS / 1000}s"
                     } else {
@@ -135,6 +130,7 @@ object TunnelManager {
                 }
             } catch (e: Exception) {
                 process = null
+                QuickServiceRelay.stop()
                 error = "could not start cloudflared: ${e.message}"
                 state = State.ERROR
             }
@@ -145,6 +141,7 @@ object TunnelManager {
     fun stop() {
         try { process?.destroyForcibly() } catch (_: Exception) {}
         process = null
+        QuickServiceRelay.stop()
         state = State.IDLE
         url = null
         error = null
