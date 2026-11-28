@@ -68,6 +68,7 @@ class McpServer : Service() {
                 .put("uptimeSeconds", if (svc != null) (System.currentTimeMillis() - svc.startTimeMs) / 1000 else 0)
                 .put("lastToolCallAtEpochMs", svc?.lastToolCallAtMs ?: JSONObject.NULL)
                 .put("lastToolCallError", svc?.lastToolCallError ?: JSONObject.NULL)
+                .put("tunnel", TunnelManager.statusJson())
         }
     }
 
@@ -99,6 +100,7 @@ class McpServer : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        TunnelManager.stop() // the kill switch (Stop MCP server) also tears down the tunnel
         try { server?.close() } catch (_: Exception) {}
         super.onDestroy()
     }

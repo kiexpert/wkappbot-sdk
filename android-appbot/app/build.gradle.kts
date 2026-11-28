@@ -47,6 +47,15 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    // The bundled cloudflared binary (jniLibs/<abi>/libcloudflared.so, see
+    // .github/workflows/android-appbot-build.yml job fetch-cloudflared) must be a real file on
+    // disk so it can be exec'd as a child process, not an uncompressed-in-APK mmap target.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {

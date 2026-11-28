@@ -3,7 +3,7 @@
     <string name="app_name">AppBot</string>
     <string name="a11y_description">AppBot reads the screen tree and performs taps, text entry, scrolls and back/home when a model calls the localhost MCP server.</string>
     <string name="disclosure_title">What AppBot does</string>
-    <string name="disclosure_body">AppBot is an automation tool, not a screen reader. When you enable its Accessibility Service, it can:\n\n• Read the on-screen accessibility tree (text, labels, element positions) of the app in front.\n• Tap, type text, scroll, and send Back/Home, only when a model calls one of its tools.\n\nIt does not read your screen on its own, and it never sends anything off this device: the MCP server only answers requests on 127.0.0.1 (this device), and every request needs the bearer token shown on this screen.\n\nKill switch: tap “Stop MCP server” below, or disable AppBot under Settings → Accessibility, at any time. Both stop every model immediately.</string>
+    <string name="disclosure_body">AppBot is an automation tool, not a screen reader. When you enable its Accessibility Service, it can:\n\n• Read the on-screen accessibility tree (text, labels, element positions) of the app in front.\n• Tap, type text, scroll, and send Back/Home, only when a model calls one of its tools.\n\nBy default the MCP server only answers requests on 127.0.0.1 (this device). The optional “원격 연결” (remote connection) switch is opt-in, off by default, and turns off again every time the app restarts: when on, it runs a Cloudflare quick tunnel so a model elsewhere can reach this same server over a public https URL. Every request, local or through the tunnel, still needs the bearer token shown on this screen. GET /health is the one route answered without a token, and it never returns screen data or the token itself.\n\nKill switch: tap “Stop MCP server” below (this also stops the tunnel if it is running), or disable AppBot under Settings → Accessibility, at any time. Both stop every model immediately.</string>
     <string name="disclosure_ok">I understand</string>
 
     <!-- Setup checklist: shown to the device owner, so this screen's text is Korean. -->
@@ -28,4 +28,12 @@
     <string name="status_copy_button">상태 복사</string>
     <string name="status_placeholder">\"상태 점검\"을 눌러 확인하세요.</string>
     <string name="status_copied_toast">상태가 복사되었습니다</string>
+
+    <string name="tunnel_title">원격 연결 (Cloudflare 터널)</string>
+    <string name="tunnel_hint">켜면 외부에서 공개 URL로 이 기기의 MCP 서버에 접속할 수 있습니다. 기본은 꺼짐이며, 앱을 재시작하면 다시 꺼집니다. 모든 요청에는 여전히 베어러 토큰이 필요합니다.</string>
+    <string name="tunnel_switch_label">원격 연결 켜기</string>
+    <string name="tunnel_state_idle">대기 중</string>
+    <string name="tunnel_state_starting">연결 시도 중…</string>
+    <string name="tunnel_state_running">연결됨</string>
+    <string name="tunnel_state_error">오류</string>
 </resources>

@@ -37,15 +37,37 @@ once that gate reads done.
    - URL: `http://127.0.0.1:8765/mcp`
    - Header: `Authorization: Bearer <token>`
 
-Only loopback peers are accepted. Tap **Stop** in the notification to disconnect every model.
+Only loopback peers are accepted by default. Tap **Stop** in the notification to disconnect every
+model (this also stops the remote connection tunnel below, if it is running).
+
+## Remote connection (optional)
+
+The 원격 연결 (remote connection) switch runs a bundled, official `cloudflared` quick tunnel so a
+model that isn't on this device can reach the same MCP server over a public `https://*.trycloudflare.com`
+URL, shown in the app once connected. It is **opt-in, off by default, and turns off again every
+time the app restarts** — nothing about it is persisted. Every request through the tunnel, like
+every local request, still needs the bearer token; the tunnel changes only *reachability*, never
+*authorization*. `GET /health` is the one route answered without a token, on the public URL too,
+and it never returns screen data or the token itself.
+
+Failure is loud, not silent: if the bundled binary can't execute, or no tunnel URL appears within
+30 seconds, the switch and status text show the error (including the process's own output) instead
+of silently staying off. CI fetches `cloudflared-linux-arm64` (real phones) and
+`cloudflared-linux-amd64` (the x86_64 emulator CI leg, same Kotlin code path) from the official
+[cloudflare/cloudflared](https://github.com/cloudflare/cloudflared) GitHub releases, verifies each
+one's sha256 against the hash the release itself publishes, and fails the build on any mismatch —
+never ships an unverified binary.
+
+This is a Cloudflare *quick* tunnel (temporary, random URL per run), not a named tunnel on the
+owner's own Cloudflare account; that is a later step.
 
 ## Status
 
 `GET /health` needs no bearer token and returns no screen data: app version, signing (debug or
 release), whether the Accessibility Service is enabled and actually bound, the inferred restricted
 settings state, battery optimization exemption, notification permission, whether the foreground
-service and MCP port are up, uptime, and the last tool call's time and error, if any. It never
-includes the bearer token.
+service and MCP port are up, uptime, the last tool call's time and error if any, and the remote
+connection tunnel's own `{state, url, error}`. It never includes the bearer token.
 
 In the app, tap **상태 점검** (status check) to see the same JSON, and **상태 복사** (copy status)
 to copy it to the clipboard for pasting elsewhere.
