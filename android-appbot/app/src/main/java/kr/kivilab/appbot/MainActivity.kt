@@ -7,10 +7,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -38,6 +41,10 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var checklistContainer: LinearLayout
     private lateinit var statusText: TextView
+    private lateinit var tunnelSwitch: Switch
+    private lateinit var tunnelStatusText: TextView
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pollingTunnel = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +88,30 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this@MainActivity, R.string.status_copied_toast, Toast.LENGTH_SHORT).show()
             }
         }
+        tunnelStatusText = TextView(this).apply {
+            setPadding(48, 4, 48, 4)
+            setTextIsSelectable(true)
+        }
+        tunnelSwitch = Switch(this).apply {
+            text = getString(R.string.tunnel_switch_label)
+            // Opt-in, never persisted: a fresh process always finds TunnelManager at IDLE, so
+            // this naturally starts off. Read (not hardcode) the real state here so recreating
+            // the Activity within the SAME process (e.g. rotation) can't show "off" while a
+            // tunnel the user actually started is still running.
+            isChecked = TunnelManager.state.let { it == TunnelManager.State.STARTING || it == TunnelManager.State.RUNNING }
+            setOnCheckedChangeListener { _, checked ->
+                // refreshTunnelStatus() below also sets isChecked, which can re-fire this listener;
+                // both branches are guarded by TunnelManager's own state so that a poll-driven
+                // false (reached after a real failure) never calls stop() and wipes the error it
+                // just surfaced -- only an actually-active tunnel gets torn down here.
+                if (checked) {
+                    startTunnel()
+                } else if (TunnelManager.state == TunnelManager.State.STARTING || TunnelManager.state == TunnelManager.State.RUNNING) {
+                    TunnelManager.stop()
+                    refreshTunnelStatus()
+                }
+            }
+        }
         // ScrollView: the checklist can run longer than the screen. Start/Stop stay right after
         // the token info, near the top, so they stay reachable without scrolling either way.
         setContentView(ScrollView(this).apply {
@@ -98,6 +129,17 @@ class MainActivity : AppCompatActivity() {
                 addView(copyStatus)
                 addView(statusText)
                 addView(TextView(this@MainActivity).apply {
+                    text = getString(R.string.tunnel_title)
+                    setPadding(48, 24, 48, 0)
+                    textSize = 18f
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = getString(R.string.tunnel_hint)
+                    setPadding(48, 4, 48, 4)
+                })
+                addView(tunnelSwitch)
+                addView(tunnelStatusText)
+                addView(TextView(this@MainActivity).apply {
                     text = getString(R.string.checklist_title)
                     setPadding(48, 24, 48, 0)
                     textSize = 18f
@@ -106,12 +148,21 @@ class MainActivity : AppCompatActivity() {
             })
         })
         refreshChecklist()
+        refreshTunnelStatus()
     }
 
     override fun onResume() {
         super.onResume()
         // The owner leaves the app to visit a Settings screen and comes back: re-check every gate.
         refreshChecklist()
+        refreshTunnelStatus()
+        if (TunnelManager.state == TunnelManager.State.STARTING) pollTunnelWhileStarting()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        pollingTunnel = false // stop polling the UI; TunnelManager itself keeps running regardless
+        mainHandler.removeCallbacksAndMessages(null)
     }
 
     override fun onRequestPermissionsResult(
@@ -190,6 +241,50 @@ class MainActivity : AppCompatActivity() {
                     setOnClickListener { row.action() }
                 })
             }
+        }
+    }
+
+    // --- Remote connection (Cloudflare quick tunnel): opt-in, off by default, off again on every
+    // app restart (TunnelManager holds no persisted state), stopped by the Stop MCP server kill
+    // switch. Every request through it still needs the bearer token; see McpServer/TunnelManager.
+
+    private fun startTunnel() {
+        TunnelManager.start(this)
+        refreshTunnelStatus()
+        pollTunnelWhileStarting()
+    }
+
+    /** TunnelManager.start() runs on a background thread; poll the UI until it settles. */
+    private fun pollTunnelWhileStarting() {
+        if (pollingTunnel) return
+        pollingTunnel = true
+        val poll = object : Runnable {
+            override fun run() {
+                refreshTunnelStatus()
+                if (TunnelManager.state == TunnelManager.State.STARTING) {
+                    mainHandler.postDelayed(this, 500)
+                } else {
+                    pollingTunnel = false
+                }
+            }
+        }
+        mainHandler.post(poll)
+    }
+
+    private fun refreshTunnelStatus() {
+        tunnelSwitch.isChecked = TunnelManager.state.let { it == TunnelManager.State.STARTING || it == TunnelManager.State.RUNNING }
+        val stateLabel = getString(
+            when (TunnelManager.state) {
+                TunnelManager.State.IDLE -> R.string.tunnel_state_idle
+                TunnelManager.State.STARTING -> R.string.tunnel_state_starting
+                TunnelManager.State.RUNNING -> R.string.tunnel_state_running
+                TunnelManager.State.ERROR -> R.string.tunnel_state_error
+            }
+        )
+        tunnelStatusText.text = buildString {
+            append(stateLabel)
+            TunnelManager.url?.let { append("\n").append(it) }
+            TunnelManager.error?.let { append("\n").append(it) }
         }
     }
 }

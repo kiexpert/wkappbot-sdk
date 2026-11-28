@@ -23,8 +23,83 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Fetches the official cloudflared release once per run, verifies each binary's sha256 against
+  # the hash the release itself publishes, and hands both architectures to build-apk /
+  # build-release-apk as a jniLibs tree. Fails the build on any mismatch -- never a silent swap.
+  # Pinned to the exact tag read at the start of THIS run, so a run never mixes two tags.
+  fetch-cloudflared:
+    name: Fetch + verify cloudflared (official release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Read the latest official release
+        id: release
+        run: |
+          set -eu
+          gh api repos/cloudflare/cloudflared/releases/latest > release.json
+          tag="$(python3 -c 'import json; print(json.load(open("release.json"))["tag_name"])')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "cloudflared $tag"
+
+      - name: Download + verify both architectures
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/jniLibs/arm64-v8a" "$RUNNER_TEMP/jniLibs/x86_64"
+          # Expected sha256 per asset: prefer a same-named checksum asset if the release ships
+          # one (NAME.sha256sum, one line "<hash>  <filename>"); otherwise the release body's own
+          # "SHA256 Checksums" text block (observed format: "<filename>: <hash>" per line, as of
+          # cloudflared 2026.11.2) is the only other place the project publishes them.
+          python3 -c '
+          import json
+          d = json.load(open("release.json"))
+          assets = {a["name"]: a["browser_download_url"] for a in d["assets"]}
+          print(json.dumps(assets))
+          ' > assets.json
+          for pair in "cloudflared-linux-arm64 arm64-v8a" "cloudflared-linux-amd64 x86_64"; do
+            set -- $pair; name="$1"; abi="$2"
+            url="$(python3 -c "import json; print(json.load(open('assets.json')).get('$name',''))")"
+            [ -n "$url" ] || { echo "asset not found in the release: $name"; exit 1; }
+            echo "fetching $name -> $url"
+            curl -fsSL -o "$RUNNER_TEMP/$name" "$url"
+
+            expect=""
+            cksum_url="$(python3 -c "import json; print(json.load(open('assets.json')).get('$name.sha256sum',''))")"
+            if [ -n "$cksum_url" ]; then
+              curl -fsSL "$cksum_url" -o "$RUNNER_TEMP/$name.sha256sum"
+              expect="$(awk '{print $1}' "$RUNNER_TEMP/$name.sha256sum" | head -1)"
+            fi
+            if [ -z "$expect" ]; then
+              expect="$(python3 -c "
+          import json, re
+          body = json.load(open('release.json'))['body']
+          m = re.search(r'^$name:\s*([0-9a-fA-F]{64})\s*\$', body, re.MULTILINE)
+          print(m.group(1) if m else '')
+          ")"
+            fi
+            [ -n "$expect" ] || { echo "no published checksum found for $name: refusing to ship it unverified"; exit 1; }
+            got="$(sha256sum "$RUNNER_TEMP/$name" | awk '{print $1}')"
+            echo "$name sha256: got=$got expect=$expect"
+            [ "$got" = "$(printf '%s' "$expect" | tr 'A-F' 'a-f')" ] || { echo "CHECKSUM MISMATCH for $name: refusing to ship it"; exit 1; }
+
+            cp "$RUNNER_TEMP/$name" "$RUNNER_TEMP/jniLibs/$abi/libcloudflared.so"
+            chmod +x "$RUNNER_TEMP/jniLibs/$abi/libcloudflared.so"
+          done
+          ls -la "$RUNNER_TEMP/jniLibs/arm64-v8a" "$RUNNER_TEMP/jniLibs/x86_64"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          path: ${{ runner.temp }}/jniLibs
+          if-no-files-found: error
+          retention-days: 14
+
   build-apk:
     name: Build debug APK (ubuntu-latest)
+    needs: fetch-cloudflared
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -32,6 +107,11 @@ jobs:
         working-directory: android-appbot
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          path: android-appbot/app/src/main/jniLibs
 
       - uses: actions/setup-java@v4
         with:
@@ -148,7 +228,7 @@ jobs:
 
   build-release-apk:
     name: Build signed release APK
-    needs: check-release-secret
+    needs: [check-release-secret, fetch-cloudflared]
     if: needs.check-release-secret.outputs.has_keystore == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -157,6 +237,11 @@ jobs:
         working-directory: android-appbot
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          path: android-appbot/app/src/main/jniLibs
 
       - uses: actions/setup-java@v4
         with:

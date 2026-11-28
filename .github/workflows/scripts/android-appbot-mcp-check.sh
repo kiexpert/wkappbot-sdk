@@ -7,6 +7,25 @@ APK="$(ls apk/*.apk | head -n 1)"
 adb wait-for-device
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
+
+# Exec smoke test: the bundled cloudflared for THIS runner's ABI (x86_64) must actually run,
+# in the app's own uid/SELinux context (run-as), independent of the app's own Kotlin logic --
+# this is what the fetch-cloudflared CI job and app/build.gradle.kts jniLibs packaging exist for.
+# dumpsys's legacyNativeLibraryDir does NOT reliably include the ABI subfolder (observed as just
+# ".../lib", with no "/x86_64", on this emulator image) -- probe both shapes via run-as itself.
+NATIVE_DIR="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*legacyNativeLibraryDir=//p' | head -1)"
+ABI="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+echo "legacyNativeLibraryDir: $NATIVE_DIR, device ABI: $ABI"
+[ -n "$NATIVE_DIR" ] || { echo "FAIL: could not read legacyNativeLibraryDir"; exit 1; }
+LIBPATH=""
+for cand in "$NATIVE_DIR/libcloudflared.so" "$NATIVE_DIR/$ABI/libcloudflared.so"; do
+  if adb shell run-as $PKG test -f "$cand" >/dev/null 2>&1; then LIBPATH="$cand"; break; fi
+done
+[ -n "$LIBPATH" ] || { echo "FAIL: libcloudflared.so not found at $NATIVE_DIR/libcloudflared.so or $NATIVE_DIR/$ABI/libcloudflared.so"; exit 1; }
+echo "found cloudflared at: $LIBPATH"
+VERSION_OUT="$(adb shell run-as $PKG "$LIBPATH" --version 2>&1)"
+echo "cloudflared --version -> $VERSION_OUT"
+echo "$VERSION_OUT" | grep -qi "cloudflared" || { echo "FAIL: bundled cloudflared did not exec from nativeLibraryDir"; exit 1; }
 # First launch generates the per-install bearer token.
 adb shell am start -n $PKG/.MainActivity
 sleep 5
@@ -91,3 +110,67 @@ assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health respon
 print('health check ok:', h)
 "
 echo "PASS: 401 without token, six tools with token, /health ok and token-free"
+
+# Remote connection: toggle the switch via the real UI (the same ProcessBuilder/parsing path a
+# real phone uses), then prove the public tunnel end to end from the runner (outside the emulator).
+tap_button "원격 연결 켜기"
+TUNNEL_URL=""
+for i in $(seq 1 40); do
+  H="$(curl -s "http://127.0.0.1:8765/health")"
+  STATE="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("state",""))' 2>/dev/null || true)"
+  TUNNEL_URL="$(printf '%s' "$H" | python3 -c 'import json,sys; u=json.load(sys.stdin).get("tunnel",{}).get("url"); print(u or "")' 2>/dev/null || true)"
+  echo "tunnel state: ${STATE:-?}"
+  [ "$STATE" = "RUNNING" ] && [ -n "$TUNNEL_URL" ] && break
+  if [ "$STATE" = "ERROR" ]; then
+    ERR="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("error"))')"
+    echo "FAIL: tunnel reported ERROR: $ERR"
+    exit 1
+  fi
+  sleep 1
+done
+[ -n "$TUNNEL_URL" ] || { echo "FAIL: no tunnel URL within 40s"; exit 1; }
+echo "tunnel URL: $TUNNEL_URL"
+
+# A freshly minted trycloudflare.com subdomain can take a moment to become resolvable from the
+# runner's own (real, non-Android) network -- wait for that before the curl-through-tunnel checks,
+# rather than letting the first curl's exit 6 (couldn't resolve host) kill the whole script.
+TUNNEL_HOST="$(printf '%s' "$TUNNEL_URL" | sed -E 's#^https?://##; s#/.*##')"
+for i in $(seq 1 20); do
+  python3 -c "import socket; socket.gethostbyname('$TUNNEL_HOST')" 2>/dev/null && break
+  echo "waiting for $TUNNEL_HOST to resolve from the runner ($i/20)..."
+  sleep 1
+done
+
+# Cloudflare can serve the new hostname before the tunnel's own edge connection has finished
+# registering (observed: HTTP 530, Cloudflare's own "origin unreachable" response) -- retry the
+# first real request through it for a few seconds. If it never clears, dump cloudflared's own live
+# output (/health's tunnel.lastOutput) so a real connection failure is diagnosable instead of
+# guessed at -- reaching RUNNING only means the URL line matched, not that the edge connection
+# cloudflared needs is actually up yet.
+CODE=""
+for i in $(seq 1 15); do
+  CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$TUNNEL_URL/mcp")"
+  [ "$CODE" = "401" ] && break
+  echo "tools/list through tunnel -> HTTP $CODE, retrying ($i/15)..."
+  sleep 1
+done
+if [ "$CODE" != "401" ]; then
+  echo "--- cloudflared live output (tunnel.lastOutput) ---"
+  curl -s "http://127.0.0.1:8765/health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("lastOutput",""))'
+  echo "--- end cloudflared live output ---"
+fi
+echo "tools/list through tunnel without token -> HTTP $CODE"
+[ "$CODE" = "401" ] || { echo "FAIL: expected 401 through the tunnel without a bearer token"; exit 1; }
+
+TOUT="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY" "$TUNNEL_URL/mcp")"
+TCOUNT="$(printf '%s' "$TOUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
+[ "$TCOUNT" = "6" ] || { echo "FAIL: expected 6 tools through the tunnel, got $TCOUNT"; exit 1; }
+
+THEALTH="$(curl -s "$TUNNEL_URL/health")"
+echo "GET /health through tunnel -> $THEALTH"
+printf '%s' "$THEALTH" | TOKEN="$TOKEN" python3 -c "
+import json, os, sys
+h = json.load(sys.stdin)
+assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health through the tunnel'
+"
+echo "PASS: remote connection proven end to end through the public tunnel URL (401 without token, six tools and token-free /health with it)"
