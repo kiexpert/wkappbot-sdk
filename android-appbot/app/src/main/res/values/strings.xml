@@ -5,4 +5,21 @@
     <string name="disclosure_title">What AppBot does</string>
     <string name="disclosure_body">AppBot is an automation tool, not a screen reader. When you enable its Accessibility Service, it can:\n\n• Read the on-screen accessibility tree (text, labels, element positions) of the app in front.\n• Tap, type text, scroll, and send Back/Home, only when a model calls one of its tools.\n\nIt does not read your screen on its own, and it never sends anything off this device: the MCP server only answers requests on 127.0.0.1 (this device), and every request needs the bearer token shown on this screen.\n\nKill switch: tap “Stop MCP server” below, or disable AppBot under Settings → Accessibility, at any time. Both stop every model immediately.</string>
     <string name="disclosure_ok">I understand</string>
+
+    <!-- Setup checklist: shown to the device owner, so this screen's text is Korean. -->
+    <string name="checklist_title">설정 체크리스트</string>
+    <string name="checklist_item1_label">1단계: 제한된 설정 허용 (Android 13+)</string>
+    <string name="checklist_item1_hint">방금 연 화면 우측 상단의 점 3개 메뉴 → \"제한된 설정 허용\"을 눌러주세요.</string>
+    <string name="checklist_item1_button">앱 정보 열기</string>
+    <string name="checklist_item2_label">2단계: 손쉬운 사용 서비스 켜기</string>
+    <string name="checklist_item2_hint">목록에서 AppBot을 찾아 켜주세요. 뜨는 경고 문구는 정상입니다.</string>
+    <string name="checklist_item2_button">손쉬운 사용 설정 열기</string>
+    <string name="checklist_item3_label">3단계: 배터리 최적화 제외</string>
+    <string name="checklist_item3_hint">꺼두면 백그라운드에서 MCP 서버가 꺼질 수 있습니다.</string>
+    <string name="checklist_item3_button">배터리 최적화 제외 요청</string>
+    <string name="checklist_item4_label">4단계: 알림 권한 허용</string>
+    <string name="checklist_item4_hint">서버 실행 중임을 알리는 알림을 표시하려면 필요합니다.</string>
+    <string name="checklist_item4_button">알림 권한 요청</string>
+    <string name="checklist_status_done">완료 ✓</string>
+    <string name="checklist_status_pending">확인 필요</string>
 </resources>
