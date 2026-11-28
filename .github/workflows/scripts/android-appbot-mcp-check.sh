@@ -142,8 +142,11 @@ for i in $(seq 1 20); do
 done
 
 # Cloudflare can serve the new hostname before the tunnel's own edge connection has finished
-# registering (observed: HTTP 530, Cloudflare's own "origin unreachable" response, ~1s after the
-# subdomain first resolved) -- retry the first real request through it for a few seconds.
+# registering (observed: HTTP 530, Cloudflare's own "origin unreachable" response) -- retry the
+# first real request through it for a few seconds. If it never clears, dump cloudflared's own live
+# output (/health's tunnel.lastOutput) so a real connection failure is diagnosable instead of
+# guessed at -- reaching RUNNING only means the URL line matched, not that the edge connection
+# cloudflared needs is actually up yet.
 CODE=""
 for i in $(seq 1 15); do
   CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$TUNNEL_URL/mcp")"
@@ -151,6 +154,11 @@ for i in $(seq 1 15); do
   echo "tools/list through tunnel -> HTTP $CODE, retrying ($i/15)..."
   sleep 1
 done
+if [ "$CODE" != "401" ]; then
+  echo "--- cloudflared live output (tunnel.lastOutput) ---"
+  curl -s "http://127.0.0.1:8765/health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("lastOutput",""))'
+  echo "--- end cloudflared live output ---"
+fi
 echo "tools/list through tunnel without token -> HTTP $CODE"
 [ "$CODE" = "401" ] || { echo "FAIL: expected 401 through the tunnel without a bearer token"; exit 1; }
 

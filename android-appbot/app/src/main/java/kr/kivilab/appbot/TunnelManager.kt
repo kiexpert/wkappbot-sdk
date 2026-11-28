@@ -38,6 +38,17 @@ object TunnelManager {
     var error: String? = null
         private set
 
+    /**
+     * cloudflared's own last output lines, live -- not just on failure. Lets /health and CI show
+     * what cloudflared is actually doing after it prints the tunnel URL but before (or instead of)
+     * a real connection coming up, since reaching RUNNING only means the URL line matched, not
+     * that the edge connection it depends on is actually live yet. Never contains the bearer
+     * token: this is cloudflared's own process output, a separate process that never sees it.
+     */
+    @Volatile
+    var lastOutput: String = ""
+        private set
+
     @Volatile
     private var process: Process? = null
 
@@ -89,6 +100,7 @@ object TunnelManager {
                     val line = reader.readLine() ?: break
                     if (tail.size >= TAIL_LINES) tail.removeFirst()
                     tail.addLast(line)
+                    lastOutput = tail.joinToString("\n")
                     val m = urlPattern.matcher(line)
                     if (m.find()) {
                         foundUrl = m.group()
@@ -106,6 +118,7 @@ object TunnelManager {
                                 val line = reader.readLine() ?: break
                                 if (tail.size >= TAIL_LINES) tail.removeFirst()
                                 tail.addLast(line)
+                                lastOutput = tail.joinToString("\n")
                             }
                         } catch (_: Exception) {
                         }
@@ -145,11 +158,13 @@ object TunnelManager {
         state = State.IDLE
         url = null
         error = null
+        lastOutput = ""
     }
 
-    /** Never includes the bearer token -- only the tunnel's own public URL and state. */
+    /** Never includes the bearer token -- only the tunnel's own public URL, state and output. */
     fun statusJson(): JSONObject = JSONObject()
         .put("state", state.name)
         .put("url", url ?: JSONObject.NULL)
         .put("error", error ?: JSONObject.NULL)
+        .put("lastOutput", lastOutput)
 }
