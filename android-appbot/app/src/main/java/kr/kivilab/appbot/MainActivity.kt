@@ -1,22 +1,21 @@
 package kr.kivilab.appbot
 
-import android.content.ComponentName
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 import java.security.SecureRandom
 
 class MainActivity : AppCompatActivity() {
@@ -38,6 +37,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var checklistContainer: LinearLayout
+    private lateinit var statusText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +54,11 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 0, 48, 24)
         }
+        statusText = TextView(this).apply {
+            text = getString(R.string.status_placeholder)
+            setPadding(48, 4, 48, 4)
+            setTextIsSelectable(true)
+        }
         val start = Button(this).apply {
             text = "Start MCP server"
             setOnClickListener { startForegroundService(Intent(this@MainActivity, McpServer::class.java)) }
@@ -64,6 +69,18 @@ class MainActivity : AppCompatActivity() {
                 startService(Intent(this@MainActivity, McpServer::class.java).setAction(McpServer.ACTION_STOP))
             }
         }
+        val checkStatus = Button(this).apply {
+            text = getString(R.string.status_check_button)
+            setOnClickListener { statusText.text = McpServer.buildHealthJson(this@MainActivity).toString(2) }
+        }
+        val copyStatus = Button(this).apply {
+            text = getString(R.string.status_copy_button)
+            setOnClickListener {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("appbot-status", statusText.text))
+                Toast.makeText(this@MainActivity, R.string.status_copied_toast, Toast.LENGTH_SHORT).show()
+            }
+        }
         // ScrollView: the checklist can run longer than the screen. Start/Stop stay right after
         // the token info, near the top, so they stay reachable without scrolling either way.
         setContentView(ScrollView(this).apply {
@@ -72,6 +89,14 @@ class MainActivity : AppCompatActivity() {
                 addView(info)
                 addView(start)
                 addView(stop)
+                addView(TextView(this@MainActivity).apply {
+                    text = getString(R.string.status_title)
+                    setPadding(48, 24, 48, 0)
+                    textSize = 18f
+                })
+                addView(checkStatus)
+                addView(copyStatus)
+                addView(statusText)
                 addView(TextView(this@MainActivity).apply {
                     text = getString(R.string.checklist_title)
                     setPadding(48, 24, 48, 0)
@@ -113,29 +138,13 @@ class MainActivity : AppCompatActivity() {
 
     // --- Setup checklist: four gates Android puts between a sideloaded accessibility app and
     // actually working. Each row re-checks on every onResume (the owner returns from Settings).
-
-    private fun isAccessibilityServiceEnabled(): Boolean {
-        val want = ComponentName(this, AppBotA11yService::class.java).flattenToString()
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            ?: return false
-        return enabled.split(':').any { it.equals(want, ignoreCase = true) }
-    }
-
-    private fun isIgnoringBatteryOptimizations(): Boolean {
-        val pm = getSystemService(POWER_SERVICE) as PowerManager
-        return pm.isIgnoringBatteryOptimizations(packageName)
-    }
-
-    private fun hasNotificationPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-        return ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-    }
+    // The checks themselves live in DeviceChecks, shared with McpServer's /health route, so the
+    // checklist and /health never disagree about the same gate.
 
     private data class ChecklistRow(val label: Int, val hint: Int, val button: Int, val done: Boolean, val action: () -> Unit)
 
     private fun refreshChecklist() {
-        val a11yDone = isAccessibilityServiceEnabled()
+        val a11yDone = DeviceChecks.isAccessibilityServiceEnabled(this)
         val rows = listOf(
             // Android itself gives no direct API to read "restricted settings" state; a11y
             // becoming enabled is proof it was already lifted, so this row mirrors that result
@@ -146,10 +155,10 @@ class MainActivity : AppCompatActivity() {
             ChecklistRow(R.string.checklist_item2_label, R.string.checklist_item2_hint, R.string.checklist_item2_button, a11yDone) {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             },
-            ChecklistRow(R.string.checklist_item3_label, R.string.checklist_item3_hint, R.string.checklist_item3_button, isIgnoringBatteryOptimizations()) {
+            ChecklistRow(R.string.checklist_item3_label, R.string.checklist_item3_hint, R.string.checklist_item3_button, DeviceChecks.isIgnoringBatteryOptimizations(this)) {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
             },
-            ChecklistRow(R.string.checklist_item4_label, R.string.checklist_item4_hint, R.string.checklist_item4_button, hasNotificationPermission()) {
+            ChecklistRow(R.string.checklist_item4_label, R.string.checklist_item4_hint, R.string.checklist_item4_button, DeviceChecks.hasNotificationPermission(this)) {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@ChecklistRow
                 val prefs = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
                 val askedBefore = prefs.getBoolean(KEY_NOTIF_REQUESTED, false)
