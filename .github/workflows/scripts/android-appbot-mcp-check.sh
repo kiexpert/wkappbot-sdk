@@ -11,10 +11,19 @@ adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 # Exec smoke test: the bundled cloudflared for THIS runner's ABI (x86_64) must actually run,
 # in the app's own uid/SELinux context (run-as), independent of the app's own Kotlin logic --
 # this is what the fetch-cloudflared CI job and app/build.gradle.kts jniLibs packaging exist for.
+# dumpsys's legacyNativeLibraryDir does NOT reliably include the ABI subfolder (observed as just
+# ".../lib", with no "/x86_64", on this emulator image) -- probe both shapes via run-as itself.
 NATIVE_DIR="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*legacyNativeLibraryDir=//p' | head -1)"
-echo "nativeLibraryDir: $NATIVE_DIR"
+ABI="$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+echo "legacyNativeLibraryDir: $NATIVE_DIR, device ABI: $ABI"
 [ -n "$NATIVE_DIR" ] || { echo "FAIL: could not read legacyNativeLibraryDir"; exit 1; }
-VERSION_OUT="$(adb shell run-as $PKG "$NATIVE_DIR/libcloudflared.so" --version 2>&1)"
+LIBPATH=""
+for cand in "$NATIVE_DIR/libcloudflared.so" "$NATIVE_DIR/$ABI/libcloudflared.so"; do
+  if adb shell run-as $PKG test -f "$cand" >/dev/null 2>&1; then LIBPATH="$cand"; break; fi
+done
+[ -n "$LIBPATH" ] || { echo "FAIL: libcloudflared.so not found at $NATIVE_DIR/libcloudflared.so or $NATIVE_DIR/$ABI/libcloudflared.so"; exit 1; }
+echo "found cloudflared at: $LIBPATH"
+VERSION_OUT="$(adb shell run-as $PKG "$LIBPATH" --version 2>&1)"
 echo "cloudflared --version -> $VERSION_OUT"
 echo "$VERSION_OUT" | grep -qi "cloudflared" || { echo "FAIL: bundled cloudflared did not exec from nativeLibraryDir"; exit 1; }
 # First launch generates the per-install bearer token.
