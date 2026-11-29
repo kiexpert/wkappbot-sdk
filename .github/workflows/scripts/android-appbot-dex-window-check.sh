@@ -44,6 +44,48 @@ if [ -z "$DISPLAY_ID" ]; then
 fi
 echo "secondary display id: $DISPLAY_ID"
 
+tap_if_present() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  coords="$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse("ui.xml")
+except Exception:
+    sys.exit(1)
+for n in tree.iter("node"):
+    if (n.get("text") or "").strip().lower() == want.lower():
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  [ -n "$coords" ] || return 1
+  adb shell input -d "$DISPLAY_ID" tap $coords
+}
+# Same recurring Pixel Launcher ANR this whole emulator suite has hit repeatedly (see
+# android-appbot-mcp-check.sh's own dismiss_anr_and_relaunch, which this copies the budget/
+# backoff from) -- adapted to relaunch on our secondary display, not the default one.
+dismiss_anr_and_relaunch() {
+  for i in 1 2 3 4 5 6 7 8; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+    grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
+    echo "ANR dialog detected (attempt $i/8), dismissing and relaunching..."
+    tap_if_present "Wait" || tap_if_present "Close app" || true
+    anr_guard_close_dialogs
+    adb shell input keyevent KEYCODE_HOME 2>/dev/null || true
+    adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null || true
+    if [ "$i" -eq 5 ]; then
+      anr_guard_disable_launcher
+    fi
+    sleep 4
+    adb shell am start --display "$DISPLAY_ID" -n $PKG/$NS.MainActivity
+    sleep 4
+  done
+}
+
 adb shell am start --display "$DISPLAY_ID" --windowingMode 5 -n $PKG/$NS.MainActivity
 sleep 3
 dismiss_anr_and_relaunch
