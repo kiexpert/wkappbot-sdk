@@ -213,7 +213,12 @@ json.dump(
     open('$UPDATE_DIR/version.json', 'w'),
 )
 "
-(cd "$UPDATE_DIR" && python3 -m http.server $UPDATE_PORT >/dev/null 2>&1 &)
+(cd "$UPDATE_DIR" && exec python3 -m http.server $UPDATE_PORT >/dev/null 2>&1) &
+HTTP_SERVER_PID=$!
+# A backgrounded server left running past this script's own exit can make the emulator-runner
+# step hang waiting on the full process tree (observed: the whole job stuck for 45 minutes until
+# its own hard timeout killed the orphaned python3) -- always kill it before leaving, pass or fail.
+trap 'kill "$HTTP_SERVER_PID" 2>/dev/null || true' EXIT
 sleep 1
 adb shell am start -n $PKG/.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
 sleep 2
