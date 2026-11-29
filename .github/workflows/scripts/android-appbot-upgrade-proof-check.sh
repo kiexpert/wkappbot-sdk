@@ -14,6 +14,9 @@ V2="${V2_APK:?V2_APK not set}"
 CONTROL="${CONTROL_APK:?CONTROL_APK not set}"
 
 adb wait-for-device
+# shellcheck source=android-appbot-anr-guard.sh
+source "$(dirname "$0")/android-appbot-anr-guard.sh"
+anr_guard_settle
 
 echo "--- install v1 (first install, stable release key) ---"
 OUT1="$(adb install "$V1" 2>&1)"

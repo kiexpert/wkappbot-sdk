@@ -432,16 +432,11 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          # Runs 46243485109, 46252957748, 46262379380, 46263284127, and 46264865992 all hit the
-          # identical "Pixel Launcher isn't responding" ANR right after the first app launch, with
-          # every relaunch attempt reporting the task was merely brought to the front, never
-          # actually recreated -- a genuinely wedged system process, not something more in-script
-          # retries can unstick. This job is the only one of the three emulator jobs that enables
-          # the accessibility service, adds a SYSTEM_ALERT_WINDOW overlay, and polls uiautomator
-          # repeatedly, on top of whatever the default AVD RAM (observed auto-raised to only
-          # 2560MB) already has to do -- raising it explicitly, on the one job that actually needs
-          # the headroom, rather than guessing at more retry budget again.
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -memory 4096
+          # Raising the emulator's RAM to 4096MB (tried on run 46265666030) made no difference --
+          # the identical "Pixel Launcher isn't responding" ANR hit the unmodified ui-screenshots
+          # job in that same run too, ruling out both retry budget AND emulator RAM as the real
+          # fix. Reverted; see android-appbot-anr-guard.sh (sourced by the script below) for the
+          # owner-directed fix that actually addresses why the dialog takes the foreground.
           script: bash .github/workflows/scripts/android-appbot-mcp-check.sh
 
   ui-screenshots:

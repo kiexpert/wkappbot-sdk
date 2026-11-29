@@ -19,6 +19,9 @@ OUT="${OUT:-screenshots}"
 mkdir -p "$OUT"
 
 adb wait-for-device
+# shellcheck source=android-appbot-anr-guard.sh
+source "$(dirname "$0")/android-appbot-anr-guard.sh"
+anr_guard_settle
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 
@@ -60,7 +63,11 @@ dismiss_anr() {
     grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
     echo "ANR dialog detected (attempt $i/5), dismissing and relaunching..."
     tap_if_present "Wait" || tap_if_present "Close app" || true
+    anr_guard_close_dialogs
     adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null || true
+    if [ "$i" -eq 3 ]; then
+      anr_guard_disable_launcher
+    fi
     sleep 3
     eval "$relaunch_cmd"
     sleep 3
