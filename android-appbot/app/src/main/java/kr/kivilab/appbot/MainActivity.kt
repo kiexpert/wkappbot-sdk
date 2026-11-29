@@ -66,7 +66,10 @@ class MainActivity : ComponentActivity() {
     private var tunnelError by mutableStateOf<String?>(null)
     private var statusJsonText by mutableStateOf("")
     private var updateLatestVersionName by mutableStateOf<String?>(null)
+    private var updateLatestVersionCode by mutableStateOf<Long?>(null)
     private var updateLastError by mutableStateOf<String?>(null)
+    private var updateInstallPhase by mutableStateOf(UpdateManager.InstallPhase.IDLE)
+    private var updateDownloadPercent by mutableStateOf(0)
     private var tokens by mutableStateOf<List<ClientSessions.TokenEntry>>(emptyList())
     private var sessions by mutableStateOf<List<SessionUi>>(emptyList())
     private var eyeOverlayRunning by mutableStateOf(false)
@@ -141,6 +144,13 @@ class MainActivity : ComponentActivity() {
                             statusJsonText = statusJsonText,
                             onCheckStatus = { statusJsonText = McpServer.buildHealthJson(this@MainActivity).toString(2) },
                             onCopyStatus = ::copyStatus,
+                            installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),
+                            latestVersionCode = updateLatestVersionCode,
+                            updateInstallPhase = updateInstallPhase,
+                            updateDownloadPercent = updateDownloadPercent,
+                            updateErrorText = updateLastError,
+                            onInstallUpdate = ::onInstallUpdate,
+                            onRecheckUpdate = ::onRecheckUpdate,
                         )
                     }
                 }
@@ -150,7 +160,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The update button opens Settings' "install unknown apps" screen when that permission is
+        // missing (see onInstallUpdate); refreshAll() below re-reads the real permission state, so
+        // this resumes the install the owner was already trying to do, rather than leaving it
+        // stuck at AWAITING_PERMISSION until they notice and tap the button again.
+        val resumingInstall = UpdateManager.installPhase == UpdateManager.InstallPhase.AWAITING_PERMISSION &&
+            DeviceChecks.canInstallUnknownApps(this)
         refreshAll()
+        if (resumingInstall) UpdateManager.installNow(this)
         startTicking()
     }
 
@@ -226,7 +243,10 @@ class MainActivity : ComponentActivity() {
         // instead stringify JSONObject.NULL into the literal text "null".
         val update = UpdateManager.statusJson(this)
         updateLatestVersionName = if (update.isNull("latestVersionName")) null else update.optString("latestVersionName")
+        updateLatestVersionCode = if (update.isNull("latestVersionCode")) null else update.optLong("latestVersionCode")
         updateLastError = if (update.isNull("lastError")) null else update.optString("lastError")
+        updateInstallPhase = UpdateManager.installPhase
+        updateDownloadPercent = UpdateManager.downloadPercent
     }
 
     // --- Service toggles
@@ -293,6 +313,21 @@ class MainActivity : ComponentActivity() {
     private fun onSkipAdToggle(checked: Boolean) {
         YoutubeSkipAd.setEnabled(this, checked)
         skipAdEnabled = checked
+    }
+
+    // --- Settings screen's "새 버전 설치" (install new version) button.
+
+    private fun onInstallUpdate() {
+        UpdateManager.installNow(this)
+        refreshAll()
+        if (updateInstallPhase == UpdateManager.InstallPhase.AWAITING_PERMISSION) {
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun onRecheckUpdate() {
+        UpdateManager.checkNow(this)
+        refreshAll()
     }
 
     // --- Per-AI named tokens (step 7: identity)

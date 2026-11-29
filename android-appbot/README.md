@@ -85,6 +85,14 @@ anything silently, and requires "install unknown apps" to be allowed for WKAppBo
 5th row) before it can even offer the install. This only ever installs `appbot-release.apk`
 (the owner's own stable signing key); it never touches the Play Store.
 
+Settings also has a **새 버전 설치** (install new version) button for running the exact same
+check/download/verify/install pipeline on demand, instead of waiting for the next app open or the
+daily background check. It shows the installed and latest `versionCode`, live progress
+(checking, downloading %, verifying, waiting for the install confirmation), and a Korean error
+line on failure. If "install unknown apps" isn't granted yet, tapping it opens that permission
+screen first and resumes automatically once granted. When already on the latest version, the
+button reads **최신 버전이에요** and is disabled, with a **다시 확인** link next to it.
+
 ## Status
 
 `GET /health` needs no bearer token and returns no screen data: app version, signing (debug or
@@ -92,7 +100,7 @@ release), whether the Accessibility Service is enabled and actually bound, the i
 settings state, battery optimization exemption, notification permission, whether the foreground
 service and MCP port are up, uptime, the last tool call's time and error if any, the remote
 connection tunnel's own `{state, url, error, startCount, isNamed}`, the auto-updater's own installed/latest
-version, last check time and last error, per-AI token count and live sessions, whether the AppBot
+version, last check time, last error, live install phase and download percent, per-AI token count and live sessions, whether the AppBot
 Eye overlay is showing, and the Skip-ad automation's own `{enabled, pressCount}`. It never includes
 the bearer token.
 

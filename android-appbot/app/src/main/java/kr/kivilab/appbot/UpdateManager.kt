@@ -15,8 +15,9 @@ import kotlin.concurrent.thread
 /**
  * Checks GitHub Releases for a newer signed build, downloads it, verifies its sha256, and opens
  * a PackageInstaller session -- the final system confirmation tap always stays the device owner's;
- * this never silently installs anything. Runs on app open (MainActivity.onCreate) and once a day
- * via WorkManager (UpdateCheckWorker). Never touches the Play Store.
+ * this never silently installs anything. Runs on app open (MainActivity.onCreate), once a day via
+ * WorkManager (UpdateCheckWorker), and on demand via the Settings screen's "새 버전 설치" button
+ * ([installNow]). Never touches the Play Store.
  *
  * Debug builds only: [setDebugBaseUrlOverride] lets CI point this at a local test server instead
  * of the real GitHub API, so the emulator leg can prove the download/verify/install-trigger path
@@ -25,6 +26,24 @@ import kotlin.concurrent.thread
  * reads AGP's own manifest flag, not anything this override itself could influence.
  */
 object UpdateManager {
+
+    /**
+     * Live progress for the Settings screen's "새 버전 설치" button -- a superset of what the
+     * silent automatic check (app open, daily WorkManager) also drives through, since both paths
+     * share [performCheck]/[downloadAndInstall]/[installApk]. A background automatic check
+     * passing through DOWNLOADING/VERIFYING while the owner happens to be looking at Settings is
+     * harmless -- it is real, true progress either way, not a fabricated manual-only state.
+     */
+    enum class InstallPhase { IDLE, CHECKING, DOWNLOADING, VERIFYING, AWAITING_PERMISSION, AWAITING_CONFIRMATION, DONE, ERROR }
+
+    @Volatile
+    var installPhase: InstallPhase = InstallPhase.IDLE
+        private set
+
+    /** Only meaningful while [installPhase] is DOWNLOADING. */
+    @Volatile
+    var downloadPercent: Int = 0
+        private set
 
     private const val PREFS = "appbot_update"
     private const val KEY_LAST_CHECK_MS = "lastCheckMs"
@@ -51,7 +70,8 @@ object UpdateManager {
         prefs(ctx).edit().putString(KEY_LAST_ERROR, message).apply()
     }
 
-    private fun installedVersionCode(ctx: Context): Long = try {
+    /** Public: the Settings screen's own update card needs this to decide the button's state. */
+    fun installedVersionCode(ctx: Context): Long = try {
         val info = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
     } catch (_: Exception) {
@@ -69,12 +89,15 @@ object UpdateManager {
             .put("lastCheckAtEpochMs", if (p.contains(KEY_LAST_CHECK_MS)) p.getLong(KEY_LAST_CHECK_MS, 0) else JSONObject.NULL)
             .put("lastError", p.getString(KEY_LAST_ERROR, null) ?: JSONObject.NULL)
             .put("canInstallUnknownApps", DeviceChecks.canInstallUnknownApps(ctx))
+            .put("installPhase", installPhase.name)
+            .put("downloadPercent", downloadPercent)
     }
 
     /** Fire-and-forget: spawns a background thread. Safe to call from the main thread. */
     fun checkNow(ctx: Context) {
         if (checking) return
         checking = true
+        installPhase = InstallPhase.CHECKING
         val appCtx = ctx.applicationContext
         thread(name = "appbot-update-check") {
             try {
@@ -83,6 +106,26 @@ object UpdateManager {
                 checking = false
             }
         }
+    }
+
+    /**
+     * Settings screen's "새 버전 설치" button: the exact same check/download/verify/install
+     * pipeline as [checkNow], except that a missing "install unknown apps" permission opens that
+     * system settings screen immediately instead of just recording an error and stopping --
+     * MainActivity's own onResume calls this again automatically once the owner grants it and
+     * comes back, so the flow actually resumes rather than silently staying stuck at CHECKING.
+     */
+    fun installNow(ctx: Context) {
+        if (!DeviceChecks.canInstallUnknownApps(ctx)) {
+            installPhase = InstallPhase.AWAITING_PERMISSION
+            return
+        }
+        checkNow(ctx)
+    }
+
+    /** [UpdateInstallReceiver]'s own callback once the system reports the install's real outcome. */
+    fun markInstallResult(success: Boolean) {
+        installPhase = if (success) InstallPhase.DONE else InstallPhase.ERROR
     }
 
     /** Synchronous -- call off the main thread (WorkManager's Worker already runs off it). */
@@ -119,9 +162,12 @@ object UpdateManager {
                 .apply()
             if (latestCode > installedVersionCode(ctx)) {
                 downloadAndInstall(ctx, versionJson.getString("url"), versionJson.getString("sha256"))
+            } else {
+                installPhase = InstallPhase.IDLE
             }
         } catch (e: Exception) {
             recordError(ctx, e.message ?: e.toString())
+            installPhase = InstallPhase.ERROR
         }
     }
 
@@ -140,14 +186,31 @@ object UpdateManager {
     private fun downloadAndInstall(ctx: Context, apkUrl: String, expectedSha256: String) {
         if (!DeviceChecks.canInstallUnknownApps(ctx)) {
             recordError(ctx, "update available but \"install unknown apps\" is not granted for WKAppBot")
+            installPhase = InstallPhase.AWAITING_PERMISSION
             return
         }
+        installPhase = InstallPhase.DOWNLOADING
+        downloadPercent = 0
         val file = File(ctx.cacheDir, "appbot-update.apk")
-        (URL(apkUrl).openConnection() as HttpURLConnection).apply {
+        val conn = (URL(apkUrl).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
             readTimeout = 30_000
-        }.inputStream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+        }
+        val totalBytes = conn.contentLengthLong
+        var downloadedBytes = 0L
+        conn.inputStream.use { input ->
+            file.outputStream().use { output ->
+                val buf = ByteArray(8192)
+                var n: Int
+                while (input.read(buf).also { n = it } >= 0) {
+                    output.write(buf, 0, n)
+                    downloadedBytes += n
+                    if (totalBytes > 0) downloadPercent = ((downloadedBytes * 100) / totalBytes).toInt()
+                }
+            }
+        }
 
+        installPhase = InstallPhase.VERIFYING
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
             val buf = ByteArray(8192)
@@ -158,6 +221,7 @@ object UpdateManager {
         if (!actual.equals(expectedSha256, ignoreCase = true)) {
             file.delete()
             recordError(ctx, "sha256 mismatch: expected $expectedSha256, got $actual -- refusing to install")
+            installPhase = InstallPhase.ERROR
             return
         }
         installApk(ctx, file)
@@ -177,6 +241,7 @@ object UpdateManager {
                 ctx, sessionId, Intent(ctx, UpdateInstallReceiver::class.java),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
+            installPhase = InstallPhase.AWAITING_CONFIRMATION
             session.commit(pi.intentSender)
         }
     }

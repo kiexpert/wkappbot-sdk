@@ -28,10 +28,14 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     UpdateManager.recordError(context, "could not launch install confirmation: ${e.message}")
                 }
             }
-            PackageInstaller.STATUS_SUCCESS -> UpdateManager.recordError(context, null)
+            PackageInstaller.STATUS_SUCCESS -> {
+                UpdateManager.recordError(context, null)
+                UpdateManager.markInstallResult(success = true)
+            }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 UpdateManager.recordError(context, "install failed: status=$status message=$msg")
+                UpdateManager.markInstallResult(success = false)
             }
         }
     }

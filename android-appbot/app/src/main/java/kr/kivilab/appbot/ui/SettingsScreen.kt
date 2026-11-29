@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.R
+import kr.kivilab.appbot.UpdateManager
 
 /** One named bearer token (step 7: identity) -- never the raw value kept any longer than shown. */
 data class TokenUi(val token: String, val name: String)
@@ -69,6 +71,13 @@ fun SettingsScreen(
     skipAdEnabled: Boolean,
     skipAdPressCount: Int,
     onSkipAdToggle: (Boolean) -> Unit,
+    installedVersionCode: Long,
+    latestVersionCode: Long?,
+    updateInstallPhase: UpdateManager.InstallPhase,
+    updateDownloadPercent: Int,
+    updateErrorText: String?,
+    onInstallUpdate: () -> Unit,
+    onRecheckUpdate: () -> Unit,
     statusJsonText: String,
     onCheckStatus: () -> Unit,
     onCopyStatus: () -> Unit,
@@ -111,6 +120,17 @@ fun SettingsScreen(
             }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
             item { SkipAdCard(skipAdEnabled, skipAdPressCount, onSkipAdToggle) }
+            item {
+                UpdateCard(
+                    installedVersionCode = installedVersionCode,
+                    latestVersionCode = latestVersionCode,
+                    installPhase = updateInstallPhase,
+                    downloadPercent = updateDownloadPercent,
+                    errorText = updateErrorText,
+                    onInstall = onInstallUpdate,
+                    onRecheck = onRecheckUpdate,
+                )
+            }
             item {
                 StatusCard(statusJsonText, onCheckStatus, onCopyStatus)
             }
@@ -296,6 +316,73 @@ private fun SkipAdCard(enabled: Boolean, pressCount: Int, onToggle: (Boolean) ->
                 onCheckedChange = onToggle,
                 modifier = Modifier.testTag("settings_skip_ad_switch"),
             )
+        }
+    }
+}
+
+@Composable
+private fun UpdateCard(
+    installedVersionCode: Long,
+    latestVersionCode: Long?,
+    installPhase: UpdateManager.InstallPhase,
+    downloadPercent: Int,
+    errorText: String?,
+    onInstall: () -> Unit,
+    onRecheck: () -> Unit,
+) {
+    val isNewer = latestVersionCode != null && latestVersionCode > installedVersionCode
+    val busy = installPhase != UpdateManager.InstallPhase.IDLE && installPhase != UpdateManager.InstallPhase.ERROR
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.settings_update_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.settings_update_installed, installedVersionCode),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                if (latestVersionCode != null) {
+                    stringResource(R.string.settings_update_latest, latestVersionCode)
+                } else {
+                    stringResource(R.string.settings_update_latest_unknown)
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val phaseText = when (installPhase) {
+                UpdateManager.InstallPhase.CHECKING -> stringResource(R.string.settings_update_checking)
+                UpdateManager.InstallPhase.DOWNLOADING -> stringResource(R.string.settings_update_downloading, downloadPercent)
+                UpdateManager.InstallPhase.VERIFYING -> stringResource(R.string.settings_update_verifying)
+                UpdateManager.InstallPhase.AWAITING_PERMISSION -> stringResource(R.string.settings_update_awaiting_permission)
+                UpdateManager.InstallPhase.AWAITING_CONFIRMATION -> stringResource(R.string.settings_update_awaiting_confirmation)
+                UpdateManager.InstallPhase.DONE -> stringResource(R.string.settings_update_done)
+                UpdateManager.InstallPhase.ERROR -> errorText?.let { stringResource(R.string.home_update_error_prefix, it) }
+                UpdateManager.InstallPhase.IDLE -> null
+            }
+            phaseText?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_update_phase_text"))
+            }
+            if (installPhase == UpdateManager.InstallPhase.DOWNLOADING) {
+                LinearProgressIndicator(
+                    progress = { downloadPercent / 100f },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_update_progress"),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onInstall,
+                    enabled = isNewer && !busy,
+                    modifier = Modifier.testTag("settings_update_install_button"),
+                ) {
+                    Text(
+                        if (isNewer) stringResource(R.string.settings_update_install_button)
+                        else stringResource(R.string.settings_update_up_to_date_button),
+                    )
+                }
+                if (!isNewer) {
+                    TextButton(onClick = onRecheck, modifier = Modifier.testTag("settings_update_recheck_link")) {
+                        Text(stringResource(R.string.settings_update_recheck_link))
+                    }
+                }
+            }
         }
     }
 }
