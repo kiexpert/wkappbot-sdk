@@ -172,23 +172,34 @@ print(tokens[0]['token'] if tokens else '', end='')
 # anr_guard_settle already proved `dumpsys window | grep mCurrentFocus` reliably reports the
 # foreground component on this exact emulator image, so reuse that instead of a second,
 # untested foreground-detection method.
+#
+# Run 46277074300 (right after this app's own first-ever cold start on a loaded runner) showed a
+# flat `sleep 2; check once` isn't enough: focus was still on the launcher, meaning Settings'
+# OWN cold start just hadn't finished yet -- poll for up to 15s instead of asserting on one dump,
+# same reasoning as every other async wait already in this script (the update-check loop below).
+wait_for_settings_focus() {
+  local top=""
+  for i in $(seq 1 15); do
+    top="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+    echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
+    sleep 1
+  done
+  printf '%s' "$top"
+  return 1
+}
 echo "--- Accessibility help card proof (service still off) ---"
 tap_by_resid "consent_continue_button" || true
 sleep 1
 tap_by_resid_required "home_a11y_help_step1_button"
-sleep 2
-TOP1="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+TOP1="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: 제한된 설정 허용 button did not open system Settings -- $TOP1"; exit 1; }
 echo "dumpsys window focus line after step1 tap: $TOP1"
-echo "$TOP1" | grep -q "com.android.settings" || { echo "FAIL: 제한된 설정 허용 button did not open system Settings -- $TOP1"; exit 1; }
 echo "PASS: 1. 제한된 설정 허용 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 dismiss_anr_and_relaunch
 tap_by_resid_required "home_a11y_help_step2_button"
-sleep 2
-TOP2="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+TOP2="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step2 tap: $TOP2"; echo "FAIL: 손쉬운 사용 켜기 button did not open system Settings -- $TOP2"; exit 1; }
 echo "dumpsys window focus line after step2 tap: $TOP2"
-echo "$TOP2" | grep -q "com.android.settings" || { echo "FAIL: 손쉬운 사용 켜기 button did not open system Settings -- $TOP2"; exit 1; }
 echo "PASS: 2. 손쉬운 사용 켜기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
