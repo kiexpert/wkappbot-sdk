@@ -227,10 +227,20 @@ echo "PASS: McpServer restarted normally"
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true
 sleep 1
 # settings_skip_ad_switch lives on the Settings screen; navigate there first if Home is showing.
+# Real failure, PR 667's own run 46259193931: a single `sleep 1` after tapping home_settings_button
+# wasn't always enough for the screen transition/recomposition to finish -- poll instead of a
+# single-shot check, the same pattern the tunnel/update-check waits elsewhere in this script use.
 if ! tap_by_resid "settings_skip_ad_switch"; then
   tap_by_resid_required "home_settings_button"
-  sleep 1
-  tap_by_resid_required "settings_skip_ad_switch"
+  FOUND_SKIP_AD_SWITCH=""
+  for i in $(seq 1 5); do
+    sleep 1
+    if tap_by_resid "settings_skip_ad_switch"; then
+      FOUND_SKIP_AD_SWITCH=1
+      break
+    fi
+  done
+  [ -n "$FOUND_SKIP_AD_SWITCH" ] || { echo "FAIL: settings_skip_ad_switch not found on Settings screen"; exit 1; }
   tap_by_resid_required "settings_back_button"
 fi
 sleep 1
