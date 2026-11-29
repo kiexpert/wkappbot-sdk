@@ -136,7 +136,13 @@ echo "PASS: MainActivity's window is in freeform windowing mode on the secondary
 # already has installed for building the APK; search PATH first, then the usual build-tools dir.
 AAPT2="$(command -v aapt2 2>/dev/null || true)"
 if [ -z "$AAPT2" ]; then
-  AAPT2="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -maxdepth 1 -name aapt2 2>/dev/null | sort -V | tail -1)"
+  # build-tools/<version>/aapt2 is one level deeper than build-tools/ itself -- maxdepth 1
+  # searched the wrong level and always found nothing (run 46282422493's own WARN line). Search
+  # build-tools/*/aapt2 directly instead of guessing a depth, and widen the SDK-root fallback.
+  AAPT2="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -mindepth 2 -maxdepth 2 -name aapt2 -type f 2>/dev/null | sort -V | tail -1)"
+fi
+if [ -z "$AAPT2" ]; then
+  AAPT2="$(find /usr/local/lib/android/sdk/build-tools /opt/android-sdk/build-tools "$HOME/Android/Sdk/build-tools" -mindepth 2 -maxdepth 2 -name aapt2 -type f 2>/dev/null | sort -V | tail -1)"
 fi
 if [ -z "$AAPT2" ]; then
   echo "WARN: aapt2 not found -- cannot verify the shipped APK's compiled manifest carries the <layout> hint"
