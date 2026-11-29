@@ -3,7 +3,7 @@ $Extensions = @('ps1','py','sh')
 # Exclude GUI/integration scripts requiring a running display or browser
 $ExcludePathPrefixes = @('experience/')
 # Exclude scripts that require live GitHub auth, network artifacts, or external CI context
-$ExcludeFiles = @('scripts/find-stable-release.ps1', 'scripts/gh-failure-mail.py')
+$ExcludeFiles = @('scripts/find-stable-release.ps1', 'scripts/gh-failure-mail.py', 'scripts/npm-core-publish-tolerant.sh')
 $FallbackRecentCount = 100
 $head = (git rev-parse HEAD).Trim()
 if ([string]::IsNullOrWhiteSpace($head)) { throw 'HEAD SHA is required.' }
