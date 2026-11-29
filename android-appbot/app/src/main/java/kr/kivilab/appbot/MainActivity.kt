@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                         Screen.HOME -> HomeScreen(
                             a11yEnabled = a11yEnabled,
                             onA11yRowClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                            onOpenAppInfoSettings = ::openAppInfoSettings,
                             mcpRunning = mcpRunning,
                             onMcpToggle = ::onMcpToggle,
                             tunnelState = tunnelState,
@@ -364,6 +365,12 @@ class MainActivity : ComponentActivity() {
     // actually working. The checks themselves live in DeviceChecks, shared with McpServer's
     // /health route, so the checklist and /health never disagree about the same gate.
 
+    // Shared with the Home screen's own dedicated AccessibilityHelpCard (checklist item 1's
+    // button does the same thing).
+    private fun openAppInfoSettings() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
     private fun buildChecklistRows(): List<ChecklistRowUi> = listOf(
         ChecklistRowUi(
             label = getString(R.string.checklist_item1_label),
@@ -371,7 +378,7 @@ class MainActivity : ComponentActivity() {
             buttonLabel = getString(R.string.checklist_item1_button),
             done = a11yEnabled,
             testTag = "checklist_button_1",
-        ) { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) },
+        ) { openAppInfoSettings() },
         ChecklistRowUi(
             label = getString(R.string.checklist_item2_label),
             hint = getString(R.string.checklist_item2_hint),

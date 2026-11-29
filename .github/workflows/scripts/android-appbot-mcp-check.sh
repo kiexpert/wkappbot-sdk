@@ -162,15 +162,61 @@ tokens = json.loads(html.unescape(m.group(1)))
 print(tokens[0]['token'] if tokens else '', end='')
 ")"
 [ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; echo "$PREFS_XML"; exit 1; }
+
+# Accessibility help card (owner's own real-device report): dismiss the first-run consent screen
+# now, before enabling accessibility via adb below, so Home is reached while the service is
+# genuinely still off -- the one window in this whole script where that's true -- and prove the
+# card is actually there and both buttons actually open system Settings (not just our own app
+# staying on screen), via dumpsys window's own focused-window line -- "mResumedActivity" in
+# `dumpsys activity activities` is gone on this API 34 image (empty grep match, run 46276075827);
+# anr_guard_settle already proved `dumpsys window | grep mCurrentFocus` reliably reports the
+# foreground component on this exact emulator image, so reuse that instead of a second,
+# untested foreground-detection method.
+#
+# Run 46277074300 (right after this app's own first-ever cold start on a loaded runner) showed a
+# flat `sleep 2; check once` isn't enough: focus was still on the launcher, meaning Settings'
+# OWN cold start just hadn't finished yet -- poll for up to 15s instead of asserting on one dump,
+# same reasoning as every other async wait already in this script (the update-check loop below).
+wait_for_settings_focus() {
+  local top=""
+  for i in $(seq 1 15); do
+    top="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+    echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
+    sleep 1
+  done
+  printf '%s' "$top"
+  return 1
+}
+echo "--- Accessibility help card proof (service still off) ---"
+tap_by_resid "consent_continue_button" || true
+sleep 1
+tap_by_resid_required "home_a11y_help_step1_button"
+TOP1="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: 제한된 설정 허용 button did not open system Settings -- $TOP1"; exit 1; }
+echo "dumpsys window focus line after step1 tap: $TOP1"
+echo "PASS: 1. 제한된 설정 허용 button opened system Settings"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+dismiss_anr_and_relaunch
+tap_by_resid_required "home_a11y_help_step2_button"
+TOP2="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step2 tap: $TOP2"; echo "FAIL: 손쉬운 사용 켜기 button did not open system Settings -- $TOP2"; exit 1; }
+echo "dumpsys window focus line after step2 tap: $TOP2"
+echo "PASS: 2. 손쉬운 사용 켜기 button opened system Settings"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+dismiss_anr_and_relaunch
+
 adb shell settings put secure enabled_accessibility_services $PKG/$NS.AppBotA11yService
 adb shell settings put secure accessibility_enabled 1
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 3
 dismiss_anr_and_relaunch
 # First launch shows a non-cancelable first-run consent screen; dismiss it (best-effort: it may
-# already be gone if this is a later launch of the singleTask activity) before using the real UI.
+# already be gone if this is a later launch of the singleTask activity, or was already dismissed
+# above for the accessibility help card proof).
 tap_by_resid "consent_continue_button" || true
 sleep 1
+tap_by_resid "home_a11y_help_step1_button" && { echo "FAIL: AccessibilityHelpCard still showing after enabling the service via adb"; exit 1; }
+echo "PASS: AccessibilityHelpCard is gone once the accessibility service is enabled"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
 tap_by_resid_required "home_mcp_switch"
 sleep 5
