@@ -70,11 +70,15 @@
     <string name="home_update_available">새 버전 있음: %1$s</string>
     <string name="home_update_error_prefix">업데이트 오류: %1$s</string>
     <string name="home_update_checking">확인 중…</string>
+    <string name="home_eye_overlay_label">AppBot Eye 오버레이</string>
+    <string name="home_eye_overlay_hint_on">켜짐 · 화면에 상태 표시</string>
+    <string name="home_eye_overlay_hint_off">꺼짐 · 다른 앱 위에 표시 권한 필요</string>
 
     <!-- Settings screen: technical detail moved off Home (step 5 addendum). -->
     <string name="settings_title">설정</string>
     <string name="settings_back">홈으로</string>
     <string name="settings_connection_title">연결 정보</string>
+    <string name="settings_events_endpoint_title">실시간 이벤트 (SSE)</string>
     <string name="settings_tokens_title">토큰 (AI별)</string>
     <string name="settings_token_copy">복사</string>
     <string name="settings_token_revoke">해제</string>
@@ -83,4 +87,14 @@
     <string name="settings_sessions_title">연결된 AI</string>
     <string name="settings_sessions_empty">아직 연결된 AI가 없습니다.</string>
     <string name="settings_session_tool_calls">도구 호출 %1$d회</string>
+    <string name="settings_automations_title">자동화</string>
+    <string name="settings_skip_ad_label">유튜브 광고 건너뛰기</string>
+    <string name="settings_skip_ad_press_count">%1$d회 눌렀습니다</string>
+
+    <!-- AppBot Eye floating overlay. -->
+    <string name="eye_overlay_idle">AppBot Eye · 연결된 AI 없음</string>
+    <string name="eye_overlay_connected">AppBot Eye · %1$s · %2$s</string>
+    <string name="eye_overlay_doing_connected">연결됨</string>
+    <string name="eye_overlay_doing_tool">도구 호출 %1$d회</string>
+    <string name="eye_overlay_stop">중지</string>
 </resources>

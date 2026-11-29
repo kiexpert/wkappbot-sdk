@@ -93,6 +93,36 @@ tap_by_resid_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
+# AppBot Eye's overlay and the skip-ad fixture are plain Android Views (not Compose), so they
+# have no testTagsAsResourceId mapping -- they're addressed by contentDescription instead, which
+# uiautomator reports as the node's own "content-desc" attribute.
+tap_by_desc() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  coords="$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse("ui.xml")
+except Exception:
+    sys.exit(1)
+for n in tree.iter("node"):
+    if (n.get("content-desc") or "") == want:
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  [ -n "$coords" ] || return 1
+  adb shell input tap $coords
+}
+tap_by_desc_required() {
+  tap_by_desc "$1" && return 0
+  echo "FAIL: content-desc not found in UI: $1" >&2
+  echo "--- ui.xml ---" >&2
+  cat ui.xml >&2 2>/dev/null
+  exit 1
+}
 # A loaded CI runner can trigger a Pixel Launcher ANR ("isn't responding") between launches --
 # the launcher's own dialog, unrelated to this app, but it blocks all input until dismissed.
 # Detect it and retry the launch rather than letting one flaky boot fail the whole check.
@@ -177,6 +207,86 @@ assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health respon
 print('health check ok:', h)
 "
 echo "PASS: 401 without token, six tools with token, /health ok and token-free"
+
+# AppBot Eye floating overlay: grant SYSTEM_ALERT_WINDOW the same way other ungrantable-by-dialog
+# permissions are pre-granted in this script (appops set), since there is no runtime request
+# dialog for this one -- only the system Settings screen can grant it, which MainActivity's own
+# toggle already redirects to when ungranted (not exercised here; this proves the overlay once
+# granted, same as every other toggle in this script proves the running state, not the grant UI).
+adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+tap_by_resid_required "home_eye_overlay_switch"
+sleep 2
+tap_by_desc_required "eye_overlay_status" >/dev/null
+echo "PASS: AppBot Eye overlay appeared after the Home toggle (SYSTEM_ALERT_WINDOW granted)"
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml ui_eye.xml >/dev/null 2>&1
+grep -q "연결된 AI 없음" ui_eye.xml && echo "PASS: overlay shows the idle state (no AI connected yet)"
+
+# AppBot Eye's own "tap to stop" kill switch: stops McpServer (disconnecting every AI) without
+# dismissing the overlay itself. Proven here, right after the overlay appears on a clean Home
+# screen, then McpServer is restarted the normal way (the Home toggle) so every later proof in
+# this script still has a live MCP server to talk to.
+tap_by_desc_required "eye_overlay_stop_button"
+STOP_CONFIRMED=""
+for i in $(seq 1 10); do
+  if ! curl -s -m 2 http://127.0.0.1:8765/health >/dev/null 2>&1; then
+    STOP_CONFIRMED=1
+    break
+  fi
+  sleep 1
+done
+[ -n "$STOP_CONFIRMED" ] || { echo "FAIL: /health still answered 10s after tapping the Eye overlay's stop button"; exit 1; }
+echo "PASS: tapping the AppBot Eye overlay's stop control stopped McpServer (disconnecting every AI)"
+tap_by_resid_required "home_mcp_switch"
+sleep 3
+curl -s -m 5 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer did not come back up after restarting it"; exit 1; }
+echo "PASS: McpServer restarted normally after the Eye overlay's stop control"
+
+# YouTube Skip-ad presser (first automation, step 7 of the howto): debug-fixture mode makes
+# AppBotA11yService treat ANY foreground window in this debug app as an eligible target, so the
+# press mechanic is proven without a real YouTube install. Elapsed time is measured from the
+# fixture's own launch to the button's text actually changing to "Skipped", not just from toggling
+# the feature on -- the "within one second" proof the owner asked for.
+adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true
+sleep 1
+# settings_skip_ad_switch lives on the Settings screen; navigate there first if Home is showing.
+if ! tap_by_resid "settings_skip_ad_switch"; then
+  tap_by_resid_required "home_settings_button"
+  sleep 1
+  tap_by_resid_required "settings_skip_ad_switch"
+  tap_by_resid_required "settings_back_button"
+fi
+sleep 1
+SKIP_AD_START_MS=$(($(date +%s%N) / 1000000))
+adb shell am start -n $PKG/$NS.DebugSkipAdFixtureActivity
+SKIP_AD_PRESSED=""
+for i in $(seq 1 20); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui_skip.xml >/dev/null 2>&1 || true
+  if grep -q "Skipped" ui_skip.xml 2>/dev/null; then
+    SKIP_AD_PRESSED=1
+    break
+  fi
+  sleep 0.1
+done
+SKIP_AD_END_MS=$(($(date +%s%N) / 1000000))
+SKIP_AD_ELAPSED_MS=$((SKIP_AD_END_MS - SKIP_AD_START_MS))
+echo "skip-ad fixture: pressed=${SKIP_AD_PRESSED:-no}, elapsed ${SKIP_AD_ELAPSED_MS}ms"
+[ -n "$SKIP_AD_PRESSED" ] || { echo "FAIL: skip-ad fixture button was never pressed"; cat ui_skip.xml 2>/dev/null; exit 1; }
+[ "$SKIP_AD_ELAPSED_MS" -lt 1000 ] || { echo "FAIL: skip-ad press took ${SKIP_AD_ELAPSED_MS}ms, want <1000ms"; exit 1; }
+echo "PASS: YouTube Skip-ad fixture button pressed within one second (${SKIP_AD_ELAPSED_MS}ms)"
+SKIP_AD_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
+printf '%s' "$SKIP_AD_HEALTH" | python3 -c "
+import json, sys
+h = json.load(sys.stdin)
+assert h['skipAd']['enabled'] is True, h['skipAd']
+assert h['skipAd']['pressCount'] >= 1, h['skipAd']
+print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
+"
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 1
+dismiss_anr_and_relaunch
+tap_by_resid "consent_continue_button" || true
+sleep 1
 
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
@@ -283,6 +393,67 @@ h = json.load(sys.stdin)
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health through the tunnel'
 "
 echo "PASS: remote connection proven end to end through the public tunnel URL (401 without token, six tools and token-free /health with it)"
+
+# Cloudflare free-tier relay spec (step 3): CI uses at most one quick tunnel per job, reused
+# across every check above rather than re-created -- the toggle on Home was only ever tapped
+# once in this whole script, and TunnelManager.startCount persists across this run to prove it.
+TUNNEL_START_COUNT="$(curl -s http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["tunnel"]["startCount"])')"
+echo "tunnel start count this run: $TUNNEL_START_COUNT"
+[ "$TUNNEL_START_COUNT" = "1" ] || { echo "FAIL: expected exactly 1 tunnel creation this run, got $TUNNEL_START_COUNT"; exit 1; }
+echo "PASS: exactly one quick tunnel created this run"
+
+# SSE live events (step 3): one stream per AI session, pushes coalesced to at most once/sec, a
+# keepalive comment line on an otherwise-idle connection -- proven over loopback (deterministic;
+# the public end-to-end path for /mcp and /health is already proven above through the live
+# tunnel). A real client reconnecting after a drop just repeats this same GET; nothing server-side
+# needs to remember a prior connection.
+echo "--- SSE live-events proof (GET /mcp/events) ---"
+python3 - "$TOKEN" <<'PY'
+import socket
+import sys
+import time
+
+token = sys.argv[1]
+sock = socket.create_connection(("127.0.0.1", 8765), timeout=5)
+sock.sendall(f"GET /mcp/events HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {token}\r\n\r\n".encode())
+sock.settimeout(70)
+
+buf = b""
+headers_done = False
+status_line = None
+data_events = 0
+keepalives = 0
+start = time.time()
+deadline = start + 65
+while time.time() < deadline:
+    try:
+        chunk = sock.recv(4096)
+    except socket.timeout:
+        break
+    if not chunk:
+        break
+    buf += chunk
+    if not headers_done:
+        if b"\r\n\r\n" not in buf:
+            continue
+        head, buf = buf.split(b"\r\n\r\n", 1)
+        status_line = head.split(b"\r\n", 1)[0].decode()
+        headers_done = True
+    while b"\n\n" in buf:
+        frame, buf = buf.split(b"\n\n", 1)
+        if frame.startswith(b"data:"):
+            data_events += 1
+        elif frame.strip().startswith(b":"):
+            keepalives += 1
+sock.close()
+elapsed = time.time() - start
+print(f"SSE status line: {status_line}")
+print(f"SSE idle window: {elapsed:.0f}s, data_events={data_events}, keepalives={keepalives}")
+assert status_line is not None and status_line.startswith("HTTP/1.1 200"), status_line
+assert keepalives >= 1, "expected at least one keepalive line within a ~65s idle window (keepalive interval is 45s)"
+assert data_events <= 2, f"expected at most the initial snapshot push while idle, got {data_events}"
+print("PASS: SSE stream pushed its initial snapshot, then only keepalive traffic while idle -- no polling")
+PY
 
 # Auto-update: prove the real Android-side mechanics (version compare, download, sha256 verify,
 # installer-trigger) without depending on a real "newer" GitHub release existing. The already-

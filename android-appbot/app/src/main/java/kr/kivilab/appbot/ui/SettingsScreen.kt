@@ -18,6 +18,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -50,6 +51,7 @@ data class SessionUi(
 fun SettingsScreen(
     onBack: () -> Unit,
     endpoint: String,
+    eventsEndpoint: String,
     tunnelUrl: String?,
     tunnelErrorText: String?,
     tokens: List<TokenUi>,
@@ -57,6 +59,9 @@ fun SettingsScreen(
     onAddToken: (name: String) -> Unit,
     onRevokeToken: (TokenUi) -> Unit,
     sessions: List<SessionUi>,
+    skipAdEnabled: Boolean,
+    skipAdPressCount: Int,
+    onSkipAdToggle: (Boolean) -> Unit,
     statusJsonText: String,
     onCheckStatus: () -> Unit,
     onCopyStatus: () -> Unit,
@@ -77,7 +82,7 @@ fun SettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { ConnectionInfoCard(endpoint, tunnelUrl, tunnelErrorText) }
+            item { ConnectionInfoCard(endpoint, eventsEndpoint, tunnelUrl, tunnelErrorText) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
             items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
             item { AddTokenCard(onAddToken) }
@@ -87,6 +92,8 @@ fun SettingsScreen(
             } else {
                 items(sessions) { SessionCard(it) }
             }
+            item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
+            item { SkipAdCard(skipAdEnabled, skipAdPressCount, onSkipAdToggle) }
             item {
                 StatusCard(statusJsonText, onCheckStatus, onCopyStatus)
             }
@@ -95,12 +102,14 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ConnectionInfoCard(endpoint: String, tunnelUrl: String?, tunnelErrorText: String?) {
+private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String, tunnelUrl: String?, tunnelErrorText: String?) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.settings_connection_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.home_endpoint_title), style = MaterialTheme.typography.bodySmall)
             SelectionContainer { Text(endpoint, style = MaterialTheme.typography.bodyMedium) }
+            Text(stringResource(R.string.settings_events_endpoint_title), style = MaterialTheme.typography.bodySmall)
+            SelectionContainer { Text(eventsEndpoint, style = MaterialTheme.typography.bodyMedium) }
             if (tunnelUrl != null || tunnelErrorText != null) {
                 HorizontalDivider()
                 Text(stringResource(R.string.tunnel_title), style = MaterialTheme.typography.bodySmall)
@@ -168,6 +177,30 @@ private fun SessionCard(session: SessionUi) {
             Text(
                 stringResource(R.string.settings_session_tool_calls, session.toolCallCount),
                 style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkipAdCard(enabled: Boolean, pressCount: Int, onToggle: (Boolean) -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.settings_skip_ad_label), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.settings_skip_ad_press_count, pressCount),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = onToggle,
+                modifier = Modifier.testTag("settings_skip_ad_switch"),
             )
         }
     }

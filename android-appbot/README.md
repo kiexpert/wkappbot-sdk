@@ -83,11 +83,37 @@ anything silently, and requires "install unknown apps" to be allowed for WKAppBo
 release), whether the Accessibility Service is enabled and actually bound, the inferred restricted
 settings state, battery optimization exemption, notification permission, whether the foreground
 service and MCP port are up, uptime, the last tool call's time and error if any, the remote
-connection tunnel's own `{state, url, error}`, and the auto-updater's own installed/latest version,
-last check time, and last error. It never includes the bearer token.
+connection tunnel's own `{state, url, error, startCount}`, the auto-updater's own installed/latest
+version, last check time and last error, per-AI token count and live sessions, whether the AppBot
+Eye overlay is showing, and the Skip-ad automation's own `{enabled, pressCount}`. It never includes
+the bearer token.
 
 In the app, tap **상태 점검** (status check) to see the same JSON, and **상태 복사** (copy status)
-to copy it to the clipboard for pasting elsewhere.
+to copy it to the clipboard for pasting elsewhere. Technical detail like this, the MCP/events
+endpoints, and per-AI tokens live on the **설정** (Settings) screen, reachable from Home; Home
+itself keeps only the three service toggles, the AppBot Eye overlay toggle, the setup checklist,
+and the version/update footer.
+
+## Live events (SSE)
+
+`GET /mcp/events` (same bearer token as `/mcp`) is a `text/event-stream`: one stream per AI
+session, pushing the same live state `/health` exposes (sessions, tunnel, Eye overlay, Skip-ad)
+whenever it changes, coalesced to at most once a second, with a keepalive comment line every
+30–60s so a client watching the stream never needs to poll. A dropped connection just reconnects
+with the same `GET`; nothing server-side needs to remember a prior stream.
+
+## AppBot Eye overlay
+
+A small floating overlay (needs the "draw over other apps" permission, toggled from Home) showing
+which AI is connected and what it last did, with a tap-to-stop control that stops the MCP server —
+disconnecting every AI at once, the same kill switch as the MCP notification's own Stop action.
+
+## YouTube Skip-ad (first automation)
+
+Switched on from **설정** (Settings): while YouTube is the foreground app, the Accessibility
+Service presses its "Skip ad" button through the accessibility tree the moment it appears — no
+polling, driven purely by the accessibility event stream. A press counter is shown next to the
+switch and in `/health`.
 
 ## Tools
 

@@ -1,0 +1,59 @@
+package kr.kivilab.appbot
+
+import android.content.Context
+
+/**
+ * First automation (kih skill android-appbot-a11y-mcp-app-howto step 7): while YouTube is the
+ * foreground app and this is switched on, press its "Skip ad" button through the accessibility
+ * tree the moment it appears. AppBotA11yService calls [maybeSkip] from onAccessibilityEvent;
+ * everything else here is just the persisted toggle, press counter, and the debug-only fixture
+ * override CI uses to prove the one-second press latency without a real YouTube install.
+ */
+object YoutubeSkipAd {
+
+    const val YOUTUBE_PACKAGE = "com.google.android.youtube"
+
+    private const val KEY_ENABLED = "skip_ad_enabled"
+    private const val KEY_PRESS_COUNT = "skip_ad_press_count"
+    private const val KEY_DEBUG_FIXTURE_MODE = "debug_skip_ad_fixture_mode"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+
+    fun isEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_ENABLED, false)
+
+    fun setEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    fun pressCount(ctx: Context): Int = prefs(ctx).getInt(KEY_PRESS_COUNT, 0)
+
+    private fun recordPress(ctx: Context) {
+        prefs(ctx).edit().putInt(KEY_PRESS_COUNT, pressCount(ctx) + 1).apply()
+    }
+
+    /**
+     * Debug builds only: when set, [targetPackageMatches] accepts ANY foreground package, not
+     * just YouTube's. Lets CI prove the press mechanic against a small fixture Activity inside
+     * this very (debug) app, since the real YouTube app isn't installed on the CI emulator image.
+     * DeviceChecks.isDebugBuild gates this off entirely in a release build, same pattern as
+     * UpdateManager's own debug base-url override.
+     */
+    fun setDebugFixtureMode(ctx: Context, enabled: Boolean) {
+        if (!DeviceChecks.isDebugBuild(ctx)) return
+        prefs(ctx).edit().putBoolean(KEY_DEBUG_FIXTURE_MODE, enabled).apply()
+    }
+
+    private fun debugFixtureMode(ctx: Context): Boolean =
+        DeviceChecks.isDebugBuild(ctx) && prefs(ctx).getBoolean(KEY_DEBUG_FIXTURE_MODE, false)
+
+    fun targetPackageMatches(ctx: Context, packageName: String?): Boolean =
+        packageName == YOUTUBE_PACKAGE || debugFixtureMode(ctx)
+
+    /** Scans the active window for a clickable "skip ad" node and clicks it. True if one was pressed. */
+    fun maybeSkip(ctx: Context, service: AppBotA11yService): Boolean {
+        if (!isEnabled(ctx)) return false
+        val pressed = service.clickByText("skip ad")
+        if (pressed) recordPress(ctx)
+        return pressed
+    }
+}

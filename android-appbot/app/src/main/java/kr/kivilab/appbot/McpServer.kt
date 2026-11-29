@@ -68,13 +68,33 @@ class McpServer : Service() {
                 .put("uptimeSeconds", if (svc != null) (System.currentTimeMillis() - svc.startTimeMs) / 1000 else 0)
                 .put("lastToolCallAtEpochMs", svc?.lastToolCallAtMs ?: JSONObject.NULL)
                 .put("lastToolCallError", svc?.lastToolCallError ?: JSONObject.NULL)
-                .put("tunnel", TunnelManager.statusJson())
+                .put("tunnel", TunnelManager.statusJson(ctx))
                 .put("update", UpdateManager.statusJson(ctx))
                 // Per-AI identity (step 7): named tokens and their live sessions. Never the token
                 // values themselves -- see ClientSessions.sessionsJson()'s own doc comment.
                 .put("tokenCount", ClientSessions.list(ctx).size)
                 .put("sessions", ClientSessions.sessionsJson())
+                .put("eyeOverlayShowing", EyeOverlayService.isShowing)
+                .put("skipAd", JSONObject()
+                    .put("enabled", YoutubeSkipAd.isEnabled(ctx))
+                    .put("pressCount", YoutubeSkipAd.pressCount(ctx)))
         }
+
+        /**
+         * Same live state as [buildHealthJson], but just the pieces that change while an AI is
+         * connected -- what GET /mcp/events (step 3's SSE stream) actually pushes. A separate
+         * function, not a reuse of buildHealthJson, because the event stream must never re-run
+         * buildHealthJson's device-permission checks (Settings.Secure reads, PackageManager
+         * calls) on every poll tick; this is the live-only subset, cheap enough to call every
+         * few hundred milliseconds.
+         */
+        fun buildEventsJson(ctx: Context): JSONObject = JSONObject()
+            .put("sessions", ClientSessions.sessionsJson())
+            .put("tunnel", TunnelManager.statusJson(ctx))
+            .put("eyeOverlayShowing", EyeOverlayService.isShowing)
+            .put("skipAd", JSONObject()
+                .put("enabled", YoutubeSkipAd.isEnabled(ctx))
+                .put("pressCount", YoutubeSkipAd.pressCount(ctx)))
     }
 
     private var server: ServerSocket? = null
@@ -175,6 +195,16 @@ class McpServer : Service() {
                 respond(writer, 200, buildHealthJson(this).toString(), "application/json")
                 return
             }
+            if (requestLine.startsWith("GET /mcp/events ")) {
+                val auth = headers["authorization"]
+                val presented = if (auth != null && auth.startsWith("Bearer ")) auth.removePrefix("Bearer ") else null
+                if (presented == null || !ClientSessions.isValid(this, presented)) {
+                    respond(writer, 401, "")
+                    return
+                }
+                handleSse(c, writer, presented)
+                return
+            }
             if (!requestLine.startsWith("POST /mcp ")) {
                 respond(writer, 404, "")
                 return
@@ -187,6 +217,46 @@ class McpServer : Service() {
             }
             val reply = dispatch(String(body, 0, read), presented)
             if (reply == null) respond(writer, 202, "") else respond(writer, 200, reply.toString(), "application/json")
+        }
+    }
+
+    /**
+     * One SSE stream per AI session (step 3 of the Cloudflare free-tier relay spec): keeps the
+     * socket open and pushes [McpServer.buildEventsJson] whenever it changes, but never more than
+     * once per second -- several state changes in the same second coalesce into the next push,
+     * never a burst. A `: keepalive` comment line goes out every 45s of otherwise-idle connection
+     * (inside the free-tier spec's 30-60s band) so the tunnel's own idle timeout never fires and a
+     * client watching the stream can tell it's still alive without ever polling. No bearer token
+     * is ever written into this stream; the caller (handle()) already validated it before this
+     * call, same as every other authenticated route.
+     */
+    private fun handleSse(c: Socket, writer: BufferedWriter, token: String) {
+        writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
+        writer.flush()
+        ClientSessions.recordActivity(this, token)
+        var lastPayload: String? = null
+        var lastSentAtMs = 0L
+        val minPushIntervalMs = 1_000L
+        val keepaliveIntervalMs = 45_000L
+        try {
+            while (running && !c.isClosed) {
+                val payload = buildEventsJson(this).toString()
+                val now = System.currentTimeMillis()
+                if (payload != lastPayload && now - lastSentAtMs >= minPushIntervalMs) {
+                    writer.write("data: $payload\n\n")
+                    writer.flush()
+                    lastPayload = payload
+                    lastSentAtMs = now
+                } else if (now - lastSentAtMs >= keepaliveIntervalMs) {
+                    writer.write(": keepalive\n\n")
+                    writer.flush()
+                    lastSentAtMs = now
+                }
+                Thread.sleep(500)
+            }
+        } catch (_: Exception) {
+            // Client disconnected (or the server is shutting down) -- same as any other socket
+            // read/write failure elsewhere in this class, this just ends the stream quietly.
         }
     }
 
