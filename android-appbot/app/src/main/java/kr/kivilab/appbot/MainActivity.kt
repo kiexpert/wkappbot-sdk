@@ -178,12 +178,18 @@ class MainActivity : ComponentActivity() {
     }
 
     // singleTask routes a later launch here instead of a fresh onCreate; CI's debug-only overrides
-    // (see applyDebugIntentOverrides) need both paths to actually reach the running Activity.
+    // (see applyDebugIntentOverrides) need both paths to actually reach the running Activity. The
+    // recheck only fires when THIS intent actually carries that override -- an ordinary reopen
+    // (launcher icon, task switcher, or this activity's own "return to Home" after dismissing a
+    // dialog) must not silently re-run check/download/install-prompt every single time; onCreate,
+    // onResume's AWAITING_PERMISSION resume, the daily WorkManager and the Settings button already
+    // cover every real update-check trigger.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val hasDebugUpdateOverride = intent.hasExtra("debug_update_base_url")
         applyDebugIntentOverrides(intent)
-        UpdateManager.checkNow(this)
+        if (hasDebugUpdateOverride) UpdateManager.checkNow(this)
         refreshAll()
     }
 
