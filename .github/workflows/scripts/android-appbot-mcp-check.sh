@@ -655,7 +655,8 @@ done
 echo "PASS: settings_update_install_button is enabled once a newer release is known"
 
 INSTALLED_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
-echo "installed versionCode before the button tap: $INSTALLED_BEFORE"
+LAST_UPDATE_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*lastUpdateTime=\(.*\)/\1/p' | head -1)"
+echo "installed versionCode before the button tap: $INSTALLED_BEFORE (lastUpdateTime=$LAST_UPDATE_BEFORE)"
 # The loop above already scrolled this exact node into view and left a fresh dump reflecting it,
 # so a plain tap_by_resid (no further scrolling) finds it reliably here.
 tap_by_resid "settings_update_install_button" || { echo "FAIL: settings_update_install_button not tappable after being found enabled"; exit 1; }
@@ -682,18 +683,35 @@ tap_by_resid "android:id/button1" || tap_if_present "UPDATE" || tap_if_present "
 # The fake version.json's 999999 is only ever metadata UpdateManager compares against -- the APK
 # bytes actually being installed are this very job's own real debug build (reused on purpose, see
 # the comment above), so dumpsys will correctly keep reporting ITS real versionCode, never 999999.
-# InstallPhase.DONE (set by UpdateInstallReceiver on the system's own STATUS_SUCCESS callback) is
-# the real, specific signal that this exact install actually completed, not just that the
-# confirmation screen appeared -- read it from /health rather than asserting a fake number.
-INSTALL_PHASE_AFTER=""
+#
+# Run 46278697546: a REAL completed update (unlike the earlier canceled automatic one) replaces
+# this app's own running process -- PackageManager tears down every component of the package
+# being replaced, which kills McpServer (the HTTP server /health itself depends on) along with
+# it. UpdateManager.installPhase is an in-memory field with no persistence, so DONE, even if
+# UpdateInstallReceiver's onReceive sets it, exists only in that same dying process for an
+# unobservably brief window before the kill -- polling /health afterward can never reliably
+# catch it (confirmed: installPhase read back as '', meaning /health itself stopped answering,
+# not that the field held some other value). Proof needs to survive the process going away, so
+# use PackageManager's own lastUpdateTime (an OS-level fact, outside the app's process) instead.
+LAST_UPDATE_AFTER=""
 for i in $(seq 1 30); do
-  INSTALL_PHASE_AFTER="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("installPhase",""))' 2>/dev/null || true)"
-  [ "$INSTALL_PHASE_AFTER" = "DONE" ] && break
+  LAST_UPDATE_AFTER="$(adb shell dumpsys package $PKG 2>/dev/null | tr -d '\r' | sed -n 's/.*lastUpdateTime=\(.*\)/\1/p' | head -1)"
+  [ -n "$LAST_UPDATE_AFTER" ] && [ "$LAST_UPDATE_AFTER" != "$LAST_UPDATE_BEFORE" ] && break
   sleep 1
 done
-[ "$INSTALL_PHASE_AFTER" = "DONE" ] || { echo "FAIL: update.installPhase is still '$INSTALL_PHASE_AFTER' after tapping through the install confirmation, expected DONE"; exit 1; }
+[ -n "$LAST_UPDATE_AFTER" ] && [ "$LAST_UPDATE_AFTER" != "$LAST_UPDATE_BEFORE" ] || { echo "FAIL: PackageManager's lastUpdateTime for $PKG never changed after tapping through the install confirmation (still '$LAST_UPDATE_AFTER')"; exit 1; }
 INSTALLED_AFTER="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
-echo "PASS: installPhase reached DONE after tapping Settings' install button through to completion (installed versionCode before=$INSTALLED_BEFORE after=$INSTALLED_AFTER -- same real build both times, the fake 999999 was only ever UpdateManager's own comparison metadata)"
+echo "PASS: PackageManager's lastUpdateTime for $PKG advanced ($LAST_UPDATE_BEFORE -> $LAST_UPDATE_AFTER) after tapping Settings' install button through to completion (installed versionCode before=$INSTALLED_BEFORE after=$INSTALLED_AFTER -- same real build both times, the fake 999999 was only ever UpdateManager's own comparison metadata)"
+# McpServer died with the old process; the owner's own update-button UX otherwise relies on it
+# staying usable, so bring the app (and the service the rest of this script still needs) back
+# the same way a real user would -- reopen it and retoggle the MCP switch.
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 3
+dismiss_anr_and_relaunch
+tap_by_resid "consent_continue_button" || true
+sleep 1
+tap_by_resid_required "home_mcp_switch"
+sleep 3
 
 # Cleanup only, not a workaround: the Eye overlay proof above deliberately leaves it running
 # through every later tap in this script to prove touches pass through it; turn it off now that
