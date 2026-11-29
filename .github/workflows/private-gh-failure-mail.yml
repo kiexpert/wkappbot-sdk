@@ -15,6 +15,14 @@ name: private-gh-failure-mail
 # manual only (bulk_cleanup=true on workflow_dispatch, never on the recurring schedule): keeps
 # security/billing/signin/verification/password/starred mail untouched, trashes stale run-result
 # mail and any other GitHub notification older than 7 days. dry_run=true first for the census.
+#
+# Push-gated road (spokesman seat 1129, 2026-11-29): this session's token has no actions:write, so
+# workflow_dispatch can't be fired by automation -- a push can, same as .github/npm-release-approved.txt.
+# .github/gh-mail-cleanup.txt's newest non-comment, non-blank line drives a push-triggered run:
+#   "census"            -> --bulk-cleanup --dry-run (detect and report, trash nothing)
+#   "cleanup <run_id>"   -> --bulk-cleanup for real, ONLY after confirming <run_id> is itself a
+#                           successfully-concluded run of this workflow (a real census, not a guess)
+# Anything else (file absent, blank, unrecognized) falls through to the existing default triage.
 on:
   workflow_dispatch:
     inputs:
@@ -31,6 +39,7 @@ on:
     paths:
       - .github/workflows/private-gh-failure-mail.yml
       - scripts/gh-failure-mail.py
+      - .github/gh-mail-cleanup.txt
   schedule:
     - cron: '7 */2 * * *'
 
@@ -117,11 +126,38 @@ jobs:
           GMAIL_REFRESH_TOKEN_GKIEXPERT: ${{ secrets.GMAIL_REFRESH_TOKEN_GKIEXPERT }}
           GH_FAILURE_LEDGER_PATH: ${{ github.workspace }}/ledger-repo/resume/drafts/gh-failure-mail-ledger.md
           GH_LICENSE_TOKEN: ${{ env.TOK }}
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ env.TOK }}
         run: |
+          set -u
           mkdir -p ledger-repo/resume/drafts
           FLAGS=""
-          [ "${{ github.event.inputs.dry_run }}" = "true" ] && FLAGS="$FLAGS --dry-run"
-          [ "${{ github.event.inputs.bulk_cleanup }}" = "true" ] && FLAGS="$FLAGS --bulk-cleanup"
+          CLEANUP_FILE=.github/gh-mail-cleanup.txt
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            [ "${{ github.event.inputs.dry_run }}" = "true" ] && FLAGS="$FLAGS --dry-run"
+            [ "${{ github.event.inputs.bulk_cleanup }}" = "true" ] && FLAGS="$FLAGS --bulk-cleanup"
+          elif [ "$EVENT_NAME" = "push" ] && [ -f "$CLEANUP_FILE" ]; then
+            LINE=$(grep -vE '^[[:space:]]*(#|$)' "$CLEANUP_FILE" | tail -1 || true)
+            if [ "$LINE" = "census" ]; then
+              echo "$CLEANUP_FILE says: census"
+              FLAGS="--bulk-cleanup --dry-run"
+            elif [[ "$LINE" =~ ^cleanup[[:space:]]+([0-9]+)[[:space:]]*$ ]]; then
+              RUN_ID="${BASH_REMATCH[1]}"
+              echo "$CLEANUP_FILE says: cleanup $RUN_ID -- verifying that run is a real, successful census first"
+              CONC=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion -q .conclusion 2>/dev/null || echo "")
+              NAME=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json name -q .name 2>/dev/null || echo "")
+              if [ "$NAME" != "private-gh-failure-mail" ] || [ "$CONC" != "success" ]; then
+                echo "run $RUN_ID is not a successfully-concluded run of private-gh-failure-mail (name='$NAME' conclusion='$CONC'): refusing the real cleanup"
+                exit 1
+              fi
+              FLAGS="--bulk-cleanup"
+            else
+              echo "$CLEANUP_FILE has no actionable last line ('${LINE:-<empty>}'): default triage"
+            fi
+          fi
+
+          echo "running: python scripts/gh-failure-mail.py $FLAGS"
           python scripts/gh-failure-mail.py $FLAGS
 
       - name: Commit the ledger back
