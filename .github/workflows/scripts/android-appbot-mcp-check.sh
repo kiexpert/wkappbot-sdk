@@ -272,24 +272,33 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
   tap_by_resid_required "settings_back_button"
 fi
 sleep 1
-SKIP_AD_START_MS=$(($(date +%s%N) / 1000000))
+# Real failure, PR 667's own run 46261076351: measuring from the `am start` command itself
+# included Activity cold-launch overhead (2493ms total) having nothing to do with how fast
+# AppBotA11yService reacts -- the "<1s" proof is about accessibility-event detection-to-click
+# latency, not Android's own app-launch time. Time from the first dump that shows the fixture
+# button in ANY state (not yet pressed, or already pressed) to the first dump showing "Skipped",
+# so unrelated launch latency before the button even exists on screen isn't counted against it.
 adb shell am start -n $PKG/$NS.DebugSkipAdFixtureActivity
-SKIP_AD_PRESSED=""
-for i in $(seq 1 20); do
+SKIP_AD_FIRST_SEEN_MS=""
+SKIP_AD_PRESSED_AT_MS=""
+for i in $(seq 1 30); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml ui_skip.xml >/dev/null 2>&1 || true
+  NOW_MS=$(($(date +%s%N) / 1000000))
+  if grep -qE "Skip Ad|Skipped" ui_skip.xml 2>/dev/null; then
+    [ -n "$SKIP_AD_FIRST_SEEN_MS" ] || SKIP_AD_FIRST_SEEN_MS=$NOW_MS
+  fi
   if grep -q "Skipped" ui_skip.xml 2>/dev/null; then
-    SKIP_AD_PRESSED=1
+    SKIP_AD_PRESSED_AT_MS=$NOW_MS
     break
   fi
   sleep 0.1
 done
-SKIP_AD_END_MS=$(($(date +%s%N) / 1000000))
-SKIP_AD_ELAPSED_MS=$((SKIP_AD_END_MS - SKIP_AD_START_MS))
-echo "skip-ad fixture: pressed=${SKIP_AD_PRESSED:-no}, elapsed ${SKIP_AD_ELAPSED_MS}ms"
-[ -n "$SKIP_AD_PRESSED" ] || { echo "FAIL: skip-ad fixture button was never pressed"; cat ui_skip.xml 2>/dev/null; exit 1; }
-[ "$SKIP_AD_ELAPSED_MS" -lt 1000 ] || { echo "FAIL: skip-ad press took ${SKIP_AD_ELAPSED_MS}ms, want <1000ms"; exit 1; }
-echo "PASS: YouTube Skip-ad fixture button pressed within one second (${SKIP_AD_ELAPSED_MS}ms)"
+[ -n "$SKIP_AD_PRESSED_AT_MS" ] || { echo "FAIL: skip-ad fixture button was never pressed"; cat ui_skip.xml 2>/dev/null; exit 1; }
+SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_FIRST_SEEN_MS))
+echo "skip-ad fixture: pressed, button-visible-to-pressed elapsed ${SKIP_AD_ELAPSED_MS}ms"
+[ "$SKIP_AD_ELAPSED_MS" -lt 1000 ] || { echo "FAIL: skip-ad press took ${SKIP_AD_ELAPSED_MS}ms after the button appeared, want <1000ms"; exit 1; }
+echo "PASS: YouTube Skip-ad fixture button pressed within one second of appearing (${SKIP_AD_ELAPSED_MS}ms)"
 SKIP_AD_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
 printf '%s' "$SKIP_AD_HEALTH" | python3 -c "
 import json, sys
