@@ -64,5 +64,8 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.work:work-runtime:2.12.0")
+    // Pinned below 2.10.0: that version onward is compiled against SDK 35 and refuses to link
+    // against this project's compileSdk 34 / AGP 8.5.2 (confirmed via a real CI build failure --
+    // "requires ... compile against version 35 or later", "requires Android Gradle plugin 8.6.0").
+    implementation("androidx.work:work-runtime:2.9.1")
 }
