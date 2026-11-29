@@ -34,6 +34,20 @@ android {
     }
 
     buildTypes {
+        debug {
+            // A debug build is always signed with a fresh, throwaway key every CI run (and every
+            // local machine's own ~/.android/debug.keystore) -- never the stable release key. Same
+            // applicationId as release would make Android treat a debug sideload and a later
+            // release install as upgrades of the SAME app, which it then refuses outright
+            // ("App not installed", no visible reason) the moment their signers ever differ --
+            // confirmed on the owner's phone (2026-11-29) and reproduced here: appbot-debug.apk's
+            // real signer is "CN=Android Debug, O=Android, C=US", freshly minted every build;
+            // appbot-release.apk's is the one stable "CN=AppBot, OU=wkappbot-sdk, O=kiexpert, C=KR"
+            // key. A separate applicationId makes debug and release two independent apps that can
+            // never collide on signature -- only ever install the release build for anything meant
+            // to persist or auto-update.
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = false
             if (releaseKeystorePath != null) {

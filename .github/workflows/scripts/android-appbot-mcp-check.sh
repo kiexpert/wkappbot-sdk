@@ -2,7 +2,14 @@
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
 # and asserts tools/list (six tools) with the bearer token and HTTP 401 without it.
 set -eu
-PKG=kr.kivilab.appbot
+# This script only ever installs the debug APK (build-apk / assembleDebug); debug now carries its
+# own applicationIdSuffix (".debug", see app/build.gradle.kts) so it never collides with the
+# stable-signed release package on signature. PKG is the installed package (what adb pm/dumpsys/
+# run-as/appops/am -n's left side need); NS is the unsuffixed Kotlin/manifest namespace, which
+# applicationIdSuffix does NOT change -- component class names (am -n's right side, and the
+# accessibility-service id) must still resolve against NS, never PKG.
+PKG=kr.kivilab.appbot.debug
+NS=kr.kivilab.appbot
 APK="$(ls apk/*.apk | head -n 1)"
 adb wait-for-device
 adb install -r "$APK"
@@ -58,17 +65,17 @@ dismiss_anr_and_relaunch() {
     echo "ANR dialog detected (attempt $i/3), dismissing and relaunching..."
     tap_if_present "Wait" || tap_if_present "Close app" || true
     sleep 2
-    adb shell am start -n $PKG/.MainActivity
+    adb shell am start -n $PKG/$NS.MainActivity
     sleep 3
   done
 }
 # First launch generates the per-install bearer token.
-adb shell am start -n $PKG/.MainActivity
+adb shell am start -n $PKG/$NS.MainActivity
 sleep 5
 dismiss_anr_and_relaunch
 TOKEN="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | sed -n 's/.*name="token">\([0-9a-f]*\)<.*/\1/p' | tr -d '\r')"
 [ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; exit 1; }
-adb shell settings put secure enabled_accessibility_services $PKG/$PKG.AppBotA11yService
+adb shell settings put secure enabled_accessibility_services $PKG/$NS.AppBotA11yService
 adb shell settings put secure accessibility_enabled 1
 # McpServer is not exported, so start it the way a user does: tap the "Start MCP server" button.
 tap_button() {
@@ -89,7 +96,7 @@ else:
 PY
   adb shell input tap $(cat tap.txt)
 }
-adb shell am start -n $PKG/.MainActivity
+adb shell am start -n $PKG/$NS.MainActivity
 sleep 3
 dismiss_anr_and_relaunch
 # First launch shows a non-cancelable first-run disclosure dialog; dismiss it (best-effort: it may
@@ -220,7 +227,7 @@ HTTP_SERVER_PID=$!
 # its own hard timeout killed the orphaned python3) -- always kill it before leaving, pass or fail.
 trap 'kill "$HTTP_SERVER_PID" 2>/dev/null || true' EXIT
 sleep 1
-adb shell am start -n $PKG/.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
+adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
 sleep 2
 dismiss_anr_and_relaunch
 
