@@ -14,10 +14,25 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
 
+        <!-- DeX / freeform (owner's real device, 2026-11-29): on a connected monitor this app has
+             almost no content, so a maximized window is jarring next to whatever the owner is
+             actually doing (YouTube, etc). resizeableActivity + layout asks DeX/freeform window
+             managers to open it small, bottom-right, instead of full screen, a request the
+             window manager is free to ignore on a phone's own single-window display, where it's a
+             no-op. MainActivity never brings itself forward on its own (see onCreate/onResume/
+             onNewIntent): it opens only when the owner taps the launcher icon or the "server
+             running" notification; AppBot Eye's overlay is the only thing meant to always show. -->
         <activity
             android:name=".MainActivity"
             android:launchMode="singleTask"
+            android:resizeableActivity="true"
             android:exported="true">
+            <layout
+                android:defaultWidth="400dp"
+                android:defaultHeight="720dp"
+                android:minWidth="320dp"
+                android:minHeight="480dp"
+                android:gravity="end|bottom" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

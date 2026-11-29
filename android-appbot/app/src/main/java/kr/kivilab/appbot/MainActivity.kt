@@ -2,6 +2,7 @@ package kr.kivilab.appbot
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -44,6 +45,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
         private const val KEY_NOTIF_REQUESTED = "notif_permission_requested"
+        private const val KEY_A11Y_WIZARD_STEP1_VISITED = "a11y_wizard_step1_visited"
         private const val REQ_NOTIFICATIONS = 1001
         private const val TICK_MS = 500L
     }
@@ -75,6 +77,15 @@ class MainActivity : ComponentActivity() {
     private var eyeOverlayRunning by mutableStateOf(false)
     private var skipAdEnabled by mutableStateOf(false)
     private var skipAdPressCount by mutableStateOf(0)
+    private var restrictedSettingsAllowed by mutableStateOf(false)
+    private var a11yWizardStep1Visited by mutableStateOf(false)
+    // Session-only (not persisted): true once all 3 wizard steps are done and the owner has
+    // tapped its own "확인" button -- lets the wizard show a brief "완료" state on the very
+    // recomposition where a11yEnabled flips true, instead of vanishing in the same frame the
+    // outer `if (!a11yEnabled)` used to gate it on. Initialized from the real state in onCreate
+    // (right after the first refreshAll()) so an already-set-up device never sees it on a plain
+    // cold start.
+    private var a11yWizardDismissed by mutableStateOf(false)
     private var namedTunnelIsSet by mutableStateOf(false)
     private var namedTunnelTokenSuffix by mutableStateOf("")
     private var namedTunnelEnabled by mutableStateOf(true)
@@ -92,7 +103,12 @@ class MainActivity : ComponentActivity() {
         applyDebugIntentOverrides(intent)
         scheduleUpdateChecks()
         UpdateManager.checkNow(this)
+        a11yWizardStep1Visited = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_A11Y_WIZARD_STEP1_VISITED, false)
         refreshAll()
+        // An already-set-up device must never see the wizard (or its "완료" banner) pop up on a
+        // plain cold start -- only a device that is actually mid-setup needs it.
+        a11yWizardDismissed = a11yEnabled
 
         setContent {
             AppBotTheme {
@@ -106,7 +122,13 @@ class MainActivity : ComponentActivity() {
                         Screen.HOME -> HomeScreen(
                             a11yEnabled = a11yEnabled,
                             onA11yRowClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
-                            onOpenAppInfoSettings = ::openAppInfoSettings,
+                            a11yWizardDismissed = a11yWizardDismissed,
+                            a11yWizardStep1Done = a11yWizardStep1Visited,
+                            a11yWizardStep2Done = restrictedSettingsAllowed,
+                            onA11yWizardStep1 = ::onA11yWizardStep1,
+                            onA11yWizardStep2 = ::openAppInfoSettings,
+                            onA11yWizardStep3 = ::onA11yWizardStep3,
+                            onA11yWizardDone = { a11yWizardDismissed = true },
                             mcpRunning = mcpRunning,
                             onMcpToggle = ::onMcpToggle,
                             tunnelState = tunnelState,
@@ -221,6 +243,7 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshAll() {
         a11yEnabled = DeviceChecks.isAccessibilityServiceEnabled(this)
+        restrictedSettingsAllowed = DeviceChecks.isRestrictedSettingsLifted(this)
         batteryExempt = DeviceChecks.isIgnoringBatteryOptimizations(this)
         notifGranted = DeviceChecks.hasNotificationPermission(this)
         installUnknownApps = DeviceChecks.canInstallUnknownApps(this)
@@ -365,10 +388,48 @@ class MainActivity : ComponentActivity() {
     // actually working. The checks themselves live in DeviceChecks, shared with McpServer's
     // /health route, so the checklist and /health never disagree about the same gate.
 
-    // Shared with the Home screen's own dedicated AccessibilityHelpCard (checklist item 1's
+    // Shared with the Home screen's own dedicated AccessibilityWizardCard (checklist item 1's
     // button does the same thing).
     private fun openAppInfoSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
+    }
+
+    // --- Accessibility wizard (owner's own real-device report, 2026-11-29): Android has no API
+    // for an app to turn its own accessibility service on, so this is the next best thing -- a
+    // 3-step guided card instead of one bare switch. 3 steps because of a real-device quirk
+    // already documented on the checklist: the App Info ⋮ menu's "allow restricted settings"
+    // item sometimes only appears after Accessibility settings has been opened once, so step 1
+    // opens it first (not expected to work yet), step 2 lifts the restriction, step 3 re-opens it
+    // to actually flip the toggle.
+
+    private fun onA11yWizardStep1() {
+        if (!a11yWizardStep1Visited) {
+            a11yWizardStep1Visited = true
+            getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(KEY_A11Y_WIZARD_STEP1_VISITED, true).apply()
+        }
+        openAccessibilityDetailsSettings()
+    }
+
+    private fun onA11yWizardStep3() = openAccessibilityDetailsSettings()
+
+    // "android.settings.ACCESSIBILITY_DETAILS_SETTINGS" (API 26+, AOSP's own
+    // AccessibilityDetailsSettingsFragment) lands directly on AppBot's own toggle instead of the
+    // generic installed-services list -- it's a @hide action with no symbolic Settings.ACTION_*
+    // constant in the public SDK, so it's built from the literal string; Intent.EXTRA_COMPONENT_NAME
+    // (public since API 26) is the extra it reads. Older API levels, an OEM that doesn't support
+    // the details intent, or any other resolution failure fall back to the generic list.
+    private fun openAccessibilityDetailsSettings() {
+        val cn = ComponentName(this, AppBotA11yService::class.java)
+        try {
+            val intent = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+                .putExtra(Intent.EXTRA_COMPONENT_NAME, cn.flattenToString())
+            startActivity(intent)
+            return
+        } catch (_: Exception) {
+            // fall through to the generic list below
+        }
+        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     private fun buildChecklistRows(): List<ChecklistRowUi> = listOf(

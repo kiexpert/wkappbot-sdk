@@ -1,11 +1,13 @@
 package kr.kivilab.appbot
 
+import android.app.AppOpsManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 
 /**
@@ -39,6 +41,21 @@ object DeviceChecks {
 
     /** Needed for UpdateManager's PackageInstaller session to actually offer an install. */
     fun canInstallUnknownApps(ctx: Context): Boolean = ctx.packageManager.canRequestPackageInstalls()
+
+    /**
+     * Android 13+'s Restricted Settings gate has no supported public API to query -- the
+     * "android:access_restricted_settings" app-op string is the best available signal (the same
+     * best-effort technique used elsewhere in the Android dev community for this exact gap); any
+     * failure (OEM difference, a future Android version removing the op) is treated as "still
+     * restricted" rather than ever showing a false checkmark in the accessibility wizard.
+     */
+    fun isRestrictedSettingsLifted(ctx: Context): Boolean = try {
+        val appOps = ctx.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+        val mode = appOps.unsafeCheckOpNoThrow("android:access_restricted_settings", Process.myUid(), ctx.packageName)
+        mode == AppOpsManager.MODE_ALLOWED
+    } catch (_: Exception) {
+        false
+    }
 
     fun appVersionName(ctx: Context): String = try {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "unknown"

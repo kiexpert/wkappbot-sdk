@@ -42,7 +42,13 @@ data class ChecklistRowUi(
 fun HomeScreen(
     a11yEnabled: Boolean,
     onA11yRowClick: () -> Unit,
-    onOpenAppInfoSettings: () -> Unit,
+    a11yWizardDismissed: Boolean,
+    a11yWizardStep1Done: Boolean,
+    a11yWizardStep2Done: Boolean,
+    onA11yWizardStep1: () -> Unit,
+    onA11yWizardStep2: () -> Unit,
+    onA11yWizardStep3: () -> Unit,
+    onA11yWizardDone: () -> Unit,
     mcpRunning: Boolean,
     onMcpToggle: (Boolean) -> Unit,
     tunnelState: TunnelManager.State,
@@ -98,13 +104,22 @@ fun HomeScreen(
             }
             // Owner's own real-device report (2026-11-29): the accessibility toggle alone left
             // them stuck on Android 13+'s Restricted Settings gate, not knowing there even was a
-            // second step. A dedicated, prominent card -- not buried as items 1/2 of the five-row
-            // checklist below -- with both buttons together and the actual tap-order quirk
-            // (some phones only reveal the restricted-settings menu item after the accessibility
-            // toggle has already been tried once). Gone the moment the service connects, same
-            // a11yEnabled state the checklist and ServiceStateCard above already use.
-            if (!a11yEnabled) {
-                item { AccessibilityHelpCard(onOpenAppInfoSettings = onOpenAppInfoSettings, onOpenAccessibilitySettings = onA11yRowClick) }
+            // second step. A dedicated, prominent 3-step wizard -- not buried as items 1/2 of the
+            // five-row checklist below -- gated on a11yWizardDismissed (not a11yEnabled directly)
+            // so it can show one final "완료" state on the same recomposition the service turns
+            // on, instead of vanishing in that same frame.
+            if (!a11yWizardDismissed) {
+                item {
+                    AccessibilityWizardCard(
+                        step1Done = a11yWizardStep1Done,
+                        step2Done = a11yWizardStep2Done,
+                        step3Done = a11yEnabled,
+                        onStep1Click = onA11yWizardStep1,
+                        onStep2Click = onA11yWizardStep2,
+                        onStep3Click = onA11yWizardStep3,
+                        onDoneClick = onA11yWizardDone,
+                    )
+                }
             }
             item {
                 Text(stringResource(R.string.checklist_title), style = MaterialTheme.typography.titleMedium)
@@ -170,23 +185,91 @@ private fun ServiceStateCard(
 }
 
 @Composable
-private fun AccessibilityHelpCard(onOpenAppInfoSettings: () -> Unit, onOpenAccessibilitySettings: () -> Unit) {
+private fun AccessibilityWizardCard(
+    step1Done: Boolean,
+    step2Done: Boolean,
+    step3Done: Boolean,
+    onStep1Click: () -> Unit,
+    onStep2Click: () -> Unit,
+    onStep3Click: () -> Unit,
+    onDoneClick: () -> Unit,
+) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.home_a11y_help_title), style = MaterialTheme.typography.titleMedium)
-            Text(stringResource(R.string.home_a11y_help_guide), style = MaterialTheme.typography.bodySmall)
-            Button(
-                onClick = onOpenAppInfoSettings,
-                modifier = Modifier.fillMaxWidth().testTag("home_a11y_help_step1_button"),
-            ) {
-                Text(stringResource(R.string.home_a11y_help_step1_button))
+            // step3Done (the service actually enabled) is the one terminal signal: Android
+            // itself refuses to add a service to enabled_accessibility_services while Restricted
+            // Settings still blocks it, so a real device can never reach step3Done without step2
+            // already having happened -- step1/step2 stay purely progressive checkmarks, not a
+            // second gate on top of this one, so a CI/debug shortcut that flips the service on
+            // directly (bypassing the UI flow steps 1-2 drive) still correctly reaches "done".
+            if (step3Done) {
+                Text(
+                    stringResource(R.string.home_a11y_wizard_done_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag("home_a11y_wizard_done_title"),
+                )
+                Button(onClick = onDoneClick, modifier = Modifier.fillMaxWidth().testTag("home_a11y_wizard_done_button")) {
+                    Text(stringResource(R.string.home_a11y_wizard_done_button))
+                }
+                return@Card
             }
-            Button(
-                onClick = onOpenAccessibilitySettings,
-                modifier = Modifier.fillMaxWidth().testTag("home_a11y_help_step2_button"),
-            ) {
-                Text(stringResource(R.string.home_a11y_help_step2_button))
-            }
+            Text(stringResource(R.string.home_a11y_wizard_title), style = MaterialTheme.typography.titleMedium)
+            AccessibilityWizardStep(
+                label = stringResource(R.string.home_a11y_wizard_step1_label),
+                hint = stringResource(R.string.home_a11y_wizard_step1_hint),
+                buttonLabel = stringResource(R.string.home_a11y_wizard_step1_button),
+                done = step1Done,
+                labelTestTag = "home_a11y_wizard_step1_label",
+                buttonTestTag = "home_a11y_wizard_step1_button",
+                onClick = onStep1Click,
+            )
+            AccessibilityWizardStep(
+                label = stringResource(R.string.home_a11y_wizard_step2_label),
+                hint = stringResource(R.string.home_a11y_wizard_step2_hint),
+                buttonLabel = stringResource(R.string.home_a11y_wizard_step2_button),
+                done = step2Done,
+                labelTestTag = "home_a11y_wizard_step2_label",
+                buttonTestTag = "home_a11y_wizard_step2_button",
+                onClick = onStep2Click,
+            )
+            AccessibilityWizardStep(
+                label = stringResource(R.string.home_a11y_wizard_step3_label),
+                hint = stringResource(R.string.home_a11y_wizard_step3_hint),
+                buttonLabel = stringResource(R.string.home_a11y_wizard_step3_button),
+                done = step3Done,
+                labelTestTag = "home_a11y_wizard_step3_label",
+                buttonTestTag = "home_a11y_wizard_step3_button",
+                onClick = onStep3Click,
+            )
+            HorizontalDivider()
+            Text(
+                stringResource(R.string.home_a11y_wizard_advanced_note),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("home_a11y_wizard_advanced_note"),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AccessibilityWizardStep(
+    label: String,
+    hint: String,
+    buttonLabel: String,
+    done: Boolean,
+    labelTestTag: String,
+    buttonTestTag: String,
+    onClick: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            label + if (done) " " + stringResource(R.string.checklist_status_done) else "",
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.testTag(labelTestTag),
+        )
+        Text(hint, style = MaterialTheme.typography.bodySmall)
+        Button(onClick = onClick, modifier = Modifier.fillMaxWidth().testTag(buttonTestTag)) {
+            Text(buttonLabel)
         }
     }
 }

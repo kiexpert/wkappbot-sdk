@@ -96,55 +96,10 @@ tap_by_resid_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
-# A loaded CI runner can trigger a Pixel Launcher ANR ("isn't responding") between launches --
-# the launcher's own dialog, unrelated to this app, but it blocks all input until dismissed.
-# Detect it and retry the launch rather than letting one flaky boot fail the whole check.
-dismiss_anr_and_relaunch() {
-  # Real run 46243485109 (2026-11-29, post-merge main build): the ANR fired again right after
-  # "Wait" was tapped, twice in a row -- a sustained-load runner keeps re-tripping the launcher's
-  # own watchdog faster than 3 attempts can clear, not a single blip. Raised to 5 attempts with a
-  # longer settle sleep (3s instead of 2s) before the next check -- still not enough on PR 664's
-  # run 46252957748: the whole 5-attempt budget was exhausted TWICE back to back ("Warning:
-  # Activity not started, intent has been delivered to currently running top-most instance" on
-  # every relaunch shows tapping "Wait" never actually reaches our app -- the launcher itself
-  # stays wedged). Force-stopping the launcher process (not just dismissing its dialog) gives it
-  # an actual clean restart instead of repeatedly re-showing the same stuck ANR.
-  #
-  # Still not enough on main run 46262379380 (2026-11-29, post-merge of PR 667): the 5-attempt
-  # budget was exhausted TWICE back to back again, identical signature, even with force-stop
-  # already in place -- force-stopping nexuslauncher's process doesn't by itself dismiss an ANR
-  # dialog the system has already put on screen above our app; it only stops the process from
-  # re-showing a NEW one on the next launch. Added a HOME keyevent before the relaunch so the
-  # foreground stack is actually cleared (not just the stale dialog's owner process), raised the
-  # budget to 8 attempts, and lengthened the settle sleep to 4s -- a loaded, software-rendered
-  # (swiftshader) emulator is simply slower than the old budget assumed, not a single-blip flake.
-  #
-  # Still recurred on runs 46263284127, 46264865992 and 46265666030 -- including on jobs this
-  # retry loop doesn't even run in (ui-screenshots has its own copy, and still hit the identical
-  # signature), which ruled out retry budget and emulator RAM as the fix entirely: neither
-  # addresses why the dialog appears, only how many times we ask for it to go away. Owner-directed
-  # fix: hide_error_dialogs (set once in anr_guard_settle, before the first launch) stops the
-  # dialog from taking the foreground at all; anr_guard_close_dialogs clears anything that still
-  # rendered before that setting took effect; and after more than half the budget is spent with no
-  # recovery, disabling the launcher entirely removes the one component that keeps wedging --
-  # neither this script nor the app under test ever needs Home's own launcher UI.
-  for i in 1 2 3 4 5 6 7 8; do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
-    grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
-    echo "ANR dialog detected (attempt $i/8), dismissing and relaunching..."
-    tap_if_present "Wait" || tap_if_present "Close app" || true
-    anr_guard_close_dialogs
-    adb shell input keyevent KEYCODE_HOME 2>/dev/null || true
-    adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null || true
-    if [ "$i" -eq 5 ]; then
-      anr_guard_disable_launcher
-    fi
-    sleep 4
-    adb shell am start -n $PKG/$NS.MainActivity
-    sleep 4
-  done
-}
+# dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
+# there 2026-11-29 (spokesman relay) since this script and android-appbot-dex-window-check.sh had
+# grown identical local copies, diverging only in a --display argument the shared version now
+# takes as an optional $1. See that file for the full escalation history.
 # First launch generates the per-install bearer token(s). Step 7 (per-AI identity) replaced the
 # single flat "token" prefs entry with a "named_tokens" JSON array (ClientSessions.kt); take the
 # first entry's token, same as the app's own ClientSessions.ensureAtLeastOne() default.
@@ -163,15 +118,14 @@ print(tokens[0]['token'] if tokens else '', end='')
 ")"
 [ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; echo "$PREFS_XML"; exit 1; }
 
-# Accessibility help card (owner's own real-device report): dismiss the first-run consent screen
+# Accessibility wizard (owner's own real-device report): dismiss the first-run consent screen
 # now, before enabling accessibility via adb below, so Home is reached while the service is
-# genuinely still off -- the one window in this whole script where that's true -- and prove the
-# card is actually there and both buttons actually open system Settings (not just our own app
-# staying on screen), via dumpsys window's own focused-window line -- "mResumedActivity" in
-# `dumpsys activity activities` is gone on this API 34 image (empty grep match, run 46276075827);
-# anr_guard_settle already proved `dumpsys window | grep mCurrentFocus` reliably reports the
-# foreground component on this exact emulator image, so reuse that instead of a second,
-# untested foreground-detection method.
+# genuinely still off -- the one window in this whole script where that's true -- and prove all
+# 3 steps' deep links actually open system Settings (not just our own app staying on screen), via
+# dumpsys window's own focused-window line -- "mResumedActivity" in `dumpsys activity activities`
+# is gone on this API 34 image (empty grep match, run 46276075827); anr_guard_settle already
+# proved `dumpsys window | grep mCurrentFocus` reliably reports the foreground component on this
+# exact emulator image, so reuse that instead of a second, untested foreground-detection method.
 #
 # Run 46277074300 (right after this app's own first-ever cold start on a loaded runner) showed a
 # flat `sleep 2; check once` isn't enough: focus was still on the launcher, meaning Settings'
@@ -184,23 +138,59 @@ wait_for_settings_focus() {
     echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
     sleep 1
   done
+  # Run 46280766330: focus sat on the launcher for the whole 15s poll, not just a slow cold
+  # start -- that's consistent with the deep-link's target activity crashing (hide_error_dialogs
+  # suppresses the dialog, not whatever crash-recovery sends focus back to the launcher). Dump
+  # any crash evidence for our package/the Settings app so the real cause doesn't need guessing.
+  adb logcat -d -t 200 2>/dev/null | grep -iE "FATAL EXCEPTION|AndroidRuntime|kr\.kivilab\.appbot|com\.android\.settings" >&2 || true
   printf '%s' "$top"
   return 1
 }
-echo "--- Accessibility help card proof (service still off) ---"
+echo "--- Accessibility wizard proof (service still off) ---"
 tap_by_resid "consent_continue_button" || true
 sleep 1
-tap_by_resid_required "home_a11y_help_step1_button"
-TOP1="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: 제한된 설정 허용 button did not open system Settings -- $TOP1"; exit 1; }
+tap_by_resid_required "home_a11y_wizard_step1_button"
+TOP1="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: step1 button did not open system Settings -- $TOP1"; exit 1; }
 echo "dumpsys window focus line after step1 tap: $TOP1"
-echo "PASS: 1. 제한된 설정 허용 button opened system Settings"
+echo "PASS: 1. 손쉬운 사용 설정 열어보기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 dismiss_anr_and_relaunch
-tap_by_resid_required "home_a11y_help_step2_button"
-TOP2="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step2 tap: $TOP2"; echo "FAIL: 손쉬운 사용 켜기 button did not open system Settings -- $TOP2"; exit 1; }
+
+# step1's checkmark is a plain persisted "visited" flag -- no OS signal exists for it -- so
+# confirm it actually flipped once tapped. Same scroll-and-retry reasoning as every other
+# LazyColumn-viewport check in this script, in case the label scrolled out of a single dump.
+STEP1_LABEL_TEXT=""
+for i in $(seq 1 6); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null
+  STEP1_LABEL_TEXT="$(python3 -c "
+import xml.etree.ElementTree as ET
+for n in ET.parse('ui.xml').iter('node'):
+    if (n.get('resource-id') or '') == 'home_a11y_wizard_step1_label':
+        print(n.get('text') or '')
+        break
+")"
+  [ -n "$STEP1_LABEL_TEXT" ] && break
+  adb shell input swipe 540 2100 540 500 300
+  sleep 1
+done
+echo "step1 label text: $STEP1_LABEL_TEXT"
+printf '%s' "$STEP1_LABEL_TEXT" | grep -q "완료" || { echo "FAIL: step1's checkmark did not appear after tapping it once"; exit 1; }
+echo "PASS: step1's checkmark appears once tapped"
+
+tap_by_resid_required "home_a11y_wizard_step2_button"
+TOP2="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step2 tap: $TOP2"; echo "FAIL: step2 button did not open system Settings -- $TOP2"; exit 1; }
 echo "dumpsys window focus line after step2 tap: $TOP2"
-echo "PASS: 2. 손쉬운 사용 켜기 button opened system Settings"
+echo "PASS: 2. 앱 정보 열기 button opened system Settings"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+dismiss_anr_and_relaunch
+
+tap_by_resid_required "home_a11y_wizard_step3_button"
+TOP3="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step3 tap: $TOP3"; echo "FAIL: step3 button did not open system Settings -- $TOP3"; exit 1; }
+echo "dumpsys window focus line after step3 tap: $TOP3"
+echo "PASS: 3. 손쉬운 사용 다시 켜기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 dismiss_anr_and_relaunch
@@ -212,11 +202,18 @@ sleep 3
 dismiss_anr_and_relaunch
 # First launch shows a non-cancelable first-run consent screen; dismiss it (best-effort: it may
 # already be gone if this is a later launch of the singleTask activity, or was already dismissed
-# above for the accessibility help card proof).
+# above for the accessibility wizard proof).
 tap_by_resid "consent_continue_button" || true
 sleep 1
-tap_by_resid "home_a11y_help_step1_button" && { echo "FAIL: AccessibilityHelpCard still showing after enabling the service via adb"; exit 1; }
-echo "PASS: AccessibilityHelpCard is gone once the accessibility service is enabled"
+# step3Done (the real accessibility-enabled signal) is the wizard's one terminal gate for its own
+# "완료" screen -- not an AND across all 3 steps -- precisely so this adb shortcut (which
+# bypasses the step1/step2 UI flow entirely) still reaches it; see HomeScreen's own
+# AccessibilityWizardCard comment for why that's also correct on a real device, not just a
+# CI-only workaround.
+tap_by_resid_required "home_a11y_wizard_done_button"
+sleep 1
+tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
+echo "PASS: accessibility wizard is gone once its own done button is tapped"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
 tap_by_resid_required "home_mcp_switch"
 sleep 5
