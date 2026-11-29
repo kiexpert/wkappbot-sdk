@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -65,6 +66,10 @@ android {
         jvmTarget = "17"
     }
 
+    buildFeatures {
+        compose = true
+    }
+
     // The bundled cloudflared binary (jniLibs/<abi>/libcloudflared.so, see
     // .github/workflows/android-appbot-build.yml job fetch-cloudflared) must be a real file on
     // disk so it can be exec'd as a child process, not an uncompressed-in-APK mmap target.
@@ -82,4 +87,11 @@ dependencies {
     // against this project's compileSdk 34 / AGP 8.5.2 (confirmed via a real CI build failure --
     // "requires ... compile against version 35 or later", "requires Android Gradle plugin 8.6.0").
     implementation("androidx.work:work-runtime:2.9.1")
+
+    implementation(platform("androidx.compose:compose-bom:2024.09.03"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.activity:activity-compose:1.9.2")
+    debugImplementation("androidx.compose.ui:ui-tooling")
 }

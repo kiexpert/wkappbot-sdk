@@ -10,12 +10,14 @@ on:
       - "android-appbot/**"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
+      - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
   push:
     branches: [main]
     paths:
       - "android-appbot/**"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
+      - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
 
 permissions:
   contents: read
@@ -328,6 +330,42 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: bash .github/workflows/scripts/android-appbot-mcp-check.sh
+
+  ui-screenshots:
+    name: Compose UI screenshots (light/dark, 360dp)
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-debug-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run emulator and capture screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: OUT=screenshots bash .github/workflows/scripts/android-appbot-screenshot-check.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-ui-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+          retention-days: 30
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
