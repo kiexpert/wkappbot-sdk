@@ -10,12 +10,14 @@ on:
       - "android-appbot/**"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
+      - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
   push:
     branches: [main]
     paths:
       - "android-appbot/**"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
+      - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
 
 permissions:
   contents: read
@@ -186,7 +188,29 @@ jobs:
           done
           echo "no token reaches the target repo"; exit 1
 
+      - name: Refuse to generate if a drop is already pending (closes the race with secret-drop-apply.yml)
+        # Real bug, found 2026-11-29: check-release-secret reads the REPO SECRET, which only exists
+        # once secret-drop-apply.yml has applied a prior drop -- it says nothing about a drop already
+        # sitting on relay/secret-drop, not yet applied. Three main pushes in a 20-minute window on
+        # 2026-11-28 each found has_keystore still false and generated ANOTHER keystore (three total,
+        # confirmed via each run's own "Generate the keystore" timestamp); only the last one happened
+        # to be the one secret-drop-apply.yml eventually applied, and the other two were silently
+        # orphaned. This step clones the relay branch and bails out if ANDROID_RELEASE_KEYSTORE is
+        # already there, so at most one keystore is ever dropped per pending-apply window.
+        run: |
+          set -u
+          rm -rf pending-drop
+          if git clone -q --depth 1 -b relay/secret-drop "https://x-access-token:${TOK}@github.com/${REPO}.git" pending-drop 2>/dev/null; then
+            if [ -f pending-drop/ANDROID_RELEASE_KEYSTORE ]; then
+              echo "a keystore drop is already pending on relay/secret-drop (not yet applied by secret-drop-apply.yml) -- not generating another"
+              echo "SKIP=1" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          fi
+          echo "SKIP=0" >> "$GITHUB_ENV"
+
       - name: Generate the keystore (never printed)
+        if: env.SKIP != '1'
         run: |
           set -eu
           PW="$(openssl rand -base64 24 | tr -d '\n=+/' | cut -c1-32)"
@@ -201,6 +225,7 @@ jobs:
           keytool -list -v -keystore "$RUNNER_TEMP/release.keystore" -storepass "$PW" | grep -E 'SHA256|Valid from'
 
       - name: Drop it for secret-drop-apply.yml to pick up
+        if: env.SKIP != '1'
         run: |
           set -eu
           rm -rf drop
@@ -306,6 +331,42 @@ jobs:
           disable-animations: true
           script: bash .github/workflows/scripts/android-appbot-mcp-check.sh
 
+  ui-screenshots:
+    name: Compose UI screenshots (light/dark, 360dp)
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-debug-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run emulator and capture screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: OUT=screenshots bash .github/workflows/scripts/android-appbot-screenshot-check.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-ui-screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
+          retention-days: 30
+
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
     needs: [build-apk, emulator-mcp, build-release-apk]
@@ -335,7 +396,7 @@ jobs:
           TAG=android-appbot-v0.1.0-debug
           APK="$(ls apk/*.apk | head -n 1)"
           cp "$APK" apk/appbot-debug.apk
-          NOTES="Debug APK of the AppBot Android app (accessibility-driven phone control with a localhost MCP server). Sideload only; built and emulator-verified by CI run ${{ github.run_id }}."
+          NOTES="Debug APK of the WKAppBot Android app (accessibility-driven phone control with a localhost MCP server). Sideload only; built and emulator-verified by CI run ${{ github.run_id }}."
           REL="$(ls apk-release/*.apk 2>/dev/null | head -n 1 || true)"
           if [ -n "$REL" ]; then
             cp "$REL" apk/appbot-release.apk
@@ -358,7 +419,7 @@ jobs:
           fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
-              --title "AppBot Android 0.1.0 (debug build)" \
+              --title "WKAppBot Android 0.1.0 (debug build)" \
               --notes "$NOTES"
           else
             gh release edit "$TAG" --notes "$NOTES"

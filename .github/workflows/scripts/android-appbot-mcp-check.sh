@@ -2,7 +2,23 @@
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
 # and asserts tools/list (six tools) with the bearer token and HTTP 401 without it.
 set -eu
-PKG=kr.kivilab.appbot
+# Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
+# script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
+# runner to self-test it -- this script instead needs the emulator-runner job's adb and the
+# apk/*.apk this repo's own build-apk job produces; neither exists outside that job. No-op
+# successfully rather than fail self-test on an environment it was never meant to run in.
+if ! command -v adb >/dev/null 2>&1; then
+  echo "SKIP: no adb on PATH -- this script only runs inside the android-appbot-build.yml emulator-mcp job"
+  exit 0
+fi
+# This script only ever installs the debug APK (build-apk / assembleDebug); debug now carries its
+# own applicationIdSuffix (".debug", see app/build.gradle.kts) so it never collides with the
+# stable-signed release package on signature. PKG is the installed package (what adb pm/dumpsys/
+# run-as/appops/am -n's left side need); NS is the unsuffixed Kotlin/manifest namespace, which
+# applicationIdSuffix does NOT change -- component class names (am -n's right side, and the
+# accessibility-service id) must still resolve against NS, never PKG.
+PKG=kr.kivilab.appbot.debug
+NS=kr.kivilab.appbot
 APK="$(ls apk/*.apk | head -n 1)"
 adb wait-for-device
 adb install -r "$APK"
@@ -47,6 +63,36 @@ PY
   [ -n "$coords" ] || return 1
   adb shell input tap $coords
 }
+# The Compose UI sets testTagsAsResourceId = true (MainActivity.onCreate), so every
+# Modifier.testTag("...") on a clickable element shows up here as that exact resource-id --
+# a stable selector independent of the (now Korean) visible label text.
+tap_by_resid() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  coords="$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse("ui.xml")
+except Exception:
+    sys.exit(1)
+for n in tree.iter("node"):
+    if (n.get("resource-id") or "") == want:
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  [ -n "$coords" ] || return 1
+  adb shell input tap $coords
+}
+tap_by_resid_required() {
+  tap_by_resid "$1" && return 0
+  echo "FAIL: resource-id not found in UI: $1" >&2
+  echo "--- ui.xml ---" >&2
+  cat ui.xml >&2 2>/dev/null
+  exit 1
+}
 # A loaded CI runner can trigger a Pixel Launcher ANR ("isn't responding") between launches --
 # the launcher's own dialog, unrelated to this app, but it blocks all input until dismissed.
 # Detect it and retry the launch rather than letting one flaky boot fail the whole check.
@@ -58,45 +104,27 @@ dismiss_anr_and_relaunch() {
     echo "ANR dialog detected (attempt $i/3), dismissing and relaunching..."
     tap_if_present "Wait" || tap_if_present "Close app" || true
     sleep 2
-    adb shell am start -n $PKG/.MainActivity
+    adb shell am start -n $PKG/$NS.MainActivity
     sleep 3
   done
 }
 # First launch generates the per-install bearer token.
-adb shell am start -n $PKG/.MainActivity
+adb shell am start -n $PKG/$NS.MainActivity
 sleep 5
 dismiss_anr_and_relaunch
 TOKEN="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | sed -n 's/.*name="token">\([0-9a-f]*\)<.*/\1/p' | tr -d '\r')"
 [ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; exit 1; }
-adb shell settings put secure enabled_accessibility_services $PKG/$PKG.AppBotA11yService
+adb shell settings put secure enabled_accessibility_services $PKG/$NS.AppBotA11yService
 adb shell settings put secure accessibility_enabled 1
-# McpServer is not exported, so start it the way a user does: tap the "Start MCP server" button.
-tap_button() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb pull /sdcard/ui.xml ui.xml >/dev/null
-  python3 - "$1" <<'PY' > tap.txt
-import re, sys, xml.etree.ElementTree as ET
-want = sys.argv[1]
-for n in ET.parse("ui.xml").iter("node"):
-    if (n.get("text") or "").strip().lower() == want.lower():
-        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
-        print((l + r) // 2, (t + b) // 2)
-        break
-else:
-    print("--- ui.xml ---", file=sys.stderr)
-    print(open("ui.xml", encoding="utf-8").read(), file=sys.stderr)
-    sys.exit("button not found: " + want)
-PY
-  adb shell input tap $(cat tap.txt)
-}
-adb shell am start -n $PKG/.MainActivity
+adb shell am start -n $PKG/$NS.MainActivity
 sleep 3
 dismiss_anr_and_relaunch
-# First launch shows a non-cancelable first-run disclosure dialog; dismiss it (best-effort: it may
+# First launch shows a non-cancelable first-run consent screen; dismiss it (best-effort: it may
 # already be gone if this is a later launch of the singleTask activity) before using the real UI.
-tap_if_present "I understand" || true
+tap_by_resid "consent_continue_button" || true
 sleep 1
-tap_button "Start MCP server"
+# McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
+tap_by_resid_required "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
@@ -131,7 +159,7 @@ echo "PASS: 401 without token, six tools with token, /health ok and token-free"
 
 # Remote connection: toggle the switch via the real UI (the same ProcessBuilder/parsing path a
 # real phone uses), then prove the public tunnel end to end from the runner (outside the emulator).
-tap_button "원격 연결 켜기"
+tap_by_resid_required "home_tunnel_switch"
 TUNNEL_URL=""
 for i in $(seq 1 40); do
   H="$(curl -s "http://127.0.0.1:8765/health")"
@@ -220,7 +248,7 @@ HTTP_SERVER_PID=$!
 # its own hard timeout killed the orphaned python3) -- always kill it before leaving, pass or fail.
 trap 'kill "$HTTP_SERVER_PID" 2>/dev/null || true' EXIT
 sleep 1
-adb shell am start -n $PKG/.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
+adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
 sleep 2
 dismiss_anr_and_relaunch
 

@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Runs inside the ui-screenshots job: installs the debug APK, forces the emulator to exactly
+# 360dp width (independent of the AVD profile's own resolution/density), and captures the Consent
+# and Home screens in both light and dark mode. Screenshots land in $OUT for the caller to upload
+# as a build artifact -- this is the required proof for the Compose Material 3 redesign, not a
+# pass/fail functional check (that is android-appbot-mcp-check.sh, left untouched by this script).
+set -eu
+# Guard for the generic cross-repo Script Self-Test harness, same reasoning as
+# android-appbot-mcp-check.sh's own guard: this script needs the emulator-runner job's adb and
+# the apk/*.apk build-apk produces, neither of which exist outside that job.
+if ! command -v adb >/dev/null 2>&1; then
+  echo "SKIP: no adb on PATH -- this script only runs inside the android-appbot-build.yml ui-screenshots job"
+  exit 0
+fi
+PKG=kr.kivilab.appbot.debug
+NS=kr.kivilab.appbot
+APK="$(ls apk/*.apk | head -n 1)"
+OUT="${OUT:-screenshots}"
+mkdir -p "$OUT"
+
+adb wait-for-device
+adb install -r "$APK"
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
+
+# 160dpi (mdpi) makes 1dp == 1px, so a 360x720 framebuffer is exactly 360dp wide -- independent of
+# whatever density/resolution this job's AVD profile actually ships.
+adb shell wm density 160
+adb shell wm size 360x720
+sleep 2
+
+tap_if_present() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  coords="$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse("ui.xml")
+except Exception:
+    sys.exit(1)
+for n in tree.iter("node"):
+    if (n.get("text") or "").strip().lower() == want.lower():
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  [ -n "$coords" ] || return 1
+  adb shell input tap $coords
+}
+dismiss_anr() {
+  for i in 1 2 3; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+    grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
+    echo "ANR dialog detected (attempt $i/3), dismissing..."
+    tap_if_present "Wait" || tap_if_present "Close app" || true
+    sleep 2
+  done
+}
+tap_by_resid_required() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null
+  coords="$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+for n in ET.parse("ui.xml").iter("node"):
+    if (n.get("resource-id") or "") == want:
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((l + r) // 2, (t + b) // 2)
+        break
+else:
+    print("--- ui.xml ---", file=sys.stderr)
+    print(open("ui.xml", encoding="utf-8").read(), file=sys.stderr)
+    sys.exit("resource-id not found: " + want)
+PY
+)"
+  adb shell input tap $coords
+}
+capture() {
+  adb shell screencap -p /sdcard/shot.png
+  adb pull /sdcard/shot.png "$OUT/$1" >/dev/null
+  echo "captured $OUT/$1"
+}
+
+for MODE_PAIR in "no light" "yes dark"; do
+  set -- $MODE_PAIR
+  NIGHT="$1"; MODE="$2"
+
+  adb shell cmd uimode night "$NIGHT"
+  sleep 2
+
+  # debug_force_consent (debug-build-only, see MainActivity.applyDebugIntentOverrides) always
+  # shows the Consent screen, independent of whether a prior pass already acknowledged it.
+  adb shell am start -n $PKG/$NS.MainActivity --ez debug_force_consent true
+  sleep 3
+  dismiss_anr
+  capture "consent-$MODE.png"
+
+  tap_by_resid_required "consent_continue_button"
+  sleep 2
+  dismiss_anr
+  capture "home-$MODE.png"
+done
+
+echo "PASS: captured consent/home screens in light and dark mode at 360dp width -> $OUT"
+ls -la "$OUT"

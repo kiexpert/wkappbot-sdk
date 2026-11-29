@@ -1,7 +1,8 @@
-# AppBot Android (scaffold)
+# WKAppBot Android (scaffold)
 
-Minimal Kotlin app that drives the phone through an AccessibilityService and serves a
-localhost MCP endpoint. Status: debug build verified by CI (build + emulator MCP check); not yet exercised on a physical device.
+Wisdom Kernel AppBot Reflex Driver. Minimal Kotlin app (Jetpack Compose, Material 3) that drives
+the phone through an AccessibilityService and serves a localhost MCP endpoint. Status: debug build
+verified by CI (build + emulator MCP check); confirmed working on a physical device (2026-11-29).
 
 ## Install
 
@@ -11,39 +12,42 @@ confirm each step:
 - **Google Play Protect** blocks or warns on an unknown app that requests an Accessibility
   Service. On the warning, tap **More details** → **Install anyway**.
 - **Android 13+** hides the Accessibility toggle for a sideloaded app by default. Go to
-  **Settings → Apps → AppBot → App info → Allow restricted settings**, then enable the service
+  **Settings → Apps → WKAppBot → App info → Allow restricted settings**, then enable the service
   as usual.
 - A debug-signed APK (`appbot-debug.apk`) re-triggers these warnings on every reinstall, and
   Android treats it as a new, unverified app each time a build is debug-signed with a different
   key. `appbot-release.apk`, when published, is signed with one stable key per install lineage
   (see Signing below), so upgrades keep their identity.
 
-On first launch, AppBot shows a one-time disclosure of what the Accessibility Service reads and
-does, and the kill switch (disable it any time from Settings → Accessibility, or tap **Stop MCP
-server**). You must acknowledge it before using the app.
+On first launch, WKAppBot shows a one-time Consent screen -- a clear list of what it does (screen
+read, tap/input/scroll, optionally the remote-connection tunnel) with a switch per item, instead of
+a wall of text -- and the kill switch (disable it any time from Settings → Accessibility, or toggle
+off **MCP 서버** on Home). You must tap through it before using the app; it is reachable again
+later from Home's "하는 일 다시 보기".
 
-Below that, a 설정 체크리스트 (setup checklist) shows five gates Android puts in front of a
+Below that, Home's setup checklist (설정 체크리스트) shows five gates Android puts in front of a
 sideloaded accessibility app, each with a button that opens the right screen, and each re-checked
-every time you return to AppBot: restricted settings, the Accessibility Service itself, battery
+every time you return to WKAppBot: restricted settings, the Accessibility Service itself, battery
 optimization exemption, (Android 13+) the notification permission, and "install unknown apps"
 (needed for the auto-update below to actually offer an install). A row's button disappears once
 that gate reads done.
 
 ## Connect a model
 
-1. Install the APK, open AppBot, and tap **Open accessibility settings**. Enable AppBot.
-2. Tap **Start MCP server**. A foreground notification shows `127.0.0.1:8765`.
-3. Copy the token shown in the app.
+1. Install the APK, open WKAppBot, acknowledge the Consent screen, then toggle the **손쉬운 사용
+   서비스** switch on Home (it opens Accessibility settings; enable WKAppBot there).
+2. Toggle **MCP 서버** on. A foreground notification shows `127.0.0.1:8765`.
+3. Copy the bearer token from the copy row on Home.
 4. Point the MCP client at:
    - URL: `http://127.0.0.1:8765/mcp`
    - Header: `Authorization: Bearer <token>`
 
-Only loopback peers are accepted by default. Tap **Stop** in the notification to disconnect every
-model (this also stops the remote connection tunnel below, if it is running).
+Only loopback peers are accepted by default. Toggle **MCP 서버** off (or the notification's Stop
+action) to disconnect every model -- this also stops the remote connection tunnel below, if running.
 
 ## Remote connection (optional)
 
-The 원격 연결 (remote connection) switch runs a bundled, official `cloudflared` quick tunnel so a
+The 원격 연결 (remote connection) toggle on Home (and on the Consent screen) runs a bundled, official `cloudflared` quick tunnel so a
 model that isn't on this device can reach the same MCP server over a public `https://*.trycloudflare.com`
 URL, shown in the app once connected. It is **opt-in, off by default, and turns off again every
 time the app restarts** — nothing about it is persisted. Every request through the tunnel, like
@@ -64,12 +68,12 @@ owner's own Cloudflare account; that is a later step.
 
 ## Auto-update
 
-AppBot checks GitHub Releases for a newer `appbot-release.apk` on every app open and once a day in
+WKAppBot checks GitHub Releases for a newer `appbot-release.apk` on every app open and once a day in
 the background (WorkManager), by comparing `versionCode` against a small `appbot-version.json`
 asset published next to the APK on every release. If newer, it downloads the APK, verifies its
 sha256 against the one `appbot-version.json` publishes, and opens a system `PackageInstaller`
 session — **the final install-confirmation tap is always the device owner's**; this never installs
-anything silently, and requires "install unknown apps" to be allowed for AppBot (the checklist's
+anything silently, and requires "install unknown apps" to be allowed for WKAppBot (the checklist's
 5th row) before it can even offer the install. This only ever installs `appbot-release.apk`
 (the owner's own stable signing key); it never touches the Play Store.
 

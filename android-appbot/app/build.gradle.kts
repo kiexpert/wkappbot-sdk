@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
@@ -34,6 +35,20 @@ android {
     }
 
     buildTypes {
+        debug {
+            // A debug build is always signed with a fresh, throwaway key every CI run (and every
+            // local machine's own ~/.android/debug.keystore) -- never the stable release key. Same
+            // applicationId as release would make Android treat a debug sideload and a later
+            // release install as upgrades of the SAME app, which it then refuses outright
+            // ("App not installed", no visible reason) the moment their signers ever differ --
+            // confirmed on the owner's phone (2026-11-29) and reproduced here: appbot-debug.apk's
+            // real signer is "CN=Android Debug, O=Android, C=US", freshly minted every build;
+            // appbot-release.apk's is the one stable "CN=AppBot, OU=wkappbot-sdk, O=kiexpert, C=KR"
+            // key. A separate applicationId makes debug and release two independent apps that can
+            // never collide on signature -- only ever install the release build for anything meant
+            // to persist or auto-update.
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = false
             if (releaseKeystorePath != null) {
@@ -49,6 +64,10 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose = true
     }
 
     // The bundled cloudflared binary (jniLibs/<abi>/libcloudflared.so, see
@@ -68,4 +87,11 @@ dependencies {
     // against this project's compileSdk 34 / AGP 8.5.2 (confirmed via a real CI build failure --
     // "requires ... compile against version 35 or later", "requires Android Gradle plugin 8.6.0").
     implementation("androidx.work:work-runtime:2.9.1")
+
+    implementation(platform("androidx.compose:compose-bom:2024.09.03"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.activity:activity-compose:1.9.2")
+    debugImplementation("androidx.compose.ui:ui-tooling")
 }
