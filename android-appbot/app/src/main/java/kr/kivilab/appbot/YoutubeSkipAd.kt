@@ -27,8 +27,30 @@ object YoutubeSkipAd {
 
     fun pressCount(ctx: Context): Int = prefs(ctx).getInt(KEY_PRESS_COUNT, 0)
 
+    // In-memory only (not persisted): CI's own latency proof reads these straight off /health
+    // instead of polling `adb shell uiautomator dump` + `adb pull` in a loop -- real run
+    // 46264077702 measured 16015ms with the dump/pull loop under a slow/loaded runner, even
+    // though the actual press landed almost immediately; that loop was timing its own external
+    // I/O round-trip, not AppBotA11yService's reaction speed. These two in-app timestamps are the
+    // authoritative source instead, same reasoning as reading /health for the Eye overlay's own
+    // proof rather than a UI dump that can't see a second WindowManager window.
+    @Volatile
+    var fixtureShownAtEpochMs: Long? = null
+        private set
+
+    @Volatile
+    var lastPressedAtEpochMs: Long? = null
+        private set
+
+    /** Debug builds only: DebugSkipAdFixtureActivity calls this the moment its button is shown. */
+    fun markFixtureShown(ctx: Context) {
+        if (!DeviceChecks.isDebugBuild(ctx)) return
+        fixtureShownAtEpochMs = System.currentTimeMillis()
+    }
+
     private fun recordPress(ctx: Context) {
         prefs(ctx).edit().putInt(KEY_PRESS_COUNT, pressCount(ctx) + 1).apply()
+        lastPressedAtEpochMs = System.currentTimeMillis()
     }
 
     /**

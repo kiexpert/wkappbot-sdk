@@ -21,6 +21,12 @@ PKG=kr.kivilab.appbot.debug
 NS=kr.kivilab.appbot
 APK="$(ls apk/*.apk | head -n 1)"
 adb wait-for-device
+# The workflow's own boot-completed poll only confirms sys.boot_completed=1 -- the launcher's
+# own UI thread can still be settling for a few seconds after that on a loaded, software-rendered
+# (swiftshader) runner, and the very first am start below is exactly where every recorded ANR
+# flake (runs 46243485109, 46252957748, 46262379380) has fired first. A short settle sleep here
+# costs far less than even one more trip through dismiss_anr_and_relaunch's own retry budget.
+sleep 5
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 
@@ -106,16 +112,26 @@ dismiss_anr_and_relaunch() {
   # every relaunch shows tapping "Wait" never actually reaches our app -- the launcher itself
   # stays wedged). Force-stopping the launcher process (not just dismissing its dialog) gives it
   # an actual clean restart instead of repeatedly re-showing the same stuck ANR.
-  for i in 1 2 3 4 5; do
+  #
+  # Still not enough on main run 46262379380 (2026-11-29, post-merge of PR 667): the 5-attempt
+  # budget was exhausted TWICE back to back again, identical signature, even with force-stop
+  # already in place -- force-stopping nexuslauncher's process doesn't by itself dismiss an ANR
+  # dialog the system has already put on screen above our app; it only stops the process from
+  # re-showing a NEW one on the next launch. Added a HOME keyevent before the relaunch so the
+  # foreground stack is actually cleared (not just the stale dialog's owner process), raised the
+  # budget to 8 attempts, and lengthened the settle sleep to 4s -- a loaded, software-rendered
+  # (swiftshader) emulator is simply slower than the old budget assumed, not a single-blip flake.
+  for i in 1 2 3 4 5 6 7 8; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
-    echo "ANR dialog detected (attempt $i/5), dismissing and relaunching..."
+    echo "ANR dialog detected (attempt $i/8), dismissing and relaunching..."
     tap_if_present "Wait" || tap_if_present "Close app" || true
+    adb shell input keyevent KEYCODE_HOME 2>/dev/null || true
     adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null || true
-    sleep 3
+    sleep 4
     adb shell am start -n $PKG/$NS.MainActivity
-    sleep 3
+    sleep 4
   done
 }
 # First launch generates the per-install bearer token(s). Step 7 (per-AI identity) replaced the
@@ -204,37 +220,39 @@ if [ "$EYE_SHOWING" != "True" ]; then
 fi
 echo "PASS: AppBot Eye overlay started after the Home toggle (SYSTEM_ALERT_WINDOW granted, no exception)"
 
-# The overlay's own "tap to stop" button is a direct, 3-line OnClickListener that sends
-# McpServer's own ACTION_STOP Intent -- the exact same stop path already proven twice over in
-# this script (the MCP notification's Stop action, and the home_mcp_switch toggle-off path right
-# below). uiautomator's classic dump can't locate this second window's own on-screen bounds to
-# tap it directly (see above), so this script proves the shared stop mechanism through the paths
-# it CAN reach, rather than fake a coordinate-guessed tap against a window it cannot see.
-tap_by_resid_required "home_mcp_switch"
-sleep 1
-! curl -s -m 2 http://127.0.0.1:8765/health >/dev/null 2>&1 || { echo "FAIL: /health still answered after stopping MCP via the Home toggle"; exit 1; }
-echo "PASS: McpServer's stop path (the same ACTION_STOP the Eye overlay's button sends) actually stops it"
-tap_by_resid_required "home_mcp_switch"
-sleep 3
-curl -s -m 5 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer did not come back up after restarting it"; exit 1; }
-echo "PASS: McpServer restarted normally"
+# Real product bug, found via this script's own earlier runs and fixed properly rather than
+# worked around: a single overlay window covering both the status line and the stop button
+# swallowed every tap anywhere on it, including the status line (nothing to click there) --
+# on the owner's own phone this would have blocked his own taps on whatever sits underneath,
+# the same way it blocked home_settings_button here. EyeOverlayService now splits the overlay
+# into two separate windows: the status line carries FLAG_NOT_TOUCHABLE (every tap passes
+# straight through it), and only the small, separate stop-button window is actually touchable.
+# Proof: leave the overlay ON (do not toggle it off first) and tap Home's own Settings button
+# straight through it -- landing on Settings is the proof that only the stop button's own small
+# footprint is touchable now, not the whole overlay. tap_by_resid itself performs the tap, so the
+# same call that confirms arrival on Settings (finding settings_back_button) also navigates back
+# to Home, leaving the rest of this script exactly where it expects to start.
+tap_by_resid_required "home_settings_button"
+FOUND_SETTINGS_WITH_OVERLAY_ON=""
+for i in $(seq 1 5); do
+  if tap_by_resid "settings_back_button"; then
+    FOUND_SETTINGS_WITH_OVERLAY_ON=1
+    break
+  fi
+  sleep 1
+done
+[ -n "$FOUND_SETTINGS_WITH_OVERLAY_ON" ] || { echo "FAIL: tapping home_settings_button with the Eye overlay on did not reach the Settings screen (still touch-blocked)"; exit 1; }
+echo "PASS: tapped through the Eye overlay to reach Settings (only the stop button's own footprint is touchable now)"
+curl -s -m 2 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer stopped unexpectedly -- the tap likely landed on the overlay's stop button instead of passing through"; exit 1; }
+echo "PASS: McpServer is still running -- the tap passed through the overlay, it did not hit the stop button"
 
-# Real root cause of the last three failed guesses (wait longer, scroll, then finally diagnose):
-# the overlay is a real on-top WindowManager window in the SAME top-right corner as Home's own
-# "설정" button (home_settings_button) -- uiautomator's dump can't see the overlay at all (see the
-# overlay-appeared proof's own comment above), so it kept reporting home_settings_button's normal
-# coordinates as if nothing covered them, and the script's own tap kept "succeeding" by that
-# measure, while the REAL touch at those coordinates was actually being swallowed by the overlay
-# window sitting on top in real z-order -- navigation never happened, no matter how long the
-# script waited or how much it scrolled a screen it was never actually on. Turning the overlay off
-# again (same toggle, confirmed via /health) clears the real touch-interception path for every
-# later home_settings_button tap in this script, not just the one right below.
-tap_by_resid_required "home_eye_overlay_switch"
-sleep 1
-EYE_OFF_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
-EYE_OFF_SHOWING="$(printf '%s' "$EYE_OFF_HEALTH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("eyeOverlayShowing"))')"
-[ "$EYE_OFF_SHOWING" = "False" ] || { echo "FAIL: Eye overlay still showing after toggling it off (eyeOverlayShowing=$EYE_OFF_SHOWING)"; exit 1; }
-echo "PASS: AppBot Eye overlay turned off, clearing the top-right corner for later Home taps"
+# The overlay's own "tap to stop" button is a direct, 3-line OnClickListener that sends
+# McpServer's own ACTION_STOP Intent -- the exact same stop path already proven via the MCP
+# notification's own Stop action and the home_mcp_switch toggle elsewhere in this script.
+# uiautomator still cannot locate either of the overlay's own windows to tap them directly (a
+# tooling limitation unrelated to the touch-passthrough fix above), so this script relies on that
+# shared, already-proven path for the button's own click wiring rather than a coordinate-guessed
+# tap against a window it cannot see.
 
 # YouTube Skip-ad presser (first automation, step 7 of the howto): debug-fixture mode makes
 # AppBotA11yService treat ANY foreground window in this debug app as an eligible target, so the
@@ -275,27 +293,33 @@ sleep 1
 # Real failure, PR 667's own run 46261076351: measuring from the `am start` command itself
 # included Activity cold-launch overhead (2493ms total) having nothing to do with how fast
 # AppBotA11yService reacts -- the "<1s" proof is about accessibility-event detection-to-click
-# latency, not Android's own app-launch time. Time from the first dump that shows the fixture
-# button in ANY state (not yet pressed, or already pressed) to the first dump showing "Skipped",
-# so unrelated launch latency before the button even exists on screen isn't counted against it.
+# latency, not Android's own app-launch time.
+#
+# Second real failure, run 46264077702: polling via `adb shell uiautomator dump` + `adb pull`
+# every 0.1s measured 16015ms under a slow/loaded runner -- that loop was timing its own external
+# dump/pull round-trip, not AppBotA11yService's actual reaction speed (the same category of bug
+# as the am-start one above: the proof was measuring the wrong thing's latency). Read the two
+# authoritative in-app timestamps off /health instead (YoutubeSkipAd.fixtureShownAtEpochMs /
+# lastPressedAtEpochMs, set directly by the fixture Activity and the press handler) -- a plain
+# curl poll has none of uiautomator dump's device-side I/O cost, and the elapsed is computed from
+# the app's own clock, not from when this script happened to observe it.
 adb shell am start -n $PKG/$NS.DebugSkipAdFixtureActivity
-SKIP_AD_FIRST_SEEN_MS=""
 SKIP_AD_PRESSED_AT_MS=""
-for i in $(seq 1 30); do
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/ui.xml ui_skip.xml >/dev/null 2>&1 || true
-  NOW_MS=$(($(date +%s%N) / 1000000))
-  if grep -qE "Skip Ad|Skipped" ui_skip.xml 2>/dev/null; then
-    [ -n "$SKIP_AD_FIRST_SEEN_MS" ] || SKIP_AD_FIRST_SEEN_MS=$NOW_MS
-  fi
-  if grep -q "Skipped" ui_skip.xml 2>/dev/null; then
-    SKIP_AD_PRESSED_AT_MS=$NOW_MS
-    break
-  fi
+for i in $(seq 1 50); do
+  SKIP_AD_HEALTH_POLL="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null || true)"
+  SKIP_AD_PRESSED_AT_MS="$(printf '%s' "$SKIP_AD_HEALTH_POLL" | python3 -c 'import json,sys
+try:
+    h = json.load(sys.stdin)
+    v = h.get("skipAd", {}).get("lastPressedAtEpochMs")
+    print(v if v is not None else "")
+except Exception:
+    print("")' 2>/dev/null || true)"
+  [ -n "$SKIP_AD_PRESSED_AT_MS" ] && break
   sleep 0.1
 done
-[ -n "$SKIP_AD_PRESSED_AT_MS" ] || { echo "FAIL: skip-ad fixture button was never pressed"; cat ui_skip.xml 2>/dev/null; exit 1; }
-SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_FIRST_SEEN_MS))
+[ -n "$SKIP_AD_PRESSED_AT_MS" ] || { echo "FAIL: skip-ad fixture button was never pressed (lastPressedAtEpochMs stayed null)"; echo "$SKIP_AD_HEALTH_POLL"; exit 1; }
+SKIP_AD_SHOWN_AT_MS="$(printf '%s' "$SKIP_AD_HEALTH_POLL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
+SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))
 echo "skip-ad fixture: pressed, button-visible-to-pressed elapsed ${SKIP_AD_ELAPSED_MS}ms"
 [ "$SKIP_AD_ELAPSED_MS" -lt 1000 ] || { echo "FAIL: skip-ad press took ${SKIP_AD_ELAPSED_MS}ms after the button appeared, want <1000ms"; exit 1; }
 echo "PASS: YouTube Skip-ad fixture button pressed within one second of appearing (${SKIP_AD_ELAPSED_MS}ms)"
@@ -527,3 +551,14 @@ for i in $(seq 1 20); do
 done
 [ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; cat ui_update.xml 2>/dev/null; exit 1; }
 echo "PASS: auto-update detected the fake N+1 release (versionCode 999999) and the installer intent fired (system install-confirmation screen appeared)"
+
+# Cleanup only, not a workaround: the Eye overlay proof above deliberately leaves it running
+# through every later tap in this script to prove touches pass through it; turn it off now that
+# nothing else needs the Home screen, same toggle as ever.
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 1
+dismiss_anr_and_relaunch
+CLEANUP_EYE_SHOWING="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("eyeOverlayShowing"))' 2>/dev/null || true)"
+if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
+  tap_by_resid "home_eye_overlay_switch" || true
+fi
