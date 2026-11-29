@@ -331,15 +331,13 @@ jobs:
           have="$(ls "$(dirname "$TGZ")"/core/*.tgz 2>/dev/null | wc -l)"
           echo "core packages: declared=$need shipped=$have"
           [ "$need" = 0 ] || [ "$have" = "$need" ] || { echo "declared core packages are not all in the gated artifact: nothing published"; exit 1; }
-          for c in "$(dirname "$TGZ")"/core/*.tgz; do
-            [ -f "$c" ] || continue
-            cn="$(tar -xzOf "$c" package/package.json | node -p 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); j.name+"@"+j.version')"
-            if npm view "$cn" version >/dev/null 2>&1; then echo "$cn already on the registry -- skipped"; continue; fi
-            npm publish "$c" --access public --provenance
-            for i in $(seq 1 30); do npm view "$cn" version --prefer-online >/dev/null 2>&1 && break; sleep 20; done
-            npm view "$cn" version --prefer-online >/dev/null || { echo "$cn is not on the registry after publish: the CLI is NOT published"; exit 1; }
-            echo "published $cn"
-          done
+          # A 403 "spam detection" on one OPTIONAL core package (npm's own anti-abuse heuristic, seen on
+          # wkappbot-core-win32-x64's first publish, run 46230064209) is tolerated here with a loud WARN:
+          # the win32 QA measurement (run 46236703216) proved wkappbot-code's own SDK-release fallback still
+          # gives that platform a working core with no registry package at all. Any OTHER core-publish
+          # failure, or any failure publishing the CLI tgz itself below, still fails hard -- see
+          # scripts/npm-core-publish-tolerant.sh and its --selftest for the exact, tested boundary.
+          bash scripts/npm-core-publish-tolerant.sh "$(dirname "$TGZ")/core"
           npm publish "$TGZ" --access public --provenance
           # The registry can take minutes to serve a fresh version (run 42584249295: still E404 after 2 min), so wait
           # up to 10 min for it to appear, then verify the install exactly as before (a real failure still fails here).
