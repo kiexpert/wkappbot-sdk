@@ -392,15 +392,28 @@ echo "PASS: a revoked token gets 401"
 # button must read "최신 버전이에요" and be disabled, not just show some placeholder text --
 # enabled is a real Compose semantics attribute on this exact node, not something a UI dump
 # proxy can fake, so this is a direct check of the button's actual clickable state.
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-adb pull /sdcard/ui.xml ui.xml >/dev/null
-UPDATE_BUTTON_ENABLED="$(python3 -c "
+#
+# Real failure, PR 671's own run 46272554065: a plain one-shot dump never found the node at all
+# (empty enabled=""), same root cause already documented above for settings_skip_ad_switch -- the
+# Settings LazyColumn never composes a card outside its viewport, and with two tokens + a session
+# card now on screen, UpdateCard (after Automations) sits even further below the fold. Scroll
+# between retries the same way, instead of assuming a single dump already saw it.
+UPDATE_BUTTON_ENABLED=""
+for i in $(seq 1 6); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null
+  UPDATE_BUTTON_ENABLED="$(python3 -c "
 import re, sys, xml.etree.ElementTree as ET
 for n in ET.parse('ui.xml').iter('node'):
     if (n.get('resource-id') or '') == 'settings_update_install_button':
         print(n.get('enabled'))
         break
 ")"
+  [ -n "$UPDATE_BUTTON_ENABLED" ] && break
+  adb shell input swipe 540 2100 540 500 300
+  sleep 1
+done
+[ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Settings screen even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
 [ "$UPDATE_BUTTON_ENABLED" = "false" ] || { echo "FAIL: expected settings_update_install_button to be disabled (no update available), enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
 echo "PASS: settings_update_install_button is disabled when already on the latest version"
 
@@ -594,21 +607,31 @@ sleep 2
 dismiss_anr_and_relaunch
 tap_by_resid_required "home_settings_button"
 sleep 1
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-adb pull /sdcard/ui.xml ui.xml >/dev/null
-BUTTON_ENABLED_AFTER_CHECK="$(python3 -c "
+# Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
+# scroll between retries rather than assume a single dump already sees a card this far down.
+BUTTON_ENABLED_AFTER_CHECK=""
+for i in $(seq 1 6); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null
+  BUTTON_ENABLED_AFTER_CHECK="$(python3 -c "
 import re, xml.etree.ElementTree as ET
 for n in ET.parse('ui.xml').iter('node'):
     if (n.get('resource-id') or '') == 'settings_update_install_button':
         print(n.get('enabled'))
         break
 ")"
+  [ -n "$BUTTON_ENABLED_AFTER_CHECK" ] && break
+  adb shell input swipe 540 2100 540 500 300
+  sleep 1
+done
 [ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; exit 1; }
 echo "PASS: settings_update_install_button is enabled once a newer release is known"
 
 INSTALLED_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
 echo "installed versionCode before the button tap: $INSTALLED_BEFORE"
-tap_by_resid_required "settings_update_install_button"
+# The loop above already scrolled this exact node into view and left a fresh dump reflecting it,
+# so a plain tap_by_resid (no further scrolling) finds it reliably here.
+tap_by_resid "settings_update_install_button" || { echo "FAIL: settings_update_install_button not tappable after being found enabled"; exit 1; }
 
 FOUND_INSTALL_SCREEN_2=""
 for i in $(seq 1 20); do
