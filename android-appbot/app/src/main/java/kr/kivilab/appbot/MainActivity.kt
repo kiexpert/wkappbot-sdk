@@ -69,6 +69,9 @@ class MainActivity : ComponentActivity() {
     private var updateLastError by mutableStateOf<String?>(null)
     private var tokens by mutableStateOf<List<ClientSessions.TokenEntry>>(emptyList())
     private var sessions by mutableStateOf<List<SessionUi>>(emptyList())
+    private var eyeOverlayRunning by mutableStateOf(false)
+    private var skipAdEnabled by mutableStateOf(false)
+    private var skipAdPressCount by mutableStateOf(0)
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -103,6 +106,8 @@ class MainActivity : ComponentActivity() {
                             tunnelUrl = tunnelUrl,
                             tunnelErrorText = tunnelError,
                             onTunnelToggle = ::onTunnelToggle,
+                            eyeOverlayRunning = eyeOverlayRunning,
+                            onEyeOverlayToggle = ::onEyeOverlayToggle,
                             checklistRows = buildChecklistRows(),
                             versionName = DeviceChecks.appVersionName(this@MainActivity),
                             updateLatestVersionName = updateLatestVersionName,
@@ -113,6 +118,7 @@ class MainActivity : ComponentActivity() {
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = { screen = Screen.HOME },
                             endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
+                            eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
                             tunnelUrl = tunnelUrl,
                             tunnelErrorText = tunnelError,
                             tokens = tokens.map { TokenUi(it.token, it.name) },
@@ -120,6 +126,9 @@ class MainActivity : ComponentActivity() {
                             onAddToken = ::addToken,
                             onRevokeToken = ::revokeToken,
                             sessions = sessions,
+                            skipAdEnabled = skipAdEnabled,
+                            skipAdPressCount = skipAdPressCount,
+                            onSkipAdToggle = ::onSkipAdToggle,
                             statusJsonText = statusJsonText,
                             onCheckStatus = { statusJsonText = McpServer.buildHealthJson(this@MainActivity).toString(2) },
                             onCopyStatus = ::copyStatus,
@@ -187,6 +196,9 @@ class MainActivity : ComponentActivity() {
         tunnelUrl = TunnelManager.url
         tunnelError = TunnelManager.error
         tokens = ClientSessions.list(this)
+        eyeOverlayRunning = EyeOverlayService.isShowing
+        skipAdEnabled = YoutubeSkipAd.isEnabled(this)
+        skipAdPressCount = YoutubeSkipAd.pressCount(this)
         sessions = ClientSessions.liveSessions().map {
             SessionUi(
                 name = it.tokenName,
@@ -221,6 +233,31 @@ class MainActivity : ComponentActivity() {
             TunnelManager.stop()
         }
         refreshAll()
+    }
+
+    // --- AppBot Eye floating overlay: same "tap opens the system permission screen until granted"
+    // pattern as the accessibility row -- a Switch can't actually request SYSTEM_ALERT_WINDOW
+    // itself (no runtime request dialog exists for it), only the Settings screen can grant it.
+
+    private fun onEyeOverlayToggle(checked: Boolean) {
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        if (checked) {
+            startService(Intent(this, EyeOverlayService::class.java))
+        } else {
+            startService(Intent(this, EyeOverlayService::class.java).setAction(EyeOverlayService.ACTION_STOP))
+        }
+        eyeOverlayRunning = checked
+    }
+
+    // --- YouTube Skip-ad presser (first automation): a plain on/off switch, driven purely by
+    // AppBotA11yService's own event stream -- nothing here polls or schedules anything.
+
+    private fun onSkipAdToggle(checked: Boolean) {
+        YoutubeSkipAd.setEnabled(this, checked)
+        skipAdEnabled = checked
     }
 
     // --- Per-AI named tokens (step 7: identity)
@@ -311,6 +348,9 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("debug_update_base_url")?.let { UpdateManager.setDebugBaseUrlOverride(this, it) }
         if (DeviceChecks.isDebugBuild(this) && intent?.getBooleanExtra("debug_force_consent", false) == true) {
             screen = Screen.CONSENT
+        }
+        if (intent?.hasExtra("debug_skip_ad_fixture_mode") == true) {
+            YoutubeSkipAd.setDebugFixtureMode(this, intent.getBooleanExtra("debug_skip_ad_fixture_mode", false))
         }
     }
 

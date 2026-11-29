@@ -48,6 +48,8 @@ fun HomeScreen(
     tunnelUrl: String?,
     tunnelErrorText: String?,
     onTunnelToggle: (Boolean) -> Unit,
+    eyeOverlayRunning: Boolean,
+    onEyeOverlayToggle: (Boolean) -> Unit,
     checklistRows: List<ChecklistRowUi>,
     versionName: String,
     updateLatestVersionName: String?,
@@ -89,6 +91,8 @@ fun HomeScreen(
                     tunnelUrl = tunnelUrl,
                     tunnelErrorText = tunnelErrorText,
                     onTunnelToggle = onTunnelToggle,
+                    eyeOverlayRunning = eyeOverlayRunning,
+                    onEyeOverlayToggle = onEyeOverlayToggle,
                 )
             }
             item {
@@ -113,6 +117,8 @@ private fun ServiceStateCard(
     tunnelUrl: String?,
     tunnelErrorText: String?,
     onTunnelToggle: (Boolean) -> Unit,
+    eyeOverlayRunning: Boolean,
+    onEyeOverlayToggle: (Boolean) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -140,6 +146,13 @@ private fun ServiceStateCard(
                 checked = tunnelState == TunnelManager.State.STARTING || tunnelState == TunnelManager.State.RUNNING,
                 onCheckedChange = onTunnelToggle,
                 testTag = "home_tunnel_switch",
+            )
+            ToggleRow(
+                label = stringResource(R.string.home_eye_overlay_label),
+                hint = if (eyeOverlayRunning) stringResource(R.string.home_eye_overlay_hint_on) else stringResource(R.string.home_eye_overlay_hint_off),
+                checked = eyeOverlayRunning,
+                onCheckedChange = onEyeOverlayToggle,
+                testTag = "home_eye_overlay_switch",
             )
         }
     }

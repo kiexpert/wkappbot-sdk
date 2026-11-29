@@ -5,5 +5,12 @@
   res/xml/network_security_config.xml (same source set) for what it permits and why.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:networkSecurityConfig="@xml/network_security_config" />
+    <application android:networkSecurityConfig="@xml/network_security_config">
+        <!-- CI-only fixture for the YouTube Skip-ad presser; see DebugSkipAdFixtureActivity's own
+             doc comment. Never present in a release build (debug source set only). -->
+        <activity
+            android:name=".DebugSkipAdFixtureActivity"
+            android:exported="true"
+            android:label="Skip Ad Fixture" />
+    </application>
 </manifest>

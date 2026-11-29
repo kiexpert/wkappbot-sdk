@@ -54,6 +54,23 @@ object TunnelManager {
     @Volatile
     private var process: Process? = null
 
+    private const val PREFS_KEY_START_COUNT = "tunnel_start_count"
+
+    /**
+     * How many times [start] has actually attempted to open a new tunnel process this install --
+     * persisted (not just in-memory) so CI can read it from a single /health call after the whole
+     * run, proving the Cloudflare free-tier spec's "at most one quick tunnel per job, reused
+     * across checks" without needing to watch cloudflared's own process list live. Never
+     * incremented by a no-op call (state already STARTING/RUNNING -- see [start]'s own guard).
+     */
+    fun startCount(ctx: Context): Int =
+        ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getInt(PREFS_KEY_START_COUNT, 0)
+
+    private fun recordStartAttempt(ctx: Context) {
+        val p = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+        p.edit().putInt(PREFS_KEY_START_COUNT, p.getInt(PREFS_KEY_START_COUNT, 0) + 1).apply()
+    }
+
     private val urlPattern: Pattern = Pattern.compile("https://[A-Za-z0-9.-]+\\.trycloudflare\\.com")
     private val registeredPattern: Pattern = Pattern.compile("[Rr]egistered tunnel connection")
 
@@ -103,6 +120,7 @@ object TunnelManager {
     @Synchronized
     fun start(ctx: Context) {
         if (state == State.STARTING || state == State.RUNNING) return
+        recordStartAttempt(ctx)
         state = State.STARTING
         url = null
         error = null
@@ -203,9 +221,10 @@ object TunnelManager {
     }
 
     /** Never includes the bearer token -- only the tunnel's own public URL, state and output. */
-    fun statusJson(): JSONObject = JSONObject()
+    fun statusJson(ctx: Context): JSONObject = JSONObject()
         .put("state", state.name)
         .put("url", url ?: JSONObject.NULL)
         .put("error", error ?: JSONObject.NULL)
         .put("lastOutput", lastOutput)
+        .put("startCount", startCount(ctx))
 }

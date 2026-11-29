@@ -34,6 +34,12 @@ class AppBotA11yService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // Tree is read on demand by the MCP server; no event caching here.
+        // Skip-ad is the one thing driven by the event stream itself, not polled on demand: the
+        // button must be pressed the moment it appears, not whenever an AI next happens to call
+        // a11y_tree.
+        if (YoutubeSkipAd.targetPackageMatches(this, event?.packageName?.toString())) {
+            YoutubeSkipAd.maybeSkip(this, this)
+        }
     }
 
     override fun onInterrupt() {}
