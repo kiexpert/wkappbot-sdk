@@ -167,6 +167,7 @@ jobs:
           set -eu
           git config user.name "gh-failure-mail"
           git config user.email "gh-failure-mail@users.noreply.github.com"
+          if [ ! -f resume/drafts/gh-failure-mail-ledger.md ]; then echo "no open failures to log (ledger file not written this run)"; exit 0; fi
           git add -A resume/drafts/gh-failure-mail-ledger.md
           if git diff --cached --quiet; then echo "no open failures to log"; exit 0; fi
           git commit -q -m "gh failure mail ledger $(date -u +%F_%H%M)"
