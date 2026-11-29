@@ -5,6 +5,13 @@
 # as a build artifact -- this is the required proof for the Compose Material 3 redesign, not a
 # pass/fail functional check (that is android-appbot-mcp-check.sh, left untouched by this script).
 set -eu
+# Guard for the generic cross-repo Script Self-Test harness, same reasoning as
+# android-appbot-mcp-check.sh's own guard: this script needs the emulator-runner job's adb and
+# the apk/*.apk build-apk produces, neither of which exist outside that job.
+if ! command -v adb >/dev/null 2>&1; then
+  echo "SKIP: no adb on PATH -- this script only runs inside the android-appbot-build.yml ui-screenshots job"
+  exit 0
+fi
 PKG=kr.kivilab.appbot.debug
 NS=kr.kivilab.appbot
 APK="$(ls apk/*.apk | head -n 1)"

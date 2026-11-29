@@ -2,6 +2,15 @@
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
 # and asserts tools/list (six tools) with the bearer token and HTTP 401 without it.
 set -eu
+# Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
+# script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
+# runner to self-test it -- this script instead needs the emulator-runner job's adb and the
+# apk/*.apk this repo's own build-apk job produces; neither exists outside that job. No-op
+# successfully rather than fail self-test on an environment it was never meant to run in.
+if ! command -v adb >/dev/null 2>&1; then
+  echo "SKIP: no adb on PATH -- this script only runs inside the android-appbot-build.yml emulator-mcp job"
+  exit 0
+fi
 # This script only ever installs the debug APK (build-apk / assembleDebug); debug now carries its
 # own applicationIdSuffix (".debug", see app/build.gradle.kts) so it never collides with the
 # stable-signed release package on signature. PKG is the installed package (what adb pm/dumpsys/
