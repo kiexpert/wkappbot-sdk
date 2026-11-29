@@ -13,7 +13,7 @@ jobs:
   script_selftest:
     runs-on: windows-latest
     permissions:
-      contents: write
+      contents: read
     steps:
     - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       with:
@@ -159,29 +159,19 @@ jobs:
           throw "Self-test failed: $($failed -join ', ')"
         }
 
-    - name: Commit and push sidecar files
-      if: ${{ always() && github.event_name == 'push' }}
-      shell: pwsh
-      run: |
-        git config user.name  'github-actions[bot]'
-        git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-        $changed = @(git status --porcelain -- '**/*.self-test.txt')
-        if ($changed.Count -eq 0) {
-          Write-Host 'No sidecar changes to commit.'
-          exit 0
-        }
-        git add -- '**/*.self-test.txt'
-        git commit -m 'test: update script self-test sidecar files [skip ci]'
-        # Retry push with rebase to handle concurrent-push races (multiple pushes while CI runs)
-        $ok = $false
-        for ($i = 1; $i -le 5; $i++) {
-          git pull --rebase origin main
-          git push origin HEAD:main
-          if ($LASTEXITCODE -eq 0) { $ok = $true; Write-Host "Pushed on attempt $i"; break }
-          Write-Host "Push attempt $i failed (exit=$LASTEXITCODE), retrying..."
-          Start-Sleep -Seconds (2 * $i)
-        }
-        if (-not $ok) { Write-Host 'All push attempts failed (branch protection) — skipping'; exit 0 }
+    - name: Upload sidecar files as an artifact
+      # Real bug, found 2026-11-29: this used to `git push origin HEAD:main` directly, which main's
+      # own branch protection ("Changes must be made through a pull request") rejects on every run,
+      # from any branch -- there is no token/permission level that makes a direct push to a
+      # protected main succeed. script-selftest-artifact.yml already solved this the right way
+      # (upload instead of push); this step now does the same instead of retry-looping a push that
+      # can never succeed.
+      if: ${{ always() }}
+      uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+      with:
+        name: selftest-sidecar-${{ github.run_id }}
+        path: '**/*.self-test.txt'
+        if-no-files-found: ignore
 
     - name: Save updated bin cache
       if: ${{ always() }}
