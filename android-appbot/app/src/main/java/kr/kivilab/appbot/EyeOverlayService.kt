@@ -35,6 +35,12 @@ class EyeOverlayService : Service() {
         @Volatile
         var isShowing: Boolean = false
             private set
+
+        /** Set only if [addOverlay] itself threw -- never cleared by a later successful start,
+         * so CI (and the owner) can see the real cause of a one-off failure after the fact. */
+        @Volatile
+        var lastError: String? = null
+            private set
     }
 
     private var windowManager: WindowManager? = null
@@ -45,9 +51,19 @@ class EyeOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        addOverlay()
-        isShowing = true
-        startTicking()
+        try {
+            addOverlay()
+            isShowing = true
+            startTicking()
+        } catch (e: Exception) {
+            // Real failure, PR 667's own first CI run: the overlay never appeared and the
+            // service's own crash/cause was invisible from outside it (MainActivity's toggle sets
+            // its optimistic "running" state before any confirmation comes back, since
+            // WindowManager.addView gives none). Record it instead of silently stopping, so a
+            // repeat is diagnosable from /health rather than guessed at again.
+            lastError = e.toString()
+            stopSelf()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

@@ -75,6 +75,7 @@ class McpServer : Service() {
                 .put("tokenCount", ClientSessions.list(ctx).size)
                 .put("sessions", ClientSessions.sessionsJson())
                 .put("eyeOverlayShowing", EyeOverlayService.isShowing)
+                .put("eyeOverlayError", EyeOverlayService.lastError ?: JSONObject.NULL)
                 .put("skipAd", JSONObject()
                     .put("enabled", YoutubeSkipAd.isEnabled(ctx))
                     .put("pressCount", YoutubeSkipAd.pressCount(ctx)))

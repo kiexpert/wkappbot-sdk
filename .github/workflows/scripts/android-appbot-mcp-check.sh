@@ -214,9 +214,17 @@ echo "PASS: 401 without token, six tools with token, /health ok and token-free"
 # toggle already redirects to when ungranted (not exercised here; this proves the overlay once
 # granted, same as every other toggle in this script proves the running state, not the grant UI).
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+adb shell appops get $PKG SYSTEM_ALERT_WINDOW
 tap_by_resid_required "home_eye_overlay_switch"
 sleep 2
-tap_by_desc_required "eye_overlay_status" >/dev/null
+if ! tap_by_desc "eye_overlay_status" >/dev/null; then
+  echo "FAIL: AppBot Eye overlay never appeared -- diagnostics follow"
+  curl -s http://127.0.0.1:8765/health | python3 -c 'import json,sys; h=json.load(sys.stdin); print("eyeOverlayShowing:", h.get("eyeOverlayShowing"), "eyeOverlayError:", h.get("eyeOverlayError"))'
+  echo "--- logcat (EyeOverlayService / AndroidRuntime) ---"
+  adb logcat -d | grep -iE "EyeOverlayService|AndroidRuntime|FATAL EXCEPTION" | tail -n 60
+  echo "--- end logcat ---"
+  exit 1
+fi
 echo "PASS: AppBot Eye overlay appeared after the Home toggle (SYSTEM_ALERT_WINDOW granted)"
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null && adb pull /sdcard/ui.xml ui_eye.xml >/dev/null 2>&1
 grep -q "연결된 AI 없음" ui_eye.xml && echo "PASS: overlay shows the idle state (no AI connected yet)"
