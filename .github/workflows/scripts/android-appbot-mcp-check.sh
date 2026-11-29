@@ -293,27 +293,33 @@ sleep 1
 # Real failure, PR 667's own run 46261076351: measuring from the `am start` command itself
 # included Activity cold-launch overhead (2493ms total) having nothing to do with how fast
 # AppBotA11yService reacts -- the "<1s" proof is about accessibility-event detection-to-click
-# latency, not Android's own app-launch time. Time from the first dump that shows the fixture
-# button in ANY state (not yet pressed, or already pressed) to the first dump showing "Skipped",
-# so unrelated launch latency before the button even exists on screen isn't counted against it.
+# latency, not Android's own app-launch time.
+#
+# Second real failure, run 46264077702: polling via `adb shell uiautomator dump` + `adb pull`
+# every 0.1s measured 16015ms under a slow/loaded runner -- that loop was timing its own external
+# dump/pull round-trip, not AppBotA11yService's actual reaction speed (the same category of bug
+# as the am-start one above: the proof was measuring the wrong thing's latency). Read the two
+# authoritative in-app timestamps off /health instead (YoutubeSkipAd.fixtureShownAtEpochMs /
+# lastPressedAtEpochMs, set directly by the fixture Activity and the press handler) -- a plain
+# curl poll has none of uiautomator dump's device-side I/O cost, and the elapsed is computed from
+# the app's own clock, not from when this script happened to observe it.
 adb shell am start -n $PKG/$NS.DebugSkipAdFixtureActivity
-SKIP_AD_FIRST_SEEN_MS=""
 SKIP_AD_PRESSED_AT_MS=""
-for i in $(seq 1 30); do
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/ui.xml ui_skip.xml >/dev/null 2>&1 || true
-  NOW_MS=$(($(date +%s%N) / 1000000))
-  if grep -qE "Skip Ad|Skipped" ui_skip.xml 2>/dev/null; then
-    [ -n "$SKIP_AD_FIRST_SEEN_MS" ] || SKIP_AD_FIRST_SEEN_MS=$NOW_MS
-  fi
-  if grep -q "Skipped" ui_skip.xml 2>/dev/null; then
-    SKIP_AD_PRESSED_AT_MS=$NOW_MS
-    break
-  fi
+for i in $(seq 1 50); do
+  SKIP_AD_HEALTH_POLL="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null || true)"
+  SKIP_AD_PRESSED_AT_MS="$(printf '%s' "$SKIP_AD_HEALTH_POLL" | python3 -c 'import json,sys
+try:
+    h = json.load(sys.stdin)
+    v = h.get("skipAd", {}).get("lastPressedAtEpochMs")
+    print(v if v is not None else "")
+except Exception:
+    print("")' 2>/dev/null || true)"
+  [ -n "$SKIP_AD_PRESSED_AT_MS" ] && break
   sleep 0.1
 done
-[ -n "$SKIP_AD_PRESSED_AT_MS" ] || { echo "FAIL: skip-ad fixture button was never pressed"; cat ui_skip.xml 2>/dev/null; exit 1; }
-SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_FIRST_SEEN_MS))
+[ -n "$SKIP_AD_PRESSED_AT_MS" ] || { echo "FAIL: skip-ad fixture button was never pressed (lastPressedAtEpochMs stayed null)"; echo "$SKIP_AD_HEALTH_POLL"; exit 1; }
+SKIP_AD_SHOWN_AT_MS="$(printf '%s' "$SKIP_AD_HEALTH_POLL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
+SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))
 echo "skip-ad fixture: pressed, button-visible-to-pressed elapsed ${SKIP_AD_ELAPSED_MS}ms"
 [ "$SKIP_AD_ELAPSED_MS" -lt 1000 ] || { echo "FAIL: skip-ad press took ${SKIP_AD_ELAPSED_MS}ms after the button appeared, want <1000ms"; exit 1; }
 echo "PASS: YouTube Skip-ad fixture button pressed within one second of appearing (${SKIP_AD_ELAPSED_MS}ms)"

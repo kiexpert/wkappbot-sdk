@@ -33,5 +33,6 @@ class DebugSkipAdFixtureActivity : Activity() {
                 addView(button)
             }
         )
+        YoutubeSkipAd.markFixtureShown(this)
     }
 }

@@ -78,7 +78,12 @@ class McpServer : Service() {
                 .put("eyeOverlayError", EyeOverlayService.lastError ?: JSONObject.NULL)
                 .put("skipAd", JSONObject()
                     .put("enabled", YoutubeSkipAd.isEnabled(ctx))
-                    .put("pressCount", YoutubeSkipAd.pressCount(ctx)))
+                    .put("pressCount", YoutubeSkipAd.pressCount(ctx))
+                    // In-app timestamps, not a UI-dump proxy -- see YoutubeSkipAd's own doc
+                    // comment on why CI reads these instead of polling uiautomator for the
+                    // <1s latency proof.
+                    .put("fixtureShownAtEpochMs", YoutubeSkipAd.fixtureShownAtEpochMs ?: JSONObject.NULL)
+                    .put("lastPressedAtEpochMs", YoutubeSkipAd.lastPressedAtEpochMs ?: JSONObject.NULL))
         }
 
         /**
