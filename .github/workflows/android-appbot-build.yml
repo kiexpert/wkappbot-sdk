@@ -363,8 +363,11 @@ jobs:
           set -eu
           PW="$(openssl rand -base64 24 | tr -d '\n=+/' | cut -c1-32)"
           echo "::add-mask::$PW"
+          # Alias must be "release" -- app/build.gradle.kts's signingConfigs.create("release")
+          # hardcodes keyAlias = "release" regardless of which keystore file it points at; the
+          # real run's keytoolException ("No key with alias 'release' found") confirmed this.
           keytool -genkeypair -v -keystore "$RUNNER_TEMP/control.keystore" \
-            -alias control -keyalg RSA -keysize 2048 -validity 1 \
+            -alias release -keyalg RSA -keysize 2048 -validity 10950 \
             -storepass "$PW" -keypass "$PW" \
             -dname "CN=Upgrade Proof Control, OU=wkappbot-sdk, O=kiexpert, C=KR" >/dev/null
           echo "CONTROL_PW=$PW" >> "$GITHUB_ENV"
