@@ -204,37 +204,39 @@ if [ "$EYE_SHOWING" != "True" ]; then
 fi
 echo "PASS: AppBot Eye overlay started after the Home toggle (SYSTEM_ALERT_WINDOW granted, no exception)"
 
-# The overlay's own "tap to stop" button is a direct, 3-line OnClickListener that sends
-# McpServer's own ACTION_STOP Intent -- the exact same stop path already proven twice over in
-# this script (the MCP notification's Stop action, and the home_mcp_switch toggle-off path right
-# below). uiautomator's classic dump can't locate this second window's own on-screen bounds to
-# tap it directly (see above), so this script proves the shared stop mechanism through the paths
-# it CAN reach, rather than fake a coordinate-guessed tap against a window it cannot see.
-tap_by_resid_required "home_mcp_switch"
-sleep 1
-! curl -s -m 2 http://127.0.0.1:8765/health >/dev/null 2>&1 || { echo "FAIL: /health still answered after stopping MCP via the Home toggle"; exit 1; }
-echo "PASS: McpServer's stop path (the same ACTION_STOP the Eye overlay's button sends) actually stops it"
-tap_by_resid_required "home_mcp_switch"
-sleep 3
-curl -s -m 5 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer did not come back up after restarting it"; exit 1; }
-echo "PASS: McpServer restarted normally"
+# Real product bug, found via this script's own earlier runs and fixed properly rather than
+# worked around: a single overlay window covering both the status line and the stop button
+# swallowed every tap anywhere on it, including the status line (nothing to click there) --
+# on the owner's own phone this would have blocked his own taps on whatever sits underneath,
+# the same way it blocked home_settings_button here. EyeOverlayService now splits the overlay
+# into two separate windows: the status line carries FLAG_NOT_TOUCHABLE (every tap passes
+# straight through it), and only the small, separate stop-button window is actually touchable.
+# Proof: leave the overlay ON (do not toggle it off first) and tap Home's own Settings button
+# straight through it -- landing on Settings is the proof that only the stop button's own small
+# footprint is touchable now, not the whole overlay. tap_by_resid itself performs the tap, so the
+# same call that confirms arrival on Settings (finding settings_back_button) also navigates back
+# to Home, leaving the rest of this script exactly where it expects to start.
+tap_by_resid_required "home_settings_button"
+FOUND_SETTINGS_WITH_OVERLAY_ON=""
+for i in $(seq 1 5); do
+  if tap_by_resid "settings_back_button"; then
+    FOUND_SETTINGS_WITH_OVERLAY_ON=1
+    break
+  fi
+  sleep 1
+done
+[ -n "$FOUND_SETTINGS_WITH_OVERLAY_ON" ] || { echo "FAIL: tapping home_settings_button with the Eye overlay on did not reach the Settings screen (still touch-blocked)"; exit 1; }
+echo "PASS: tapped through the Eye overlay to reach Settings (only the stop button's own footprint is touchable now)"
+curl -s -m 2 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer stopped unexpectedly -- the tap likely landed on the overlay's stop button instead of passing through"; exit 1; }
+echo "PASS: McpServer is still running -- the tap passed through the overlay, it did not hit the stop button"
 
-# Real root cause of the last three failed guesses (wait longer, scroll, then finally diagnose):
-# the overlay is a real on-top WindowManager window in the SAME top-right corner as Home's own
-# "설정" button (home_settings_button) -- uiautomator's dump can't see the overlay at all (see the
-# overlay-appeared proof's own comment above), so it kept reporting home_settings_button's normal
-# coordinates as if nothing covered them, and the script's own tap kept "succeeding" by that
-# measure, while the REAL touch at those coordinates was actually being swallowed by the overlay
-# window sitting on top in real z-order -- navigation never happened, no matter how long the
-# script waited or how much it scrolled a screen it was never actually on. Turning the overlay off
-# again (same toggle, confirmed via /health) clears the real touch-interception path for every
-# later home_settings_button tap in this script, not just the one right below.
-tap_by_resid_required "home_eye_overlay_switch"
-sleep 1
-EYE_OFF_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
-EYE_OFF_SHOWING="$(printf '%s' "$EYE_OFF_HEALTH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("eyeOverlayShowing"))')"
-[ "$EYE_OFF_SHOWING" = "False" ] || { echo "FAIL: Eye overlay still showing after toggling it off (eyeOverlayShowing=$EYE_OFF_SHOWING)"; exit 1; }
-echo "PASS: AppBot Eye overlay turned off, clearing the top-right corner for later Home taps"
+# The overlay's own "tap to stop" button is a direct, 3-line OnClickListener that sends
+# McpServer's own ACTION_STOP Intent -- the exact same stop path already proven via the MCP
+# notification's own Stop action and the home_mcp_switch toggle elsewhere in this script.
+# uiautomator still cannot locate either of the overlay's own windows to tap them directly (a
+# tooling limitation unrelated to the touch-passthrough fix above), so this script relies on that
+# shared, already-proven path for the button's own click wiring rather than a coordinate-guessed
+# tap against a window it cannot see.
 
 # YouTube Skip-ad presser (first automation, step 7 of the howto): debug-fixture mode makes
 # AppBotA11yService treat ANY foreground window in this debug app as an eligible target, so the
@@ -527,3 +529,14 @@ for i in $(seq 1 20); do
 done
 [ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; cat ui_update.xml 2>/dev/null; exit 1; }
 echo "PASS: auto-update detected the fake N+1 release (versionCode 999999) and the installer intent fired (system install-confirmation screen appeared)"
+
+# Cleanup only, not a workaround: the Eye overlay proof above deliberately leaves it running
+# through every later tap in this script to prove touches pass through it; turn it off now that
+# nothing else needs the Home screen, same toggle as ever.
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 1
+dismiss_anr_and_relaunch
+CLEANUP_EYE_SHOWING="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("eyeOverlayShowing"))' 2>/dev/null || true)"
+if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
+  tap_by_resid "home_eye_overlay_switch" || true
+fi
