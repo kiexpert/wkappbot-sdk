@@ -167,14 +167,18 @@ print(tokens[0]['token'] if tokens else '', end='')
 # now, before enabling accessibility via adb below, so Home is reached while the service is
 # genuinely still off -- the one window in this whole script where that's true -- and prove the
 # card is actually there and both buttons actually open system Settings (not just our own app
-# staying on screen), via dumpsys activity's own resumed-activity line.
+# staying on screen), via dumpsys window's own focused-window line -- "mResumedActivity" in
+# `dumpsys activity activities` is gone on this API 34 image (empty grep match, run 46276075827);
+# anr_guard_settle already proved `dumpsys window | grep mCurrentFocus` reliably reports the
+# foreground component on this exact emulator image, so reuse that instead of a second,
+# untested foreground-detection method.
 echo "--- Accessibility help card proof (service still off) ---"
 tap_by_resid "consent_continue_button" || true
 sleep 1
 tap_by_resid_required "home_a11y_help_step1_button"
 sleep 2
-TOP1="$(adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true)"
-echo "dumpsys activity top line after step1 tap: $TOP1"
+TOP1="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+echo "dumpsys window focus line after step1 tap: $TOP1"
 echo "$TOP1" | grep -q "com.android.settings" || { echo "FAIL: 제한된 설정 허용 button did not open system Settings -- $TOP1"; exit 1; }
 echo "PASS: 1. 제한된 설정 허용 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
@@ -182,8 +186,8 @@ sleep 1
 dismiss_anr_and_relaunch
 tap_by_resid_required "home_a11y_help_step2_button"
 sleep 2
-TOP2="$(adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true)"
-echo "dumpsys activity top line after step2 tap: $TOP2"
+TOP2="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+echo "dumpsys window focus line after step2 tap: $TOP2"
 echo "$TOP2" | grep -q "com.android.settings" || { echo "FAIL: 손쉬운 사용 켜기 button did not open system Settings -- $TOP2"; exit 1; }
 echo "PASS: 2. 손쉬운 사용 켜기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
