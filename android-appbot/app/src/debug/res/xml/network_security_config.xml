@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Debug builds only (see src/debug/AndroidManifest.xml, which wires this in only for this
-  variant). 10.0.2.2 is the Android emulator's standard alias for the host machine running it --
-  meaningless outside an emulator, never reachable from a real device -- used only by the CI
+  variant). 10.0.2.2 is the Android emulator's standard alias for the host machine running it,
+  meaningless outside an emulator and never reachable from a real device. Used only by the CI
   emulator leg's auto-update test server (android-appbot-mcp-check.sh), never in production,
   which only ever talks to the real GitHub API over HTTPS. Loopback (127.0.0.1) needs no entry
   here: Android exempts it from the cleartext-traffic restriction automatically.
