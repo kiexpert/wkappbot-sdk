@@ -64,31 +64,14 @@ PY
   [ -n "$coords" ] || return 1
   adb shell input -d "$DISPLAY_ID" tap $coords
 }
-# Same recurring Pixel Launcher ANR this whole emulator suite has hit repeatedly (see
-# android-appbot-mcp-check.sh's own dismiss_anr_and_relaunch, which this copies the budget/
-# backoff from) -- adapted to relaunch on our secondary display, not the default one.
-dismiss_anr_and_relaunch() {
-  for i in 1 2 3 4 5 6 7 8; do
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
-    grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
-    echo "ANR dialog detected (attempt $i/8), dismissing and relaunching..."
-    tap_if_present "Wait" || tap_if_present "Close app" || true
-    anr_guard_close_dialogs
-    adb shell input keyevent KEYCODE_HOME 2>/dev/null || true
-    adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null || true
-    if [ "$i" -eq 5 ]; then
-      anr_guard_disable_launcher
-    fi
-    sleep 4
-    adb shell am start --display "$DISPLAY_ID" -n $PKG/$NS.MainActivity
-    sleep 4
-  done
-}
+# dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
+# there 2026-11-29 (spokesman relay) since this script and android-appbot-mcp-check.sh had grown
+# identical local copies, diverging only in the --display argument below; the shared version
+# takes it as an optional $1 so it relaunches on our secondary display, not the default one.
 
 adb shell am start --display "$DISPLAY_ID" --windowingMode 5 -n $PKG/$NS.MainActivity
 sleep 3
-dismiss_anr_and_relaunch
+dismiss_anr_and_relaunch "$DISPLAY_ID"
 
 # Run 46279006805 measured 525x630dp -- just over the 500dp width ceiling, AND taller (630dp)
 # than the secondary display's own declared 540dp height (1920x1080px/320dpi), which cannot be
