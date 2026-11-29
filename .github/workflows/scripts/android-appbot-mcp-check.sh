@@ -26,9 +26,46 @@ echo "found cloudflared at: $LIBPATH"
 VERSION_OUT="$(adb shell run-as $PKG "$LIBPATH" --version 2>&1)"
 echo "cloudflared --version -> $VERSION_OUT"
 echo "$VERSION_OUT" | grep -qi "cloudflared" || { echo "FAIL: bundled cloudflared did not exec from nativeLibraryDir"; exit 1; }
+
+tap_if_present() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  coords="$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse("ui.xml")
+except Exception:
+    sys.exit(1)
+for n in tree.iter("node"):
+    if (n.get("text") or "").strip().lower() == want.lower():
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  [ -n "$coords" ] || return 1
+  adb shell input tap $coords
+}
+# A loaded CI runner can trigger a Pixel Launcher ANR ("isn't responding") between launches --
+# the launcher's own dialog, unrelated to this app, but it blocks all input until dismissed.
+# Detect it and retry the launch rather than letting one flaky boot fail the whole check.
+dismiss_anr_and_relaunch() {
+  for i in 1 2 3; do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+    grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
+    echo "ANR dialog detected (attempt $i/3), dismissing and relaunching..."
+    tap_if_present "Wait" || tap_if_present "Close app" || true
+    sleep 2
+    adb shell am start -n $PKG/.MainActivity
+    sleep 3
+  done
+}
 # First launch generates the per-install bearer token.
 adb shell am start -n $PKG/.MainActivity
 sleep 5
+dismiss_anr_and_relaunch
 TOKEN="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | sed -n 's/.*name="token">\([0-9a-f]*\)<.*/\1/p' | tr -d '\r')"
 [ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; exit 1; }
 adb shell settings put secure enabled_accessibility_services $PKG/$PKG.AppBotA11yService
@@ -54,28 +91,9 @@ PY
 }
 adb shell am start -n $PKG/.MainActivity
 sleep 3
+dismiss_anr_and_relaunch
 # First launch shows a non-cancelable first-run disclosure dialog; dismiss it (best-effort: it may
 # already be gone if this is a later launch of the singleTask activity) before using the real UI.
-tap_if_present() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
-  coords="$(python3 - "$1" <<'PY'
-import re, sys, xml.etree.ElementTree as ET
-want = sys.argv[1]
-try:
-    tree = ET.parse("ui.xml")
-except Exception:
-    sys.exit(1)
-for n in tree.iter("node"):
-    if (n.get("text") or "").strip().lower() == want.lower():
-        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
-        print((l + r) // 2, (t + b) // 2)
-        break
-PY
-)"
-  [ -n "$coords" ] || return 1
-  adb shell input tap $coords
-}
 tap_if_present "I understand" || true
 sleep 1
 tap_button "Start MCP server"
