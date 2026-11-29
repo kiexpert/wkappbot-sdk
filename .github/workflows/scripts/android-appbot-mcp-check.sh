@@ -21,6 +21,12 @@ PKG=kr.kivilab.appbot.debug
 NS=kr.kivilab.appbot
 APK="$(ls apk/*.apk | head -n 1)"
 adb wait-for-device
+# The workflow's own boot-completed poll only confirms sys.boot_completed=1 -- the launcher's
+# own UI thread can still be settling for a few seconds after that on a loaded, software-rendered
+# (swiftshader) runner, and the very first am start below is exactly where every recorded ANR
+# flake (runs 46243485109, 46252957748, 46262379380) has fired first. A short settle sleep here
+# costs far less than even one more trip through dismiss_anr_and_relaunch's own retry budget.
+sleep 5
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 
@@ -106,16 +112,26 @@ dismiss_anr_and_relaunch() {
   # every relaunch shows tapping "Wait" never actually reaches our app -- the launcher itself
   # stays wedged). Force-stopping the launcher process (not just dismissing its dialog) gives it
   # an actual clean restart instead of repeatedly re-showing the same stuck ANR.
-  for i in 1 2 3 4 5; do
+  #
+  # Still not enough on main run 46262379380 (2026-11-29, post-merge of PR 667): the 5-attempt
+  # budget was exhausted TWICE back to back again, identical signature, even with force-stop
+  # already in place -- force-stopping nexuslauncher's process doesn't by itself dismiss an ANR
+  # dialog the system has already put on screen above our app; it only stops the process from
+  # re-showing a NEW one on the next launch. Added a HOME keyevent before the relaunch so the
+  # foreground stack is actually cleared (not just the stale dialog's owner process), raised the
+  # budget to 8 attempts, and lengthened the settle sleep to 4s -- a loaded, software-rendered
+  # (swiftshader) emulator is simply slower than the old budget assumed, not a single-blip flake.
+  for i in 1 2 3 4 5 6 7 8; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
-    echo "ANR dialog detected (attempt $i/5), dismissing and relaunching..."
+    echo "ANR dialog detected (attempt $i/8), dismissing and relaunching..."
     tap_if_present "Wait" || tap_if_present "Close app" || true
+    adb shell input keyevent KEYCODE_HOME 2>/dev/null || true
     adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null || true
-    sleep 3
+    sleep 4
     adb shell am start -n $PKG/$NS.MainActivity
-    sleep 3
+    sleep 4
   done
 }
 # First launch generates the per-install bearer token(s). Step 7 (per-AI identity) replaced the
