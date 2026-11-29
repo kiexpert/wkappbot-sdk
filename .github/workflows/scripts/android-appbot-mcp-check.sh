@@ -183,6 +183,11 @@ wait_for_settings_focus() {
     echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
     sleep 1
   done
+  # Run 46280766330: focus sat on the launcher for the whole 15s poll, not just a slow cold
+  # start -- that's consistent with the deep-link's target activity crashing (hide_error_dialogs
+  # suppresses the dialog, not whatever crash-recovery sends focus back to the launcher). Dump
+  # any crash evidence for our package/the Settings app so the real cause doesn't need guessing.
+  adb logcat -d -t 200 2>/dev/null | grep -iE "FATAL EXCEPTION|AndroidRuntime|kr\.kivilab\.appbot|com\.android\.settings" >&2 || true
   printf '%s' "$top"
   return 1
 }
