@@ -164,8 +164,11 @@ class MultiMailSource:
     def search_github_failures(self):
         out = []
         for account_name, account in self.accounts:
-            for msg in account.search_github_failures():
-                out.append((account_name, msg))
+            try:
+                for msg in account.search_github_failures():
+                    out.append((account_name, msg))
+            except Exception as e:
+                print(f"account {account_name}: skipped ({type(e).__name__}: {e}) -- other configured accounts still run")
         return out
 
     def trash(self, account_name, msg_id):
@@ -178,15 +181,21 @@ class MultiMailSource:
     def list_github_mail(self):
         out = []
         for account_name, account in self.accounts:
-            for meta in account.list_github_mail():
-                out.append((account_name, meta))
+            try:
+                for meta in account.list_github_mail():
+                    out.append((account_name, meta))
+            except Exception as e:
+                print(f"account {account_name}: skipped ({type(e).__name__}: {e}) -- other configured accounts still run")
         return out
 
     def list_unread(self):
         out = []
         for account_name, account in self.accounts:
-            for meta in account.list_unread():
-                out.append((account_name, meta))
+            try:
+                for meta in account.list_unread():
+                    out.append((account_name, meta))
+            except Exception as e:
+                print(f"account {account_name}: skipped ({type(e).__name__}: {e}) -- other configured accounts still run")
         return out
 
     def fetch_body(self, account_name, msg_id):
