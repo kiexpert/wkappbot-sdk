@@ -9,11 +9,21 @@ name: private-gh-failure-mail
 # spokesman to act on and delete per the owner's own rule. Public log: counts and run ids only --
 # never a subject, body or address. See scripts/gh-failure-mail.py for the real logic and its own
 # fixture-based selftest (no secrets needed), which always runs first and must pass.
+#
+# Owner 2026-11-29: also clear the thousands of piled-up GitHub notification mails, not just
+# Actions-failure ones (same script, same secrets -- bulk_cleanup() in gh-failure-mail.py). One-shot,
+# manual only (bulk_cleanup=true on workflow_dispatch, never on the recurring schedule): keeps
+# security/billing/signin/verification/password/starred mail untouched, trashes stale run-result
+# mail and any other GitHub notification older than 7 days. dry_run=true first for the census.
 on:
   workflow_dispatch:
     inputs:
       dry_run:
         description: "Detect and report, but trash nothing"
+        type: boolean
+        default: false
+      bulk_cleanup:
+        description: "One-shot cleanup of the piled-up GitHub notification backlog (manual only)"
         type: boolean
         default: false
   push:
@@ -98,7 +108,7 @@ jobs:
         if: steps.gate.outputs.ready == 'true'
         run: pip install --quiet google-auth google-api-python-client
 
-      - name: Triage GitHub failure mail
+      - name: Triage GitHub failure mail (or one-shot bulk cleanup)
         if: steps.gate.outputs.ready == 'true'
         env:
           GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
@@ -109,9 +119,10 @@ jobs:
           GH_LICENSE_TOKEN: ${{ env.TOK }}
         run: |
           mkdir -p ledger-repo/resume/drafts
-          DRY_RUN_FLAG=""
-          [ "${{ github.event.inputs.dry_run }}" = "true" ] && DRY_RUN_FLAG="--dry-run"
-          python scripts/gh-failure-mail.py $DRY_RUN_FLAG
+          FLAGS=""
+          [ "${{ github.event.inputs.dry_run }}" = "true" ] && FLAGS="$FLAGS --dry-run"
+          [ "${{ github.event.inputs.bulk_cleanup }}" = "true" ] && FLAGS="$FLAGS --bulk-cleanup"
+          python scripts/gh-failure-mail.py $FLAGS
 
       - name: Commit the ledger back
         if: steps.gate.outputs.ready == 'true'
