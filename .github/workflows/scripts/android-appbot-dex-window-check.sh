@@ -90,21 +90,36 @@ adb shell am start --display "$DISPLAY_ID" --windowingMode 5 -n $PKG/$NS.MainAct
 sleep 3
 dismiss_anr_and_relaunch
 
+# Run 46279006805 measured 525x630dp -- just over the 500dp width ceiling, AND taller (630dp)
+# than the secondary display's own declared 540dp height (1920x1080px/320dpi), which cannot be
+# right for a window actually clamped to that display. Print the display's own real size and the
+# window's mDisplayId alongside the frame so the next run says definitively whether this frame
+# truly belongs to our secondary display or (e.g.) the default display 0's own window leaked into
+# the same dumpsys dump and got matched instead.
+echo "--- diagnostics: secondary display's own reported size ---"
+adb shell wm size -d "$DISPLAY_ID" 2>&1 || true
+adb shell dumpsys display 2>/dev/null | tr -d '\r' | grep -A3 "mDisplayId=$DISPLAY_ID " || true
+
 # dumpsys's internal field names have moved before on this exact image (mResumedActivity is gone
 # from `dumpsys activity activities` on API 34 -- see android-appbot-mcp-check.sh); try the two
-# long-standing WindowManager frame field spellings rather than assume either one, and dump the
-# full window block for MainActivity on failure so the real field name is one CI run away.
+# long-standing WindowManager frame field spellings rather than assume either one, and always dump
+# the full window block for MainActivity (not just on a hard failure) so a wrong-display or a
+# wrong-field-name mismatch is visible without needing another CI round trip to add that logging.
 WINDOW_DUMP="$(adb shell dumpsys window windows 2>/dev/null | tr -d '\r')"
 WINDOW_BLOCK="$(printf '%s\n' "$WINDOW_DUMP" | awk -v pat="$NS.MainActivity" '
   /Window #/ { capture = ($0 ~ pat) }
   capture { print }
   /Window #/ && !($0 ~ pat) { capture = 0 }
 ')"
+echo "--- window block for MainActivity ---"
+printf '%s\n' "$WINDOW_BLOCK"
+echo "--- end window block ---"
+WINDOW_DISPLAY_ID="$(printf '%s\n' "$WINDOW_BLOCK" | grep -oE 'mDisplayId=[0-9]+' | head -1 || true)"
+echo "window's own $WINDOW_DISPLAY_ID (expected mDisplayId=$DISPLAY_ID)"
 FRAME_LINE="$(printf '%s\n' "$WINDOW_BLOCK" | grep -oE '(m)?[Ff]rame=\[[0-9 ,-]+\]\[[0-9 ,-]+\]' | head -1 || true)"
 echo "window frame line: $FRAME_LINE"
 if [ -z "$FRAME_LINE" ]; then
   echo "FAIL: could not find a frame=[..][..] line for MainActivity's window in dumpsys window windows"
-  printf '%s\n' "$WINDOW_BLOCK"
   exit 1
 fi
 read -r LEFT TOP RIGHT BOTTOM <<EOF
