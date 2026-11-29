@@ -21,12 +21,9 @@ PKG=kr.kivilab.appbot.debug
 NS=kr.kivilab.appbot
 APK="$(ls apk/*.apk | head -n 1)"
 adb wait-for-device
-# The workflow's own boot-completed poll only confirms sys.boot_completed=1 -- the launcher's
-# own UI thread can still be settling for a few seconds after that on a loaded, software-rendered
-# (swiftshader) runner, and the very first am start below is exactly where every recorded ANR
-# flake (runs 46243485109, 46252957748, 46262379380) has fired first. A short settle sleep here
-# costs far less than even one more trip through dismiss_anr_and_relaunch's own retry budget.
-sleep 5
+# shellcheck source=android-appbot-anr-guard.sh
+source "$(dirname "$0")/android-appbot-anr-guard.sh"
+anr_guard_settle
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 
@@ -121,14 +118,28 @@ dismiss_anr_and_relaunch() {
   # foreground stack is actually cleared (not just the stale dialog's owner process), raised the
   # budget to 8 attempts, and lengthened the settle sleep to 4s -- a loaded, software-rendered
   # (swiftshader) emulator is simply slower than the old budget assumed, not a single-blip flake.
+  #
+  # Still recurred on runs 46263284127, 46264865992 and 46265666030 -- including on jobs this
+  # retry loop doesn't even run in (ui-screenshots has its own copy, and still hit the identical
+  # signature), which ruled out retry budget and emulator RAM as the fix entirely: neither
+  # addresses why the dialog appears, only how many times we ask for it to go away. Owner-directed
+  # fix: hide_error_dialogs (set once in anr_guard_settle, before the first launch) stops the
+  # dialog from taking the foreground at all; anr_guard_close_dialogs clears anything that still
+  # rendered before that setting took effect; and after more than half the budget is spent with no
+  # recovery, disabling the launcher entirely removes the one component that keeps wedging --
+  # neither this script nor the app under test ever needs Home's own launcher UI.
   for i in 1 2 3 4 5 6 7 8; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
     echo "ANR dialog detected (attempt $i/8), dismissing and relaunching..."
     tap_if_present "Wait" || tap_if_present "Close app" || true
+    anr_guard_close_dialogs
     adb shell input keyevent KEYCODE_HOME 2>/dev/null || true
     adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null || true
+    if [ "$i" -eq 5 ]; then
+      anr_guard_disable_launcher
+    fi
     sleep 4
     adb shell am start -n $PKG/$NS.MainActivity
     sleep 4
