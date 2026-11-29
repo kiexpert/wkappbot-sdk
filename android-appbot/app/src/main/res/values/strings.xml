@@ -64,9 +64,23 @@
     <string name="home_token_copied_toast">토큰이 복사되었습니다</string>
     <string name="home_endpoint_title">MCP 엔드포인트</string>
     <string name="home_consent_review_button">하는 일 다시 보기</string>
+    <string name="home_settings_button">설정</string>
     <string name="home_version_prefix">버전 %1$s</string>
     <string name="home_update_latest">최신 버전입니다</string>
     <string name="home_update_available">새 버전 있음: %1$s</string>
     <string name="home_update_error_prefix">업데이트 오류: %1$s</string>
     <string name="home_update_checking">확인 중…</string>
+
+    <!-- Settings screen: technical detail moved off Home (step 5 addendum). -->
+    <string name="settings_title">설정</string>
+    <string name="settings_back">홈으로</string>
+    <string name="settings_connection_title">연결 정보</string>
+    <string name="settings_tokens_title">토큰 (AI별)</string>
+    <string name="settings_token_copy">복사</string>
+    <string name="settings_token_revoke">해제</string>
+    <string name="settings_add_token_label">새 토큰 이름</string>
+    <string name="settings_add_token_button">추가</string>
+    <string name="settings_sessions_title">연결된 AI</string>
+    <string name="settings_sessions_empty">아직 연결된 AI가 없습니다.</string>
+    <string name="settings_session_tool_calls">도구 호출 %1$d회</string>
 </resources>

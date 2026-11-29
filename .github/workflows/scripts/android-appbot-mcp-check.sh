@@ -112,12 +112,23 @@ dismiss_anr_and_relaunch() {
     sleep 3
   done
 }
-# First launch generates the per-install bearer token.
+# First launch generates the per-install bearer token(s). Step 7 (per-AI identity) replaced the
+# single flat "token" prefs entry with a "named_tokens" JSON array (ClientSessions.kt); take the
+# first entry's token, same as the app's own ClientSessions.ensureAtLeastOne() default.
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 5
 dismiss_anr_and_relaunch
-TOKEN="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | sed -n 's/.*name="token">\([0-9a-f]*\)<.*/\1/p' | tr -d '\r')"
-[ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; exit 1; }
+PREFS_XML="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
+TOKEN="$(printf '%s' "$PREFS_XML" | python3 -c "
+import sys, re, json, html
+xml = sys.stdin.read()
+m = re.search(r'name=\"named_tokens\">(.*?)</string>', xml, re.DOTALL)
+if not m:
+    sys.exit(0)
+tokens = json.loads(html.unescape(m.group(1)))
+print(tokens[0]['token'] if tokens else '', end='')
+")"
+[ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; echo "$PREFS_XML"; exit 1; }
 adb shell settings put secure enabled_accessibility_services $PKG/$NS.AppBotA11yService
 adb shell settings put secure accessibility_enabled 1
 adb shell am start -n $PKG/$NS.MainActivity
@@ -160,6 +171,48 @@ assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health respon
 print('health check ok:', h)
 "
 echo "PASS: 401 without token, six tools with token, /health ok and token-free"
+
+# Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
+# its own named session in /health, then revoke it through the same UI and prove it now gets 401.
+tap_by_resid_required "home_settings_button"
+sleep 1
+tap_by_resid "settings_add_token_field" || { echo "FAIL: settings_add_token_field not found"; exit 1; }
+adb shell input text "proof-second"
+tap_by_resid_required "settings_add_token_button"
+sleep 1
+PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
+TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
+import sys, re, json, html
+xml = sys.stdin.read()
+m = re.search(r'name=\"named_tokens\">(.*?)</string>', xml, re.DOTALL)
+tokens = json.loads(html.unescape(m.group(1))) if m else []
+matches = [t['token'] for t in tokens if t['name'] == 'proof-second']
+print(matches[0] if matches else '', end='')
+")"
+[ -n "$TOKEN2" ] || { echo "FAIL: second named token (proof-second) not found after adding it"; exit 1; }
+echo "second named token added: proof-second"
+
+INIT_BODY='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"proof-client","version":"1.0"}}}'
+curl -s -X POST -H "Authorization: Bearer $TOKEN2" -H 'Content-Type: application/json' --data "$INIT_BODY" "$URL" >/dev/null
+HEALTH2="$(curl -s "http://127.0.0.1:8765/health")"
+echo "GET /health (after second token's session starts) -> $HEALTH2"
+echo "$HEALTH2" | python3 -c "
+import json, sys
+h = json.load(sys.stdin)
+names = [s['name'] for s in h.get('sessions', [])]
+assert 'proof-second' in names, ('expected a named session for proof-second', names)
+assert h['tokenCount'] >= 2, h['tokenCount']
+print('PASS: two tokens show as two named sessions ->', names)
+"
+
+tap_by_resid_required "token_revoke_proof-second"
+sleep 1
+REVOKED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" --data "$INIT_BODY" "$URL")"
+echo "tools call with revoked second token -> HTTP $REVOKED_CODE"
+[ "$REVOKED_CODE" = "401" ] || { echo "FAIL: expected 401 for a revoked token, got $REVOKED_CODE"; exit 1; }
+echo "PASS: a revoked token gets 401"
+tap_by_resid_required "settings_back_button"
+sleep 1
 
 # Remote connection: toggle the switch via the real UI (the same ProcessBuilder/parsing path a
 # real phone uses), then prove the public tunnel end to end from the runner (outside the emulator).
