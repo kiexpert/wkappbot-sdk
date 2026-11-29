@@ -11,6 +11,7 @@ on:
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
+      - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
   push:
     branches: [main]
     paths:
@@ -18,6 +19,7 @@ on:
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
+      - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
 
 permissions:
   contents: read
@@ -302,6 +304,104 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
 
+  # Proves a real upgrade, not just a fresh install: the stable release key signs two builds
+  # (versionCode 1 and 2), adb installs the first then `install -r`s the second -- that's the
+  # exact mechanic a phone's auto-updater (and the owner's own manual sideload) relies on. The
+  # control build is release-signed and same-package but with a throwaway key generated fresh in
+  # this job (never a repo secret), to prove Android still rejects a mismatched-key upgrade with
+  # the same error the original bug report measured (INSTALL_FAILED_UPDATE_INCOMPATIBLE) -- so a
+  # green run here can't be explained by Android's signature check having been weakened somehow.
+  upgrade-proof:
+    name: Upgrade-install proof (same key vs. mismatched key)
+    needs: [check-release-secret, fetch-cloudflared]
+    if: needs.check-release-secret.outputs.has_keystore == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android-appbot
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          path: android-appbot/app/src/main/jniLibs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Decode the real release keystore (GitHub masks secrets.* automatically)
+        run: echo "${{ secrets.ANDROID_RELEASE_KEYSTORE }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Build v1 (stable key, versionCode 1)
+        env:
+          ANDROID_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          ANDROID_VERSION_CODE: "1"
+        run: |
+          gradle clean assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v1.apk"
+
+      - name: Build v2 (stable key, versionCode 2 -- the real upgrade build)
+        env:
+          ANDROID_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          ANDROID_VERSION_CODE: "2"
+        run: |
+          gradle clean assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v2.apk"
+
+      - name: Generate a throwaway control keystore (never a repo secret, never printed)
+        run: |
+          set -eu
+          PW="$(openssl rand -base64 24 | tr -d '\n=+/' | cut -c1-32)"
+          echo "::add-mask::$PW"
+          keytool -genkeypair -v -keystore "$RUNNER_TEMP/control.keystore" \
+            -alias control -keyalg RSA -keysize 2048 -validity 1 \
+            -storepass "$PW" -keypass "$PW" \
+            -dname "CN=Upgrade Proof Control, OU=wkappbot-sdk, O=kiexpert, C=KR" >/dev/null
+          echo "CONTROL_PW=$PW" >> "$GITHUB_ENV"
+
+      - name: Build control (mismatched key, same package, versionCode 3)
+        env:
+          ANDROID_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/control.keystore
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ env.CONTROL_PW }}
+          ANDROID_VERSION_CODE: "3"
+        run: |
+          gradle clean assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-control.apk"
+
+      - name: Clean up all key material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/control.keystore"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run emulator and prove the upgrade install
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: >-
+            V1_APK=$RUNNER_TEMP/upgrade-v1.apk
+            V2_APK=$RUNNER_TEMP/upgrade-v2.apk
+            CONTROL_APK=$RUNNER_TEMP/upgrade-control.apk
+            bash .github/workflows/scripts/android-appbot-upgrade-proof-check.sh
+
   emulator-mcp:
     name: Emulator MCP check (API 34)
     needs: build-apk
@@ -369,11 +469,12 @@ jobs:
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
-    needs: [build-apk, emulator-mcp, build-release-apk]
+    needs: [build-apk, emulator-mcp, build-release-apk, upgrade-proof, ui-screenshots]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
-      (needs.build-release-apk.result == 'success' || needs.build-release-apk.result == 'skipped')
+      (needs.build-release-apk.result == 'success' || needs.build-release-apk.result == 'skipped') &&
+      (needs.upgrade-proof.result == 'success' || needs.upgrade-proof.result == 'skipped')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -388,6 +489,14 @@ jobs:
         with:
           name: android-appbot-release-apk
           path: apk-release
+      # Best-effort: a screenshot-capture issue must never block the APK release itself (that's
+      # why ui-screenshots stays a separate job with its own pass/fail) -- only upload the PNGs
+      # as public release assets (no login needed, unlike the artifact zip) when they exist.
+      - uses: actions/download-artifact@v4
+        if: needs.ui-screenshots.result == 'success'
+        with:
+          name: android-appbot-ui-screenshots
+          path: screenshots
       - name: Create or update the release asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -428,5 +537,12 @@ jobs:
           if [ -n "$REL" ]; then
             gh release upload "$TAG" apk/appbot-release.apk --clobber
             gh release upload "$TAG" apk/appbot-version.json --clobber
+          fi
+          # Compose UI screenshots (light/dark, 360dp), when ui-screenshots succeeded this run --
+          # public release assets so the owner can open them with no login, unlike the artifact zip.
+          shopt -s nullglob
+          SHOTS=(screenshots/*.png)
+          if [ "${#SHOTS[@]}" -gt 0 ]; then
+            gh release upload "$TAG" "${SHOTS[@]}" --clobber
           fi
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
