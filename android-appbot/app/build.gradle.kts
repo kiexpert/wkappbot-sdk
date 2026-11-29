@@ -11,7 +11,10 @@ android {
         applicationId = "kr.kivilab.appbot"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
+        // CI's release workflow passes the run number here so every published release has a
+        // strictly increasing versionCode (see android-appbot-build.yml, job build-release-apk);
+        // a plain local build with no env var set still works, just always versionCode 1.
+        versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
     }
 
@@ -61,4 +64,8 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    // Pinned below 2.10.0: that version onward is compiled against SDK 35 and refuses to link
+    // against this project's compileSdk 34 / AGP 8.5.2 (confirmed via a real CI build failure --
+    // "requires ... compile against version 35 or later", "requires Android Gradle plugin 8.6.0").
+    implementation("androidx.work:work-runtime:2.9.1")
 }

@@ -69,6 +69,7 @@ class McpServer : Service() {
                 .put("lastToolCallAtEpochMs", svc?.lastToolCallAtMs ?: JSONObject.NULL)
                 .put("lastToolCallError", svc?.lastToolCallError ?: JSONObject.NULL)
                 .put("tunnel", TunnelManager.statusJson())
+                .put("update", UpdateManager.statusJson(ctx))
         }
     }
 
