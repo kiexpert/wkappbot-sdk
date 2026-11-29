@@ -46,8 +46,8 @@
                 android:value="Localhost MCP server for WKAppBot (127.0.0.1 only)" />
         </service>
 
-        <!-- AppBot Eye floating overlay; not a foreground service -- SYSTEM_ALERT_WINDOW itself
-             is the user-visible permission gate, no notification needed on top of it. -->
+        <!-- AppBot Eye floating overlay; not a foreground service, since SYSTEM_ALERT_WINDOW
+             itself is the user-visible permission gate and needs no notification on top of it. -->
         <service
             android:name=".EyeOverlayService"
             android:exported="false" />
