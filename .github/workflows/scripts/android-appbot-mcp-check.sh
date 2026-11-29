@@ -673,7 +673,12 @@ done
 [ -n "$FOUND_INSTALL_SCREEN_2" ] || { echo "FAIL: tapping settings_update_install_button never produced a system install-confirmation screen"; cat ui_update2.xml 2>/dev/null; exit 1; }
 echo "PASS: tapping settings_update_install_button reached the system install-confirmation screen (same pipeline as the automatic check)"
 
-tap_by_resid "android:id/button1" || tap_if_present "INSTALL" || tap_if_present "Install" || tap_if_present "설치" || true
+# Reinstalling the same already-installed package is an "Update" confirmation, not "Install"
+# (confirmed by run 46276846481's own dump: text="Update" resource-id=".../button1") -- the
+# confirm button's label depends on whether this is a fresh install or a reinstall, so try both
+# rather than assume one; the earlier Cancel tap on the FIRST (automatic) dialog already covers
+# only "Cancel"/"취소" precisely because that one really is always a cancel, never ambiguous.
+tap_by_resid "android:id/button1" || tap_if_present "UPDATE" || tap_if_present "Update" || tap_if_present "INSTALL" || tap_if_present "Install" || tap_if_present "업데이트" || tap_if_present "설치" || true
 # The fake version.json's 999999 is only ever metadata UpdateManager compares against -- the APK
 # bytes actually being installed are this very job's own real debug build (reused on purpose, see
 # the comment above), so dumpsys will correctly keep reporting ITS real versionCode, never 999999.
