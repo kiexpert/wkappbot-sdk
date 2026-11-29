@@ -100,5 +100,13 @@
 0.3.67
 # 1.0.0: kih main 518efa1fb3cc5ab07186a903b44efb24df0143d4 (PR 491: first stable release, same package content as 0.3.67 with the baked harness/, plus the x12 selftest accepting any plain X.Y.Z; selftest.sh --synthetic-only 436/436 at 1.0.0). 0.3.67 is live since 11:07:58Z after the owner's npmjs.com staged approval; a clean-HOME install of it read rc 0, doctor 20 pass 0 fail, harness from file://. Owner order 2026-11-28 ("ㄱ" on the 1.0.0 proposal), spokesman seat 1128. The gate still publishes only when every packed-tgz OS leg passes.
 1.0.0
-# 1.0.1: kih main c0175a55e09e803e9e352ca5d97b862870acbef4 (PR 492: CLI front shims + per-OS core packages; PR 493: make-core-pkgs retry; PR 497: singlewrite and forced-like guard fixes plus the claude-shim DeepSeek profile; PR 498: skill roads; wkappbot-code/package.json 1.0.1 read on the seat branch by spokesman seat 1129, npm view latest 1.0.0; selftest.sh --synthetic-only 462/462, no FAIL lines, diff 0 against main). Owner order 2026-11-29 ("버그를 다 잡았으면 npm에 배포하세요"), relayed by spokesman seat 1129 (green-gated npm releases pre-approved, owner 2026-11-08). The gate still publishes only when every packed-tgz OS leg passes.
+# 1.0.1: superseded by the entry below (kih main moved from c0175a55 to d5250620 before anything
+# shipped -- nothing was published against c0175a55).
+# 1.0.1: kih main d5250620bb353f93b75cf023848e9d89414e3d14 (PR 499 on top of c0175a55's PR 492/493/497/498:
+# heart-v2 largefile no longer refuses tar list or extract of a big archive -- largefile.selftest 62/66
+# RED then 66/66 after the fix, parity --all 1256/1256; wkappbot-code/package.json still 1.0.1, package
+# source unchanged). Owner order 2026-11-29 ("버그를 다 잡았으면 npm에 배포하세요"), relayed by spokesman
+# seat 1129 (green-gated npm releases pre-approved, owner 2026-11-08); sha swapped on the spokesman's
+# own instruction so the baked harness carries the largefile fix. The gate still publishes only when
+# every packed-tgz OS leg passes.
 1.0.1
