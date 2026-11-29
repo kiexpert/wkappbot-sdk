@@ -97,13 +97,17 @@ tap_by_resid_required() {
 # the launcher's own dialog, unrelated to this app, but it blocks all input until dismissed.
 # Detect it and retry the launch rather than letting one flaky boot fail the whole check.
 dismiss_anr_and_relaunch() {
-  for i in 1 2 3; do
+  # Real run 46243485109 (2026-11-29, post-merge main build): the ANR fired again right after
+  # "Wait" was tapped, twice in a row -- a sustained-load runner keeps re-tripping the launcher's
+  # own watchdog faster than 3 attempts can clear, not a single blip. Raised to 5 attempts with a
+  # longer settle sleep (3s instead of 2s) before the next check, rather than giving up mid-flake.
+  for i in 1 2 3 4 5; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
-    echo "ANR dialog detected (attempt $i/3), dismissing and relaunching..."
+    echo "ANR dialog detected (attempt $i/5), dismissing and relaunching..."
     tap_if_present "Wait" || tap_if_present "Close app" || true
-    sleep 2
+    sleep 3
     adb shell am start -n $PKG/$NS.MainActivity
     sleep 3
   done
