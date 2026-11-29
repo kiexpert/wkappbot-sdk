@@ -111,14 +111,14 @@ class McpServer : Service() {
     private fun startForegroundCompat() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "AppBot MCP", NotificationManager.IMPORTANCE_LOW))
+            nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "WKAppBot MCP", NotificationManager.IMPORTANCE_LOW))
         }
         val stopIntent = Intent(this, McpServer::class.java).setAction(ACTION_STOP)
         val stopPi = android.app.PendingIntent.getService(
             this, 0, stopIntent, android.app.PendingIntent.FLAG_IMMUTABLE
         )
         val n: Notification = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("AppBot MCP on 127.0.0.1:$PORT")
+            .setContentTitle("WKAppBot MCP on 127.0.0.1:$PORT")
             .setContentText("Tap Stop to disconnect all models")
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
@@ -242,7 +242,7 @@ class McpServer : Service() {
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
         val svc = AppBotA11yService.instance
-            ?: return textResult("Accessibility service is not enabled. Enable AppBot in Settings > Accessibility.", true)
+            ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         val ok: Any = when (name) {
             "a11y_tree" -> svc.dumpTree()
             "a11y_find" -> svc.findByText(a.optString("query"))

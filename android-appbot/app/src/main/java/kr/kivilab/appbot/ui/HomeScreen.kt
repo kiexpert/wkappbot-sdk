@@ -64,7 +64,12 @@ fun HomeScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = {
+                    Column {
+                        Text(stringResource(R.string.app_name))
+                        Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall)
+                    }
+                },
                 actions = {
                     TextButton(onClick = onReviewConsent) {
                         Text(stringResource(R.string.home_consent_review_button))

@@ -139,7 +139,7 @@ object UpdateManager {
 
     private fun downloadAndInstall(ctx: Context, apkUrl: String, expectedSha256: String) {
         if (!DeviceChecks.canInstallUnknownApps(ctx)) {
-            recordError(ctx, "update available but \"install unknown apps\" is not granted for AppBot")
+            recordError(ctx, "update available but \"install unknown apps\" is not granted for WKAppBot")
             return
         }
         val file = File(ctx.cacheDir, "appbot-update.apk")

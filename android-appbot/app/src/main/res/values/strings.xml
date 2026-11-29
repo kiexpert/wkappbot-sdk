@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">AppBot</string>
-    <string name="a11y_description">AppBot reads the screen tree and performs taps, text entry, scrolls and back/home when a model calls the localhost MCP server.</string>
+    <string name="app_name">WKAppBot</string>
+    <string name="app_tagline">Wisdom Kernel AppBot Reflex Driver</string>
+    <string name="a11y_description">WKAppBot reads the screen tree and performs taps, text entry, scrolls and back/home when a model calls the localhost MCP server.</string>
 
     <!-- Consent screen: shown once before first use (non-dismissable until acknowledged), and
          again on demand from Home. The device owner's screen, so Korean. -->
-    <string name="consent_title">AppBot이 하는 일</string>
-    <string name="consent_intro">AppBot은 화면 리더가 아니라 자동화 도구입니다. 아래 도구는 모델이 로컬 MCP 서버(127.0.0.1:8765)를 호출할 때만 동작하며, 모든 요청에는 베어러 토큰이 필요합니다.</string>
+    <string name="consent_title">WKAppBot이 하는 일</string>
+    <string name="consent_intro">WKAppBot은 화면 리더가 아니라 자동화 도구입니다. 아래 도구는 모델이 로컬 MCP 서버(127.0.0.1:8765)를 호출할 때만 동작하며, 모든 요청에는 베어러 토큰이 필요합니다.</string>
     <string name="consent_tool_read_label">화면 읽기</string>
     <string name="consent_tool_read_desc">현재 화면의 텍스트, 버튼, 위치 등 접근성 트리를 읽습니다.</string>
     <string name="consent_tool_act_label">탭 · 입력 · 스크롤 수행</string>

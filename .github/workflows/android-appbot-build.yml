@@ -396,7 +396,7 @@ jobs:
           TAG=android-appbot-v0.1.0-debug
           APK="$(ls apk/*.apk | head -n 1)"
           cp "$APK" apk/appbot-debug.apk
-          NOTES="Debug APK of the AppBot Android app (accessibility-driven phone control with a localhost MCP server). Sideload only; built and emulator-verified by CI run ${{ github.run_id }}."
+          NOTES="Debug APK of the WKAppBot Android app (accessibility-driven phone control with a localhost MCP server). Sideload only; built and emulator-verified by CI run ${{ github.run_id }}."
           REL="$(ls apk-release/*.apk 2>/dev/null | head -n 1 || true)"
           if [ -n "$REL" ]; then
             cp "$REL" apk/appbot-release.apk
@@ -419,7 +419,7 @@ jobs:
           fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
-              --title "AppBot Android 0.1.0 (debug build)" \
+              --title "WKAppBot Android 0.1.0 (debug build)" \
               --notes "$NOTES"
           else
             gh release edit "$TAG" --notes "$NOTES"
