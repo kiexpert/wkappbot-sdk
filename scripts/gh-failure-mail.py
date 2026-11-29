@@ -51,7 +51,6 @@ KEEP_SUBJECT_RE = re.compile(
 )
 GITHUB_SENDER = "notifications@github.com"
 GITHUB_NOREPLY = "noreply@github.com"
-BULK_CLEANUP_AGE_DAYS = 7
 LEDGER_PATH = os.environ.get("GH_FAILURE_LEDGER_PATH", "gh-failure-mail-ledger.md")
 
 
@@ -110,7 +109,7 @@ class GmailAccount:
         self.service.users().messages().trash(userId="me", id=msg_id).execute()
 
     def _list_metadata(self, query):
-        """Lightweight scan: Subject/From headers + age only, no body fetch."""
+        """Lightweight scan: Subject/From headers + starred flag, no body fetch."""
         out = []
         page_token = None
         while True:
@@ -122,9 +121,8 @@ class GmailAccount:
                     userId="me", id=m["id"], format="metadata", metadataHeaders=["Subject", "From"]
                 ).execute()
                 headers = {h["name"]: h["value"] for h in meta.get("payload", {}).get("headers", [])}
-                internal_ms = int(meta.get("internalDate", "0") or "0")
-                age_days = (time.time() - internal_ms / 1000) / 86400 if internal_ms else None
-                out.append({"id": m["id"], "sender": headers.get("From", ""), "subject": headers.get("Subject", ""), "age_days": age_days})
+                starred = "STARRED" in meta.get("labelIds", [])
+                out.append({"id": m["id"], "sender": headers.get("From", ""), "subject": headers.get("Subject", ""), "starred": starred})
             page_token = resp.get("nextPageToken")
             if not page_token:
                 break
@@ -133,10 +131,6 @@ class GmailAccount:
     def list_github_mail(self):
         """Every mail from GitHub's own notification senders, excluding starred/flagged."""
         return self._list_metadata(f"from:({GITHUB_SENDER} OR {GITHUB_NOREPLY}) -is:starred")
-
-    def list_unread(self):
-        """Broad unread-inbox scan for the sender-domain census -- not GitHub-restricted."""
-        return self._list_metadata("is:unread -is:starred")
 
     def fetch_body(self, msg_id):
         raw = self.service.users().messages().get(userId="me", id=msg_id, format="raw").execute()
@@ -183,16 +177,6 @@ class MultiMailSource:
         for account_name, account in self.accounts:
             try:
                 for meta in account.list_github_mail():
-                    out.append((account_name, meta))
-            except Exception as e:
-                print(f"account {account_name}: skipped ({type(e).__name__}: {e}) -- other configured accounts still run")
-        return out
-
-    def list_unread(self):
-        out = []
-        for account_name, account in self.accounts:
-            try:
-                for meta in account.list_unread():
                     out.append((account_name, meta))
             except Exception as e:
                 print(f"account {account_name}: skipped ({type(e).__name__}: {e}) -- other configured accounts still run")
@@ -337,12 +321,16 @@ def run_real(dry_run, mail, api):
 def bulk_cleanup(mail, api, dry_run):
     """One-shot cleanup of the piled-up GitHub notification backlog.
 
-    Scope: every mail from notifications@github.com/noreply@github.com that is an Actions
-    run-result mail (failed/cancelled/succeeded) whose newest run on that workflow+branch is now
-    green or whose repo is gone -> stale; plus every OTHER GitHub notification older than
-    BULK_CLEANUP_AGE_DAYS. KEEP, never touch: a non-GitHub sender, anything matching
-    KEEP_SUBJECT_RE (security/billing/signin/verification/password), and anything starred/flagged
-    (already excluded by list_github_mail()'s own query, re-checked here defensively).
+    Scope (owner 2026-11-29, narrowed to GitHub mail only): every mail from
+    notifications@github.com or noreply@github.com counts as unneeded and is trashed,
+    REGARDLESS OF AGE, except:
+      - anything matching KEEP_SUBJECT_RE (security alert, billing/payment, sign-in,
+        verification, password)
+      - starred/flagged mail (already excluded by list_github_mail()'s own query, re-checked
+        here defensively)
+      - an Actions run-result mail whose run is STILL FAILING on the newest run of that
+        workflow+branch -- kept and logged to the open ledger for the spokesman to act on
+    Never touches a non-GitHub sender.
     """
     reasons = Counter()
     open_rows = []
@@ -353,6 +341,9 @@ def bulk_cleanup(mail, api, dry_run):
         if not (GITHUB_SENDER in sender or GITHUB_NOREPLY in sender):
             reasons["kept: not a github sender"] += 1
             continue
+        if meta.get("starred"):
+            reasons["kept: starred/flagged"] += 1
+            continue
         subject = meta.get("subject") or ""
         if KEEP_SUBJECT_RE.search(subject):
             reasons["kept: security/billing/signin/verification/password"] += 1
@@ -361,7 +352,8 @@ def bulk_cleanup(mail, api, dry_run):
             body = mail.fetch_body(account_name, meta["id"])
             info = parse_run_info(MailMessage(meta["id"], meta.get("sender"), subject, body))
             if info is None:
-                reasons["kept: run-result mail, could not parse run id"] += 1
+                to_trash.append((account_name, meta["id"]))
+                reasons["trash: run-result mail, could not confirm still-failing"] += 1
                 continue
             verdict, details = triage_one(info, api)
             if verdict == "stale":
@@ -369,14 +361,10 @@ def bulk_cleanup(mail, api, dry_run):
                 reasons["trash: stale run result (superseded or gone)"] += 1
             else:
                 open_rows.append(details)
-                reasons["kept: run still open"] += 1
+                reasons["kept: run still failing (logged to ledger)"] += 1
             continue
-        age_days = meta.get("age_days")
-        if age_days is not None and age_days >= BULK_CLEANUP_AGE_DAYS:
-            to_trash.append((account_name, meta["id"]))
-            reasons[f"trash: other github notification older than {BULK_CLEANUP_AGE_DAYS}d"] += 1
-        else:
-            reasons["kept: other github notification, not old enough yet"] += 1
+        to_trash.append((account_name, meta["id"]))
+        reasons["trash: other github notification"] += 1
 
     trashed = 0
     for i, (account_name, msg_id) in enumerate(to_trash):
@@ -396,19 +384,6 @@ def bulk_cleanup(mail, api, dry_run):
     return 0
 
 
-def census_unread_bulk(mail, top_n=10):
-    """Read-only: top sender DOMAINS (never addresses/subjects) of the remaining unread bulk mail."""
-    domain_counts = Counter()
-    for _account_name, meta in mail.list_unread():
-        sender = meta.get("sender") or ""
-        m = re.search(r"@([\w.-]+)", sender)
-        if m:
-            domain_counts[m.group(1).lower()] += 1
-    print(f"census: top {top_n} unread sender domains (no subjects/addresses)")
-    for domain, count in domain_counts.most_common(top_n):
-        print(f"domain={domain} count={count}")
-
-
 def _resolve_github_token():
     for env_name in ("GH_LICENSE_TOKEN", "WKAPPBOT_PAT", "WKAPPBOT_CORE_PAT"):
         v = os.environ.get(env_name)
@@ -420,10 +395,9 @@ def _resolve_github_token():
 # --- Selftest: pure in-process fixtures, no network/secrets. -------------------------------
 
 class FakeMailSource:
-    def __init__(self, messages=None, github_mail=None, unread=None, bodies=None):
+    def __init__(self, messages=None, github_mail=None, bodies=None):
         self._messages = messages or []  # list of (account_name, MailMessage) -- run_real() style
         self._github_mail = github_mail or []  # list of (account_name, meta dict) -- bulk_cleanup() style
-        self._unread = unread or []  # list of (account_name, meta dict) -- census style
         self._bodies = bodies or {}  # msg_id -> body text, for bulk_cleanup()'s on-demand fetch
         self.trashed_ids = []
 
@@ -432,9 +406,6 @@ class FakeMailSource:
 
     def list_github_mail(self):
         return self._github_mail
-
-    def list_unread(self):
-        return self._unread
 
     def fetch_body(self, account_name, msg_id):
         return self._bodies.get(msg_id, "")
@@ -508,34 +479,51 @@ def selftest():
 
 
 def selftest_bulk_cleanup():
-    """Keep-list guard for bulk_cleanup(): a human sender, a security alert, and an old-but-not-run-result
-    GitHub notification must each be handled correctly -- the keep cases never trashed, the genuinely
-    stale/old ones trashed. Exercises the Python-side guard directly (belt-and-suspenders over the
-    Gmail query's own -is:starred/sender filters)."""
+    """Keep-list guard for bulk_cleanup() (owner 2026-11-29, narrowed to GitHub mail only, no age limit):
+    a human sender, a security alert, billing mail, and a starred mail must never be trashed regardless
+    of age; a still-failing Actions run must be kept and logged to the ledger; any other GitHub
+    notification (however fresh) and a stale/unparseable run-result mail must be trashed. Exercises the
+    Python-side guards directly (belt-and-suspenders over the Gmail query's own -is:starred/sender
+    filters)."""
     results = []
 
-    human_meta = {"id": "h1", "sender": "friend@example.com", "subject": "let's grab lunch", "age_days": 30}
+    human_meta = {"id": "h1", "sender": "friend@example.com", "subject": "let's grab lunch"}
     security_meta = {"id": "s1", "sender": f"GitHub <{GITHUB_SENDER}>",
-                      "subject": "[o/r] Security alert: 3 vulnerable dependencies found", "age_days": 30}
+                      "subject": "[o/r] Security alert: 3 vulnerable dependencies found"}
     billing_meta = {"id": "b1", "sender": f"GitHub <{GITHUB_NOREPLY}>",
-                     "subject": "Your GitHub invoice is ready", "age_days": 30}
-    old_other_meta = {"id": "o1", "sender": f"GitHub <{GITHUB_NOREPLY}>",
-                       "subject": "[o/r] New comment on issue #42", "age_days": 10}
+                     "subject": "Your GitHub invoice is ready"}
+    starred_meta = {"id": "st1", "sender": f"GitHub <{GITHUB_NOREPLY}>",
+                     "subject": "[o/r] New comment on issue #44", "starred": True}
     fresh_other_meta = {"id": "f1", "sender": f"GitHub <{GITHUB_NOREPLY}>",
-                         "subject": "[o/r] New comment on issue #43", "age_days": 2}
+                         "subject": "[o/r] New comment on issue #43"}
     stale_run_meta = {"id": "r1", "sender": f"GitHub <{GITHUB_SENDER}>",
-                       "subject": "[o/r] CI run succeeded for main", "age_days": 1}
+                       "subject": "[o/r] CI run succeeded for main"}
+    still_failing_meta = {"id": "r2", "sender": f"GitHub <{GITHUB_SENDER}>",
+                           "subject": "[o2/r2] CI run failed for main"}
+    unparseable_meta = {"id": "r3", "sender": f"GitHub <{GITHUB_SENDER}>",
+                         "subject": "[o/r] CI run failed for main"}
 
     mail = FakeMailSource(
         github_mail=[
             ("acct1", human_meta), ("acct1", security_meta), ("acct1", billing_meta),
-            ("acct1", old_other_meta), ("acct1", fresh_other_meta), ("acct1", stale_run_meta),
+            ("acct1", starred_meta), ("acct1", fresh_other_meta), ("acct1", stale_run_meta),
+            ("acct1", still_failing_meta), ("acct1", unparseable_meta),
         ],
-        bodies={"r1": "View results: https://github.com/o/r/actions/runs/333"},
+        bodies={
+            "r1": "View results: https://github.com/o/r/actions/runs/333",
+            "r2": "View results: https://github.com/o2/r2/actions/runs/444",
+            "r3": "no run url in this body at all",
+        },
     )
     api = FakeGithubApi(
-        runs={("o", "r", 333): {"name": "CI", "head_branch": "main", "conclusion": "success", "path": ".github/workflows/ci.yml"}},
-        latest_by_branch={("o", "r", "main"): {"conclusion": "success"}},
+        runs={
+            ("o", "r", 333): {"name": "CI", "head_branch": "main", "conclusion": "success", "path": ".github/workflows/ci.yml"},
+            ("o2", "r2", 444): {"name": "CI", "head_branch": "main", "conclusion": "failure", "path": ".github/workflows/ci.yml"},
+        },
+        latest_by_branch={
+            ("o", "r", "main"): {"conclusion": "success"},
+            ("o2", "r2", "main"): {"conclusion": "failure"},
+        },
     )
     rc = bulk_cleanup(mail, api, dry_run=False)
     trashed = set(mail.trashed_ids)
@@ -544,12 +532,14 @@ def selftest_bulk_cleanup():
     results.append(("human sender never trashed", ("acct1", "h1") not in trashed))
     results.append(("security alert never trashed", ("acct1", "s1") not in trashed))
     results.append(("billing mail never trashed", ("acct1", "b1") not in trashed))
-    results.append(("fresh non-run notification kept", ("acct1", "f1") not in trashed))
-    results.append(("old non-run notification trashed", ("acct1", "o1") in trashed))
+    results.append(("starred mail never trashed", ("acct1", "st1") not in trashed))
+    results.append(("fresh non-run notification trashed too (no age limit)", ("acct1", "f1") in trashed))
     results.append(("stale run-result mail trashed", ("acct1", "r1") in trashed))
+    results.append(("still-failing run kept, not trashed", ("acct1", "r2") not in trashed))
+    results.append(("unparseable run-result mail trashed", ("acct1", "r3") in trashed))
 
     # Dry run: same detection, but nothing actually trashed.
-    mail_dry = FakeMailSource(github_mail=[("acct1", old_other_meta)])
+    mail_dry = FakeMailSource(github_mail=[("acct1", fresh_other_meta)])
     bulk_cleanup(mail_dry, api, dry_run=True)
     results.append(("bulk dry-run moves nothing", mail_dry.trashed_ids == []))
 
@@ -566,8 +556,8 @@ def main():
     parser.add_argument("--dry-run", action="store_true", help="detect and report, but trash nothing")
     parser.add_argument("--bulk-cleanup", action="store_true",
                          help="one-shot cleanup of the piled-up GitHub notification backlog "
-                              "(stale run-results + other GitHub notifications older than 7 days); "
-                              "combine with --dry-run for the pre-flight census (categories + top sender domains)")
+                              "(every GitHub notification except the keep list and still-failing runs); "
+                              "combine with --dry-run for the pre-flight census (counts per category)")
     args = parser.parse_args()
 
     if args.selftest:
@@ -585,10 +575,7 @@ def main():
         return 1
 
     if args.bulk_cleanup:
-        rc = bulk_cleanup(mail, GithubApi(token), args.dry_run)
-        if args.dry_run:
-            census_unread_bulk(mail)
-        return rc
+        return bulk_cleanup(mail, GithubApi(token), args.dry_run)
 
     return run_real(args.dry_run, mail, GithubApi(token))
 
