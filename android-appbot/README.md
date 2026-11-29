@@ -63,8 +63,16 @@ of silently staying off. CI fetches `cloudflared-linux-arm64` (real phones) and
 one's sha256 against the hash the release itself publishes, and fails the build on any mismatch —
 never ships an unverified binary.
 
-This is a Cloudflare *quick* tunnel (temporary, random URL per run), not a named tunnel on the
-owner's own Cloudflare account; that is a later step.
+By default this is a Cloudflare *quick* tunnel (temporary, random URL per run). In Settings,
+pasting a Cloudflare Zero Trust tunnel token (**내 Cloudflare 터널 사용**, with an in-app 5-step
+Korean guide for creating one) switches the remote connection over to that named tunnel on the
+owner's own Cloudflare account instead -- `cloudflared tunnel run --token` rather than the quick
+`--url` invocation -- the next time it starts. The token itself is stored in its own
+Android-Keystore-backed `EncryptedSharedPreferences` file, never the plain prefs file everything
+else in this app uses, and is never read back for display once saved (only its last 4 characters,
+as a "is this the one I think it is" hint). A switch on the same card turns the named tunnel back
+off without discarding a saved token. CI only ever exercises the quick-tunnel path -- it has no
+real Cloudflare account to test against.
 
 ## Auto-update
 
@@ -83,7 +91,7 @@ anything silently, and requires "install unknown apps" to be allowed for WKAppBo
 release), whether the Accessibility Service is enabled and actually bound, the inferred restricted
 settings state, battery optimization exemption, notification permission, whether the foreground
 service and MCP port are up, uptime, the last tool call's time and error if any, the remote
-connection tunnel's own `{state, url, error, startCount}`, the auto-updater's own installed/latest
+connection tunnel's own `{state, url, error, startCount, isNamed}`, the auto-updater's own installed/latest
 version, last check time and last error, per-AI token count and live sessions, whether the AppBot
 Eye overlay is showing, and the Skip-ad automation's own `{enabled, pressCount}`. It never includes
 the bearer token.

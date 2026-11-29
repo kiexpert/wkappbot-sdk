@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.R
 
@@ -54,6 +55,12 @@ fun SettingsScreen(
     eventsEndpoint: String,
     tunnelUrl: String?,
     tunnelErrorText: String?,
+    namedTunnelIsSet: Boolean,
+    namedTunnelTokenSuffix: String,
+    namedTunnelEnabled: Boolean,
+    onNamedTunnelToggle: (Boolean) -> Unit,
+    onSaveNamedTunnelToken: (String) -> Unit,
+    onClearNamedTunnelToken: () -> Unit,
     tokens: List<TokenUi>,
     onCopyToken: (TokenUi) -> Unit,
     onAddToken: (name: String) -> Unit,
@@ -83,6 +90,16 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { ConnectionInfoCard(endpoint, eventsEndpoint, tunnelUrl, tunnelErrorText) }
+            item {
+                NamedTunnelCard(
+                    isSet = namedTunnelIsSet,
+                    tokenSuffix = namedTunnelTokenSuffix,
+                    enabled = namedTunnelEnabled,
+                    onToggle = onNamedTunnelToggle,
+                    onSaveToken = onSaveNamedTunnelToken,
+                    onClearToken = onClearNamedTunnelToken,
+                )
+            }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
             items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
             item { AddTokenCard(onAddToken) }
@@ -115,6 +132,83 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String, tunnelU
                 Text(stringResource(R.string.tunnel_title), style = MaterialTheme.typography.bodySmall)
                 tunnelUrl?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
                 tunnelErrorText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NamedTunnelCard(
+    isSet: Boolean,
+    tokenSuffix: String,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onSaveToken: (String) -> Unit,
+    onClearToken: () -> Unit,
+) {
+    var tokenInput by remember { mutableStateOf("") }
+    var guideExpanded by remember { mutableStateOf(false) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.settings_named_tunnel_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.testTag("settings_named_tunnel_switch"),
+                )
+            }
+            Text(stringResource(R.string.settings_named_tunnel_hint), style = MaterialTheme.typography.bodySmall)
+            if (isSet) {
+                Text(
+                    stringResource(R.string.settings_named_tunnel_set_status, tokenSuffix),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = onClearToken, modifier = Modifier.testTag("settings_named_tunnel_clear_button")) {
+                    Text(stringResource(R.string.settings_named_tunnel_clear_button))
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        label = { Text(stringResource(R.string.settings_named_tunnel_token_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            if (tokenInput.isNotBlank()) { onSaveToken(tokenInput); tokenInput = "" }
+                        }),
+                        modifier = Modifier.weight(1f).testTag("settings_named_tunnel_token_field"),
+                    )
+                    Button(
+                        onClick = { if (tokenInput.isNotBlank()) { onSaveToken(tokenInput); tokenInput = "" } },
+                        modifier = Modifier.testTag("settings_named_tunnel_save_button"),
+                    ) {
+                        Text(stringResource(R.string.settings_named_tunnel_save_button))
+                    }
+                }
+            }
+            TextButton(
+                onClick = { guideExpanded = !guideExpanded },
+                modifier = Modifier.testTag("settings_named_tunnel_guide_toggle"),
+            ) {
+                Text(stringResource(R.string.settings_named_tunnel_guide_title))
+            }
+            if (guideExpanded) {
+                Text(stringResource(R.string.settings_named_tunnel_guide_steps), style = MaterialTheme.typography.bodySmall)
             }
         }
     }

@@ -11,15 +11,19 @@ import java.util.regex.Pattern
 import kotlin.concurrent.thread
 
 /**
- * Runs the bundled cloudflared binary as a quick (unnamed) Cloudflare Tunnel to the local MCP
- * server, so a remote model can reach it through a public https URL. Opt-in only: never started
- * automatically, never persisted or resumed across an app restart, and torn down the moment the
- * app process dies. Every MCP call through the tunnel still needs the bearer token -- the tunnel
- * changes only *reachability*, not *authorization*.
+ * Runs the bundled cloudflared binary to reach the local MCP server over a public https URL, in
+ * one of two modes picked automatically by [start] from NamedTunnelPrefs' own current state:
+ * a quick (unnamed) Cloudflare Tunnel with a throwaway trycloudflare.com URL (the default, and
+ * CI's only path -- it has no real Cloudflare account to test against), or, once the owner pastes
+ * their own tunnel token in Settings, their own named tunnel via `cloudflared tunnel run --token`.
+ * Opt-in only either way: never started automatically, never persisted or resumed across an app
+ * restart, and torn down the moment the app process dies. Every MCP call through the tunnel still
+ * needs the bearer token -- the tunnel changes only *reachability*, not *authorization*.
  *
  * Failure is always loud, never silent: a failed exec or a missing tunnel URL within the timeout
  * puts this in ERROR state with the process's own stderr tail, readable from both the UI and
- * /health's "tunnel" field. Nothing here ever logs or exposes the bearer token.
+ * /health's "tunnel" field. Nothing here ever logs or exposes the bearer token, and nothing here
+ * ever reads the named-tunnel token back out for display -- see NamedTunnelPrefs' own comment.
  */
 object TunnelManager {
 
@@ -49,6 +53,17 @@ object TunnelManager {
      */
     @Volatile
     var lastOutput: String = ""
+        private set
+
+    /**
+     * True while the currently running (or last attempted) tunnel is the owner's own named
+     * Cloudflare tunnel (NamedTunnelPrefs.token set) rather than the quick/unnamed one. [url]
+     * stays null in this mode -- a named tunnel's public hostname is whatever the owner already
+     * configured in their own Cloudflare dashboard, never printed by cloudflared's own output the
+     * way a quick tunnel's throwaway trycloudflare.com URL is.
+     */
+    @Volatile
+    var isNamed: Boolean = false
         private set
 
     @Volatile
@@ -124,6 +139,12 @@ object TunnelManager {
         state = State.STARTING
         url = null
         error = null
+        // NamedTunnelPrefs.activeToken(ctx) is read once, right here, and captured for this
+        // whole start attempt -- a later paste/clear/toggle in Settings must never change which
+        // mode an already-running process is in; the owner just restarts the tunnel to pick up
+        // a change. Null whenever no token is saved OR the owner has switched the toggle off.
+        val namedToken = NamedTunnelPrefs.activeToken(ctx)
+        isNamed = namedToken != null
         thread(name = "cloudflared-start") {
             if (!checkExecutable(ctx)) {
                 error = "exec check failed: cloudflared --version did not run (binary missing, not executable, or no output within 10s)"
@@ -132,26 +153,36 @@ object TunnelManager {
             }
             val tail = ArrayDeque<String>()
             try {
-                // cloudflared's own pure-Go DNS resolver can't look up api.trycloudflare.com on
-                // Android (no /etc/resolv.conf to read; confirmed GODEBUG=netdns=cgo is a no-op,
-                // meaning this binary has no cgo resolver compiled in either). QuickServiceRelay
-                // stands in for that one registration call, using Android's own DNS-aware HTTP
-                // stack. See QuickServiceRelay's own doc comment for the source confirming
-                // --quick-service is real and matches the endpoint it forwards to.
-                QuickServiceRelay.start()
+                // cloudflared's own pure-Go DNS resolver can't look up Cloudflare's own edge/API
+                // hosts on Android (no /etc/resolv.conf to read; confirmed GODEBUG=netdns=cgo is a
+                // no-op, meaning this binary has no cgo resolver compiled in either) -- true for
+                // both tunnel modes, not just the quick one. QuickServiceRelay stands in for the
+                // quick tunnel's own unauthenticated registration call specifically; a named
+                // tunnel authenticates straight from its own token and never calls that endpoint,
+                // so only the quick-tunnel branch below starts it.
                 val edgeArgs = resolveEdgeIps().flatMap { listOf("--edge", "$it:$EDGE_PORT") }
-                val p = ProcessBuilder(
+                val commonArgs = listOf("--no-autoupdate", "--no-prechecks", "--edge-ip-version", "4") + edgeArgs
+                val command = if (namedToken != null) {
+                    listOf(binaryPath(ctx), "tunnel", "run", "--token", namedToken) + commonArgs
+                } else {
+                    QuickServiceRelay.start()
                     listOf(
                         binaryPath(ctx), "tunnel", "--url", "http://127.0.0.1:${McpServer.PORT}",
-                        "--no-autoupdate", "--no-prechecks", "--edge-ip-version", "4",
                         "--quick-service", "http://127.0.0.1:${QuickServiceRelay.PORT}"
-                    ) + edgeArgs
-                ).redirectErrorStream(true).start()
+                    ) + commonArgs
+                }
+                val p = ProcessBuilder(command).redirectErrorStream(true).start()
                 process = p
                 val reader = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8))
                 val deadline = System.currentTimeMillis() + START_TIMEOUT_MS
                 var foundUrl: String? = null
                 var registered = false
+                // A named tunnel never prints a quick trycloudflare.com URL -- the owner's own
+                // Cloudflare dashboard already has its public hostname -- so registration alone
+                // is success there. A quick tunnel still needs both signals: the URL alone
+                // doesn't mean the edge connection is up, and a silent retry (or a process that
+                // later gives up) must never read as RUNNING.
+                val isReady = { if (namedToken != null) registered else (foundUrl != null && registered) }
                 while (System.currentTimeMillis() < deadline) {
                     val line = reader.readLine() ?: break
                     if (tail.size >= TAIL_LINES) tail.removeFirst()
@@ -162,12 +193,11 @@ object TunnelManager {
                         if (m.find()) foundUrl = m.group()
                     }
                     if (registeredPattern.matcher(line).find()) registered = true
-                    // Both signals matter: the URL alone doesn't mean the edge connection is up --
-                    // a silent retry (or a process that later gives up) must never read as RUNNING.
-                    if (foundUrl != null && registered) break
+                    if (isReady()) break
                     if (!p.isAlive) break
                 }
-                if (foundUrl != null && registered) {
+                val ready = isReady()
+                if (ready) {
                     url = foundUrl
                     state = State.RUNNING
                     // Keep draining so the pipe never fills, and notice if cloudflared later dies.
@@ -195,6 +225,7 @@ object TunnelManager {
                     QuickServiceRelay.stop()
                     error = when {
                         tail.isEmpty() -> "no output from cloudflared within ${START_TIMEOUT_MS / 1000}s"
+                        namedToken != null -> "no edge connection was ever registered within ${START_TIMEOUT_MS / 1000}s; last output:\n" + tail.joinToString("\n")
                         foundUrl == null -> "no tunnel URL within ${START_TIMEOUT_MS / 1000}s; last output:\n" + tail.joinToString("\n")
                         else -> "tunnel URL appeared but no edge connection was ever registered within ${START_TIMEOUT_MS / 1000}s; last output:\n" + tail.joinToString("\n")
                     }
@@ -218,13 +249,15 @@ object TunnelManager {
         url = null
         error = null
         lastOutput = ""
+        isNamed = false
     }
 
-    /** Never includes the bearer token -- only the tunnel's own public URL, state and output. */
+    /** Never includes the bearer token, and never the named-tunnel token either. */
     fun statusJson(ctx: Context): JSONObject = JSONObject()
         .put("state", state.name)
         .put("url", url ?: JSONObject.NULL)
         .put("error", error ?: JSONObject.NULL)
         .put("lastOutput", lastOutput)
         .put("startCount", startCount(ctx))
+        .put("isNamed", isNamed)
 }

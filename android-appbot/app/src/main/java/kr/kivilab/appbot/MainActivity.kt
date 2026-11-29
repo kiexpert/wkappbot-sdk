@@ -72,6 +72,9 @@ class MainActivity : ComponentActivity() {
     private var eyeOverlayRunning by mutableStateOf(false)
     private var skipAdEnabled by mutableStateOf(false)
     private var skipAdPressCount by mutableStateOf(0)
+    private var namedTunnelIsSet by mutableStateOf(false)
+    private var namedTunnelTokenSuffix by mutableStateOf("")
+    private var namedTunnelEnabled by mutableStateOf(true)
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -121,6 +124,12 @@ class MainActivity : ComponentActivity() {
                             eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
                             tunnelUrl = tunnelUrl,
                             tunnelErrorText = tunnelError,
+                            namedTunnelIsSet = namedTunnelIsSet,
+                            namedTunnelTokenSuffix = namedTunnelTokenSuffix,
+                            namedTunnelEnabled = namedTunnelEnabled,
+                            onNamedTunnelToggle = ::onNamedTunnelToggle,
+                            onSaveNamedTunnelToken = ::onSaveNamedTunnelToken,
+                            onClearNamedTunnelToken = ::onClearNamedTunnelToken,
                             tokens = tokens.map { TokenUi(it.token, it.name) },
                             onCopyToken = ::copyToken,
                             onAddToken = ::addToken,
@@ -199,6 +208,11 @@ class MainActivity : ComponentActivity() {
         eyeOverlayRunning = EyeOverlayService.isShowing
         skipAdEnabled = YoutubeSkipAd.isEnabled(this)
         skipAdPressCount = YoutubeSkipAd.pressCount(this)
+        namedTunnelIsSet = NamedTunnelPrefs.isSet(this)
+        // Last 4 characters only, as a "is this the token I think it is" hint -- the full value
+        // is never read back out of EncryptedSharedPreferences for display once saved.
+        namedTunnelTokenSuffix = NamedTunnelPrefs.token(this)?.takeLast(4) ?: ""
+        namedTunnelEnabled = NamedTunnelPrefs.isEnabled(this)
         sessions = ClientSessions.liveSessions().map {
             SessionUi(
                 name = it.tokenName,
@@ -232,6 +246,27 @@ class MainActivity : ComponentActivity() {
         } else if (tunnelState == TunnelManager.State.STARTING || tunnelState == TunnelManager.State.RUNNING) {
             TunnelManager.stop()
         }
+        refreshAll()
+    }
+
+    // --- Named-tunnel onboarding: an owner-pasted Cloudflare tunnel token takes over from the
+    // quick (unnamed) tunnel the next time it's (re)started -- never retroactively for an
+    // already-running one, same reasoning as TunnelManager.start's own doc comment.
+
+    private fun onNamedTunnelToggle(checked: Boolean) {
+        NamedTunnelPrefs.setEnabled(this, checked)
+        namedTunnelEnabled = checked
+    }
+
+    private fun onSaveNamedTunnelToken(token: String) {
+        NamedTunnelPrefs.setToken(this, token)
+        Toast.makeText(this, R.string.settings_named_tunnel_saved_toast, Toast.LENGTH_SHORT).show()
+        refreshAll()
+    }
+
+    private fun onClearNamedTunnelToken() {
+        NamedTunnelPrefs.clear(this)
+        Toast.makeText(this, R.string.settings_named_tunnel_cleared_toast, Toast.LENGTH_SHORT).show()
         refreshAll()
     }
 
