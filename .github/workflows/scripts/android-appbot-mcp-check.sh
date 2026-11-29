@@ -245,7 +245,13 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
     adb shell input swipe 540 2100 540 500 300
     sleep 1
   done
-  [ -n "$FOUND_SKIP_AD_SWITCH" ] || { echo "FAIL: settings_skip_ad_switch not found on Settings screen even after scrolling"; exit 1; }
+  if [ -z "$FOUND_SKIP_AD_SWITCH" ]; then
+    echo "FAIL: settings_skip_ad_switch not found on Settings screen even after scrolling -- diagnostics follow"
+    echo "--- resource-ids present in the last dump ---"
+    grep -o 'resource-id="[^"]*"' ui.xml | sort -u
+    echo "--- end resource-ids ---"
+    exit 1
+  fi
   tap_by_resid_required "settings_back_button"
 fi
 sleep 1
