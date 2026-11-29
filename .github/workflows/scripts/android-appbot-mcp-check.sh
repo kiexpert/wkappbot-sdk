@@ -227,20 +227,25 @@ echo "PASS: McpServer restarted normally"
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true
 sleep 1
 # settings_skip_ad_switch lives on the Settings screen; navigate there first if Home is showing.
-# Real failure, PR 667's own run 46259193931: a single `sleep 1` after tapping home_settings_button
-# wasn't always enough for the screen transition/recomposition to finish -- poll instead of a
-# single-shot check, the same pattern the tunnel/update-check waits elsewhere in this script use.
+# Real failure, PR 667's own run 46259644942: waiting longer never helped (still not found after
+# 5 retries over ~20s) -- not a transition-timing issue. The Settings screen is a LazyColumn, which
+# never composes an item outside its viewport; the new Automations card (with the skip-ad switch)
+# sits below the fold on a 2400px-tall screen once Connection info + token + session cards are
+# above it, so uiautomator's dump genuinely never contains it until the list is scrolled. Swipe up
+# (scrolls content down) between retries instead of just waiting.
 if ! tap_by_resid "settings_skip_ad_switch"; then
   tap_by_resid_required "home_settings_button"
+  sleep 1
   FOUND_SKIP_AD_SWITCH=""
-  for i in $(seq 1 5); do
-    sleep 1
+  for i in $(seq 1 6); do
     if tap_by_resid "settings_skip_ad_switch"; then
       FOUND_SKIP_AD_SWITCH=1
       break
     fi
+    adb shell input swipe 540 2100 540 500 300
+    sleep 1
   done
-  [ -n "$FOUND_SKIP_AD_SWITCH" ] || { echo "FAIL: settings_skip_ad_switch not found on Settings screen"; exit 1; }
+  [ -n "$FOUND_SKIP_AD_SWITCH" ] || { echo "FAIL: settings_skip_ad_switch not found on Settings screen even after scrolling"; exit 1; }
   tap_by_resid_required "settings_back_button"
 fi
 sleep 1
