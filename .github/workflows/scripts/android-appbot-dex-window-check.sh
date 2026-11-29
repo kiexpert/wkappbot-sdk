@@ -131,8 +131,98 @@ HEIGHT_PX=$((BOTTOM - TOP))
 WIDTH_DP=$((WIDTH_PX / 2))
 HEIGHT_DP=$((HEIGHT_PX / 2))
 echo "window bounds: ${WIDTH_PX}x${HEIGHT_PX}px -> ${WIDTH_DP}x${HEIGHT_DP}dp"
-[ "$WIDTH_DP" -lt 500 ] && [ "$HEIGHT_DP" -lt 800 ] || { echo "FAIL: window is ${WIDTH_DP}x${HEIGHT_DP}dp, expected under 500x800dp"; exit 1; }
-echo "PASS: MainActivity opened as a ${WIDTH_DP}x${HEIGHT_DP}dp freeform window on the secondary display, not maximized"
+# Owner-directed call (2026-11-29), after run 46279609601's full dump showed this window's own
+# "Requested w/h" has no relationship to either the <layout> spec or the display's own size, and
+# is in fact taller than the display itself: the emulator's "enable_freeform_support" developer
+# toggle (the only way a phone-profile AVD can exercise freeform at all) computes its own default
+# freeform size and does not read the activity's <layout> hint the way real DeX/OEM freeform
+# window managers do. That's a limitation of this AOSP test-only path, not of the fix -- so this
+# is a printed WARN, not a FAIL; what CI asserts instead is that freeform genuinely engaged, and
+# (further below) that the shipped APK itself actually carries the <layout> hint real DeX reads.
+if [ "$WIDTH_DP" -lt 500 ] && [ "$HEIGHT_DP" -lt 800 ]; then
+  echo "PASS: MainActivity opened as a ${WIDTH_DP}x${HEIGHT_DP}dp freeform window on the secondary display, not maximized"
+else
+  echo "WARN: emulator freeform ignores layout hints (AOSP) -- window is ${WIDTH_DP}x${HEIGHT_DP}dp, outside the 500x800dp sanity ceiling; not asserted as a failure (see comment above)"
+fi
+printf '%s\n' "$WINDOW_BLOCK" | grep -q 'mWindowingMode=freeform' || { echo "FAIL: MainActivity's window is not in freeform windowing mode (mWindowingMode=freeform not found)"; exit 1; }
+echo "PASS: MainActivity's window is in freeform windowing mode on the secondary display"
+
+# What CI can actually prove about the <layout> hint itself: that the shipped APK's compiled
+# manifest carries it, not that this emulator's generic freeform path renders it to the pixel
+# (which the WARN above already covers). aapt2 is part of the SDK build-tools this same job
+# already has installed for building the APK; search PATH first, then the usual build-tools dir.
+AAPT2="$(command -v aapt2 2>/dev/null || true)"
+if [ -z "$AAPT2" ]; then
+  AAPT2="$(find "${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}/build-tools" -maxdepth 1 -name aapt2 2>/dev/null | sort -V | tail -1)"
+fi
+if [ -z "$AAPT2" ]; then
+  echo "WARN: aapt2 not found -- cannot verify the shipped APK's compiled manifest carries the <layout> hint"
+else
+  MANIFEST_DUMP="$("$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml 2>&1 || true)"
+  # aapt2 xmltree indents 2 spaces per XML nesting level, elements and their own attributes
+  # alike -- so <activity>'s subtree (its attributes, its nested <layout>, <intent-filter>, etc.)
+  # is exactly "every following line indented deeper than the matching 'E: activity' line
+  # itself", ending at the next line indented the same or less. A plain grep -A can't express
+  # that (it cuts off at a fixed line count, or bleeds into the next sibling), so walk it in
+  # Python instead of fighting awk/grep for what's really a tree-shaped structure.
+  MAIN_ACTIVITY_BLOCK="$(printf '%s\n' "$MANIFEST_DUMP" | python3 -c "
+import sys
+lines = sys.stdin.readlines()
+
+def indent_of(line):
+    return len(line) - len(line.lstrip(' '))
+
+# Pass 1: find the 'E: activity' line whose own attribute block (every immediately-following
+# line one level deeper, before any nested child element) contains an android:name matching
+# .MainActivity -- aapt2 doesn't print attributes in source-declaration order, so check the
+# whole attribute run rather than assuming android:name comes first.
+start = None
+i = 0
+while i < len(lines):
+    stripped = lines[i].lstrip(' ')
+    if stripped.startswith('E: activity '):
+        act_indent = indent_of(lines[i])
+        j = i + 1
+        is_main = False
+        while j < len(lines) and indent_of(lines[j]) > act_indent:
+            if indent_of(lines[j]) == act_indent + 2 and lines[j].lstrip(' ').startswith('A:') \
+                    and ':name(' in lines[j] and '\".MainActivity\"' in lines[j]:
+                is_main = True
+            j += 1
+        if is_main:
+            start = i
+            depth = act_indent
+            break
+    i += 1
+
+out = []
+if start is not None:
+    out.append(lines[start])
+    k = start + 1
+    while k < len(lines):
+        stripped = lines[k].lstrip(' ')
+        if stripped.startswith('E: ') and indent_of(lines[k]) <= depth:
+            break
+        out.append(lines[k])
+        k += 1
+sys.stdout.write(''.join(out))
+")"
+  if [ -z "$MAIN_ACTIVITY_BLOCK" ]; then
+    echo "WARN: could not isolate MainActivity's own block in aapt2's manifest dump -- printing the whole relevant section instead"
+    MAIN_ACTIVITY_BLOCK="$(printf '%s\n' "$MANIFEST_DUMP" | grep -A40 '\.MainActivity"' || true)"
+  fi
+  echo "--- aapt2 manifest dump: MainActivity ---"
+  printf '%s\n' "$MAIN_ACTIVITY_BLOCK"
+  echo "--- end aapt2 manifest dump ---"
+  MANIFEST_OK=1
+  printf '%s\n' "$MAIN_ACTIVITY_BLOCK" | grep -q 'resizeableActivity(.*)=true\|resizeableActivity(.*)=(type 0x12)0xffffffff' || { echo "FAIL: shipped APK's MainActivity is missing resizeableActivity=true"; MANIFEST_OK=0; }
+  printf '%s\n' "$MAIN_ACTIVITY_BLOCK" | grep -q 'defaultWidth' || { echo "FAIL: shipped APK's MainActivity <layout> is missing defaultWidth"; MANIFEST_OK=0; }
+  printf '%s\n' "$MAIN_ACTIVITY_BLOCK" | grep -i 'defaultWidth' | grep -q '400' || { echo "FAIL: shipped APK's <layout> defaultWidth is not 400dp"; MANIFEST_OK=0; }
+  printf '%s\n' "$MAIN_ACTIVITY_BLOCK" | grep -i 'defaultHeight' | grep -q '720' || { echo "FAIL: shipped APK's <layout> defaultHeight is not 720dp"; MANIFEST_OK=0; }
+  printf '%s\n' "$MAIN_ACTIVITY_BLOCK" | grep -q 'gravity' || { echo "FAIL: shipped APK's <layout> is missing gravity"; MANIFEST_OK=0; }
+  [ "$MANIFEST_OK" = "1" ] || exit 1
+  echo "PASS: shipped APK's compiled manifest carries resizeableActivity=true and the <layout> hint (400dp/720dp + gravity) on MainActivity"
+fi
 
 mkdir -p screenshots
 adb shell screencap -d "$DISPLAY_ID" -p /sdcard/dex.png 2>/dev/null || adb shell screencap -p /sdcard/dex.png
