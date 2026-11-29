@@ -1,0 +1,130 @@
+name: private-gh-failure-mail
+
+# Owner 2026-11-28: GitHub Actions failure-notification mail piles up, so build the check into a
+# root tool and run it often. Scans the owner's Gmail for GitHub's own "run failed/cancelled"
+# notification mail, cross-checks each against the GitHub API: if a later run on the same
+# workflow+branch already succeeded (or the repo/run is gone), the mail is stale and gets moved to
+# Trash; otherwise it is kept and logged to a private ledger (resume/drafts/gh-failure-mail-ledger.md
+# in one private repo of this account, found by a sha256 prefix, never named here) for the
+# spokesman to act on and delete per the owner's own rule. Public log: counts and run ids only --
+# never a subject, body or address. See scripts/gh-failure-mail.py for the real logic and its own
+# fixture-based selftest (no secrets needed), which always runs first and must pass.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Detect and report, but trash nothing"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/private-gh-failure-mail.yml
+      - scripts/gh-failure-mail.py
+  schedule:
+    - cron: '7 */2 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-gh-failure-mail
+  cancel-in-progress: false
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/gh-failure-mail.py --selftest
+
+  triage:
+    needs: selftest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TARGET_HASH: c48fcce9e0c13229
+      T1: ${{ secrets.GH_LICENSE_TOKEN }}
+      T2: ${{ secrets.WKAPPBOT_PAT }}
+      T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Skip until the Gmail secrets exist
+        id: gate
+        env:
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_REFRESH_TOKEN_GKIEXPERT: ${{ secrets.GMAIL_REFRESH_TOKEN_GKIEXPERT }}
+        run: |
+          if [ -n "$GMAIL_CLIENT_ID" ] && [ -n "$GMAIL_CLIENT_SECRET" ] && { [ -n "$GMAIL_REFRESH_TOKEN" ] || [ -n "$GMAIL_REFRESH_TOKEN_GKIEXPERT" ]; }; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Gmail secrets are not set yet: nothing to do"; echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Find the target repo and a token that can reach it
+        if: steps.gate.outputs.ready == 'true'
+        run: |
+          set -u
+          for t in "$T1" "$T2" "$T3"; do
+            [ -n "$t" ] || continue
+            names=$(GH_TOKEN="$t" gh repo list kiexpert --visibility private --limit 300 --json nameWithOwner -q '.[].nameWithOwner' 2>/dev/null || true)
+            for n in $names; do
+              if [ "$(printf %s "$n" | sha256sum | cut -c1-16)" = "$TARGET_HASH" ]; then
+                echo "::add-mask::$n"; echo "::add-mask::${n#*/}"; echo "::add-mask::$t"
+                { echo "REPO=$n"; echo "TOK=$t"; } >> "$GITHUB_ENV"
+                echo "target found"; exit 0
+              fi
+            done
+          done
+          echo "no token reaches the target repo"; exit 1
+
+      - name: Clone the target repo (for the ledger file only)
+        if: steps.gate.outputs.ready == 'true'
+        run: git clone -q --depth 1 "https://x-access-token:${TOK}@github.com/${REPO}.git" ledger-repo
+
+      - uses: actions/setup-python@v5
+        if: steps.gate.outputs.ready == 'true'
+        with:
+          python-version: '3.12'
+
+      - name: Install Gmail API client
+        if: steps.gate.outputs.ready == 'true'
+        run: pip install --quiet google-auth google-api-python-client
+
+      - name: Triage GitHub failure mail
+        if: steps.gate.outputs.ready == 'true'
+        env:
+          GMAIL_CLIENT_ID: ${{ secrets.GMAIL_CLIENT_ID }}
+          GMAIL_CLIENT_SECRET: ${{ secrets.GMAIL_CLIENT_SECRET }}
+          GMAIL_REFRESH_TOKEN: ${{ secrets.GMAIL_REFRESH_TOKEN }}
+          GMAIL_REFRESH_TOKEN_GKIEXPERT: ${{ secrets.GMAIL_REFRESH_TOKEN_GKIEXPERT }}
+          GH_FAILURE_LEDGER_PATH: ${{ github.workspace }}/ledger-repo/resume/drafts/gh-failure-mail-ledger.md
+          GH_LICENSE_TOKEN: ${{ env.TOK }}
+        run: |
+          mkdir -p ledger-repo/resume/drafts
+          DRY_RUN_FLAG=""
+          [ "${{ github.event.inputs.dry_run }}" = "true" ] && DRY_RUN_FLAG="--dry-run"
+          python scripts/gh-failure-mail.py $DRY_RUN_FLAG
+
+      - name: Commit the ledger back
+        if: steps.gate.outputs.ready == 'true'
+        working-directory: ledger-repo
+        run: |
+          set -eu
+          git config user.name "gh-failure-mail"
+          git config user.email "gh-failure-mail@users.noreply.github.com"
+          git add -A resume/drafts/gh-failure-mail-ledger.md
+          if git diff --cached --quiet; then echo "no open failures to log"; exit 0; fi
+          git commit -q -m "gh failure mail ledger $(date -u +%F_%H%M)"
+          for i in 1 2 3 4; do
+            if git push -q origin HEAD:main; then echo "pushed"; break; fi
+            git pull -q --rebase origin main
+            [ "$i" = 4 ] && { echo "push failed after retries"; exit 1; }
+          done
