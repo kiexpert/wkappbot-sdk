@@ -387,6 +387,23 @@ REVOKED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization
 echo "tools call with revoked second token -> HTTP $REVOKED_CODE"
 [ "$REVOKED_CODE" = "401" ] || { echo "FAIL: expected 401 for a revoked token, got $REVOKED_CODE"; exit 1; }
 echo "PASS: a revoked token gets 401"
+
+# Settings > Update button: no newer release is known yet at this point in the script, so the
+# button must read "최신 버전이에요" and be disabled, not just show some placeholder text --
+# enabled is a real Compose semantics attribute on this exact node, not something a UI dump
+# proxy can fake, so this is a direct check of the button's actual clickable state.
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+adb pull /sdcard/ui.xml ui.xml >/dev/null
+UPDATE_BUTTON_ENABLED="$(python3 -c "
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.parse('ui.xml').iter('node'):
+    if (n.get('resource-id') or '') == 'settings_update_install_button':
+        print(n.get('enabled'))
+        break
+")"
+[ "$UPDATE_BUTTON_ENABLED" = "false" ] || { echo "FAIL: expected settings_update_install_button to be disabled (no update available), enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
+echo "PASS: settings_update_install_button is disabled when already on the latest version"
+
 tap_by_resid_required "settings_back_button"
 sleep 1
 
@@ -562,6 +579,66 @@ for i in $(seq 1 20); do
 done
 [ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; cat ui_update.xml 2>/dev/null; exit 1; }
 echo "PASS: auto-update detected the fake N+1 release (versionCode 999999) and the installer intent fired (system install-confirmation screen appeared)"
+
+# Settings > Update button (owner order, 2026-11-29): cancel this automatically-triggered install
+# first -- its own confirmation screen is already covering our app, and the point here is to prove
+# the BUTTON specifically drives the same pipeline, not to just let the automatic check finish.
+# UpdateManager's own cached latestVersionCode (999999) stays set after a cancel, so the button
+# is already enabled once we're back; tapping it re-runs check/download/verify for real against
+# the same fake server, landing on a fresh confirmation screen this time tapped all the way
+# through, so "the installed versionCode afterwards" is a real, not assumed, before/after.
+tap_by_resid "android:id/button2" || tap_if_present "CANCEL" || tap_if_present "Cancel" || tap_if_present "취소" || true
+sleep 1
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 2
+dismiss_anr_and_relaunch
+tap_by_resid_required "home_settings_button"
+sleep 1
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+adb pull /sdcard/ui.xml ui.xml >/dev/null
+BUTTON_ENABLED_AFTER_CHECK="$(python3 -c "
+import re, xml.etree.ElementTree as ET
+for n in ET.parse('ui.xml').iter('node'):
+    if (n.get('resource-id') or '') == 'settings_update_install_button':
+        print(n.get('enabled'))
+        break
+")"
+[ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; exit 1; }
+echo "PASS: settings_update_install_button is enabled once a newer release is known"
+
+INSTALLED_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
+echo "installed versionCode before the button tap: $INSTALLED_BEFORE"
+tap_by_resid_required "settings_update_install_button"
+
+FOUND_INSTALL_SCREEN_2=""
+for i in $(seq 1 20); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui_update2.xml >/dev/null 2>&1 || true
+  if grep -qi "install" ui_update2.xml 2>/dev/null; then
+    FOUND_INSTALL_SCREEN_2=1
+    break
+  fi
+  sleep 1
+done
+[ -n "$FOUND_INSTALL_SCREEN_2" ] || { echo "FAIL: tapping settings_update_install_button never produced a system install-confirmation screen"; cat ui_update2.xml 2>/dev/null; exit 1; }
+echo "PASS: tapping settings_update_install_button reached the system install-confirmation screen (same pipeline as the automatic check)"
+
+tap_by_resid "android:id/button1" || tap_if_present "INSTALL" || tap_if_present "Install" || tap_if_present "설치" || true
+# The fake version.json's 999999 is only ever metadata UpdateManager compares against -- the APK
+# bytes actually being installed are this very job's own real debug build (reused on purpose, see
+# the comment above), so dumpsys will correctly keep reporting ITS real versionCode, never 999999.
+# InstallPhase.DONE (set by UpdateInstallReceiver on the system's own STATUS_SUCCESS callback) is
+# the real, specific signal that this exact install actually completed, not just that the
+# confirmation screen appeared -- read it from /health rather than asserting a fake number.
+INSTALL_PHASE_AFTER=""
+for i in $(seq 1 30); do
+  INSTALL_PHASE_AFTER="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("installPhase",""))' 2>/dev/null || true)"
+  [ "$INSTALL_PHASE_AFTER" = "DONE" ] && break
+  sleep 1
+done
+[ "$INSTALL_PHASE_AFTER" = "DONE" ] || { echo "FAIL: update.installPhase is still '$INSTALL_PHASE_AFTER' after tapping through the install confirmation, expected DONE"; exit 1; }
+INSTALLED_AFTER="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
+echo "PASS: installPhase reached DONE after tapping Settings' install button through to completion (installed versionCode before=$INSTALLED_BEFORE after=$INSTALLED_AFTER -- same real build both times, the fake 999999 was only ever UpdateManager's own comparison metadata)"
 
 # Cleanup only, not a workaround: the Eye overlay proof above deliberately leaves it running
 # through every later tap in this script to prove touches pass through it; turn it off now that
