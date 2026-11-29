@@ -119,6 +119,18 @@ object TunnelManager {
         return ips.ifEmpty { EDGE_IP_FALLBACK }
     }
 
+    // Cloudflare free-tier relay spec (step 3): the quick tunnel's own unauthenticated
+    // provisioning call is rate-limited across ALL callers sharing an egress IP, not just this
+    // app -- a CI runner's shared IP can trip it even at "one tunnel per job", confirmed for real
+    // on PR 671's own run 46273189090 ("quick tunnel provisioning failed with status 429").
+    // Retried with backoff + jitter, same as the real quick-tunnel registration path a phone user
+    // could also hit; a named tunnel never calls this endpoint at all, so it never retries here.
+    private val QUICK_TUNNEL_429_BACKOFFS_MS = longArrayOf(30_000L, 60_000L, 120_000L, 240_000L)
+    private val retryRandom = java.util.Random()
+
+    private fun looksLike429(line: String): Boolean =
+        line.contains("status 429") || line.contains("Tunnelstore request failed")
+
     private fun binaryPath(ctx: Context): String = ctx.applicationInfo.nativeLibraryDir + "/libcloudflared.so"
 
     /** Exec smoke test: does the bundled binary for this device's ABI actually run at all? */
@@ -152,90 +164,110 @@ object TunnelManager {
                 return@thread
             }
             val tail = ArrayDeque<String>()
-            try {
-                // cloudflared's own pure-Go DNS resolver can't look up Cloudflare's own edge/API
-                // hosts on Android (no /etc/resolv.conf to read; confirmed GODEBUG=netdns=cgo is a
-                // no-op, meaning this binary has no cgo resolver compiled in either) -- true for
-                // both tunnel modes, not just the quick one. QuickServiceRelay stands in for the
-                // quick tunnel's own unauthenticated registration call specifically; a named
-                // tunnel authenticates straight from its own token and never calls that endpoint,
-                // so only the quick-tunnel branch below starts it.
-                val edgeArgs = resolveEdgeIps().flatMap { listOf("--edge", "$it:$EDGE_PORT") }
-                val commonArgs = listOf("--no-autoupdate", "--no-prechecks", "--edge-ip-version", "4") + edgeArgs
-                val command = if (namedToken != null) {
-                    listOf(binaryPath(ctx), "tunnel", "run", "--token", namedToken) + commonArgs
-                } else {
-                    QuickServiceRelay.start()
-                    listOf(
-                        binaryPath(ctx), "tunnel", "--url", "http://127.0.0.1:${McpServer.PORT}",
-                        "--quick-service", "http://127.0.0.1:${QuickServiceRelay.PORT}"
-                    ) + commonArgs
-                }
-                val p = ProcessBuilder(command).redirectErrorStream(true).start()
-                process = p
-                val reader = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8))
-                val deadline = System.currentTimeMillis() + START_TIMEOUT_MS
-                var foundUrl: String? = null
-                var registered = false
-                // A named tunnel never prints a quick trycloudflare.com URL -- the owner's own
-                // Cloudflare dashboard already has its public hostname -- so registration alone
-                // is success there. A quick tunnel still needs both signals: the URL alone
-                // doesn't mean the edge connection is up, and a silent retry (or a process that
-                // later gives up) must never read as RUNNING.
-                val isReady = { if (namedToken != null) registered else (foundUrl != null && registered) }
-                while (System.currentTimeMillis() < deadline) {
-                    val line = reader.readLine() ?: break
-                    if (tail.size >= TAIL_LINES) tail.removeFirst()
-                    tail.addLast(line)
-                    lastOutput = tail.joinToString("\n")
-                    if (foundUrl == null) {
-                        val m = urlPattern.matcher(line)
-                        if (m.find()) foundUrl = m.group()
+            fun logLine(line: String) {
+                if (tail.size >= TAIL_LINES) tail.removeFirst()
+                tail.addLast(line)
+                lastOutput = tail.joinToString("\n")
+            }
+            // Only the quick-tunnel path ever retries (see QUICK_TUNNEL_429_BACKOFFS_MS's own doc
+            // comment) -- a named tunnel gets exactly one attempt, same as before this existed.
+            val maxAttempts = if (namedToken != null) 1 else QUICK_TUNNEL_429_BACKOFFS_MS.size + 1
+            for (attempt in 1..maxAttempts) {
+                if (state != State.STARTING) return@thread // stop() was called while we were waiting
+                try {
+                    // cloudflared's own pure-Go DNS resolver can't look up Cloudflare's own edge/API
+                    // hosts on Android (no /etc/resolv.conf to read; confirmed GODEBUG=netdns=cgo is
+                    // a no-op, meaning this binary has no cgo resolver compiled in either) -- true
+                    // for both tunnel modes, not just the quick one. QuickServiceRelay stands in for
+                    // the quick tunnel's own unauthenticated registration call specifically; a named
+                    // tunnel authenticates straight from its own token and never calls that
+                    // endpoint, so only the quick-tunnel branch below starts it.
+                    val edgeArgs = resolveEdgeIps().flatMap { listOf("--edge", "$it:$EDGE_PORT") }
+                    val commonArgs = listOf("--no-autoupdate", "--no-prechecks", "--edge-ip-version", "4") + edgeArgs
+                    val command = if (namedToken != null) {
+                        listOf(binaryPath(ctx), "tunnel", "run", "--token", namedToken) + commonArgs
+                    } else {
+                        QuickServiceRelay.start()
+                        listOf(
+                            binaryPath(ctx), "tunnel", "--url", "http://127.0.0.1:${McpServer.PORT}",
+                            "--quick-service", "http://127.0.0.1:${QuickServiceRelay.PORT}"
+                        ) + commonArgs
                     }
-                    if (registeredPattern.matcher(line).find()) registered = true
-                    if (isReady()) break
-                    if (!p.isAlive) break
-                }
-                val ready = isReady()
-                if (ready) {
-                    url = foundUrl
-                    state = State.RUNNING
-                    // Keep draining so the pipe never fills, and notice if cloudflared later dies.
-                    thread(name = "cloudflared-drain") {
-                        try {
-                            while (true) {
-                                val line = reader.readLine() ?: break
-                                if (tail.size >= TAIL_LINES) tail.removeFirst()
-                                tail.addLast(line)
-                                lastOutput = tail.joinToString("\n")
+                    if (maxAttempts > 1) logLine("attempt $attempt/$maxAttempts: starting quick tunnel")
+                    val p = ProcessBuilder(command).redirectErrorStream(true).start()
+                    process = p
+                    val reader = BufferedReader(InputStreamReader(p.inputStream, Charsets.UTF_8))
+                    val deadline = System.currentTimeMillis() + START_TIMEOUT_MS
+                    var foundUrl: String? = null
+                    var registered = false
+                    var saw429 = false
+                    // A named tunnel never prints a quick trycloudflare.com URL -- the owner's own
+                    // Cloudflare dashboard already has its public hostname -- so registration alone
+                    // is success there. A quick tunnel still needs both signals: the URL alone
+                    // doesn't mean the edge connection is up, and a silent retry (or a process that
+                    // later gives up) must never read as RUNNING.
+                    val isReady = { if (namedToken != null) registered else (foundUrl != null && registered) }
+                    while (System.currentTimeMillis() < deadline) {
+                        val line = reader.readLine() ?: break
+                        logLine(line)
+                        if (foundUrl == null) {
+                            val m = urlPattern.matcher(line)
+                            if (m.find()) foundUrl = m.group()
+                        }
+                        if (registeredPattern.matcher(line).find()) registered = true
+                        if (looksLike429(line)) saw429 = true
+                        if (isReady() || saw429) break
+                        if (!p.isAlive) break
+                    }
+                    val ready = isReady()
+                    if (ready) {
+                        url = foundUrl
+                        state = State.RUNNING
+                        // Keep draining so the pipe never fills, and notice if cloudflared later dies.
+                        thread(name = "cloudflared-drain") {
+                            try {
+                                while (true) {
+                                    val line = reader.readLine() ?: break
+                                    logLine(line)
+                                }
+                            } catch (_: Exception) {
                             }
-                        } catch (_: Exception) {
+                            if (state == State.RUNNING) {
+                                state = State.ERROR
+                                error = "cloudflared exited unexpectedly:\n" + tail.joinToString("\n")
+                                url = null
+                            }
+                            process = null
+                            if (namedToken == null) QuickServiceRelay.stop()
                         }
-                        if (state == State.RUNNING) {
-                            state = State.ERROR
-                            error = "cloudflared exited unexpectedly:\n" + tail.joinToString("\n")
-                            url = null
-                        }
-                        process = null
-                        QuickServiceRelay.stop()
+                        return@thread
                     }
-                } else {
                     try { p.destroyForcibly() } catch (_: Exception) {}
                     process = null
-                    QuickServiceRelay.stop()
+                    if (namedToken == null) QuickServiceRelay.stop()
+                    if (saw429 && attempt < maxAttempts) {
+                        val backoffMs = QUICK_TUNNEL_429_BACKOFFS_MS[attempt - 1]
+                        val waitMs = backoffMs + retryRandom.nextInt(5_000)
+                        logLine("attempt $attempt/$maxAttempts: trycloudflare rate-limited (429) -- retrying in ${waitMs / 1000}s")
+                        Thread.sleep(waitMs)
+                        continue
+                    }
                     error = when {
+                        saw429 -> "trycloudflare rate-limited (429) after $attempt attempt(s); last output:\n" + tail.joinToString("\n")
                         tail.isEmpty() -> "no output from cloudflared within ${START_TIMEOUT_MS / 1000}s"
                         namedToken != null -> "no edge connection was ever registered within ${START_TIMEOUT_MS / 1000}s; last output:\n" + tail.joinToString("\n")
                         foundUrl == null -> "no tunnel URL within ${START_TIMEOUT_MS / 1000}s; last output:\n" + tail.joinToString("\n")
                         else -> "tunnel URL appeared but no edge connection was ever registered within ${START_TIMEOUT_MS / 1000}s; last output:\n" + tail.joinToString("\n")
                     }
                     state = State.ERROR
+                    return@thread
+                } catch (e: Exception) {
+                    process = null
+                    if (namedToken == null) QuickServiceRelay.stop()
+                    error = "could not start cloudflared: ${e.message}"
+                    state = State.ERROR
+                    return@thread
                 }
-            } catch (e: Exception) {
-                process = null
-                QuickServiceRelay.stop()
-                error = "could not start cloudflared: ${e.message}"
-                state = State.ERROR
             }
         }
     }
