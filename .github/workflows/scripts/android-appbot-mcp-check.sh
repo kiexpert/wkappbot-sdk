@@ -475,76 +475,133 @@ REVOKED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization
 echo "tools call with revoked second token -> HTTP $REVOKED_CODE"
 [ "$REVOKED_CODE" = "401" ] || { echo "FAIL: expected 401 for a revoked token, got $REVOKED_CODE"; exit 1; }
 echo "PASS: a revoked token gets 401"
+
+# Settings > Update button: no newer release is known yet at this point in the script, so the
+# button must read "최신 버전이에요" and be disabled, not just show some placeholder text --
+# enabled is a real Compose semantics attribute on this exact node, not something a UI dump
+# proxy can fake, so this is a direct check of the button's actual clickable state.
+#
+# Real failure, PR 671's own run 46272554065: a plain one-shot dump never found the node at all
+# (empty enabled=""), same root cause already documented above for settings_skip_ad_switch -- the
+# Settings LazyColumn never composes a card outside its viewport, and with two tokens + a session
+# card now on screen, UpdateCard (after Automations) sits even further below the fold. Scroll
+# between retries the same way, instead of assuming a single dump already saw it.
+UPDATE_BUTTON_ENABLED=""
+for i in $(seq 1 6); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null
+  UPDATE_BUTTON_ENABLED="$(python3 -c "
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.parse('ui.xml').iter('node'):
+    if (n.get('resource-id') or '') == 'settings_update_install_button':
+        print(n.get('enabled'))
+        break
+")"
+  [ -n "$UPDATE_BUTTON_ENABLED" ] && break
+  adb shell input swipe 540 2100 540 500 300
+  sleep 1
+done
+[ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Settings screen even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
+[ "$UPDATE_BUTTON_ENABLED" = "false" ] || { echo "FAIL: expected settings_update_install_button to be disabled (no update available), enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
+echo "PASS: settings_update_install_button is disabled when already on the latest version"
+
 tap_by_resid_required "settings_back_button"
 sleep 1
 
 # Remote connection: toggle the switch via the real UI (the same ProcessBuilder/parsing path a
 # real phone uses), then prove the public tunnel end to end from the runner (outside the emulator).
+#
+# Real failure, PR 671's own run 46273189090: "quick tunnel provisioning failed with status 429"
+# -- trycloudflare.com's own unauthenticated provisioning endpoint is rate-limited across every
+# caller sharing a runner's egress IP, not something this app's code controls. TunnelManager.start
+# now retries that specific failure internally with backoff (30s/60s/120s/240s + jitter, see its
+# own doc comment) before giving up, so poll long enough to actually see that play out (worst case
+# ~5 attempts x 30s registration-wait + ~450s of backoff =~ 10 minutes) rather than the old 40s.
+# Per the Cloudflare free-tier spec (step 3): if every attempt still 429s, SKIP only the
+# tunnel-dependent checks below with a clear line, and let the rest of this script's checks (which
+# don't depend on the tunnel) keep running, so the PR is judged on its own code, not on an
+# external rate limit.
 tap_by_resid_required "home_tunnel_switch"
 TUNNEL_URL=""
-for i in $(seq 1 40); do
+TUNNEL_SKIPPED=""
+for i in $(seq 1 150); do
   H="$(curl -s "http://127.0.0.1:8765/health")"
   STATE="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("state",""))' 2>/dev/null || true)"
   TUNNEL_URL="$(printf '%s' "$H" | python3 -c 'import json,sys; u=json.load(sys.stdin).get("tunnel",{}).get("url"); print(u or "")' 2>/dev/null || true)"
-  echo "tunnel state: ${STATE:-?}"
+  echo "tunnel state: ${STATE:-?} (poll $i/150, ~$((i * 5))s elapsed)"
   [ "$STATE" = "RUNNING" ] && [ -n "$TUNNEL_URL" ] && break
   if [ "$STATE" = "ERROR" ]; then
     ERR="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("error"))')"
-    echo "FAIL: tunnel reported ERROR: $ERR"
-    exit 1
+    case "$ERR" in
+      *"rate-limited (429)"*)
+        TUNNEL_SKIPPED=1
+        echo "SKIP: trycloudflare 429 after retries -- $ERR"
+        ;;
+      *)
+        echo "FAIL: tunnel reported ERROR: $ERR"
+        exit 1
+        ;;
+    esac
+    break
   fi
-  sleep 1
+  sleep 5
 done
-[ -n "$TUNNEL_URL" ] || { echo "FAIL: no tunnel URL within 40s"; exit 1; }
-echo "tunnel URL: $TUNNEL_URL"
-
-# A freshly minted trycloudflare.com subdomain can take a moment to become resolvable from the
-# runner's own (real, non-Android) network -- wait for that before the curl-through-tunnel checks,
-# rather than letting the first curl's exit 6 (couldn't resolve host) kill the whole script.
-TUNNEL_HOST="$(printf '%s' "$TUNNEL_URL" | sed -E 's#^https?://##; s#/.*##')"
-for i in $(seq 1 20); do
-  python3 -c "import socket; socket.gethostbyname('$TUNNEL_HOST')" 2>/dev/null && break
-  echo "waiting for $TUNNEL_HOST to resolve from the runner ($i/20)..."
-  sleep 1
-done
-
-# Cloudflare can serve the new hostname before the tunnel's own edge connection has finished
-# registering (observed: HTTP 530, Cloudflare's own "origin unreachable" response) -- retry the
-# first real request through it for a few seconds. If it never clears, dump cloudflared's own live
-# output (/health's tunnel.lastOutput) so a real connection failure is diagnosable instead of
-# guessed at -- reaching RUNNING only means the URL line matched, not that the edge connection
-# cloudflared needs is actually up yet.
-CODE=""
-for i in $(seq 1 15); do
-  CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$TUNNEL_URL/mcp")"
-  [ "$CODE" = "401" ] && break
-  echo "tools/list through tunnel -> HTTP $CODE, retrying ($i/15)..."
-  sleep 1
-done
-if [ "$CODE" != "401" ]; then
-  echo "--- cloudflared live output (tunnel.lastOutput) ---"
-  curl -s "http://127.0.0.1:8765/health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("lastOutput",""))'
-  echo "--- end cloudflared live output ---"
+if [ -z "$TUNNEL_SKIPPED" ] && [ -z "$TUNNEL_URL" ]; then
+  echo "FAIL: no tunnel URL within $((150 * 5))s"
+  exit 1
 fi
-echo "tools/list through tunnel without token -> HTTP $CODE"
-[ "$CODE" = "401" ] || { echo "FAIL: expected 401 through the tunnel without a bearer token"; exit 1; }
 
-TOUT="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY" "$TUNNEL_URL/mcp")"
-TCOUNT="$(printf '%s' "$TOUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
-[ "$TCOUNT" = "6" ] || { echo "FAIL: expected 6 tools through the tunnel, got $TCOUNT"; exit 1; }
+if [ -z "$TUNNEL_SKIPPED" ]; then
+  echo "tunnel URL: $TUNNEL_URL"
 
-THEALTH="$(curl -s "$TUNNEL_URL/health")"
-echo "GET /health through tunnel -> $THEALTH"
-printf '%s' "$THEALTH" | TOKEN="$TOKEN" python3 -c "
+  # A freshly minted trycloudflare.com subdomain can take a moment to become resolvable from the
+  # runner's own (real, non-Android) network -- wait for that before the curl-through-tunnel
+  # checks, rather than letting the first curl's exit 6 (couldn't resolve host) kill the script.
+  TUNNEL_HOST="$(printf '%s' "$TUNNEL_URL" | sed -E 's#^https?://##; s#/.*##')"
+  for i in $(seq 1 20); do
+    python3 -c "import socket; socket.gethostbyname('$TUNNEL_HOST')" 2>/dev/null && break
+    echo "waiting for $TUNNEL_HOST to resolve from the runner ($i/20)..."
+    sleep 1
+  done
+
+  # Cloudflare can serve the new hostname before the tunnel's own edge connection has finished
+  # registering (observed: HTTP 530, Cloudflare's own "origin unreachable" response) -- retry the
+  # first real request through it for a few seconds. If it never clears, dump cloudflared's own
+  # live output (/health's tunnel.lastOutput) so a real connection failure is diagnosable instead
+  # of guessed at -- reaching RUNNING only means the URL line matched, not that the edge
+  # connection cloudflared needs is actually up yet.
+  CODE=""
+  for i in $(seq 1 15); do
+    CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$TUNNEL_URL/mcp")"
+    [ "$CODE" = "401" ] && break
+    echo "tools/list through tunnel -> HTTP $CODE, retrying ($i/15)..."
+    sleep 1
+  done
+  if [ "$CODE" != "401" ]; then
+    echo "--- cloudflared live output (tunnel.lastOutput) ---"
+    curl -s "http://127.0.0.1:8765/health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("lastOutput",""))'
+    echo "--- end cloudflared live output ---"
+  fi
+  echo "tools/list through tunnel without token -> HTTP $CODE"
+  [ "$CODE" = "401" ] || { echo "FAIL: expected 401 through the tunnel without a bearer token"; exit 1; }
+
+  TOUT="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY" "$TUNNEL_URL/mcp")"
+  TCOUNT="$(printf '%s' "$TOUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
+  [ "$TCOUNT" = "6" ] || { echo "FAIL: expected 6 tools through the tunnel, got $TCOUNT"; exit 1; }
+
+  THEALTH="$(curl -s "$TUNNEL_URL/health")"
+  echo "GET /health through tunnel -> $THEALTH"
+  printf '%s' "$THEALTH" | TOKEN="$TOKEN" python3 -c "
 import json, os, sys
 h = json.load(sys.stdin)
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health through the tunnel'
 "
-echo "PASS: remote connection proven end to end through the public tunnel URL (401 without token, six tools and token-free /health with it)"
+  echo "PASS: remote connection proven end to end through the public tunnel URL (401 without token, six tools and token-free /health with it)"
+fi
 
-# Cloudflare free-tier relay spec (step 3): CI uses at most one quick tunnel per job, reused
-# across every check above rather than re-created -- the toggle on Home was only ever tapped
-# once in this whole script, and TunnelManager.startCount persists across this run to prove it.
+# Cloudflare free-tier relay spec (step 3): CI uses at most one quick tunnel CREATION per job --
+# true whether or not that one creation ultimately succeeded, since TunnelManager's own 429
+# retries happen inside that single start() call and never bump this counter.
 TUNNEL_START_COUNT="$(curl -s http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["tunnel"]["startCount"])')"
 echo "tunnel start count this run: $TUNNEL_START_COUNT"
 [ "$TUNNEL_START_COUNT" = "1" ] || { echo "FAIL: expected exactly 1 tunnel creation this run, got $TUNNEL_START_COUNT"; exit 1; }
@@ -650,6 +707,116 @@ for i in $(seq 1 20); do
 done
 [ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; cat ui_update.xml 2>/dev/null; exit 1; }
 echo "PASS: auto-update detected the fake N+1 release (versionCode 999999) and the installer intent fired (system install-confirmation screen appeared)"
+
+# Settings > Update button (owner order, 2026-11-29): cancel this automatically-triggered install
+# first -- its own confirmation screen is already covering our app, and the point here is to prove
+# the BUTTON specifically drives the same pipeline, not to just let the automatic check finish.
+# UpdateManager's own cached latestVersionCode (999999) stays set after a cancel, so the button
+# is already enabled once we're back; tapping it re-runs check/download/verify for real against
+# the same fake server, landing on a fresh confirmation screen this time tapped all the way
+# through, so "the installed versionCode afterwards" is a real, not assumed, before/after.
+tap_by_resid "android:id/button2" || tap_if_present "CANCEL" || tap_if_present "Cancel" || tap_if_present "취소" || true
+sleep 1
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 2
+dismiss_anr_and_relaunch
+tap_by_resid_required "home_settings_button"
+sleep 1
+# Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
+# scroll between retries rather than assume a single dump already sees a card this far down.
+BUTTON_ENABLED_AFTER_CHECK=""
+for i in $(seq 1 6); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null
+  BUTTON_ENABLED_AFTER_CHECK="$(python3 -c "
+import re, xml.etree.ElementTree as ET
+for n in ET.parse('ui.xml').iter('node'):
+    if (n.get('resource-id') or '') == 'settings_update_install_button':
+        print(n.get('enabled'))
+        break
+")"
+  [ -n "$BUTTON_ENABLED_AFTER_CHECK" ] && break
+  adb shell input swipe 540 2100 540 500 300
+  sleep 1
+done
+[ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; exit 1; }
+echo "PASS: settings_update_install_button is enabled once a newer release is known"
+
+INSTALLED_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
+LAST_UPDATE_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*lastUpdateTime=\(.*\)/\1/p' | head -1)"
+echo "installed versionCode before the button tap: $INSTALLED_BEFORE (lastUpdateTime=$LAST_UPDATE_BEFORE)"
+# The loop above already scrolled this exact node into view and left a fresh dump reflecting it,
+# so a plain tap_by_resid (no further scrolling) finds it reliably here.
+tap_by_resid "settings_update_install_button" || { echo "FAIL: settings_update_install_button not tappable after being found enabled"; exit 1; }
+
+FOUND_INSTALL_SCREEN_2=""
+for i in $(seq 1 20); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui_update2.xml >/dev/null 2>&1 || true
+  if grep -qi "install" ui_update2.xml 2>/dev/null; then
+    FOUND_INSTALL_SCREEN_2=1
+    break
+  fi
+  sleep 1
+done
+[ -n "$FOUND_INSTALL_SCREEN_2" ] || { echo "FAIL: tapping settings_update_install_button never produced a system install-confirmation screen"; cat ui_update2.xml 2>/dev/null; exit 1; }
+echo "PASS: tapping settings_update_install_button reached the system install-confirmation screen (same pipeline as the automatic check)"
+
+# Reinstalling the same already-installed package is an "Update" confirmation, not "Install"
+# (confirmed by run 46276846481's own dump: text="Update" resource-id=".../button1") -- the
+# confirm button's label depends on whether this is a fresh install or a reinstall, so try both
+# rather than assume one; the earlier Cancel tap on the FIRST (automatic) dialog already covers
+# only "Cancel"/"취소" precisely because that one really is always a cancel, never ambiguous.
+tap_by_resid "android:id/button1" || tap_if_present "UPDATE" || tap_if_present "Update" || tap_if_present "INSTALL" || tap_if_present "Install" || tap_if_present "업데이트" || tap_if_present "설치" || true
+# The fake version.json's 999999 is only ever metadata UpdateManager compares against -- the APK
+# bytes actually being installed are this very job's own real debug build (reused on purpose, see
+# the comment above), so dumpsys will correctly keep reporting ITS real versionCode, never 999999.
+#
+# Run 46278697546: a REAL completed update (unlike the earlier canceled automatic one) replaces
+# this app's own running process -- PackageManager tears down every component of the package
+# being replaced, which kills McpServer (the HTTP server /health itself depends on) along with
+# it. UpdateManager.installPhase is an in-memory field with no persistence, so DONE, even if
+# UpdateInstallReceiver's onReceive sets it, exists only in that same dying process for an
+# unobservably brief window before the kill -- polling /health afterward can never reliably
+# catch it (confirmed: installPhase read back as '', meaning /health itself stopped answering,
+# not that the field held some other value). Proof needs to survive the process going away, so
+# use PackageManager's own lastUpdateTime (an OS-level fact, outside the app's process) instead.
+LAST_UPDATE_AFTER=""
+for i in $(seq 1 30); do
+  LAST_UPDATE_AFTER="$(adb shell dumpsys package $PKG 2>/dev/null | tr -d '\r' | sed -n 's/.*lastUpdateTime=\(.*\)/\1/p' | head -1)"
+  [ -n "$LAST_UPDATE_AFTER" ] && [ "$LAST_UPDATE_AFTER" != "$LAST_UPDATE_BEFORE" ] && break
+  sleep 1
+done
+[ -n "$LAST_UPDATE_AFTER" ] && [ "$LAST_UPDATE_AFTER" != "$LAST_UPDATE_BEFORE" ] || { echo "FAIL: PackageManager's lastUpdateTime for $PKG never changed after tapping through the install confirmation (still '$LAST_UPDATE_AFTER')"; exit 1; }
+INSTALLED_AFTER="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
+echo "PASS: PackageManager's lastUpdateTime for $PKG advanced ($LAST_UPDATE_BEFORE -> $LAST_UPDATE_AFTER) after tapping Settings' install button through to completion (installed versionCode before=$INSTALLED_BEFORE after=$INSTALLED_AFTER -- same real build both times, the fake 999999 was only ever UpdateManager's own comparison metadata)"
+# McpServer died with the old process; the owner's own update-button UX otherwise relies on it
+# staying usable, so bring the app (and the service the rest of this script still needs) back
+# the same way a real user would -- reopen it and retoggle the MCP switch.
+#
+# Run 46279856151: this relaunch is a fresh onCreate (the old process just died), and
+# onCreate -- unlike onNewIntent -- always calls UpdateManager.checkNow() unconditionally. The
+# debug_update_base_url override is stored in regular SharedPreferences, which a same-signature
+# update preserves (Android doesn't wipe app data across an in-place update), and the installed
+# versionCode is still "behind" the fake 999999 target by design (it's this job's own real build
+# reinstalled, never actually 999999) -- so checkNow() immediately re-triggers the exact same
+# install pipeline and pops a second, redundant confirmation dialog right over Home. One cancel,
+# the same way the very first automatic dialog was dismissed earlier, clears it; every later
+# `am start` in this script is a warm relaunch (onNewIntent, not onCreate), which the onNewIntent
+# fix already gates on that extra actually being present, so this one cancel is the only place
+# this can recur.
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 3
+dismiss_anr_and_relaunch
+tap_by_resid "android:id/button2" || tap_if_present "CANCEL" || tap_if_present "Cancel" || tap_if_present "취소" || true
+sleep 1
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 2
+dismiss_anr_and_relaunch
+tap_by_resid "consent_continue_button" || true
+sleep 1
+tap_by_resid_required "home_mcp_switch"
+sleep 3
 
 # Cleanup only, not a workaround: the Eye overlay proof above deliberately leaves it running
 # through every later tap in this script to prove touches pass through it; turn it off now that

@@ -117,7 +117,11 @@ for MODE_PAIR in "no light" "yes dark"; do
   sleep 2
   dismiss_anr "adb shell am start -n $PKG/$NS.MainActivity"
   capture "home-$MODE.png"
+
+  tap_by_resid_required "home_settings_button"
+  sleep 1
+  capture "settings-$MODE.png"
 done
 
-echo "PASS: captured consent/home screens in light and dark mode at 360dp width -> $OUT"
+echo "PASS: captured consent/home/settings screens in light and dark mode at 360dp width -> $OUT"
 ls -la "$OUT"

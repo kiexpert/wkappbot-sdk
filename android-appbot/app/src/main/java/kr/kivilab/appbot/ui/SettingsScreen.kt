@@ -15,6 +15,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -32,8 +33,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.R
+import kr.kivilab.appbot.UpdateManager
 
 /** One named bearer token (step 7: identity) -- never the raw value kept any longer than shown. */
 data class TokenUi(val token: String, val name: String)
@@ -54,6 +57,12 @@ fun SettingsScreen(
     eventsEndpoint: String,
     tunnelUrl: String?,
     tunnelErrorText: String?,
+    namedTunnelIsSet: Boolean,
+    namedTunnelTokenSuffix: String,
+    namedTunnelEnabled: Boolean,
+    onNamedTunnelToggle: (Boolean) -> Unit,
+    onSaveNamedTunnelToken: (String) -> Unit,
+    onClearNamedTunnelToken: () -> Unit,
     tokens: List<TokenUi>,
     onCopyToken: (TokenUi) -> Unit,
     onAddToken: (name: String) -> Unit,
@@ -62,6 +71,13 @@ fun SettingsScreen(
     skipAdEnabled: Boolean,
     skipAdPressCount: Int,
     onSkipAdToggle: (Boolean) -> Unit,
+    installedVersionCode: Long,
+    latestVersionCode: Long?,
+    updateInstallPhase: UpdateManager.InstallPhase,
+    updateDownloadPercent: Int,
+    updateErrorText: String?,
+    onInstallUpdate: () -> Unit,
+    onRecheckUpdate: () -> Unit,
     statusJsonText: String,
     onCheckStatus: () -> Unit,
     onCopyStatus: () -> Unit,
@@ -83,6 +99,16 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { ConnectionInfoCard(endpoint, eventsEndpoint, tunnelUrl, tunnelErrorText) }
+            item {
+                NamedTunnelCard(
+                    isSet = namedTunnelIsSet,
+                    tokenSuffix = namedTunnelTokenSuffix,
+                    enabled = namedTunnelEnabled,
+                    onToggle = onNamedTunnelToggle,
+                    onSaveToken = onSaveNamedTunnelToken,
+                    onClearToken = onClearNamedTunnelToken,
+                )
+            }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
             items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
             item { AddTokenCard(onAddToken) }
@@ -94,6 +120,17 @@ fun SettingsScreen(
             }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
             item { SkipAdCard(skipAdEnabled, skipAdPressCount, onSkipAdToggle) }
+            item {
+                UpdateCard(
+                    installedVersionCode = installedVersionCode,
+                    latestVersionCode = latestVersionCode,
+                    installPhase = updateInstallPhase,
+                    downloadPercent = updateDownloadPercent,
+                    errorText = updateErrorText,
+                    onInstall = onInstallUpdate,
+                    onRecheck = onRecheckUpdate,
+                )
+            }
             item {
                 StatusCard(statusJsonText, onCheckStatus, onCopyStatus)
             }
@@ -115,6 +152,83 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String, tunnelU
                 Text(stringResource(R.string.tunnel_title), style = MaterialTheme.typography.bodySmall)
                 tunnelUrl?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
                 tunnelErrorText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NamedTunnelCard(
+    isSet: Boolean,
+    tokenSuffix: String,
+    enabled: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onSaveToken: (String) -> Unit,
+    onClearToken: () -> Unit,
+) {
+    var tokenInput by remember { mutableStateOf("") }
+    var guideExpanded by remember { mutableStateOf(false) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.settings_named_tunnel_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = onToggle,
+                    modifier = Modifier.testTag("settings_named_tunnel_switch"),
+                )
+            }
+            Text(stringResource(R.string.settings_named_tunnel_hint), style = MaterialTheme.typography.bodySmall)
+            if (isSet) {
+                Text(
+                    stringResource(R.string.settings_named_tunnel_set_status, tokenSuffix),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                TextButton(onClick = onClearToken, modifier = Modifier.testTag("settings_named_tunnel_clear_button")) {
+                    Text(stringResource(R.string.settings_named_tunnel_clear_button))
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = tokenInput,
+                        onValueChange = { tokenInput = it },
+                        label = { Text(stringResource(R.string.settings_named_tunnel_token_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = {
+                            if (tokenInput.isNotBlank()) { onSaveToken(tokenInput); tokenInput = "" }
+                        }),
+                        modifier = Modifier.weight(1f).testTag("settings_named_tunnel_token_field"),
+                    )
+                    Button(
+                        onClick = { if (tokenInput.isNotBlank()) { onSaveToken(tokenInput); tokenInput = "" } },
+                        modifier = Modifier.testTag("settings_named_tunnel_save_button"),
+                    ) {
+                        Text(stringResource(R.string.settings_named_tunnel_save_button))
+                    }
+                }
+            }
+            TextButton(
+                onClick = { guideExpanded = !guideExpanded },
+                modifier = Modifier.testTag("settings_named_tunnel_guide_toggle"),
+            ) {
+                Text(stringResource(R.string.settings_named_tunnel_guide_title))
+            }
+            if (guideExpanded) {
+                Text(stringResource(R.string.settings_named_tunnel_guide_steps), style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -202,6 +316,73 @@ private fun SkipAdCard(enabled: Boolean, pressCount: Int, onToggle: (Boolean) ->
                 onCheckedChange = onToggle,
                 modifier = Modifier.testTag("settings_skip_ad_switch"),
             )
+        }
+    }
+}
+
+@Composable
+private fun UpdateCard(
+    installedVersionCode: Long,
+    latestVersionCode: Long?,
+    installPhase: UpdateManager.InstallPhase,
+    downloadPercent: Int,
+    errorText: String?,
+    onInstall: () -> Unit,
+    onRecheck: () -> Unit,
+) {
+    val isNewer = latestVersionCode != null && latestVersionCode > installedVersionCode
+    val busy = installPhase != UpdateManager.InstallPhase.IDLE && installPhase != UpdateManager.InstallPhase.ERROR
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.settings_update_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.settings_update_installed, installedVersionCode),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                if (latestVersionCode != null) {
+                    stringResource(R.string.settings_update_latest, latestVersionCode)
+                } else {
+                    stringResource(R.string.settings_update_latest_unknown)
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            val phaseText = when (installPhase) {
+                UpdateManager.InstallPhase.CHECKING -> stringResource(R.string.settings_update_checking)
+                UpdateManager.InstallPhase.DOWNLOADING -> stringResource(R.string.settings_update_downloading, downloadPercent)
+                UpdateManager.InstallPhase.VERIFYING -> stringResource(R.string.settings_update_verifying)
+                UpdateManager.InstallPhase.AWAITING_PERMISSION -> stringResource(R.string.settings_update_awaiting_permission)
+                UpdateManager.InstallPhase.AWAITING_CONFIRMATION -> stringResource(R.string.settings_update_awaiting_confirmation)
+                UpdateManager.InstallPhase.DONE -> stringResource(R.string.settings_update_done)
+                UpdateManager.InstallPhase.ERROR -> errorText?.let { stringResource(R.string.home_update_error_prefix, it) }
+                UpdateManager.InstallPhase.IDLE -> null
+            }
+            phaseText?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_update_phase_text"))
+            }
+            if (installPhase == UpdateManager.InstallPhase.DOWNLOADING) {
+                LinearProgressIndicator(
+                    progress = { downloadPercent / 100f },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_update_progress"),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onInstall,
+                    enabled = isNewer && !busy,
+                    modifier = Modifier.testTag("settings_update_install_button"),
+                ) {
+                    Text(
+                        if (isNewer) stringResource(R.string.settings_update_install_button)
+                        else stringResource(R.string.settings_update_up_to_date_button),
+                    )
+                }
+                if (!isNewer) {
+                    TextButton(onClick = onRecheck, modifier = Modifier.testTag("settings_update_recheck_link")) {
+                        Text(stringResource(R.string.settings_update_recheck_link))
+                    }
+                }
+            }
         }
     }
 }

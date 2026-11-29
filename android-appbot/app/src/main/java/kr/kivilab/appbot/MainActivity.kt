@@ -68,7 +68,10 @@ class MainActivity : ComponentActivity() {
     private var tunnelError by mutableStateOf<String?>(null)
     private var statusJsonText by mutableStateOf("")
     private var updateLatestVersionName by mutableStateOf<String?>(null)
+    private var updateLatestVersionCode by mutableStateOf<Long?>(null)
     private var updateLastError by mutableStateOf<String?>(null)
+    private var updateInstallPhase by mutableStateOf(UpdateManager.InstallPhase.IDLE)
+    private var updateDownloadPercent by mutableStateOf(0)
     private var tokens by mutableStateOf<List<ClientSessions.TokenEntry>>(emptyList())
     private var sessions by mutableStateOf<List<SessionUi>>(emptyList())
     private var eyeOverlayRunning by mutableStateOf(false)
@@ -83,6 +86,9 @@ class MainActivity : ComponentActivity() {
     // (right after the first refreshAll()) so an already-set-up device never sees it on a plain
     // cold start.
     private var a11yWizardDismissed by mutableStateOf(false)
+    private var namedTunnelIsSet by mutableStateOf(false)
+    private var namedTunnelTokenSuffix by mutableStateOf("")
+    private var namedTunnelEnabled by mutableStateOf(true)
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,6 +150,12 @@ class MainActivity : ComponentActivity() {
                             eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
                             tunnelUrl = tunnelUrl,
                             tunnelErrorText = tunnelError,
+                            namedTunnelIsSet = namedTunnelIsSet,
+                            namedTunnelTokenSuffix = namedTunnelTokenSuffix,
+                            namedTunnelEnabled = namedTunnelEnabled,
+                            onNamedTunnelToggle = ::onNamedTunnelToggle,
+                            onSaveNamedTunnelToken = ::onSaveNamedTunnelToken,
+                            onClearNamedTunnelToken = ::onClearNamedTunnelToken,
                             tokens = tokens.map { TokenUi(it.token, it.name) },
                             onCopyToken = ::copyToken,
                             onAddToken = ::addToken,
@@ -155,6 +167,13 @@ class MainActivity : ComponentActivity() {
                             statusJsonText = statusJsonText,
                             onCheckStatus = { statusJsonText = McpServer.buildHealthJson(this@MainActivity).toString(2) },
                             onCopyStatus = ::copyStatus,
+                            installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),
+                            latestVersionCode = updateLatestVersionCode,
+                            updateInstallPhase = updateInstallPhase,
+                            updateDownloadPercent = updateDownloadPercent,
+                            updateErrorText = updateLastError,
+                            onInstallUpdate = ::onInstallUpdate,
+                            onRecheckUpdate = ::onRecheckUpdate,
                         )
                     }
                 }
@@ -164,7 +183,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The update button opens Settings' "install unknown apps" screen when that permission is
+        // missing (see onInstallUpdate); refreshAll() below re-reads the real permission state, so
+        // this resumes the install the owner was already trying to do, rather than leaving it
+        // stuck at AWAITING_PERMISSION until they notice and tap the button again.
+        val resumingInstall = UpdateManager.installPhase == UpdateManager.InstallPhase.AWAITING_PERMISSION &&
+            DeviceChecks.canInstallUnknownApps(this)
         refreshAll()
+        if (resumingInstall) UpdateManager.installNow(this)
         startTicking()
     }
 
@@ -175,12 +201,18 @@ class MainActivity : ComponentActivity() {
     }
 
     // singleTask routes a later launch here instead of a fresh onCreate; CI's debug-only overrides
-    // (see applyDebugIntentOverrides) need both paths to actually reach the running Activity.
+    // (see applyDebugIntentOverrides) need both paths to actually reach the running Activity. The
+    // recheck only fires when THIS intent actually carries that override -- an ordinary reopen
+    // (launcher icon, task switcher, or this activity's own "return to Home" after dismissing a
+    // dialog) must not silently re-run check/download/install-prompt every single time; onCreate,
+    // onResume's AWAITING_PERMISSION resume, the daily WorkManager and the Settings button already
+    // cover every real update-check trigger.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val hasDebugUpdateOverride = intent.hasExtra("debug_update_base_url")
         applyDebugIntentOverrides(intent)
-        UpdateManager.checkNow(this)
+        if (hasDebugUpdateOverride) UpdateManager.checkNow(this)
         refreshAll()
     }
 
@@ -223,6 +255,11 @@ class MainActivity : ComponentActivity() {
         eyeOverlayRunning = EyeOverlayService.isShowing
         skipAdEnabled = YoutubeSkipAd.isEnabled(this)
         skipAdPressCount = YoutubeSkipAd.pressCount(this)
+        namedTunnelIsSet = NamedTunnelPrefs.isSet(this)
+        // Last 4 characters only, as a "is this the token I think it is" hint -- the full value
+        // is never read back out of EncryptedSharedPreferences for display once saved.
+        namedTunnelTokenSuffix = NamedTunnelPrefs.token(this)?.takeLast(4) ?: ""
+        namedTunnelEnabled = NamedTunnelPrefs.isEnabled(this)
         sessions = ClientSessions.liveSessions().map {
             SessionUi(
                 name = it.tokenName,
@@ -236,7 +273,10 @@ class MainActivity : ComponentActivity() {
         // instead stringify JSONObject.NULL into the literal text "null".
         val update = UpdateManager.statusJson(this)
         updateLatestVersionName = if (update.isNull("latestVersionName")) null else update.optString("latestVersionName")
+        updateLatestVersionCode = if (update.isNull("latestVersionCode")) null else update.optLong("latestVersionCode")
         updateLastError = if (update.isNull("lastError")) null else update.optString("lastError")
+        updateInstallPhase = UpdateManager.installPhase
+        updateDownloadPercent = UpdateManager.downloadPercent
     }
 
     // --- Service toggles
@@ -256,6 +296,27 @@ class MainActivity : ComponentActivity() {
         } else if (tunnelState == TunnelManager.State.STARTING || tunnelState == TunnelManager.State.RUNNING) {
             TunnelManager.stop()
         }
+        refreshAll()
+    }
+
+    // --- Named-tunnel onboarding: an owner-pasted Cloudflare tunnel token takes over from the
+    // quick (unnamed) tunnel the next time it's (re)started -- never retroactively for an
+    // already-running one, same reasoning as TunnelManager.start's own doc comment.
+
+    private fun onNamedTunnelToggle(checked: Boolean) {
+        NamedTunnelPrefs.setEnabled(this, checked)
+        namedTunnelEnabled = checked
+    }
+
+    private fun onSaveNamedTunnelToken(token: String) {
+        NamedTunnelPrefs.setToken(this, token)
+        Toast.makeText(this, R.string.settings_named_tunnel_saved_toast, Toast.LENGTH_SHORT).show()
+        refreshAll()
+    }
+
+    private fun onClearNamedTunnelToken() {
+        NamedTunnelPrefs.clear(this)
+        Toast.makeText(this, R.string.settings_named_tunnel_cleared_toast, Toast.LENGTH_SHORT).show()
         refreshAll()
     }
 
@@ -282,6 +343,21 @@ class MainActivity : ComponentActivity() {
     private fun onSkipAdToggle(checked: Boolean) {
         YoutubeSkipAd.setEnabled(this, checked)
         skipAdEnabled = checked
+    }
+
+    // --- Settings screen's "새 버전 설치" (install new version) button.
+
+    private fun onInstallUpdate() {
+        UpdateManager.installNow(this)
+        refreshAll()
+        if (updateInstallPhase == UpdateManager.InstallPhase.AWAITING_PERMISSION) {
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+        }
+    }
+
+    private fun onRecheckUpdate() {
+        UpdateManager.checkNow(this)
+        refreshAll()
     }
 
     // --- Per-AI named tokens (step 7: identity)
