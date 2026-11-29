@@ -163,33 +163,65 @@ print(tokens[0]['token'] if tokens else '', end='')
 ")"
 [ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; echo "$PREFS_XML"; exit 1; }
 
-# Accessibility help card (owner's own real-device report): dismiss the first-run consent screen
+# Accessibility wizard (owner's own real-device report): dismiss the first-run consent screen
 # now, before enabling accessibility via adb below, so Home is reached while the service is
-# genuinely still off -- the one window in this whole script where that's true -- and prove the
-# card is actually there and both buttons actually open system Settings (not just our own app
-# staying on screen), via dumpsys window's own focused-window line -- "mResumedActivity" in
-# `dumpsys activity activities` is gone on this API 34 image (empty grep match, run 46276075827);
-# anr_guard_settle already proved `dumpsys window | grep mCurrentFocus` reliably reports the
-# foreground component on this exact emulator image, so reuse that instead of a second,
-# untested foreground-detection method.
-echo "--- Accessibility help card proof (service still off) ---"
+# genuinely still off -- the one window in this whole script where that's true -- and prove all
+# 3 steps' deep links actually open system Settings (not just our own app staying on screen), via
+# dumpsys window's own focused-window line -- "mResumedActivity" in `dumpsys activity activities`
+# is gone on this API 34 image (empty grep match, run 46276075827); anr_guard_settle already
+# proved `dumpsys window | grep mCurrentFocus` reliably reports the foreground component on this
+# exact emulator image, so reuse that instead of a second, untested foreground-detection method.
+echo "--- Accessibility wizard proof (service still off) ---"
 tap_by_resid "consent_continue_button" || true
 sleep 1
-tap_by_resid_required "home_a11y_help_step1_button"
+tap_by_resid_required "home_a11y_wizard_step1_button"
 sleep 2
 TOP1="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
 echo "dumpsys window focus line after step1 tap: $TOP1"
-echo "$TOP1" | grep -q "com.android.settings" || { echo "FAIL: 제한된 설정 허용 button did not open system Settings -- $TOP1"; exit 1; }
-echo "PASS: 1. 제한된 설정 허용 button opened system Settings"
+echo "$TOP1" | grep -q "com.android.settings" || { echo "FAIL: step1 button did not open system Settings -- $TOP1"; exit 1; }
+echo "PASS: 1. 손쉬운 사용 설정 열어보기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 dismiss_anr_and_relaunch
-tap_by_resid_required "home_a11y_help_step2_button"
+
+# step1's checkmark is a plain persisted "visited" flag -- no OS signal exists for it -- so
+# confirm it actually flipped once tapped. Same scroll-and-retry reasoning as every other
+# LazyColumn-viewport check in this script, in case the label scrolled out of a single dump.
+STEP1_LABEL_TEXT=""
+for i in $(seq 1 6); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null
+  STEP1_LABEL_TEXT="$(python3 -c "
+import xml.etree.ElementTree as ET
+for n in ET.parse('ui.xml').iter('node'):
+    if (n.get('resource-id') or '') == 'home_a11y_wizard_step1_label':
+        print(n.get('text') or '')
+        break
+")"
+  [ -n "$STEP1_LABEL_TEXT" ] && break
+  adb shell input swipe 540 2100 540 500 300
+  sleep 1
+done
+echo "step1 label text: $STEP1_LABEL_TEXT"
+printf '%s' "$STEP1_LABEL_TEXT" | grep -q "완료" || { echo "FAIL: step1's checkmark did not appear after tapping it once"; exit 1; }
+echo "PASS: step1's checkmark appears once tapped"
+
+tap_by_resid_required "home_a11y_wizard_step2_button"
 sleep 2
 TOP2="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
 echo "dumpsys window focus line after step2 tap: $TOP2"
-echo "$TOP2" | grep -q "com.android.settings" || { echo "FAIL: 손쉬운 사용 켜기 button did not open system Settings -- $TOP2"; exit 1; }
-echo "PASS: 2. 손쉬운 사용 켜기 button opened system Settings"
+echo "$TOP2" | grep -q "com.android.settings" || { echo "FAIL: step2 button did not open system Settings -- $TOP2"; exit 1; }
+echo "PASS: 2. 앱 정보 열기 button opened system Settings"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+dismiss_anr_and_relaunch
+
+tap_by_resid_required "home_a11y_wizard_step3_button"
+sleep 2
+TOP3="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+echo "dumpsys window focus line after step3 tap: $TOP3"
+echo "$TOP3" | grep -q "com.android.settings" || { echo "FAIL: step3 button did not open system Settings -- $TOP3"; exit 1; }
+echo "PASS: 3. 손쉬운 사용 다시 켜기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 dismiss_anr_and_relaunch
@@ -201,11 +233,18 @@ sleep 3
 dismiss_anr_and_relaunch
 # First launch shows a non-cancelable first-run consent screen; dismiss it (best-effort: it may
 # already be gone if this is a later launch of the singleTask activity, or was already dismissed
-# above for the accessibility help card proof).
+# above for the accessibility wizard proof).
 tap_by_resid "consent_continue_button" || true
 sleep 1
-tap_by_resid "home_a11y_help_step1_button" && { echo "FAIL: AccessibilityHelpCard still showing after enabling the service via adb"; exit 1; }
-echo "PASS: AccessibilityHelpCard is gone once the accessibility service is enabled"
+# step3Done (the real accessibility-enabled signal) is the wizard's one terminal gate for its own
+# "완료" screen -- not an AND across all 3 steps -- precisely so this adb shortcut (which
+# bypasses the step1/step2 UI flow entirely) still reaches it; see HomeScreen's own
+# AccessibilityWizardCard comment for why that's also correct on a real device, not just a
+# CI-only workaround.
+tap_by_resid_required "home_a11y_wizard_done_button"
+sleep 1
+tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
+echo "PASS: accessibility wizard is gone once its own done button is tapped"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
 tap_by_resid_required "home_mcp_switch"
 sleep 5

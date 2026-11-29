@@ -74,12 +74,25 @@
     <string name="home_eye_overlay_hint_on">켜짐 · 화면에 상태 표시</string>
     <string name="home_eye_overlay_hint_off">꺼짐 · 다른 앱 위에 표시 권한 필요</string>
 
-    <!-- Accessibility help card: shown only while the service is off, since the owner's own real
-         device got stuck here (Android 13+ Restricted Settings for sideloaded apps). -->
-    <string name="home_a11y_help_title">손쉬운 사용 켜기</string>
-    <string name="home_a11y_help_guide">1. 오른쪽 위 ⋮ 메뉴 → "제한된 설정 허용"을 선택합니다.\n2. 화면 잠금 방법(PIN·패턴·지문 등)으로 본인 확인을 합니다.\n3. 이 메뉴가 안 보이면: 아래 2번을 먼저 한 번 눌러본 다음, 1번 → 2번 순서로 다시 시도하세요.</string>
-    <string name="home_a11y_help_step1_button">1. 제한된 설정 허용</string>
-    <string name="home_a11y_help_step2_button">2. 손쉬운 사용 켜기</string>
+    <!-- Accessibility wizard: shown only until all 3 steps are done, since the owner's own real
+         device got stuck here (Android 13+ Restricted Settings for sideloaded apps). 3 steps
+         because of a real-device quirk: the App Info ⋮ menu's "allow restricted settings" item
+         sometimes only appears after Accessibility settings has already been opened once, so
+         step 1 opens it first (not expected to work yet), step 2 lifts the restriction, step 3
+         re-opens it to actually flip the toggle. -->
+    <string name="home_a11y_wizard_title">손쉬운 사용 켜기 (3단계)</string>
+    <string name="home_a11y_wizard_step1_label">1. 손쉬운 사용 설정 열어보기</string>
+    <string name="home_a11y_wizard_step1_hint">아직 켜지지 않아도 괜찮습니다. 다음 메뉴가 나타나게 하기 위한 준비 단계입니다.</string>
+    <string name="home_a11y_wizard_step1_button">1. 손쉬운 사용 설정 열기</string>
+    <string name="home_a11y_wizard_step2_label">2. 제한된 설정 허용</string>
+    <string name="home_a11y_wizard_step2_hint">오른쪽 위 ⋮ 메뉴 → "제한된 설정 허용" → 화면 잠금(PIN·패턴·지문 등)으로 본인 확인.</string>
+    <string name="home_a11y_wizard_step2_button">2. 앱 정보 열기</string>
+    <string name="home_a11y_wizard_step3_label">3. 손쉬운 사용 다시 켜기</string>
+    <string name="home_a11y_wizard_step3_hint">이제 목록에서 AppBot을 찾아 켜주세요. 뜨는 경고 문구는 정상입니다.</string>
+    <string name="home_a11y_wizard_step3_button">3. 손쉬운 사용 켜기</string>
+    <string name="home_a11y_wizard_done_title">완료 ✓</string>
+    <string name="home_a11y_wizard_done_button">확인</string>
+    <string name="home_a11y_wizard_advanced_note">고급: 위 방법이 어렵다면, PC와 연결한 무선 디버깅(adb)으로 한 번에 권한을 줄 수도 있습니다 (WRITE_SECURE_SETTINGS). 자세한 방법은 WKAppBot 문서를 참고하세요.</string>
 
     <!-- Settings screen: technical detail moved off Home (step 5 addendum). -->
     <string name="settings_title">설정</string>
