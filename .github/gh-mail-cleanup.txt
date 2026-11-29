@@ -1,0 +1,7 @@
+# Drives the one-shot bulk-cleanup push road in private-gh-failure-mail.yml (push trigger, no
+# actions:write dispatch needed). The newest non-comment, non-blank line below is read at run time:
+#   census            -> --bulk-cleanup --dry-run (detect and report every category, trash nothing)
+#   cleanup <run_id>   -> the real --bulk-cleanup, only after confirming <run_id> is itself a
+#                         successfully-concluded run of private-gh-failure-mail (a real prior
+#                         census, never a guessed or unrelated run id)
+census
