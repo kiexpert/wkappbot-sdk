@@ -162,15 +162,46 @@ tokens = json.loads(html.unescape(m.group(1)))
 print(tokens[0]['token'] if tokens else '', end='')
 ")"
 [ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; echo "$PREFS_XML"; exit 1; }
+
+# Accessibility help card (owner's own real-device report): dismiss the first-run consent screen
+# now, before enabling accessibility via adb below, so Home is reached while the service is
+# genuinely still off -- the one window in this whole script where that's true -- and prove the
+# card is actually there and both buttons actually open system Settings (not just our own app
+# staying on screen), via dumpsys activity's own resumed-activity line.
+echo "--- Accessibility help card proof (service still off) ---"
+tap_by_resid "consent_continue_button" || true
+sleep 1
+tap_by_resid_required "home_a11y_help_step1_button"
+sleep 2
+TOP1="$(adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true)"
+echo "dumpsys activity top line after step1 tap: $TOP1"
+echo "$TOP1" | grep -q "com.android.settings" || { echo "FAIL: 제한된 설정 허용 button did not open system Settings -- $TOP1"; exit 1; }
+echo "PASS: 1. 제한된 설정 허용 button opened system Settings"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+dismiss_anr_and_relaunch
+tap_by_resid_required "home_a11y_help_step2_button"
+sleep 2
+TOP2="$(adb shell dumpsys activity activities | grep -m1 'mResumedActivity' || true)"
+echo "dumpsys activity top line after step2 tap: $TOP2"
+echo "$TOP2" | grep -q "com.android.settings" || { echo "FAIL: 손쉬운 사용 켜기 button did not open system Settings -- $TOP2"; exit 1; }
+echo "PASS: 2. 손쉬운 사용 켜기 button opened system Settings"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+dismiss_anr_and_relaunch
+
 adb shell settings put secure enabled_accessibility_services $PKG/$NS.AppBotA11yService
 adb shell settings put secure accessibility_enabled 1
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 3
 dismiss_anr_and_relaunch
 # First launch shows a non-cancelable first-run consent screen; dismiss it (best-effort: it may
-# already be gone if this is a later launch of the singleTask activity) before using the real UI.
+# already be gone if this is a later launch of the singleTask activity, or was already dismissed
+# above for the accessibility help card proof).
 tap_by_resid "consent_continue_button" || true
 sleep 1
+tap_by_resid "home_a11y_help_step1_button" && { echo "FAIL: AccessibilityHelpCard still showing after enabling the service via adb"; exit 1; }
+echo "PASS: AccessibilityHelpCard is gone once the accessibility service is enabled"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
 tap_by_resid_required "home_mcp_switch"
 sleep 5
