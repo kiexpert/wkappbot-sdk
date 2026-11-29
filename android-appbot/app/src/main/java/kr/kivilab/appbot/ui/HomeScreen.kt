@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -49,17 +48,12 @@ fun HomeScreen(
     tunnelUrl: String?,
     tunnelErrorText: String?,
     onTunnelToggle: (Boolean) -> Unit,
-    endpoint: String,
-    token: String,
-    onCopyToken: () -> Unit,
     checklistRows: List<ChecklistRowUi>,
-    statusJsonText: String,
-    onCheckStatus: () -> Unit,
-    onCopyStatus: () -> Unit,
     versionName: String,
     updateLatestVersionName: String?,
     updateLastError: String?,
     onReviewConsent: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -73,6 +67,9 @@ fun HomeScreen(
                 actions = {
                     TextButton(onClick = onReviewConsent) {
                         Text(stringResource(R.string.home_consent_review_button))
+                    }
+                    TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings_button")) {
+                        Text(stringResource(R.string.home_settings_button))
                     }
                 },
             )
@@ -94,18 +91,10 @@ fun HomeScreen(
                     onTunnelToggle = onTunnelToggle,
                 )
             }
-            item { TokenRow(endpoint = endpoint, token = token, onCopyToken = onCopyToken) }
             item {
                 Text(stringResource(R.string.checklist_title), style = MaterialTheme.typography.titleMedium)
             }
             items(checklistRows) { ChecklistItemCard(it) }
-            item {
-                StatusSection(
-                    statusJsonText = statusJsonText,
-                    onCheckStatus = onCheckStatus,
-                    onCopyStatus = onCopyStatus,
-                )
-            }
             item {
                 HorizontalDivider()
                 VersionFooter(versionName, updateLatestVersionName, updateLastError)
@@ -189,30 +178,6 @@ private fun ToggleRow(label: String, hint: String, checked: Boolean, onCheckedCh
 }
 
 @Composable
-private fun TokenRow(endpoint: String, token: String, onCopyToken: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.home_endpoint_title), style = MaterialTheme.typography.titleMedium)
-            SelectionContainer { Text(endpoint, style = MaterialTheme.typography.bodyMedium) }
-            HorizontalDivider()
-            Text(stringResource(R.string.home_token_title), style = MaterialTheme.typography.titleMedium)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SelectionContainer(modifier = Modifier.weight(1f)) {
-                    Text(token, style = MaterialTheme.typography.bodyMedium)
-                }
-                TextButton(onClick = onCopyToken, modifier = Modifier.testTag("home_token_copy_button")) {
-                    Text(stringResource(R.string.home_token_copy_cd))
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun ChecklistItemCard(row: ChecklistRowUi) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -226,24 +191,6 @@ private fun ChecklistItemCard(row: ChecklistRowUi) {
                     Text(row.buttonLabel)
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun StatusSection(statusJsonText: String, onCheckStatus: () -> Unit, onCopyStatus: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.status_title), style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCheckStatus, modifier = Modifier.testTag("status_check_button")) {
-                    Text(stringResource(R.string.status_check_button))
-                }
-                Button(onClick = onCopyStatus, modifier = Modifier.testTag("status_copy_button")) {
-                    Text(stringResource(R.string.status_copy_button))
-                }
-            }
-            SelectionContainer { Text(statusJsonText, style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

@@ -1,0 +1,192 @@
+package kr.kivilab.appbot.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import kr.kivilab.appbot.R
+
+/** One named bearer token (step 7: identity) -- never the raw value kept any longer than shown. */
+data class TokenUi(val token: String, val name: String)
+
+/** One live session (this run only) under a named token -- see ClientSessions' own doc comment. */
+data class SessionUi(
+    val name: String,
+    val clientInfo: String?,
+    val toolCallCount: Int,
+    val lastToolCallAtEpochMs: Long?,
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(
+    onBack: () -> Unit,
+    endpoint: String,
+    tunnelUrl: String?,
+    tunnelErrorText: String?,
+    tokens: List<TokenUi>,
+    onCopyToken: (TokenUi) -> Unit,
+    onAddToken: (name: String) -> Unit,
+    onRevokeToken: (TokenUi) -> Unit,
+    sessions: List<SessionUi>,
+    statusJsonText: String,
+    onCheckStatus: () -> Unit,
+    onCopyStatus: () -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.settings_title)) },
+                navigationIcon = {
+                    TextButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
+                        Text(stringResource(R.string.settings_back))
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            item { ConnectionInfoCard(endpoint, tunnelUrl, tunnelErrorText) }
+            item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
+            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
+            item { AddTokenCard(onAddToken) }
+            item { Text(stringResource(R.string.settings_sessions_title), style = MaterialTheme.typography.titleMedium) }
+            if (sessions.isEmpty()) {
+                item { Text(stringResource(R.string.settings_sessions_empty), style = MaterialTheme.typography.bodySmall) }
+            } else {
+                items(sessions) { SessionCard(it) }
+            }
+            item {
+                StatusCard(statusJsonText, onCheckStatus, onCopyStatus)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionInfoCard(endpoint: String, tunnelUrl: String?, tunnelErrorText: String?) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.settings_connection_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.home_endpoint_title), style = MaterialTheme.typography.bodySmall)
+            SelectionContainer { Text(endpoint, style = MaterialTheme.typography.bodyMedium) }
+            if (tunnelUrl != null || tunnelErrorText != null) {
+                HorizontalDivider()
+                Text(stringResource(R.string.tunnel_title), style = MaterialTheme.typography.bodySmall)
+                tunnelUrl?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
+                tunnelErrorText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit, onRevokeToken: (TokenUi) -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(entry.name, style = MaterialTheme.typography.titleMedium)
+            SelectionContainer { Text(entry.token, style = MaterialTheme.typography.bodyMedium) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = { onCopyToken(entry) }, modifier = Modifier.testTag("token_copy_${entry.name}")) {
+                    Text(stringResource(R.string.settings_token_copy))
+                }
+                if (canRevoke) {
+                    TextButton(onClick = { onRevokeToken(entry) }, modifier = Modifier.testTag("token_revoke_${entry.name}")) {
+                        Text(stringResource(R.string.settings_token_revoke))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddTokenCard(onAddToken: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(stringResource(R.string.settings_add_token_label)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { if (name.isNotBlank()) { onAddToken(name); name = "" } }),
+                modifier = Modifier.weight(1f).testTag("settings_add_token_field"),
+            )
+            Button(
+                onClick = { if (name.isNotBlank()) { onAddToken(name); name = "" } },
+                modifier = Modifier.testTag("settings_add_token_button"),
+            ) {
+                Text(stringResource(R.string.settings_add_token_button))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionCard(session: SessionUi) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(session.name, style = MaterialTheme.typography.titleMedium)
+            session.clientInfo?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Text(
+                stringResource(R.string.settings_session_tool_calls, session.toolCallCount),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusCard(statusJsonText: String, onCheckStatus: () -> Unit, onCopyStatus: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.status_title), style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onCheckStatus, modifier = Modifier.testTag("status_check_button")) {
+                    Text(stringResource(R.string.status_check_button))
+                }
+                Button(onClick = onCopyStatus, modifier = Modifier.testTag("status_copy_button")) {
+                    Text(stringResource(R.string.status_copy_button))
+                }
+            }
+            SelectionContainer { Text(statusJsonText, style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}

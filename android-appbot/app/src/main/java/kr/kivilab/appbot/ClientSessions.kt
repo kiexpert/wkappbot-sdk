@@ -1,0 +1,124 @@
+package kr.kivilab.appbot
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+
+/**
+ * Per-AI named bearer tokens (step 7: identity). The Cloudflare tunnel proves the request reached
+ * this phone; it says nothing about which AI called it. The old single global token
+ * (McpServer.KEY_TOKEN) becomes this store's first entry, named "기본", on first access -- an
+ * already-connected client's token keeps working unchanged.
+ *
+ * Session state (clientInfo from the MCP `initialize` call, start time, tool-call count) is
+ * in-memory only and resets when the service restarts: this server answers one HTTP request per
+ * connection, not a persistent session, so "session" here means "activity under this token since
+ * the foreground service last started" -- exactly what the owner's Eye overlay and the Connected
+ * AIs settings page need to show live.
+ */
+object ClientSessions {
+    private const val KEY_TOKENS = "named_tokens" // JSON array: [{"token":"...","name":"..."}]
+
+    data class TokenEntry(val token: String, val name: String)
+
+    class Session(
+        val tokenName: String,
+        val startedAtEpochMs: Long,
+    ) {
+        @Volatile var clientInfo: JSONObject? = null
+        @Volatile var lastToolCallAtEpochMs: Long? = null
+        @Volatile var toolCallCount: Int = 0
+    }
+
+    private val sessions = ConcurrentHashMap<String, Session>() // keyed by token value
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+
+    private fun generateToken(): String {
+        val bytes = ByteArray(24).also { SecureRandom().nextBytes(it) }
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun save(ctx: Context, entries: List<TokenEntry>) {
+        val arr = JSONArray()
+        entries.forEach { arr.put(JSONObject().put("token", it.token).put("name", it.name)) }
+        prefs(ctx).edit().putString(KEY_TOKENS, arr.toString()).apply()
+    }
+
+    /** All named tokens, migrating the legacy single token (if any) into one named "기본" entry. */
+    fun list(ctx: Context): List<TokenEntry> {
+        val p = prefs(ctx)
+        val raw = p.getString(KEY_TOKENS, null)
+        if (raw != null) {
+            val arr = JSONArray(raw)
+            return (0 until arr.length()).map {
+                val o = arr.getJSONObject(it)
+                TokenEntry(o.getString("token"), o.getString("name"))
+            }
+        }
+        val legacy = p.getString(McpServer.KEY_TOKEN, null)
+        val seeded = if (legacy != null) listOf(TokenEntry(legacy, "기본")) else emptyList()
+        save(ctx, seeded)
+        return seeded
+    }
+
+    /** Ensures at least one token exists (first run) and returns the full current list. */
+    fun ensureAtLeastOne(ctx: Context): List<TokenEntry> {
+        val current = list(ctx)
+        if (current.isNotEmpty()) return current
+        val seeded = listOf(TokenEntry(generateToken(), "기본"))
+        save(ctx, seeded)
+        return seeded
+    }
+
+    fun add(ctx: Context, name: String): TokenEntry {
+        val entry = TokenEntry(generateToken(), name)
+        save(ctx, list(ctx) + entry)
+        return entry
+    }
+
+    fun revoke(ctx: Context, token: String) {
+        save(ctx, list(ctx).filterNot { it.token == token })
+        sessions.remove(token)
+    }
+
+    fun nameFor(ctx: Context, token: String): String? = list(ctx).firstOrNull { it.token == token }?.name
+
+    fun isValid(ctx: Context, token: String): Boolean = list(ctx).any { it.token == token }
+
+    /** Called on every authenticated /mcp request; starts that token's session on first sight. */
+    fun recordActivity(ctx: Context, token: String, initializeClientInfo: JSONObject? = null) {
+        val name = nameFor(ctx, token) ?: return
+        val s = sessions.getOrPut(token) { Session(tokenName = name, startedAtEpochMs = System.currentTimeMillis()) }
+        if (initializeClientInfo != null) s.clientInfo = initializeClientInfo
+    }
+
+    fun recordToolCall(token: String) {
+        sessions[token]?.let {
+            it.toolCallCount += 1
+            it.lastToolCallAtEpochMs = System.currentTimeMillis()
+        }
+    }
+
+    /** Live sessions this run only, as typed objects for the Settings screen -- see [sessionsJson]
+     * for the /health JSON equivalent. Neither ever includes the token value itself. */
+    fun liveSessions(): List<Session> = sessions.values.toList()
+
+    /** Live sessions this run only -- never includes the token value itself. */
+    fun sessionsJson(): JSONArray {
+        val arr = JSONArray()
+        sessions.values.forEach { s ->
+            arr.put(
+                JSONObject()
+                    .put("name", s.tokenName)
+                    .put("clientInfo", s.clientInfo ?: JSONObject.NULL)
+                    .put("startedAtEpochMs", s.startedAtEpochMs)
+                    .put("lastToolCallAtEpochMs", s.lastToolCallAtEpochMs ?: JSONObject.NULL)
+                    .put("toolCallCount", s.toolCallCount)
+            )
+        }
+        return arr
+    }
+}

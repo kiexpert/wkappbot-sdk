@@ -31,30 +31,23 @@ import androidx.work.WorkManager
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
 import kr.kivilab.appbot.ui.HomeScreen
+import kr.kivilab.appbot.ui.SessionUi
+import kr.kivilab.appbot.ui.SettingsScreen
+import kr.kivilab.appbot.ui.TokenUi
 import kr.kivilab.appbot.ui.theme.AppBotTheme
-import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
-    companion object {
-        /** Per-install bearer token, generated once and shown to the owner. */
-        fun getOrCreateToken(ctx: Context): String {
-            val prefs = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
-            prefs.getString(McpServer.KEY_TOKEN, null)?.let { return it }
-            val bytes = ByteArray(24).also { SecureRandom().nextBytes(it) }
-            val token = bytes.joinToString("") { "%02x".format(it) }
-            prefs.edit().putString(McpServer.KEY_TOKEN, token).apply()
-            return token
-        }
+    private enum class Screen { CONSENT, HOME, SETTINGS }
 
+    companion object {
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
         private const val KEY_NOTIF_REQUESTED = "notif_permission_requested"
         private const val REQ_NOTIFICATIONS = 1001
         private const val TICK_MS = 500L
     }
 
-    private lateinit var token: String
     private val mainHandler = Handler(Looper.getMainLooper())
     private var ticking = false
 
@@ -62,7 +55,7 @@ class MainActivity : ComponentActivity() {
     // too (property-delegate operators from androidx.compose.runtime), so the rest of this class
     // stays as direct and readable as the View-based version it replaces -- just writing these
     // fields is what drives recomposition, no separate ViewModel needed for an app this small.
-    private var showConsent by mutableStateOf(false)
+    private var screen by mutableStateOf(Screen.HOME)
     private var a11yEnabled by mutableStateOf(false)
     private var batteryExempt by mutableStateOf(false)
     private var notifGranted by mutableStateOf(false)
@@ -74,13 +67,19 @@ class MainActivity : ComponentActivity() {
     private var statusJsonText by mutableStateOf("")
     private var updateLatestVersionName by mutableStateOf<String?>(null)
     private var updateLastError by mutableStateOf<String?>(null)
+    private var tokens by mutableStateOf<List<ClientSessions.TokenEntry>>(emptyList())
+    private var sessions by mutableStateOf<List<SessionUi>>(emptyList())
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        token = getOrCreateToken(this)
+        ClientSessions.ensureAtLeastOne(this)
         statusJsonText = getString(R.string.status_placeholder)
-        showConsent = !getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)
+        screen = if (getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)) {
+            Screen.HOME
+        } else {
+            Screen.CONSENT
+        }
         applyDebugIntentOverrides(intent)
         scheduleUpdateChecks()
         UpdateManager.checkNow(this)
@@ -89,14 +88,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppBotTheme {
                 Surface(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
-                    if (showConsent) {
-                        ConsentScreen(
+                    when (screen) {
+                        Screen.CONSENT -> ConsentScreen(
                             tunnelOn = tunnelState == TunnelManager.State.STARTING || tunnelState == TunnelManager.State.RUNNING,
                             onTunnelToggle = ::onTunnelToggle,
                             onContinue = ::acknowledgeConsent,
                         )
-                    } else {
-                        HomeScreen(
+                        Screen.HOME -> HomeScreen(
                             a11yEnabled = a11yEnabled,
                             onA11yRowClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
                             mcpRunning = mcpRunning,
@@ -105,17 +103,26 @@ class MainActivity : ComponentActivity() {
                             tunnelUrl = tunnelUrl,
                             tunnelErrorText = tunnelError,
                             onTunnelToggle = ::onTunnelToggle,
-                            endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
-                            token = token,
-                            onCopyToken = ::copyToken,
                             checklistRows = buildChecklistRows(),
-                            statusJsonText = statusJsonText,
-                            onCheckStatus = { statusJsonText = McpServer.buildHealthJson(this@MainActivity).toString(2) },
-                            onCopyStatus = ::copyStatus,
                             versionName = DeviceChecks.appVersionName(this@MainActivity),
                             updateLatestVersionName = updateLatestVersionName,
                             updateLastError = updateLastError,
-                            onReviewConsent = { showConsent = true },
+                            onReviewConsent = { screen = Screen.CONSENT },
+                            onOpenSettings = { screen = Screen.SETTINGS },
+                        )
+                        Screen.SETTINGS -> SettingsScreen(
+                            onBack = { screen = Screen.HOME },
+                            endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
+                            tunnelUrl = tunnelUrl,
+                            tunnelErrorText = tunnelError,
+                            tokens = tokens.map { TokenUi(it.token, it.name) },
+                            onCopyToken = ::copyToken,
+                            onAddToken = ::addToken,
+                            onRevokeToken = ::revokeToken,
+                            sessions = sessions,
+                            statusJsonText = statusJsonText,
+                            onCheckStatus = { statusJsonText = McpServer.buildHealthJson(this@MainActivity).toString(2) },
+                            onCopyStatus = ::copyStatus,
                         )
                     }
                 }
@@ -152,10 +159,10 @@ class MainActivity : ComponentActivity() {
 
     private fun acknowledgeConsent() {
         getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DISCLOSURE_SHOWN, true).apply()
-        showConsent = false
+        screen = Screen.HOME
     }
 
-    // --- Live state: one ticker refreshes every gate the Home/Consent screens show, so returning
+    // --- Live state: one ticker refreshes every gate the Home/Settings screens show, so returning
     // from a Settings screen or a background start/stop always reflects reality within TICK_MS.
 
     private fun startTicking() {
@@ -179,6 +186,15 @@ class MainActivity : ComponentActivity() {
         tunnelState = TunnelManager.state
         tunnelUrl = TunnelManager.url
         tunnelError = TunnelManager.error
+        tokens = ClientSessions.list(this)
+        sessions = ClientSessions.liveSessions().map {
+            SessionUi(
+                name = it.tokenName,
+                clientInfo = it.clientInfo?.toString(),
+                toolCallCount = it.toolCallCount,
+                lastToolCallAtEpochMs = it.lastToolCallAtEpochMs,
+            )
+        }
         // statusJson() stores JSONObject.NULL (not a missing key) when these aren't known yet --
         // isNull() is the one check that reads correctly either way; optString(key, null) would
         // instead stringify JSONObject.NULL into the literal text "null".
@@ -207,10 +223,22 @@ class MainActivity : ComponentActivity() {
         refreshAll()
     }
 
-    private fun copyToken() {
+    // --- Per-AI named tokens (step 7: identity)
+
+    private fun copyToken(entry: TokenUi) {
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("appbot-token", token))
+        cm.setPrimaryClip(ClipData.newPlainText("appbot-token-${entry.name}", entry.token))
         Toast.makeText(this, R.string.home_token_copied_toast, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun addToken(name: String) {
+        ClientSessions.add(this, name)
+        refreshAll()
+    }
+
+    private fun revokeToken(entry: TokenUi) {
+        ClientSessions.revoke(this, entry.token)
+        refreshAll()
     }
 
     private fun copyStatus() {
@@ -282,7 +310,7 @@ class MainActivity : ComponentActivity() {
     private fun applyDebugIntentOverrides(intent: Intent?) {
         intent?.getStringExtra("debug_update_base_url")?.let { UpdateManager.setDebugBaseUrlOverride(this, it) }
         if (DeviceChecks.isDebugBuild(this) && intent?.getBooleanExtra("debug_force_consent", false) == true) {
-            showConsent = true
+            screen = Screen.CONSENT
         }
     }
 

@@ -70,20 +70,23 @@ class McpServer : Service() {
                 .put("lastToolCallError", svc?.lastToolCallError ?: JSONObject.NULL)
                 .put("tunnel", TunnelManager.statusJson())
                 .put("update", UpdateManager.statusJson(ctx))
+                // Per-AI identity (step 7): named tokens and their live sessions. Never the token
+                // values themselves -- see ClientSessions.sessionsJson()'s own doc comment.
+                .put("tokenCount", ClientSessions.list(ctx).size)
+                .put("sessions", ClientSessions.sessionsJson())
         }
     }
 
     private var server: ServerSocket? = null
     @Volatile var running = false
         private set
-    private lateinit var token: String
     private var startTimeMs = 0L
     @Volatile private var lastToolCallAtMs: Long? = null
     @Volatile private var lastToolCallError: String? = null
 
     override fun onCreate() {
         super.onCreate()
-        token = MainActivity.getOrCreateToken(this)
+        ClientSessions.ensureAtLeastOne(this)
         startTimeMs = System.currentTimeMillis()
         instance = this
     }
@@ -176,11 +179,13 @@ class McpServer : Service() {
                 respond(writer, 404, "")
                 return
             }
-            if (headers["authorization"] != "Bearer $token") {
+            val auth = headers["authorization"]
+            val presented = if (auth != null && auth.startsWith("Bearer ")) auth.removePrefix("Bearer ") else null
+            if (presented == null || !ClientSessions.isValid(this, presented)) {
                 respond(writer, 401, "")
                 return
             }
-            val reply = dispatch(String(body, 0, read))
+            val reply = dispatch(String(body, 0, read), presented)
             if (reply == null) respond(writer, 202, "") else respond(writer, 200, reply.toString(), "application/json")
         }
     }
@@ -193,20 +198,30 @@ class McpServer : Service() {
         w.flush()
     }
 
-    /** JSON-RPC dispatch. Returns null for notifications (no id). */
-    internal fun dispatch(raw: String): JSONObject? {
+    /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller
+     * for ClientSessions (step 7) -- never logged or echoed back, just used to key its session. */
+    internal fun dispatch(raw: String, token: String): JSONObject? {
         val req = try { JSONObject(raw) } catch (_: Exception) {
             return error(JSONObject.NULL, -32700, "parse error")
         }
         val id = req.opt("id") ?: return null
         val method = req.optString("method")
         return when (method) {
-            "initialize" -> result(id, JSONObject()
-                .put("protocolVersion", "2024-11-05")
-                .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", "0.1.0"))
-                .put("capabilities", JSONObject().put("tools", JSONObject())))
-            "tools/list" -> result(id, JSONObject().put("tools", toolList()))
+            "initialize" -> {
+                val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
+                ClientSessions.recordActivity(this, token, clientInfo)
+                result(id, JSONObject()
+                    .put("protocolVersion", "2024-11-05")
+                    .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", "0.1.0"))
+                    .put("capabilities", JSONObject().put("tools", JSONObject())))
+            }
+            "tools/list" -> {
+                ClientSessions.recordActivity(this, token)
+                result(id, JSONObject().put("tools", toolList()))
+            }
             "tools/call" -> {
+                ClientSessions.recordActivity(this, token)
+                ClientSessions.recordToolCall(token)
                 val params = req.optJSONObject("params") ?: JSONObject()
                 val name = params.optString("name")
                 val args = params.optJSONObject("arguments") ?: JSONObject()

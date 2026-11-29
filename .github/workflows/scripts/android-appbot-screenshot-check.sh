@@ -48,14 +48,22 @@ PY
   [ -n "$coords" ] || return 1
   adb shell input tap $coords
 }
+# $1: the exact "adb shell am start ..." command to re-run on each retry (consistency with
+# android-appbot-mcp-check.sh's own dismiss_anr_and_relaunch, which found that just tapping
+# "Wait" on a loaded runner never un-sticks the launcher -- it force-stops the wedged launcher
+# process too, and actually relaunches our activity, not just dismisses the dialog and hopes).
 dismiss_anr() {
-  for i in 1 2 3; do
+  local relaunch_cmd="$1"
+  for i in 1 2 3 4 5; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
-    echo "ANR dialog detected (attempt $i/3), dismissing..."
+    echo "ANR dialog detected (attempt $i/5), dismissing and relaunching..."
     tap_if_present "Wait" || tap_if_present "Close app" || true
-    sleep 2
+    adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null || true
+    sleep 3
+    eval "$relaunch_cmd"
+    sleep 3
   done
 }
 tap_by_resid_required() {
@@ -92,14 +100,15 @@ for MODE_PAIR in "no light" "yes dark"; do
 
   # debug_force_consent (debug-build-only, see MainActivity.applyDebugIntentOverrides) always
   # shows the Consent screen, independent of whether a prior pass already acknowledged it.
-  adb shell am start -n $PKG/$NS.MainActivity --ez debug_force_consent true
+  CONSENT_LAUNCH="adb shell am start -n $PKG/$NS.MainActivity --ez debug_force_consent true"
+  eval "$CONSENT_LAUNCH"
   sleep 3
-  dismiss_anr
+  dismiss_anr "$CONSENT_LAUNCH"
   capture "consent-$MODE.png"
 
   tap_by_resid_required "consent_continue_button"
   sleep 2
-  dismiss_anr
+  dismiss_anr "adb shell am start -n $PKG/$NS.MainActivity"
   capture "home-$MODE.png"
 done
 
