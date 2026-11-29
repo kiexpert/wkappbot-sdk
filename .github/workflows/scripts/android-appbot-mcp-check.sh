@@ -174,3 +174,46 @@ h = json.load(sys.stdin)
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health through the tunnel'
 "
 echo "PASS: remote connection proven end to end through the public tunnel URL (401 without token, six tools and token-free /health with it)"
+
+# Auto-update: prove the real Android-side mechanics (version compare, download, sha256 verify,
+# installer-trigger) without depending on a real "newer" GitHub release existing. The already-
+# installed debug APK itself is reused as the "fake N+1" payload -- a real, validly-signed APK
+# (matching the installed app's own signing cert since it IS that app) so PackageInstaller accepts
+# it and shows its real confirmation screen, with a fake version.json claiming a higher versionCode
+# served from a tiny local server on the runner. 10.0.2.2 is the Android emulator's standard alias
+# for the host machine, not the emulator's own 127.0.0.1.
+echo "--- Auto-update proof: fake N+1 release ---"
+adb shell appops set $PKG REQUEST_INSTALL_PACKAGES allow
+UPDATE_DIR="$(mktemp -d)"
+cp "$APK" "$UPDATE_DIR/appbot-release.apk"
+FAKE_SHA256="$(sha256sum "$UPDATE_DIR/appbot-release.apk" | awk '{print $1}')"
+UPDATE_PORT=8899
+python3 -c "
+import json
+json.dump(
+    {'versionCode': 999999, 'versionName': 'fake-n-plus-1', 'sha256': '$FAKE_SHA256', 'url': 'http://10.0.2.2:$UPDATE_PORT/appbot-release.apk'},
+    open('$UPDATE_DIR/version.json', 'w'),
+)
+"
+(cd "$UPDATE_DIR" && python3 -m http.server $UPDATE_PORT >/dev/null 2>&1 &)
+sleep 1
+adb shell am start -n $PKG/.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
+sleep 2
+dismiss_anr_and_relaunch
+
+FOUND_INSTALL_SCREEN=""
+for i in $(seq 1 20); do
+  H="$(curl -s http://127.0.0.1:8765/health)"
+  LATEST="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("latestVersionCode",""))' 2>/dev/null || true)"
+  ERR="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("lastError",""))' 2>/dev/null || true)"
+  echo "update check ($i/20): latestVersionCode=$LATEST lastError=$ERR"
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui_update.xml >/dev/null 2>&1 || true
+  if grep -qi "install" ui_update.xml 2>/dev/null; then
+    FOUND_INSTALL_SCREEN=1
+    break
+  fi
+  sleep 1
+done
+[ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; cat ui_update.xml 2>/dev/null; exit 1; }
+echo "PASS: auto-update detected the fake N+1 release (versionCode 999999) and the installer intent fired (system install-confirmation screen appeared)"

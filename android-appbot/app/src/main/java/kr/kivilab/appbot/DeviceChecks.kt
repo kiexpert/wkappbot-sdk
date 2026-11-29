@@ -37,6 +37,9 @@ object DeviceChecks {
     fun isDebugBuild(ctx: Context): Boolean =
         (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
+    /** Needed for UpdateManager's PackageInstaller session to actually offer an install. */
+    fun canInstallUnknownApps(ctx: Context): Boolean = ctx.packageManager.canRequestPackageInstalls()
+
     fun appVersionName(ctx: Context): String = try {
         ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "unknown"
     } catch (_: Exception) {

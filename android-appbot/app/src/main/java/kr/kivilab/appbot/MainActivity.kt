@@ -19,7 +19,13 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
 import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
 
 class MainActivity : AppCompatActivity() {
 
@@ -50,6 +56,9 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         val token = getOrCreateToken(this)
         maybeShowDisclosure()
+        applyDebugUpdateOverride(intent)
+        scheduleUpdateChecks()
+        UpdateManager.checkNow(this)
 
         val info = TextView(this).apply {
             text = "MCP endpoint: http://127.0.0.1:${McpServer.PORT}/mcp\n" +
@@ -159,6 +168,15 @@ class MainActivity : AppCompatActivity() {
         if (TunnelManager.state == TunnelManager.State.STARTING) pollTunnelWhileStarting()
     }
 
+    // singleTask routes a later launch here instead of a fresh onCreate; CI's debug-only override
+    // (see applyDebugUpdateOverride) needs both paths to actually reach the running Activity.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        applyDebugUpdateOverride(intent)
+        UpdateManager.checkNow(this)
+    }
+
     override fun onPause() {
         super.onPause()
         pollingTunnel = false // stop polling the UI; TunnelManager itself keeps running regardless
@@ -223,6 +241,9 @@ class MainActivity : AppCompatActivity() {
                     startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
                 }
             },
+            ChecklistRow(R.string.checklist_item5_label, R.string.checklist_item5_hint, R.string.checklist_item5_button, DeviceChecks.canInstallUnknownApps(this)) {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            },
         )
         checklistContainer.removeAllViews()
         for (row in rows) {
@@ -286,5 +307,22 @@ class MainActivity : AppCompatActivity() {
             TunnelManager.url?.let { append("\n").append(it) }
             TunnelManager.error?.let { append("\n").append(it) }
         }
+    }
+
+    // --- Auto-update: /health and this screen's "상태 점검" JSON (via buildHealthJson, which
+    // already includes UpdateManager.statusJson) show installed/latest version, last check time,
+    // and any error. No separate UI section needed beyond the checklist row above.
+
+    /** CI-only, debug builds only: see UpdateManager.setDebugBaseUrlOverride's own doc comment. */
+    private fun applyDebugUpdateOverride(intent: Intent?) {
+        intent?.getStringExtra("debug_update_base_url")?.let { UpdateManager.setDebugBaseUrlOverride(this, it) }
+    }
+
+    private fun scheduleUpdateChecks() {
+        val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(1, TimeUnit.DAYS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(this)
+            .enqueueUniquePeriodicWork("appbot-update-check", ExistingPeriodicWorkPolicy.KEEP, request)
     }
 }

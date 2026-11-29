@@ -259,6 +259,9 @@ jobs:
         env:
           ANDROID_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          # Strictly increasing across every release, per the owner's auto-update spec -- see
+          # app/build.gradle.kts, which falls back to 1 when this isn't set (plain local builds).
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
         run: gradle assembleRelease --no-daemon
 
       - uses: actions/upload-artifact@v4
@@ -312,6 +315,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: android-appbot-debug-apk
@@ -334,6 +338,21 @@ jobs:
           if [ -n "$REL" ]; then
             cp "$REL" apk/appbot-release.apk
             NOTES="$NOTES Also includes appbot-release.apk, signed with the repo's one stable release key (not a Play Store key; this app is not published to the Play Store) -- an upgrade install keeps its app identity instead of re-triggering every first-install warning."
+            # appbot-version.json: what UpdateManager (in-app auto-update) reads to decide whether
+            # a newer build exists. versionCode here must match exactly what build-release-apk just
+            # signed into appbot-release.apk (ANDROID_VERSION_CODE=github.run_number, both reads of
+            # the same run's run_number), or the in-app version compare would disagree with the APK
+            # it just downloaded.
+            VERSION_NAME="$(grep -oP 'versionName\s*=\s*"\K[^"]+' android-appbot/app/build.gradle.kts)"
+            SHA256="$(sha256sum apk/appbot-release.apk | awk '{print $1}')"
+            DL_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/appbot-release.apk"
+            python3 -c "
+          import json
+          json.dump(
+              {'versionCode': ${{ github.run_number }}, 'versionName': '$VERSION_NAME', 'sha256': '$SHA256', 'url': '$DL_URL'},
+              open('apk/appbot-version.json', 'w'), indent=2,
+          )
+          "
           fi
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" --prerelease --target "$GITHUB_SHA" \
@@ -343,5 +362,8 @@ jobs:
             gh release edit "$TAG" --notes "$NOTES"
           fi
           gh release upload "$TAG" apk/appbot-debug.apk --clobber
-          [ -n "$REL" ] && gh release upload "$TAG" apk/appbot-release.apk --clobber
+          if [ -n "$REL" ]; then
+            gh release upload "$TAG" apk/appbot-release.apk --clobber
+            gh release upload "$TAG" apk/appbot-version.json --clobber
+          fi
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
