@@ -219,6 +219,23 @@ sleep 3
 curl -s -m 5 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer did not come back up after restarting it"; exit 1; }
 echo "PASS: McpServer restarted normally"
 
+# Real root cause of the last three failed guesses (wait longer, scroll, then finally diagnose):
+# the overlay is a real on-top WindowManager window in the SAME top-right corner as Home's own
+# "설정" button (home_settings_button) -- uiautomator's dump can't see the overlay at all (see the
+# overlay-appeared proof's own comment above), so it kept reporting home_settings_button's normal
+# coordinates as if nothing covered them, and the script's own tap kept "succeeding" by that
+# measure, while the REAL touch at those coordinates was actually being swallowed by the overlay
+# window sitting on top in real z-order -- navigation never happened, no matter how long the
+# script waited or how much it scrolled a screen it was never actually on. Turning the overlay off
+# again (same toggle, confirmed via /health) clears the real touch-interception path for every
+# later home_settings_button tap in this script, not just the one right below.
+tap_by_resid_required "home_eye_overlay_switch"
+sleep 1
+EYE_OFF_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
+EYE_OFF_SHOWING="$(printf '%s' "$EYE_OFF_HEALTH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("eyeOverlayShowing"))')"
+[ "$EYE_OFF_SHOWING" = "False" ] || { echo "FAIL: Eye overlay still showing after toggling it off (eyeOverlayShowing=$EYE_OFF_SHOWING)"; exit 1; }
+echo "PASS: AppBot Eye overlay turned off, clearing the top-right corner for later Home taps"
+
 # YouTube Skip-ad presser (first automation, step 7 of the howto): debug-fixture mode makes
 # AppBotA11yService treat ANY foreground window in this debug app as an eligible target, so the
 # press mechanic is proven without a real YouTube install. Elapsed time is measured from the
