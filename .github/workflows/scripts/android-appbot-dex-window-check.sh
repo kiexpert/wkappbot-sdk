@@ -155,16 +155,22 @@ else
   # that (it cuts off at a fixed line count, or bleeds into the next sibling), so walk it in
   # Python instead of fighting awk/grep for what's really a tree-shaped structure.
   MAIN_ACTIVITY_BLOCK="$(printf '%s\n' "$MANIFEST_DUMP" | python3 -c "
-import sys
+import re, sys
 lines = sys.stdin.readlines()
 
 def indent_of(line):
     return len(line) - len(line.lstrip(' '))
 
+NAME_RE = re.compile(r':name\([^)]*\)=\"([^\"]*)\"')
+
 # Pass 1: find the 'E: activity' line whose own attribute block (every immediately-following
 # line one level deeper, before any nested child element) contains an android:name matching
-# .MainActivity -- aapt2 doesn't print attributes in source-declaration order, so check the
-# whole attribute run rather than assuming android:name comes first.
+# MainActivity -- aapt2 doesn't print attributes in source-declaration order, so check the whole
+# attribute run rather than assuming android:name comes first. Run 46283452115's own dump showed
+# why a plain '.MainActivity' substring check always missed: aapt2 resolves the source XML's
+# relative name (\".MainActivity\") to the fully-qualified class name
+# (\"kr.kivilab.appbot.MainActivity\") in its compiled dump -- match the captured name value
+# against both forms via a real regex instead of guessing at one literal string.
 start = None
 i = 0
 while i < len(lines):
@@ -174,9 +180,10 @@ while i < len(lines):
         j = i + 1
         is_main = False
         while j < len(lines) and indent_of(lines[j]) > act_indent:
-            if indent_of(lines[j]) == act_indent + 2 and lines[j].lstrip(' ').startswith('A:') \
-                    and ':name(' in lines[j] and '\".MainActivity\"' in lines[j]:
-                is_main = True
+            if indent_of(lines[j]) == act_indent + 2 and lines[j].lstrip(' ').startswith('A:'):
+                m = NAME_RE.search(lines[j])
+                if m and (m.group(1) == '.MainActivity' or m.group(1).endswith('.MainActivity')):
+                    is_main = True
             j += 1
         if is_main:
             start = i
