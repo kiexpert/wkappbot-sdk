@@ -88,6 +88,12 @@ dependencies {
     // "requires ... compile against version 35 or later", "requires Android Gradle plugin 8.6.0").
     implementation("androidx.work:work-runtime:2.9.1")
 
+    // Named-tunnel onboarding: the owner-pasted Cloudflare tunnel token is a real external-account
+    // secret, not an in-app-generated bearer token -- stored in an EncryptedSharedPreferences file
+    // of its own (see NamedTunnelPrefs.kt), separate from the plain "appbot" prefs file everything
+    // else in this app already uses.
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")

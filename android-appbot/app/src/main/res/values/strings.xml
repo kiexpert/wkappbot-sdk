@@ -91,6 +91,36 @@
     <string name="settings_skip_ad_label">유튜브 광고 건너뛰기</string>
     <string name="settings_skip_ad_press_count">%1$d회 눌렀습니다</string>
 
+    <!-- Named-tunnel onboarding: owner-pasted Cloudflare tunnel token, replacing the quick
+         (unnamed) tunnel once set. Default is unset, so the quick tunnel keeps working exactly
+         as before until the owner pastes a token here. -->
+    <string name="settings_named_tunnel_title">내 Cloudflare 터널 사용</string>
+    <string name="settings_named_tunnel_hint">토큰을 저장하고 켜면, 임시 주소 대신 내 Cloudflare 계정에 등록한 고정 터널로 연결됩니다. 토큰이 없으면 꺼짐 상태와 같게 동작하며 임시 터널을 그대로 사용합니다.</string>
+    <string name="settings_named_tunnel_token_label">터널 토큰 붙여넣기</string>
+    <string name="settings_named_tunnel_save_button">저장</string>
+    <string name="settings_named_tunnel_set_status">토큰이 저장되어 있습니다 (••••%1$s)</string>
+    <string name="settings_named_tunnel_clear_button">지우기</string>
+    <string name="settings_named_tunnel_cleared_toast">토큰을 지웠습니다</string>
+    <string name="settings_named_tunnel_saved_toast">토큰을 저장했습니다</string>
+    <string name="settings_named_tunnel_guide_title">토큰 만드는 방법 (5단계)</string>
+    <string name="settings_named_tunnel_guide_steps">1단계: Cloudflare Zero Trust 대시보드(one.dash.cloudflare.com)에 로그인합니다.\n\n2단계: 왼쪽 메뉴에서 Networks → Tunnels로 이동합니다.\n\n3단계: \"Create a tunnel\"을 누르고 커넥터 종류로 Cloudflared를 선택합니다.\n\n4단계: 터널 이름을 정한 뒤, 설치 안내 화면에 표시된 연결 토큰(--token 뒤의 긴 문자열)을 복사합니다.\n\n5단계: 복사한 토큰을 위 입력칸에 붙여넣고 저장한 다음, 이 화면의 스위치를 켭니다.</string>
+
+    <!-- Settings > Update: manual "install new version" button, same pipeline as the silent
+         automatic check (app open / daily) but driven on demand with visible progress. -->
+    <string name="settings_update_title">업데이트</string>
+    <string name="settings_update_installed">설치된 버전: %1$d</string>
+    <string name="settings_update_latest">최신 버전: %1$d</string>
+    <string name="settings_update_latest_unknown">최신 버전: 확인 전</string>
+    <string name="settings_update_install_button">새 버전 설치</string>
+    <string name="settings_update_up_to_date_button">최신 버전이에요</string>
+    <string name="settings_update_recheck_link">다시 확인</string>
+    <string name="settings_update_checking">확인 중…</string>
+    <string name="settings_update_downloading">다운로드 중 %1$d%%</string>
+    <string name="settings_update_verifying">서명 확인 중…</string>
+    <string name="settings_update_awaiting_permission">설치 허용 화면으로 이동합니다…</string>
+    <string name="settings_update_awaiting_confirmation">설치 확인 대기 중… (화면의 설치 확인을 눌러주세요)</string>
+    <string name="settings_update_done">설치를 완료했습니다</string>
+
     <!-- AppBot Eye floating overlay. -->
     <string name="eye_overlay_idle">AppBot Eye · 연결된 AI 없음</string>
     <string name="eye_overlay_connected">AppBot Eye · %1$s · %2$s</string>
