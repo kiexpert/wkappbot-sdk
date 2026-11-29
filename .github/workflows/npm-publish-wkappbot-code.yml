@@ -219,7 +219,7 @@ jobs:
             x="$RUNNER_TEMP/core-x/$(basename "$t" .tgz)"; mkdir -p "$x"; tar -xzf "$t" -C "$x"
             ( cd "$x" && find . -type f \( -name '*.json' -o -name '*.md' -o -name '*.txt' -o -name 'LICENSE*' -o -name '*.js' -o -name '*.mjs' -o -name '*.cmd' -o -name '*.sh' \) -print0 | xargs -0 -r cp --parents -t "$RUNNER_TEMP/core-scan" ) || true
           done
-          bash scripts/public-safety-scan.sh "$RUNNER_TEMP/core-scan"
+          bash "$GITHUB_WORKSPACE/scripts/public-safety-scan.sh" "$RUNNER_TEMP/core-scan"
           echo "CORE_VER=$CV" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         with:
