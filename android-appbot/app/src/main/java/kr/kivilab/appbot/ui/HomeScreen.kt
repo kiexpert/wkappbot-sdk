@@ -42,6 +42,7 @@ data class ChecklistRowUi(
 fun HomeScreen(
     a11yEnabled: Boolean,
     onA11yRowClick: () -> Unit,
+    onOpenAppInfoSettings: () -> Unit,
     mcpRunning: Boolean,
     onMcpToggle: (Boolean) -> Unit,
     tunnelState: TunnelManager.State,
@@ -94,6 +95,16 @@ fun HomeScreen(
                     eyeOverlayRunning = eyeOverlayRunning,
                     onEyeOverlayToggle = onEyeOverlayToggle,
                 )
+            }
+            // Owner's own real-device report (2026-11-29): the accessibility toggle alone left
+            // them stuck on Android 13+'s Restricted Settings gate, not knowing there even was a
+            // second step. A dedicated, prominent card -- not buried as items 1/2 of the five-row
+            // checklist below -- with both buttons together and the actual tap-order quirk
+            // (some phones only reveal the restricted-settings menu item after the accessibility
+            // toggle has already been tried once). Gone the moment the service connects, same
+            // a11yEnabled state the checklist and ServiceStateCard above already use.
+            if (!a11yEnabled) {
+                item { AccessibilityHelpCard(onOpenAppInfoSettings = onOpenAppInfoSettings, onOpenAccessibilitySettings = onA11yRowClick) }
             }
             item {
                 Text(stringResource(R.string.checklist_title), style = MaterialTheme.typography.titleMedium)
@@ -154,6 +165,28 @@ private fun ServiceStateCard(
                 onCheckedChange = onEyeOverlayToggle,
                 testTag = "home_eye_overlay_switch",
             )
+        }
+    }
+}
+
+@Composable
+private fun AccessibilityHelpCard(onOpenAppInfoSettings: () -> Unit, onOpenAccessibilitySettings: () -> Unit) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.home_a11y_help_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.home_a11y_help_guide), style = MaterialTheme.typography.bodySmall)
+            Button(
+                onClick = onOpenAppInfoSettings,
+                modifier = Modifier.fillMaxWidth().testTag("home_a11y_help_step1_button"),
+            ) {
+                Text(stringResource(R.string.home_a11y_help_step1_button))
+            }
+            Button(
+                onClick = onOpenAccessibilitySettings,
+                modifier = Modifier.fillMaxWidth().testTag("home_a11y_help_step2_button"),
+            ) {
+                Text(stringResource(R.string.home_a11y_help_step2_button))
+            }
         }
     }
 }

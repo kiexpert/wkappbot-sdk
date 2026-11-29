@@ -74,6 +74,13 @@
     <string name="home_eye_overlay_hint_on">켜짐 · 화면에 상태 표시</string>
     <string name="home_eye_overlay_hint_off">꺼짐 · 다른 앱 위에 표시 권한 필요</string>
 
+    <!-- Accessibility help card: shown only while the service is off, since the owner's own real
+         device got stuck here (Android 13+ Restricted Settings for sideloaded apps). -->
+    <string name="home_a11y_help_title">손쉬운 사용 켜기</string>
+    <string name="home_a11y_help_guide">1. 오른쪽 위 ⋮ 메뉴 → "제한된 설정 허용"을 선택합니다.\n2. 화면 잠금 방법(PIN·패턴·지문 등)으로 본인 확인을 합니다.\n3. 이 메뉴가 안 보이면: 아래 2번을 먼저 한 번 눌러본 다음, 1번 → 2번 순서로 다시 시도하세요.</string>
+    <string name="home_a11y_help_step1_button">1. 제한된 설정 허용</string>
+    <string name="home_a11y_help_step2_button">2. 손쉬운 사용 켜기</string>
+
     <!-- Settings screen: technical detail moved off Home (step 5 addendum). -->
     <string name="settings_title">설정</string>
     <string name="settings_back">홈으로</string>
