@@ -9,11 +9,13 @@ on:
     paths:
       - "android-appbot/**"
       - ".github/workflows/android-appbot-build.yml"
+      - ".github/workflows/scripts/android-appbot-mcp-check.sh"
   push:
     branches: [main]
     paths:
       - "android-appbot/**"
       - ".github/workflows/android-appbot-build.yml"
+      - ".github/workflows/scripts/android-appbot-mcp-check.sh"
 
 permissions:
   contents: read
