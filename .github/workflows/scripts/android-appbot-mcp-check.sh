@@ -100,13 +100,19 @@ dismiss_anr_and_relaunch() {
   # Real run 46243485109 (2026-11-29, post-merge main build): the ANR fired again right after
   # "Wait" was tapped, twice in a row -- a sustained-load runner keeps re-tripping the launcher's
   # own watchdog faster than 3 attempts can clear, not a single blip. Raised to 5 attempts with a
-  # longer settle sleep (3s instead of 2s) before the next check, rather than giving up mid-flake.
+  # longer settle sleep (3s instead of 2s) before the next check -- still not enough on PR 664's
+  # run 46252957748: the whole 5-attempt budget was exhausted TWICE back to back ("Warning:
+  # Activity not started, intent has been delivered to currently running top-most instance" on
+  # every relaunch shows tapping "Wait" never actually reaches our app -- the launcher itself
+  # stays wedged). Force-stopping the launcher process (not just dismissing its dialog) gives it
+  # an actual clean restart instead of repeatedly re-showing the same stuck ANR.
   for i in 1 2 3 4 5; do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
     echo "ANR dialog detected (attempt $i/5), dismissing and relaunching..."
     tap_if_present "Wait" || tap_if_present "Close app" || true
+    adb shell am force-stop com.google.android.apps.nexuslauncher 2>/dev/null || true
     sleep 3
     adb shell am start -n $PKG/$NS.MainActivity
     sleep 3
