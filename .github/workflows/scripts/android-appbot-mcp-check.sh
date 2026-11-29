@@ -705,8 +705,25 @@ echo "PASS: PackageManager's lastUpdateTime for $PKG advanced ($LAST_UPDATE_BEFO
 # McpServer died with the old process; the owner's own update-button UX otherwise relies on it
 # staying usable, so bring the app (and the service the rest of this script still needs) back
 # the same way a real user would -- reopen it and retoggle the MCP switch.
+#
+# Run 46279856151: this relaunch is a fresh onCreate (the old process just died), and
+# onCreate -- unlike onNewIntent -- always calls UpdateManager.checkNow() unconditionally. The
+# debug_update_base_url override is stored in regular SharedPreferences, which a same-signature
+# update preserves (Android doesn't wipe app data across an in-place update), and the installed
+# versionCode is still "behind" the fake 999999 target by design (it's this job's own real build
+# reinstalled, never actually 999999) -- so checkNow() immediately re-triggers the exact same
+# install pipeline and pops a second, redundant confirmation dialog right over Home. One cancel,
+# the same way the very first automatic dialog was dismissed earlier, clears it; every later
+# `am start` in this script is a warm relaunch (onNewIntent, not onCreate), which the onNewIntent
+# fix already gates on that extra actually being present, so this one cancel is the only place
+# this can recur.
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 3
+dismiss_anr_and_relaunch
+tap_by_resid "android:id/button2" || tap_if_present "CANCEL" || tap_if_present "Cancel" || tap_if_present "취소" || true
+sleep 1
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 2
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
 sleep 1
