@@ -52,7 +52,7 @@ object UpdateManager {
     private const val KEY_LAST_ERROR = "lastError"
     private const val KEY_DEBUG_BASE_URL = "debugBaseUrlOverride"
 
-    private const val RELEASES_API = "https://api.github.com/repos/kiexpert/wkappbot-sdk/releases/latest"
+    private const val RELEASES_API = "https://api.github.com/repos/kiexpert/wkappbot-sdk/releases/tags/android-appbot-v0.1.0-debug"
     private const val VERSION_ASSET_NAME = "appbot-version.json"
 
     @Volatile
