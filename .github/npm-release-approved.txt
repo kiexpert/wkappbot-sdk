@@ -110,3 +110,5 @@
 # own instruction so the baked harness carries the largefile fix. The gate still publishes only when
 # every packed-tgz OS leg passes.
 1.0.1
+# 1.0.2: kih main aa1be004f4d1c9aab551d5af4f4ba46f000a74fb (PR 501 squash; wkappbot-code/package.json 1.0.2, core packages stay 7.12.48; selftest.sh --synthetic-only 462/462, three independent review sectors, four bugs found and fixed and re-reviewed). Owner order 2026-11-29 ("버그 잡았으면 npm 배포하세요"), relayed by spokesman seat 1130 (green-gated npm releases pre-approved, owner 2026-11-08). The gate still publishes only when every packed-tgz OS leg passes.
+1.0.2
