@@ -146,8 +146,8 @@ wait_for_settings_focus() {
   for i in $(seq 1 15); do
     top="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
     echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
-    if [ "$i" -eq 5 ] && [ -n "$retap_resid" ]; then
-      echo "wait_for_settings_focus: still on the launcher after 5s, re-sending the deep-link ($retap_resid)" >&2
+    if { [ "$i" -eq 5 ] || [ "$i" -eq 10 ]; } && [ -n "$retap_resid" ]; then
+      echo "wait_for_settings_focus: still on the launcher after ${i}s, re-sending the deep-link ($retap_resid)" >&2
       tap_by_resid "$retap_resid" || true
     fi
     sleep 1
