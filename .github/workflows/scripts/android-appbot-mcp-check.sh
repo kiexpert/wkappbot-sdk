@@ -131,17 +131,34 @@ print(tokens[0]['token'] if tokens else '', end='')
 # flat `sleep 2; check once` isn't enough: focus was still on the launcher, meaning Settings'
 # OWN cold start just hadn't finished yet -- poll for up to 15s instead of asserting on one dump,
 # same reasoning as every other async wait already in this script (the update-check loop below).
+# Hardened 2026-11-30 (spokesman relay): 3 of this check's last 5 runs on otherwise-unchanged
+# code failed (112, 114, main's own post-#673-merge run), while the other 2 passed cleanly on
+# the exact same final commit -- too high a rate to keep calling a one-off flake. Two concrete
+# gaps: an ANR/crash dialog sitting in front of the just-launched Settings activity can eat the
+# deep-link tap entirely (hide_error_dialogs/dismiss_anr_and_relaunch is already called around
+# every other step in this script but never before this specific poll), and the cold Settings
+# process occasionally never recovers within the original single-tap, 15s window. $1 (optional):
+# the resid to re-tap once if focus is still the launcher partway through.
 wait_for_settings_focus() {
+  local retap_resid="${1:-}"
   local top=""
+  dismiss_anr_and_relaunch
   for i in $(seq 1 15); do
     top="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
     echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
+    if [ "$i" -eq 5 ] && [ -n "$retap_resid" ]; then
+      echo "wait_for_settings_focus: still on the launcher after 5s, re-sending the deep-link ($retap_resid)" >&2
+      tap_by_resid "$retap_resid" || true
+    fi
     sleep 1
   done
   # Run 46280766330: focus sat on the launcher for the whole 15s poll, not just a slow cold
   # start -- that's consistent with the deep-link's target activity crashing (hide_error_dialogs
   # suppresses the dialog, not whatever crash-recovery sends focus back to the launcher). Dump
-  # any crash evidence for our package/the Settings app so the real cause doesn't need guessing.
+  # any crash evidence for our package/the Settings app, plus the top activity itself, so the
+  # real cause doesn't need guessing.
+  echo "--- dumpsys activity top (wait_for_settings_focus final failure) ---" >&2
+  adb shell dumpsys activity top 2>/dev/null | head -40 >&2 || true
   adb logcat -d -t 200 2>/dev/null | grep -iE "FATAL EXCEPTION|AndroidRuntime|kr\.kivilab\.appbot|com\.android\.settings" >&2 || true
   printf '%s' "$top"
   return 1
@@ -150,7 +167,7 @@ echo "--- Accessibility wizard proof (service still off) ---"
 tap_by_resid "consent_continue_button" || true
 sleep 1
 tap_by_resid_required "home_a11y_wizard_step1_button"
-TOP1="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: step1 button did not open system Settings -- $TOP1"; exit 1; }
+TOP1="$(wait_for_settings_focus "home_a11y_wizard_step1_button")" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: step1 button did not open system Settings -- $TOP1"; exit 1; }
 echo "dumpsys window focus line after step1 tap: $TOP1"
 echo "PASS: 1. 손쉬운 사용 설정 열어보기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
@@ -180,7 +197,7 @@ printf '%s' "$STEP1_LABEL_TEXT" | grep -q "완료" || { echo "FAIL: step1's chec
 echo "PASS: step1's checkmark appears once tapped"
 
 tap_by_resid_required "home_a11y_wizard_step2_button"
-TOP2="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step2 tap: $TOP2"; echo "FAIL: step2 button did not open system Settings -- $TOP2"; exit 1; }
+TOP2="$(wait_for_settings_focus "home_a11y_wizard_step2_button")" || { echo "dumpsys window focus line after step2 tap: $TOP2"; echo "FAIL: step2 button did not open system Settings -- $TOP2"; exit 1; }
 echo "dumpsys window focus line after step2 tap: $TOP2"
 echo "PASS: 2. 앱 정보 열기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
@@ -188,7 +205,7 @@ sleep 1
 dismiss_anr_and_relaunch
 
 tap_by_resid_required "home_a11y_wizard_step3_button"
-TOP3="$(wait_for_settings_focus)" || { echo "dumpsys window focus line after step3 tap: $TOP3"; echo "FAIL: step3 button did not open system Settings -- $TOP3"; exit 1; }
+TOP3="$(wait_for_settings_focus "home_a11y_wizard_step3_button")" || { echo "dumpsys window focus line after step3 tap: $TOP3"; echo "FAIL: step3 button did not open system Settings -- $TOP3"; exit 1; }
 echo "dumpsys window focus line after step3 tap: $TOP3"
 echo "PASS: 3. 손쉬운 사용 다시 켜기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
