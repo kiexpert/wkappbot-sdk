@@ -20,6 +20,18 @@ fi
 PKG=kr.kivilab.appbot.debug
 NS=kr.kivilab.appbot
 APK="$(ls apk/*.apk | head -n 1)"
+
+# wake_and_unlock: the emulator screen can be off or behind the keyguard (PR 683 run e8dbfaa:
+# mCurrentFocus=null for the whole focus wait). Wake, dismiss the keyguard, keep the screen on.
+# Test-only; every adb call is non-fatal so a failed wake never aborts the check by itself.
+wake_and_unlock() {
+  echo "wake_and_unlock" >&2
+  adb shell input keyevent KEYCODE_WAKEUP || true
+  adb shell wm dismiss-keyguard || true
+  adb shell svc power stayon true || true
+  adb shell settings put system screen_off_timeout 2147483647 || true
+  sleep 2
+}
 adb wait-for-device
 # shellcheck source=android-appbot-anr-guard.sh
 source "$(dirname "$0")/android-appbot-anr-guard.sh"
@@ -105,6 +117,7 @@ tap_by_resid_required() {
 # first entry's token, same as the app's own ClientSessions.ensureAtLeastOne() default.
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 5
+wake_and_unlock
 dismiss_anr_and_relaunch
 PREFS_XML="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
 TOKEN="$(printf '%s' "$PREFS_XML" | python3 -c "
@@ -146,6 +159,7 @@ wait_for_settings_focus() {
   for i in $(seq 1 45); do
     top="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
     echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
+    if [ $((i % 10)) -eq 0 ] && echo "$top" | grep -q "mCurrentFocus=null"; then wake_and_unlock; fi
     if [ $((i % 5)) -eq 0 ]; then
       echo "wait_for_settings_focus: ${i}s, top window: $top" >&2
     fi
@@ -165,6 +179,7 @@ wait_for_settings_focus() {
 echo "--- Accessibility wizard proof (service still off) ---"
 tap_by_resid "consent_continue_button" || true
 sleep 1
+wake_and_unlock
 tap_by_resid_required "home_a11y_wizard_step1_button"
 TOP1="$(wait_for_settings_focus "home_a11y_wizard_step1_button")" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: step1 button did not open system Settings -- $TOP1"; exit 1; }
 echo "dumpsys window focus line after step1 tap: $TOP1"
