@@ -116,3 +116,4 @@
 1.0.3
 # 1.0.4: kih main 6d349d251fee862eacaed49bb1c33491ea6e1aa5 (PR 503: the lite harness gains the on-load mandatory-read lock, tools/wkharness-lite-onload.sh plus its selftest and manifest lines). Owner standing order (green-gated npm release pre-approved, owner 2026-11-08; owner 2026-11-30: include the lite on-load lock fix in the npm release), relayed by spokesman seat 1130. The gate still publishes only when every packed-tgz OS leg passes.
 1.0.4
+# 1.0.4 re-gate: kih main 9a0816251dcbf912094f577b9627e4a2e86b5598 (PR 504 + PR 505: the lite verify fixture reads the on-load skills and loads its module itself on Windows; runs 46356071777 and 46374157785 refused 1.0.4 on install verify). Same approved version, comment only, pushed to start the gate now.
