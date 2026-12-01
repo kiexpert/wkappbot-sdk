@@ -53,6 +53,7 @@ on:
       - '.github/workflows/harness-windows-qa.yml'
       - 'scripts/qa/ai-cli-cases.sh'
       - 'scripts/qa/hook-after-ref.txt'
+      - 'scripts/qa/handoff-refs.txt'
       - 'README.md'
 
 permissions:
@@ -1929,3 +1930,74 @@ jobs:
               echo "SIDE $side"; HOOK_TRACE=1 python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-$side/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-$side" 60 | grep -E '^EXTERNALS' | cut -c1-300
             done
           fi
+
+  # HANDOFF-read module proof (owner 2026-12-01): kih <after> vs its parent on Windows (PowerShell 5.1 and pwsh) and macOS.
+  # The selftest text is NOT stored in this public repo: it is read from kih (selftest_ref:selftest_path in
+  # scripts/qa/handoff-refs.txt). Only RESULT, FAIL and timing lines are printed.
+  handoff-proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Checkout kih with full history
+        uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 0 }
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
+        with:
+          python-version: '3.x'
+      - name: Prepare parent and after trees, module, selftest, 30 MB synthetic transcript
+        shell: bash
+        run: |
+          set -eu
+          AFTER=$(sed -n 's/^after=//p' scripts/qa/handoff-refs.txt | tr -d '\r ')
+          STREF=$(sed -n 's/^selftest_ref=//p' scripts/qa/handoff-refs.txt | tr -d '\r ')
+          STPATH=$(sed -n 's/^selftest_path=//p' scripts/qa/handoff-refs.txt | tr -d '\r ')
+          [ -n "$STREF" ] && [ -n "$STPATH" ] || { echo "RESULT handoff-proof BLOCKED: selftest_ref/selftest_path not set in scripts/qa/handoff-refs.txt"; exit 1; }
+          git -C kih worktree add --detach ../kparent "$AFTER^" >/dev/null
+          git -C kih worktree add --detach ../kafter "$AFTER" >/dev/null
+          echo "PARENT $(git -C kparent log -1 --format=%H) AFTER $(git -C kafter log -1 --format=%H)"
+          for d in kparent kafter; do [ -f "$d/HANDOFF.md" ] || printf '# handoff\n' > "$d/HANDOFF.md"; done
+          W="$RUNNER_TEMP/work"; mkdir -p "$W"
+          git -C kih show "$AFTER:tools/wkharness-guards-onload-enforce-demix/Test-WkHandoffLetterRead.ps1" > "$W/Test-WkHandoffLetterRead-proto.ps1"
+          git -C kih show "$STREF:$STPATH" > "$W/selftest.ps1"
+          WIN() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else echo "$1"; fi; }
+          WK=$(WIN "$W"); TL=$(WIN "$PWD/kparent/tools"); HF=$(WIN "$PWD/kparent/HANDOFF.md")
+          python3 - "$WK" "$HF" <<'PY'
+          import json, sys
+          work, handoff = sys.argv[1], sys.argv[2]
+          row = lambda t, extra: json.dumps({"type": t, "timestamp": "2026-12-01T00:00:03Z", **extra})
+          read = json.dumps({"type":"assistant","timestamp":"2026-12-01T00:00:00Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_ci","name":"Read","input":{"file_path":handoff}}]}})
+          hello = '{"type":"user","timestamp":"2026-12-01T00:00:03Z","message":{"role":"user","content":"hello"}}'
+          n = (30 * 1024 * 1024) // (len(hello) + 1)
+          with open(work + "/transcript.jsonl", "w", newline="\n") as f:
+              f.write(hello + "\n"); f.write(read + "\n")
+              for _ in range(n): f.write(hello + "\n")
+          PY
+          ls -l "$W/transcript.jsonl" | awk '{print "TRANSCRIPT bytes", $5}'
+          # retarget the four path assignments, the HANDOFF literals and the inner pwsh calls of the selftest
+          sed -i -e "s|^\$work .*|\$work  = '$WK'|" -e "s|^\$tools .*|\$tools = '$TL'|" -e "s|^\$real .*|\$real  = '$WK/transcript.jsonl'|" -e "s|^\$sid .*|\$sid   = 'qa-handoff-proof'|" \
+                 -e "s|/home/user/wkappbot-kih/HANDOFF.md|$HF|g" -e 's|& pwsh |\& $env:WK_PS |g' "$W/selftest.ps1"
+          sed -i 's|^\$self .*|\$self  = $PSCommandPath|' "$W/selftest.ps1"
+          echo "WORK=$WK" >> "$GITHUB_ENV"
+      - name: 1+2. Verdict selftest (canonical vs module) and cold/warm lock timing, pwsh
+        shell: bash
+        run: |
+          export WK_PS=pwsh
+          pwsh -NoProfile -File "$RUNNER_TEMP/work/selftest.ps1" -Mode driver 2>&1 | grep -E '^(FAIL|RESULT|Per-call|canonical|proto) ' | cut -c1-300
+      - name: 1+2. Same, Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          export WK_PS=powershell
+          powershell -NoProfile -File "$RUNNER_TEMP/work/selftest.ps1" -Mode driver 2>&1 | grep -E '^(FAIL|RESULT|Per-call|canonical|proto) ' | cut -c1-300
+      - name: 3. Stop-hook on-load selftest, parent and after (expect 4/5 both)
+        shell: bash
+        run: |
+          for d in kparent kafter; do
+            echo "ONLOAD-SELFTEST $d"
+            (cd "$d" && pwsh -NoProfile -File tools/wkharness-claude-stop/Test-WkOnLoadLockRefuses-selftest.ps1 2>&1 | grep -E 'RESULT|FAIL|PASS [0-9]|^[0-9]+/[0-9]+' | cut -c1-240 | head -12)
+          done
