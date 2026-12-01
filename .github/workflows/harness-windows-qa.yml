@@ -2065,21 +2065,28 @@ jobs:
             (cd "$d" && pwsh -NoProfile -File tools/wkharness-claude-stop/Test-WkOnLoadLockRefuses-selftest.ps1 2>&1 | grep -E 'RESULT|FAIL|PASS [0-9]|^[0-9]+/[0-9]+' | cut -c1-240 | head -12) || true
           done
 
-  # kih PR 526 head (owner 2026-12-01): every PowerShell file must PARSE with 0 errors under Windows PowerShell 5.1 and pwsh 7.
-  pr526-parse:
+  # kih PR heads (owner 2026-12-01): every PowerShell file must PARSE with 0 errors under Windows PowerShell 5.1 and pwsh 7,
+  # and each PR's new selftest must print its RESULT under both. The PR 526 head (330c292f) was proven by run 46720008079.
+  pr-parse:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        include:
+          - { os: windows-latest, pr: '527', sha: '603f73f605af41319176f136fb9e01dfd5f04996', tests: 'Get-WkIntentBodyCover-selftest.ps1' }
+          - { os: macos-latest, pr: '527', sha: '603f73f605af41319176f136fb9e01dfd5f04996', tests: 'Get-WkIntentBodyCover-selftest.ps1' }
+          - { os: windows-latest, pr: '528', sha: '358e0fdee4793854db17c33cb621bf4a21742823', tests: 'Get-WkV2LastAcceptedTs-selftest.ps1' }
+          - { os: macos-latest, pr: '528', sha: '358e0fdee4793854db17c33cb621bf4a21742823', tests: 'Get-WkV2LastAcceptedTs-selftest.ps1' }
+          - { os: windows-latest, pr: '529', sha: 'cd6cf0195693ba5ddce416f75e512233d6c5f76b', tests: '' }
+          - { os: macos-latest, pr: '529', sha: 'cd6cf0195693ba5ddce416f75e512233d6c5f76b', tests: '' }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
-      - name: Checkout kih PR 526 head
+      - name: Checkout kih PR ${{ matrix.pr }} head
         uses: actions/checkout@v5
-        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '330c292fc8e9065d8674c94ac60430cff5197424', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ matrix.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 10 }
       - name: Head sha
         shell: bash
-        run: echo "PR526-HEAD $(git -C kih log -1 --format=%H)"
+        run: echo "PR${{ matrix.pr }}-HEAD $(git -C kih log -1 --format=%H)"
       - name: PARSE under pwsh 7
         shell: pwsh
         working-directory: kih
@@ -2091,7 +2098,7 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
             if ($e -and $e.Count) { $bad += $e.Count; if ($bad -le 10) { "PARSE-ERR {0}:{1} {2}" -f ($f.FullName.Substring((Get-Location).Path.Length + 1)), $e[0].Extent.StartLineNumber, ($e[0].Message -replace '\s+', ' ').Substring(0, [Math]::Min(120, $e[0].Message.Length)) } }
           }
-          "PARSE pwsh $($PSVersionTable.PSVersion) files=$($files.Count) errors=$bad"
+          "PARSE pr${{ matrix.pr }} pwsh $($PSVersionTable.PSVersion) files=$($files.Count) errors=$bad"
       - name: PARSE under Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: powershell
@@ -2104,4 +2111,27 @@ jobs:
             [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
             if ($e -and $e.Count) { $bad += $e.Count; if ($bad -le 10) { "PARSE-ERR {0}:{1} {2}" -f ($f.FullName.Substring((Get-Location).Path.Length + 1)), $e[0].Extent.StartLineNumber, ($e[0].Message -replace '\s+', ' ').Substring(0, [Math]::Min(120, $e[0].Message.Length)) } }
           }
-          "PARSE powershell $($PSVersionTable.PSVersion) files=$($files.Count) errors=$bad"
+          "PARSE pr${{ matrix.pr }} powershell $($PSVersionTable.PSVersion) files=$($files.Count) errors=$bad"
+      - name: PR selftests (found by file name) under pwsh 7 and Windows PowerShell 5.1
+        shell: bash
+        working-directory: kih
+        env:
+          TESTS: ${{ matrix.tests }}
+        run: |
+          list="$TESTS"
+          if [ -z "$list" ]; then
+            echo "NO-TEST-NAME for PR ${{ matrix.pr }}; selftest files touched in the last 10 commits:"
+            git log -n 10 --name-only --format= | grep -iE 'selftest\.ps1$' | sort -u | head -10 | sed 's/^/TOUCHED /'
+            exit 0
+          fi
+          for name in $list; do
+            found=$(find . -name "$name" -not -path './.git/*' | head -3)
+            [ -n "$found" ] || echo "SELFTEST-MISSING $name"
+            for f in $found; do
+              echo "SELFTEST $f"
+              echo "-- pwsh 7"; (pwsh -NoProfile -File "$f" 2>&1 | grep -E 'RESULT|FAIL|PARSE|[0-9]+/[0-9]+' | cut -c1-240 | head -30) || true
+              if [ "${{ runner.os }}" = Windows ]; then
+                echo "-- powershell 5.1"; (powershell -NoProfile -File "$f" 2>&1 | grep -E 'RESULT|FAIL|PARSE|[0-9]+/[0-9]+' | cut -c1-240 | head -30) || true
+              fi
+            done
+          done
