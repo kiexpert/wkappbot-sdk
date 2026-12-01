@@ -1901,14 +1901,15 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
         with:
           python-version: '3.x'
-      - name: Alternating A/B, 6 pairs (pair 1 = cold), then externals per side
+      - name: Alternating A/B, order flips each pair (pair 1 = cold), then externals per side
         shell: bash
         run: |
           echo "AB before=$(git -C kih-before log -1 --format=%H) after=$(git -C kih-after log -1 --format=%H)"
           B=$(type -P bash); : > ab-before.txt; : > ab-after.txt
+          run_side() { python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-$1/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-$1" 60 | grep '^RESULT' >> "ab-$1.txt"; }
           for i in 1 2 3 4 5 6; do
-            python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-before/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-before" 60 | grep '^RESULT' >> ab-before.txt
-            python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-after/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-after" 60 | grep '^RESULT' >> ab-after.txt
+            # pair order flips each round so neither side always pays the first (cold) run
+            if [ $((i % 2)) = 1 ]; then run_side before; run_side after; else run_side after; run_side before; fi
           done
           python3 - <<'PY'
           import re, statistics
