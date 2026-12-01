@@ -1,0 +1,39 @@
+#!/usr/bin/env python3
+"""Time a Claude Code hook until its stdout pipe reaches EOF (what the host waits for).
+
+usage: hook-eof-time.py <bash> <hook.sh> <cwd> <limit-seconds>
+Prints RESULT lines only: ms to EOF, ms to hook-process exit, and the hook's own lap marks.
+EOF-after-exit gap > 0 means a background grandchild still holds the stdout pipe handle.
+"""
+import json, os, re, subprocess, sys, tempfile, time, threading
+
+bash, hook, cwd, limit = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
+payload = json.dumps({
+    "session_id": "00000000-0000-4000-8000-000000000001",
+    "transcript_path": os.path.join(tempfile.gettempdir(), "hook-eof-transcript.jsonl"),
+    "cwd": cwd, "hook_event_name": "UserPromptSubmit", "prompt": "hello",
+})
+open(os.path.join(tempfile.gettempdir(), "hook-eof-transcript.jsonl"), "a").close()
+env = dict(os.environ, CLAUDE_PROJECT_DIR=cwd, WK_STOPWATCH="1", WK_STOPWATCH_VERBOSE="1")
+errf = tempfile.TemporaryFile()
+t0 = time.perf_counter()
+p = subprocess.Popen([bash, hook], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf, cwd=cwd, env=env)
+p.stdin.write(payload.encode()); p.stdin.close()
+out = []; t_eof = [None]
+def rd():
+    out.append(p.stdout.read()); t_eof[0] = time.perf_counter()
+th = threading.Thread(target=rd, daemon=True); th.start()
+t_exit = None
+while time.perf_counter() - t0 < limit:
+    if t_exit is None and p.poll() is not None: t_exit = time.perf_counter()
+    if t_eof[0] is not None: break
+    time.sleep(0.005)
+ms = lambda t: "NONE" if t is None else str(int((t - t0) * 1000))
+status = "EOF" if t_eof[0] is not None else "TIMEOUT"
+print(f"RESULT eof_ms={ms(t_eof[0])} exit_ms={ms(t_exit)} status={status} rc={p.returncode} limit_s={int(limit)}")
+errf.seek(0)
+text = (errf.read().decode("utf-8", "replace") + b"".join(out).decode("utf-8", "replace"))
+laps = [l.strip() for l in text.splitlines() if re.search(r"lap|stopwatch|\bms\b|\d+ms", l, re.I)]
+print(f"LAPS {len(laps)} lines")
+for l in laps[:60]: print("LAP", l[:200])
+sys.exit(0)

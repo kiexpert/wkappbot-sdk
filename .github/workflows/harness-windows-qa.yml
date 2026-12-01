@@ -1817,3 +1817,44 @@ jobs:
             -f parent="$PARENT" -f harness_ref="$HARNESS_REF" -f break_guard="$BREAK_GUARD" -f fake_net_fail="$FAKE_NEXT"
           echo "RESPAWNED, NETWORK: $LEG_ID -> fresh run 'leg=$LEG_ID respawn=$next parent=$PARENT' ($NET_WHY)"
           { echo "### $LEG_ID: respawned, network"; echo "$NET_WHY"; echo "fresh run: leg=$LEG_ID respawn=$next parent=$PARENT"; } >> "$GITHUB_STEP_SUMMARY"
+
+  # Hook latency to stdout EOF (owner 2026-12-01): the kih UserPromptSubmit hook times out on every prompt on the
+  # in-house Windows seat while Linux reads EOF in under a second. A background child that inherits the hook's stdout
+  # pipe keeps EOF from arriving until it exits; eof_ms far above exit_ms proves it. Only RESULT/LAP lines print.
+  hook-eof:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        kih_ref: [main, kih-1201c-brief]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - name: Checkout this repo (timing script)
+        uses: actions/checkout@v5
+      - name: Checkout kih
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ matrix.kih_ref }}
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          path: kih
+      - name: Setup Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
+        with:
+          python-version: '3.x'
+      - name: Which binaries the hook's bare find, timeout, python3, node, setsid, flock resolve to
+        shell: bash
+        working-directory: kih
+        run: |
+          echo "KIH $(git log -1 --format='%h') ref=${{ matrix.kih_ref }}"
+          for c in find timeout python3 node setsid flock; do echo "RESOLVE $c -> $(type -P $c 2>/dev/null || echo ABSENT)"; done
+          echo "HOOK-LINES $(wc -l < .claude/hooks/user-prompt-submit.sh)"
+          echo "SPAWN-LINES (background spawns in the hook):"; grep -nE '(&[[:space:]]*$|&[[:space:]]*\)|disown|nohup|setsid)' .claude/hooks/user-prompt-submit.sh | cut -c1-160 || true
+      - name: Time the hook to stdout EOF (stdin JSON in, stdout piped, 3 runs)
+        shell: bash
+        run: |
+          for i in 1 2 3; do
+            echo "RUN $i os=${{ matrix.os }} kih=${{ matrix.kih_ref }}"
+            python3 scripts/qa/hook-eof-time.py "$(type -P bash)" "$PWD/kih/.claude/hooks/user-prompt-submit.sh" "$PWD/kih" 60
+          done
