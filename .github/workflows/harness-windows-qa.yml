@@ -1818,7 +1818,7 @@ jobs:
           echo "RESPAWNED, NETWORK: $LEG_ID -> fresh run 'leg=$LEG_ID respawn=$next parent=$PARENT' ($NET_WHY)"
           { echo "### $LEG_ID: respawned, network"; echo "$NET_WHY"; echo "fresh run: leg=$LEG_ID respawn=$next parent=$PARENT"; } >> "$GITHUB_STEP_SUMMARY"
 
-  # Hook latency to stdout EOF (owner 2026-12-01; trace via BASH_XTRACEFD): the kih UserPromptSubmit hook times out on every prompt on the
+  # Hook latency to stdout EOF (owner 2026-12-01; trace via BASH_XTRACEFD=7, fd 9 is the hook flock fd): the kih UserPromptSubmit hook times out on every prompt on the
   # in-house Windows seat while Linux reads EOF in under a second. A background child that inherits the hook's stdout
   # pipe keeps EOF from arriving until it exits; eof_ms far above exit_ms proves it. Only RESULT/LAP lines print.
   hook-eof:
@@ -1866,3 +1866,7 @@ jobs:
             echo "TRACE RUN $i kih=${{ matrix.kih_ref }}"
             HOOK_TRACE=1 python3 scripts/qa/hook-eof-time.py "$(type -P bash)" "$PWD/kih/.claude/hooks/user-prompt-submit.sh" "$PWD/kih" 60 | grep -E '^(RESULT|STAGE|EXTERNALS)'
           done
+      - name: Baseline -- an empty bash start (bash /dev/null), 5 runs
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5; do echo "BASELINE $i os=${{ matrix.os }}"; python3 scripts/qa/hook-eof-time.py "$(type -P bash)" /dev/null "$PWD" 30 | grep '^RESULT'; done

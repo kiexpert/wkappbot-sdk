@@ -9,18 +9,19 @@ import json, os, re, subprocess, sys, tempfile, time, threading
 
 bash, hook, cwd, limit = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4])
 payload = json.dumps({
-    "session_id": "00000000-0000-4000-8000-000000000001",
+    "session_id": "qa-1201",
     "transcript_path": os.path.join(tempfile.gettempdir(), "hook-eof-transcript.jsonl"),
     "cwd": cwd, "hook_event_name": "UserPromptSubmit", "prompt": "hello",
 })
 open(os.path.join(tempfile.gettempdir(), "hook-eof-transcript.jsonl"), "a").close()
-env = dict(os.environ, CLAUDE_PROJECT_DIR=cwd, WK_STOPWATCH="1", WK_STOPWATCH_VERBOSE="1")
+env = {k: v for k, v in os.environ.items() if k.lower() != "wkharness_agent_model"}
+env.update( CLAUDE_PROJECT_DIR=cwd, WK_STOPWATCH="1", WK_STOPWATCH_VERBOSE="1")
 trace = os.environ.get("HOOK_TRACE") == "1"
 trace_file = os.path.join(tempfile.gettempdir(), "hook-eof-trace.txt")
 env["HOOK_TRACE_FILE"] = trace_file if trace else ""
 if trace: env["PS4"] = "@@ ${EPOCHREALTIME} ${BASH_SOURCE##*/}:${LINENO} "
 errf = tempfile.TemporaryFile()
-TRACE_SH = 'exec 9>"$HOOK_TRACE_FILE"; BASH_XTRACEFD=9; PS4="@@ \\${EPOCHREALTIME} \\${BASH_SOURCE##*/}:\\${LINENO} "; set -x; . "$1"'
+TRACE_SH = 'exec 7>"$HOOK_TRACE_FILE"; BASH_XTRACEFD=7; PS4="@@ \\${EPOCHREALTIME} \\${BASH_SOURCE##*/}:\\${LINENO} "; set -x; . "$1"'
 t0 = time.perf_counter()
 p = subprocess.Popen([bash] + (["-c", TRACE_SH, "hook", hook] if trace else [hook]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf, cwd=cwd, env=env)
 p.stdin.write(payload.encode()); p.stdin.close()
@@ -58,5 +59,5 @@ if trace:
         cnt[os.path.basename(c)] = cnt.get(os.path.basename(c), 0) + 1
     print(f"EXTERNALS {sum(cnt.values())} traced non-builtin command words (lower bound of process starts; subshells uncounted): " + ", ".join(f"{k}={v}" for k, v in sorted(cnt.items(), key=lambda x: -x[1])[:15]))
     print(f"STAGES {len(st)} traced commands; slowest gaps (ms, hook-line the gap follows):")
-    for ms_, where in d[:8]: print(f"STAGE {ms_}ms after {where}")
+    for ms_, where in d[:14]: print(f"STAGE {ms_}ms after {where}")
 sys.exit(0)
