@@ -1825,7 +1825,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest, macos-latest]
         kih_ref: [main, kih-1201c-brief]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -1851,15 +1851,20 @@ jobs:
           for c in find timeout python3 node setsid flock; do echo "RESOLVE $c -> $(type -P $c 2>/dev/null || echo ABSENT)"; done
           echo "HOOK-LINES $(wc -l < .claude/hooks/user-prompt-submit.sh)"
           echo "SPAWN-LINES (background spawns in the hook):"; grep -nE '(&[[:space:]]*$|&[[:space:]]*\)|disown|nohup|setsid)' .claude/hooks/user-prompt-submit.sh | cut -c1-160 || true
-      - name: Time the hook to stdout EOF (stdin JSON in, stdout piped, 3 runs)
+      - name: Time the hook to stdout EOF (stdin JSON in, stdout piped; 5 runs, cold = run 1, warm = median of runs 2-5)
         shell: bash
         run: |
-          for i in 1 2 3; do
-            echo "RUN $i os=${{ matrix.os }} kih=${{ matrix.kih_ref }}"
-            python3 scripts/qa/hook-eof-time.py "$(type -P bash)" "$PWD/kih/.claude/hooks/user-prompt-submit.sh" "$PWD/kih" 60
+          : > "$RUNNER_TEMP/eof.txt"
+          for i in 1 2 3 4 5; do
+            python3 scripts/qa/hook-eof-time.py "$(type -P bash)" "$PWD/kih/.claude/hooks/user-prompt-submit.sh" "$PWD/kih" 60 | grep '^RESULT' | tee -a "$RUNNER_TEMP/eof.txt"
           done
-      - name: Per-stage ms and external command count (bash -x gaps, Windows; line numbers only, no command text)
-        if: runner.os == 'Windows'
+          python3 - "$RUNNER_TEMP/eof.txt" <<'PY'
+          import re, statistics, sys
+          v = [int(re.search(r"eof_ms=(\d+)", l).group(1)) for l in open(sys.argv[1]) if "eof_ms=" in l]
+          print(f"SPEED os=${{ matrix.os }} kih=${{ matrix.kih_ref }} cold_ms={v[0]} warm_median_ms={int(statistics.median(v[1:]))} all={v}")
+          PY
+      - name: Per-stage ms and external command count (bash -x gaps, Windows and Linux; line numbers only, no command text)
+        if: runner.os != 'macOS'
         shell: bash
         run: |
           for i in 1 2; do
