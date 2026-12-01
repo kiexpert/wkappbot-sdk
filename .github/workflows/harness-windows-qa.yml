@@ -1818,7 +1818,7 @@ jobs:
           echo "RESPAWNED, NETWORK: $LEG_ID -> fresh run 'leg=$LEG_ID respawn=$next parent=$PARENT' ($NET_WHY)"
           { echo "### $LEG_ID: respawned, network"; echo "$NET_WHY"; echo "fresh run: leg=$LEG_ID respawn=$next parent=$PARENT"; } >> "$GITHUB_STEP_SUMMARY"
 
-  # Hook latency to stdout EOF (owner 2026-12-01): the kih UserPromptSubmit hook times out on every prompt on the
+  # Hook latency to stdout EOF (owner 2026-12-01; trace via BASH_XTRACEFD): the kih UserPromptSubmit hook times out on every prompt on the
   # in-house Windows seat while Linux reads EOF in under a second. A background child that inherits the hook's stdout
   # pipe keeps EOF from arriving until it exits; eof_ms far above exit_ms proves it. Only RESULT/LAP lines print.
   hook-eof:
