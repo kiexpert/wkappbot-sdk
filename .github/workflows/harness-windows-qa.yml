@@ -2137,3 +2137,32 @@ jobs:
               fi
             done
           done
+
+  # Windows baseline of the reflex lock-state profile (owner 2026-12-01): kih main after PRs 527-529 merged (6b7ee9e4).
+  reflex-profile:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Resolve the kih sha
+        id: ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          KIH_REPO: ${{ github.repository_owner }}/wkappbot-kih
+        run: echo "sha=$(gh api "repos/$KIH_REPO/commits/6b7ee9e4" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Checkout kih
+        uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - name: Head sha
+        shell: bash
+        run: echo "PROFILE-HEAD $(git -C kih log -1 --format=%H)"
+      - name: Profile under pwsh 7 (three fresh runs)
+        shell: bash
+        working-directory: kih
+        run: |
+          for i in 1 2 3; do echo "-- pwsh 7 run $i"; (pwsh -NoProfile -File tools/wkharness-claude-stop/Get-WkReflexLockState-profile.ps1 2>&1 | grep -E 'COLD|WARM|RESULT|FAIL|rror' | cut -c1-260 | head -30) || true; done
+      - name: Profile under Windows PowerShell 5.1 (three fresh runs)
+        shell: bash
+        working-directory: kih
+        run: |
+          for i in 1 2 3; do echo "-- powershell 5.1 run $i"; (powershell -NoProfile -File tools/wkharness-claude-stop/Get-WkReflexLockState-profile.ps1 2>&1 | grep -E 'COLD|WARM|RESULT|FAIL|rror' | cut -c1-260 | head -30) || true; done
