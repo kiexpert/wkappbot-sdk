@@ -1,3 +1,3 @@
 after=42426325
-selftest_ref=b79504ca60b176963ba6f25fd309b1c32b6d0029
+selftest_ref=54b6d75ecf0f385caf92b84d20405aef905ebc3c
 selftest_path=tools/wkharness-guards-onload-enforce-demix/Test-WkHandoffLetterRead-selftest.ps1
