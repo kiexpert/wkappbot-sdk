@@ -52,6 +52,7 @@ on:
     paths:
       - '.github/workflows/harness-windows-qa.yml'
       - 'scripts/qa/ai-cli-cases.sh'
+      - 'scripts/qa/hook-after-ref.txt'
       - 'README.md'
 
 permissions:
@@ -1875,3 +1876,49 @@ jobs:
         shell: bash
         run: |
           for i in 1 2 3 4 5; do echo "BASELINE $i os=${{ matrix.os }}"; python3 scripts/qa/hook-eof-time.py "$(type -P bash)" /dev/null "$PWD" 30 | grep '^RESULT'; done
+
+  # Same-machine before/after of the kih hook (owner 2026-12-01 speed report): one runner, kih BEFORE (main) and
+  # AFTER (scripts/qa/hook-after-ref.txt) checked out side by side, runs alternated A,B,A,B... so runner noise cancels.
+  hook-ab:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read the after ref
+        id: ref
+        shell: bash
+        run: echo "after=$(tr -d '\r\n ' < scripts/qa/hook-after-ref.txt)" >> "$GITHUB_OUTPUT"
+      - name: Checkout kih before (main)
+        uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: main, token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih-before }
+      - name: Checkout kih after
+        uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.after }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih-after }
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
+        with:
+          python-version: '3.x'
+      - name: Alternating A/B, 6 pairs (pair 1 = cold), then externals per side
+        shell: bash
+        run: |
+          echo "AB before=$(git -C kih-before log -1 --format=%H) after=$(git -C kih-after log -1 --format=%H)"
+          B=$(type -P bash); : > ab-before.txt; : > ab-after.txt
+          for i in 1 2 3 4 5 6; do
+            python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-before/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-before" 60 | grep '^RESULT' >> ab-before.txt
+            python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-after/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-after" 60 | grep '^RESULT' >> ab-after.txt
+          done
+          python3 - <<'PY'
+          import re, statistics
+          def get(f): return [int(re.search(r"eof_ms=(\d+)", l).group(1)) for l in open(f) if "eof_ms=" in l]
+          b, a = get("ab-before.txt"), get("ab-after.txt")
+          bm, am = statistics.median(b[1:]), statistics.median(a[1:])
+          print(f"AB-SPEED os=${{ matrix.os }} cold before={b[0]} after={a[0]} ({(b[0]-a[0])*100//max(b[0],1)}% faster) warm_median before={int(bm)} after={int(am)} ({int((bm-am)*100/bm)}% faster) before={b} after={a}")
+          PY
+          if [ "${{ runner.os }}" != macOS ]; then
+            for side in before after; do
+              echo "SIDE $side"; HOOK_TRACE=1 python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-$side/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-$side" 60 | grep -E '^EXTERNALS' | cut -c1-300
+            done
+          fi
