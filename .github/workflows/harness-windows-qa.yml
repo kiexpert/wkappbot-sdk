@@ -1922,6 +1922,19 @@ jobs:
               echo "FIRSTPROMPTS $side prompt$n $(python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-$side/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-$side" 60 | grep '^RESULT')"
             done
           done
+      - name: WARN probe - each arm on a feature branch ahead of main, three prompts, WARN lines counted
+        shell: bash
+        run: |
+          B=$(type -P bash)
+          for side in before after; do
+            d="$PWD/warn-$side"
+            git -C "kih-$side" worktree add -q -b "qa-feature-$side" "$d" HEAD
+            git -C "$d" -c user.email=qa@example.invalid -c user.name=qa commit -q --allow-empty -m "qa: feature commit ahead of main"
+            for n in 1 2 3; do
+              echo "WARNPROBE $side prompt$n $(python3 scripts/qa/hook-eof-time.py "$B" "$d/.claude/hooks/user-prompt-submit.sh" "$d" 60 | grep '^RESULT')"
+              sleep 4
+            done
+          done
       - name: Cold first-run stage trace of the after side (runs before any other hook run on this checkout)
         if: runner.os != 'macOS'
         shell: bash
