@@ -119,3 +119,5 @@
 # 1.0.4 re-gate: kih main 9a0816251dcbf912094f577b9627e4a2e86b5598 (PR 504 + PR 505: the lite verify fixture reads the on-load skills and loads its module itself on Windows; runs 46356071777 and 46374157785 refused 1.0.4 on install verify). Same approved version, comment only, pushed to start the gate now.
 # 1.0.5: kih main 280aa7a6f1449b90252c09c76e809359dbc62882 (approval line from scripts/npm-approve-line.sh)
 1.0.5
+# 1.0.6: kih main 343fa16a691c09fe40cdc4367b0a946cee7266bd (approval line from scripts/npm-approve-line.sh)
+1.0.6
