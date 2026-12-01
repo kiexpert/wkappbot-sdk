@@ -2138,9 +2138,16 @@ jobs:
             done
           done
 
-  # Windows baseline of the reflex lock-state profile (owner 2026-12-01): kih main after PRs 527-529 merged (6b7ee9e4).
+  # kih reflex lock-state profile (owner 2026-12-01): main 6b7ee9e4 against PR 530 head 77666e79, pwsh 7 and Windows PowerShell 5.1.
   reflex-profile:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, arm: 'main', sha: '6b7ee9e4' }
+          - { os: windows-latest, arm: 'pr530', sha: '77666e791b7bd1ff6801267186e9b9eefacb392d' }
+          - { os: macos-latest, arm: 'pr530', sha: '77666e791b7bd1ff6801267186e9b9eefacb392d' }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
       - name: Resolve the kih sha
@@ -2149,20 +2156,57 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           KIH_REPO: ${{ github.repository_owner }}/wkappbot-kih
-        run: echo "sha=$(gh api "repos/$KIH_REPO/commits/6b7ee9e4" --jq .sha)" >> "$GITHUB_OUTPUT"
+          SHA: ${{ matrix.sha }}
+        run: echo "sha=$(gh api "repos/$KIH_REPO/commits/$SHA" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Checkout kih
         uses: actions/checkout@v5
         with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
-      - name: Head sha
+      - name: Head sha of this arm
         shell: bash
-        run: echo "PROFILE-HEAD $(git -C kih log -1 --format=%H)"
-      - name: Profile under pwsh 7 (three fresh runs)
+        run: echo "ARM-${{ matrix.arm }} HEAD $(git -C kih log -1 --format=%H)"
+      - name: PARSE under pwsh 7
+        if: matrix.arm == 'pr530'
+        shell: pwsh
+        working-directory: kih
+        run: |
+          $files = Get-ChildItem -Recurse -File -Include *.ps1,*.psm1 | Where-Object { $_.FullName -notmatch '[\\/](\.git|node_modules)[\\/]' }
+          $bad = 0
+          foreach ($f in $files) {
+            $t = $null; $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
+            if ($e -and $e.Count) { $bad += $e.Count; if ($bad -le 10) { "PARSE-ERR {0}:{1} {2}" -f ($f.FullName.Substring((Get-Location).Path.Length + 1)), $e[0].Extent.StartLineNumber, ($e[0].Message -replace '\s+', ' ').Substring(0, [Math]::Min(120, $e[0].Message.Length)) } }
+          }
+          "PARSE pr530 pwsh $($PSVersionTable.PSVersion) files=$($files.Count) errors=$bad"
+      - name: PARSE under Windows PowerShell 5.1
+        if: matrix.arm == 'pr530' && runner.os == 'Windows'
+        shell: powershell
+        working-directory: kih
+        run: |
+          $files = Get-ChildItem -Recurse -File -Include *.ps1,*.psm1 | Where-Object { $_.FullName -notmatch '[\\/](\.git|node_modules)[\\/]' }
+          $bad = 0
+          foreach ($f in $files) {
+            $t = $null; $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
+            if ($e -and $e.Count) { $bad += $e.Count; if ($bad -le 10) { "PARSE-ERR {0}:{1} {2}" -f ($f.FullName.Substring((Get-Location).Path.Length + 1)), $e[0].Extent.StartLineNumber, ($e[0].Message -replace '\s+', ' ').Substring(0, [Math]::Min(120, $e[0].Message.Length)) } }
+          }
+          "PARSE pr530 powershell $($PSVersionTable.PSVersion) files=$($files.Count) errors=$bad"
+      - name: Order selftest under pwsh 7 and Windows PowerShell 5.1
+        if: matrix.arm == 'pr530'
         shell: bash
         working-directory: kih
         run: |
-          for i in 1 2 3; do echo "-- pwsh 7 run $i"; (pwsh -NoProfile -File tools/wkharness-claude-stop/Get-WkReflexLockState-profile.ps1 2>&1 | grep -E 'COLD|WARM|RESULT|FAIL|rror' | cut -c1-260 | head -30) || true; done
-      - name: Profile under Windows PowerShell 5.1 (three fresh runs)
+          f=tools/wkharness-claude-stop/Get-WkReflexLockState-order-selftest.ps1
+          [ -f "$f" ] || { echo "SELFTEST-MISSING $f"; exit 0; }
+          echo "-- pwsh 7"; (pwsh -NoProfile -File "$f" 2>&1 | grep -E 'RESULT|FAIL|PARSE' | cut -c1-240 | head -30) || true
+          if [ "${{ runner.os }}" = Windows ]; then echo "-- powershell 5.1"; (powershell -NoProfile -File "$f" 2>&1 | grep -E 'RESULT|FAIL|PARSE' | cut -c1-240 | head -30) || true; fi
+      - name: Profile under pwsh 7 (two fresh runs, full output capped at 45 lines)
         shell: bash
         working-directory: kih
         run: |
-          for i in 1 2 3; do echo "-- powershell 5.1 run $i"; (powershell -NoProfile -File tools/wkharness-claude-stop/Get-WkReflexLockState-profile.ps1 2>&1 | grep -E 'COLD|WARM|RESULT|FAIL|rror' | cut -c1-260 | head -30) || true; done
+          for i in 1 2; do echo "-- pwsh 7 run $i"; (pwsh -NoProfile -File tools/wkharness-claude-stop/Get-WkReflexLockState-profile.ps1 2>&1 | cut -c1-200 | head -45) || true; done
+      - name: Profile under Windows PowerShell 5.1 (two fresh runs, full output capped at 45 lines)
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: kih
+        run: |
+          for i in 1 2; do echo "-- powershell 5.1 run $i"; (powershell -NoProfile -File tools/wkharness-claude-stop/Get-WkReflexLockState-profile.ps1 2>&1 | cut -c1-200 | head -45) || true; done
