@@ -2145,8 +2145,8 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, arm: 'main', sha: '6b7ee9e4' }
-          - { os: windows-latest, arm: 'pr530', sha: '77666e791b7bd1ff6801267186e9b9eefacb392d' }
-          - { os: macos-latest, arm: 'pr530', sha: '77666e791b7bd1ff6801267186e9b9eefacb392d' }
+          - { os: windows-latest, arm: 'pr530', sha: 'e9bb53f9cff6695e8d7e52d715fa3ddbd45cc1a8' }
+          - { os: macos-latest, arm: 'pr530', sha: 'e9bb53f9cff6695e8d7e52d715fa3ddbd45cc1a8' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     steps:
@@ -2197,8 +2197,8 @@ jobs:
         run: |
           f=tools/wkharness-claude-stop/Get-WkReflexLockState-order-selftest.ps1
           [ -f "$f" ] || { echo "SELFTEST-MISSING $f"; exit 0; }
-          echo "-- pwsh 7"; (pwsh -NoProfile -File "$f" 2>&1 | grep -E 'RESULT|FAIL|PARSE' | cut -c1-240 | head -30) || true
-          if [ "${{ runner.os }}" = Windows ]; then echo "-- powershell 5.1"; (powershell -NoProfile -File "$f" 2>&1 | grep -E 'RESULT|FAIL|PARSE' | cut -c1-240 | head -30) || true; fi
+          echo "-- pwsh 7"; (pwsh -NoProfile -File "$f" 2>&1 | grep -iE 'RESULT|FAIL|PARSE|order path|path' | cut -c1-240 | head -40) || true
+          if [ "${{ runner.os }}" = Windows ]; then echo "-- powershell 5.1"; (powershell -NoProfile -File "$f" 2>&1 | grep -iE 'RESULT|FAIL|PARSE|order path|path' | cut -c1-240 | head -40) || true; fi
       - name: Profile under pwsh 7 (two fresh runs, full output capped at 45 lines)
         shell: bash
         working-directory: kih
