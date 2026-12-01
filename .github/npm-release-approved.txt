@@ -121,3 +121,4 @@
 1.0.5
 # 1.0.6: kih main 343fa16a691c09fe40cdc4367b0a946cee7266bd (approval line from scripts/npm-approve-line.sh)
 1.0.6
+# 1.0.6 re-gate: kih main e0f55971e5fdcde7b10ce1aa807cb8624ced8d37 (PR 512: scrub-dropped private files and their dot-sourcers leave the bake; run 46554192056 refused the pack on MISSING-DOTSOURCE). Same approved version, comment only, pushed to start the gate now.
