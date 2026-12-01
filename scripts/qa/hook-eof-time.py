@@ -16,10 +16,13 @@ payload = json.dumps({
 open(os.path.join(tempfile.gettempdir(), "hook-eof-transcript.jsonl"), "a").close()
 env = dict(os.environ, CLAUDE_PROJECT_DIR=cwd, WK_STOPWATCH="1", WK_STOPWATCH_VERBOSE="1")
 trace = os.environ.get("HOOK_TRACE") == "1"
+trace_file = os.path.join(tempfile.gettempdir(), "hook-eof-trace.txt")
+env["HOOK_TRACE_FILE"] = trace_file if trace else ""
 if trace: env["PS4"] = "@@ ${EPOCHREALTIME} ${BASH_SOURCE##*/}:${LINENO} "
 errf = tempfile.TemporaryFile()
+TRACE_SH = 'exec 9>"$HOOK_TRACE_FILE"; BASH_XTRACEFD=9; PS4="@@ \\${EPOCHREALTIME} \\${BASH_SOURCE##*/}:\\${LINENO} "; set -x; . "$1"'
 t0 = time.perf_counter()
-p = subprocess.Popen([bash] + (["-x"] if trace else []) + [hook], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf, cwd=cwd, env=env)
+p = subprocess.Popen([bash] + (["-c", TRACE_SH, "hook", hook] if trace else [hook]), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf, cwd=cwd, env=env)
 p.stdin.write(payload.encode()); p.stdin.close()
 out = []; t_eof = [None]
 def rd():
@@ -39,15 +42,16 @@ laps = [l.strip() for l in text.splitlines() if re.search(r"lap|stopwatch|\bms\b
 print(f"LAPS {len(laps)} lines")
 for l in laps[:60]: print("LAP", l[:200])
 if trace:
+    text = open(trace_file, encoding="utf-8", errors="replace").read()
     st = []
     for l in text.splitlines():
-        m = re.match(r"^\++@@ (\d+)\.(\d+) (\S+)", l)
+        m = re.match(r"^@+ (\d+)\.(\d+) (\S+)", l)
         if m: st.append((int(m.group(1)) * 1000000 + int(m.group(2)[:6].ljust(6, "0")), m.group(3)))
     d = sorted(((st[i + 1][0] - st[i][0]) // 1000, st[i][1]) for i in range(len(st) - 1))[::-1]
-    BUILTIN = set("echo printf read cd export local return if then else elif fi for do done while until case esac in test [ [[ ]] ]] : true false exit set unset shift eval source . declare typeset readonly command type trap wait kill break continue let alias getopts { } ( ) ! function".split())
+    BUILTIN = set("exec echo printf read cd export local return if then else elif fi for do done while until case esac in test [ [[ ]] ]] : true false exit set unset shift eval source . declare typeset readonly command type trap wait kill break continue let alias getopts { } ( ) ! function".split())
     cnt = {}
     for l in text.splitlines():
-        m = re.match(r"^\++@@ \S+ \S+ (\S+)", l)
+        m = re.match(r"^@+ \S+ \S+ (\S+)", l)
         if not m: continue
         c = m.group(1)
         if c in BUILTIN or "=" in c or c.startswith(("$", "(", "{", "[")): continue
