@@ -1989,7 +1989,9 @@ jobs:
           sed -i.bak -e "s|^\$work .*|\$work  = '$WK'|" -e "s|^\$tools .*|\$tools = '$TL'|" -e "s|^\$real .*|\$real  = '$WK/transcript.jsonl'|" -e "s|^\$sid .*|\$sid   = 'qa-handoff-proof'|" \
                  -e "s|/home/user/wkappbot-kih/HANDOFF.md|$HF|g" -e 's|& pwsh |\& $env:WK_PS |g' \
                  -e 's/| Out-Null/| Out-Host/g' \
+                 -e 's/function Cat(/function CatB(/' -e 's/\([( ]\)Cat \([$(]\)/\1CatB \2/g' \
                  -e 's/^\([[:space:]]*\$[ab] = @(\)\(Get-Content -LiteralPath \$out[AB] -Raw | ConvertFrom-Json\))/\1(\2) | ForEach-Object { $_ })/' "$W/selftest.ps1"
+          echo "CATB-REWRITES $(grep -c 'CatB' "$W/selftest.ps1") lines mention CatB (Windows PowerShell aliases cat to Get-Content and an alias beats a function)"
           echo "WORK=$WK" >> "$GITHUB_ENV"
       - name: 1+2. Verdict selftest (canonical vs module) and cold/warm lock timing, pwsh
         shell: bash
