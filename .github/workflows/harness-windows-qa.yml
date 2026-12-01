@@ -1922,16 +1922,18 @@ jobs:
               echo "FIRSTPROMPTS $side prompt$n $(python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-$side/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-$side" 60 | grep '^RESULT')"
             done
           done
-      - name: WARN probe - each arm on a feature branch ahead of main, three prompts, WARN lines counted
+      - name: not-on-main probe - each arm on a feature branch ahead of main, stamp deleted per prompt, three prompts
         shell: bash
         run: |
           B=$(type -P bash)
           for side in before after; do
-            d="$PWD/warn-$side"
+            d="$PWD/nom-$side"
+            git -C "kih-$side" fetch -q --depth=1 origin main:refs/remotes/origin/main
             git -C "kih-$side" worktree add -q -b "qa-feature-$side" "$d" HEAD
             git -C "$d" -c user.email=qa@example.invalid -c user.name=qa commit -q --allow-empty -m "qa: feature commit ahead of main"
             for n in 1 2 3; do
-              echo "WARNPROBE $side prompt$n $(python3 scripts/qa/hook-eof-time.py "$B" "$d/.claude/hooks/user-prompt-submit.sh" "$d" 60 | grep '^RESULT')"
+              rm -f "$d/.tmp/not-on-main.stamp"
+              echo "NOMPROBE $side prompt$n $(python3 scripts/qa/hook-eof-time.py "$B" "$d/.claude/hooks/user-prompt-submit.sh" "$d" 60 | grep '^RESULT')"
               sleep 4
             done
           done

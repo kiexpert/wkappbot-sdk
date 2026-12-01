@@ -36,8 +36,8 @@ while time.perf_counter() - t0 < limit:
     time.sleep(0.005)
 ms = lambda t: "NONE" if t is None else str(int((t - t0) * 1000))
 status = "EOF" if t_eof[0] is not None else "TIMEOUT"
-warn_n = sum(1 for l in b"".join(out).decode("utf-8", "replace").splitlines() if "WARN" in l)
-print(f"RESULT eof_ms={ms(t_eof[0])} exit_ms={ms(t_exit)} status={status} rc={p.returncode} limit_s={int(limit)} stdout_warn_lines={warn_n}")
+warn_n = sum(1 for l in b"".join(out).decode("utf-8", "replace").splitlines() if re.match(r"(not on main:|on main:|land skills on main:)", l))
+print(f"RESULT eof_ms={ms(t_eof[0])} exit_ms={ms(t_exit)} status={status} rc={p.returncode} limit_s={int(limit)} not_on_main_lines={warn_n}")
 errf.seek(0)
 text = (errf.read().decode("utf-8", "replace") + b"".join(out).decode("utf-8", "replace"))
 laps = [l.strip() for l in text.splitlines() if re.search(r"lap|stopwatch|\bms\b|\d+ms", l, re.I)]
