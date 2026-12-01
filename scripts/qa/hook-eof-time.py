@@ -15,9 +15,11 @@ payload = json.dumps({
 })
 open(os.path.join(tempfile.gettempdir(), "hook-eof-transcript.jsonl"), "a").close()
 env = dict(os.environ, CLAUDE_PROJECT_DIR=cwd, WK_STOPWATCH="1", WK_STOPWATCH_VERBOSE="1")
+trace = os.environ.get("HOOK_TRACE") == "1"
+if trace: env["PS4"] = "@@ ${EPOCHREALTIME} ${BASH_SOURCE##*/}:${LINENO} "
 errf = tempfile.TemporaryFile()
 t0 = time.perf_counter()
-p = subprocess.Popen([bash, hook], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf, cwd=cwd, env=env)
+p = subprocess.Popen([bash] + (["-x"] if trace else []) + [hook], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errf, cwd=cwd, env=env)
 p.stdin.write(payload.encode()); p.stdin.close()
 out = []; t_eof = [None]
 def rd():
@@ -36,4 +38,12 @@ text = (errf.read().decode("utf-8", "replace") + b"".join(out).decode("utf-8", "
 laps = [l.strip() for l in text.splitlines() if re.search(r"lap|stopwatch|\bms\b|\d+ms", l, re.I)]
 print(f"LAPS {len(laps)} lines")
 for l in laps[:60]: print("LAP", l[:200])
+if trace:
+    st = []
+    for l in text.splitlines():
+        m = re.match(r"^\++@@ (\d+)\.(\d+) (\S+)", l)
+        if m: st.append((int(m.group(1)) * 1000000 + int(m.group(2)[:6].ljust(6, "0")), m.group(3)))
+    d = sorted(((st[i + 1][0] - st[i][0]) // 1000, st[i][1]) for i in range(len(st) - 1))[::-1]
+    print(f"STAGES {len(st)} traced commands; slowest gaps (ms, hook-line the gap follows):")
+    for ms_, where in d[:8]: print(f"STAGE {ms_}ms after {where}")
 sys.exit(0)
