@@ -1979,25 +1979,27 @@ jobs:
           PY
           ls -l "$W/transcript.jsonl" | awk '{print "TRANSCRIPT bytes", $5}'
           # retarget the four path assignments, the HANDOFF literals and the inner pwsh calls of the selftest
-          sed -i -e "s|^\$work .*|\$work  = '$WK'|" -e "s|^\$tools .*|\$tools = '$TL'|" -e "s|^\$real .*|\$real  = '$WK/transcript.jsonl'|" -e "s|^\$sid .*|\$sid   = 'qa-handoff-proof'|" \
-                 -e "s|/home/user/wkappbot-kih/HANDOFF.md|$HF|g" -e 's|& pwsh |\& $env:WK_PS |g' "$W/selftest.ps1"
-          sed -i 's|^\$self .*|\$self  = $PSCommandPath|' "$W/selftest.ps1"
+          # BSD and GNU sed both accept -i.bak; the 5.1 JSON unroll and the discarded driver output are patched in the copy
+          sed -i.bak -e "s|^\$work .*|\$work  = '$WK'|" -e "s|^\$tools .*|\$tools = '$TL'|" -e "s|^\$real .*|\$real  = '$WK/transcript.jsonl'|" -e "s|^\$sid .*|\$sid   = 'qa-handoff-proof'|" \
+                 -e "s|/home/user/wkappbot-kih/HANDOFF.md|$HF|g" -e 's|& pwsh |\& $env:WK_PS |g' \
+                 -e 's/| Out-Null/| Out-Host/g' \
+                 -e 's/^\([[:space:]]*\$[ab] = @(\)\(Get-Content -LiteralPath \$out[AB] -Raw | ConvertFrom-Json\))/\1(\2) | ForEach-Object { $_ })/' "$W/selftest.ps1"
           echo "WORK=$WK" >> "$GITHUB_ENV"
       - name: 1+2. Verdict selftest (canonical vs module) and cold/warm lock timing, pwsh
         shell: bash
         run: |
           export WK_PS=pwsh
-          pwsh -NoProfile -File "$RUNNER_TEMP/work/selftest.ps1" -Mode driver 2>&1 | grep -E '^(FAIL|RESULT|Per-call|canonical|proto) ' | cut -c1-300
+          pwsh -NoProfile -File "$RUNNER_TEMP/work/selftest.ps1" -Mode driver 2>&1 | grep -E '^(FAIL|RESULT|WROTE|Per-call|canonical|proto) ' | cut -c1-300
       - name: 1+2. Same, Windows PowerShell 5.1
         if: runner.os == 'Windows'
         shell: bash
         run: |
           export WK_PS=powershell
-          powershell -NoProfile -File "$RUNNER_TEMP/work/selftest.ps1" -Mode driver 2>&1 | grep -E '^(FAIL|RESULT|Per-call|canonical|proto) ' | cut -c1-300
+          powershell -NoProfile -File "$RUNNER_TEMP/work/selftest.ps1" -Mode driver 2>&1 | grep -E '^(FAIL|RESULT|WROTE|Per-call|canonical|proto) ' | cut -c1-300
       - name: 3. Stop-hook on-load selftest, parent and after (expect 4/5 both)
         shell: bash
         run: |
           for d in kparent kafter; do
             echo "ONLOAD-SELFTEST $d"
-            (cd "$d" && pwsh -NoProfile -File tools/wkharness-claude-stop/Test-WkOnLoadLockRefuses-selftest.ps1 2>&1 | grep -E 'RESULT|FAIL|PASS [0-9]|^[0-9]+/[0-9]+' | cut -c1-240 | head -12)
+            (cd "$d" && pwsh -NoProfile -File tools/wkharness-claude-stop/Test-WkOnLoadLockRefuses-selftest.ps1 2>&1 | grep -E 'RESULT|FAIL|PASS [0-9]|^[0-9]+/[0-9]+' | cut -c1-240 | head -12) || true
           done
