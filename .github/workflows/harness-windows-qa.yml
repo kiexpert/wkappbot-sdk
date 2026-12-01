@@ -2002,6 +2002,26 @@ jobs:
         run: |
           export WK_PS=powershell
           powershell -NoProfile -File "$RUNNER_TEMP/work/selftest.ps1" -Mode driver 2>&1 | grep -E '^(FAIL|RESULT|WROTE|Per-call|canonical|proto) ' | cut -c1-300
+      - name: Diagnosis - recorded case keys per impl, then the first throwing case under ErrorActionPreference Stop
+        shell: bash
+        run: |
+          W="$RUNNER_TEMP/work"
+          python3 - "$W" <<'PY'
+          import json, sys
+          for impl in ("canonical", "proto"):
+              try:
+                  d = json.load(open(f"{sys.argv[1]}/out-{impl}.json", encoding="utf-8-sig"))
+                  print(f"KEYS {impl} n={len(d)}: " + ", ".join(r["key"] for r in d))
+              except Exception as e:
+                  print(f"KEYS {impl} unreadable: {e}")
+          PY
+          sed 's/^\$ErrorActionPreference = .Continue./$ErrorActionPreference = '"'"'Stop'"'"'/' "$W/selftest.ps1" > "$W/selftest-stop.ps1"
+          grep -n 'ErrorActionPreference' "$W/selftest-stop.ps1" | head -2
+          for impl in canonical proto; do
+            echo "STOPRUN $impl"
+            export WK_PS=pwsh
+            pwsh -NoProfile -File "$W/selftest-stop.ps1" -Mode run -Impl $impl -Out "$W/out-stop-$impl.json" 2>&1 | tail -25 | cut -c1-300
+          done
       - name: 3. Stop-hook on-load selftest, parent and after (expect 4/5 both)
         shell: bash
         run: |
