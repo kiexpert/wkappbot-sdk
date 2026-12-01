@@ -1858,11 +1858,11 @@ jobs:
             echo "RUN $i os=${{ matrix.os }} kih=${{ matrix.kih_ref }}"
             python3 scripts/qa/hook-eof-time.py "$(type -P bash)" "$PWD/kih/.claude/hooks/user-prompt-submit.sh" "$PWD/kih" 60
           done
-      - name: Per-stage ms (bash -x gaps, Windows; line numbers only, no command text)
+      - name: Per-stage ms and external command count (bash -x gaps, Windows; line numbers only, no command text)
         if: runner.os == 'Windows'
         shell: bash
         run: |
           for i in 1 2; do
             echo "TRACE RUN $i kih=${{ matrix.kih_ref }}"
-            HOOK_TRACE=1 python3 scripts/qa/hook-eof-time.py "$(type -P bash)" "$PWD/kih/.claude/hooks/user-prompt-submit.sh" "$PWD/kih" 60 | grep -E '^(RESULT|STAGE)'
+            HOOK_TRACE=1 python3 scripts/qa/hook-eof-time.py "$(type -P bash)" "$PWD/kih/.claude/hooks/user-prompt-submit.sh" "$PWD/kih" 60 | grep -E '^(RESULT|STAGE|EXTERNALS)'
           done

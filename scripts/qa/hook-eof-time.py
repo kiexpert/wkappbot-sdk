@@ -44,6 +44,15 @@ if trace:
         m = re.match(r"^\++@@ (\d+)\.(\d+) (\S+)", l)
         if m: st.append((int(m.group(1)) * 1000000 + int(m.group(2)[:6].ljust(6, "0")), m.group(3)))
     d = sorted(((st[i + 1][0] - st[i][0]) // 1000, st[i][1]) for i in range(len(st) - 1))[::-1]
+    BUILTIN = set("echo printf read cd export local return if then else elif fi for do done while until case esac in test [ [[ ]] ]] : true false exit set unset shift eval source . declare typeset readonly command type trap wait kill break continue let alias getopts { } ( ) ! function".split())
+    cnt = {}
+    for l in text.splitlines():
+        m = re.match(r"^\++@@ \S+ \S+ (\S+)", l)
+        if not m: continue
+        c = m.group(1)
+        if c in BUILTIN or "=" in c or c.startswith(("$", "(", "{", "[")): continue
+        cnt[os.path.basename(c)] = cnt.get(os.path.basename(c), 0) + 1
+    print(f"EXTERNALS {sum(cnt.values())} traced non-builtin command words (lower bound of process starts; subshells uncounted): " + ", ".join(f"{k}={v}" for k, v in sorted(cnt.items(), key=lambda x: -x[1])[:15]))
     print(f"STAGES {len(st)} traced commands; slowest gaps (ms, hook-line the gap follows):")
     for ms_, where in d[:8]: print(f"STAGE {ms_}ms after {where}")
 sys.exit(0)
