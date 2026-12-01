@@ -1943,20 +1943,26 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - name: Checkout kih with full history
+      - name: Checkout kih (shallow; the two commits are fetched by sha below, a full-history fetch hung for 30 minutes)
         uses: actions/checkout@v5
-        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 0 }
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 1 }
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
         with:
           python-version: '3.x'
       - name: Prepare parent and after trees, module, selftest, 30 MB synthetic transcript
         shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          KIH_REPO: ${{ github.repository_owner }}/wkappbot-kih
         run: |
           set -eu
           AFTER=$(sed -n 's/^after=//p' scripts/qa/handoff-refs.txt | tr -d '\r ')
           STREF=$(sed -n 's/^selftest_ref=//p' scripts/qa/handoff-refs.txt | tr -d '\r ')
           STPATH=$(sed -n 's/^selftest_path=//p' scripts/qa/handoff-refs.txt | tr -d '\r ')
           [ -n "$STREF" ] && [ -n "$STPATH" ] || { echo "RESULT handoff-proof BLOCKED: selftest_ref/selftest_path not set in scripts/qa/handoff-refs.txt"; exit 1; }
+          AFTER=$(gh api "repos/$KIH_REPO/commits/$AFTER" --jq .sha)
+          git -C kih fetch -q --depth=2 origin "$AFTER"
+          git -C kih fetch -q --depth=1 origin "$STREF"
           git -C kih worktree add --detach ../kparent "$AFTER^" >/dev/null
           git -C kih worktree add --detach ../kafter "$AFTER" >/dev/null
           echo "PARENT $(git -C kparent log -1 --format=%H) AFTER $(git -C kafter log -1 --format=%H)"
