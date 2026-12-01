@@ -53,6 +53,7 @@ on:
       - '.github/workflows/harness-windows-qa.yml'
       - 'scripts/qa/ai-cli-cases.sh'
       - 'scripts/qa/hook-after-ref.txt'
+      - 'scripts/qa/hook-before-ref.txt'
       - 'scripts/qa/handoff-refs.txt'
       - 'README.md'
 
@@ -1889,19 +1890,38 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
-      - name: Read the after ref
+      - name: Resolve the before and after refs to full shas
         id: ref
         shell: bash
-        run: echo "after=$(tr -d '\r\n ' < scripts/qa/hook-after-ref.txt)" >> "$GITHUB_OUTPUT"
-      - name: Checkout kih before (main)
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          KIH_REPO: ${{ github.repository_owner }}/wkappbot-kih
+        run: |
+          b=$(tr -d '\r\n ' < scripts/qa/hook-before-ref.txt); a=$(tr -d '\r\n ' < scripts/qa/hook-after-ref.txt)
+          echo "before=$(gh api "repos/$KIH_REPO/commits/$b" --jq .sha)" >> "$GITHUB_OUTPUT"
+          echo "after=$(gh api "repos/$KIH_REPO/commits/$a" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Checkout kih before
         uses: actions/checkout@v5
-        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: main, token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih-before }
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.before }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih-before }
       - name: Checkout kih after
         uses: actions/checkout@v5
         with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.after }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih-after }
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
         with:
           python-version: '3.x'
+      - name: Arm proof (HEAD sha and the line that starts wk-not-on-main in each arm) and the untraced first two prompts of a fresh checkout
+        shell: bash
+        run: |
+          for side in before after; do
+            echo "ARM-$side HEAD $(git -C kih-$side log -1 --format=%H)"
+            grep -n 'wk-not-on-main' "kih-$side/.claude/hooks/user-prompt-submit.sh" | head -3 | cut -c1-140 | sed "s/^/ARM-$side LINE /"
+          done
+          B=$(type -P bash)
+          for side in before after; do
+            for n in 1 2; do
+              echo "FIRSTPROMPTS $side prompt$n $(python3 scripts/qa/hook-eof-time.py "$B" "$PWD/kih-$side/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-$side" 60 | grep '^RESULT')"
+            done
+          done
       - name: Cold first-run stage trace of the after side (runs before any other hook run on this checkout)
         if: runner.os != 'macOS'
         shell: bash
@@ -2031,3 +2051,44 @@ jobs:
             echo "ONLOAD-SELFTEST $d"
             (cd "$d" && pwsh -NoProfile -File tools/wkharness-claude-stop/Test-WkOnLoadLockRefuses-selftest.ps1 2>&1 | grep -E 'RESULT|FAIL|PASS [0-9]|^[0-9]+/[0-9]+' | cut -c1-240 | head -12) || true
           done
+
+  # kih PR 526 head (owner 2026-12-01): every PowerShell file must PARSE with 0 errors under Windows PowerShell 5.1 and pwsh 7.
+  pr526-parse:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout kih PR 526 head
+        uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '330c292fc8e9065d8674c94ac60430cff5197424', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - name: Head sha
+        shell: bash
+        run: echo "PR526-HEAD $(git -C kih log -1 --format=%H)"
+      - name: PARSE under pwsh 7
+        shell: pwsh
+        working-directory: kih
+        run: |
+          $files = Get-ChildItem -Recurse -File -Include *.ps1,*.psm1 | Where-Object { $_.FullName -notmatch '[\\/](\.git|node_modules)[\\/]' }
+          $bad = 0
+          foreach ($f in $files) {
+            $t = $null; $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
+            if ($e -and $e.Count) { $bad += $e.Count; if ($bad -le 10) { "PARSE-ERR {0}:{1} {2}" -f ($f.FullName.Substring((Get-Location).Path.Length + 1)), $e[0].Extent.StartLineNumber, ($e[0].Message -replace '\s+', ' ').Substring(0, [Math]::Min(120, $e[0].Message.Length)) } }
+          }
+          "PARSE pwsh $($PSVersionTable.PSVersion) files=$($files.Count) errors=$bad"
+      - name: PARSE under Windows PowerShell 5.1
+        if: runner.os == 'Windows'
+        shell: powershell
+        working-directory: kih
+        run: |
+          $files = Get-ChildItem -Recurse -File -Include *.ps1,*.psm1 | Where-Object { $_.FullName -notmatch '[\\/](\.git|node_modules)[\\/]' }
+          $bad = 0
+          foreach ($f in $files) {
+            $t = $null; $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$t, [ref]$e)
+            if ($e -and $e.Count) { $bad += $e.Count; if ($bad -le 10) { "PARSE-ERR {0}:{1} {2}" -f ($f.FullName.Substring((Get-Location).Path.Length + 1)), $e[0].Extent.StartLineNumber, ($e[0].Message -replace '\s+', ' ').Substring(0, [Math]::Min(120, $e[0].Message.Length)) } }
+          }
+          "PARSE powershell $($PSVersionTable.PSVersion) files=$($files.Count) errors=$bad"
