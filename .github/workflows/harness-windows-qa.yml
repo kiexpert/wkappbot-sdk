@@ -1901,6 +1901,12 @@ jobs:
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
         with:
           python-version: '3.x'
+      - name: Cold first-run stage trace of the after side (runs before any other hook run on this checkout)
+        if: runner.os != 'macOS'
+        shell: bash
+        run: |
+          echo "COLDTRACE after"; HOOK_TRACE=1 python3 scripts/qa/hook-eof-time.py "$(type -P bash)" "$PWD/kih-after/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-after" 60 | grep -E '^(RESULT|STAGE)' | head -12
+          echo "COLDTRACE before"; HOOK_TRACE=1 python3 scripts/qa/hook-eof-time.py "$(type -P bash)" "$PWD/kih-before/.claude/hooks/user-prompt-submit.sh" "$PWD/kih-before" 60 | grep -E '^(RESULT|STAGE)' | head -12
       - name: Alternating A/B, order flips each pair (pair 1 = cold), then externals per side
         shell: bash
         run: |
