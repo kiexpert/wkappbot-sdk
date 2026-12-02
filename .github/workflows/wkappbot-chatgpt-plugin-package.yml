@@ -41,3 +41,30 @@ jobs:
           name: wkappbot-chatgpt-plugin-draft
           path: wkappbot-chatgpt-plugin-draft.zip
           retention-days: 30
+
+  publish-draft:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: wkappbot-chatgpt-plugin-draft
+          path: dist
+      - name: Publish publicly downloadable draft ZIP (not OpenAI-approved)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          TAG=wkappbot-chatgpt-plugin-draft
+          FILE=dist/wkappbot-chatgpt-plugin-draft.zip
+          test -s "$FILE"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --prerelease --title "WKAppBot ChatGPT plugin — submission DRAFT" \
+              --notes "Portable plugin ZIP for developer upload and review. NOT installed, submitted, approved, or published by OpenAI. Do not distribute as an approved ChatGPT plugin."
+          fi
+          gh release upload "$TAG" "$FILE" --clobber
+          echo "plugin_draft_zip=https://github.com/$GH_REPO/releases/download/$TAG/wkappbot-chatgpt-plugin-draft.zip"
