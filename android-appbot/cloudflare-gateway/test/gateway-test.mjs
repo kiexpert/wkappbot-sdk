@@ -93,7 +93,7 @@ const device = {
   get: id => {
     assert.equal(id, "owner");
     return { fetch: async (request, init) => {
-      const path = new URL(request.toString()).pathname;
+      const path = new URL(typeof request === "string" ? request : request.url).pathname;
       if (path === "/status") return Response.json({ online });
       if (path === "/connect") return new Response("mock-upgrade", { status: 200 });
       if (path === "/forward") {
