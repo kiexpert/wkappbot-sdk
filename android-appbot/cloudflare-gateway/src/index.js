@@ -1,5 +1,5 @@
 
-import { loadVault, saveVault, listVaultFiles, vaultConfigured } from "./auth-vault.js";
+import { loadVault, saveVault, listVaultFiles, vaultConfigured, sealVault, openVault } from "./auth-vault.js";
 
 // Private bidirectional phone connection. The Android owner generates a random
 // 256-bit key locally; its identical value must be saved ONCE as SDK Actions
@@ -359,6 +359,25 @@ export default {
     if (url.origin !== BASE) return new Response("Unknown gateway origin", { status: 421 });
     const upstream = deviceOrigin(env);
     const bridgeConfigured = !!env.DEVICE && /^[0-9a-f]{64}$/.test(env.DEVICE_KEY || "");
+    if (url.pathname === "/vault-check" && request.method === "POST") {
+      const secret = env.AUTH_GITHUB_TOKEN;
+      if (!secret || !constantEqual(request.headers.get("authorization") || "", "Bearer " + secret.trim()))
+        return new Response("Unauthorized", { status: 401 });
+      let stage = "key";
+      try {
+        const v = await vaultEnvironment(env);
+        const d = "0".repeat(24), c = "appbot_" + "0".repeat(32);
+        const sample = { device_id: d, client_id: c, refresh_token: "0".repeat(64) };
+        stage = "crypto";
+        const sealed = await sealVault(v.AUTH_VAULT_KEY, d, c, sample);
+        const opened = await openVault(v.AUTH_VAULT_KEY, d, c, sealed);
+        stage = "github";
+        await listVaultFiles(v);
+        return Response.json({ ok: opened.refresh_token === sample.refresh_token });
+      } catch (e) {
+        return Response.json({ ok: false, stage, type: e?.name || "Error" }, { status: 500 });
+      }
+    }
     if (url.pathname === "/health" && request.method === "GET") {
       const online = bridgeConfigured ? await getDeviceStub(env).fetch("https://device.internal/status").then(r => r.json()).catch(() => ({ online: false })) : { online: false };
       return Response.json({ gateway: true, configured: bridgeConfigured || !!upstream,
