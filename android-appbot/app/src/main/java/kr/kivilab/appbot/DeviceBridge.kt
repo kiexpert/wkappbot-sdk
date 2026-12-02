@@ -1,0 +1,206 @@
+package kr.kivilab.appbot
+
+import android.content.Context
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+/** Owner-generated 256-bit identity, encrypted using Android Keystore. Never commit the key.
+ * Copy it ONCE to the private GitHub Actions APPBOT_DEVICE_KEY secret to authorize this phone. */
+object DeviceBridgeKeys {
+    private const val PREFS = "appbot_bridge_secure"
+    private const val KEY = "device_bridge_key"
+    private fun prefs(ctx: Context) = EncryptedSharedPreferences.create(
+        ctx, PREFS, MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
+        EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+        EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+    )
+    @Synchronized fun key(ctx: Context): String {
+        val p = prefs(ctx)
+        val current = p.getString(KEY, null)
+        if (current != null && Regex("^[0-9a-f]{64}$").matches(current)) return current
+        val random = ByteArray(32)
+        SecureRandom().nextBytes(random)
+        val generated = random.joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        check(p.edit().putString(KEY, generated).commit())
+        return generated
+    }
+    fun id(ctx: Context): String = MessageDigest.getInstance("SHA-256")
+        .digest(key(ctx).toByteArray(Charsets.UTF_8))
+        .take(12).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+}
+
+/** Explicit user opt-in. Outgoing TLS WebSocket; no named tunnel, inbound port or automatic
+ * remote activation on process restart. Existing local McpServer owns OAuth and all tool calls. */
+object DeviceBridge {
+    private const val ENDPOINT = "wss://wkappbot-mcp.kiexpert.workers.dev/device/connect"
+    private const val ISSUER = "https://wkappbot-mcp.kiexpert.workers.dev"
+    private const val MAX_BODY = 1_048_576
+    private val routes = setOf("/mcp", "/.well-known/oauth-protected-resource",
+        "/.well-known/oauth-protected-resource/mcp",
+        "/.well-known/oauth-authorization-server", "/register", "/authorize", "/token")
+    private val concurrent = AtomicInteger(0)
+    private val client = OkHttpClient.Builder().pingInterval(30, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS).build()
+    @Volatile var state: String = "OFF"
+        private set
+    @Volatile var lastError: String? = null
+        private set
+    @Volatile private var enabled = false
+    @Volatile private var currentSocket: WebSocket? = null
+    @Volatile private var generation = 0
+
+    @Synchronized fun start(ctx: Context) {
+        if (enabled) return
+        enabled = true
+        generation++
+        val serial = generation
+        state = "CONNECTING"
+        lastError = null
+        val app = ctx.applicationContext
+        thread(name = "appbot-bridge", isDaemon = true) {
+            val key: String
+            val deviceId: String
+            try {
+                key = DeviceBridgeKeys.key(app)
+                deviceId = DeviceBridgeKeys.id(app)
+            } catch (e: Exception) {
+                lastError = "Credential unavailable: " + e.javaClass.simpleName
+                state = "ERROR"
+                enabled = false
+                return@thread
+            }
+            var delayMs = 1_000L
+            while (enabled && serial == generation) {
+                val disconnected = CountDownLatch(1)
+                val request = Request.Builder().url(ENDPOINT)
+                    .header("Authorization", "Device " + key)
+                    .header("X-AppBot-Device-Id", deviceId).build()
+                val ws = client.newWebSocket(request, object : WebSocketListener() {
+                    override fun onOpen(webSocket: WebSocket, response: Response) {
+                        if (enabled && serial == generation) {
+                            currentSocket = webSocket
+                            state = "CONNECTED"
+                            lastError = null
+                            delayMs = 1_000L
+                        } else webSocket.close(1000, "Owner disabled")
+                    }
+                    override fun onMessage(webSocket: WebSocket, text: String) {
+                        if (!enabled || serial != generation || text.length > MAX_BODY * 2) return
+                        if (concurrent.incrementAndGet() > 16) {
+                            concurrent.decrementAndGet()
+                            return
+                        }
+                        thread(name = "appbot-bridge-http", isDaemon = true) {
+                            try { relay(webSocket, text) }
+                            finally { concurrent.decrementAndGet() }
+                        }
+                    }
+                    override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                        if (enabled && serial == generation) {
+                            state = "RECONNECTING"
+                            lastError = if (response != null) "WebSocket HTTP " + response.code
+                                        else t.javaClass.simpleName
+                        }
+                        disconnected.countDown()
+                    }
+                    override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                        disconnected.countDown()
+                    }
+                    override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                        webSocket.close(code, null)
+                    }
+                })
+                currentSocket = ws
+                disconnected.await()
+                if (!enabled || serial != generation) break
+                state = "RECONNECTING"
+                Thread.sleep(delayMs)
+                delayMs = (delayMs * 2).coerceAtMost(30_000L)
+            }
+            if (serial == generation) state = "OFF"
+        }
+    }
+
+    @Synchronized fun stop() {
+        enabled = false
+        generation++
+        state = "OFF"
+        lastError = null
+        currentSocket?.close(1000, "Owner disabled")
+        currentSocket?.cancel()
+        currentSocket = null
+    }
+
+    private fun relay(ws: WebSocket, raw: String) {
+        val msg = try { JSONObject(raw) } catch (_: Exception) { return }
+        if (msg.optString("type") != "http_request") return
+        val id = msg.optString("id")
+        if (!Regex("^[0-9a-f-]{36}$").matches(id)) return
+        val method = msg.optString("method")
+        val target = msg.optString("path")
+        val path = target.substringBefore("?")
+        val reply = JSONObject().put("type", "http_response").put("id", id)
+        try {
+            require(path in routes && target.startsWith("/") && !target.contains('#'))
+            require(method == "GET" || method == "POST")
+            val body = msg.optString("body")
+            require(body.toByteArray(Charsets.UTF_8).size <= MAX_BODY)
+            val url = URL("http://127.0.0.1:" + McpServer.PORT + target)
+            val conn = url.openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = method
+                conn.instanceFollowRedirects = false
+                conn.connectTimeout = 5_000
+                conn.readTimeout = 20_000
+                conn.setRequestProperty("X-AppBot-Bridge-Origin", ISSUER)
+                val headers = msg.optJSONObject("headers") ?: JSONObject()
+                for (name in listOf("authorization", "content-type", "accept",
+                                    "mcp-protocol-version", "mcp-session-id")) {
+                    if (headers.has(name)) conn.setRequestProperty(name, headers.optString(name))
+                }
+                if (method == "POST") {
+                    conn.doOutput = true
+                    conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                }
+                val status = conn.responseCode
+                val result = ByteArrayOutputStream()
+                val input = if (status >= 400) conn.errorStream else conn.inputStream
+                if (input != null) input.use { stream ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val size = stream.read(buffer)
+                        if (size < 0) break
+                        if (result.size() + size > MAX_BODY) throw IllegalStateException("Response too large")
+                        result.write(buffer, 0, size)
+                    }
+                }
+                val outputHeaders = JSONObject()
+                for (name in listOf("content-type", "location", "www-authenticate", "cache-control"))
+                    conn.getHeaderField(name)?.let { outputHeaders.put(name, it) }
+                reply.put("status", status).put("headers", outputHeaders)
+                     .put("body", result.toString("UTF-8"))
+            } finally { conn.disconnect() }
+        } catch (e: Exception) {
+            reply.put("status", 502).put("body", "Phone MCP unavailable")
+                 .put("headers", JSONObject().put("content-type", "text/plain"))
+            lastError = e.javaClass.simpleName
+        }
+        ws.send(reply.toString())
+    }
+}
