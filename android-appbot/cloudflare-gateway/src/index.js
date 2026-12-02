@@ -1,5 +1,6 @@
 
 import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-vault.js";
+import { summarizePortalTree } from "./portal-summary.js";
 
 // Private bidirectional phone connection. The Android owner generates a random
 // 256-bit key locally; its identical value must be saved ONCE as SDK Actions
@@ -364,12 +365,25 @@ export default {
     if (url.pathname === "/owner-probe" && request.method === "POST") {
       const secret = env.AUTH_GITHUB_TOKEN?.trim();
       if (!secret || !bridgeConfigured) return new Response("Unavailable", { status: 503 });
+      const raw = await request.text();
+      if (raw.length > 512) return new Response("Request too large", {status:413});
+      let payload={mode:"probe"};
+      if (raw) {
+        try {payload=JSON.parse(raw);} catch {return new Response("Bad request",{status:400});}
+      }
+      if (payload?.mode !== "probe" && payload?.mode !== "portal-summary")
+        return new Response("Unknown action", {status:400});
+      // v1 remains available exclusively for the old fixed boolean test.
+      // v2 covers every byte of the request body to block mode tampering.
+      if (raw && payload.mode === "probe") return new Response("Bad request",{status:400});
+      if (!raw && payload.mode !== "probe") return new Response("Bad request",{status:400});
       const key = await crypto.subtle.importKey("raw", enc.encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["verify"]);
       const stamp = request.headers.get("x-appbot-time") || "";
       const sig = request.headers.get("x-appbot-signature") || "";
+      const signed = raw ? "owner-probe:v2:"+stamp+":"+(await hexDigest(raw)) : "owner-probe:v1:"+stamp;
       if (!/^\d{13}$/.test(stamp) || Math.abs(Date.now()-Number(stamp)) > 60000 ||
           !/^[a-f0-9]{64}$/.test(sig) ||
-          !(await crypto.subtle.verify("HMAC", key, Uint8Array.from(sig.match(/../g), x=>parseInt(x,16)), enc.encode("owner-probe:v1:"+stamp))))
+          !(await crypto.subtle.verify("HMAC", key, Uint8Array.from(sig.match(/../g), x=>parseInt(x,16)), enc.encode(signed))))
         return new Response("Unauthorized", {status:401});
       try {
         await refreshManagedSessions(env);
@@ -386,6 +400,13 @@ export default {
             return (await response.json()).result;
           };
           const tools = await call("tools/list");
+          if (payload.mode === "portal-summary") {
+            if (!tools?.tools?.some(t=>t.name==="a11y_tree")) throw Error("Tool unavailable");
+            const tree = await call("tools/call",{name:"a11y_tree",arguments:{}});
+            if (tree?.isError || !Array.isArray(tree?.content)) throw Error("Accessibility tree unavailable");
+            const summary = summarizePortalTree(tree.content.find(c=>c.type==="text")?.text);
+            return Response.json({ok:summary.ok,screen:summary},{headers:{"Cache-Control":"no-store"}});
+          }
           if (!tools?.tools?.some(t=>t.name==="a11y_find")) throw Error("Tool unavailable");
           const found = await call("tools/call",{name:"a11y_find",arguments:{query:"__wkappbot_owner_probe_no_match__"}});
           return Response.json({ok:!!found?.content && !found.isError,tools_list:true,a11y_find:!!found?.content && !found.isError},{headers:{"Cache-Control":"no-store"}});
