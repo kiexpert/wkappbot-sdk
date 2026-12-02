@@ -1,4 +1,6 @@
 
+import { loadVault, saveVault, vaultConfigured } from "./auth-vault.js";
+
 // Private bidirectional phone connection. The Android owner generates a random
 // 256-bit key locally; its identical value must be saved ONCE as SDK Actions
 // APPBOT_DEVICE_KEY, then deployed as the Worker DEVICE_KEY secret. Neither the
@@ -64,12 +66,56 @@ async function bridgeRequest(request, env, url) {
     const value = request.headers.get(name);
     if (value) headers[name] = value;
   }
-  return stub.fetch("https://device.internal/forward", {
+  const reply = await stub.fetch("https://device.internal/forward", {
     method: "POST", headers: { "content-type": "application/json" },
     redirect: "manual", // OAuth authorization 302 must reach the client, never be followed by the gateway.
     body: JSON.stringify({ method: request.method, path: url.pathname + url.search,
                            headers, body })
   });
+  // A phone-issued token is stored only AFTER the owner OAuth server issued it.
+  // No client-supplied device ID, no external session impersonation.
+  // SDK-managed credentials may be refreshed independently without rotating
+  // third-party clients' refresh tokens.
+  if (url.pathname === "/token" && request.method === "POST" &&
+      reply.ok && vaultConfigured(env)) {
+    try {
+      const clientId = new URLSearchParams(body).get("client_id") || "";
+      if (!/^appbot_[0-9a-f]{32}$/.test(clientId)) throw new Error("Invalid client");
+      const issued = await reply.clone().json();
+      if (!/^[0-9a-f]{64}$/.test(issued.refresh_token || "") ||
+          !/^[0-9a-f]{64}$/.test(issued.access_token || ""))
+        throw new Error("Invalid phone token payload");
+      const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
+      const previous = await loadVault(env, deviceId, clientId);
+      const now = Date.now();
+      const session = {
+        device_id: deviceId, client_id: clientId,
+        // Only SDK-owned sessions are marked managed by an authenticated
+        // private-GitHub Action, never from public OAuth metadata.
+        managed: previous?.session?.managed === true,
+        created_at: previous?.session?.created_at || now,
+        rotated_at: now,
+        access_token: issued.access_token,
+        refresh_token: issued.refresh_token,
+        access_expires_at: now + Number(issued.expires_in || 3600) * 1000,
+        refresh_expires_at: now + 30 * 86400 * 1000,
+        scope: issued.scope || "appbot:control",
+        resource: BASE + "/mcp"
+      };
+      await saveVault(env, deviceId, clientId, session);
+      const resultHeaders = new Headers(reply.headers);
+      resultHeaders.set("X-AppBot-Vault", "stored");
+      return new Response(reply.body, { status: reply.status, headers: resultHeaders });
+    } catch {
+      // Fail open ONLY for the original, already approved OAuth response:
+      // never lose the valid one-time grant because storage is unavailable.
+      // The caller can detect that persistence was not confirmed.
+      const resultHeaders = new Headers(reply.headers);
+      resultHeaders.set("X-AppBot-Vault", "error");
+      return new Response(reply.body, { status: reply.status, headers: resultHeaders });
+    }
+  }
+  return reply;
 }
 
 // Single-owner Durable Object: one phone socket and a bounded number of
