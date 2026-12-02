@@ -58,6 +58,18 @@ jobs:
             echo "existing_worker_$label HTTP $status"
             jq -c '{success,errors:[.errors[]? | {code,message}]}' "$output" || true
           done
+      - name: Check deployed public route without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://wkappbot-mcp.kiexpert.workers.dev"
+          status=$(curl --silent --show-error --max-time 20 --location -o "$RUNNER_TEMP/public-worker-response.txt" -w '%{http_code}' "$url/health")
+          echo "public_worker_health HTTP $status"
+          # Do not echo arbitrary website body. This check distinguishes a
+          # published Worker from an unpublished/incorrect worker route.
+          if [ "$status" = 200 ]; then
+            node -e 'const fs=require("node:fs");let v;try{v=JSON.parse(fs.readFileSync(process.argv[1],"utf8"))}catch{};console.log("public_worker_gateway_signature="+(v?.gateway===true))' "$RUNNER_TEMP/public-worker-response.txt"
+          fi
       - name: Deploy updated code to existing Worker
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
