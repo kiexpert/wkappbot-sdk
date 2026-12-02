@@ -1,0 +1,55 @@
+name: AppBot private OAuth vault maintenance
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '13 */6 * * *'
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/android-appbot-auth-refresh.yml
+      - android-appbot/scripts/appbot-auth-maintain.mjs
+permissions:
+  contents: read
+concurrency:
+  group: appbot-auth-vault-refresh
+  cancel-in-progress: false
+jobs:
+  refresh-managed:
+    if: github.repository == 'kiexpert/wkappbot-sdk' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      VAULT_KEY: ${{ secrets.APPBOT_AUTH_VAULT_KEY || secrets.ENV_BACKUP_PASSPHRASE || secrets.ENV_ZIP_PASSWORD }}
+      GH_A: ${{ secrets.WKAPPBOT_PAT }}
+      GH_B: ${{ secrets.WKAPPBOT_CORE_PAT }}
+      GH_C: ${{ secrets.GH_LICENSE_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find private repo credentials without logging tokens
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${#VAULT_KEY}" -lt 16 ]; then
+            echo "::warning::APPBOT_AUTH_VAULT_KEY missing; encrypted vault cannot be maintained"
+            echo "VAULT_AVAILABLE=false" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "::add-mask::$VAULT_KEY"
+          for candidate in "$GH_A" "$GH_B" "$GH_C"; do
+            [ -n "$candidate" ] || continue
+            echo "::add-mask::$candidate"
+            status=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/private-repo.json" -w '%{http_code}' \
+              -H "Authorization: Bearer $candidate" \
+              'https://api.github.com/repos/kiexpert/personal-docs')
+            if [ "$status" = 200 ] && jq -e '.private == true and .permissions.push == true' "$RUNNER_TEMP/private-repo.json" >/dev/null; then
+              echo "AUTH_GITHUB_TOKEN=$candidate" >> "$GITHUB_ENV"
+              echo "AUTH_VAULT_KEY=$VAULT_KEY" >> "$GITHUB_ENV"
+              echo "VAULT_AVAILABLE=true" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "::warning::No SDK Actions token has write access to private auth vault"
+          echo "VAULT_AVAILABLE=false" >> "$GITHUB_ENV"
+      - name: Rotate SDK-managed sessions only
+        if: env.VAULT_AVAILABLE == 'true'
+        run: node android-appbot/scripts/appbot-auth-maintain.mjs refresh
