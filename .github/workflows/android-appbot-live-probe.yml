@@ -25,5 +25,17 @@ jobs:
           challenge=$(curl -sS --max-time 20 -o "$RUNNER_TEMP/mcp-unauth.txt" -w '%{http_code}' -X POST "$base/mcp" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
           [ "$challenge" = 401 ] || { echo "mcp_auth_boundary_failed=$challenge"; exit 1; }
           echo "mcp_unauthenticated_rejected=true"
+          # Unauthorized and malformed OAuth requests must fail without approval.
+          bad=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/invalid-client.json" -w '%{http_code}' \
+            -X POST "$base/register" -H 'Content-Type: application/json' \
+            --data '{"redirect_uris":["https://example.invalid/callback"]}')
+          [ "$bad" = 400 ] || { echo "oauth_untrusted_redirect_not_rejected=$bad"; exit 1; }
+          echo "oauth_redirect_allowlist=PASS"
+          bad=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/invalid-token.json" -w '%{http_code}' \
+            -X POST "$base/token" -H 'Content-Type: application/x-www-form-urlencoded' \
+            --data 'grant_type=authorization_code&client_id=not_a_client')
+          [ "$bad" = 401 ] || { echo "oauth_unknown_client_not_rejected=$bad"; exit 1; }
+          echo "oauth_unknown_client_rejected=true"
+
           # No bearer key or owner pairing code is stored in Actions.
           # A completed, owner-approved OAuth session is required for authenticated tools/call.
