@@ -67,6 +67,8 @@ class MainActivity : ComponentActivity() {
     private var tunnelUrl by mutableStateOf<String?>(null)
     private var tunnelError by mutableStateOf<String?>(null)
     private var statusJsonText by mutableStateOf("")
+    private var chatGptPairingCode by mutableStateOf<String?>(null)
+    private var chatGptPairingSeconds by mutableStateOf(0L)
     private var updateLatestVersionName by mutableStateOf<String?>(null)
     private var updateLatestVersionCode by mutableStateOf<Long?>(null)
     private var updateLastError by mutableStateOf<String?>(null)
@@ -146,6 +148,10 @@ class MainActivity : ComponentActivity() {
                         )
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = { screen = Screen.HOME },
+                            chatGptPairingCode = chatGptPairingCode,
+                            chatGptPairingSeconds = chatGptPairingSeconds,
+                            onGenerateChatGptCode = ::generateChatGptCode,
+                            onRevokeChatGpt = ::revokeChatGpt,
                             endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
                             eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
                             tunnelUrl = tunnelUrl,
@@ -252,6 +258,8 @@ class MainActivity : ComponentActivity() {
         tunnelUrl = TunnelManager.url
         tunnelError = TunnelManager.error
         tokens = ClientSessions.list(this)
+        chatGptPairingSeconds = ChatGptOAuth.pairingSecondsLeft()
+        if (chatGptPairingSeconds <= 0) chatGptPairingCode = null
         eyeOverlayRunning = EyeOverlayService.isShowing
         skipAdEnabled = YoutubeSkipAd.isEnabled(this)
         skipAdPressCount = YoutubeSkipAd.pressCount(this)
@@ -358,6 +366,18 @@ class MainActivity : ComponentActivity() {
     private fun onRecheckUpdate() {
         UpdateManager.checkNow(this)
         refreshAll()
+    }
+
+    private fun generateChatGptCode() {
+        chatGptPairingCode = ChatGptOAuth.generatePairingCode()
+        chatGptPairingSeconds = ChatGptOAuth.pairingSecondsLeft()
+    }
+
+    private fun revokeChatGpt() {
+        ChatGptOAuth.revokeAll(this)
+        chatGptPairingCode = null
+        chatGptPairingSeconds = 0
+        Toast.makeText(this, "ChatGPT OAuth 연결이 폐기되었습니다", Toast.LENGTH_SHORT).show()
     }
 
     // --- Per-AI named tokens (step 7: identity)
