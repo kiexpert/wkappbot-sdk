@@ -105,7 +105,12 @@ jobs:
 
   build-apk:
     name: Build debug APK (ubuntu-latest)
-    needs: fetch-cloudflared
+    needs: [fetch-cloudflared, check-release-secret]
+    # PR builds use ephemeral keys for tests only. Every distributable APK
+    # from main MUST use the persisted keystore, never an ephemeral runner key.
+    if: >-
+      always() && needs.fetch-cloudflared.result == 'success' &&
+      (github.ref != 'refs/heads/main' || needs.check-release-secret.outputs.has_keystore == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -129,8 +134,46 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Restore persistent signing identity for distributable debug APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          KS: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+        run: |
+          set -euo pipefail
+          [ -n "$KS" ] || { echo "::error::Missing persistent signing key"; exit 1; }
+          printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
       - name: Build debug APK
+        env:
+          ANDROID_RELEASE_KEYSTORE_PATH: ${{ github.ref == 'refs/heads/main' && format('{0}/release.keystore', runner.temp) || '' }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
         run: gradle assembleDebug --no-daemon
+
+      - name: Verify distributable debug APK uses persistent signing certificate
+        if: github.ref == 'refs/heads/main'
+        env:
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          expected=$(keytool -exportcert -alias release \
+            -keystore "$RUNNER_TEMP/release.keystore" \
+            -storepass "$ANDROID_RELEASE_KEY_PASSWORD" 2>/dev/null | sha256sum | awk '{print $1}')
+          apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          [ -x "$apksigner" ] || { echo "::error::Android apksigner missing"; exit 1; }
+          apk=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+          [ -n "$apk" ] || exit 1
+          actual=$("$apksigner" verify --print-certs "$apk" | \
+            sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+          [ "${actual,,}" = "${expected,,}" ] || {
+            echo "::error::Debug APK was NOT signed with the permanent release key"
+            exit 1
+          }
+          echo "Stable-signer debug APK verified"
+
+      - name: Remove decrypted signing key
+        if: always() && github.ref == 'refs/heads/main'
+        run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -516,8 +559,8 @@ jobs:
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
-      (needs.build-release-apk.result == 'success' || needs.build-release-apk.result == 'skipped') &&
-      (needs.upgrade-proof.result == 'success' || needs.upgrade-proof.result == 'skipped')
+      needs.build-release-apk.result == 'success' &&
+      needs.upgrade-proof.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
