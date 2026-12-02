@@ -1,3 +1,9 @@
+# Operational findings: android-appbot/cloudflare-gateway/DEPLOYMENT.md
+# A valid token (HTTP 200) does not establish account or Worker write access.
+# Empty /accounts results are not proof of account mismatch or missing roles.
+# Account-owned and user-owned tokens have different verification endpoints.
+# Both Wrangler and direct upload returned 403 in run 46881870566.
+# Do not repeat identical deployments or expose credentials; verify token scope first.
 name: AppBot Cloudflare gateway
 on:
   workflow_dispatch:
