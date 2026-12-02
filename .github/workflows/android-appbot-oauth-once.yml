@@ -109,6 +109,30 @@ jobs:
               reason=next((v for k,v in token_headers.items() if k.lower()=="x-appbot-vault-reason"),"not_reported")
               print("vault_error_category="+reason if reason.replace("_","").replace("-","").replace(":","").isalnum() else "vault_error_category=unavailable",flush=True)
           need("encrypted private GitHub vault persisted",vault_state=="stored")
+          # Read back only the ciphertext file metadata. No token values in logs.
+          import re
+          vault_root="https://api.github.com/repos/kiexpert/personal-docs/contents/appbot/auth/v1"
+          def github_index(url):
+              for key in ("TOKEN_A","TOKEN_B","TOKEN_C"):
+                  token=os.environ.get(key,"").strip().lstrip("\ufeff").strip()
+                  if not token: continue
+                  try:
+                      request=urllib.request.Request(url,headers={"Authorization":"Bearer "+token,
+                          "Accept":"application/vnd.github+json","Cache-Control":"no-cache"})
+                      with urllib.request.urlopen(request,timeout=10) as response:
+                          return json.loads(response.read())
+                  except (urllib.error.URLError, UnicodeError, TimeoutError): continue
+              return None
+          devices=github_index(vault_root+"?ref=main")
+          matched=False
+          if isinstance(devices,list):
+              for directory in devices:
+                  if directory.get("type")!="dir" or not re.fullmatch("[a-f0-9]{24}",directory.get("name","")): continue
+                  entries=github_index(vault_root+"/"+directory["name"]+"?ref=main")
+                  if isinstance(entries,list) and any(e.get("name")==client+".json" and e.get("type")=="file" for e in entries):
+                      matched=True
+                      break
+          need("encrypted session visible in private repository",matched)
           print("SUCCESS: owner-authorized MCP and persistent managed OAuth session",flush=True)
           PY
           unset APPBOT_PAIRING_CODE
