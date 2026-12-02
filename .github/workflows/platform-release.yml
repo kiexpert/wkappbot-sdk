@@ -332,7 +332,7 @@ jobs:
           cd "$fx/repo"
           echo "WINDOWS-CARD BEGIN"
           rc=0; timeout 120 "$core" eye tick > "$RUNNER_TEMP/card.out" 2> "$RUNNER_TEMP/card.err" || rc=$?
-          tr -d '\r' < "$RUNNER_TEMP/card.out"
+          tr -d '\r' < "$RUNNER_TEMP/card.out" | head -4
           echo "WINDOWS-CARD END rc=$rc; stderr:"; tr -d '\r' < "$RUNNER_TEMP/card.err" | head -5
       - name: REQUIRED core --version and skill read on-load (120 s budget each)
         shell: pwsh
