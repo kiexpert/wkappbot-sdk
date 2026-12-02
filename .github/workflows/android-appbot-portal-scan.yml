@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/android-appbot-portal-scan.yml'
+      - 'android-appbot/portal-request.json'
+concurrency:
+  group: wkappbot-owner-portal
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
