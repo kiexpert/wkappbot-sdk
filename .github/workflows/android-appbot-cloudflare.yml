@@ -36,124 +36,38 @@ jobs:
           account=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -er '.result | if length == 1 then .[0].id else error("Set account ID explicitly") end')
           echo "::add-mask::$account"
           echo "CLOUDFLARE_ACCOUNT_ID=$account" >> "$GITHUB_ENV"
-      - name: Diagnose Cloudflare permissions
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        run: |
-          set -eu
-          for path in user/tokens/verify accounts "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"; do
-            code=$(curl -sS -o "$RUNNER_TEMP/cf-check.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$path")
-            echo "Cloudflare endpoint ${path##*/}: HTTP $code"
-            jq -c '{success,errors:[.errors[]? | {code,message}]}' "$RUNNER_TEMP/cf-check.json"
-          done
-          rm -f "$RUNNER_TEMP/cf-check.json"
-      - name: Diagnose each configured Cloudflare token
-        env:
-          TOKEN_PRIMARY: ${{ secrets.CFLARE_TOKEN }}
-          TOKEN_SECONDARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          ACCOUNT_SECRET: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          ACCOUNT_VAR: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          if [ -n "$ACCOUNT_SECRET" ] && [ -n "$ACCOUNT_VAR" ] && [ "$ACCOUNT_SECRET" != "$ACCOUNT_VAR" ]; then
-            echo "::warning::Account ID secret and variable disagree"
-          fi
-          for label in CFLARE_TOKEN CLOUDFLARE_API_TOKEN; do
-            if [ "$label" = CFLARE_TOKEN ]; then token="$TOKEN_PRIMARY"; else token="$TOKEN_SECONDARY"; fi
-            if [ -z "$token" ]; then echo "$label: absent"; continue; fi
-            echo "::add-mask::$token"
-            echo "$label: present"
-            for endpoint in user/tokens/verify accounts "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"; do
-              result="$RUNNER_TEMP/cf-diagnostic-$label.json"
-              code=$(curl -sS --max-time 20 -o "$result" -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/$endpoint")
-              case "$endpoint" in
-                user/tokens/verify) name=token_verify ;;
-                accounts) name=account_list ;;
-                */workers/scripts) name=workers_list ;;
-                */workers/subdomain) name=workers_subdomain ;;
-              esac
-              echo "$label $name HTTP $code"
-              jq -c '{success, errors:[.errors[]? | {code,message}], account_count:(if (.result|type)=="array" then (.result|length) else null end), result_status:(if (.result|type)=="object" then .result.status else null end)}' "$result" || true
-              if [ "$name" = account_list ] && [ "$code" = 200 ]; then
-                jq -r --arg id "$CLOUDFLARE_ACCOUNT_ID" '.result | map(.id==$id) | any | tostring' "$result" | sed "s/^/$label configured_account_present=/"
-              fi
-            done
-          done
-          if [ -n "$TOKEN_PRIMARY" ] && [ -n "$TOKEN_SECONDARY" ]; then
-            if [ "$TOKEN_PRIMARY" = "$TOKEN_SECONDARY" ]; then echo "Token values are identical"; else echo "Token values differ"; fi
-          fi
-      - name: Diagnose current token type and Workers deployment API
+      - name: Verify existing Worker and Cloudflare access
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        shell: bash
         run: |
           set -euo pipefail
-          # Account-owned tokens are scoped to an account. The /accounts listing
-          # is a user-token API and must not be used as an authorization verdict.
-          for path in "accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp/deployments" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp"; do
-            result="$RUNNER_TEMP/cf-token-check.json"
-            code=$(curl -sS --max-time 20 -o "$result" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$path")
-            case "$path" in
-              */tokens/verify) label=account_token_verify ;;
-              */deployments) label=worker_deployments ;;
-              *) label=worker_detail ;;
+          echo "Target: existing wkappbot-mcp Worker; no resource creation requested"
+          for endpoint in \
+            "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp" \
+            "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/services/wkappbot-mcp" \
+            "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp/deployments"; do
+            output="$RUNNER_TEMP/cf-worker-response.json"
+            status=$(curl --silent --show-error --max-time 20 -o "$output" -w '%{http_code}' \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/$endpoint")
+            case "$endpoint" in
+              */deployments) label=deployments ;;
+              */services/*) label=service ;;
+              *) label=script ;;
             esac
-            echo "$label HTTP $code"
-            jq -c '{success, errors:[.errors[]? | {code,message}], token_status:(if (.result|type)=="object" then .result.status else null end)}' "$result" || true
+            echo "existing_worker_$label HTTP $status"
+            jq -c '{success,errors:[.errors[]? | {code,message}]}' "$output" || true
           done
-      - name: Diagnose token format, account resource and assigned policies
-        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
-        env:
-          ACCOUNT_SECRET: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          ACCOUNT_VAR: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set -euo pipefail
-          # Never echo the credential or account ID. Prefix class alone is safe.
-          case "$CLOUDFLARE_API_TOKEN" in
-            cfat_*) echo "token_format=account-owned-new" ;;
-            cfut_*) echo "token_format=user-owned-new" ;;
-            cfoat_*) echo "token_format=wrangler-oauth" ;;
-            cfk_*) echo "token_format=global-api-key-not-bearer" ;;
-            *) echo "token_format=legacy-or-unrecognized" ;;
-          esac
-          if [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]]; then echo "account_id_format=valid"; else echo "account_id_format=INVALID"; fi
-          if [ -n "$ACCOUNT_SECRET" ]; then echo "account_id_source=secret"; elif [ -n "$ACCOUNT_VAR" ]; then echo "account_id_source=variable"; else echo "account_id_source=missing"; fi
-
-          probe() {
-            local label="$1" path="$2" out="$RUNNER_TEMP/cf-extra-$1.json" code
-            code=$(curl -sS --max-time 20 -o "$out" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$path")
-            echo "$label HTTP $code"
-            jq -c '{success,errors:[.errors[]? | {code,message}]}' "$out" || true
-          }
-          probe selected_account "accounts/$CLOUDFLARE_ACCOUNT_ID"
-          probe worker_services "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/services"
-
-          # A token verification response contains its ID, not its permissions.
-          # A separate token-details API may be denied if API Tokens Read is absent.
-          probe token_self_verify user/tokens/verify
-          token_id=$(jq -r 'if .success==true then .result.id // empty else empty end' "$RUNNER_TEMP/cf-extra-token_self_verify.json")
-          if [[ "$token_id" =~ ^[a-fA-F0-9]{32}$ ]]; then
-            probe token_policy_read "user/tokens/$token_id"
-            if jq -e '.success==true and (.result.policies|type=="array")' "$RUNNER_TEMP/cf-extra-token_policy_read.json" >/dev/null; then
-              jq -c '{token_role_names:([.result.policies[]?.permission_groups[]?.name] | unique), allow_policies:([.result.policies[]?|select(.effect=="allow")]|length), deny_policies:([.result.policies[]?|select(.effect=="deny")]|length)}' "$RUNNER_TEMP/cf-extra-token_policy_read.json"
-              jq -r --arg id "$CLOUDFLARE_ACCOUNT_ID" '[.result.policies[]?.resources // {} | keys[]] | any(contains($id)) | "token_policy_mentions_configured_account=\(.)"' "$RUNNER_TEMP/cf-extra-token_policy_read.json"
-            else
-              echo "token_policy_visibility=unavailable (not a deployment-permission verdict)"
-            fi
-          else
-            echo "token_self_id=unavailable"
-          fi
-      - name: Deploy if configured
+      - name: Deploy updated code to existing Worker
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
+        shell: bash
         run: |
-          set -eu
-          if npx --yes wrangler@4 deploy; then exit 0; fi
-          echo "Trying official Workers script upload API"
-          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp"
-          printf '%s' '{"main_module":"index.js","compatibility_date":"2026-11-01"}' > "$RUNNER_TEMP/worker-metadata.json"
-          code=$(curl -sS -o "$RUNNER_TEMP/worker-upload.json" -w '%{http_code}' -X PUT "$api" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -F "metadata=@$RUNNER_TEMP/worker-metadata.json;type=application/json" -F "index.js=@src/index.js;type=application/javascript+module")
-          echo "Worker upload HTTP $code"
-          jq -c '{success,errors:[.errors[]? | {code,message}]}' "$RUNNER_TEMP/worker-upload.json"
-          jq -e '.success == true' "$RUNNER_TEMP/worker-upload.json" >/dev/null
-          curl -fsS -X POST "$api/subdomain" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data '{"enabled":true}' | jq -e '.success == true'
+          set -euo pipefail
+          # This Worker was created by the owner. Editor permission is sufficient
+          # for deployments to existing Workers per Cloudflare Workers docs.
+          # Do not hide failure behind a second equivalent API attempt.
+          npx --yes wrangler@4 deploy --name wkappbot-mcp
       - name: Verify deployed endpoint
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: curl --fail --retry 5 --retry-delay 5 https://wkappbot-mcp.kiexpert.workers.dev/health
