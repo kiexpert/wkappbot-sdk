@@ -43,7 +43,7 @@ jobs:
               def redirect_request(self, req, fp, code, msg, headers, newurl): return None
           op=urllib.request.build_opener(NoRedirect)
           def req(path, method="GET", data=None, typ="application/json", bearer=None):
-              hdr={"Accept":"application/json, text/event-stream"}
+              hdr={"Accept":"application/json, text/event-stream","User-Agent":"curl/8.5.0"}
               if data is not None: hdr["Content-Type"]=typ
               if bearer: hdr["Authorization"]="Bearer "+bearer
               q=urllib.request.Request(B+path, data=data, headers=hdr, method=method)
