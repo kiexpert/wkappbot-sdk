@@ -1,3 +1,19 @@
+# Current connection architecture — 2026-12-02
+
+**New:** fixed HTTPS Worker + outbound authenticated Android WebSocket. No quick-tunnel hostname or custom DNS is needed for the new path.
+
+- Worker: `https://wkappbot-mcp.kiexpert.workers.dev/mcp`
+- Device WebSocket: `wss://wkappbot-mcp.kiexpert.workers.dev/device/connect` (outbound from Android only)
+- Cloudflare: SQLite-backed `DeviceConnection` Durable Object with hibernating WebSocket, one active owner phone, up to 16 in-flight MCP/OAuth HTTP requests, bounded 25-second timeouts. No credential-based enrollment endpoint.
+- Phone: generates 256-bit device key and Device ID, encrypts the key with Android Keystore, shows its ID and a copy-key button in **Settings > Cloudflare 고정 연결**, then connects only after the owner taps the start button. Auto-reconnect with capped backoff; MCP kill switch stops the bridge.
+- **One-time trusted key provisioning** (required to prevent an attacker registering their phone first): owner copies the 64-character key on Android and saves it in GitHub SDK repository Actions Secret **`APPBOT_DEVICE_KEY`**. On the branch `feat/android-chatgpt-oauth`, the Cloudflare workflow deploys the key as Worker Secret `DEVICE_KEY` without printing it. The device must then connect from Settings. This does not need `APPBOT_DEVICE_ORIGIN`, any tunnel URL, or DNS registration.
+- Worker denies a wrong device key or spoofed device ID, reports `deviceOnline` on public `GET /health`, and fails closed when offline. Device WebSocket never bypasses the original phone's bearer/OAuth/owner-approval checks.
+- Real Worker deployment with DO and 11 Node tests: [Actions run 46895086869](https://github.com/kiexpert/wkappbot-sdk/actions/runs/46895086869). At that run the secret **was absent** and the phone remained disconnected. CI tests use a mock device; no real handset remote MCP pass yet.
+- Android debug APK including the new UI/WS client needs build and owner installation. Existing debug/release packages are signed differently, so do not silently switch packages.
+- `main` unchanged; PR #691 feature branch only.
+
+---
+
 # Live state — 2026-12-02
 
 **Worker code deployment now succeeds** on the owner's existing `wkappbot-mcp`.
