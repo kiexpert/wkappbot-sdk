@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Full owner-approved OAuth -> MCP flow, exercised against a real Android emulator.
+Run only with APPBOT_PAIRING_CODE set by the device UI. Never print credentials.
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+if not os.getenv("APPBOT_PAIRING_CODE"):
+    print("SKIP: pairing code not provided; emulator-only probe")
+    sys.exit(0)
+
+BASE = "http://127.0.0.1:8765"
+REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
+PAIRING = os.environ["APPBOT_PAIRING_CODE"]
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect)
+checks = 0
+
+
+def req(path, method="GET", data=None, token=None):
+    headers = {"Accept": "application/json, text/event-stream"}
+    if data is not None:
+        if isinstance(data, dict):
+            data = urllib.parse.urlencode(data).encode()
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+        elif isinstance(data, str):
+            data = data.encode()
+        else:
+            headers["Content-Type"] = "application/json"
+    if token is not None:
+        headers["Authorization"] = "Bearer " + token
+    request = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+    try:
+        with opener.open(request, timeout=10) as response:
+            return response.status, dict(response.headers), response.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read().decode()
+
+
+def check(name, condition):
+    global checks
+    assert condition, "FAIL: " + name
+    checks += 1
+    print("PASS:", name, flush=True)
+
+
+code, _, body = req("/.well-known/oauth-protected-resource")
+meta = json.loads(body)
+check("protected resource metadata", code == 200 and meta["resource"] == BASE + "/mcp"
+      and BASE in meta["authorization_servers"])
+
+code, _, body = req("/.well-known/oauth-authorization-server")
+auth = json.loads(body)
+check("authorization metadata", code == 200 and auth["issuer"] == BASE
+      and "S256" in auth["code_challenge_methods_supported"]
+      and auth["token_endpoint_auth_methods_supported"] == ["none"])
+
+bad = json.dumps({"redirect_uris": ["https://evil.example/steal"]}).encode()
+check("DCR rejects malicious redirect", req("/register", "POST", bad)[0] == 400)
+
+registration = json.dumps({
+    "redirect_uris": [REDIRECT],
+    "token_endpoint_auth_method": "none",
+    "grant_types": ["authorization_code", "refresh_token"],
+}).encode()
+status, _, body = req("/register", "POST", registration)
+client_id = json.loads(body)["client_id"]
+check("DCR registers ChatGPT redirect", status == 201 and client_id.startswith("appbot_"))
+
+verifier = "v" * 64
+challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+auth_params = {
+    "response_type": "code", "client_id": client_id,
+    "redirect_uri": REDIRECT, "code_challenge": challenge,
+    "code_challenge_method": "S256", "resource": BASE + "/mcp",
+    "scope": "appbot:control offline_access", "state": "test-state",
+}
+
+def authorize(method, extras=None):
+    params = dict(auth_params)
+    params.update(extras or {})
+    if method == "GET":
+        return req("/authorize?" + urllib.parse.urlencode(params))
+    return req("/authorize", "POST", params)
+
+
+check("reject missing PKCE", authorize("GET", {"code_challenge": ""})[0] == 400)
+check("reject wrong resource", authorize("GET", {"resource": "https://evil.example"})[0] == 400)
+check("reject unknown client", authorize("GET", {"client_id": "unknown"})[0] == 400)
+check("reject excessive scope", authorize("GET", {"scope": "admin"})[0] == 400)
+status, _, html = authorize("GET")
+check("owner approval form", status == 200 and "one-time" in html.lower())
+check("wrong owner code rejected", authorize("POST", {"owner_code": "incorrect"})[0] == 403)
+status, headers, _ = authorize("POST", {"owner_code": PAIRING})
+location = headers.get("Location", "")
+parsed = urllib.parse.urlparse(location)
+response_params = urllib.parse.parse_qs(parsed.query)
+grant_code = response_params.get("code", [""])[0]
+check("physical owner approval redirect", status == 302 and location.startswith(REDIRECT)
+      and response_params.get("state") == ["test-state"]
+      and response_params.get("iss") == [BASE] and len(grant_code) == 64)
+check("owner code cannot be reused", authorize("POST", {"owner_code": PAIRING})[0] == 403)
+
+token_params = {"grant_type": "authorization_code", "client_id": client_id,
+                "code": grant_code, "redirect_uri": REDIRECT,
+                "code_verifier": verifier, "resource": BASE + "/mcp"}
+status, _, body = req("/token", "POST", token_params)
+tokens = json.loads(body)
+access = tokens["access_token"]
+refresh = tokens["refresh_token"]
+check("PKCE code exchange", status == 200 and len(access) == 64 and len(refresh) == 64)
+check("authorization code replay denied", req("/token", "POST", token_params)[0] == 400)
+
+def mcp(token=None, method="tools/list", params=None):
+    payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
+                          "params": params or {}}).encode()
+    return req("/mcp", "POST", payload, token)
+
+status, headers, _ = mcp()
+check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
+check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
+status, _, body = mcp(access)
+check("authenticated tools/list", status == 200 and
+      len(json.loads(body)["result"]["tools"]) == 6)
+status, _, body = mcp(access, "initialize", {
+    "protocolVersion": "2025-11-25",
+    "clientInfo": {"name": "chatgpt-ci", "version": "1"},
+    "capabilities": {},
+})
+check("modern MCP initialize negotiation", status == 200 and
+      json.loads(body)["result"]["protocolVersion"] == "2025-11-25")
+status, _, body = mcp(access, "ping")
+check("MCP ping", status == 200 and json.loads(body)["result"] == {})
+check("GET /mcp correctly reports unsupported SSE", req("/mcp")[0] == 405)
+status, _, body = mcp(access, "tools/call", {
+    "name": "a11y_find", "arguments": {"query": "__appbot_oauth_probe_not_found__"}
+})
+check("authenticated read-only tools/call", status == 200 and
+      "result" in json.loads(body))
+
+status, _, health = req("/health")
+check("health does not leak secrets", status == 200 and
+      all(value not in health for value in (PAIRING, access, refresh, grant_code)))
+
+refresh_args = {"grant_type": "refresh_token", "client_id": client_id,
+                "refresh_token": refresh, "resource": BASE + "/mcp"}
+status, _, body = req("/token", "POST", refresh_args)
+new_access = json.loads(body)["access_token"]
+check("refresh rotation", status == 200 and new_access != access)
+check("old refresh replay rejected", req("/token", "POST", refresh_args)[0] == 400)
+check("old access revoked on refresh", mcp(access)[0] == 401)
+check("rotated access is valid", mcp(new_access)[0] == 200)
+
+# The owner revokes OAuth on the actual app Settings screen, not through an HTTP test hook.
+def tap_ui(tag):
+    subprocess.run(["adb", "shell", "uiautomator", "dump", "/sdcard/appbot-oauth-ui.xml"],
+                   check=True, stdout=subprocess.DEVNULL)
+    xml = subprocess.check_output(["adb", "shell", "cat", "/sdcard/appbot-oauth-ui.xml"]).decode()
+    tree = ET.fromstring(xml)
+    for element in tree.iter("node"):
+        if element.get("resource-id") == tag:
+            left, top, right, bottom = map(int, re.findall(r"\d+", element.get("bounds", "")))
+            subprocess.run(["adb", "shell", "input", "tap",
+                            str((left + right) // 2), str((top + bottom) // 2)], check=True)
+            return True
+    return False
+
+check("owner revoke button present", tap_ui("chatgpt_revoke_oauth"))
+check("owner revoke stops authenticated MCP", mcp(new_access)[0] == 401)
+print("ALL PASS:", checks, "OAuth + MCP end-to-end checks")

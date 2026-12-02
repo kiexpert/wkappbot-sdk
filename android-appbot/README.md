@@ -1,3 +1,40 @@
+## Persistent APK signing and in-place updates
+
+**Distributable APKs are always signed with the one repository-wide persistent
+Android release keystore** (stored only as GitHub Actions secrets). Both
+`kr.kivilab.appbot` (release) and `kr.kivilab.appbot.debug` (debug) use
+that same certificate from the first stable release onward. Their package
+names remain distinct. Every published build increments `versionCode`.
+
+The CI release job now refuses to publish if its keystore is missing, the
+upgrade proof fails, or the debug/release signing fingerprints differ.
+Untrusted or secret-free PR builds use throwaway debug signing **only for
+emulator tests**; they are NOT installable updates for the owner. Never install
+a PR debug artifact on a phone intended for continuing updates.
+
+Each package has its own signed-update manifest: `appbot-version.json`
+(release) and `appbot-debug-version.json` (debug). The in-app updater selects
+the one matching the currently installed package, downloads the APK, checks
+SHA-256, validates its Android package name and downgrade protection, then
+asks Android PackageInstaller to install it **over** the existing package.
+Android may require one system install confirmation but retains app-private
+data and user-granted settings on a same-package, same-signer update. The
+upgrade-proof CI also verifies preserved private app data on debug
+`adb install -r`.
+
+**One-time compatibility limit:** an older debug APK signed with a previous
+ephemeral GitHub runner key **cannot be upgraded in place** with the new
+persistent key. That signer cannot be recreated. Moving from that old build
+to the stable-signed debug package may require uninstalling the old debug
+package and granting accessibility once. All subsequent stable-signed
+updates preserve the package identity. A release and debug APK are separate
+Android packages; installing release does not migrate the debug app's
+permissions/data.
+
+Silent, user-confirmation-free APK installation is not available to ordinary
+sideloaded Android apps. The update check and download can run automatically;
+final installation is subject to Android's permission/confirmation rules.
+
 # WKAppBot Android (scaffold)
 
 Wisdom Kernel AppBot Reflex Driver. Minimal Kotlin app (Jetpack Compose, Material 3) that drives
@@ -75,6 +112,106 @@ else in this app uses, and is never read back for display once saved (only its l
 as a "is this the one I think it is" hint). A switch on the same card turns the named tunnel back
 off without discarding a saved token. CI only ever exercises the quick-tunnel path -- it has no
 real Cloudflare account to test against.
+
+## Fixed-address Cloudflare device bridge (preferred)
+
+The Android app can connect **outbound** to the single fixed MCP endpoint
+`https://wkappbot-mcp.kiexpert.workers.dev/mcp` without a custom domain,
+`trycloudflare.com` URL, static IP or inbound phone port.
+
+Setup once (the user must install the new APK containing this code):
+
+1. WKAppBot **Settings → Cloudflare 고정 연결** generates a cryptographic 256-bit
+   device key, keeps it encrypted using Android Keystore and displays its
+   derived Device ID. Tap **기기 연결키 복사**.
+2. Paste the copied 64-character lowercase hex key as GitHub Actions repository
+   Secret **`APPBOT_DEVICE_KEY`** under
+   [wkappbot-sdk Actions Secrets](https://github.com/kiexpert/wkappbot-sdk/settings/secrets/actions).
+   Never paste the device key in ChatGPT, commit it or publish it in CI logs.
+3. Run the `AppBot Cloudflare gateway` workflow on
+   `feat/android-chatgpt-oauth`. It securely provisions the private Worker
+   `DEVICE_KEY` secret from the GitHub secret without printing it.
+4. Turn on the local **MCP 서버**, then tap **고정 연결 시작** in Settings.
+   AppBot connects via outbound TLS WebSocket and automatically reconnects.
+   The status changes to `CONNECTED`; `GET /health` on the Worker reports
+   `transport=websocket`, `deviceOnline=true`.
+5. Use `https://wkappbot-mcp.kiexpert.workers.dev/mcp` in a supported OAuth
+   MCP client. Approval still requires the phone's **ChatGPT OAuth 연결**
+   one-time code. The phone continues to check bearer tokens and owns
+   accessibility actions; the Worker simply relays requests.
+
+The phone key is **not** a ChatGPT access token. It lets only this phone open
+the upstream WebSocket. A second, separate OAuth approval is required before
+any client can read or control the screen. The bridge is opt-in and shuts down
+with the app's MCP server kill switch; starting the app alone does not enable
+remote control. If the key has been exposed, rekey the phone and the Worker
+before using it again (not currently exposed as a one-click UI operation).
+
+Free Cloudflare Workers uses a SQLite-backed Durable Object to coordinate the
+hibernating WebSocket and bounded concurrent HTTP requests. Public `GET /health`
+exposes only bridge readiness, never device credentials or screen data.
+Tested gateway code lives in `android-appbot/cloudflare-gateway/`. A green
+gateway CI run alone does **not** prove the new APK has been installed on a
+physical phone or that OAuth tokens were issued.
+
+## ChatGPT OAuth connection (owner-approved)
+
+WKAppBot now supports OAuth 2.1 authorization code + PKCE-S256 and dynamic
+client registration, alongside its existing named Bearer tokens.
+
+1. Start the phone's MCP server and the preferred fixed-address device bridge
+   above. The old Cloudflare tunnel is still available as an alternative, but
+   its quick-tunnel URL changes on each restart.
+2. On ChatGPT **web**, if your account/workspace supports custom MCP servers,
+   create a connector using `https://wkappbot-mcp.kiexpert.workers.dev/mcp` and choose
+   OAuth. The server advertises /.well-known/oauth-protected-resource and
+   /.well-known/oauth-authorization-server, plus /register, /authorize, /token.
+3. When ChatGPT opens the authorization page, on your phone go to WKAppBot
+   Settings > ChatGPT OAuth 연결 > 승인 코드 생성, then enter the 24-character
+   one-time code into that browser page. It lasts five minutes and five attempts.
+4. ChatGPT gets a one-hour MCP-scoped access token and a rotating refresh token
+   (up to 30 days). Settings > ChatGPT 연결 폐기 revokes all issued OAuth tokens.
+
+Only recognized ChatGPT HTTPS callback URLs are permitted. OAuth token hashes
+are stored, never raw access/refresh tokens. Owner approval is mandatory, the
+existing device kill switch still stops all remote access, and the HTTP
+emulator tests cover registration, owner UI, PKCE, tools/list, read-only calls,
+token rotation and revocation. Debug CI uses localhost HTTP only; the real
+remote tunnel must be HTTPS.
+
+**Permission scope:** ChatGPT may read the current screen and trigger taps and
+text input through the accessibility service; approve only your own request.
+Custom MCP setup happens in ChatGPT on the web, not the mobile app.
+
+## Fixed Cloudflare Worker gateway (single phone)
+
+A stable Worker is deployed at `https://wkappbot-mcp.kiexpert.workers.dev/mcp`.
+The Worker proxies only a strict MCP/OAuth path allowlist to the owner's explicitly
+configured Cloudflare quick tunnel. The phone retains bearer verification, OAuth
+owner approval, PKCE, access-token storage, and all accessibility execution.
+OAuth discovery and resource/issuer parameters are translated to the stable Worker
+origin so ChatGPT does not need reconnecting just because the public *Worker* address
+is fixed. The phone's temporary quick tunnel must still be reconfigured if rotated.
+
+**Owner configuration:** Save the currently active phone tunnel **root URL**
+(`https://<id>.trycloudflare.com`, no `/mcp`) as GitHub Actions Secret
+`APPBOT_DEVICE_ORIGIN` in `kiexpert/wkappbot-sdk`, then run the
+`AppBot Cloudflare gateway` workflow on `feat/android-chatgpt-oauth`.
+The workflow deploys the source and securely synchronizes that URL into
+Cloudflare Worker secret `DEVICE_ORIGIN`. It never copies a bearer or OAuth
+token from the phone to GitHub; these still belong to the phone.
+
+The Worker reports `{"gateway":true,"configured":false}` on
+`GET /health` when the phone origin has not been configured. The workflow
+checks the unauthenticated MCP boundary: HTTP 503 until configured; HTTP 401
+from an active phone (no bearer). OAuth discovery must advertise the stable
+Worker issuer once the phone is connected. A public Worker health check by
+itself **does not prove** that an authenticated tool call has reached a phone.
+The gateway intentionally fails closed when its upstream is absent or invalid.
+
+Code and repeatable gateway tests:
+`android-appbot/cloudflare-gateway/src/index.js` and
+`android-appbot/cloudflare-gateway/test/gateway-test.mjs`.
 
 ## Auto-update
 

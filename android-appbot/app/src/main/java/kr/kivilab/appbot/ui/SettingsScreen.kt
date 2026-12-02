@@ -53,16 +53,17 @@ data class SessionUi(
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    chatGptPairingCode: String?,
+    chatGptPairingSeconds: Long,
+    onGenerateChatGptCode: () -> Unit,
+    onRevokeChatGpt: () -> Unit,
+    deviceBridgeState: String,
+    deviceBridgeId: String,
+    deviceBridgeError: String?,
+    onDeviceBridgeToggle: (Boolean) -> Unit,
+    onCopyDeviceBridgeKey: () -> Unit,
     endpoint: String,
     eventsEndpoint: String,
-    tunnelUrl: String?,
-    tunnelErrorText: String?,
-    namedTunnelIsSet: Boolean,
-    namedTunnelTokenSuffix: String,
-    namedTunnelEnabled: Boolean,
-    onNamedTunnelToggle: (Boolean) -> Unit,
-    onSaveNamedTunnelToken: (String) -> Unit,
-    onClearNamedTunnelToken: () -> Unit,
     tokens: List<TokenUi>,
     onCopyToken: (TokenUi) -> Unit,
     onAddToken: (name: String) -> Unit,
@@ -98,17 +99,9 @@ fun SettingsScreen(
             contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { ConnectionInfoCard(endpoint, eventsEndpoint, tunnelUrl, tunnelErrorText) }
-            item {
-                NamedTunnelCard(
-                    isSet = namedTunnelIsSet,
-                    tokenSuffix = namedTunnelTokenSuffix,
-                    enabled = namedTunnelEnabled,
-                    onToggle = onNamedTunnelToggle,
-                    onSaveToken = onSaveNamedTunnelToken,
-                    onClearToken = onClearNamedTunnelToken,
-                )
-            }
+            item { ConnectionInfoCard(endpoint, eventsEndpoint) }
+            item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
+            item { DeviceBridgeCard(deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
             items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
             item { AddTokenCard(onAddToken) }
@@ -139,7 +132,69 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String, tunnelUrl: String?, tunnelErrorText: String?) {
+private fun DeviceBridgeCard(
+    state: String,
+    id: String,
+    error: String?,
+    onToggle: (Boolean) -> Unit,
+    onCopyKey: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("device_bridge_card")) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Cloudflare 고정 연결", style = MaterialTheme.typography.titleMedium)
+            Text("기기 ID: $id", modifier = Modifier.testTag("device_bridge_id"))
+            Text("연결 상태: $state", modifier = Modifier.testTag("device_bridge_state"))
+            error?.let { Text("연결 오류: $it", style = MaterialTheme.typography.bodySmall) }
+            Text("고정 주소: https://wkappbot-mcp.kiexpert.workers.dev/mcp",
+                 style = MaterialTheme.typography.bodySmall)
+            Text("첫 연결: 아래 버튼으로 키를 복사한 뒤 GitHub Actions 비밀값 APPBOT_DEVICE_KEY에 등록하세요. 임시 터널과 별도 도메인은 필요 없습니다. 기기 키를 채팅에 붙여 넣지 마세요.",
+                 style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onCopyKey, modifier = Modifier.testTag("device_bridge_copy_key")) {
+                Text("기기 연결키 복사")
+            }
+            Button(onClick = { onToggle(state == "OFF" || state == "ERROR") },
+                   modifier = Modifier.testTag("device_bridge_toggle")) {
+                Text(if (state == "OFF" || state == "ERROR") "고정 연결 시작" else "고정 연결 중지")
+            }
+            Text("원격 접근은 이 버튼을 누른 후에만 시작하며 MCP 서버 중지 시 함께 종료됩니다.",
+                 style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun ChatGptPairingCard(
+    code: String?,
+    seconds: Long,
+    onGenerate: () -> Unit,
+    onRevoke: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("chatgpt_oauth_card")) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("ChatGPT OAuth 연결", style = MaterialTheme.typography.titleMedium)
+            Text("ChatGPT 웹에서 이 폰의 Cloudflare URL + /mcp를 등록한 후, 승인 화면이 열리면 이 폰에서 일회용 코드를 생성해 입력하세요. 화면 읽기와 터치, 입력 권한이 허용됩니다.",
+                style = MaterialTheme.typography.bodySmall)
+            if (code != null && seconds > 0) {
+                SelectionContainer {
+                    Text(code, style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.testTag("chatgpt_pairing_code"))
+                }
+                Text("유효 시간: $seconds 초 (한 번 사용하면 무효)", style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onGenerate, modifier = Modifier.testTag("chatgpt_generate_code")) {
+                    Text("승인 코드 생성")
+                }
+                TextButton(onClick = onRevoke, modifier = Modifier.testTag("chatgpt_revoke_oauth")) {
+                    Text("ChatGPT 연결 폐기")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.settings_connection_title), style = MaterialTheme.typography.titleMedium)
@@ -147,89 +202,6 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String, tunnelU
             SelectionContainer { Text(endpoint, style = MaterialTheme.typography.bodyMedium) }
             Text(stringResource(R.string.settings_events_endpoint_title), style = MaterialTheme.typography.bodySmall)
             SelectionContainer { Text(eventsEndpoint, style = MaterialTheme.typography.bodyMedium) }
-            if (tunnelUrl != null || tunnelErrorText != null) {
-                HorizontalDivider()
-                Text(stringResource(R.string.tunnel_title), style = MaterialTheme.typography.bodySmall)
-                tunnelUrl?.let { SelectionContainer { Text(it, style = MaterialTheme.typography.bodyMedium) } }
-                tunnelErrorText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun NamedTunnelCard(
-    isSet: Boolean,
-    tokenSuffix: String,
-    enabled: Boolean,
-    onToggle: (Boolean) -> Unit,
-    onSaveToken: (String) -> Unit,
-    onClearToken: () -> Unit,
-) {
-    var tokenInput by remember { mutableStateOf("") }
-    var guideExpanded by remember { mutableStateOf(false) }
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.settings_named_tunnel_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = onToggle,
-                    modifier = Modifier.testTag("settings_named_tunnel_switch"),
-                )
-            }
-            Text(stringResource(R.string.settings_named_tunnel_hint), style = MaterialTheme.typography.bodySmall)
-            if (isSet) {
-                Text(
-                    stringResource(R.string.settings_named_tunnel_set_status, tokenSuffix),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-                TextButton(onClick = onClearToken, modifier = Modifier.testTag("settings_named_tunnel_clear_button")) {
-                    Text(stringResource(R.string.settings_named_tunnel_clear_button))
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = tokenInput,
-                        onValueChange = { tokenInput = it },
-                        label = { Text(stringResource(R.string.settings_named_tunnel_token_label)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = {
-                            if (tokenInput.isNotBlank()) { onSaveToken(tokenInput); tokenInput = "" }
-                        }),
-                        modifier = Modifier.weight(1f).testTag("settings_named_tunnel_token_field"),
-                    )
-                    Button(
-                        onClick = { if (tokenInput.isNotBlank()) { onSaveToken(tokenInput); tokenInput = "" } },
-                        modifier = Modifier.testTag("settings_named_tunnel_save_button"),
-                    ) {
-                        Text(stringResource(R.string.settings_named_tunnel_save_button))
-                    }
-                }
-            }
-            TextButton(
-                onClick = { guideExpanded = !guideExpanded },
-                modifier = Modifier.testTag("settings_named_tunnel_guide_toggle"),
-            ) {
-                Text(stringResource(R.string.settings_named_tunnel_guide_title))
-            }
-            if (guideExpanded) {
-                Text(stringResource(R.string.settings_named_tunnel_guide_steps), style = MaterialTheme.typography.bodySmall)
-            }
         }
     }
 }

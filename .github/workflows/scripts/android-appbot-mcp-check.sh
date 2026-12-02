@@ -279,6 +279,30 @@ print('health check ok:', h)
 "
 echo "PASS: 401 without token, six tools with token, /health ok and token-free"
 
+# OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
+# exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
+# Never print the temporary code, OAuth access/refresh tokens or browser redirect code.
+tap_by_resid_required "home_settings_button"
+sleep 1
+tap_by_resid_required "chatgpt_generate_code"
+sleep 1
+adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
+PAIRING_CODE="$(adb shell cat /sdcard/appbot-oauth-ui.xml | python3 -c '
+import xml.etree.ElementTree as ET, sys
+root=ET.fromstring(sys.stdin.read())
+for item in root.iter("node"):
+    if item.get("resource-id") == "chatgpt_pairing_code":
+        text=item.get("text", "")
+        if len(text)==24 and all(ch in "0123456789abcdef" for ch in text):
+            print(text, end="")
+        break
+')"
+[ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
+APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
+unset PAIRING_CODE
+tap_by_resid_required "settings_back_button"
+echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
+
 # AppBot Eye floating overlay: grant SYSTEM_ALERT_WINDOW the same way other ungrantable-by-dialog
 # permissions are pre-granted in this script (appops set), since there is no runtime request
 # dialog for this one -- only the system Settings screen can grant it, which MainActivity's own
@@ -426,7 +450,13 @@ sleep 1
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
 tap_by_resid_required "home_settings_button"
 sleep 1
-tap_by_resid "settings_add_token_field" || { echo "FAIL: settings_add_token_field not found"; exit 1; }
+FOUND_ADD_FIELD=""
+for i in $(seq 1 7); do
+  if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; break; fi
+  adb shell input swipe 540 2100 540 500 300
+  sleep 1
+done
+[ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
 adb shell input text "proof-second"
 tap_by_resid_required "settings_add_token_button"
 sleep 1
@@ -455,7 +485,13 @@ assert h['tokenCount'] >= 2, h['tokenCount']
 print('PASS: two tokens show as two named sessions ->', names)
 "
 
-tap_by_resid_required "token_revoke_proof-second"
+FOUND_REVOKE=""
+for i in $(seq 1 7); do
+  if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
+  adb shell input swipe 540 500 540 2100 300
+  sleep 1
+done
+[ -n "$FOUND_REVOKE" ] || { echo "FAIL: token_revoke_proof-second not found after scrolling"; exit 1; }
 sleep 1
 REVOKED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" --data "$INIT_BODY" "$URL")"
 echo "tools call with revoked second token -> HTTP $REVOKED_CODE"
@@ -488,110 +524,27 @@ for n in ET.parse('ui.xml').iter('node'):
   sleep 1
 done
 [ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Settings screen even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
-[ "$UPDATE_BUTTON_ENABLED" = "false" ] || { echo "FAIL: expected settings_update_install_button to be disabled (no update available), enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
-echo "PASS: settings_update_install_button is disabled when already on the latest version"
+[ "$UPDATE_BUTTON_ENABLED" = "true" ] || { echo "FAIL: manual reinstall should be enabled even with no newer release, enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
+echo "PASS: settings_update_install_button permits deliberate reinstall of the latest version"
 
 tap_by_resid_required "settings_back_button"
 sleep 1
 
-# Remote connection: toggle the switch via the real UI (the same ProcessBuilder/parsing path a
-# real phone uses), then prove the public tunnel end to end from the runner (outside the emulator).
-#
-# Real failure, PR 671's own run 46273189090: "quick tunnel provisioning failed with status 429"
-# -- trycloudflare.com's own unauthenticated provisioning endpoint is rate-limited across every
-# caller sharing a runner's egress IP, not something this app's code controls. TunnelManager.start
-# now retries that specific failure internally with backoff (30s/60s/120s/240s + jitter, see its
-# own doc comment) before giving up, so poll long enough to actually see that play out (worst case
-# ~5 attempts x 30s registration-wait + ~450s of backoff =~ 10 minutes) rather than the old 40s.
-# Per the Cloudflare free-tier spec (step 3): if every attempt still 429s, SKIP only the
-# tunnel-dependent checks below with a clear line, and let the rest of this script's checks (which
-# don't depend on the tunnel) keep running, so the PR is judged on its own code, not on an
-# external rate limit.
-tap_by_resid_required "home_tunnel_switch"
-TUNNEL_URL=""
-TUNNEL_SKIPPED=""
-for i in $(seq 1 150); do
-  H="$(curl -s "http://127.0.0.1:8765/health")"
-  STATE="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("state",""))' 2>/dev/null || true)"
-  TUNNEL_URL="$(printf '%s' "$H" | python3 -c 'import json,sys; u=json.load(sys.stdin).get("tunnel",{}).get("url"); print(u or "")' 2>/dev/null || true)"
-  echo "tunnel state: ${STATE:-?} (poll $i/150, ~$((i * 5))s elapsed)"
-  [ "$STATE" = "RUNNING" ] && [ -n "$TUNNEL_URL" ] && break
-  if [ "$STATE" = "ERROR" ]; then
-    ERR="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("error"))')"
-    case "$ERR" in
-      *"rate-limited (429)"*)
-        TUNNEL_SKIPPED=1
-        echo "SKIP: trycloudflare 429 after retries -- $ERR"
-        ;;
-      *)
-        echo "FAIL: tunnel reported ERROR: $ERR"
-        exit 1
-        ;;
-    esac
-    break
-  fi
-  sleep 5
-done
-if [ -z "$TUNNEL_SKIPPED" ] && [ -z "$TUNNEL_URL" ]; then
-  echo "FAIL: no tunnel URL within $((150 * 5))s"
+# Public remote connectivity is served by the fixed Cloudflare Worker + owner-initiated
+# DeviceBridge WebSocket. The obsolete Quick/Named Tunnel controls were intentionally
+# removed from the UI. Assert there is no tunnel switch or named-tunnel setup field.
+# Local MCP and OAuth functionality was already tested above. The actual remote bridge
+# requires a provisioned owner device key; this emulator has no such secret, so it must
+# NOT falsely report a public authenticated connection as proven.
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1
+if grep -Eq 'resource-id="(home_tunnel_switch|consent_tunnel_switch|settings_named_tunnel_switch)"' ui.xml; then
+  echo "FAIL: obsolete tunnel UI control is still present"
   exit 1
 fi
-
-if [ -z "$TUNNEL_SKIPPED" ]; then
-  echo "tunnel URL: $TUNNEL_URL"
-
-  # A freshly minted trycloudflare.com subdomain can take a moment to become resolvable from the
-  # runner's own (real, non-Android) network -- wait for that before the curl-through-tunnel
-  # checks, rather than letting the first curl's exit 6 (couldn't resolve host) kill the script.
-  TUNNEL_HOST="$(printf '%s' "$TUNNEL_URL" | sed -E 's#^https?://##; s#/.*##')"
-  for i in $(seq 1 20); do
-    python3 -c "import socket; socket.gethostbyname('$TUNNEL_HOST')" 2>/dev/null && break
-    echo "waiting for $TUNNEL_HOST to resolve from the runner ($i/20)..."
-    sleep 1
-  done
-
-  # Cloudflare can serve the new hostname before the tunnel's own edge connection has finished
-  # registering (observed: HTTP 530, Cloudflare's own "origin unreachable" response) -- retry the
-  # first real request through it for a few seconds. If it never clears, dump cloudflared's own
-  # live output (/health's tunnel.lastOutput) so a real connection failure is diagnosable instead
-  # of guessed at -- reaching RUNNING only means the URL line matched, not that the edge
-  # connection cloudflared needs is actually up yet.
-  CODE=""
-  for i in $(seq 1 15); do
-    CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$TUNNEL_URL/mcp")"
-    [ "$CODE" = "401" ] && break
-    echo "tools/list through tunnel -> HTTP $CODE, retrying ($i/15)..."
-    sleep 1
-  done
-  if [ "$CODE" != "401" ]; then
-    echo "--- cloudflared live output (tunnel.lastOutput) ---"
-    curl -s "http://127.0.0.1:8765/health" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("tunnel",{}).get("lastOutput",""))'
-    echo "--- end cloudflared live output ---"
-  fi
-  echo "tools/list through tunnel without token -> HTTP $CODE"
-  [ "$CODE" = "401" ] || { echo "FAIL: expected 401 through the tunnel without a bearer token"; exit 1; }
-
-  TOUT="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY" "$TUNNEL_URL/mcp")"
-  TCOUNT="$(printf '%s' "$TOUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
-  [ "$TCOUNT" = "6" ] || { echo "FAIL: expected 6 tools through the tunnel, got $TCOUNT"; exit 1; }
-
-  THEALTH="$(curl -s "$TUNNEL_URL/health")"
-  echo "GET /health through tunnel -> $THEALTH"
-  printf '%s' "$THEALTH" | TOKEN="$TOKEN" python3 -c "
-import json, os, sys
-h = json.load(sys.stdin)
-assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health through the tunnel'
-"
-  echo "PASS: remote connection proven end to end through the public tunnel URL (401 without token, six tools and token-free /health with it)"
-fi
-
-# Cloudflare free-tier relay spec (step 3): CI uses at most one quick tunnel CREATION per job --
-# true whether or not that one creation ultimately succeeded, since TunnelManager's own 429
-# retries happen inside that single start() call and never bump this counter.
-TUNNEL_START_COUNT="$(curl -s http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["tunnel"]["startCount"])')"
-echo "tunnel start count this run: $TUNNEL_START_COUNT"
-[ "$TUNNEL_START_COUNT" = "1" ] || { echo "FAIL: expected exactly 1 tunnel creation this run, got $TUNNEL_START_COUNT"; exit 1; }
-echo "PASS: exactly one quick tunnel created this run"
+BRIDGE_STATE="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["deviceBridge"]["state"])')"
+[ "$BRIDGE_STATE" = "OFF" ] || { echo "FAIL: DeviceBridge must not auto-expose the device in CI without explicit owner authorization: $BRIDGE_STATE"; exit 1; }
+echo "PASS: obsolete tunnel controls absent; DeviceBridge is opt-in and OFF without owner authorization"
 
 # SSE live events (step 3): one stream per AI session, pushes coalesced to at most once/sec, a
 # keepalive comment line on an otherwise-idle connection -- proven over loopback (deterministic;

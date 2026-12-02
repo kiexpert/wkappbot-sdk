@@ -12,7 +12,7 @@ android {
         applicationId = "kr.kivilab.appbot"
         minSdk = 26
         targetSdk = 34
-        // CI's release workflow passes the run number here so every published release has a
+        // CI passes the run number here so every published debug/release APK has a
         // strictly increasing versionCode (see android-appbot-build.yml, job build-release-apk);
         // a plain local build with no env var set still works, just always versionCode 1.
         versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
@@ -22,7 +22,7 @@ android {
     // Release signing: present only when CI decodes ANDROID_RELEASE_KEYSTORE into this path
     // (see .github/workflows/android-appbot-build.yml, job build-release-apk). A plain
     // `gradle assembleRelease` with neither env var set still builds, just unsigned.
-    val releaseKeystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")
+    val releaseKeystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
     if (releaseKeystorePath != null) {
         signingConfigs {
             create("release") {
@@ -48,6 +48,13 @@ android {
             // never collide on signature -- only ever install the release build for anything meant
             // to persist or auto-update.
             applicationIdSuffix = ".debug"
+            // Production CI signs BOTH .debug and release with the same persisted
+            // repository keystore. No fresh CI debug key once the owner installs
+            // a stable build: future .debug upgrades retain Android permissions/data.
+            // Secret-free PR builds remain ephemeral testing artifacts only.
+            if (releaseKeystorePath != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         release {
             isMinifyEnabled = false
@@ -93,6 +100,8 @@ dependencies {
     // of its own (see NamedTunnelPrefs.kt), separate from the plain "appbot" prefs file everything
     // else in this app already uses.
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // Owner-initiated TLS WebSocket for fixed Cloudflare Worker, with ping and reconnect.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.compose.material3:material3")

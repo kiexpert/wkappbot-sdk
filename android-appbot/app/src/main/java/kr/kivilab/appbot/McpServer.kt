@@ -69,6 +69,8 @@ class McpServer : Service() {
                 .put("lastToolCallAtEpochMs", svc?.lastToolCallAtMs ?: JSONObject.NULL)
                 .put("lastToolCallError", svc?.lastToolCallError ?: JSONObject.NULL)
                 .put("tunnel", TunnelManager.statusJson(ctx))
+                .put("deviceBridge", JSONObject().put("id", DeviceBridgeKeys.id(ctx))
+                    .put("state", DeviceBridge.state).put("lastError", DeviceBridge.lastError ?: JSONObject.NULL))
                 .put("update", UpdateManager.statusJson(ctx))
                 // Per-AI identity (step 7): named tokens and their live sessions. Never the token
                 // values themselves -- see ClientSessions.sessionsJson()'s own doc comment.
@@ -130,6 +132,7 @@ class McpServer : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        DeviceBridge.stop() // remote reverse WebSocket is also stopped by MCP kill switch
         TunnelManager.stop() // the kill switch (Stop MCP server) also tears down the tunnel
         try { server?.close() } catch (_: Exception) {}
         super.onDestroy()
@@ -213,27 +216,60 @@ class McpServer : Service() {
                 respond(writer, 200, buildHealthJson(this).toString(), "application/json")
                 return
             }
-            if (requestLine.startsWith("GET /mcp/events ")) {
-                val auth = headers["authorization"]
-                val presented = if (auth != null && auth.startsWith("Bearer ")) auth.removePrefix("Bearer ") else null
-                if (presented == null || !ClientSessions.isValid(this, presented)) {
-                    respond(writer, 401, "")
+            val requestParts = requestLine.split(" ")
+            val method = requestParts.getOrElse(0) { "" }
+            val target = requestParts.getOrElse(1) { "" }
+            val path = target.substringBefore("?")
+            val query = target.substringAfter("?", "")
+            val host = headers["host"].orEmpty().substringBefore(":").lowercase()
+            val tunnelBase = TunnelManager.url?.trimEnd('/')
+            val publicBase = when {
+                headers["x-appbot-bridge-origin"] == "https://wkappbot-mcp.kiexpert.workers.dev" ->
+                    "https://wkappbot-mcp.kiexpert.workers.dev"
+                tunnelBase != null -> tunnelBase
+                host == "localhost" || host == "127.0.0.1" -> "http://127.0.0.1:$PORT"
+                TunnelManager.state == TunnelManager.State.RUNNING &&
+                    Regex("^[a-z0-9][a-z0-9.-]{1,250}$").matches(host) -> "https://$host"
+                else -> null
+            }
+            val requestBody = String(body, 0, read, Charsets.UTF_8)
+            if (publicBase != null) {
+                val oauth = ChatGptOAuth.route(this, method, path, query, requestBody, publicBase)
+                if (oauth != null) {
+                    respond(writer, oauth.status, oauth.body, oauth.type, oauth.headers)
                     return
                 }
-                handleSse(c, writer, presented)
+            }
+            val challenge = if (publicBase != null) mapOf(
+                "WWW-Authenticate" to "Bearer resource_metadata=\"$publicBase/.well-known/oauth-protected-resource\", scope=\"appbot:control\""
+            ) else emptyMap()
+            val auth = headers["authorization"]
+            val presented = if (auth != null && auth.startsWith("Bearer ")) auth.removePrefix("Bearer ") else null
+            val authorized = presented != null &&
+                (ClientSessions.isValid(this, presented) ||
+                 (publicBase != null && ChatGptOAuth.isAccessValid(this, presented, publicBase)))
+            if (requestLine.startsWith("GET /mcp/events ")) {
+                if (!authorized) {
+                    respond(writer, 401, "", headers = challenge)
+                    return
+                }
+                handleSse(c, writer, presented!!)
+                return
+            }
+            if (method == "GET" && path == "/mcp") {
+                // Streamable HTTP permits HTTP 405 when GET SSE is not implemented.
+                respond(writer, 405, "", headers = mapOf("Allow" to "POST"))
                 return
             }
             if (!requestLine.startsWith("POST /mcp ")) {
                 respond(writer, 404, "")
                 return
             }
-            val auth = headers["authorization"]
-            val presented = if (auth != null && auth.startsWith("Bearer ")) auth.removePrefix("Bearer ") else null
-            if (presented == null || !ClientSessions.isValid(this, presented)) {
-                respond(writer, 401, "")
+            if (!authorized) {
+                respond(writer, 401, "", headers = challenge)
                 return
             }
-            val reply = dispatch(String(body, 0, read, Charsets.UTF_8), presented)
+            val reply = dispatch(requestBody, presented!!)
             if (reply == null) respond(writer, 202, "") else respond(writer, 200, reply.toString(), "application/json")
         }
     }
@@ -278,10 +314,12 @@ class McpServer : Service() {
         }
     }
 
-    private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain") {
-        val reason = when (code) { 200 -> "OK"; 202 -> "Accepted"; 401 -> "Unauthorized"; else -> "Not Found" }
+    private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {
+        val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; else -> "Not Found" }
         val bytes = body.toByteArray(Charsets.UTF_8)
-        w.write("HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n\r\n")
+        w.write("HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n")
+        for ((name, value) in headers) w.write("$name: $value\r\n")
+        w.write("\r\n")
         w.write(body)
         w.flush()
     }
@@ -296,13 +334,17 @@ class McpServer : Service() {
         val method = req.optString("method")
         return when (method) {
             "initialize" -> {
+                val requested = req.optJSONObject("params")?.optString("protocolVersion").orEmpty()
+                val versions = setOf("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28")
+                val selected = if (requested in versions) requested else "2025-11-25"
                 val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
                 ClientSessions.recordActivity(this, token, clientInfo)
                 result(id, JSONObject()
-                    .put("protocolVersion", "2024-11-05")
+                    .put("protocolVersion", selected)
                     .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", "0.1.0"))
                     .put("capabilities", JSONObject().put("tools", JSONObject())))
             }
+            "ping" -> result(id, JSONObject())
             "tools/list" -> {
                 ClientSessions.recordActivity(this, token)
                 result(id, JSONObject().put("tools", toolList()))

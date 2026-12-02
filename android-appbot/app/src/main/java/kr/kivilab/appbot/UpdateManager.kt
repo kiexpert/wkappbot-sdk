@@ -53,7 +53,8 @@ object UpdateManager {
     private const val KEY_DEBUG_BASE_URL = "debugBaseUrlOverride"
 
     private const val RELEASES_API = "https://api.github.com/repos/kiexpert/wkappbot-sdk/releases/tags/android-appbot-v0.1.0-debug"
-    private const val VERSION_ASSET_NAME = "appbot-version.json"
+    private const val RELEASE_VERSION_ASSET_NAME = "appbot-version.json"
+    private const val DEBUG_VERSION_ASSET_NAME = "appbot-debug-version.json"
 
     @Volatile
     private var checking = false
@@ -141,17 +142,19 @@ object UpdateManager {
             val versionJson = if (debugOverride != null) {
                 httpGetJson(debugOverride)
             } else {
+                val assetName = if (DeviceChecks.isDebugBuild(ctx)) DEBUG_VERSION_ASSET_NAME
+                                else RELEASE_VERSION_ASSET_NAME
                 val releaseJson = httpGetJson(RELEASES_API)
                 val assets = releaseJson.optJSONArray("assets") ?: throw Exception("latest release has no assets")
                 var assetUrl: String? = null
                 for (i in 0 until assets.length()) {
                     val a = assets.getJSONObject(i)
-                    if (a.optString("name") == VERSION_ASSET_NAME) {
+                    if (a.optString("name") == assetName) {
                         assetUrl = a.optString("browser_download_url")
                         break
                     }
                 }
-                httpGetJson(assetUrl ?: throw Exception("no $VERSION_ASSET_NAME asset on the latest release"))
+                httpGetJson(assetUrl ?: throw Exception("no $assetName asset on the latest release"))
             }
             val latestCode = versionJson.getLong("versionCode")
             val latestName = versionJson.optString("versionName")
@@ -225,12 +228,34 @@ object UpdateManager {
             installPhase = InstallPhase.ERROR
             return
         }
+        // PackageInstaller can reject an incompatible package only after a large
+        // download and owner approval. Reject it before asking the owner instead.
+        // This also prevents a debug build downloading the release package and
+        // losing its existing package identity, settings and accessibility grants.
+        val archive = ctx.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
+            ?: throw Exception("Downloaded file is not a valid APK")
+        if (archive.packageName != ctx.packageName) {
+            file.delete()
+            throw Exception("Update package differs from installed app: refusing uninstall/reinstall")
+        }
+        val archiveCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+            archive.longVersionCode else archive.versionCode.toLong()
+        if (archiveCode < installedVersionCode(ctx)) {
+            file.delete()
+            throw Exception("Update APK would downgrade the installed app")
+        }
         installApk(ctx, file)
     }
 
     private fun installApk(ctx: Context, file: File) {
         val installer = ctx.packageManager.packageInstaller
-        val sessionId = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL))
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            .apply {
+                // Identity must match the currently installed package. A second
+                // app cannot be installed as a substitute during auto-update.
+                setAppPackageName(ctx.packageName)
+            }
+        val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
             file.inputStream().use { input ->
                 session.openWrite("appbot-update", 0, file.length()).use { out ->

@@ -1,0 +1,161 @@
+# Operational findings: android-appbot/cloudflare-gateway/DEPLOYMENT.md
+# A valid token (HTTP 200) does not establish account or Worker write access.
+# Empty /accounts results are not proof of account mismatch or missing roles.
+# Account-owned and user-owned tokens have different verification endpoints.
+# Both Wrangler and direct upload returned 403 in run 46881870566.
+# Do not repeat identical deployments or expose credentials; verify token scope first.
+name: AppBot Cloudflare gateway
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [fix/android-force-reinstall]
+    paths: ['android-appbot/cloudflare-gateway/**', '.github/workflows/android-appbot-cloudflare.yml']
+  push:
+    branches: [feat/android-chatgpt-oauth]
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CFLARE_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate
+        run: |
+          node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/gateway-test.mjs
+      - name: Resolve account if missing
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
+        run: |
+          set -eu
+          account=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -er '.result | if length == 1 then .[0].id else error("Set account ID explicitly") end')
+          echo "::add-mask::$account"
+          echo "CLOUDFLARE_ACCOUNT_ID=$account" >> "$GITHUB_ENV"
+      - name: Recheck previous successful APIs for both token aliases
+        env:
+          PRIMARY: ${{ secrets.CFLARE_TOKEN }}
+          SECONDARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for label in PRIMARY SECONDARY; do
+            token="${!label}"
+            if [ -z "$token" ]; then echo "$label absent"; continue; fi
+            for path in user/tokens/verify accounts "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" "accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify"; do
+              code=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/check.json" -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/$path")
+              echo "$label ${path##*/} HTTP $code"
+              jq -c '{success,errors:[.errors[]?|{code,message}],status:(if (.result|type)=="object" then .result.status else null end),count:(if (.result|type)=="array" then (.result|length) else null end)}' "$RUNNER_TEMP/check.json"
+            done
+          done
+      - name: Verify existing Worker and Cloudflare access
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Target: existing wkappbot-mcp Worker; no resource creation requested"
+          for endpoint in \
+            "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp" \
+            "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/services/wkappbot-mcp" \
+            "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp/deployments"; do
+            output="$RUNNER_TEMP/cf-worker-response.json"
+            status=$(curl --silent --show-error --max-time 20 -o "$output" -w '%{http_code}' \
+              -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/$endpoint")
+            case "$endpoint" in
+              */deployments) label=deployments ;;
+              */services/*) label=service ;;
+              *) label=script ;;
+            esac
+            echo "existing_worker_$label HTTP $status"
+            jq -c '{success,errors:[.errors[]? | {code,message}]}' "$output" || true
+          done
+      - name: Check deployed public route without credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          url="https://wkappbot-mcp.kiexpert.workers.dev"
+          status=$(curl --silent --show-error --max-time 20 --location -o "$RUNNER_TEMP/public-worker-response.txt" -w '%{http_code}' "$url/health")
+          echo "public_worker_health HTTP $status"
+          # Do not echo arbitrary website body. This check distinguishes a
+          # published Worker from an unpublished/incorrect worker route.
+          if [ "$status" = 200 ]; then
+            node -e 'const fs=require("node:fs");let v;try{v=JSON.parse(fs.readFileSync(process.argv[1],"utf8"))}catch{};console.log("public_worker_gateway_signature="+(v?.gateway===true))' "$RUNNER_TEMP/public-worker-response.txt"
+          fi
+      - name: Deploy updated code to existing Worker
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: android-appbot/cloudflare-gateway
+        shell: bash
+        run: |
+          set -euo pipefail
+          # This Worker was created by the owner. Editor permission is sufficient
+          # for deployments to existing Workers per Cloudflare Workers docs.
+          # Do not hide failure behind a second equivalent API attempt.
+          npx --yes wrangler@4 deploy --name wkappbot-mcp
+      - name: Configure phone tunnel only when owner secret exists
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: android-appbot/cloudflare-gateway
+        env:
+          APPBOT_DEVICE_ORIGIN: ${{ secrets.APPBOT_DEVICE_ORIGIN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$APPBOT_DEVICE_ORIGIN" ]; then
+            echo "APPBOT_DEVICE_ORIGIN absent; preserving existing Worker DEVICE_ORIGIN"
+            exit 0
+          fi
+          # The value is never printed. Worker validates origin as HTTPS + one
+          # Cloudflare quick-tunnel hostname and rejects all unapproved targets.
+          printf '%s' "$APPBOT_DEVICE_ORIGIN" | npx --yes wrangler@4 secret put DEVICE_ORIGIN --name wkappbot-mcp
+          echo "Owner phone origin secret synchronized"
+      - name: Configure device bridge key when owner secret exists
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: android-appbot/cloudflare-gateway
+        env:
+          APPBOT_DEVICE_KEY: ${{ secrets.APPBOT_DEVICE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$APPBOT_DEVICE_KEY" ]; then
+            echo "::warning::APPBOT_DEVICE_KEY missing; reverse WebSocket remains disabled"
+            exit 0
+          fi
+          [[ "$APPBOT_DEVICE_KEY" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Device key must be 64 lowercase hex characters"; exit 1; }
+          printf '%s' "$APPBOT_DEVICE_KEY" | npx --yes wrangler@4 secret put DEVICE_KEY --name wkappbot-mcp
+          echo "Device bridge key provisioned without revealing credentials"
+      - name: Verify deployed gateway and unauthenticated MCP boundary
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=https://wkappbot-mcp.kiexpert.workers.dev
+          health=$(curl --fail --retry 5 --retry-delay 5 --max-time 20 -sS "$base/health")
+          printf '%s' "$health" | jq -e '.gateway == true' >/dev/null
+          configured=$(printf '%s' "$health" | jq -r '.configured')
+          echo "public_gateway_ready=true configured=$configured"
+          transport=$(printf '%s' "$health" | jq -r '.transport // "tunnel"')
+          online=$(printf '%s' "$health" | jq -r '.deviceOnline // false')
+          echo "bridge_transport=$transport device_online=$online"
+          response=$(curl --max-time 20 -sS -o "$RUNNER_TEMP/mcp-boundary.json" -w '%{http_code}' \
+            -H 'Content-Type: application/json' -X POST "$base/mcp" \
+            --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+          echo "unauthenticated_mcp_http=$response"
+          if [ "$configured" = true ] && [ "$online" = true ]; then
+            [ "$response" = 401 ] || { echo "::error::Phone authentication boundary unavailable"; exit 1; }
+            curl -fsS --max-time 20 "$base/.well-known/oauth-authorization-server" | \
+              jq -e --arg issuer "$base" '.issuer == $issuer' >/dev/null
+            echo "stable_oauth_discovery=PASS"
+          elif [ "$configured" = true ]; then
+            [ "$response" = 503 ] || { echo "::error::Offline phone must fail closed"; exit 1; }
+            echo "::warning::Worker deployed but paired Android phone is offline"
+          else
+            [ "$response" = 503 ] || { echo "::error::Unconfigured gateway did not fail closed"; exit 1; }
+            echo "::warning::Set SDK Actions secret APPBOT_DEVICE_ORIGIN to current phone HTTPS tunnel root"
+          fi
+      - name: Report missing credentials
+        if: ${{ env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == '' }}
+        run: exit 1

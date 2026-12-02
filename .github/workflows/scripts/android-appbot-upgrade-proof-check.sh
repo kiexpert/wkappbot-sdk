@@ -35,4 +35,26 @@ echo "$OUT3"
 echo "$OUT3" | grep -q "INSTALL_FAILED_UPDATE_INCOMPATIBLE" || { echo "FAIL: control install with a mismatched key did not fail as expected (wanted INSTALL_FAILED_UPDATE_INCOMPATIBLE)"; exit 1; }
 echo "PASS: control install correctly rejected (INSTALL_FAILED_UPDATE_INCOMPATIBLE) -- confirms Android's own signature check still fires the way the original bug report measured"
 
+# Debug package is a separately installed application ID. From this point on
+# main publishes debug APKs signed by the SAME persisted release key. Prove
+# that a .debug upgrade does not erase the app's existing private data.
+if [ -n "${DEBUG_V1_APK:-}" ] && [ -n "${DEBUG_V2_APK:-}" ]; then
+  echo "--- stable-key debug upgrade and app-data preservation ---"
+  OUT_DEBUG1="$(adb install "$DEBUG_V1_APK" 2>&1)"
+  echo "$OUT_DEBUG1"
+  echo "$OUT_DEBUG1" | grep -q "^Success" || { echo "FAIL: debug v1 install"; exit 1; }
+  # run-as is restricted to debuggable builds and writes as the app UID.
+  # This sentinel is in private app storage, never external/cache data.
+  adb shell run-as kr.kivilab.appbot.debug mkdir -p files
+  adb shell run-as kr.kivilab.appbot.debug touch files/upgrade-preserve-marker
+  OUT_DEBUG2="$(adb install -r "$DEBUG_V2_APK" 2>&1)"
+  echo "$OUT_DEBUG2"
+  echo "$OUT_DEBUG2" | grep -q "^Success" || { echo "FAIL: stable-key debug upgrade"; exit 1; }
+  adb shell run-as kr.kivilab.appbot.debug ls files/upgrade-preserve-marker | grep -q 'upgrade-preserve-marker' || {
+    echo "FAIL: app private data disappeared after debug upgrade"
+    exit 1
+  }
+  echo "PASS: stable-key debug upgrade preserved private app data"
+fi
+
 echo "PASS: upgrade-install proof complete -- same-key upgrade succeeds, different-key upgrade is rejected"

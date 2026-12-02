@@ -105,6 +105,9 @@ jobs:
 
   build-apk:
     name: Build debug APK (ubuntu-latest)
+    # Do not add check-release-secret to needs: GitHub propagates its PR-skip
+    # through downstream emulator jobs even when this job itself succeeds.
+    # The main-only Restore signing step fails closed if the key is absent.
     needs: fetch-cloudflared
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -129,8 +132,46 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Restore persistent signing identity for distributable debug APK
+        if: github.ref == 'refs/heads/main'
+        env:
+          KS: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+        run: |
+          set -euo pipefail
+          [ -n "$KS" ] || { echo "::error::Missing persistent signing key"; exit 1; }
+          printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
       - name: Build debug APK
+        env:
+          ANDROID_RELEASE_KEYSTORE_PATH: ${{ github.ref == 'refs/heads/main' && format('{0}/release.keystore', runner.temp) || '' }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
         run: gradle assembleDebug --no-daemon
+
+      - name: Verify distributable debug APK uses persistent signing certificate
+        if: github.ref == 'refs/heads/main'
+        env:
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          expected=$(keytool -exportcert -alias release \
+            -keystore "$RUNNER_TEMP/release.keystore" \
+            -storepass "$ANDROID_RELEASE_KEY_PASSWORD" 2>/dev/null | sha256sum | awk '{print $1}')
+          apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+          [ -x "$apksigner" ] || { echo "::error::Android apksigner missing"; exit 1; }
+          apk=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
+          [ -n "$apk" ] || exit 1
+          actual=$("$apksigner" verify --print-certs "$apk" | \
+            sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+          [ "${actual,,}" = "${expected,,}" ] || {
+            echo "::error::Debug APK was NOT signed with the permanent release key"
+            exit 1
+          }
+          echo "Stable-signer debug APK verified"
+
+      - name: Remove decrypted signing key
+        if: always() && github.ref == 'refs/heads/main'
+        run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -170,6 +211,29 @@ jobs:
       T2: ${{ secrets.WKAPPBOT_PAT }}
       T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
     steps:
+      - name: Block accidental signer rotation after production APK publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The keystore may be generated ONCE before any stable-signed APK
+          # ships. If its Actions secret disappears later, restoring a backup
+          # is mandatory; a new key would make every in-place upgrade fail.
+          tag="android-appbot-v0.1.0-debug"
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
+            --jq '.assets[].name' 2>"$RUNNER_TEMP/release-check.err") || {
+            if grep -Eq 'HTTP 404|Not Found' "$RUNNER_TEMP/release-check.err"; then
+              names=""
+            else
+              echo "::error::Cannot verify previously distributed signer; refuse key generation"
+              exit 1
+            fi
+          }
+          if printf '%s\n' "$names" | grep -qx "appbot-release.apk"; then
+            echo "::error::Persistent signing key missing despite existing signed release. Restore the original ANDROID_RELEASE_KEYSTORE secret; never regenerate it."
+            exit 1
+          fi
+
       - name: Find the target repo and a token that can reach it
         # Same lookup as .github/workflows/secret-drop-apply.yml (same TARGET_HASH: one drop road).
         run: |
@@ -346,8 +410,9 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: "1"
         run: |
-          gradle clean assembleRelease --no-daemon
+          gradle clean assembleRelease assembleDebug --no-daemon
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v1.apk"
+          cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/upgrade-debug-v1.apk"
 
       - name: Build v2 (stable key, versionCode 2 -- the real upgrade build)
         env:
@@ -355,8 +420,9 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: "2"
         run: |
-          gradle clean assembleRelease --no-daemon
+          gradle clean assembleRelease assembleDebug --no-daemon
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v2.apk"
+          cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/upgrade-debug-v2.apk"
 
       - name: Generate a throwaway control keystore (never a repo secret, never printed)
         run: |
@@ -403,6 +469,8 @@ jobs:
             V1_APK=$RUNNER_TEMP/upgrade-v1.apk
             V2_APK=$RUNNER_TEMP/upgrade-v2.apk
             CONTROL_APK=$RUNNER_TEMP/upgrade-control.apk
+            DEBUG_V1_APK=$RUNNER_TEMP/upgrade-debug-v1.apk
+            DEBUG_V2_APK=$RUNNER_TEMP/upgrade-debug-v2.apk
             bash .github/workflows/scripts/android-appbot-upgrade-proof-check.sh
 
   emulator-mcp:
@@ -516,8 +584,8 @@ jobs:
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
-      (needs.build-release-apk.result == 'success' || needs.build-release-apk.result == 'skipped') &&
-      (needs.upgrade-proof.result == 'success' || needs.upgrade-proof.result == 'skipped')
+      needs.build-release-apk.result == 'success' &&
+      needs.upgrade-proof.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -552,7 +620,28 @@ jobs:
           REL="$(ls apk-release/*.apk 2>/dev/null | head -n 1 || true)"
           if [ -n "$REL" ]; then
             cp "$REL" apk/appbot-release.apk
-            NOTES="$NOTES Also includes appbot-release.apk, signed with the repo's one stable release key (not a Play Store key; this app is not published to the Play Store) -- an upgrade install keeps its app identity instead of re-triggering every first-install warning."
+            NOTES="$NOTES Both appbot-debug.apk and appbot-release.apk use the SAME PERSISTENT signing certificate and increasing versionCode (distinct Android package IDs). Each supports in-place upgrades within its own package, preserving accessibility permissions and data."
+            # Validate both APKs share the release signing identity; fail closed.
+            apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+            [ -x "$apksigner" ] || { echo "::error::Missing apksigner"; exit 1; }
+            debug_cert=$("$apksigner" verify --print-certs apk/appbot-debug.apk | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+            release_cert=$("$apksigner" verify --print-certs apk/appbot-release.apk | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+            [ -n "$debug_cert" ] && [ "$debug_cert" = "$release_cert" ] || {
+              echo "::error::Refusing to release APKs with inconsistent signing certificates"
+              exit 1
+            }
+            # Debug and release have different applicationIds, so the phone must
+            # download the correct signed APK and version metadata for its own ID.
+            DEBUG_SHA256="$(sha256sum apk/appbot-debug.apk | awk '{print $1}')"
+            DEBUG_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/appbot-debug.apk"
+            DEBUG_VERSION_NAME="$(grep -oP 'versionName\s*=\s*"\K[^"]+' android-appbot/app/build.gradle.kts)"
+            python3 -c "
+          import json
+          json.dump(
+              {'versionCode': ${{ github.run_number }}, 'versionName': '$DEBUG_VERSION_NAME', 'sha256': '$DEBUG_SHA256', 'url': '$DEBUG_URL'},
+              open('apk/appbot-debug-version.json', 'w'), indent=2,
+          )
+          "
             # appbot-version.json: what UpdateManager (in-app auto-update) reads to decide whether
             # a newer build exists. versionCode here must match exactly what build-release-apk just
             # signed into appbot-release.apk (ANDROID_VERSION_CODE=github.run_number, both reads of
@@ -576,10 +665,13 @@ jobs:
           else
             gh release edit "$TAG" --notes "$NOTES"
           fi
+          # The debug package is a supported in-place update channel, not a disposable
+          # runner-signed APK. Do not publish it without its metadata and release peer.
+          [ -n "$REL" ] || { echo "::error::Stable signed release artifact missing"; exit 1; }
           gh release upload "$TAG" apk/appbot-debug.apk --clobber
           if [ -n "$REL" ]; then
             gh release upload "$TAG" apk/appbot-release.apk --clobber
-            gh release upload "$TAG" apk/appbot-version.json --clobber
+            gh release upload "$TAG" apk/appbot-version.json apk/appbot-debug-version.json --clobber
           fi
           # Compose UI screenshots (light/dark, 360dp), when ui-screenshots succeeded this run --
           # public release assets so the owner can open them with no login, unlike the artifact zip.

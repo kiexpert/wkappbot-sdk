@@ -63,10 +63,12 @@ class MainActivity : ComponentActivity() {
     private var notifGranted by mutableStateOf(false)
     private var installUnknownApps by mutableStateOf(false)
     private var mcpRunning by mutableStateOf(false)
-    private var tunnelState by mutableStateOf(TunnelManager.State.IDLE)
-    private var tunnelUrl by mutableStateOf<String?>(null)
-    private var tunnelError by mutableStateOf<String?>(null)
+    private var deviceBridgeState by mutableStateOf("OFF")
+    private var deviceBridgeId by mutableStateOf("")
+    private var deviceBridgeError by mutableStateOf<String?>(null)
     private var statusJsonText by mutableStateOf("")
+    private var chatGptPairingCode by mutableStateOf<String?>(null)
+    private var chatGptPairingSeconds by mutableStateOf(0L)
     private var updateLatestVersionName by mutableStateOf<String?>(null)
     private var updateLatestVersionCode by mutableStateOf<Long?>(null)
     private var updateLastError by mutableStateOf<String?>(null)
@@ -86,9 +88,6 @@ class MainActivity : ComponentActivity() {
     // (right after the first refreshAll()) so an already-set-up device never sees it on a plain
     // cold start.
     private var a11yWizardDismissed by mutableStateOf(false)
-    private var namedTunnelIsSet by mutableStateOf(false)
-    private var namedTunnelTokenSuffix by mutableStateOf("")
-    private var namedTunnelEnabled by mutableStateOf(true)
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,8 +114,6 @@ class MainActivity : ComponentActivity() {
                 Surface(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                     when (screen) {
                         Screen.CONSENT -> ConsentScreen(
-                            tunnelOn = tunnelState == TunnelManager.State.STARTING || tunnelState == TunnelManager.State.RUNNING,
-                            onTunnelToggle = ::onTunnelToggle,
                             onContinue = ::acknowledgeConsent,
                         )
                         Screen.HOME -> HomeScreen(
@@ -131,10 +128,6 @@ class MainActivity : ComponentActivity() {
                             onA11yWizardDone = { a11yWizardDismissed = true },
                             mcpRunning = mcpRunning,
                             onMcpToggle = ::onMcpToggle,
-                            tunnelState = tunnelState,
-                            tunnelUrl = tunnelUrl,
-                            tunnelErrorText = tunnelError,
-                            onTunnelToggle = ::onTunnelToggle,
                             eyeOverlayRunning = eyeOverlayRunning,
                             onEyeOverlayToggle = ::onEyeOverlayToggle,
                             checklistRows = buildChecklistRows(),
@@ -146,16 +139,17 @@ class MainActivity : ComponentActivity() {
                         )
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = { screen = Screen.HOME },
+                            chatGptPairingCode = chatGptPairingCode,
+                            chatGptPairingSeconds = chatGptPairingSeconds,
+                            onGenerateChatGptCode = ::generateChatGptCode,
+                            onRevokeChatGpt = ::revokeChatGpt,
+                            deviceBridgeState = deviceBridgeState,
+                            deviceBridgeId = deviceBridgeId,
+                            deviceBridgeError = deviceBridgeError,
+                            onDeviceBridgeToggle = ::onDeviceBridgeToggle,
+                            onCopyDeviceBridgeKey = ::copyDeviceBridgeKey,
                             endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
                             eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
-                            tunnelUrl = tunnelUrl,
-                            tunnelErrorText = tunnelError,
-                            namedTunnelIsSet = namedTunnelIsSet,
-                            namedTunnelTokenSuffix = namedTunnelTokenSuffix,
-                            namedTunnelEnabled = namedTunnelEnabled,
-                            onNamedTunnelToggle = ::onNamedTunnelToggle,
-                            onSaveNamedTunnelToken = ::onSaveNamedTunnelToken,
-                            onClearNamedTunnelToken = ::onClearNamedTunnelToken,
                             tokens = tokens.map { TokenUi(it.token, it.name) },
                             onCopyToken = ::copyToken,
                             onAddToken = ::addToken,
@@ -248,18 +242,15 @@ class MainActivity : ComponentActivity() {
         notifGranted = DeviceChecks.hasNotificationPermission(this)
         installUnknownApps = DeviceChecks.canInstallUnknownApps(this)
         mcpRunning = McpServer.instance?.running == true
-        tunnelState = TunnelManager.state
-        tunnelUrl = TunnelManager.url
-        tunnelError = TunnelManager.error
+        deviceBridgeState = DeviceBridge.state
+        deviceBridgeError = DeviceBridge.lastError
+        deviceBridgeId = DeviceBridgeKeys.id(this)
         tokens = ClientSessions.list(this)
+        chatGptPairingSeconds = ChatGptOAuth.pairingSecondsLeft()
+        if (chatGptPairingSeconds <= 0) chatGptPairingCode = null
         eyeOverlayRunning = EyeOverlayService.isShowing
         skipAdEnabled = YoutubeSkipAd.isEnabled(this)
         skipAdPressCount = YoutubeSkipAd.pressCount(this)
-        namedTunnelIsSet = NamedTunnelPrefs.isSet(this)
-        // Last 4 characters only, as a "is this the token I think it is" hint -- the full value
-        // is never read back out of EncryptedSharedPreferences for display once saved.
-        namedTunnelTokenSuffix = NamedTunnelPrefs.token(this)?.takeLast(4) ?: ""
-        namedTunnelEnabled = NamedTunnelPrefs.isEnabled(this)
         sessions = ClientSessions.liveSessions().map {
             SessionUi(
                 name = it.tokenName,
@@ -290,34 +281,23 @@ class MainActivity : ComponentActivity() {
         mcpRunning = checked
     }
 
-    private fun onTunnelToggle(checked: Boolean) {
-        if (checked) {
-            TunnelManager.start(this)
-        } else if (tunnelState == TunnelManager.State.STARTING || tunnelState == TunnelManager.State.RUNNING) {
-            TunnelManager.stop()
+    private fun onDeviceBridgeToggle(enabled: Boolean) {
+        if (enabled) {
+            // Explicit remote enable; foreground MCP service is kept as the owner kill switch.
+            if (McpServer.instance == null) {
+                startForegroundService(Intent(this, McpServer::class.java))
+            }
+            DeviceBridge.start(this)
+        } else {
+            DeviceBridge.stop()
         }
         refreshAll()
     }
 
-    // --- Named-tunnel onboarding: an owner-pasted Cloudflare tunnel token takes over from the
-    // quick (unnamed) tunnel the next time it's (re)started -- never retroactively for an
-    // already-running one, same reasoning as TunnelManager.start's own doc comment.
-
-    private fun onNamedTunnelToggle(checked: Boolean) {
-        NamedTunnelPrefs.setEnabled(this, checked)
-        namedTunnelEnabled = checked
-    }
-
-    private fun onSaveNamedTunnelToken(token: String) {
-        NamedTunnelPrefs.setToken(this, token)
-        Toast.makeText(this, R.string.settings_named_tunnel_saved_toast, Toast.LENGTH_SHORT).show()
-        refreshAll()
-    }
-
-    private fun onClearNamedTunnelToken() {
-        NamedTunnelPrefs.clear(this)
-        Toast.makeText(this, R.string.settings_named_tunnel_cleared_toast, Toast.LENGTH_SHORT).show()
-        refreshAll()
+    private fun copyDeviceBridgeKey() {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("appbot-device-key", DeviceBridgeKeys.key(this)))
+        Toast.makeText(this, "기기 키가 복사되었습니다. GitHub 비밀값에만 넣으세요.", Toast.LENGTH_LONG).show()
     }
 
     // --- AppBot Eye floating overlay: same "tap opens the system permission screen until granted"
@@ -358,6 +338,18 @@ class MainActivity : ComponentActivity() {
     private fun onRecheckUpdate() {
         UpdateManager.checkNow(this)
         refreshAll()
+    }
+
+    private fun generateChatGptCode() {
+        chatGptPairingCode = ChatGptOAuth.generatePairingCode()
+        chatGptPairingSeconds = ChatGptOAuth.pairingSecondsLeft()
+    }
+
+    private fun revokeChatGpt() {
+        ChatGptOAuth.revokeAll(this)
+        chatGptPairingCode = null
+        chatGptPairingSeconds = 0
+        Toast.makeText(this, "ChatGPT OAuth 연결이 폐기되었습니다", Toast.LENGTH_SHORT).show()
     }
 
     // --- Per-AI named tokens (step 7: identity)

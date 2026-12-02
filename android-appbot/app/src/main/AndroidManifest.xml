@@ -12,7 +12,8 @@
     <application
         android:label="@string/app_name"
         android:supportsRtl="true"
-        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar">
+        android:theme="@style/Theme.AppCompat.DayNight.NoActionBar"
+        android:networkSecurityConfig="@xml/network_security_config">
 
         <!-- DeX / freeform (owner's real device, 2026-11-29): on a connected monitor this app has
              almost no content, so a maximized window is jarring next to whatever the owner is

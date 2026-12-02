@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.R
-import kr.kivilab.appbot.TunnelManager
 
 /** One row of the five-step setup checklist (see MainActivity.refreshChecklist). */
 data class ChecklistRowUi(
@@ -51,10 +50,6 @@ fun HomeScreen(
     onA11yWizardDone: () -> Unit,
     mcpRunning: Boolean,
     onMcpToggle: (Boolean) -> Unit,
-    tunnelState: TunnelManager.State,
-    tunnelUrl: String?,
-    tunnelErrorText: String?,
-    onTunnelToggle: (Boolean) -> Unit,
     eyeOverlayRunning: Boolean,
     onEyeOverlayToggle: (Boolean) -> Unit,
     checklistRows: List<ChecklistRowUi>,
@@ -94,10 +89,6 @@ fun HomeScreen(
                     onA11yRowClick = onA11yRowClick,
                     mcpRunning = mcpRunning,
                     onMcpToggle = onMcpToggle,
-                    tunnelState = tunnelState,
-                    tunnelUrl = tunnelUrl,
-                    tunnelErrorText = tunnelErrorText,
-                    onTunnelToggle = onTunnelToggle,
                     eyeOverlayRunning = eyeOverlayRunning,
                     onEyeOverlayToggle = onEyeOverlayToggle,
                 )
@@ -139,10 +130,6 @@ private fun ServiceStateCard(
     onA11yRowClick: () -> Unit,
     mcpRunning: Boolean,
     onMcpToggle: (Boolean) -> Unit,
-    tunnelState: TunnelManager.State,
-    tunnelUrl: String?,
-    tunnelErrorText: String?,
-    onTunnelToggle: (Boolean) -> Unit,
     eyeOverlayRunning: Boolean,
     onEyeOverlayToggle: (Boolean) -> Unit,
 ) {
@@ -165,13 +152,6 @@ private fun ServiceStateCard(
                 checked = mcpRunning,
                 onCheckedChange = onMcpToggle,
                 testTag = "home_mcp_switch",
-            )
-            ToggleRow(
-                label = stringResource(R.string.tunnel_switch_label),
-                hint = tunnelHint(tunnelState, tunnelUrl, tunnelErrorText),
-                checked = tunnelState == TunnelManager.State.STARTING || tunnelState == TunnelManager.State.RUNNING,
-                onCheckedChange = onTunnelToggle,
-                testTag = "home_tunnel_switch",
             )
             ToggleRow(
                 label = stringResource(R.string.home_eye_overlay_label),
@@ -274,22 +254,6 @@ private fun AccessibilityWizardStep(
     }
 }
 
-@Composable
-private fun tunnelHint(state: TunnelManager.State, url: String?, errorText: String?): String {
-    val stateLabel = stringResource(
-        when (state) {
-            TunnelManager.State.IDLE -> R.string.tunnel_state_idle
-            TunnelManager.State.STARTING -> R.string.tunnel_state_starting
-            TunnelManager.State.RUNNING -> R.string.tunnel_state_running
-            TunnelManager.State.ERROR -> R.string.tunnel_state_error
-        }
-    )
-    return buildString {
-        append(stateLabel)
-        url?.let { append(" · ").append(it) }
-        errorText?.let { append(" · ").append(it) }
-    }
-}
 
 @Composable
 private fun ToggleRow(label: String, hint: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit, testTag: String) {

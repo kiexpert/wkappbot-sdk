@@ -35,14 +35,10 @@ private data class ConsentRow(
 /**
  * First-run (and on-demand, via Home's "하는 일 다시 보기") screen: a clear tool list instead of
  * a wall-of-text dialog. The two accessibility-driven tools are always-on and locked -- Android
- * grants them atomically as part of enabling the one Accessibility Service, so a switch that
- * claimed to disable just one of them would be lying. The remote-connection tunnel is the one
- * row with a real, independent switch, wired to the same [onTunnelToggle] the Home screen uses.
+ * grants them atomically through the Accessibility Service. Remote connection is configured in Settings.
  */
 @Composable
 fun ConsentScreen(
-    tunnelOn: Boolean,
-    onTunnelToggle: (Boolean) -> Unit,
     onContinue: () -> Unit,
 ) {
     val rows = listOf(
@@ -59,14 +55,6 @@ fun ConsentScreen(
             checked = true,
             locked = true,
             testTag = "consent_row_act",
-        ),
-        ConsentRow(
-            label = stringResource(R.string.tunnel_title),
-            description = stringResource(R.string.consent_tool_tunnel_desc),
-            checked = tunnelOn,
-            locked = false,
-            testTag = "consent_tunnel_switch",
-            onCheckedChange = onTunnelToggle,
         ),
     )
 
