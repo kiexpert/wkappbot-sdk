@@ -38,7 +38,9 @@
         ],
         "brandColor": "#193C70",
         "logo": "./assets/logo.svg",
-        "composerIcon": "./assets/logo.svg"
+        "composerIcon": "./assets/logo.svg",
+        "privacyPolicyURL": "https://github.com/kiexpert/wkappbot-sdk/blob/main/docs/wkappbot-privacy-policy.md",
+        "termsOfServiceURL": "https://github.com/kiexpert/wkappbot-sdk/blob/main/docs/wkappbot-terms-of-service.md"
       },
       "review": {
         "commerce": false,
