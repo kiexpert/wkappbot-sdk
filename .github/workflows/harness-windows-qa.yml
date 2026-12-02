@@ -2283,10 +2283,14 @@ jobs:
             label="$1"; shift
             echo "CHECK $label :: $*"
             rc=0
-            if command -v timeout >/dev/null 2>&1; then timeout 300 "$@" > "$RUNNER_TEMP/out.txt" 2>&1 || rc=$?
-            else "$@" > "$RUNNER_TEMP/out.txt" 2>&1 || rc=$?; fi
-            [ "$rc" != 124 ] || echo "TIMEOUT-300s $label"
-            grep -E 'RESULT|FAIL|MISMATCH|DIVERG|rror' "$RUNNER_TEMP/out.txt" | cut -c1-260 | head -25
+            "$@" > "$RUNNER_TEMP/out.txt" 2>&1 &
+            pid=$!
+            ( sleep 300; kill "$pid" 2>/dev/null; kill -9 "$pid" 2>/dev/null ) &
+            wd=$!
+            wait "$pid" || rc=$?
+            kill "$wd" 2>/dev/null || true
+            case "$rc" in 137|143|271) echo "TIMEOUT-300s $label" ;; esac
+            grep -E 'RESULT|FAIL|MISMATCH|DIVERG|rror|RAW READER ROWS' "$RUNNER_TEMP/out.txt" | cut -c1-400 | head -25 || true
             [ "$rc" = 0 ] || { echo "OUTPUT-TAIL (exit $rc):"; tail -20 "$RUNNER_TEMP/out.txt" | cut -c1-260; }
             echo "EXIT $rc"
           }
