@@ -1,0 +1,20 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "wkappbot": {
+      "type": "streamable-http",
+      "url": "https://wkappbot-mcp.kiexpert.workers.dev/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "client": {
+              "mode": "dcr"
+            },
+            "resource": "https://wkappbot-mcp.kiexpert.workers.dev/mcp"
+          }
+        }
+      }
+    }
+  }
+}
