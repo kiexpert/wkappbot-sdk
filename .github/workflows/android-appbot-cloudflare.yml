@@ -7,11 +7,9 @@
 name: AppBot Cloudflare gateway
 on:
   workflow_dispatch:
-  pull_request:
-    branches: [fix/android-force-reinstall]
-    paths: ['android-appbot/cloudflare-gateway/**', '.github/workflows/android-appbot-cloudflare.yml']
   push:
-    branches: [feat/android-chatgpt-oauth]
+    branches: [main]
+    paths: ['android-appbot/cloudflare-gateway/**', '.github/workflows/android-appbot-cloudflare.yml']
 permissions:
   contents: read
 jobs:
