@@ -93,6 +93,8 @@ dependencies {
     // of its own (see NamedTunnelPrefs.kt), separate from the plain "appbot" prefs file everything
     // else in this app already uses.
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    // Owner-initiated TLS WebSocket for fixed Cloudflare Worker, with ping and reconnect.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.compose.material3:material3")
