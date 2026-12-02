@@ -180,6 +180,10 @@ jobs:
           printf '%s\n' "$result" | jq -c '{ok,stage,type}'
           printf '%s' "$result" | jq -e '.ok == true' >/dev/null
           echo "live_worker_vault_preflight=PASS"
+          result=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $chosen" 'https://wkappbot-mcp.kiexpert.workers.dev/vault-check?session=verify')
+          printf '%s\n' "$result" | jq -c '{ok,stage,status,type}'
+          printf '%s' "$result" | jq -e '.ok == true' >/dev/null
+          echo "persisted_session_mcp_reuse=PASS"
       - name: Verify deployed gateway and unauthenticated MCP boundary
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         shell: bash
