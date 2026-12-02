@@ -609,7 +609,7 @@ jobs:
             # download the correct signed APK and version metadata for its own ID.
             DEBUG_SHA256="$(sha256sum apk/appbot-debug.apk | awk '{print $1}')"
             DEBUG_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/appbot-debug.apk"
-            DEBUG_VERSION_NAME="$(grep -oP 'versionName\\s*=\\s*"\\K[^"]+' android-appbot/app/build.gradle.kts)"
+            DEBUG_VERSION_NAME="$(grep -oP 'versionName\s*=\s*"\K[^"]+' android-appbot/app/build.gradle.kts)"
             python3 -c "
           import json
           json.dump(
