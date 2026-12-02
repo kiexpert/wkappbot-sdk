@@ -390,7 +390,7 @@ class McpServer : Service() {
                 .put("name", JSONObject().put("type", "string").put("enum", JSONArray(GLOBAL_ACTIONS)))))
             .put(tool("open_portal", "Open the official ChatGPT Plugins or OpenAI Platform Apps registration page", JSONObject()
                 .put("url", JSONObject().put("type", "string")
-                    .put("enum", JSONArray(listOf("https://chatgpt.com/plugins", "https://platform.openai.com/apps"))))))
+                    .put("enum", JSONArray(listOf("https://chatgpt.com/plugins", "https://platform.openai.com/apps", "https://platform.openai.com/plugins"))))))
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {

@@ -56,7 +56,8 @@ class AppBotA11yService : AccessibilityService() {
      */
     fun openPortal(url: String): Boolean {
         if (url != "https://chatgpt.com/plugins" &&
-            url != "https://platform.openai.com/apps") return false
+            url != "https://platform.openai.com/apps" &&
+            url != "https://platform.openai.com/plugins") return false
         return try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addCategory(Intent.CATEGORY_BROWSABLE)

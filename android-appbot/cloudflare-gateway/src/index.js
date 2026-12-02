@@ -448,11 +448,13 @@ export default {
               toolName="a11y_click"; toolArgs={query:payload.query};
             } else if (action==="open_portal" &&
               (payload.url==="https://chatgpt.com/plugins" ||
-               payload.url==="https://platform.openai.com/apps")) {
+               payload.url==="https://platform.openai.com/apps" ||
+               payload.url==="https://platform.openai.com/plugins")) {
               toolName="open_portal";toolArgs={url:payload.url};
             } else if (action==="type_portal_url" &&
               (payload.url==="https://chatgpt.com/plugins" ||
-               payload.url==="https://platform.openai.com/apps")) {
+               payload.url==="https://platform.openai.com/apps" ||
+               payload.url==="https://platform.openai.com/plugins")) {
               // A wrong focused app must never receive a URL or account data.
               const tree=await call("tools/call",{name:"a11y_tree",arguments:{}});
               if (tree?.isError) throw Error("Accessibility tree unavailable");
