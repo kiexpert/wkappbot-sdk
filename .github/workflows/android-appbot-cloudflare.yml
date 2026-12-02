@@ -68,7 +68,7 @@ jobs:
               echo "$label $name HTTP $code"
               jq -c '{success, errors:[.errors[]? | {code,message}], account_count:(if (.result|type)=="array" then (.result|length) else null end), result_status:(if (.result|type)=="object" then .result.status else null end)}' "$result" || true
               if [ "$name" = account_list ] && [ "$code" = 200 ]; then
-                jq -er --arg id "$CLOUDFLARE_ACCOUNT_ID" '.result | map(.id==$id) | any' "$result" | sed "s/^/$label configured_account_present=/"
+                jq -r --arg id "$CLOUDFLARE_ACCOUNT_ID" '.result | map(.id==$id) | any | tostring' "$result" | sed "s/^/$label configured_account_present=/"
               fi
             done
           done
