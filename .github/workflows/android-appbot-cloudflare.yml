@@ -139,17 +139,39 @@ jobs:
           set -euo pipefail
           chosen=""
           for candidate in "$GH_A" "$GH_B" "$GH_C"; do
+            candidate="$(printf '%s' "$candidate" | sed 's/^\xef\xbb\xbf//; s/^[[:space:]]*//; s/[[:space:]]*$//')"
             [ -n "$candidate" ] || continue
             echo "::add-mask::$candidate"
             status=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/vault-repo.json" -w '%{http_code}' \
               -H "Authorization: Bearer $candidate" \
               'https://api.github.com/repos/kiexpert/personal-docs')
-            if [ "$status" = 200 ] && jq -e '.private == true and .permissions.push == true' "$RUNNER_TEMP/vault-repo.json" >/dev/null; then
-              chosen="$candidate"
-              break
+            if [ "$status" != 200 ] || ! jq -e '.private == true and .permissions.push == true' "$RUNNER_TEMP/vault-repo.json" >/dev/null; then
+              continue
             fi
+            # A repository-level push flag does not prove that this token can
+            # create files. Probe a throwaway path with GitHub's contents API.
+            probe="appbot/auth/v1/.wkappbot-vault-write-probe-$GITHUB_RUN_ID.txt"
+            payload=$(jq -nc --arg branch main --arg content "$(printf 'vault-write-probe' | base64 -w0)" \
+              '{message:"test: validate OAuth vault write permission",content:$content,branch:$branch}')
+            put_status=$(curl -sS --max-time 20 -o "$RUNNER_TEMP/vault-probe.json" -w '%{http_code}' \
+              -X PUT -H "Authorization: Bearer $candidate" -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              --data "$payload" "https://api.github.com/repos/kiexpert/personal-docs/contents/$probe")
+            echo "vault_write_probe_http=$put_status"
+            if [ "$put_status" != 201 ]; then continue; fi
+            sha=$(jq -r '.content.sha // empty' "$RUNNER_TEMP/vault-probe.json")
+            [ -n "$sha" ] || { echo "::error::Vault probe response missing SHA"; exit 1; }
+            delete_payload=$(jq -nc --arg sha "$sha" '{message:"test: remove OAuth vault write probe",sha:$sha,branch:"main"}')
+            delete_status=$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' \
+              -X DELETE -H "Authorization: Bearer $candidate" -H "Accept: application/vnd.github+json" \
+              -H "Content-Type: application/json" \
+              --data "$delete_payload" "https://api.github.com/repos/kiexpert/personal-docs/contents/$probe")
+            [ "$delete_status" = 200 ] || { echo "::error::Vault probe cleanup failed HTTP $delete_status"; exit 1; }
+            echo "vault_write_probe=PASS"
+            chosen="$candidate"
+            break
           done
-          [ -n "$chosen" ] || { echo "::warning::OAuth vault needs a private-repo write PAT"; exit 0; }
+          [ -n "$chosen" ] || { echo "::error::OAuth vault needs a working private-repo Contents write PAT"; exit 1; }
           # Existing Durable Object generates and retains the AES master key.
           # Never rotate a vault key on deploy: it would orphan existing sessions.
           printf '%s' "$chosen" | npx --yes wrangler@4 secret put AUTH_GITHUB_TOKEN --name wkappbot-mcp >/dev/null
