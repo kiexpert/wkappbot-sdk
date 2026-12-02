@@ -309,7 +309,51 @@ function redirectLocation(value, upstream) {
   return u.toString();
 }
 
+// Refresh only SDK-managed sessions. Third-party ChatGPT clients retain exclusive
+// control of their own rotating refresh token, avoiding cross-client invalidation.
+async function refreshManagedSessions(env) {
+  if (!env?.DEVICE || !/^[a-f0-9]{64}$/.test(env.DEVICE_KEY || "") ||
+      !env.AUTH_GITHUB_TOKEN) return;
+  const status = await getDeviceStub(env).fetch("https://device.internal/status");
+  if (!status.ok || !(await status.json()).online) return;
+  const vaultEnv = await vaultEnvironment(env);
+  const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
+  const files = await listVaultFiles(vaultEnv);
+  let refreshed = 0;
+  for (const file of files) {
+    // Legacy bridge has exactly one authenticated phone. Unrelated device
+    // records are never refreshed or routed to the wrong phone.
+    if (file.device_id !== deviceId) continue;
+    const saved = await loadVault(vaultEnv, file.device_id, file.client_id);
+    const session = saved?.session;
+    if (!session?.managed || !session.refresh_token) continue;
+    if (session.refresh_expires_at <= Date.now()) continue;
+    if (session.access_expires_at > Date.now() + 3 * 3600000) continue;
+    const body = new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: file.client_id,
+      refresh_token: session.refresh_token,
+      resource: BASE + "/mcp"
+    }).toString();
+    const request = new Request(BASE + "/token", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body
+    });
+    const response = await bridgeRequest(request, env, new URL(request.url));
+    if (response.status !== 200 || response.headers.get("x-appbot-vault") !== "stored")
+      throw new Error("Managed token refresh or encrypted persistence failed");
+    refreshed++;
+  }
+  console.log("AppBot managed OAuth sessions refreshed: " + refreshed);
+}
 export default {
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(refreshManagedSessions(env).catch(() => {
+      // Avoid leaking token response bodies or credential-bearing errors.
+      console.error("AppBot encrypted OAuth refresh failed");
+    }));
+  },
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.origin !== BASE) return new Response("Unknown gateway origin", { status: 421 });
