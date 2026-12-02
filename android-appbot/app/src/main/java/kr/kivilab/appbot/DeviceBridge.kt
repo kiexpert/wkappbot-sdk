@@ -24,24 +24,36 @@ import kotlin.concurrent.thread
 object DeviceBridgeKeys {
     private const val PREFS = "appbot_bridge_secure"
     private const val KEY = "device_bridge_key"
+    @Volatile private var cachedKey: String? = null
+    @Volatile private var cachedId: String? = null
     private fun prefs(ctx: Context) = EncryptedSharedPreferences.create(
         ctx, PREFS, MasterKey.Builder(ctx).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build(),
         EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
         EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
     )
     @Synchronized fun key(ctx: Context): String {
+        cachedKey?.let { return it }
         val p = prefs(ctx)
         val current = p.getString(KEY, null)
-        if (current != null && Regex("^[0-9a-f]{64}$").matches(current)) return current
+        if (current != null && Regex("^[0-9a-f]{64}$").matches(current)) {
+            cachedKey = current
+            return current
+        }
         val random = ByteArray(32)
         SecureRandom().nextBytes(random)
         val generated = random.joinToString("") { "%02x".format(it.toInt() and 0xff) }
         check(p.edit().putString(KEY, generated).commit())
+        cachedKey = generated
         return generated
     }
-    fun id(ctx: Context): String = MessageDigest.getInstance("SHA-256")
-        .digest(key(ctx).toByteArray(Charsets.UTF_8))
-        .take(12).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    @Synchronized fun id(ctx: Context): String {
+        cachedId?.let { return it }
+        val result = MessageDigest.getInstance("SHA-256")
+            .digest(key(ctx).toByteArray(Charsets.UTF_8))
+            .take(12).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        cachedId = result
+        return result
+    }
 }
 
 /** Explicit user opt-in. Outgoing TLS WebSocket; no named tunnel, inbound port or automatic
