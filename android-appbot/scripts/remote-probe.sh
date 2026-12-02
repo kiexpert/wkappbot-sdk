@@ -46,6 +46,12 @@ def parallel():
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
         return all(pool.map(lambda _:health(),range(8)))
 check('8 health requests / 4 concurrent',parallel)
+def metadata(path, key):
+    status, body, _ = req(path)
+    return status == 200 and bool(json.loads(body).get(key))
+check('OAuth protected resource metadata',lambda:metadata('/.well-known/oauth-protected-resource','authorization_servers'))
+check('OAuth authorization server metadata',lambda:metadata('/.well-known/oauth-authorization-server','token_endpoint'))
+check('OAuth PKCE S256',lambda:'S256' in json.loads(req('/.well-known/oauth-authorization-server')[1]).get('code_challenge_methods_supported',[]))
 print('failures=',fail,flush=True)
 sys.exit(bool(fail))
 PY
