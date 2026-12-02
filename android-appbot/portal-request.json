@@ -1,5 +1,4 @@
 {
-  "mode": "portal-action",
-  "action": "home",
-  "request_id": "portal-home-1"
+  "mode": "portal-summary",
+  "request_id": "portal-post-home-1"
 }
