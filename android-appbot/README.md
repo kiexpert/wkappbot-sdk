@@ -1,3 +1,40 @@
+## Persistent APK signing and in-place updates
+
+**Distributable APKs are always signed with the one repository-wide persistent
+Android release keystore** (stored only as GitHub Actions secrets). Both
+`kr.kivilab.appbot` (release) and `kr.kivilab.appbot.debug` (debug) use
+that same certificate from the first stable release onward. Their package
+names remain distinct. Every published build increments `versionCode`.
+
+The CI release job now refuses to publish if its keystore is missing, the
+upgrade proof fails, or the debug/release signing fingerprints differ.
+Untrusted or secret-free PR builds use throwaway debug signing **only for
+emulator tests**; they are NOT installable updates for the owner. Never install
+a PR debug artifact on a phone intended for continuing updates.
+
+Each package has its own signed-update manifest: `appbot-version.json`
+(release) and `appbot-debug-version.json` (debug). The in-app updater selects
+the one matching the currently installed package, downloads the APK, checks
+SHA-256, validates its Android package name and downgrade protection, then
+asks Android PackageInstaller to install it **over** the existing package.
+Android may require one system install confirmation but retains app-private
+data and user-granted settings on a same-package, same-signer update. The
+upgrade-proof CI also verifies preserved private app data on debug
+`adb install -r`.
+
+**One-time compatibility limit:** an older debug APK signed with a previous
+ephemeral GitHub runner key **cannot be upgraded in place** with the new
+persistent key. That signer cannot be recreated. Moving from that old build
+to the stable-signed debug package may require uninstalling the old debug
+package and granting accessibility once. All subsequent stable-signed
+updates preserve the package identity. A release and debug APK are separate
+Android packages; installing release does not migrate the debug app's
+permissions/data.
+
+Silent, user-confirmation-free APK installation is not available to ordinary
+sideloaded Android apps. The update check and download can run automatically;
+final installation is subject to Android's permission/confirmation rules.
+
 # WKAppBot Android (scaffold)
 
 Wisdom Kernel AppBot Reflex Driver. Minimal Kotlin app (Jetpack Compose, Material 3) that drives
