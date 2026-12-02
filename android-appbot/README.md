@@ -76,6 +76,35 @@ as a "is this the one I think it is" hint). A switch on the same card turns the 
 off without discarding a saved token. CI only ever exercises the quick-tunnel path -- it has no
 real Cloudflare account to test against.
 
+## ChatGPT OAuth connection (owner-approved)
+
+WKAppBot now supports OAuth 2.1 authorization code + PKCE-S256 and dynamic
+client registration, alongside its existing named Bearer tokens.
+
+1. Start the phone's MCP server and Cloudflare tunnel. A named tunnel with a
+   stable HTTPS hostname is strongly recommended; quick-tunnel URL changes
+   require OAuth reconnection because the issuer and resource URL change.
+2. On ChatGPT **web**, if your account/workspace supports custom MCP servers,
+   create a connector using your public HTTPS URL followed by /mcp and choose
+   OAuth. The server advertises /.well-known/oauth-protected-resource and
+   /.well-known/oauth-authorization-server, plus /register, /authorize, /token.
+3. When ChatGPT opens the authorization page, on your phone go to WKAppBot
+   Settings > ChatGPT OAuth 연결 > 승인 코드 생성, then enter the 24-character
+   one-time code into that browser page. It lasts five minutes and five attempts.
+4. ChatGPT gets a one-hour MCP-scoped access token and a rotating refresh token
+   (up to 30 days). Settings > ChatGPT 연결 폐기 revokes all issued OAuth tokens.
+
+Only recognized ChatGPT HTTPS callback URLs are permitted. OAuth token hashes
+are stored, never raw access/refresh tokens. Owner approval is mandatory, the
+existing device kill switch still stops all remote access, and the HTTP
+emulator tests cover registration, owner UI, PKCE, tools/list, read-only calls,
+token rotation and revocation. Debug CI uses localhost HTTP only; the real
+remote tunnel must be HTTPS.
+
+**Permission scope:** ChatGPT may read the current screen and trigger taps and
+text input through the accessibility service; approve only your own request.
+Custom MCP setup happens in ChatGPT on the web, not the mobile app.
+
 ## Auto-update
 
 WKAppBot checks GitHub Releases for a newer `appbot-release.apk` on every app open and once a day in
