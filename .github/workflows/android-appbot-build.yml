@@ -389,8 +389,9 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: "1"
         run: |
-          gradle clean assembleRelease --no-daemon
+          gradle clean assembleRelease assembleDebug --no-daemon
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v1.apk"
+          cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/upgrade-debug-v1.apk"
 
       - name: Build v2 (stable key, versionCode 2 -- the real upgrade build)
         env:
@@ -398,8 +399,9 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: "2"
         run: |
-          gradle clean assembleRelease --no-daemon
+          gradle clean assembleRelease assembleDebug --no-daemon
           cp app/build/outputs/apk/release/*.apk "$RUNNER_TEMP/upgrade-v2.apk"
+          cp app/build/outputs/apk/debug/*.apk "$RUNNER_TEMP/upgrade-debug-v2.apk"
 
       - name: Generate a throwaway control keystore (never a repo secret, never printed)
         run: |
@@ -446,6 +448,8 @@ jobs:
             V1_APK=$RUNNER_TEMP/upgrade-v1.apk
             V2_APK=$RUNNER_TEMP/upgrade-v2.apk
             CONTROL_APK=$RUNNER_TEMP/upgrade-control.apk
+            DEBUG_V1_APK=$RUNNER_TEMP/upgrade-debug-v1.apk
+            DEBUG_V2_APK=$RUNNER_TEMP/upgrade-debug-v2.apk
             bash .github/workflows/scripts/android-appbot-upgrade-proof-check.sh
 
   emulator-mcp:
