@@ -29,12 +29,13 @@ jobs:
           for field in ['logo','composerIcon']:
               p=root/iface[field]
               assert p.is_file(), p
+          assert (root/meta['extensions']['com.openai']['onboardingSkill']).is_file()
           assert len(meta['extensions']['com.openai']['review']['test_cases']['positive'])==5
           assert len(meta['extensions']['com.openai']['review']['test_cases']['negative'])==3
           print('PASS: WKAppBot plugin draft manifests')
           PY
       - name: Build portable plugin ZIP
-        run: cd chatgpt-plugin && zip -qr "$GITHUB_WORKSPACE/wkappbot-chatgpt-plugin-draft.zip" plugin.json mcp.json assets
+        run: cd chatgpt-plugin && zip -qr "$GITHUB_WORKSPACE/wkappbot-chatgpt-plugin-draft.zip" plugin.json mcp.json assets skills
       - uses: actions/upload-artifact@v4
         with:
           name: wkappbot-chatgpt-plugin-draft
