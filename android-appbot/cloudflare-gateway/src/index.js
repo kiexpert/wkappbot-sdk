@@ -360,6 +360,39 @@ export default {
     if (url.origin !== BASE) return new Response("Unknown gateway origin", { status: 421 });
     const upstream = deviceOrigin(env);
     const bridgeConfigured = !!env.DEVICE && /^[0-9a-f]{64}$/.test(env.DEVICE_KEY || "");
+    // Narrow owner CI probe; never return screen contents or OAuth credentials.
+    if (url.pathname === "/owner-probe" && request.method === "POST") {
+      const secret = env.AUTH_GITHUB_TOKEN?.trim();
+      if (!secret || !bridgeConfigured) return new Response("Unavailable", { status: 503 });
+      const key = await crypto.subtle.importKey("raw", enc.encode(secret), {name:"HMAC",hash:"SHA-256"}, false, ["verify"]);
+      const stamp = request.headers.get("x-appbot-time") || "";
+      const sig = request.headers.get("x-appbot-signature") || "";
+      if (!/^\d{13}$/.test(stamp) || Math.abs(Date.now()-Number(stamp)) > 60000 ||
+          !/^[a-f0-9]{64}$/.test(sig) ||
+          !(await crypto.subtle.verify("HMAC", key, Uint8Array.from(sig.match(/../g), x=>parseInt(x,16)), enc.encode("owner-probe:v1:"+stamp))))
+        return new Response("Unauthorized", {status:401});
+      try {
+        await refreshManagedSessions(env);
+        const v = await vaultEnvironment(env);
+        const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0,24);
+        for (const f of await listVaultFiles(v)) {
+          if (f.device_id !== deviceId) continue;
+          const s = (await loadVault(v, f.device_id, f.client_id))?.session;
+          if (!s?.managed || s.access_expires_at <= Date.now()) continue;
+          const call = async (method, params={}) => {
+            const q = new Request(BASE+"/mcp",{method:"POST",headers:{"authorization":"Bearer "+s.access_token,"content-type":"application/json","accept":"application/json, text/event-stream"},body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})});
+            const response = await bridgeRequest(q,env,new URL(q.url));
+            if (!response.ok) throw Error("MCP unavailable");
+            return (await response.json()).result;
+          };
+          const tools = await call("tools/list");
+          if (!tools?.tools?.some(t=>t.name==="a11y_find")) throw Error("Tool unavailable");
+          const found = await call("tools/call",{name:"a11y_find",arguments:{query:"__wkappbot_owner_probe_no_match__"}});
+          return Response.json({ok:!!found?.content && !found.isError,tools_list:true,a11y_find:!!found?.content && !found.isError},{headers:{"Cache-Control":"no-store"}});
+        }
+        return Response.json({ok:false},{status:503});
+      } catch { return Response.json({ok:false},{status:502}); }
+    }
     if (url.pathname === "/health" && request.method === "GET") {
       const online = bridgeConfigured ? await getDeviceStub(env).fetch("https://device.internal/status").then(r => r.json()).catch(() => ({ online: false })) : { online: false };
       return Response.json({ gateway: true, configured: bridgeConfigured || !!upstream,
