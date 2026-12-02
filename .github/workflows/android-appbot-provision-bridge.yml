@@ -25,6 +25,7 @@ jobs:
           [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo 'Missing Cloudflare credentials'; exit 1; }
           trap 'rm -f "$RUNNER_TEMP/wk-device-key"' EXIT
           status=000
+          # one-shot retry after private source is staged
           for token in "$TOKEN_A" "$TOKEN_B" "$TOKEN_C"; do
             [ -n "$token" ] || continue
             echo "::add-mask::$token"
