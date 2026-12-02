@@ -62,13 +62,13 @@ jobs:
           source="https://api.github.com/repos/kiexpert/personal-docs/contents/.tmp/wkappbot-oauth-once.txt?ref=temp%2Fwkappbot-device-bridge"
           def read_pairing():
               for key in ("TOKEN_A","TOKEN_B","TOKEN_C"):
-                  token=os.environ.get(key)
+                  token=os.environ.get(key,"").strip().lstrip("\ufeff").strip()
                   if not token: continue
                   try:
                       request=urllib.request.Request(source,headers={"Authorization":"Bearer "+token,"Accept":"application/vnd.github.raw+json","Cache-Control":"no-cache"})
                       with urllib.request.urlopen(request,timeout=10) as response:
                           return response.read().decode().strip()
-                  except urllib.error.HTTPError: continue
+                  except (urllib.error.URLError, UnicodeError, TimeoutError): continue
               return ""
           baseline=read_pairing()
           print("READY: waiting for fresh pairing code in private repository",flush=True)
