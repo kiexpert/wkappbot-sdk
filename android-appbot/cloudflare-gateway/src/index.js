@@ -66,6 +66,7 @@ async function bridgeRequest(request, env, url) {
   }
   return stub.fetch("https://device.internal/forward", {
     method: "POST", headers: { "content-type": "application/json" },
+    redirect: "manual", // OAuth authorization 302 must reach the client, never be followed by the gateway.
     body: JSON.stringify({ method: request.method, path: url.pathname + url.search,
                            headers, body })
   });
