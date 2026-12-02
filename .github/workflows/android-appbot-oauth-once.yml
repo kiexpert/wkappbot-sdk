@@ -12,9 +12,7 @@ jobs:
       TOKEN_A: ${{ secrets.WKAPPBOT_PAT }}
       TOKEN_B: ${{ secrets.WKAPPBOT_CORE_PAT }}
       TOKEN_C: ${{ secrets.GH_LICENSE_TOKEN }}
-      AUTH_VAULT_KEY: ${{ secrets.APPBOT_AUTH_VAULT_KEY || secrets.ENV_BACKUP_PASSPHRASE || secrets.ENV_ZIP_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
       - name: Owner approved OAuth PKCE and read-only MCP calls
         shell: bash
         run: |
@@ -34,8 +32,6 @@ jobs:
           export APPBOT_PAIRING_CODE="$(tr -d '\r\n ' < "$source_path")"
           rm -f "$source_path"
           echo "::add-mask::$APPBOT_PAIRING_CODE"
-          echo "::add-mask::$AUTH_VAULT_KEY"
-          export AUTH_GITHUB_TOKEN="$token"
           # The owner only needs to approve once. On successful OAuth we mark
           # this CI-created client managed; external ChatGPT clients are never rotated.
           # Owner approval and phone checks are performed below.
@@ -46,10 +42,11 @@ jobs:
           class NoRedirect(urllib.request.HTTPRedirectHandler):
               def redirect_request(self, req, fp, code, msg, headers, newurl): return None
           op=urllib.request.build_opener(NoRedirect)
-          def req(path, method="GET", data=None, typ="application/json", bearer=None):
+          def req(path, method="GET", data=None, typ="application/json", bearer=None, managed=False):
               hdr={"Accept":"application/json, text/event-stream","User-Agent":"curl/8.5.0"}
               if data is not None: hdr["Content-Type"]=typ
               if bearer: hdr["Authorization"]="Bearer "+bearer
+              if managed: hdr["X-AppBot-Client-Session"]="managed"
               q=urllib.request.Request(B+path, data=data, headers=hdr, method=method)
               try:
                   with op.open(q, timeout=18) as r:
@@ -81,7 +78,7 @@ jobs:
           code=q.get("code",[""])[0]
           need("owner approved authorization",st==302 and loc.startswith(REDIRECT) and len(code)==64 and q.get("state")==[args["state"]],st)
           token_args={"grant_type":"authorization_code","client_id":client,"code":code,"redirect_uri":REDIRECT,"code_verifier":verifier,"resource":B+"/mcp"}
-          st,_,body=req("/token","POST",urllib.parse.urlencode(token_args).encode(),typ="application/x-www-form-urlencoded")
+          st,token_headers,body=req("/token","POST",urllib.parse.urlencode(token_args).encode(),typ="application/x-www-form-urlencoded",managed=True)
           access=json.loads(body).get("access_token") if st==200 else None
           need("PKCE token exchange",st==200 and bool(access),st)
           def mcp(method,params=None):
@@ -96,10 +93,8 @@ jobs:
           st,data=mcp("tools/call",{"name":"a11y_find","arguments":{"query":"__wkappbot_live_probe_no_match__"}})
           result=data.get("result",{})
           need("authenticated read-only a11y_find",st==200 and "content" in result and result.get("isError") is not True,st)
-          import subprocess
-          result=subprocess.run(["node","android-appbot/scripts/appbot-auth-maintain.mjs",
-                                 "mark-managed",client],capture_output=True,text=True,timeout=40)
-          need("encrypted private GitHub vault persisted",result.returncode==0,result.returncode)
+          vault_state=next((v for k,v in token_headers.items() if k.lower()=="x-appbot-vault"),"")
+          need("encrypted private GitHub vault persisted",vault_state=="stored")
           print("SUCCESS: owner-authorized MCP and persistent managed OAuth session",flush=True)
           PY
           unset APPBOT_PAIRING_CODE
