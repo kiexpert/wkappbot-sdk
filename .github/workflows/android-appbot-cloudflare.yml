@@ -40,6 +40,41 @@ jobs:
             jq -c '{success,errors:[.errors[]? | {code,message}]}' "$RUNNER_TEMP/cf-check.json"
           done
           rm -f "$RUNNER_TEMP/cf-check.json"
+      - name: Diagnose each configured Cloudflare token
+        env:
+          TOKEN_PRIMARY: ${{ secrets.CFLARE_TOKEN }}
+          TOKEN_SECONDARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT_SECRET: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ACCOUNT_VAR: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ACCOUNT_SECRET" ] && [ -n "$ACCOUNT_VAR" ] && [ "$ACCOUNT_SECRET" != "$ACCOUNT_VAR" ]; then
+            echo "::warning::Account ID secret and variable disagree"
+          fi
+          for label in CFLARE_TOKEN CLOUDFLARE_API_TOKEN; do
+            if [ "$label" = CFLARE_TOKEN ]; then token="$TOKEN_PRIMARY"; else token="$TOKEN_SECONDARY"; fi
+            if [ -z "$token" ]; then echo "$label: absent"; continue; fi
+            echo "::add-mask::$token"
+            echo "$label: present"
+            for endpoint in user/tokens/verify accounts "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"; do
+              result="$RUNNER_TEMP/cf-diagnostic-$label.json"
+              code=$(curl -sS --max-time 20 -o "$result" -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/$endpoint")
+              case "$endpoint" in
+                user/tokens/verify) name=token_verify ;;
+                accounts) name=account_list ;;
+                */workers/scripts) name=workers_list ;;
+                */workers/subdomain) name=workers_subdomain ;;
+              esac
+              echo "$label $name HTTP $code"
+              jq -c '{success, errors:[.errors[]? | {code,message}], account_count:(if (.result|type)=="array" then (.result|length) else null end), result_status:(if (.result|type)=="object" then .result.status else null end)}' "$result" || true
+              if [ "$name" = account_list ] && [ "$code" = 200 ]; then
+                jq -er --arg id "$CLOUDFLARE_ACCOUNT_ID" '.result | map(.id==$id) | any' "$result" | sed "s/^/$label configured_account_present=/"
+              fi
+            done
+          done
+          if [ -n "$TOKEN_PRIMARY" ] && [ -n "$TOKEN_SECONDARY" ]; then
+            if [ "$TOKEN_PRIMARY" = "$TOKEN_SECONDARY" ]; then echo "Token values are identical"; else echo "Token values differ"; fi
+          fi
       - name: Deploy if configured
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
