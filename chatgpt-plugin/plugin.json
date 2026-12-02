@@ -90,7 +90,8 @@
             }
           ]
         }
-      }
+      },
+      "onboardingSkill": "./skills/connect-android/SKILL.md"
     }
   }
 }
