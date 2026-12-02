@@ -37,7 +37,7 @@ class McpServer : Service() {
         val GLOBAL_ACTIONS = listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen")
 
         val TOOLS = listOf(
-            "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action"
+            "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action, "open_portal"
         )
 
         @Volatile
@@ -383,6 +383,9 @@ class McpServer : Service() {
                 .put("forward", JSONObject().put("type", "boolean"))))
             .put(tool("global_action", "System action: back, home, recents, notifications, quick_settings, power_dialog, lock_screen", JSONObject()
                 .put("name", JSONObject().put("type", "string").put("enum", JSONArray(GLOBAL_ACTIONS)))))
+            .put(tool("open_portal", "Open the official ChatGPT Plugins or OpenAI Platform Apps registration page", JSONObject()
+                .put("url", JSONObject().put("type", "string")
+                    .put("enum", JSONArray(listOf("https://chatgpt.com/plugins", "https://platform.openai.com/apps"))))))
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
@@ -395,6 +398,7 @@ class McpServer : Service() {
             "a11y_type" -> svc.setText(a.optString("text"), a.optString("target").ifEmpty { null })
             "a11y_scroll" -> svc.scroll(a.optBoolean("forward", true))
             "global_action" -> svc.globalAction(a.optString("name"))
+            "open_portal" -> svc.openPortal(a.optString("url"))
             else -> return textResult("unknown tool: $name", true)
         }
         return textResult(ok.toString(), false)
