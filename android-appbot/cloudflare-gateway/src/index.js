@@ -371,7 +371,7 @@ export default {
       if (raw) {
         try {payload=JSON.parse(raw);} catch {return new Response("Bad request",{status:400});}
       }
-      if (payload?.mode !== "probe" && payload?.mode !== "portal-summary")
+      if (payload?.mode !== "probe" && payload?.mode !== "portal-summary" && payload?.mode !== "portal-action")
         return new Response("Unknown action", {status:400});
       // v1 remains available exclusively for the old fixed boolean test.
       // v2 covers every byte of the request body to block mode tampering.
@@ -406,6 +406,44 @@ export default {
             if (tree?.isError || !Array.isArray(tree?.content)) throw Error("Accessibility tree unavailable");
             const summary = summarizePortalTree(tree.content.find(c=>c.type==="text")?.text);
             return Response.json({ok:summary.ok,screen:summary},{headers:{"Cache-Control":"no-store"}});
+          }
+          if (payload.mode === "portal-action") {
+            // Narrow GUI navigation only; no arbitrary MCP tool execution.
+            // Sign-in, consent, upload and final publication require an owner.
+            const allowedClicks = new Set([
+              "Chrome","크롬","인터넷","브라우저","Samsung Internet",
+              "Plugins","플러그인","Upload new or existing plugin",
+              "Upload plugin","Create plugin","With MCP","MCPs",
+              "Connect","Continue","Next","Select","Choose file",
+              "Downloads","파일","다운로드","Sign in","Log in",
+              "OpenAI","OpenAI Platform","Go"
+            ]);
+            const action=payload.action;
+            let toolName, toolArgs;
+            if (action==="home" || action==="back") {
+              toolName="global_action"; toolArgs={name:action};
+            } else if (action==="click" && allowedClicks.has(payload.query)) {
+              toolName="a11y_click"; toolArgs={query:payload.query};
+            } else if (action==="type_portal_url" &&
+              (payload.url==="https://chatgpt.com/plugins" ||
+               payload.url==="https://platform.openai.com/apps")) {
+              // A wrong focused app must never receive a URL or account data.
+              const tree=await call("tools/call",{name:"a11y_tree",arguments:{}});
+              if (tree?.isError) throw Error("Accessibility tree unavailable");
+              const screen=summarizePortalTree(tree?.content?.find(c=>c.type==="text")?.text);
+              if (!screen.ok || !screen.packages?.some(p=>p==="com.android.chrome" || p==="com.sec.android.app.sbrowser"))
+                return Response.json({ok:false,reason:"browser_not_foreground"},{status:409});
+              toolName="a11y_type";toolArgs={text:payload.url};
+            } else {
+              return new Response("Disallowed portal action",{status:400});
+            }
+            if (!tools?.tools?.some(t=>t.name===toolName))
+              return Response.json({ok:false,reason:"tool_unavailable"},{status:503});
+            const executed=await call("tools/call",{name:toolName,arguments:toolArgs});
+            const completed=!executed?.isError &&
+              executed?.content?.some(c=>c.type==="text" && c.text?.trim()==="true");
+            return Response.json({ok:completed,action,performed:completed},
+              {status:completed?200:409,headers:{"Cache-Control":"no-store"}});
           }
           if (!tools?.tools?.some(t=>t.name==="a11y_find")) throw Error("Tool unavailable");
           const found = await call("tools/call",{name:"a11y_find",arguments:{query:"__wkappbot_owner_probe_no_match__"}});
