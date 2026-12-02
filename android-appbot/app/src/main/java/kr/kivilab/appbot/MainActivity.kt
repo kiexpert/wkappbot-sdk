@@ -66,6 +66,9 @@ class MainActivity : ComponentActivity() {
     private var tunnelState by mutableStateOf(TunnelManager.State.IDLE)
     private var tunnelUrl by mutableStateOf<String?>(null)
     private var tunnelError by mutableStateOf<String?>(null)
+    private var deviceBridgeState by mutableStateOf("OFF")
+    private var deviceBridgeId by mutableStateOf("")
+    private var deviceBridgeError by mutableStateOf<String?>(null)
     private var statusJsonText by mutableStateOf("")
     private var chatGptPairingCode by mutableStateOf<String?>(null)
     private var chatGptPairingSeconds by mutableStateOf(0L)
@@ -152,6 +155,11 @@ class MainActivity : ComponentActivity() {
                             chatGptPairingSeconds = chatGptPairingSeconds,
                             onGenerateChatGptCode = ::generateChatGptCode,
                             onRevokeChatGpt = ::revokeChatGpt,
+                            deviceBridgeState = deviceBridgeState,
+                            deviceBridgeId = deviceBridgeId,
+                            deviceBridgeError = deviceBridgeError,
+                            onDeviceBridgeToggle = ::onDeviceBridgeToggle,
+                            onCopyDeviceBridgeKey = ::copyDeviceBridgeKey,
                             endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
                             eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
                             tunnelUrl = tunnelUrl,
@@ -257,6 +265,9 @@ class MainActivity : ComponentActivity() {
         tunnelState = TunnelManager.state
         tunnelUrl = TunnelManager.url
         tunnelError = TunnelManager.error
+        deviceBridgeState = DeviceBridge.state
+        deviceBridgeError = DeviceBridge.lastError
+        deviceBridgeId = DeviceBridgeKeys.id(this)
         tokens = ClientSessions.list(this)
         chatGptPairingSeconds = ChatGptOAuth.pairingSecondsLeft()
         if (chatGptPairingSeconds <= 0) chatGptPairingCode = null
@@ -305,6 +316,25 @@ class MainActivity : ComponentActivity() {
             TunnelManager.stop()
         }
         refreshAll()
+    }
+
+    private fun onDeviceBridgeToggle(enabled: Boolean) {
+        if (enabled) {
+            // Explicit remote enable; foreground MCP service is kept as the owner kill switch.
+            if (McpServer.instance == null) {
+                startForegroundService(Intent(this, McpServer::class.java))
+            }
+            DeviceBridge.start(this)
+        } else {
+            DeviceBridge.stop()
+        }
+        refreshAll()
+    }
+
+    private fun copyDeviceBridgeKey() {
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("appbot-device-key", DeviceBridgeKeys.key(this)))
+        Toast.makeText(this, "기기 키가 복사되었습니다. GitHub 비밀값에만 넣으세요.", Toast.LENGTH_LONG).show()
     }
 
     // --- Named-tunnel onboarding: an owner-pasted Cloudflare tunnel token takes over from the
