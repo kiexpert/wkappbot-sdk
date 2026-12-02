@@ -1,4 +1,5 @@
 {
-  "mode": "portal-summary",
-  "request_id": "portal-post-home-1"
+  "mode": "portal-action",
+  "action": "open_browser",
+  "request_id": "portal-open-browser-1"
 }
