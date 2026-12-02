@@ -1,4 +1,36 @@
-# Cloudflare deployment: agent handoff
+# Live state — 2026-12-02
+
+**Worker code deployment now succeeds** on the owner's existing `wkappbot-mcp`.
+Do not follow the old 403 troubleshooting notes below unless access regresses.
+
+- Successful real deployment + seven Node gateway tests: [Actions run 46892259603](https://github.com/kiexpert/wkappbot-sdk/actions/runs/46892259603).
+- Public stable address: `https://wkappbot-mcp.kiexpert.workers.dev/mcp`
+- Worker `/health` response after deployment: `{"gateway":true,"configured":false}`.
+- `src/index.js` now implements a fixed-origin phone proxy (not merely a health placeholder).
+  Allowed endpoints: MCP POST/GET, optional event stream, OAuth discovery, dynamic registration,
+  authorization, token exchange. It remaps OAuth issuer/resource metadata and inbound resource
+  parameters between the stable Worker and the phone's temporary URL, while preserving the
+  device-owned approval code, access-token checks and tool authorization. Browser redirects
+  are restricted to supported ChatGPT OAuth callbacks; no arbitrary redirect or upstream URL.
+- **Device remains disconnected until `DEVICE_ORIGIN` is configured.** No proof yet of an
+  authenticated physical-device MCP call. `/health` proves only Worker deployment.
+- To attach the owner's currently running Android quick tunnel, add **GitHub Actions secret**
+  `APPBOT_DEVICE_ORIGIN=https://<current-id>.trycloudflare.com` to
+  [SDK Actions Secrets](https://github.com/kiexpert/wkappbot-sdk/settings/secrets/actions).
+  **Root only, omit `/mcp`**. Re-run `AppBot Cloudflare gateway` on
+  `feat/android-chatgpt-oauth` or push a harmless branch commit. CI uses
+  `wrangler secret put DEVICE_ORIGIN` without logging the value. Existing Worker secret is
+  kept intact if GitHub secret is absent. A new quick tunnel requires this one configuration
+  to be updated; the stable public Worker URL itself never changes.
+- Unit test: `node --experimental-default-type=module android-appbot/cloudflare-gateway/test/gateway-test.mjs`.
+  Tests mock a phone HTTP server and prove token forwarding only to the approved tunnel,
+  401 challenge rewrite, OAuth issuer/audience translation, 302 issuer rewrite and fail-closed
+  behavior. **Not** a live Android end-to-end pass.
+- `main` remains untouched; changes are in PR #691's feature branch.
+
+---
+
+# Historical Cloudflare permission investigation (resolved)
 
 Updated 2026-12-02. Branch: feat/android-chatgpt-oauth, PR #691. Main unchanged.
 
