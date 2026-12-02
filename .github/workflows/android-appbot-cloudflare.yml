@@ -30,6 +30,16 @@ jobs:
           account=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -er '.result | if length == 1 then .[0].id else error("Set account ID explicitly") end')
           echo "::add-mask::$account"
           echo "CLOUDFLARE_ACCOUNT_ID=$account" >> "$GITHUB_ENV"
+      - name: Diagnose Cloudflare permissions
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: |
+          set -eu
+          for path in user/tokens/verify accounts "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"; do
+            code=$(curl -sS -o "$RUNNER_TEMP/cf-check.json" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$path")
+            echo "Cloudflare endpoint ${path##*/}: HTTP $code"
+            jq -c '{success,errors:[.errors[]? | {code,message}]}' "$RUNNER_TEMP/cf-check.json"
+          done
+          rm -f "$RUNNER_TEMP/cf-check.json"
       - name: Deploy if configured
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
