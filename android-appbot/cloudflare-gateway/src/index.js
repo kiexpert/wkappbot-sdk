@@ -419,6 +419,28 @@ export default {
               "OpenAI","OpenAI Platform","Go"
             ]);
             const action=payload.action;
+            if (action === "open_browser") {
+              // Operate entirely within one phone session so a chat app cannot
+              // reclaim focus between separate 15s GitHub Actions requests.
+              await call("tools/call",{name:"global_action",arguments:{name:"home"}});
+              await new Promise(resolve=>setTimeout(resolve,550));
+              const tree = await call("tools/call",{name:"a11y_tree",arguments:{}});
+              const summary = summarizePortalTree(tree?.content?.find(c=>c.type==="text")?.text);
+              const controls = summary.controls || [];
+              const choices=["Chrome","크롬","인터넷","Samsung Internet"];
+              const match=choices.find(x=>controls.some(c=>c.label.toLowerCase()===x.toLowerCase()));
+              if (!match) return Response.json({ok:false,action,performed:false,
+                reason:"browser_icon_not_visible",screen:summary},
+                {status:409,headers:{"Cache-Control":"no-store"}});
+              const clicked=await call("tools/call",{name:"a11y_click",arguments:{query:match}});
+              const performed=!clicked?.isError &&
+                clicked?.content?.some(c=>c.type==="text" && c.text?.trim()==="true");
+              await new Promise(resolve=>setTimeout(resolve,550));
+              const next=await call("tools/call",{name:"a11y_tree",arguments:{}});
+              const screen=summarizePortalTree(next?.content?.find(c=>c.type==="text")?.text);
+              return Response.json({ok:performed,action,performed,screen},
+                {status:performed?200:409,headers:{"Cache-Control":"no-store"}});
+            }
             let toolName, toolArgs;
             if (action==="home" || action==="back") {
               toolName="global_action"; toolArgs={name:action};
@@ -442,7 +464,13 @@ export default {
             const executed=await call("tools/call",{name:toolName,arguments:toolArgs});
             const completed=!executed?.isError &&
               executed?.content?.some(c=>c.type==="text" && c.text?.trim()==="true");
-            return Response.json({ok:completed,action,performed:completed},
+            let screen;
+            if (completed) {
+              await new Promise(resolve=>setTimeout(resolve,400));
+              const tree=await call("tools/call",{name:"a11y_tree",arguments:{}});
+              screen=summarizePortalTree(tree?.content?.find(c=>c.type==="text")?.text);
+            }
+            return Response.json({ok:completed,action,performed:completed,screen},
               {status:completed?200:409,headers:{"Cache-Control":"no-store"}});
           }
           if (!tools?.tools?.some(t=>t.name==="a11y_find")) throw Error("Tool unavailable");
