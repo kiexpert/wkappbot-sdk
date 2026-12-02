@@ -12,7 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      PRIVATE_DOCS_TOKEN: ${{ secrets.WKAPPBOT_PAT || secrets.WKAPPBOT_CORE_PAT || secrets.GH_LICENSE_TOKEN }}
+      TOKEN_A: ${{ secrets.WKAPPBOT_PAT }}
+      TOKEN_B: ${{ secrets.WKAPPBOT_CORE_PAT }}
+      TOKEN_C: ${{ secrets.GH_LICENSE_TOKEN }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CFLARE_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
@@ -20,14 +22,22 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [ -n "$PRIVATE_DOCS_TOKEN" ] || { echo 'Missing SDK GH_PAT credential able to read private docs'; exit 1; }
           [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo 'Missing Cloudflare credentials'; exit 1; }
           trap 'rm -f "$RUNNER_TEMP/wk-device-key"' EXIT
-          status=$(curl --silent --show-error --max-time 20 -o "$RUNNER_TEMP/wk-device-key" -w '%{http_code}' \
-            -H "Authorization: Bearer $PRIVATE_DOCS_TOKEN" \
-            -H 'Accept: application/vnd.github.raw+json' \
-            'https://api.github.com/repos/kiexpert/personal-docs/contents/.tmp/wkappbot-device-bridge.key?ref=temp%2Fwkappbot-device-bridge')
-          [ "$status" = 200 ] || { echo "Private docs key retrieval HTTP $status (verify SDK token access to private repo)"; exit 1; }
+          status=000
+          for token in "$TOKEN_A" "$TOKEN_B" "$TOKEN_C"; do
+            [ -n "$token" ] || continue
+            echo "::add-mask::$token"
+            status=$(curl --silent --show-error --max-time 20 -o "$RUNNER_TEMP/wk-device-key" -w '%{http_code}' \
+              -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.github.raw+json' \
+              'https://api.github.com/repos/kiexpert/personal-docs/contents/.tmp/wkappbot-device-bridge.key?ref=temp%2Fwkappbot-device-bridge')
+            if [ "$status" = 200 ]; then
+              echo 'private_docs_read=OK'
+              break
+            fi
+          done
+          [ "$status" = 200 ] || { echo "Private docs access unavailable; HTTP $status"; exit 1; }
           key="$(tr -d '\r\n' < "$RUNNER_TEMP/wk-device-key")"
           [[ "$key" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid device key format'; exit 1; }
           echo "::add-mask::$key"
