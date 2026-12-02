@@ -1,5 +1,5 @@
 
-import { loadVault, saveVault, listVaultFiles, vaultConfigured, sealVault, openVault } from "./auth-vault.js";
+import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-vault.js";
 
 // Private bidirectional phone connection. The Android owner generates a random
 // 256-bit key locally; its identical value must be saved ONCE as SDK Actions
@@ -311,7 +311,7 @@ function redirectLocation(value, upstream) {
 
 // Refresh only SDK-managed sessions. Third-party ChatGPT clients retain exclusive
 // control of their own rotating refresh token, avoiding cross-client invalidation.
-async function refreshManagedSessions(env, force = false) {
+async function refreshManagedSessions(env) {
   if (!env?.DEVICE || !/^[a-f0-9]{64}$/.test(env.DEVICE_KEY || "") ||
       !env.AUTH_GITHUB_TOKEN) return;
   const status = await getDeviceStub(env).fetch("https://device.internal/status");
@@ -328,7 +328,7 @@ async function refreshManagedSessions(env, force = false) {
     const session = saved?.session;
     if (!session?.managed || !session.refresh_token) continue;
     if (session.refresh_expires_at <= Date.now()) continue;
-    if (!force && session.access_expires_at > Date.now() + 3 * 3600000) continue;
+    if (session.access_expires_at > Date.now() + 15 * 60000) continue;
     const body = new URLSearchParams({
       grant_type: "refresh_token",
       client_id: file.client_id,
@@ -360,51 +360,6 @@ export default {
     if (url.origin !== BASE) return new Response("Unknown gateway origin", { status: 421 });
     const upstream = deviceOrigin(env);
     const bridgeConfigured = !!env.DEVICE && /^[0-9a-f]{64}$/.test(env.DEVICE_KEY || "");
-    if (url.pathname === "/vault-check" && request.method === "POST") {
-      const secret = env.AUTH_GITHUB_TOKEN;
-      if (!secret || !constantEqual(request.headers.get("authorization") || "", "Bearer " + secret.trim()))
-        return new Response("Unauthorized", { status: 401 });
-      let stage = "key";
-      try {
-        const v = await vaultEnvironment(env);
-        const d = "0".repeat(24), c = "appbot_" + "0".repeat(32);
-        const sample = { device_id: d, client_id: c, refresh_token: "0".repeat(64) };
-        stage = "crypto";
-        const sealed = await sealVault(v.AUTH_VAULT_KEY, d, c, sample);
-        const opened = await openVault(v.AUTH_VAULT_KEY, d, c, sealed);
-        stage = "github";
-        const files = await listVaultFiles(v);
-        if (url.searchParams.get("session") === "refresh") {
-          stage = "refresh";
-          const refreshed = await refreshManagedSessions(env, true);
-          return Response.json({ok: refreshed > 0, refreshed, stage});
-        }
-        if (url.searchParams.get("session") === "verify") {
-          stage = "session";
-          const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
-          for (const f of files) {
-            if (f.device_id !== deviceId) continue;
-            const saved = await loadVault(v, f.device_id, f.client_id);
-            if (!saved?.session?.managed) continue;
-            stage = "mcp";
-            const req = new Request(BASE + "/mcp", {
-              method: "POST",
-              headers: { "authorization": "Bearer " + saved.session.access_token,
-                "content-type": "application/json", "accept": "application/json, text/event-stream" },
-              body: JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list",params:{}})
-            });
-            const response = await bridgeRequest(req, env, new URL(req.url));
-            const result = await response.json();
-            const ok = response.ok && Array.isArray(result?.result?.tools);
-            return Response.json({ok, stage, status:response.status}, {status:ok?200:502});
-          }
-          return Response.json({ok:false,stage}, {status:404});
-        }
-        return Response.json({ ok: opened.refresh_token === sample.refresh_token });
-      } catch (e) {
-        return Response.json({ ok: false, stage, type: e?.name || "Error" }, { status: 500 });
-      }
-    }
     if (url.pathname === "/health" && request.method === "GET") {
       const online = bridgeConfigured ? await getDeviceStub(env).fetch("https://device.internal/status").then(r => r.json()).catch(() => ({ online: false })) : { online: false };
       return Response.json({ gateway: true, configured: bridgeConfigured || !!upstream,
