@@ -132,7 +132,7 @@ def mcp(token=None, method="tools/list", params=None):
     return req("/mcp", "POST", payload, token)
 
 status, headers, _ = mcp()
-check("unauthenticated challenge", status == 401 and "resource_metadata=" in headers.get("Www-Authenticate", ""))
+check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
 check("authenticated tools/list", status == 200 and
