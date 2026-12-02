@@ -7,6 +7,8 @@ insert_final_newline = true
 trim_trailing_whitespace = true
 
 [*.cs]
+# .gitattributes forces eol=lf on checkout; a crlf rule here made dotnet format flag every line (Lint Check)
+end_of_line = lf
 indent_style = space
 indent_size = 4
 dotnet_sort_system_directives_first = true
