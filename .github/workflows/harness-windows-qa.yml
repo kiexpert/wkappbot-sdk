@@ -2264,10 +2264,13 @@ jobs:
         run: echo "sha=$(gh api "repos/$KIH_REPO/commits/83c370b" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Checkout kih PR 533 head
         uses: actions/checkout@v5
-        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 0 }
       - name: Head sha and tool versions
         shell: bash
         run: echo "PR533-HEAD $(git -C kih log -1 --format=%H) node $(node --version) pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()') os ${{ runner.os }}"
+      - name: Full-history depth
+        shell: bash
+        run: echo "FULLHISTORY commits=$(git -C kih rev-list --count HEAD)"
       - name: The four node checks (RESULT lines verbatim, output tail on a non-zero exit)
         shell: bash
         working-directory: kih
