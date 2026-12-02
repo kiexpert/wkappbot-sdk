@@ -35,6 +35,7 @@ jobs:
           export APPBOT_PAIRING_CODE="$(tr -d '\r\n ' < "$source_path")"
           rm -f "$source_path"
           echo "::add-mask::$APPBOT_PAIRING_CODE"
+          # Retry once after deploying OAuth redirect fix.
           python3 - <<'PY'
           import base64, hashlib, json, os, secrets, sys, urllib.error, urllib.parse, urllib.request
           B="https://wkappbot-mcp.kiexpert.workers.dev"
