@@ -3,7 +3,8 @@
 // One encrypted document per device/client; CAS updates prevent lost writes.
 const REPO = "kiexpert/personal-docs";
 export const VAULT_PREFIX = "appbot/auth/v1";
-const ITERATIONS = 250000;
+// Cloudflare Workers Web Crypto limits PBKDF2 to 100,000 iterations.
+const ITERATIONS = 100000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const CLIENT = /^appbot_[0-9a-f]{32}$/;
@@ -87,7 +88,8 @@ async function github(env, path, options = {}) {
   const response = await fetch(GITHUB + path, {
     ...options,
     headers: {
-      "Authorization": "Bearer " + env.AUTH_GITHUB_TOKEN,
+      "Authorization": "Bearer " + env.AUTH_GITHUB_TOKEN.trim(),
+      "User-Agent": "WKAppBot-OAuth-Vault",
       "Accept": "application/vnd.github+json",
       "X-GitHub-Api-Version": "2022-11-28",
       "Cache-Control": "no-store",
