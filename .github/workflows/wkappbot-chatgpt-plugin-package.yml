@@ -1,0 +1,42 @@
+name: Package WKAppBot ChatGPT plugin draft
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'chatgpt-plugin/**'
+      - '.github/workflows/wkappbot-chatgpt-plugin-package.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate manifests and referenced assets
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+          root=pathlib.Path('chatgpt-plugin')
+          meta=json.loads((root/'plugin.json').read_text())
+          mcp=json.loads((root/'mcp.json').read_text())
+          assert meta['name']=='wkappbot'
+          assert len(mcp['mcpServers'])==1
+          server=next(iter(mcp['mcpServers'].values()))
+          assert server['url']=='https://wkappbot-mcp.kiexpert.workers.dev/mcp'
+          assert server['extensions']['com.openai']['auth']['client']['mode']=='dcr'
+          iface=meta['extensions']['com.openai']['interface']
+          for field in ['logo','composerIcon']:
+              p=root/iface[field]
+              assert p.is_file(), p
+          assert len(meta['extensions']['com.openai']['review']['test_cases']['positive'])==5
+          assert len(meta['extensions']['com.openai']['review']['test_cases']['negative'])==3
+          print('PASS: WKAppBot plugin draft manifests')
+          PY
+      - name: Build portable plugin ZIP
+        run: cd chatgpt-plugin && zip -qr "$GITHUB_WORKSPACE/wkappbot-chatgpt-plugin-draft.zip" plugin.json mcp.json assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wkappbot-chatgpt-plugin-draft
+          path: wkappbot-chatgpt-plugin-draft.zip
+          retention-days: 30
