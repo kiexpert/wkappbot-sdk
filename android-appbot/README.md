@@ -76,16 +76,57 @@ as a "is this the one I think it is" hint). A switch on the same card turns the 
 off without discarding a saved token. CI only ever exercises the quick-tunnel path -- it has no
 real Cloudflare account to test against.
 
+## Fixed-address Cloudflare device bridge (preferred)
+
+The Android app can connect **outbound** to the single fixed MCP endpoint
+`https://wkappbot-mcp.kiexpert.workers.dev/mcp` without a custom domain,
+`trycloudflare.com` URL, static IP or inbound phone port.
+
+Setup once (the user must install the new APK containing this code):
+
+1. WKAppBot **Settings → Cloudflare 고정 연결** generates a cryptographic 256-bit
+   device key, keeps it encrypted using Android Keystore and displays its
+   derived Device ID. Tap **기기 연결키 복사**.
+2. Paste the copied 64-character lowercase hex key as GitHub Actions repository
+   Secret **`APPBOT_DEVICE_KEY`** under
+   [wkappbot-sdk Actions Secrets](https://github.com/kiexpert/wkappbot-sdk/settings/secrets/actions).
+   Never paste the device key in ChatGPT, commit it or publish it in CI logs.
+3. Run the `AppBot Cloudflare gateway` workflow on
+   `feat/android-chatgpt-oauth`. It securely provisions the private Worker
+   `DEVICE_KEY` secret from the GitHub secret without printing it.
+4. Turn on the local **MCP 서버**, then tap **고정 연결 시작** in Settings.
+   AppBot connects via outbound TLS WebSocket and automatically reconnects.
+   The status changes to `CONNECTED`; `GET /health` on the Worker reports
+   `transport=websocket`, `deviceOnline=true`.
+5. Use `https://wkappbot-mcp.kiexpert.workers.dev/mcp` in a supported OAuth
+   MCP client. Approval still requires the phone's **ChatGPT OAuth 연결**
+   one-time code. The phone continues to check bearer tokens and owns
+   accessibility actions; the Worker simply relays requests.
+
+The phone key is **not** a ChatGPT access token. It lets only this phone open
+the upstream WebSocket. A second, separate OAuth approval is required before
+any client can read or control the screen. The bridge is opt-in and shuts down
+with the app's MCP server kill switch; starting the app alone does not enable
+remote control. If the key has been exposed, rekey the phone and the Worker
+before using it again (not currently exposed as a one-click UI operation).
+
+Free Cloudflare Workers uses a SQLite-backed Durable Object to coordinate the
+hibernating WebSocket and bounded concurrent HTTP requests. Public `GET /health`
+exposes only bridge readiness, never device credentials or screen data.
+Tested gateway code lives in `android-appbot/cloudflare-gateway/`. A green
+gateway CI run alone does **not** prove the new APK has been installed on a
+physical phone or that OAuth tokens were issued.
+
 ## ChatGPT OAuth connection (owner-approved)
 
 WKAppBot now supports OAuth 2.1 authorization code + PKCE-S256 and dynamic
 client registration, alongside its existing named Bearer tokens.
 
-1. Start the phone's MCP server and Cloudflare tunnel. A named tunnel with a
-   stable HTTPS hostname is strongly recommended; quick-tunnel URL changes
-   require OAuth reconnection because the issuer and resource URL change.
+1. Start the phone's MCP server and the preferred fixed-address device bridge
+   above. The old Cloudflare tunnel is still available as an alternative, but
+   its quick-tunnel URL changes on each restart.
 2. On ChatGPT **web**, if your account/workspace supports custom MCP servers,
-   create a connector using your public HTTPS URL followed by /mcp and choose
+   create a connector using `https://wkappbot-mcp.kiexpert.workers.dev/mcp` and choose
    OAuth. The server advertises /.well-known/oauth-protected-resource and
    /.well-known/oauth-authorization-server, plus /register, /authorize, /token.
 3. When ChatGPT opens the authorization page, on your phone go to WKAppBot
