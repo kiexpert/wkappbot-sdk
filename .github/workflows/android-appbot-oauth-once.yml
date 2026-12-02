@@ -1,8 +1,5 @@
 name: AppBot live owner OAuth and MCP one-shot
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/android-appbot-oauth-once.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +12,9 @@ jobs:
       TOKEN_A: ${{ secrets.WKAPPBOT_PAT }}
       TOKEN_B: ${{ secrets.WKAPPBOT_CORE_PAT }}
       TOKEN_C: ${{ secrets.GH_LICENSE_TOKEN }}
+      AUTH_VAULT_KEY: ${{ secrets.APPBOT_AUTH_VAULT_KEY || secrets.ENV_BACKUP_PASSPHRASE || secrets.ENV_ZIP_PASSWORD }}
     steps:
+      - uses: actions/checkout@v4
       - name: Owner approved OAuth PKCE and read-only MCP calls
         shell: bash
         run: |
@@ -35,7 +34,11 @@ jobs:
           export APPBOT_PAIRING_CODE="$(tr -d '\r\n ' < "$source_path")"
           rm -f "$source_path"
           echo "::add-mask::$APPBOT_PAIRING_CODE"
-          # Retry once after deploying OAuth redirect fix.
+          echo "::add-mask::$AUTH_VAULT_KEY"
+          export AUTH_GITHUB_TOKEN="$token"
+          # The owner only needs to approve once. On successful OAuth we mark
+          # this CI-created client managed; external ChatGPT clients are never rotated.
+          # Owner approval and phone checks are performed below.
           python3 - <<'PY'
           import base64, hashlib, json, os, secrets, sys, urllib.error, urllib.parse, urllib.request
           B="https://wkappbot-mcp.kiexpert.workers.dev"
@@ -93,6 +96,10 @@ jobs:
           st,data=mcp("tools/call",{"name":"a11y_find","arguments":{"query":"__wkappbot_live_probe_no_match__"}})
           result=data.get("result",{})
           need("authenticated read-only a11y_find",st==200 and "content" in result and result.get("isError") is not True,st)
-          print("SUCCESS: live owner-authorized OAuth and MCP read-only tool",flush=True)
+          import subprocess
+          result=subprocess.run(["node","android-appbot/scripts/appbot-auth-maintain.mjs",
+                                 "mark-managed",client],capture_output=True,text=True,timeout=40)
+          need("encrypted private GitHub vault persisted",result.returncode==0,result.returncode)
+          print("SUCCESS: owner-authorized MCP and persistent managed OAuth session",flush=True)
           PY
           unset APPBOT_PAIRING_CODE
