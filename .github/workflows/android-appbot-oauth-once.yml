@@ -1,6 +1,9 @@
 name: AppBot live owner OAuth and MCP one-shot
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-appbot-oauth-once.yml']
 permissions:
   contents: read
 jobs:
