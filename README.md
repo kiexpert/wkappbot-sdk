@@ -172,6 +172,7 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 - **Headless Eye** — the Eye can run without a visible window.
 - **Pipe fast path + frozen-Eye safety** — a frozen Eye no longer hangs the commands waiting on it.
 - **In-process git** — common git operations no longer spawn a git process.
+- **One intent line on every Eye card** — the Windows Eye card and the headless card share one intent renderer.
 - **Intent chips**, **skill fork rules** and **skill dedupe** in the harness skill flow.
 - Known gaps: elevated-Eye forwarding, `skill edit` interleaving, and the Windows Eye is not yet split into processes (see CHANGELOG).
 
