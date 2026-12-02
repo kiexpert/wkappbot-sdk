@@ -95,7 +95,7 @@ async function github(env, path, options = {}) {
       "Cache-Control": "no-store",
       ...(options.body ? { "Content-Type": "application/json" } : {})
     },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(15000)
   });
   return response;
