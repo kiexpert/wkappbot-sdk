@@ -147,4 +147,5 @@
     <string name="eye_overlay_doing_connected">연결됨</string>
     <string name="eye_overlay_doing_tool">도구 호출 %1$d회</string>
     <string name="eye_overlay_stop">중지</string>
+    <string name="settings_update_reinstall_button">Reinstall latest version</string>
 </resources>
