@@ -75,6 +75,23 @@ jobs:
           if [ -n "$TOKEN_PRIMARY" ] && [ -n "$TOKEN_SECONDARY" ]; then
             if [ "$TOKEN_PRIMARY" = "$TOKEN_SECONDARY" ]; then echo "Token values are identical"; else echo "Token values differ"; fi
           fi
+      - name: Diagnose current token type and Workers deployment API
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: |
+          set -euo pipefail
+          # Account-owned tokens are scoped to an account. The /accounts listing
+          # is a user-token API and must not be used as an authorization verdict.
+          for path in "accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp/deployments" "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp"; do
+            result="$RUNNER_TEMP/cf-token-check.json"
+            code=$(curl -sS --max-time 20 -o "$result" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$path")
+            case "$path" in
+              */tokens/verify) label=account_token_verify ;;
+              */deployments) label=worker_deployments ;;
+              *) label=worker_detail ;;
+            esac
+            echo "$label HTTP $code"
+            jq -c '{success, errors:[.errors[]? | {code,message}], token_status:(if (.result|type)=="object" then .result.status else null end)}' "$result" || true
+          done
       - name: Deploy if configured
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
