@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 10
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CFLARE_TOKEN }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CFLARE_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,9 @@ jobs:
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
         run: npx --yes wrangler@4 deploy
+      - name: Verify deployed endpoint
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: curl --fail --retry 5 --retry-delay 5 https://wkappbot-mcp.kiexpert.workers.dev/health
       - name: Report missing credentials
         if: ${{ env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == '' }}
-        run: echo 'Cloudflare deployment skipped - repository secrets required.'
+        run: exit 1
