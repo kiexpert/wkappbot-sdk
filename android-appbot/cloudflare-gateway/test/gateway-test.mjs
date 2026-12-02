@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "./portal-summary-test.mjs";
 import gateway from "../src/index.js";
 
 const BASE = "https://wkappbot-mcp.kiexpert.workers.dev";
