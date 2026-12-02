@@ -341,8 +341,16 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun generateChatGptCode() {
-        chatGptPairingCode = ChatGptOAuth.generatePairingCode()
+        val code = ChatGptOAuth.generatePairingCode()
+        chatGptPairingCode = code
         chatGptPairingSeconds = ChatGptOAuth.pairingSecondsLeft()
+        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+        val clip = ClipData.newPlainText("appbot-pairing-code", code)
+        clip.description.extras = android.os.PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+        cm.setPrimaryClip(clip)
+        Toast.makeText(this, "승인 코드가 복사되었습니다", Toast.LENGTH_SHORT).show()
     }
 
     private fun revokeChatGpt() {
