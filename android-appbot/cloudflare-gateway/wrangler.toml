@@ -2,3 +2,12 @@ name = "wkappbot-mcp"
 main = "src/index.js"
 compatibility_date = "2026-11-01"
 workers_dev = true
+
+# Free plan supports SQLite-backed Durable Objects. Hibernating device WS lives here.
+[[durable_objects.bindings]]
+name = "DEVICE"
+class_name = "DeviceConnection"
+
+[[migrations]]
+tag = "v1-device-bridge-sqlite"
+new_sqlite_classes = ["DeviceConnection"]
