@@ -1,0 +1,97 @@
+name: AppBot live owner OAuth and MCP one-shot
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-appbot-oauth-once.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  authorized-live-test:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TOKEN_A: ${{ secrets.WKAPPBOT_PAT }}
+      TOKEN_B: ${{ secrets.WKAPPBOT_CORE_PAT }}
+      TOKEN_C: ${{ secrets.GH_LICENSE_TOKEN }}
+    steps:
+      - name: Owner approved OAuth PKCE and read-only MCP calls
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_path="$RUNNER_TEMP/appbot-pairing.txt"
+          status=000
+          for token in "$TOKEN_A" "$TOKEN_B" "$TOKEN_C"; do
+            [ -n "$token" ] || continue
+            echo "::add-mask::$token"
+            status=$(curl -sS --max-time 15 -o "$source_path" -w '%{http_code}' \
+              -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.github.raw+json' \
+              'https://api.github.com/repos/kiexpert/personal-docs/contents/.tmp/wkappbot-oauth-once.txt?ref=temp%2Fwkappbot-device-bridge')
+            [ "$status" = 200 ] && break
+          done
+          [ "$status" = 200 ] || { echo "private_pairing_read_failed=$status"; exit 1; }
+          export APPBOT_PAIRING_CODE="$(tr -d '\r\n ' < "$source_path")"
+          rm -f "$source_path"
+          echo "::add-mask::$APPBOT_PAIRING_CODE"
+          python3 - <<'PY'
+          import base64, hashlib, json, os, secrets, sys, urllib.error, urllib.parse, urllib.request
+          B="https://wkappbot-mcp.kiexpert.workers.dev"
+          REDIRECT="https://chatgpt.com/connector_platform_oauth_redirect"
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl): return None
+          op=urllib.request.build_opener(NoRedirect)
+          def req(path, method="GET", data=None, typ="application/json", bearer=None):
+              hdr={"Accept":"application/json, text/event-stream"}
+              if data is not None: hdr["Content-Type"]=typ
+              if bearer: hdr["Authorization"]="Bearer "+bearer
+              q=urllib.request.Request(B+path, data=data, headers=hdr, method=method)
+              try:
+                  with op.open(q, timeout=18) as r:
+                      return r.status, dict(r.headers), r.read().decode("utf-8","replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, dict(e.headers), e.read().decode("utf-8","replace")
+          def need(label, condition, detail=""):
+              if not condition:
+                  print("FAIL: "+label+(" status="+str(detail) if detail else ""),flush=True)
+                  sys.exit(1)
+              print("PASS: "+label,flush=True)
+          st,_,body=req("/health")
+          h=json.loads(body) if st==200 else {}
+          need("device online",st==200 and h.get("deviceOnline") is True,st)
+          registration=json.dumps({"redirect_uris":[REDIRECT],"token_endpoint_auth_method":"none","grant_types":["authorization_code","refresh_token"]}).encode()
+          st,_,body=req("/register","POST",registration)
+          client=json.loads(body).get("client_id") if st==201 else None
+          need("DCR client registered",st==201 and bool(client),st)
+          verifier=secrets.token_urlsafe(48)
+          challenge=base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+          args={"response_type":"code","client_id":client,"redirect_uri":REDIRECT,"code_challenge":challenge,"code_challenge_method":"S256","resource":B+"/mcp","scope":"appbot:control offline_access","state":secrets.token_urlsafe(12)}
+          st,_,body=req("/authorize?"+urllib.parse.urlencode(args))
+          need("owner approval form",st==200 and "one-time" in body.lower(),st)
+          args["owner_code"]=os.environ["APPBOT_PAIRING_CODE"]
+          st,headers,_=req("/authorize","POST",urllib.parse.urlencode(args).encode(),typ="application/x-www-form-urlencoded")
+          loc=headers.get("Location") or headers.get("location") or ""
+          parsed=urllib.parse.urlparse(loc)
+          q=urllib.parse.parse_qs(parsed.query)
+          code=q.get("code",[""])[0]
+          need("owner approved authorization",st==302 and loc.startswith(REDIRECT) and len(code)==64 and q.get("state")==[args["state"]],st)
+          token_args={"grant_type":"authorization_code","client_id":client,"code":code,"redirect_uri":REDIRECT,"code_verifier":verifier,"resource":B+"/mcp"}
+          st,_,body=req("/token","POST",urllib.parse.urlencode(token_args).encode(),typ="application/x-www-form-urlencoded")
+          access=json.loads(body).get("access_token") if st==200 else None
+          need("PKCE token exchange",st==200 and bool(access),st)
+          def mcp(method,params=None):
+              payload={"jsonrpc":"2.0","id":1,"method":method,"params":params or {}}
+              st,_,body=req("/mcp","POST",json.dumps(payload).encode(),bearer=access)
+              return st,json.loads(body) if body else {}
+          st,data=mcp("initialize",{"protocolVersion":"2025-11-25","clientInfo":{"name":"wkappbot-sdk-live-ci","version":"1"},"capabilities":{}})
+          need("MCP initialize",st==200 and "result" in data,st)
+          st,data=mcp("tools/list")
+          names=[x.get("name") for x in data.get("result",{}).get("tools",[])]
+          need("authenticated tools/list",st==200 and "a11y_find" in names,st)
+          st,data=mcp("tools/call",{"name":"a11y_find","arguments":{"query":"__wkappbot_live_probe_no_match__"}})
+          result=data.get("result",{})
+          need("authenticated read-only a11y_find",st==200 and "content" in result and result.get("isError") is not True,st)
+          print("SUCCESS: live owner-authorized OAuth and MCP read-only tool",flush=True)
+          PY
+          unset APPBOT_PAIRING_CODE
