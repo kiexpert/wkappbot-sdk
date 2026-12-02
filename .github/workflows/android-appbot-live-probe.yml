@@ -1,0 +1,18 @@
+name: AppBot live OAuth probe
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-appbot-live-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          base=https://wkappbot-mcp.kiexpert.workers.dev
+          for path in health .well-known/oauth-authorization-server .well-known/oauth-protected-resource/mcp; do
+            echo "$path"
+            curl -sS --max-time 30 -w '\nHTTP %{http_code}\n' "$base/$path"
+          done
