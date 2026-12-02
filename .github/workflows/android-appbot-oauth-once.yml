@@ -105,6 +105,9 @@ jobs:
           result=data.get("result",{})
           need("authenticated read-only a11y_find",st==200 and "content" in result and result.get("isError") is not True,st)
           vault_state=next((v for k,v in token_headers.items() if k.lower()=="x-appbot-vault"),"")
+          if vault_state!="stored":
+              reason=next((v for k,v in token_headers.items() if k.lower()=="x-appbot-vault-reason"),"not_reported")
+              print("vault_error_category="+reason if reason.replace("_","").replace("-","").replace(":","").isalnum() else "vault_error_category=unavailable",flush=True)
           need("encrypted private GitHub vault persisted",vault_state=="stored")
           print("SUCCESS: owner-authorized MCP and persistent managed OAuth session",flush=True)
           PY
