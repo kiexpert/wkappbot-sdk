@@ -23,11 +23,17 @@ export function summarizePortalTree(jsonText) {
   try { root = JSON.parse(jsonText); } catch {return {ok:false,reason:"invalid_tree_json"};}
   if (!root || typeof root !== "object" || Array.isArray(root))
     return {ok:false,reason:"invalid_tree_type"};
-  const stack=[root], labels=[], controls=[], packages=new Set(), unique=new Set();
+  const stack=[{node:root,depth:0}], labels=[], controls=[], packages=new Set(), unique=new Set();
+  let maxDepthSeen=0, webViewNodes=0, textNodes=0, truncatedNodes=0;
   let nodes=0;
   while (stack.length && nodes < 1500) {
-    const n=stack.pop();nodes++;
+    const {node:n,depth}=stack.pop();nodes++;
+    maxDepthSeen=Math.max(maxDepthSeen,depth);
     if (!n || typeof n !== "object" || Array.isArray(n)) continue;
+    const klass=typeof n.class==="string" ? n.class : "";
+    if (/WebView|WebContent|Document|BrowserFrame/i.test(klass)) webViewNodes++;
+    if (typeof n.text==="string" && n.text.trim()) textNodes++;
+    if (n.truncated===true) truncatedNodes++;
     const viewId=typeof n.id==="string" ? n.id : "";
     const pkg=viewId.match(/^([A-Za-z][A-Za-z0-9_.]+):id\//)?.[1];
     if (pkg && packages.size < 6) packages.add(pkg);
@@ -46,8 +52,8 @@ export function summarizePortalTree(jsonText) {
         labels.push({label,clickable:n.clickable===true,editable:n.editable===true});
       }
     }
-    if (Array.isArray(n.children)) for(let i=n.children.length-1;i>=0;i--)stack.push(n.children[i]);
+    if (Array.isArray(n.children)) for(let i=n.children.length-1;i>=0;i--)stack.push({node:n.children[i],depth:depth+1});
   }
   const klass=typeof root.class==="string" ? root.class.slice(0,90).replace(/[^\w.$]/g,"") : "";
-  return {ok:true,rootClass:klass,nodes,packages:[...packages],labels,controls};
+  return {ok:true,rootClass:klass,nodes,maxDepthSeen,webViewNodes,textNodes,truncatedNodes,treeTruncated:root.treeTruncated===true,packages:[...packages],labels,controls};
 }
