@@ -1,0 +1,51 @@
+name: WKAppBot bridge provision from private docs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-appbot-provision-bridge.yml'
+permissions:
+  contents: read
+jobs:
+  provision:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      PRIVATE_DOCS_TOKEN: ${{ secrets.GH_PAT }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CFLARE_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - name: Load device key from private docs and provision existing Worker
+        shell: bash
+        run: |
+          set -euo pipefail
+          [ -n "$PRIVATE_DOCS_TOKEN" ] || { echo 'Missing SDK GH_PAT credential able to read private docs'; exit 1; }
+          [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] || { echo 'Missing Cloudflare credentials'; exit 1; }
+          trap 'rm -f "$RUNNER_TEMP/wk-device-key"' EXIT
+          status=$(curl --silent --show-error --max-time 20 -o "$RUNNER_TEMP/wk-device-key" -w '%{http_code}' \
+            -H "Authorization: Bearer $PRIVATE_DOCS_TOKEN" \
+            -H 'Accept: application/vnd.github.raw+json' \
+            'https://api.github.com/repos/kiexpert/personal-docs/contents/.tmp/wkappbot-device-bridge.key?ref=temp%2Fwkappbot-device-bridge')
+          [ "$status" = 200 ] || { echo "Private docs key retrieval HTTP $status"; exit 1; }
+          key="$(tr -d '\r\n' < "$RUNNER_TEMP/wk-device-key")"
+          [[ "$key" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid device key format'; exit 1; }
+          echo "::add-mask::$key"
+          payload="$(jq -n --arg key "$key" '{name:"DEVICE_KEY",text:$key,type:"secret"}')"
+          code="$(curl --silent --show-error --max-time 30 -o "$RUNNER_TEMP/cf-result.json" -w '%{http_code}' \
+            -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp/secrets" \
+            -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            -H 'Content-Type: application/json' --data "$payload")"
+          if [[ "$code" != 200 && "$code" != 201 ]]; then
+            echo "Cloudflare secret update HTTP $code"
+            jq -c '{success,errors:[.errors[]?|{code,message}]}' "$RUNNER_TEMP/cf-result.json" || true
+            exit 1
+          fi
+          jq -e '.success == true' "$RUNNER_TEMP/cf-result.json" >/dev/null
+          echo 'cloudflare_device_secret=OK'
+      - name: Verify fixed gateway configured
+        run: |
+          set -euo pipefail
+          health="$(curl --fail --retry 4 --retry-delay 3 --max-time 20 -sS https://wkappbot-mcp.kiexpert.workers.dev/health)"
+          printf '%s' "$health" | jq -e '.gateway == true and .configured == true and .transport == "websocket"' >/dev/null
+          echo 'gateway_websocket_configured=true'
