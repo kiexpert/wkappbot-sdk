@@ -2268,6 +2268,10 @@ jobs:
       - name: Head sha and tool versions
         shell: bash
         run: echo "PR533-HEAD $(git -C kih log -1 --format=%H) node $(node --version) pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()') os ${{ runner.os }}"
+      - name: python availability
+        shell: bash
+        run: |
+          for c in python python3 py; do printf '%s: ' "$c"; command -v "$c" || echo none; "$c" --version 2>&1 | head -1; done
       - name: Full-history depth
         shell: bash
         run: echo "FULLHISTORY commits=$(git -C kih rev-list --count HEAD)"
