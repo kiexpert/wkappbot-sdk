@@ -2261,7 +2261,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           KIH_REPO: ${{ github.repository_owner }}/wkappbot-kih
-        run: echo "sha=$(gh api "repos/$KIH_REPO/commits/83c370b" --jq .sha)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(gh api "repos/$KIH_REPO/commits/cc98bdfaa" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Checkout kih PR 533 head
         uses: actions/checkout@v5
         with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 0 }
