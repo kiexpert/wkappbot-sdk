@@ -22,6 +22,27 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.13.0-sdk] - 2026-12-02
+
+### Aligned with WKAppBot core v7.13 (v7.12 rolled up into this release)
+
+**Added**
+- **Eye MCP** -- the Eye runs the a11y/UIA work in a separate MCP worker process (JSON-RPC over a pipe), isolating UI automation from the Eye itself.
+- **Headless Eye** -- the Eye can run without a visible window.
+- **Intent chips** -- intent chips in the harness prompt flow.
+- **In-process git** -- common git operations run inside the core process instead of spawning git.
+- **Skill fork rules and skill dedupe** -- skills follow fork rules, and duplicate skills are removed on contribute.
+
+**Changed**
+- **Pipe fast path and frozen-Eye safety** -- the Eye pipe has a fast path, and a frozen Eye can no longer hang the commands waiting on it.
+- **Auto-push no-rewrite** -- auto-push never rewrites history.
+
+**Known gaps in this release**
+- Forwarding commands to an elevated Eye is not yet supported.
+- `skill edit` can interleave with a concurrent edit.
+- On Windows the Eye is not yet split into separate processes.
+- The core repo's automatic SDK build trigger needs a refreshed credential; the SDK build is started by hand until then.
+
 ## [7.11.0-sdk] - 2026-09-30
 
 ### Aligned with WKAppBot core v7.11 — macOS Portable Phase 1 + CLI Improvements
