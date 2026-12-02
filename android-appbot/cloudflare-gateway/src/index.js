@@ -1,3 +1,162 @@
+
+// Private bidirectional phone connection. The Android owner generates a random
+// 256-bit key locally; its identical value must be saved ONCE as SDK Actions
+// APPBOT_DEVICE_KEY, then deployed as the Worker DEVICE_KEY secret. Neither the
+// device key nor MCP/OAuth credentials appear in logs, URLs or repository files.
+const BRIDGE_METHODS = new Map([
+  ["/mcp", ["POST", "GET"]],
+  ["/.well-known/oauth-protected-resource", ["GET"]],
+  ["/.well-known/oauth-protected-resource/mcp", ["GET"]],
+  ["/.well-known/oauth-authorization-server", ["GET"]],
+  ["/register", ["POST"]],
+  ["/authorize", ["GET", "POST"]],
+  ["/token", ["POST"]],
+]);
+const MAX_BODY = 1_048_576;
+const enc = new TextEncoder();
+
+async function hexDigest(value) {
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(value)))]
+    .map(b => b.toString(16).padStart(2, "0")).join("");
+}
+function constantEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function getDeviceStub(env) {
+  return env.DEVICE.get(env.DEVICE.idFromName("owner-device-v1"));
+}
+async function deviceAuthorized(request, env) {
+  const expected = env.DEVICE_KEY;
+  if (typeof expected !== "string" || !/^[0-9a-f]{64}$/.test(expected)) return false;
+  const token = request.headers.get("authorization")?.match(/^Device ([0-9a-f]{64})$/)?.[1];
+  if (!token) return false;
+  const id = request.headers.get("x-appbot-device-id");
+  if (!id || id !== (await hexDigest(token)).slice(0, 24)) return false;
+  return constantEqual(await hexDigest(token), await hexDigest(expected));
+}
+async function bridgeRequest(request, env, url) {
+  const stub = getDeviceStub(env);
+  if (url.pathname === "/device/connect") {
+    if (request.method !== "GET" ||
+        request.headers.get("upgrade")?.toLowerCase() !== "websocket")
+      return new Response("WebSocket upgrade required", { status: 426 });
+    if (!(await deviceAuthorized(request, env)))
+      return new Response("Device not authorized", { status: 401 });
+    // Do not relay bearer credentials to the owner phone before checking
+    // its long random device key. A previous phone is closed on replacement.
+    return stub.fetch(new Request("https://device.internal/connect", request));
+  }
+  const methods = BRIDGE_METHODS.get(url.pathname);
+  if (!methods) return new Response("Not found", { status: 404 });
+  if (!methods.includes(request.method)) return new Response("Method not allowed", {
+    status: 405, headers: { Allow: methods.join(", ") }
+  });
+  const size = Number(request.headers.get("content-length") || 0);
+  if (size > MAX_BODY) return new Response("Request too large", { status: 413 });
+  const body = request.method === "POST" ? await request.text() : "";
+  if (enc.encode(body).length > MAX_BODY) return new Response("Request too large", { status: 413 });
+  const headers = {};
+  for (const name of ["authorization", "content-type", "accept",
+                      "mcp-protocol-version", "mcp-session-id"]) {
+    const value = request.headers.get(name);
+    if (value) headers[name] = value;
+  }
+  return stub.fetch("https://device.internal/forward", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ method: request.method, path: url.pathname + url.search,
+                           headers, body })
+  });
+}
+
+// Single-owner Durable Object: one phone socket and a bounded number of
+// in-flight HTTP requests. WebSocket hibernation avoids always-on CPU billing.
+export class DeviceConnection {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.pending = new Map();
+  }
+  onlineSocket() {
+    return this.ctx.getWebSockets().find(ws => ws.readyState === 1);
+  }
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/status")
+      return Response.json({ online: !!this.onlineSocket() });
+    if (path === "/connect") {
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket")
+        return new Response("WebSocket required", { status: 426 });
+      for (const ws of this.ctx.getWebSockets()) {
+        try { ws.close(4001, "Replaced by authenticated device"); } catch {}
+      }
+      const pair = new WebSocketPair();
+      const client = pair[0], server = pair[1];
+      this.ctx.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (path !== "/forward" || request.method !== "POST")
+      return new Response("Not found", { status: 404 });
+    const socket = this.onlineSocket();
+    if (!socket) return Response.json({ error: "device_offline" }, { status: 503 });
+    if (this.pending.size >= 16)
+      return Response.json({ error: "device_busy" }, { status: 429 });
+    let payload;
+    try { payload = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
+    const id = crypto.randomUUID();
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        resolve(Response.json({ error: "device_timeout" }, { status: 504 }));
+      }, 25_000);
+      this.pending.set(id, reply => {
+        clearTimeout(timer);
+        if (reply === null) {
+          resolve(Response.json({ error: "device_disconnected" }, { status: 503 }));
+          return;
+        }
+        const status = Number(reply.status);
+        if (!Number.isInteger(status) || status < 200 || status > 599) {
+          resolve(new Response("Invalid phone response", { status: 502 }));
+          return;
+        }
+        const outgoing = new Headers();
+        for (const header of ["content-type", "location", "www-authenticate", "cache-control"]) {
+          if (typeof reply.headers?.[header] === "string")
+            outgoing.set(header, reply.headers[header]);
+        }
+        outgoing.set("Cache-Control", "no-store");
+        resolve(new Response(typeof reply.body === "string" ? reply.body : "", {
+          status, headers: outgoing
+        }));
+      });
+      try { socket.send(JSON.stringify({ type: "http_request", id, ...payload })); }
+      catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        resolve(Response.json({ error: "device_disconnected" }, { status: 503 }));
+      }
+    });
+  }
+  webSocketMessage(ws, message) {
+    if (ws !== this.onlineSocket() || typeof message !== "string") return;
+    let msg;
+    try { msg = JSON.parse(message); } catch { return; }
+    if (msg.type !== "http_response" || typeof msg.id !== "string") return;
+    const finish = this.pending.get(msg.id);
+    if (!finish) return;
+    this.pending.delete(msg.id);
+    finish(msg);
+  }
+  webSocketClose(ws) { this.dropPending(); }
+  webSocketError(ws) { this.dropPending(); }
+  dropPending() {
+    for (const finish of this.pending.values()) finish(null);
+    this.pending.clear();
+  }
+}
+
 // Single-phone MCP + OAuth gateway. Device owns authorization and executes tools.
 // Credentials are forwarded ONLY to the explicitly configured Cloudflare quick tunnel.
 // No arbitrary upstream override, unauthenticated control route, or origin redirects.
@@ -68,11 +227,17 @@ export default {
     const url = new URL(request.url);
     if (url.origin !== BASE) return new Response("Unknown gateway origin", { status: 421 });
     const upstream = deviceOrigin(env);
+    const bridgeConfigured = !!env.DEVICE && /^[0-9a-f]{64}$/.test(env.DEVICE_KEY || "");
     if (url.pathname === "/health" && request.method === "GET") {
-      return Response.json({ gateway: true, configured: !!upstream }, {
+      const online = bridgeConfigured ? await getDeviceStub(env).fetch("https://device.internal/status").then(r => r.json()).catch(() => ({ online: false })) : { online: false };
+      return Response.json({ gateway: true, configured: bridgeConfigured || !!upstream,
+        transport: bridgeConfigured ? "websocket" : "tunnel",
+        deviceOnline: !!online.online }, {
         headers: { "Cache-Control": "no-store" }
       });
     }
+    if (bridgeConfigured) return bridgeRequest(request, env, url);
+    if (url.pathname === "/device/connect") return new Response("Device key not provisioned", { status: 503 });
     const methods = METHODS.get(url.pathname);
     if (!methods) return new Response("Not found", { status: 404 });
     if (!methods.includes(request.method)) return new Response("Method not allowed", {
