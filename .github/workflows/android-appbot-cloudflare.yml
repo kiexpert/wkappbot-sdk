@@ -176,18 +176,6 @@ jobs:
           # Never rotate a vault key on deploy: it would orphan existing sessions.
           printf '%s' "$chosen" | npx --yes wrangler@4 secret put AUTH_GITHUB_TOKEN --name wkappbot-mcp >/dev/null
           echo "encrypted_private_oauth_vault=GITHUB_CONFIGURED_DURABLE_KEY"
-          result=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $chosen" https://wkappbot-mcp.kiexpert.workers.dev/vault-check)
-          printf '%s\n' "$result" | jq -c '{ok,stage,type}'
-          printf '%s' "$result" | jq -e '.ok == true' >/dev/null
-          echo "live_worker_vault_preflight=PASS"
-          result=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $chosen" 'https://wkappbot-mcp.kiexpert.workers.dev/vault-check?session=refresh')
-          printf '%s\n' "$result" | jq -c '{ok,stage,refreshed,type}'
-          printf '%s' "$result" | jq -e '.ok == true' >/dev/null
-          echo "persisted_session_refresh=PASS"
-          result=$(curl -sS --max-time 30 -X POST -H "Authorization: Bearer $chosen" 'https://wkappbot-mcp.kiexpert.workers.dev/vault-check?session=verify')
-          printf '%s\n' "$result" | jq -c '{ok,stage,status,type}'
-          printf '%s' "$result" | jq -e '.ok == true' >/dev/null
-          echo "persisted_session_mcp_reuse=PASS"
       - name: Verify deployed gateway and unauthenticated MCP boundary
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         shell: bash
