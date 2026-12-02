@@ -43,7 +43,17 @@ jobs:
       - name: Deploy if configured
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
-        run: npx --yes wrangler@4 deploy
+        run: |
+          set -eu
+          if npx --yes wrangler@4 deploy; then exit 0; fi
+          echo "Trying official Workers script upload API"
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp"
+          printf '%s' '{"main_module":"index.js","compatibility_date":"2026-11-01"}' > "$RUNNER_TEMP/worker-metadata.json"
+          code=$(curl -sS -o "$RUNNER_TEMP/worker-upload.json" -w '%{http_code}' -X PUT "$api" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -F "metadata=@$RUNNER_TEMP/worker-metadata.json;type=application/json" -F "index.js=@src/index.js;type=application/javascript+module")
+          echo "Worker upload HTTP $code"
+          jq -c '{success,errors:[.errors[]? | {code,message}]}' "$RUNNER_TEMP/worker-upload.json"
+          jq -e '.success == true' "$RUNNER_TEMP/worker-upload.json" >/dev/null
+          curl -fsS -X POST "$api/subdomain" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'Content-Type: application/json' --data '{"enabled":true}' | jq -e '.success == true'
       - name: Verify deployed endpoint
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: curl --fail --retry 5 --retry-delay 5 https://wkappbot-mcp.kiexpert.workers.dev/health
