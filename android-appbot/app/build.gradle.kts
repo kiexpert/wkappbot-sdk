@@ -12,7 +12,7 @@ android {
         applicationId = "kr.kivilab.appbot"
         minSdk = 26
         targetSdk = 34
-        // CI's release workflow passes the run number here so every published release has a
+        // CI passes the run number here so every published debug/release APK has a
         // strictly increasing versionCode (see android-appbot-build.yml, job build-release-apk);
         // a plain local build with no env var set still works, just always versionCode 1.
         versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
@@ -48,6 +48,13 @@ android {
             // never collide on signature -- only ever install the release build for anything meant
             // to persist or auto-update.
             applicationIdSuffix = ".debug"
+            // Production CI signs BOTH .debug and release with the same persisted
+            // repository keystore. No fresh CI debug key once the owner installs
+            // a stable build: future .debug upgrades retain Android permissions/data.
+            // Secret-free PR builds remain ephemeral testing artifacts only.
+            if (releaseKeystorePath != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
         release {
             isMinifyEnabled = false
