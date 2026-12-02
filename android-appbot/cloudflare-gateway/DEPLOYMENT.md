@@ -2,6 +2,15 @@
 
 Updated 2026-12-02. Branch: feat/android-chatgpt-oauth, PR #691. Main unchanged.
 
+## Current, verified Cloudflare authorization model (official 2026 documentation)
+
+- [Workers roles and permissions](https://developers.cloudflare.com/workers/authorization/workers/): existing Worker deployment needs **Workers Editor** at Worker/product scope; **creating a new Worker needs Workers Admin at the Workers product scope**. Account/dashboard user privileges are not automatically granted to an independent API token.
+- [Account-owned tokens](https://developers.cloudflare.com/fundamentals/api/get-started/account-owned-tokens/): create at **Cloudflare dashboard > select account > Manage Account > Account API tokens**. New account token has `cfat_` prefix. Wrangler accepts `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` for granular Workers roles. Product-level Workers Admin is appropriate only to initially create `wkappbot-mcp`; reduce it to Editor after creation if desired.
+- [Token formats](https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/): `cfut_` means new user-owned token; `cfat_` means new account-owned token; old unprefixed credentials remain valid. The literal secret must never be logged.
+- [Cloudflare token details API](https://developers.cloudflare.com/api/resources/user/subresources/tokens/methods/get/): permission-policy inspection needs separate `API Tokens Read`; HTTP 403 here does not prove Workers privileges are absent.
+- Only after checking token type, actual account ID and Worker-specific write scope should the next agent conclude that tokens need replacement. Owner says dashboard shows all permissions; account user rights and token rights must be independently verified.
+
+
 ## Observed evidence
 
 | Check | Result |
@@ -17,14 +26,19 @@ Updated 2026-12-02. Branch: feat/android-chatgpt-oauth, PR #691. Main unchanged.
 | GET /accounts/{account_id}/workers/scripts/wkappbot-mcp/deployments | 403 |
 | Wrangler 4 deploy | resource access denied |
 | Direct multipart PUT Workers script | 403, resource access denied |
+| Current token literal format (run 46882712658) | **cfut_ (user-owned, new format)** |
+| Selected account ID format and source | valid 32-hex, GitHub Secret |
+| GET /accounts/{account_id} | 403; insufficient to establish whether ID matches intended account |
+| GET /accounts/{account_id}/workers/services | 200; not proof of Worker write access |
+| GET /user/tokens/{verified_token_id} | 403; token-policy read not authorized |
 
-Evidence: [dual-token diagnostics](https://github.com/kiexpert/wkappbot-sdk/actions/runs/46879505812), [account-token diagnostics](https://github.com/kiexpert/wkappbot-sdk/actions/runs/46881870566). Earlier attempts: 46876999614, 46877513970, 46878204759, 46878393404.
+Evidence: [token classification diagnostics](https://github.com/kiexpert/wkappbot-sdk/actions/runs/46882712658), [dual-token diagnostics](https://github.com/kiexpert/wkappbot-sdk/actions/runs/46879505812), [account-token diagnostics](https://github.com/kiexpert/wkappbot-sdk/actions/runs/46881870566). Earlier attempts: 46876999614, 46877513970, 46878204759, 46878393404.
 
 ## Lessons and limits
 
 - Token validity is not proof of authorization for a specific resource. Empty account or Worker listings do not independently prove account mismatch or missing permissions.
 - User-owned and account-owned tokens use distinct verification endpoints. A 401 on one endpoint does not conclusively classify a token.
-- The owner reports all available permissions are enabled and the old Workers Scripts permission label is absent. Do not insist on obsolete UI labels. Current role names, scope, and creation versus update requirements must be checked against live official documentation before prescribing changes. Earlier proposed role mappings are not independently verified in this handoff.
+- The owner reports all available permissions are enabled and the old Workers Scripts permission label is absent. That is expected in the 2026 granular Workers role UI; Workers Editor and Workers Admin are confirmed in current Cloudflare docs. Account user permissions do not automatically grant API-token permissions.
 - Switching secret precedence did not help: CFLARE_TOKEN was absent. Never read, print, commit, or transfer token values through logs.
 - jq -e returns failure for boolean false; use jq -r when false is a legitimate diagnostic result.
 - Direct API upload did not bypass the denial. Repeating the same credentials and request is not a new experiment.
@@ -33,8 +47,8 @@ Evidence: [dual-token diagnostics](https://github.com/kiexpert/wkappbot-sdk/acti
 ## Next agent
 
 1. Read current official [Workers authorization](https://developers.cloudflare.com/workers/authorization/), [API token documentation](https://developers.cloudflare.com/fundamentals/api/get-started/create-token/) and [Wrangler documentation](https://developers.cloudflare.com/workers/wrangler/).
-2. Establish token issuer/type, account scope, and current role policy using supported APIs or owner-side settings. Log only sanitized status, counts and booleans.
-3. Distinguish creation of a new Worker from deployment of an existing Worker. Do not modify existing production Workers.
+2. Current SDK token is definitely `cfut_` user-owned, not `cfat_` account-owned. Determine whether it actually has permission to create a new Worker; selected account ID must be confirmed with Cloudflare dashboard or an authenticated API that has adequate read access. Never infer mismatch from a 403 or an empty list. Log only sanitized status, counts and booleans.
+3. To deploy a **new** `wkappbot-mcp`, the documented granular route is an **account-owned API token** with Workers product-level **Admin** and the target account ID. The user must create/approve that Cloudflare credential and update `CLOUDFLARE_API_TOKEN` in SDK Actions Secrets; do not request that they paste the credential in chat or print it in Actions logs. Existing Workers only need Editor. Do not modify existing production Workers.
 4. Retry only when a new hypothesis or credential configuration is tested. Verify actual Actions logs, not just commit status.
 5. Verify public HTTPS health and authenticated MCP separately. Current gateway is a provisioning skeleton returning 503 for MCP; health alone is not completion. Never forward credentials to an untrusted or changing origin.
 6. Do not merge main, weaken authentication, or claim public ChatGPT plugin registration without evidence.
