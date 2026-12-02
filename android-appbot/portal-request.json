@@ -1,6 +1,4 @@
 {
-  "mode": "portal-action",
-  "action": "open_portal",
-  "url": "https://platform.openai.com/apps",
-  "request_id": "portal-platform-launch-4"
+  "mode": "portal-summary",
+  "request_id": "portal-platform-loaded-5"
 }
