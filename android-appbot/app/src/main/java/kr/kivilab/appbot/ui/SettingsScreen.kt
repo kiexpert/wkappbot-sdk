@@ -57,6 +57,11 @@ fun SettingsScreen(
     chatGptPairingSeconds: Long,
     onGenerateChatGptCode: () -> Unit,
     onRevokeChatGpt: () -> Unit,
+    deviceBridgeState: String,
+    deviceBridgeId: String,
+    deviceBridgeError: String?,
+    onDeviceBridgeToggle: (Boolean) -> Unit,
+    onCopyDeviceBridgeKey: () -> Unit,
     endpoint: String,
     eventsEndpoint: String,
     tunnelUrl: String?,
@@ -104,6 +109,7 @@ fun SettingsScreen(
         ) {
             item { ConnectionInfoCard(endpoint, eventsEndpoint, tunnelUrl, tunnelErrorText) }
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
+            item { DeviceBridgeCard(deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item {
                 NamedTunnelCard(
                     isSet = namedTunnelIsSet,
@@ -139,6 +145,37 @@ fun SettingsScreen(
             item {
                 StatusCard(statusJsonText, onCheckStatus, onCopyStatus)
             }
+        }
+    }
+}
+
+@Composable
+private fun DeviceBridgeCard(
+    state: String,
+    id: String,
+    error: String?,
+    onToggle: (Boolean) -> Unit,
+    onCopyKey: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("device_bridge_card")) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Cloudflare 고정 연결", style = MaterialTheme.typography.titleMedium)
+            Text("기기 ID: $id", modifier = Modifier.testTag("device_bridge_id"))
+            Text("연결 상태: $state", modifier = Modifier.testTag("device_bridge_state"))
+            error?.let { Text("연결 오류: $it", style = MaterialTheme.typography.bodySmall) }
+            Text("고정 주소: https://wkappbot-mcp.kiexpert.workers.dev/mcp",
+                 style = MaterialTheme.typography.bodySmall)
+            Text("첫 연결: 아래 버튼으로 키를 복사한 뒤 GitHub Actions 비밀값 APPBOT_DEVICE_KEY에 등록하세요. 임시 터널과 별도 도메인은 필요 없습니다. 기기 키를 채팅에 붙여 넣지 마세요.",
+                 style = MaterialTheme.typography.bodySmall)
+            Button(onClick = onCopyKey, modifier = Modifier.testTag("device_bridge_copy_key")) {
+                Text("기기 연결키 복사")
+            }
+            Button(onClick = { onToggle(state == "OFF" || state == "ERROR") },
+                   modifier = Modifier.testTag("device_bridge_toggle")) {
+                Text(if (state == "OFF" || state == "ERROR") "고정 연결 시작" else "고정 연결 중지")
+            }
+            Text("원격 접근은 이 버튼을 누른 후에만 시작하며 MCP 서버 중지 시 함께 종료됩니다.",
+                 style = MaterialTheme.typography.bodySmall)
         }
     }
 }
