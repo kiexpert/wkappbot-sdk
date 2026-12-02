@@ -1,9 +1,142 @@
-run=46862452103 commit=45a7cfec88e77f3a5d24a190ef7a9becb15a4dac
-Wed Dec  2 10:34:04 UTC 2026
-{
-  "version": "0.1.0",
-  "mcpPortListening": true,
-  "accessibilityServiceBound": true
-}
-Unauthenticated MCP status: 401
-exit=0
+run=46862647608 commit=de0b0eb6025535396330ec6e55e15a0b1ad46fd6
+Wed Dec  2 10:35:12 UTC 2026
+health latency_ms= 837
+PASS health
+FAIL health query compatibility JSONDecodeError
+PASS unknown route
+PASS initialize missing
+PASS initialize invalid
+PASS initialize wrong-scheme
+PASS tools/list missing
+PASS tools/list invalid
+PASS tools/list wrong-scheme
+PASS tools/call missing
+PASS tools/call invalid
+PASS tools/call wrong-scheme
+PASS SSE missing auth
+PASS SSE invalid auth
+PASS malformed JSON without auth
+FAIL UTF8 body without auth TimeoutError
+health latency_ms= 466
+health latency_ms= 470
+health latency_ms= 472
+health latency_ms= 483
+health latency_ms= 293
+health latency_ms= 280
+health latency_ms= 296
+health latency_ms= 297
+PASS 8 health requests / 4 concurrent
+failures= 2
+Wed Dec  2 10:35:35 UTC 2026
+health latency_ms= 496
+PASS health
+FAIL health query compatibility JSONDecodeError
+PASS unknown route
+PASS initialize missing
+PASS initialize invalid
+PASS initialize wrong-scheme
+PASS tools/list missing
+PASS tools/list invalid
+PASS tools/list wrong-scheme
+PASS tools/call missing
+PASS tools/call invalid
+PASS tools/call wrong-scheme
+PASS SSE missing auth
+PASS SSE invalid auth
+PASS malformed JSON without auth
+FAIL UTF8 body without auth TimeoutError
+health latency_ms= 392
+health latency_ms= 393
+health latency_ms= 397
+health latency_ms= 405
+health latency_ms= 284
+health latency_ms= 290
+health latency_ms= 285
+health latency_ms= 283
+PASS 8 health requests / 4 concurrent
+failures= 2
+Wed Dec  2 10:35:58 UTC 2026
+health latency_ms= 546
+PASS health
+FAIL health query compatibility JSONDecodeError
+PASS unknown route
+PASS initialize missing
+PASS initialize invalid
+PASS initialize wrong-scheme
+PASS tools/list missing
+PASS tools/list invalid
+PASS tools/list wrong-scheme
+PASS tools/call missing
+PASS tools/call invalid
+PASS tools/call wrong-scheme
+PASS SSE missing auth
+PASS SSE invalid auth
+PASS malformed JSON without auth
+FAIL UTF8 body without auth TimeoutError
+health latency_ms= 390
+health latency_ms= 391
+health latency_ms= 703
+health latency_ms= 318
+health latency_ms= 723
+health latency_ms= 638
+health latency_ms= 326
+health latency_ms= 329
+PASS 8 health requests / 4 concurrent
+failures= 2
+Wed Dec  2 10:36:21 UTC 2026
+health latency_ms= 389
+PASS health
+FAIL health query compatibility JSONDecodeError
+PASS unknown route
+PASS initialize missing
+PASS initialize invalid
+PASS initialize wrong-scheme
+PASS tools/list missing
+PASS tools/list invalid
+PASS tools/list wrong-scheme
+PASS tools/call missing
+PASS tools/call invalid
+PASS tools/call wrong-scheme
+PASS SSE missing auth
+PASS SSE invalid auth
+PASS malformed JSON without auth
+FAIL UTF8 body without auth TimeoutError
+health latency_ms= 543
+health latency_ms= 546
+health latency_ms= 552
+health latency_ms= 554
+health latency_ms= 278
+health latency_ms= 281
+health latency_ms= 286
+health latency_ms= 284
+PASS 8 health requests / 4 concurrent
+failures= 2
+Wed Dec  2 10:36:44 UTC 2026
+health latency_ms= 498
+PASS health
+FAIL health query compatibility JSONDecodeError
+PASS unknown route
+PASS initialize missing
+PASS initialize invalid
+PASS initialize wrong-scheme
+PASS tools/list missing
+PASS tools/list invalid
+PASS tools/list wrong-scheme
+PASS tools/call missing
+PASS tools/call invalid
+PASS tools/call wrong-scheme
+PASS SSE missing auth
+PASS SSE invalid auth
+PASS malformed JSON without auth
+FAIL UTF8 body without auth TimeoutError
+health latency_ms= 449
+health latency_ms= 455
+health latency_ms= 456
+health latency_ms= 458
+health latency_ms= 296
+health latency_ms= 302
+health latency_ms= 307
+health latency_ms= 955
+PASS 8 health requests / 4 concurrent
+failures= 2
+exit=1
