@@ -256,6 +256,23 @@ jobs:
           v="$("$RUNNER_TEMP/bin/wkappbot" --version 2>&1 | tr -d '\r' | grep -m1 -E '^wkappbot v[0-9]' || true)"; echo "version line: $v"
           echo "$v" | grep -qE "v[0-9]+\.[0-9]+\.${{ needs.resolve.outputs.patch }}( |$)" \
             || { echo "::error::${{ matrix.rid }} prints '$v', want patch ${{ needs.resolve.outputs.patch }}"; exit 1; }
+      - name: Eye intent card, headless (eye start, eye tick, eye stop from the fixture dir)
+        shell: bash
+        run: |
+          fx="$RUNNER_TEMP/fx"; wk="$RUNNER_TEMP/bin/wkappbot"
+          mkdir -p "$fx/repo/.tmp/intent-lock" && cd "$fx/repo/.tmp/intent-lock"
+          printf '%s' '{"leftover":[],"chains":[{"slots":["x","x","x"],"state":"covered"},{"slots":["y","y","y"],"state":"covered"}]}' > state-a-green.json
+          printf '%s' '{"leftover":["자동","가을","a3","a4","a5"],"chains":[{"slots":["a","a","alpha"],"state":"searched"},{"slots":["b","b","beta"],"state":"cited"},{"slots":["c","c","gamma"],"state":"none"}]}' > state-b-mixed.json
+          printf '%s' '{not json' > state-c-corrupt.json
+          export WKAPPBOT_HQ_DIR="$RUNNER_TEMP/hq"; mkdir -p "$WKAPPBOT_HQ_DIR/skills/wkappbot-workflow"
+          cp "$GITHUB_WORKSPACE"/skills/wkappbot-workflow/on-load*.skill.json "$WKAPPBOT_HQ_DIR/skills/wkappbot-workflow/" 2>/dev/null || true
+          cd "$fx/repo"
+          "$wk" eye start >/dev/null 2>&1 || echo "eye start rc=$?"
+          echo "HEADLESS-CARD BEGIN ${{ matrix.rid }}"
+          rc=0; "$wk" eye tick > "$RUNNER_TEMP/card.out" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/card.out"
+          echo "HEADLESS-CARD END rc=$rc"
+          "$wk" eye stop >/dev/null 2>&1 || true
       - name: REQUIRED smoke (--version + label, skill read/search/list, file write/read/edit/new folder)
         shell: bash
         run: bash .github/scripts/portable-smoke.sh "$RUNNER_TEMP/bin/wkappbot" ${{ matrix.rid }}
@@ -304,6 +321,19 @@ jobs:
           tr -d '\r' < eye-intent.out | grep -E 'RESULT|FAIL' | head -20 || true
           echo "EYE-INTENT-SELFTEST exit $rc"
           tr -d '\r' < eye-intent.out | tail -5
+      - name: Eye intent card on Windows (real eye tick from the fixture dir, no Eye daemon)
+        shell: bash
+        run: |
+          fx="$RUNNER_TEMP/fx"; core="$PWD/bin/wkappbot-core.exe"
+          mkdir -p "$fx/repo/.tmp/intent-lock" && cd "$fx/repo/.tmp/intent-lock"
+          printf '%s' '{"leftover":[],"chains":[{"slots":["x","x","x"],"state":"covered"},{"slots":["y","y","y"],"state":"covered"}]}' > state-a-green.json
+          printf '%s' '{"leftover":["자동","가을","a3","a4","a5"],"chains":[{"slots":["a","a","alpha"],"state":"searched"},{"slots":["b","b","beta"],"state":"cited"},{"slots":["c","c","gamma"],"state":"none"}]}' > state-b-mixed.json
+          printf '%s' '{not json' > state-c-corrupt.json
+          cd "$fx/repo"
+          echo "WINDOWS-CARD BEGIN"
+          rc=0; timeout 120 "$core" eye tick > "$RUNNER_TEMP/card.out" 2> "$RUNNER_TEMP/card.err" || rc=$?
+          tr -d '\r' < "$RUNNER_TEMP/card.out"
+          echo "WINDOWS-CARD END rc=$rc; stderr:"; tr -d '\r' < "$RUNNER_TEMP/card.err" | head -5
       - name: REQUIRED core --version and skill read on-load (120 s budget each)
         shell: pwsh
         run: |
