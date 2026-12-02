@@ -1,5 +1,5 @@
 
-import { loadVault, saveVault, vaultConfigured } from "./auth-vault.js";
+import { loadVault, saveVault, listVaultFiles, vaultConfigured } from "./auth-vault.js";
 
 // Private bidirectional phone connection. The Android owner generates a random
 // 256-bit key locally; its identical value must be saved ONCE as SDK Actions
@@ -39,6 +39,32 @@ async function deviceAuthorized(request, env) {
   if (!id || id !== (await hexDigest(token)).slice(0, 24)) return false;
   return constantEqual(await hexDigest(token), await hexDigest(expected));
 }
+// The encryption key is created once in the existing SQLite-backed device DO.
+// Private GitHub holds ciphertext only; SDK Actions never needs the decryption key.
+async function vaultEnvironment(env) {
+  if (!env?.AUTH_GITHUB_TOKEN || !env?.DEVICE) return null;
+  if (vaultConfigured(env)) return env;
+  const response = await getDeviceStub(env).fetch("https://device.internal/vault-key");
+  if (!response.ok) throw new Error("Device vault key unavailable");
+  const key = await response.text();
+  const derived = { AUTH_GITHUB_TOKEN: env.AUTH_GITHUB_TOKEN, AUTH_VAULT_KEY: key };
+  if (!vaultConfigured(derived)) throw new Error("Device vault key invalid");
+  return derived;
+}
+async function verifiedManagedGrant(request, clientId, body, env) {
+  const signature = request.headers.get("x-appbot-managed-signature");
+  if (!signature || !/^[a-f0-9]{64}$/.test(signature) ||
+      typeof env?.AUTH_GITHUB_TOKEN !== "string") return false;
+  const p = new URLSearchParams(body);
+  if (p.get("grant_type") !== "authorization_code" || !/^[a-f0-9]{64}$/.test(p.get("code") || ""))
+    return false;
+  const key = await crypto.subtle.importKey("raw", enc.encode(env.AUTH_GITHUB_TOKEN),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key,
+    enc.encode(clientId + ":" + p.get("code"))));
+  const expected = [...digest].map(b => b.toString(16).padStart(2, "0")).join("");
+  return constantEqual(expected, signature);
+}
 async function bridgeRequest(request, env, url) {
   const stub = getDeviceStub(env);
   if (url.pathname === "/device/connect") {
@@ -77,8 +103,9 @@ async function bridgeRequest(request, env, url) {
   // SDK-managed credentials may be refreshed independently without rotating
   // third-party clients' refresh tokens.
   if (url.pathname === "/token" && request.method === "POST" &&
-      reply.ok && vaultConfigured(env)) {
+      reply.ok && env.AUTH_GITHUB_TOKEN) {
     try {
+      const privateEnv = await vaultEnvironment(env);
       const clientId = new URLSearchParams(body).get("client_id") || "";
       if (!/^appbot_[0-9a-f]{32}$/.test(clientId)) throw new Error("Invalid client");
       const issued = await reply.clone().json();
@@ -86,13 +113,14 @@ async function bridgeRequest(request, env, url) {
           !/^[0-9a-f]{64}$/.test(issued.access_token || ""))
         throw new Error("Invalid phone token payload");
       const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
-      const previous = await loadVault(env, deviceId, clientId);
+      const previous = await loadVault(privateEnv, deviceId, clientId);
       const now = Date.now();
       const session = {
         device_id: deviceId, client_id: clientId,
         // Only SDK-owned sessions are marked managed by an authenticated
         // private-GitHub Action, never from public OAuth metadata.
-        managed: previous?.session?.managed === true,
+        managed: previous?.session?.managed === true ||
+          await verifiedManagedGrant(request, clientId, body, env),
         created_at: previous?.session?.created_at || now,
         rotated_at: now,
         access_token: issued.access_token,
@@ -102,7 +130,7 @@ async function bridgeRequest(request, env, url) {
         scope: issued.scope || "appbot:control",
         resource: BASE + "/mcp"
       };
-      await saveVault(env, deviceId, clientId, session);
+      await saveVault(privateEnv, deviceId, clientId, session);
       const resultHeaders = new Headers(reply.headers);
       resultHeaders.set("X-AppBot-Vault", "stored");
       return new Response(reply.body, { status: reply.status, headers: resultHeaders });
@@ -130,6 +158,18 @@ export class DeviceConnection {
   }
   async fetch(request) {
     const path = new URL(request.url).pathname;
+    if (path === "/vault-key") {
+      // Unreachable from the public Worker router; only the Worker holds a DO stub.
+      return this.ctx.blockConcurrencyWhile(async () => {
+        let key = await this.ctx.storage.get("oauth-vault-master-v1");
+        if (!key) {
+          key = [...crypto.getRandomValues(new Uint8Array(32))]
+            .map(v => v.toString(16).padStart(2, "0")).join("");
+          await this.ctx.storage.put("oauth-vault-master-v1", key);
+        }
+        return new Response(key, { headers: { "Cache-Control": "no-store" } });
+      });
+    }
     if (path === "/status")
       return Response.json({ online: !!this.onlineSocket() });
     if (path === "/connect") {
