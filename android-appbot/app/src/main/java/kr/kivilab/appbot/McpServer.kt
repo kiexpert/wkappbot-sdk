@@ -177,25 +177,37 @@ class McpServer : Service() {
         sock.use { c ->
             // Defence in depth: refuse any peer that is not loopback.
             if (!c.inetAddress.isLoopbackAddress) return
-            val reader = BufferedReader(InputStreamReader(c.getInputStream(), Charsets.UTF_8))
+            c.soTimeout = 10_000
+            val input = c.getInputStream().buffered()
+            fun readLine(): String? {
+                val bytes = java.io.ByteArrayOutputStream()
+                while (bytes.size() < 8192) {
+                    val b = input.read()
+                    if (b == -1) return if (bytes.size() == 0) null else bytes.toString("UTF-8")
+                    if (b == 10) return bytes.toString("UTF-8").trimEnd('\r')
+                    bytes.write(b)
+                }
+                throw java.io.IOException("HTTP line too long")
+            }
             val writer = BufferedWriter(OutputStreamWriter(c.getOutputStream(), Charsets.UTF_8))
-            val requestLine = reader.readLine() ?: return
+            val requestLine = readLine() ?: return
             val headers = HashMap<String, String>()
             while (true) {
-                val line = reader.readLine() ?: break
+                val line = readLine() ?: break
                 if (line.isEmpty()) break
                 val idx = line.indexOf(':')
                 if (idx > 0) headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
             }
             val length = headers["content-length"]?.toIntOrNull() ?: 0
-            val body = CharArray(length)
+            if (length !in 0..1_048_576) return
+            val body = ByteArray(length)
             var read = 0
             while (read < length) {
-                val n = reader.read(body, read, length - read)
+                val n = input.read(body, read, length - read)
                 if (n < 0) break
                 read += n
             }
-            if (requestLine.startsWith("GET /health ")) {
+            if (requestLine.substringBeforeLast(" ").substringBefore("?") == "GET /health") {
                 // No bearer token required (the owner's measurement screen reads this before
                 // enabling anything), and it carries no screen data and never the token itself.
                 respond(writer, 200, buildHealthJson(this).toString(), "application/json")
@@ -221,7 +233,7 @@ class McpServer : Service() {
                 respond(writer, 401, "")
                 return
             }
-            val reply = dispatch(String(body, 0, read), presented)
+            val reply = dispatch(String(body, 0, read, Charsets.UTF_8), presented)
             if (reply == null) respond(writer, 202, "") else respond(writer, 200, reply.toString(), "application/json")
         }
     }

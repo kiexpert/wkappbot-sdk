@@ -331,7 +331,7 @@ private fun UpdateCard(
     onRecheck: () -> Unit,
 ) {
     val isNewer = latestVersionCode != null && latestVersionCode > installedVersionCode
-    val busy = installPhase != UpdateManager.InstallPhase.IDLE && installPhase != UpdateManager.InstallPhase.ERROR
+    val busy = installPhase !in setOf(UpdateManager.InstallPhase.IDLE, UpdateManager.InstallPhase.ERROR, UpdateManager.InstallPhase.DONE, UpdateManager.InstallPhase.AWAITING_PERMISSION)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.settings_update_title), style = MaterialTheme.typography.titleMedium)
@@ -369,12 +369,12 @@ private fun UpdateCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Button(
                     onClick = onInstall,
-                    enabled = isNewer && !busy,
+                    enabled = !busy,
                     modifier = Modifier.testTag("settings_update_install_button"),
                 ) {
                     Text(
                         if (isNewer) stringResource(R.string.settings_update_install_button)
-                        else stringResource(R.string.settings_update_up_to_date_button),
+                        else stringResource(R.string.settings_update_reinstall_button),
                     )
                 }
                 if (!isNewer) {
