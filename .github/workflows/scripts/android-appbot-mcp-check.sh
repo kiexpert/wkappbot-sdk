@@ -485,7 +485,13 @@ assert h['tokenCount'] >= 2, h['tokenCount']
 print('PASS: two tokens show as two named sessions ->', names)
 "
 
-tap_by_resid_required "token_revoke_proof-second"
+FOUND_REVOKE=""
+for i in $(seq 1 7); do
+  if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
+  adb shell input swipe 540 500 540 2100 300
+  sleep 1
+done
+[ -n "$FOUND_REVOKE" ] || { echo "FAIL: token_revoke_proof-second not found after scrolling"; exit 1; }
 sleep 1
 REVOKED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" --data "$INIT_BODY" "$URL")"
 echo "tools call with revoked second token -> HTTP $REVOKED_CODE"
@@ -518,8 +524,8 @@ for n in ET.parse('ui.xml').iter('node'):
   sleep 1
 done
 [ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Settings screen even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
-[ "$UPDATE_BUTTON_ENABLED" = "false" ] || { echo "FAIL: expected settings_update_install_button to be disabled (no update available), enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
-echo "PASS: settings_update_install_button is disabled when already on the latest version"
+[ "$UPDATE_BUTTON_ENABLED" = "true" ] || { echo "FAIL: manual reinstall should be enabled even with no newer release, enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
+echo "PASS: settings_update_install_button permits deliberate reinstall of the latest version"
 
 tap_by_resid_required "settings_back_button"
 sleep 1
