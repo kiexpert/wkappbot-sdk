@@ -2374,11 +2374,15 @@ jobs:
           echo "WINPKG node bin/wkappbot-code.js --version rc=$rc"; head -14 "$RUNNER_TEMP/v.txt" | cut -c1-240
           rc=0; timeout 600 wkappbot-code --version > "$RUNNER_TEMP/v1.txt" 2>&1 || rc=$?
           echo "WINPKG wkappbot-code --version (via PATH shim, PATH fixed with cygpath -u) rc=$rc"; head -8 "$RUNNER_TEMP/v1.txt" | cut -c1-240
-          echo "WINPKG wkappbot executables under the fresh HOME and the prefix:"; find "$HOME" "$RUNNER_TEMP/npmg" -maxdepth 6 \( -iname 'wkappbot*.exe' -o -iname 'wkappbot.cmd' -o -iname 'wkappbot-core*' \) 2>/dev/null | head -10
-          wk="$(find "$HOME" "$RUNNER_TEMP/npmg" -maxdepth 6 \( -iname 'wkappbot.exe' -o -iname 'wkappbot.cmd' \) 2>/dev/null | head -1)"
-          echo "WINPKG wkappbot resolved: ${wk:-none}"
-          if [ -n "$wk" ]; then
-            rc=0; timeout 600 "$wk" --version > "$RUNNER_TEMP/v2.txt" 2>&1 || rc=$?; echo "WINPKG wkappbot --version rc=$rc"; head -6 "$RUNNER_TEMP/v2.txt" | cut -c1-240
-            rc=0; timeout 900 "$wk" doctor > "$RUNNER_TEMP/d.txt" 2>&1 || rc=$?; echo "WINPKG wkappbot doctor rc=$rc"; head -40 "$RUNNER_TEMP/d.txt" | cut -c1-240
-          fi
-          rc=0; timeout 300 wkcode --help > "$RUNNER_TEMP/h.txt" 2>&1 || rc=$?; echo "WINPKG wkcode --help rc=$rc"; head -12 "$RUNNER_TEMP/h.txt" | cut -c1-200
+          echo "WINPKG waiting for the detached first-run setup (up to 600 s), then looking for the wkappbot core"
+          lg="$HOME/.wkappbot-code/postinstall.log"
+          for i in $(seq 1 60); do
+            wk="$(find "$HOME" "$RUNNER_TEMP/npmg" -maxdepth 7 \( -iname 'wkappbot.exe' -o -iname 'wkappbot-core.exe' \) 2>/dev/null | head -1)"
+            [ -n "$wk" ] && break; sleep 10
+          done
+          echo "WINPKG core resolved after $((i*10)) s: ${wk:-none}"
+          echo "WINPKG postinstall.log tail:"; tail -25 "$lg" 2>&1 | cut -c1-220
+          echo "WINPKG executables found:"; find "$HOME" -maxdepth 7 -iname 'wkappbot*.exe' 2>/dev/null | head -6
+          rc=0; timeout 900 node "$nodepk\\bin\\wkappbot-code.js" doctor > "$RUNNER_TEMP/d.txt" 2>&1 || rc=$?
+          echo "WINPKG wkcode doctor rc=$rc"; head -50 "$RUNNER_TEMP/d.txt" | cut -c1-240
+          if [ -n "$wk" ]; then rc=0; timeout 300 "$wk" --version > "$RUNNER_TEMP/v2.txt" 2>&1 || rc=$?; echo "WINPKG core --version rc=$rc"; head -4 "$RUNNER_TEMP/v2.txt" | cut -c1-200; fi
