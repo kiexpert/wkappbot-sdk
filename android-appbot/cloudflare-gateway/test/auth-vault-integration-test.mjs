@@ -49,7 +49,7 @@ const stub = {
     return Response.json({
       access_token: (refreshCalls ? "1" : "d").repeat(64),
       refresh_token: (refreshCalls ? "2" : "e").repeat(64),
-      token_type: "Bearer", scope: "appbot:control", expires_in: 3600
+      token_type: "Bearer", scope: "appbot:control", expires_in: 600
     });
   }
 };
