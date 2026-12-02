@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      PRIVATE_DOCS_TOKEN: ${{ secrets.GH_PAT }}
+      PRIVATE_DOCS_TOKEN: ${{ secrets.WKSIG_GITHUB_TOKEN || secrets.WK_GITHUB_TOKEN || secrets.GH_PAT }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CFLARE_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
     steps:
