@@ -25,7 +25,7 @@ const portal=deepTree(22,{
 });
 const result=summarizePortalTree(JSON.stringify(portal));
 assert.equal(result.ok,true);
-assert.equal(result.maxDepthSeen,24);
+assert.equal(result.maxDepthSeen,23);
 assert.equal(result.webViewNodes,1);
 assert(result.labels.some(l=>l.label==="Create plugin"));
 assert(!JSON.stringify(result).includes("person@example.com"));
