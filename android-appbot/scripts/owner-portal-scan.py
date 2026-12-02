@@ -10,6 +10,7 @@ import hashlib
 import hmac
 import json
 import os
+from pathlib import Path
 import sys
 import time
 import urllib.error
@@ -17,7 +18,13 @@ import urllib.request
 
 GATEWAY = "https://wkappbot-mcp.kiexpert.workers.dev/owner-probe"
 PRIVATE_API = "https://api.github.com/repos/kiexpert/personal-docs/contents/appbot/portal/last-scan.json"
-BODY = b'{"mode":"portal-summary"}'
+# Only approved navigation commands, no login credentials or private data.
+REQUEST = json.loads(Path("android-appbot/portal-request.json").read_text())
+assert REQUEST.get("mode") in ("portal-summary", "portal-action")
+if REQUEST["mode"] == "portal-action":
+    assert REQUEST.get("action") in ("home", "back", "click", "type_portal_url")
+BODY = json.dumps(REQUEST, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+assert len(BODY) <= 512
 HEADERS = {"User-Agent": "curl/8.5.0", "Accept": "application/vnd.github+json"}
 
 
@@ -27,7 +34,10 @@ def call(url, method="GET", data=None, headers=None):
         with urllib.request.urlopen(request, timeout=70) as reply:
             return reply.status, json.load(reply)
     except urllib.error.HTTPError as exc:
-        # No body/logging: even errors can include private account/device details.
+        if url == GATEWAY and exc.code == 409:
+            try: return exc.code, json.loads(exc.read(4096))
+            except (ValueError, OSError): pass
+        # Never expose raw phone or API error bodies.
         return exc.code, None
 
 
@@ -73,29 +83,39 @@ def main():
         last_status = status
         if status == 401:
             continue
-        if status != 200 or not isinstance(data, dict):
-            print("portal_scan_gateway_http=" + str(status))
+        if status not in (200, 409) or not isinstance(data, dict):
+            print("portal_gateway_http=" + str(status))
             return 1
         screen = data.get("screen")
-        if not data.get("ok") or not isinstance(screen, dict):
+        if REQUEST["mode"] == "portal-summary" and (not data.get("ok") or not isinstance(screen, dict)):
             print("portal_scan_unavailable")
             return 1
-        labels = screen.get("labels")
-        if not isinstance(labels, list) or len(labels) > 45:
-            print("portal_scan_invalid_summary")
+        if isinstance(screen, dict) and len(screen.get("labels", [])) > 45:
+            print("portal_summary_invalid")
             return 1
         snapshot = {
             "at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-            "mode": "read_only_navigation_summary",
-            "screen": screen,
+            "request": REQUEST,
+            "status": status,
+            "ok": bool(data.get("ok")),
+            "mode": REQUEST["mode"],
         }
+        if isinstance(screen, dict):
+            snapshot["screen"] = screen
+        if REQUEST["mode"] == "portal-action":
+            snapshot["performed"] = bool(data.get("performed", False))
+            snapshot["reason"] = str(data.get("reason", ""))[:80]
         if not save_private(token, snapshot):
-            print("portal_scan_private_write_failed")
+            print("portal_private_write_failed")
             return 1
-        print("portal_scan_private_write=PASS")
-        print("portal_navigation_label_count=" + str(len(labels)))
-        print("portal_screen_node_count=" + str(screen.get("nodes", 0)))
-        return 0
+        print("portal_private_write=PASS")
+        print("portal_mode=" + REQUEST["mode"])
+        if isinstance(screen, dict):
+            print("portal_navigation_label_count=" + str(len(screen.get("labels", []))))
+            print("portal_screen_node_count=" + str(screen.get("nodes", 0)))
+        if REQUEST["mode"] == "portal-action":
+            print("portal_action_performed=" + str(data.get("performed", False)))
+        return 0 if status == 200 and data.get("ok") else 1
     print("portal_scan_authorization_unavailable_http=" + str(last_status))
     return 1
 
