@@ -137,6 +137,16 @@ check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
 check("authenticated tools/list", status == 200 and
       len(json.loads(body)["result"]["tools"]) == 6)
+status, _, body = mcp(access, "initialize", {
+    "protocolVersion": "2025-11-25",
+    "clientInfo": {"name": "chatgpt-ci", "version": "1"},
+    "capabilities": {},
+})
+check("modern MCP initialize negotiation", status == 200 and
+      json.loads(body)["result"]["protocolVersion"] == "2025-11-25")
+status, _, body = mcp(access, "ping")
+check("MCP ping", status == 200 and json.loads(body)["result"] == {})
+check("GET /mcp correctly reports unsupported SSE", req("/mcp")[0] == 405)
 status, _, body = mcp(access, "tools/call", {
     "name": "a11y_find", "arguments": {"query": "__appbot_oauth_probe_not_found__"}
 })
