@@ -100,7 +100,8 @@ class AppBotA11yService : AccessibilityService() {
         o.put("bounds", JSONArray(listOf(r.left, r.top, r.right, r.bottom)))
         if (depth < maxDepth && remaining[0] > 0) {
             val kids = JSONArray()
-            for (i in 0 until node.childCount && remaining[0] > 0) {
+            for (i in 0 until node.childCount) {
+                if (remaining[0] <= 0) break
                 node.getChild(i)?.let { kids.put(nodeToJson(it, depth + 1, maxDepth, remaining)) }
             }
             o.put("children", kids)
