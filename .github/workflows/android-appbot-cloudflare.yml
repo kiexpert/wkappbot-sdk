@@ -183,6 +183,33 @@ jobs:
             [ "$response" = 503 ] || { echo "::error::Unconfigured gateway did not fail closed"; exit 1; }
             echo "::warning::Set SDK Actions secret APPBOT_DEVICE_ORIGIN to current phone HTTPS tunnel root"
           fi
+      - name: Check private vault persistence (metadata only)
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        shell: bash
+        env:
+          GH_A: ${{ secrets.WKAPPBOT_PAT }}
+          GH_B: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          GH_C: ${{ secrets.GH_LICENSE_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Never fetch or print encrypted session bodies, let alone credentials.
+          # Vault absence is informational until the first owner OAuth grant.
+          for token in "$GH_A" "$GH_B" "$GH_C"; do
+            [ -n "$token" ] || continue
+            status=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/appbot-vault-index.json" -w '%{http_code}' \
+              -H "Authorization: Bearer $token" \
+              'https://api.github.com/repos/kiexpert/personal-docs/contents/appbot/auth/v1?ref=main')
+            if [ "$status" = 200 ]; then
+              jq -e 'type == "array"' "$RUNNER_TEMP/appbot-vault-index.json" >/dev/null
+              count=$(jq '[.[] | select(.type == "dir" and (.name | test("^[a-f0-9]{24}$")))] | length' "$RUNNER_TEMP/appbot-vault-index.json")
+              echo "encrypted_oauth_vault_device_directories=$count"
+              if [ "$count" = 0 ]; then
+                echo "::notice::No persistent OAuth device sessions found; live owner OAuth is not yet proven"
+              fi
+              exit 0
+            fi
+          done
+          echo "::warning::Private OAuth vault index could not be checked with available credentials"
       - name: Report missing credentials
         if: ${{ env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == '' }}
         run: exit 1
