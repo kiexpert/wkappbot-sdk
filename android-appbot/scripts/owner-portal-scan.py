@@ -1,0 +1,104 @@
+#!/usr/bin/env python3
+"""Read a strictly filtered Android navigation summary through owner-authorized MCP.
+
+Never print raw phone screen, token, HMAC secret, or API responses. Store only
+generic navigation labels in the owner's private GitHub repository.
+"""
+import base64
+import datetime
+import hashlib
+import hmac
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+GATEWAY = "https://wkappbot-mcp.kiexpert.workers.dev/owner-probe"
+PRIVATE_API = "https://api.github.com/repos/kiexpert/personal-docs/contents/appbot/portal/last-scan.json"
+BODY = b'{"mode":"portal-summary"}'
+HEADERS = {"User-Agent": "curl/8.5.0", "Accept": "application/vnd.github+json"}
+
+
+def call(url, method="GET", data=None, headers=None):
+    request = urllib.request.Request(url, data=data, method=method, headers=headers or HEADERS)
+    try:
+        with urllib.request.urlopen(request, timeout=70) as reply:
+            return reply.status, json.load(reply)
+    except urllib.error.HTTPError as exc:
+        # No body/logging: even errors can include private account/device details.
+        return exc.code, None
+
+
+def try_gateway(token):
+    stamp = str(int(time.time() * 1000))
+    digest = hashlib.sha256(BODY).hexdigest()
+    signed = "owner-probe:v2:" + stamp + ":" + digest
+    signature = hmac.new(token.encode(), signed.encode(), hashlib.sha256).hexdigest()
+    headers = dict(HEADERS,
+                   **{"Content-Type": "application/json",
+                      "X-AppBot-Time": stamp,
+                      "X-AppBot-Signature": signature})
+    return call(GATEWAY, "POST", BODY, headers)
+
+
+def save_private(token, result):
+    headers = dict(HEADERS,
+                   **{"Authorization": "Bearer " + token,
+                      "Content-Type": "application/json"})
+    status, old = call(PRIVATE_API + "?ref=main", headers=headers)
+    if status not in (200, 404):
+        return False
+    body = {
+        "message": "chore(portal): store redacted Android registration navigation",
+        "branch": "main",
+        "content": base64.b64encode(
+            (json.dumps(result, ensure_ascii=False, indent=2) + "\n").encode()).decode(),
+    }
+    if status == 200 and isinstance(old, dict):
+        body["sha"] = old["sha"]
+    created, _ = call(PRIVATE_API, "PUT", json.dumps(body).encode(), headers)
+    return created in (200, 201)
+
+
+def main():
+    last_status = 0
+    for name in ("GH_A", "GH_B", "GH_C"):
+        token = os.environ.get(name, "").lstrip("\ufeff").strip()
+        if not token:
+            continue
+        # The same active PAT is used in the Worker, but no token is sent to it.
+        status, data = try_gateway(token)
+        last_status = status
+        if status == 401:
+            continue
+        if status != 200 or not isinstance(data, dict):
+            print("portal_scan_gateway_http=" + str(status))
+            return 1
+        screen = data.get("screen")
+        if not data.get("ok") or not isinstance(screen, dict):
+            print("portal_scan_unavailable")
+            return 1
+        labels = screen.get("labels")
+        if not isinstance(labels, list) or len(labels) > 45:
+            print("portal_scan_invalid_summary")
+            return 1
+        snapshot = {
+            "at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+            "mode": "read_only_navigation_summary",
+            "screen": screen,
+        }
+        if not save_private(token, snapshot):
+            print("portal_scan_private_write_failed")
+            return 1
+        print("portal_scan_private_write=PASS")
+        print("portal_navigation_label_count=" + str(len(labels)))
+        print("portal_screen_node_count=" + str(screen.get("nodes", 0)))
+        return 0
+    print("portal_scan_authorization_unavailable_http=" + str(last_status))
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
