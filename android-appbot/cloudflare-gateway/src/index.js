@@ -124,11 +124,14 @@ async function bridgeRequest(request, env, url) {
       const resultHeaders = new Headers(reply.headers);
       resultHeaders.set("X-AppBot-Vault", "stored");
       return new Response(reply.body, { status: reply.status, headers: resultHeaders });
-    } catch {
-      // Fail open ONLY for the original, already approved OAuth response:
-      // never lose the valid one-time grant because storage is unavailable.
-      // The caller can detect that persistence was not confirmed.
+    } catch (error) {
+      // Fail open for the already-approved token, but report only a bounded,
+      // credential-free diagnostic category to the authenticated test client.
+      // Never return exception messages, URLs, request bodies or tokens.
+      const reason = error instanceof Error ? error.message : "";
+      const known = /^(?:Private vault (?:read|write|directory|listing): HTTP (?:401|403|404|409|422|429|500|502|503)|OAuth vault not configured|Device vault key unavailable|Device vault key invalid|Invalid client|Invalid phone token payload|Private vault concurrent update conflict|Malformed private vault file|Private vault missing blob SHA|Invalid vault identity|Vault session identity mismatch|Vault envelope identity mismatch|Vault plaintext identity mismatch|Invalid vault IV\/salt)$/;
       const resultHeaders = new Headers(reply.headers);
+      resultHeaders.set("X-AppBot-Vault-Reason", known.test(reason) ? reason.replaceAll(" ", "_") : "internal_error");
       resultHeaders.set("X-AppBot-Vault", "error");
       return new Response(reply.body, { status: reply.status, headers: resultHeaders });
     }
