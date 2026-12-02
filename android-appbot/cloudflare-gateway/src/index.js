@@ -446,6 +446,10 @@ export default {
               toolName="global_action"; toolArgs={name:action};
             } else if (action==="click" && allowedClicks.has(payload.query)) {
               toolName="a11y_click"; toolArgs={query:payload.query};
+            } else if (action==="open_portal" &&
+              (payload.url==="https://chatgpt.com/plugins" ||
+               payload.url==="https://platform.openai.com/apps")) {
+              toolName="open_portal";toolArgs={url:payload.url};
             } else if (action==="type_portal_url" &&
               (payload.url==="https://chatgpt.com/plugins" ||
                payload.url==="https://platform.openai.com/apps")) {
