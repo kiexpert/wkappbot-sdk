@@ -36,6 +36,20 @@ jobs:
           account=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -er '.result | if length == 1 then .[0].id else error("Set account ID explicitly") end')
           echo "::add-mask::$account"
           echo "CLOUDFLARE_ACCOUNT_ID=$account" >> "$GITHUB_ENV"
+      - name: Recheck previous successful APIs for both token aliases
+        env:
+          PRIMARY: ${{ secrets.CFLARE_TOKEN }}
+          SECONDARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          for label in PRIMARY SECONDARY; do
+            token="${!label}"
+            if [ -z "$token" ]; then echo "$label absent"; continue; fi
+            for path in user/tokens/verify accounts "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts" "accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify"; do
+              code=$(curl -sS --max-time 15 -o "$RUNNER_TEMP/check.json" -w '%{http_code}' -H "Authorization: Bearer $token" "https://api.cloudflare.com/client/v4/$path")
+              echo "$label ${path##*/} HTTP $code"
+              jq -c '{success,errors:[.errors[]?|{code,message}],status:(if (.result|type)=="object" then .result.status else null end),count:(if (.result|type)=="array" then (.result|length) else null end)}' "$RUNNER_TEMP/check.json"
+            done
+          done
       - name: Verify existing Worker and Cloudflare access
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         shell: bash
