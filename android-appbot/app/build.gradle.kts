@@ -22,7 +22,7 @@ android {
     // Release signing: present only when CI decodes ANDROID_RELEASE_KEYSTORE into this path
     // (see .github/workflows/android-appbot-build.yml, job build-release-apk). A plain
     // `gradle assembleRelease` with neither env var set still builds, just unsigned.
-    val releaseKeystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")
+    val releaseKeystorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
     if (releaseKeystorePath != null) {
         signingConfigs {
             create("release") {
