@@ -182,7 +182,7 @@ jobs:
           import os,time,hmac,hashlib,urllib.request,json
           stamp=str(int(time.time()*1000))
           sig=hmac.new(os.environ["PROBE_KEY"].encode(),("owner-probe:v1:"+stamp).encode(),hashlib.sha256).hexdigest()
-          q=urllib.request.Request("https://wkappbot-mcp.kiexpert.workers.dev/owner-probe",method="POST",headers={"X-AppBot-Time":stamp,"X-AppBot-Signature":sig})
+          q=urllib.request.Request("https://wkappbot-mcp.kiexpert.workers.dev/owner-probe",method="POST",headers={"X-AppBot-Time":stamp,"X-AppBot-Signature":sig,"User-Agent":"curl/8.5.0"})
           with urllib.request.urlopen(q,timeout=60) as r:
               data=json.load(r)
           assert data.get("ok") and data.get("tools_list") and data.get("a11y_find")
