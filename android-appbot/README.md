@@ -105,6 +105,36 @@ remote tunnel must be HTTPS.
 text input through the accessibility service; approve only your own request.
 Custom MCP setup happens in ChatGPT on the web, not the mobile app.
 
+## Fixed Cloudflare Worker gateway (single phone)
+
+A stable Worker is deployed at `https://wkappbot-mcp.kiexpert.workers.dev/mcp`.
+The Worker proxies only a strict MCP/OAuth path allowlist to the owner's explicitly
+configured Cloudflare quick tunnel. The phone retains bearer verification, OAuth
+owner approval, PKCE, access-token storage, and all accessibility execution.
+OAuth discovery and resource/issuer parameters are translated to the stable Worker
+origin so ChatGPT does not need reconnecting just because the public *Worker* address
+is fixed. The phone's temporary quick tunnel must still be reconfigured if rotated.
+
+**Owner configuration:** Save the currently active phone tunnel **root URL**
+(`https://<id>.trycloudflare.com`, no `/mcp`) as GitHub Actions Secret
+`APPBOT_DEVICE_ORIGIN` in `kiexpert/wkappbot-sdk`, then run the
+`AppBot Cloudflare gateway` workflow on `feat/android-chatgpt-oauth`.
+The workflow deploys the source and securely synchronizes that URL into
+Cloudflare Worker secret `DEVICE_ORIGIN`. It never copies a bearer or OAuth
+token from the phone to GitHub; these still belong to the phone.
+
+The Worker reports `{"gateway":true,"configured":false}` on
+`GET /health` when the phone origin has not been configured. The workflow
+checks the unauthenticated MCP boundary: HTTP 503 until configured; HTTP 401
+from an active phone (no bearer). OAuth discovery must advertise the stable
+Worker issuer once the phone is connected. A public Worker health check by
+itself **does not prove** that an authenticated tool call has reached a phone.
+The gateway intentionally fails closed when its upstream is absent or invalid.
+
+Code and repeatable gateway tests:
+`android-appbot/cloudflare-gateway/src/index.js` and
+`android-appbot/cloudflare-gateway/test/gateway-test.mjs`.
+
 ## Auto-update
 
 WKAppBot checks GitHub Releases for a newer `appbot-release.apk` on every app open and once a day in
