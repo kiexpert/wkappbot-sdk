@@ -1,5 +1,6 @@
 {
   "mode": "portal-action",
-  "action": "open_browser",
-  "request_id": "portal-open-browser-1"
+  "action": "open_portal",
+  "url": "https://chatgpt.com/plugins",
+  "request_id": "portal-direct-launch-2"
 }
