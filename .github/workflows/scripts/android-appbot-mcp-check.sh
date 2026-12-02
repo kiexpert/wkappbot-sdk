@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
-# and asserts tools/list (six tools) with the bearer token and HTTP 401 without it.
+# and asserts tools/list (seven tools) with the bearer token and HTTP 401 without it.
 set -eu
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
@@ -263,6 +263,21 @@ NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted
 echo "tools: $NAMES"
 [ "$COUNT" = "7" ] || { echo "FAIL: expected 7 tools, got $COUNT"; exit 1; }
 [ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,global_action,open_portal" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+# Public ChatGPT plugin review requires explicit security annotations on every tool.
+printf '%s' "$OUT" | python3 -c '
+import json, sys
+tools = json.load(sys.stdin)["result"]["tools"]
+for tool in tools:
+    a = tool.get("annotations") or {}
+    for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
+        assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find"))
+    if tool["name"] in ("a11y_click","a11y_type","global_action"):
+        assert a["destructiveHint"] is True
+    if tool["name"] == "open_portal":
+        assert a["readOnlyHint"] is False and a["openWorldHint"] is True
+print("PASS: all 7 MCP tools advertise required security annotations")
+'
 
 # /health needs no token and must never leak the bearer token itself.
 HEALTH="$(curl -s "http://127.0.0.1:8765/health")"
