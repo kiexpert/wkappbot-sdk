@@ -69,6 +69,8 @@ class McpServer : Service() {
                 .put("lastToolCallAtEpochMs", svc?.lastToolCallAtMs ?: JSONObject.NULL)
                 .put("lastToolCallError", svc?.lastToolCallError ?: JSONObject.NULL)
                 .put("tunnel", TunnelManager.statusJson(ctx))
+                .put("deviceBridge", JSONObject().put("id", DeviceBridgeKeys.id(ctx))
+                    .put("state", DeviceBridge.state).put("lastError", DeviceBridge.lastError ?: JSONObject.NULL))
                 .put("update", UpdateManager.statusJson(ctx))
                 // Per-AI identity (step 7): named tokens and their live sessions. Never the token
                 // values themselves -- see ClientSessions.sessionsJson()'s own doc comment.
@@ -130,6 +132,7 @@ class McpServer : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        DeviceBridge.stop() // remote reverse WebSocket is also stopped by MCP kill switch
         TunnelManager.stop() // the kill switch (Stop MCP server) also tears down the tunnel
         try { server?.close() } catch (_: Exception) {}
         super.onDestroy()
@@ -221,6 +224,8 @@ class McpServer : Service() {
             val host = headers["host"].orEmpty().substringBefore(":").lowercase()
             val tunnelBase = TunnelManager.url?.trimEnd('/')
             val publicBase = when {
+                headers["x-appbot-bridge-origin"] == "https://wkappbot-mcp.kiexpert.workers.dev" ->
+                    "https://wkappbot-mcp.kiexpert.workers.dev"
                 tunnelBase != null -> tunnelBase
                 host == "localhost" || host == "127.0.0.1" -> "http://127.0.0.1:$PORT"
                 TunnelManager.state == TunnelManager.State.RUNNING &&
