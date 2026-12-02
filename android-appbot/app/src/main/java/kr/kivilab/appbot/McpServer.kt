@@ -251,6 +251,11 @@ class McpServer : Service() {
                 handleSse(c, writer, presented!!)
                 return
             }
+            if (method == "GET" && path == "/mcp") {
+                // Streamable HTTP permits HTTP 405 when GET SSE is not implemented.
+                respond(writer, 405, "", headers = mapOf("Allow" to "POST"))
+                return
+            }
             if (!requestLine.startsWith("POST /mcp ")) {
                 respond(writer, 404, "")
                 return
@@ -305,7 +310,7 @@ class McpServer : Service() {
     }
 
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {
-        val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 429 -> "Too Many Requests"; else -> "Not Found" }
+        val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; else -> "Not Found" }
         val bytes = body.toByteArray(Charsets.UTF_8)
         w.write("HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n")
         for ((name, value) in headers) w.write("$name: $value\r\n")
@@ -324,13 +329,17 @@ class McpServer : Service() {
         val method = req.optString("method")
         return when (method) {
             "initialize" -> {
+                val requested = req.optJSONObject("params")?.optString("protocolVersion").orEmpty()
+                val versions = setOf("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28")
+                val selected = if (requested in versions) requested else "2025-11-25"
                 val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
                 ClientSessions.recordActivity(this, token, clientInfo)
                 result(id, JSONObject()
-                    .put("protocolVersion", "2024-11-05")
+                    .put("protocolVersion", selected)
                     .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", "0.1.0"))
                     .put("capabilities", JSONObject().put("tools", JSONObject())))
             }
+            "ping" -> result(id, JSONObject())
             "tools/list" -> {
                 ClientSessions.recordActivity(this, token)
                 result(id, JSONObject().put("tools", toolList()))
