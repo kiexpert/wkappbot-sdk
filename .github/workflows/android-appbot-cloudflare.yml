@@ -98,6 +98,48 @@ jobs:
             echo "$label HTTP $code"
             jq -c '{success, errors:[.errors[]? | {code,message}], token_status:(if (.result|type)=="object" then .result.status else null end)}' "$result" || true
           done
+      - name: Diagnose token format, account resource and assigned policies
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        env:
+          ACCOUNT_SECRET: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ACCOUNT_VAR: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          # Never echo the credential or account ID. Prefix class alone is safe.
+          case "$CLOUDFLARE_API_TOKEN" in
+            cfat_*) echo "token_format=account-owned-new" ;;
+            cfut_*) echo "token_format=user-owned-new" ;;
+            cfoat_*) echo "token_format=wrangler-oauth" ;;
+            cfk_*) echo "token_format=global-api-key-not-bearer" ;;
+            *) echo "token_format=legacy-or-unrecognized" ;;
+          esac
+          if [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-fA-F0-9]{32}$ ]]; then echo "account_id_format=valid"; else echo "account_id_format=INVALID"; fi
+          if [ -n "$ACCOUNT_SECRET" ]; then echo "account_id_source=secret"; elif [ -n "$ACCOUNT_VAR" ]; then echo "account_id_source=variable"; else echo "account_id_source=missing"; fi
+
+          probe() {
+            local label="$1" path="$2" out="$RUNNER_TEMP/cf-extra-$1.json" code
+            code=$(curl -sS --max-time 20 -o "$out" -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/$path")
+            echo "$label HTTP $code"
+            jq -c '{success,errors:[.errors[]? | {code,message}]}' "$out" || true
+          }
+          probe selected_account "accounts/$CLOUDFLARE_ACCOUNT_ID"
+          probe worker_services "accounts/$CLOUDFLARE_ACCOUNT_ID/workers/services"
+
+          # A token verification response contains its ID, not its permissions.
+          # A separate token-details API may be denied if API Tokens Read is absent.
+          probe token_self_verify user/tokens/verify
+          token_id=$(jq -r 'if .success==true then .result.id // empty else empty end' "$RUNNER_TEMP/cf-extra-token_self_verify.json")
+          if [[ "$token_id" =~ ^[a-fA-F0-9]{32}$ ]]; then
+            probe token_policy_read "user/tokens/$token_id"
+            if jq -e '.success==true and (.result.policies|type=="array")' "$RUNNER_TEMP/cf-extra-token_policy_read.json" >/dev/null; then
+              jq -c '{token_role_names:([.result.policies[]?.permission_groups[]?.name] | unique), allow_policies:([.result.policies[]?|select(.effect=="allow")]|length), deny_policies:([.result.policies[]?|select(.effect=="deny")]|length)}' "$RUNNER_TEMP/cf-extra-token_policy_read.json"
+              jq -r --arg id "$CLOUDFLARE_ACCOUNT_ID" '[.result.policies[]?.resources // {} | keys[]] | any(contains($id)) | "token_policy_mentions_configured_account=\(.)"' "$RUNNER_TEMP/cf-extra-token_policy_read.json"
+            else
+              echo "token_policy_visibility=unavailable (not a deployment-permission verdict)"
+            fi
+          else
+            echo "token_self_id=unavailable"
+          fi
       - name: Deploy if configured
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
