@@ -2210,3 +2210,30 @@ jobs:
         working-directory: kih
         run: |
           for i in 1 2; do echo "-- powershell 5.1 run $i"; (powershell -NoProfile -File tools/wkharness-claude-stop/Get-WkReflexLockState-profile.ps1 2>&1 | cut -c1-200 | head -45) || true; done
+
+  # kih PR 532 head (owner 2026-12-02): the two skill-remote node selftests on Windows and macOS.
+  pr532-selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - name: Checkout kih PR 532 head
+        uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: 'b1aa92ac0592979c196307b78af43f3c6a2554db', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - name: Head sha and node
+        shell: bash
+        run: echo "PR532-HEAD $(git -C kih log -1 --format=%H) node $(node --version) os ${{ runner.os }}"
+      - name: remote-cache-cli.selftest.js and remote-cache.selftest.js
+        shell: bash
+        working-directory: kih
+        run: |
+          for f in tools/wkjs/skill-remote/remote-cache-cli.selftest.js tools/wkjs/skill-remote/remote-cache.selftest.js; do
+            echo "SELFTEST $f"
+            [ -f "$f" ] || { echo "SELFTEST-MISSING $f"; continue; }
+            node "$f" > "$RUNNER_TEMP/out.txt" 2>&1; rc=$?
+            grep -E 'RESULT|FAIL|rror' "$RUNNER_TEMP/out.txt" | cut -c1-260 | head -30
+            echo "EXIT $rc"
+          done
