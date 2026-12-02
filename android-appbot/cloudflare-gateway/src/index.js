@@ -90,8 +90,10 @@ async function bridgeRequest(request, env, url) {
   // third-party clients' refresh tokens.
   if (url.pathname === "/token" && request.method === "POST" &&
       reply.ok && env.AUTH_GITHUB_TOKEN) {
+    let vaultStage = "key";
     try {
       const privateEnv = await vaultEnvironment(env);
+      vaultStage = "parse";
       const clientId = new URLSearchParams(body).get("client_id") || "";
       if (!/^appbot_[0-9a-f]{32}$/.test(clientId)) throw new Error("Invalid client");
       const issued = await reply.clone().json();
@@ -99,6 +101,7 @@ async function bridgeRequest(request, env, url) {
           !/^[0-9a-f]{64}$/.test(issued.access_token || ""))
         throw new Error("Invalid phone token payload");
       const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
+      vaultStage = "read";
       const previous = await loadVault(privateEnv, deviceId, clientId);
       const now = Date.now();
       const session = {
@@ -120,6 +123,7 @@ async function bridgeRequest(request, env, url) {
         scope: issued.scope || "appbot:control",
         resource: BASE + "/mcp"
       };
+      vaultStage = "write";
       await saveVault(privateEnv, deviceId, clientId, session);
       const resultHeaders = new Headers(reply.headers);
       resultHeaders.set("X-AppBot-Vault", "stored");
@@ -131,7 +135,8 @@ async function bridgeRequest(request, env, url) {
       const reason = error instanceof Error ? error.message : "";
       const known = /^(?:Private vault (?:read|write|directory|listing): HTTP (?:401|403|404|409|422|429|500|502|503)|OAuth vault not configured|Device vault key unavailable|Device vault key invalid|Invalid client|Invalid phone token payload|Private vault concurrent update conflict|Malformed private vault file|Private vault missing blob SHA|Invalid vault identity|Vault session identity mismatch|Vault envelope identity mismatch|Vault plaintext identity mismatch|Invalid vault IV\/salt)$/;
       const resultHeaders = new Headers(reply.headers);
-      resultHeaders.set("X-AppBot-Vault-Reason", known.test(reason) ? reason.replaceAll(" ", "_") : "internal_error");
+      resultHeaders.set("X-AppBot-Vault-Reason", vaultStage + ":" +
+        (known.test(reason) ? reason.replaceAll(" ", "_") : "internal_error"));
       resultHeaders.set("X-AppBot-Vault", "error");
       return new Response(reply.body, { status: reply.status, headers: resultHeaders });
     }
