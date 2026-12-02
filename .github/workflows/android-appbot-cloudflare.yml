@@ -28,7 +28,9 @@ jobs:
         with:
           node-version: '22'
       - name: Validate
-        run: node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
+        run: |
+          node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/gateway-test.mjs
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
@@ -94,6 +96,22 @@ jobs:
           # for deployments to existing Workers per Cloudflare Workers docs.
           # Do not hide failure behind a second equivalent API attempt.
           npx --yes wrangler@4 deploy --name wkappbot-mcp
+      - name: Configure phone tunnel only when owner secret exists
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: android-appbot/cloudflare-gateway
+        env:
+          APPBOT_DEVICE_ORIGIN: ${{ secrets.APPBOT_DEVICE_ORIGIN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$APPBOT_DEVICE_ORIGIN" ]; then
+            echo "APPBOT_DEVICE_ORIGIN absent; preserving existing Worker DEVICE_ORIGIN"
+            exit 0
+          fi
+          # The value is never printed. Worker validates origin as HTTPS + one
+          # Cloudflare quick-tunnel hostname and rejects all unapproved targets.
+          printf '%s' "$APPBOT_DEVICE_ORIGIN" | npx --yes wrangler@4 secret put DEVICE_ORIGIN --name wkappbot-mcp
+          echo "Owner phone origin secret synchronized"
       - name: Verify deployed endpoint
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: curl --fail --retry 5 --retry-delay 5 https://wkappbot-mcp.kiexpert.workers.dev/health
