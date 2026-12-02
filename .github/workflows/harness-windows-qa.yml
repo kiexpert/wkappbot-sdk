@@ -2356,7 +2356,7 @@ jobs:
         shell: bash
         run: |
           export HOME="$RUNNER_TEMP/freshhome"; export USERPROFILE="$(cygpath -w "$HOME")"; mkdir -p "$HOME"
-          export npm_config_prefix="$(cygpath -w "$RUNNER_TEMP/npmg")"; mkdir -p "$RUNNER_TEMP/npmg"; export PATH="$RUNNER_TEMP/npmg:$PATH"
+          export npm_config_prefix="$(cygpath -w "$RUNNER_TEMP/npmg")"; mkdir -p "$RUNNER_TEMP/npmg"; export PATH="$(cygpath -u "$RUNNER_TEMP/npmg"):$PATH"
           echo "WINPKG node $(node --version) npm $(npm --version) os ${{ runner.os }}"
           echo "WINPKG npm view -> $(npm view wkappbot-code version)"
           rc=0; timeout 900 npm i -g wkappbot-code@1.0.7 > "$RUNNER_TEMP/i.txt" 2>&1 || rc=$?
@@ -2369,8 +2369,11 @@ jobs:
           echo "WINPKG pkg dir 45 s later:"; ls "$pk" 2>&1 | head -20; echo "bin/:"; ls "$pk/bin" 2>&1 | head
           echo "WINPKG postinstall logs:"; find "$HOME" -maxdepth 5 -iname 'postinstall*.log' 2>/dev/null | head -3 | while read f; do echo "-- $f"; head -30 "$f" | cut -c1-200; done
           echo "WINPKG bins:"; ls "$RUNNER_TEMP/npmg" | head -20
-          rc=0; timeout 600 wkappbot-code --version > "$RUNNER_TEMP/v.txt" 2>&1 || rc=$?
-          echo "WINPKG wkappbot-code --version rc=$rc"; head -12 "$RUNNER_TEMP/v.txt" | cut -c1-240
+          nodepk="$(cygpath -w "$pk")"
+          rc=0; timeout 600 node "$nodepk\\bin\\wkappbot-code.js" --version > "$RUNNER_TEMP/v.txt" 2>&1 || rc=$?
+          echo "WINPKG node bin/wkappbot-code.js --version rc=$rc"; head -14 "$RUNNER_TEMP/v.txt" | cut -c1-240
+          rc=0; timeout 600 wkappbot-code --version > "$RUNNER_TEMP/v1.txt" 2>&1 || rc=$?
+          echo "WINPKG wkappbot-code --version (via PATH shim, PATH fixed with cygpath -u) rc=$rc"; head -8 "$RUNNER_TEMP/v1.txt" | cut -c1-240
           echo "WINPKG wkappbot executables under the fresh HOME and the prefix:"; find "$HOME" "$RUNNER_TEMP/npmg" -maxdepth 6 \( -iname 'wkappbot*.exe' -o -iname 'wkappbot.cmd' -o -iname 'wkappbot-core*' \) 2>/dev/null | head -10
           wk="$(find "$HOME" "$RUNNER_TEMP/npmg" -maxdepth 6 \( -iname 'wkappbot.exe' -o -iname 'wkappbot.cmd' \) 2>/dev/null | head -1)"
           echo "WINPKG wkappbot resolved: ${wk:-none}"
