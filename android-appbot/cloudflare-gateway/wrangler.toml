@@ -11,3 +11,7 @@ class_name = "DeviceConnection"
 [[migrations]]
 tag = "v1-device-bridge-sqlite"
 new_sqlite_classes = ["DeviceConnection"]
+
+# Refresh only SDK-owned OAuth sessions; phone offline leaves grants untouched.
+[triggers]
+crons = ["13 */6 * * *"]
