@@ -2314,3 +2314,34 @@ jobs:
           run_one wkjs-selftest node tools/wkjs/selftest.js
           run_one intent-lock-parity node tools/wkjs/parity.js --guard intent-lock --against-ps1
           run_one stop-parity node tools/wkjs/guards/stop/stop-parity.js
+
+  parity-time:
+    # Measured run requested by kih ROOT 1202b: how long does parity.js --guard intent-lock --against-ps1 really take (limit 1000 s)?
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - name: Checkout kih main 13f44118
+        uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '13f4411852d6fa66cfcccce1da0caccb414c1e35', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - name: parity.js intent-lock against ps1, 1000 s limit, elapsed seconds
+        shell: bash
+        working-directory: kih
+        run: |
+          echo "PARITY-TIME os ${{ runner.os }} node $(node --version) pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')"
+          start=$(date +%s)
+          rc=0
+          node tools/wkjs/parity.js --guard intent-lock --against-ps1 > "$RUNNER_TEMP/par.txt" 2>&1 &
+          pid=$!
+          ( sleep 1000; kill "$pid" 2>/dev/null; kill -9 "$pid" 2>/dev/null ) &
+          wd=$!
+          wait "$pid" || rc=$?
+          kill "$wd" 2>/dev/null || true
+          end=$(date +%s)
+          echo "PARITY-TIME elapsed_s=$((end - start)) rc=$rc (137/143 = killed at the 1000 s limit)"
+          grep -E 'RESULT|FAIL|MISMATCH|DIVERG|rror' "$RUNNER_TEMP/par.txt" | cut -c1-300 | head -20 || true
+          echo "PARITY-TIME output lines: $(wc -l < "$RUNNER_TEMP/par.txt")"
+          tail -5 "$RUNNER_TEMP/par.txt" | cut -c1-300
