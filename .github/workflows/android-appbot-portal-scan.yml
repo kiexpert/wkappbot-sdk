@@ -1,0 +1,28 @@
+name: AppBot read-only plugin portal navigation
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-appbot-portal-scan.yml'
+permissions:
+  contents: read
+jobs:
+  scan-owner-phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Safe owner portal UI scan
+        shell: bash
+        env:
+          GH_A: ${{ secrets.WKAPPBOT_PAT }}
+          GH_B: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          GH_C: ${{ secrets.GH_LICENSE_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 android-appbot/scripts/owner-portal-scan.py
+      - name: Ensure private-only output
+        run: |
+          test ! -f portal-scan.json
+          echo "No raw phone UI or tokens stored as public workflow artifacts"
