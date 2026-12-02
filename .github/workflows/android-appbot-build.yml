@@ -211,6 +211,29 @@ jobs:
       T2: ${{ secrets.WKAPPBOT_PAT }}
       T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
     steps:
+      - name: Block accidental signer rotation after production APK publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # The keystore may be generated ONCE before any stable-signed APK
+          # ships. If its Actions secret disappears later, restoring a backup
+          # is mandatory; a new key would make every in-place upgrade fail.
+          tag="android-appbot-v0.1.0-debug"
+          names=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
+            --jq '.assets[].name' 2>"$RUNNER_TEMP/release-check.err") || {
+            if grep -Eq 'HTTP 404|Not Found' "$RUNNER_TEMP/release-check.err"; then
+              names=""
+            else
+              echo "::error::Cannot verify previously distributed signer; refuse key generation"
+              exit 1
+            fi
+          }
+          if printf '%s\n' "$names" | grep -qx "appbot-release.apk"; then
+            echo "::error::Persistent signing key missing despite existing signed release. Restore the original ANDROID_RELEASE_KEYSTORE secret; never regenerate it."
+            exit 1
+          fi
+
       - name: Find the target repo and a token that can reach it
         # Same lookup as .github/workflows/secret-drop-apply.yml (same TARGET_HASH: one drop road).
         run: |
