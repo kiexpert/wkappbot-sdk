@@ -2345,3 +2345,25 @@ jobs:
           grep -E 'RESULT|FAIL|MISMATCH|DIVERG|rror' "$RUNNER_TEMP/par.txt" | cut -c1-300 | head -20 || true
           echo "PARITY-TIME output lines: $(wc -l < "$RUNNER_TEMP/par.txt")"
           tail -5 "$RUNNER_TEMP/par.txt" | cut -c1-300
+
+  win-npm-install:
+    # Owner order 2026-12-02: the Windows package matters. wkappbot-core-win32-x64@7.12.48 was refused by npm (403 spam detection), so
+    # measure the CLI install alone on a fresh Windows HOME: the launcher fetches the core from the SDK release (seat 1129 road, run 46236703216).
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: npm i -g wkappbot-code@1.0.7 on a fresh HOME, then --version and doctor
+        shell: bash
+        run: |
+          export HOME="$RUNNER_TEMP/freshhome"; export USERPROFILE="$(cygpath -w "$HOME")"; mkdir -p "$HOME"
+          export npm_config_prefix="$(cygpath -w "$RUNNER_TEMP/npmg")"; mkdir -p "$RUNNER_TEMP/npmg"; export PATH="$RUNNER_TEMP/npmg:$PATH"
+          echo "WINPKG node $(node --version) npm $(npm --version) os ${{ runner.os }}"
+          echo "WINPKG npm view -> $(npm view wkappbot-code version)"
+          rc=0; timeout 900 npm i -g wkappbot-code@1.0.7 > "$RUNNER_TEMP/i.txt" 2>&1 || rc=$?
+          echo "WINPKG npm i -g rc=$rc"; tail -12 "$RUNNER_TEMP/i.txt" | cut -c1-220
+          echo "WINPKG installed optional core pkgs:"; ls "$RUNNER_TEMP/npmg/node_modules/wkappbot-code/node_modules" 2>/dev/null | head; ls "$RUNNER_TEMP/npmg/node_modules" 2>/dev/null | head
+          echo "WINPKG which wkappbot: $(command -v wkappbot wkappbot.cmd 2>&1 | head -2)"
+          rc=0; timeout 600 wkappbot --version > "$RUNNER_TEMP/v.txt" 2>&1 || rc=$?
+          echo "WINPKG wkappbot --version rc=$rc"; head -8 "$RUNNER_TEMP/v.txt" | cut -c1-220
+          rc=0; timeout 900 wkappbot doctor > "$RUNNER_TEMP/d.txt" 2>&1 || rc=$?
+          echo "WINPKG wkappbot doctor rc=$rc"; head -40 "$RUNNER_TEMP/d.txt" | cut -c1-220
