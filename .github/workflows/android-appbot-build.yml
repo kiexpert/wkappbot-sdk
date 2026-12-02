@@ -105,12 +105,10 @@ jobs:
 
   build-apk:
     name: Build debug APK (ubuntu-latest)
-    needs: [fetch-cloudflared, check-release-secret]
-    # PR builds use ephemeral keys for tests only. Every distributable APK
-    # from main MUST use the persisted keystore, never an ephemeral runner key.
-    if: >-
-      always() && needs.fetch-cloudflared.result == 'success' &&
-      (github.ref != 'refs/heads/main' || needs.check-release-secret.outputs.has_keystore == 'true')
+    # Do not add check-release-secret to needs: GitHub propagates its PR-skip
+    # through downstream emulator jobs even when this job itself succeeds.
+    # The main-only Restore signing step fails closed if the key is absent.
+    needs: fetch-cloudflared
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
