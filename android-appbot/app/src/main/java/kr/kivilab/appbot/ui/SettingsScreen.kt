@@ -53,6 +53,10 @@ data class SessionUi(
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    chatGptPairingCode: String?,
+    chatGptPairingSeconds: Long,
+    onGenerateChatGptCode: () -> Unit,
+    onRevokeChatGpt: () -> Unit,
     endpoint: String,
     eventsEndpoint: String,
     tunnelUrl: String?,
@@ -99,6 +103,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { ConnectionInfoCard(endpoint, eventsEndpoint, tunnelUrl, tunnelErrorText) }
+            item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
             item {
                 NamedTunnelCard(
                     isSet = namedTunnelIsSet,
@@ -133,6 +138,37 @@ fun SettingsScreen(
             }
             item {
                 StatusCard(statusJsonText, onCheckStatus, onCopyStatus)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatGptPairingCard(
+    code: String?,
+    seconds: Long,
+    onGenerate: () -> Unit,
+    onRevoke: () -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("chatgpt_oauth_card")) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("ChatGPT OAuth 연결", style = MaterialTheme.typography.titleMedium)
+            Text("ChatGPT 웹에서 이 폰의 Cloudflare URL + /mcp를 등록한 후, 승인 화면이 열리면 이 폰에서 일회용 코드를 생성해 입력하세요. 화면 읽기와 터치, 입력 권한이 허용됩니다.",
+                style = MaterialTheme.typography.bodySmall)
+            if (code != null && seconds > 0) {
+                SelectionContainer {
+                    Text(code, style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.testTag("chatgpt_pairing_code"))
+                }
+                Text("유효 시간: $seconds 초 (한 번 사용하면 무효)", style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onGenerate, modifier = Modifier.testTag("chatgpt_generate_code")) {
+                    Text("승인 코드 생성")
+                }
+                TextButton(onClick = onRevoke, modifier = Modifier.testTag("chatgpt_revoke_oauth")) {
+                    Text("ChatGPT 연결 폐기")
+                }
             }
         }
     }
