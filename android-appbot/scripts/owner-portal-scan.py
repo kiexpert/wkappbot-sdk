@@ -22,7 +22,7 @@ PRIVATE_API = "https://api.github.com/repos/kiexpert/personal-docs/contents/appb
 REQUEST = json.loads(Path("android-appbot/portal-request.json").read_text())
 assert REQUEST.get("mode") in ("portal-summary", "portal-action")
 if REQUEST["mode"] == "portal-action":
-    assert REQUEST.get("action") in ("home", "back", "click", "type_portal_url", "open_browser")
+    assert REQUEST.get("action") in ("home", "back", "click", "type_portal_url", "open_browser", "open_portal")
 BODY = json.dumps(REQUEST, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 assert len(BODY) <= 512
 HEADERS = {"User-Agent": "curl/8.5.0", "Accept": "application/vnd.github+json"}
