@@ -9,6 +9,8 @@ import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIA
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS
 import android.accessibilityservice.GestureDescription
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -47,6 +49,24 @@ class AppBotA11yService : AccessibilityService() {
     override fun onUnbind(intent: android.content.Intent?): Boolean {
         instance = null
         return super.onUnbind(intent)
+    }
+
+    /** Open a fixed OpenAI plugin registration page without depending on launcher icons.
+     *  Android still controls lock-screen and user consent; this never unlocks a device.
+     */
+    fun openPortal(url: String): Boolean {
+        if (url != "https://chatgpt.com/plugins" &&
+            url != "https://platform.openai.com/apps") return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** Dump the active window as nested JSON, depth-limited. */
