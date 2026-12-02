@@ -1108,6 +1108,22 @@ jobs:
   # Prints only RESULT/FAIL lines; a leg fails unless its RESULT reads p/p.
   # Owner 2026-11-07: the README's "Install without npm" one-liners must install every required tool on a fresh
   # machine. Fresh HOME, no node or npm on PATH; the exact README line is run, so README drift fails the leg.
+      - name: DEBUG allows-learn reader on the Windows none leg (python resolution, reflex --rows on a tiny transcript, count files)
+        if: always() && matrix.os == 'windows-latest' && matrix.ps == 'none' && env.LEG_OFF != '1'
+        shell: bash
+        working-directory: kih
+        run: |
+          set +e
+          for c in python python3 py; do printf '%s -> ' "$c"; command -v "$c" || echo none; done
+          python -I --version 2>&1 | head -1; python3 -I --version 2>&1 | head -1
+          tp="$RUNNER_TEMP/tp-debug.jsonl"
+          printf '%s\n' '{"type":"user","message":{"role":"user","content":"hello"}}' > "$tp"
+          echo "tp=$tp"; cygpath -w "$tp" 2>/dev/null
+          echo "REFLEX-ROWS BEGIN"
+          timeout 60 python -I bin/wkhippo-reflex.py reflex "$tp" --i-really-want-to-waste-tokens-via-blocked-log-noise --rows 2>&1 | head -30; echo "rc=${PIPESTATUS[0]}"
+          echo "REFLEX-ROWS END"
+          echo "COUNT FILES:"; ls -la .tmp/allows-learn 2>&1 | head -10; cat .tmp/allows-learn/*.count 2>&1 | head -10
+          echo "PY-ENV: PYTHONUTF8=${PYTHONUTF8:-unset} PYTHONIOENCODING=${PYTHONIOENCODING:-unset}"
   web-install:
     strategy:
       fail-fast: false
