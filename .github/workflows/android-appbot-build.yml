@@ -595,7 +595,28 @@ jobs:
           REL="$(ls apk-release/*.apk 2>/dev/null | head -n 1 || true)"
           if [ -n "$REL" ]; then
             cp "$REL" apk/appbot-release.apk
-            NOTES="$NOTES Also includes appbot-release.apk, signed with the repo's one stable release key (not a Play Store key; this app is not published to the Play Store) -- an upgrade install keeps its app identity instead of re-triggering every first-install warning."
+            NOTES="$NOTES Both appbot-debug.apk and appbot-release.apk use the SAME PERSISTENT signing certificate and increasing versionCode (distinct Android package IDs). Each supports in-place upgrades within its own package, preserving accessibility permissions and data."
+            # Validate both APKs share the release signing identity; fail closed.
+            apksigner="$ANDROID_HOME/build-tools/34.0.0/apksigner"
+            [ -x "$apksigner" ] || { echo "::error::Missing apksigner"; exit 1; }
+            debug_cert=$("$apksigner" verify --print-certs apk/appbot-debug.apk | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+            release_cert=$("$apksigner" verify --print-certs apk/appbot-release.apk | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+            [ -n "$debug_cert" ] && [ "$debug_cert" = "$release_cert" ] || {
+              echo "::error::Refusing to release APKs with inconsistent signing certificates"
+              exit 1
+            }
+            # Debug and release have different applicationIds, so the phone must
+            # download the correct signed APK and version metadata for its own ID.
+            DEBUG_SHA256="$(sha256sum apk/appbot-debug.apk | awk '{print $1}')"
+            DEBUG_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/appbot-debug.apk"
+            DEBUG_VERSION_NAME="$(grep -oP 'versionName\\s*=\\s*"\\K[^"]+' android-appbot/app/build.gradle.kts)"
+            python3 -c "
+          import json
+          json.dump(
+              {'versionCode': ${{ github.run_number }}, 'versionName': '$DEBUG_VERSION_NAME', 'sha256': '$DEBUG_SHA256', 'url': '$DEBUG_URL'},
+              open('apk/appbot-debug-version.json', 'w'), indent=2,
+          )
+          "
             # appbot-version.json: what UpdateManager (in-app auto-update) reads to decide whether
             # a newer build exists. versionCode here must match exactly what build-release-apk just
             # signed into appbot-release.apk (ANDROID_VERSION_CODE=github.run_number, both reads of
@@ -619,10 +640,13 @@ jobs:
           else
             gh release edit "$TAG" --notes "$NOTES"
           fi
+          # The debug package is a supported in-place update channel, not a disposable
+          # runner-signed APK. Do not publish it without its metadata and release peer.
+          [ -n "$REL" ] || { echo "::error::Stable signed release artifact missing"; exit 1; }
           gh release upload "$TAG" apk/appbot-debug.apk --clobber
           if [ -n "$REL" ]; then
             gh release upload "$TAG" apk/appbot-release.apk --clobber
-            gh release upload "$TAG" apk/appbot-version.json --clobber
+            gh release upload "$TAG" apk/appbot-version.json apk/appbot-debug-version.json --clobber
           fi
           # Compose UI screenshots (light/dark, 360dp), when ui-screenshots succeeded this run --
           # public release assets so the owner can open them with no login, unlike the artifact zip.
