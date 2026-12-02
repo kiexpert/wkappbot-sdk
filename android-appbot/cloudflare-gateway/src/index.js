@@ -484,6 +484,17 @@ export default {
         return Response.json({ok:false},{status:503});
       } catch { return Response.json({ok:false},{status:502}); }
     }
+    // OpenAI developer portal requires this exact URL and plaintext token.
+    // Value is supplied later through a Worker secret; never guess/derive it.
+    if (url.pathname === "/.well-known/openai-apps-challenge" && request.method === "GET") {
+      const token=env.OPENAI_APPS_CHALLENGE;
+      if (typeof token !== "string" || !token || token !== token.trim() ||
+          token.length > 2048 || /[\r\n]/.test(token))
+        return new Response("Not configured", {status:404});
+      return new Response(token, {status:200,headers:{
+        "Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store"
+      }});
+    }
     if (url.pathname === "/health" && request.method === "GET") {
       const online = bridgeConfigured ? await getDeviceStub(env).fetch("https://device.internal/status").then(r => r.json()).catch(() => ({ online: false })) : { online: false };
       return Response.json({ gateway: true, configured: bridgeConfigured || !!upstream,
