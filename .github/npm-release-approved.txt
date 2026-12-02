@@ -123,3 +123,5 @@
 1.0.6
 # 1.0.6 re-gate: kih main e0f55971e5fdcde7b10ce1aa807cb8624ced8d37 (PR 512: scrub-dropped private files and their dot-sourcers leave the bake; run 46554192056 refused the pack on MISSING-DOTSOURCE). Same approved version, comment only, pushed to start the gate now.
 # 1.0.6 re-gate 2: kih main acc11de203e25100e2de9e7ed6ecdb5ff9b17fbb (PR 513: the python modules tools/global_indexer.py imports now ship; run 46558377486 stopped at the install coverage check). Same approved version, comment only, pushed to start the gate now.
+# 1.0.7: kih main 13f4411852d6fa66cfcccce1da0caccb414c1e35 (approval line from scripts/npm-approve-line.sh)
+1.0.7
