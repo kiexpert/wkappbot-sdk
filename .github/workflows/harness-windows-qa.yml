@@ -2220,9 +2220,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
+      - name: Resolve the PR 532 head sha
+        id: ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          KIH_REPO: ${{ github.repository_owner }}/wkappbot-kih
+        run: echo "sha=$(gh api "repos/$KIH_REPO/commits/7e075547c1" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Checkout kih PR 532 head
         uses: actions/checkout@v5
-        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: 'b1aa92ac0592979c196307b78af43f3c6a2554db', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
       - name: Head sha and node
         shell: bash
         run: echo "PR532-HEAD $(git -C kih log -1 --format=%H) node $(node --version) os ${{ runner.os }}"
