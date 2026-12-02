@@ -450,7 +450,13 @@ sleep 1
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
 tap_by_resid_required "home_settings_button"
 sleep 1
-tap_by_resid "settings_add_token_field" || { echo "FAIL: settings_add_token_field not found"; exit 1; }
+FOUND_ADD_FIELD=""
+for i in $(seq 1 7); do
+  if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; break; fi
+  adb shell input swipe 540 2100 540 500 300
+  sleep 1
+done
+[ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
 adb shell input text "proof-second"
 tap_by_resid_required "settings_add_token_button"
 sleep 1
