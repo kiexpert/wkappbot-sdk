@@ -2278,7 +2278,10 @@ jobs:
           run_one() {
             label="$1"; shift
             echo "CHECK $label :: $*"
-            rc=0; "$@" > "$RUNNER_TEMP/out.txt" 2>&1 || rc=$?
+            rc=0
+            if command -v timeout >/dev/null 2>&1; then timeout 300 "$@" > "$RUNNER_TEMP/out.txt" 2>&1 || rc=$?
+            else "$@" > "$RUNNER_TEMP/out.txt" 2>&1 || rc=$?; fi
+            [ "$rc" != 124 ] || echo "TIMEOUT-300s $label"
             grep -E 'RESULT|FAIL|MISMATCH|DIVERG|rror' "$RUNNER_TEMP/out.txt" | cut -c1-260 | head -25
             [ "$rc" = 0 ] || { echo "OUTPUT-TAIL (exit $rc):"; tail -20 "$RUNNER_TEMP/out.txt" | cut -c1-260; }
             echo "EXIT $rc"
