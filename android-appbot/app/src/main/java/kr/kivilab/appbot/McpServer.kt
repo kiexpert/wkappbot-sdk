@@ -370,6 +370,11 @@ class McpServer : Service() {
         fun tool(name: String, desc: String, props: JSONObject = JSONObject()) = JSONObject()
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
+            .put("annotations", JSONObject()
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find")
+                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action")
+                // A click/typed input may affect any foreground app, including a public site.
+                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
         return JSONArray()
             .put(tool("a11y_tree", "Dump the active window as a JSON tree"))
             .put(tool("a11y_find", "Find nodes by text, desc or id", JSONObject()
