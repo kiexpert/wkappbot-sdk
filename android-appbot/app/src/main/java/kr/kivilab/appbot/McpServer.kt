@@ -37,7 +37,7 @@ class McpServer : Service() {
         val GLOBAL_ACTIONS = listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen")
 
         val TOOLS = listOf(
-            "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action, "open_portal"
+            "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal"
         )
 
         @Volatile
