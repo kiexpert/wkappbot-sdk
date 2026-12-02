@@ -9,10 +9,21 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
-      - run: |
+      - name: Live device and OAuth protocol boundary
+        shell: bash
+        run: |
+          set -euo pipefail
           base=https://wkappbot-mcp.kiexpert.workers.dev
-          for path in health .well-known/oauth-authorization-server .well-known/oauth-protected-resource/mcp; do
-            echo "$path"
-            curl -sS --max-time 30 -w '\nHTTP %{http_code}\n' "$base/$path"
-          done
+          health="$(curl -fsS --max-time 15 "$base/health")"
+          printf '%s' "$health" | jq -e '.gateway == true and .configured == true and .transport == "websocket" and .deviceOnline == true' >/dev/null
+          echo "device_online=true"
+          auth="$(curl -fsS --max-time 15 "$base/.well-known/oauth-authorization-server")"
+          printf '%s' "$auth" | jq -e --arg base "$base" '.issuer == $base and (.code_challenge_methods_supported | index("S256") != null)' >/dev/null
+          echo "oauth_discovery=PASS"
+          challenge=$(curl -sS --max-time 20 -o "$RUNNER_TEMP/mcp-unauth.txt" -w '%{http_code}' -X POST "$base/mcp" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
+          [ "$challenge" = 401 ] || { echo "mcp_auth_boundary_failed=$challenge"; exit 1; }
+          echo "mcp_unauthenticated_rejected=true"
+          # No bearer key or owner pairing code is stored in Actions.
+          # A completed, owner-approved OAuth session is required for authenticated tools/call.
