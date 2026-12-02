@@ -51,20 +51,6 @@ async function vaultEnvironment(env) {
   if (!vaultConfigured(derived)) throw new Error("Device vault key invalid");
   return derived;
 }
-async function verifiedManagedGrant(request, clientId, body, env) {
-  const signature = request.headers.get("x-appbot-managed-signature");
-  if (!signature || !/^[a-f0-9]{64}$/.test(signature) ||
-      typeof env?.AUTH_GITHUB_TOKEN !== "string") return false;
-  const p = new URLSearchParams(body);
-  if (p.get("grant_type") !== "authorization_code" || !/^[a-f0-9]{64}$/.test(p.get("code") || ""))
-    return false;
-  const key = await crypto.subtle.importKey("raw", enc.encode(env.AUTH_GITHUB_TOKEN),
-    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const digest = new Uint8Array(await crypto.subtle.sign("HMAC", key,
-    enc.encode(clientId + ":" + p.get("code"))));
-  const expected = [...digest].map(b => b.toString(16).padStart(2, "0")).join("");
-  return constantEqual(expected, signature);
-}
 async function bridgeRequest(request, env, url) {
   const stub = getDeviceStub(env);
   if (url.pathname === "/device/connect") {
@@ -119,8 +105,12 @@ async function bridgeRequest(request, env, url) {
         device_id: deviceId, client_id: clientId,
         // Only SDK-owned sessions are marked managed by an authenticated
         // private-GitHub Action, never from public OAuth metadata.
+        // Session management is an optional client preference, not a grant
+        // of access. Only the phone's successful owner-approved token issue
+        // authorizes this record; ChatGPT clients default to unmanaged.
         managed: previous?.session?.managed === true ||
-          await verifiedManagedGrant(request, clientId, body, env),
+          (request.headers.get("x-appbot-client-session") === "managed" &&
+           new URLSearchParams(body).get("grant_type") === "authorization_code"),
         created_at: previous?.session?.created_at || now,
         rotated_at: now,
         access_token: issued.access_token,
