@@ -279,6 +279,30 @@ print('health check ok:', h)
 "
 echo "PASS: 401 without token, six tools with token, /health ok and token-free"
 
+# OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
+# exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
+# Never print the temporary code, OAuth access/refresh tokens or browser redirect code.
+tap_by_resid_required "home_settings_button"
+sleep 1
+tap_by_resid_required "chatgpt_generate_code"
+sleep 1
+adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
+PAIRING_CODE="$(adb shell cat /sdcard/appbot-oauth-ui.xml | python3 -c '
+import xml.etree.ElementTree as ET, sys
+root=ET.fromstring(sys.stdin.read())
+for item in root.iter("node"):
+    if item.get("resource-id") == "chatgpt_pairing_code":
+        text=item.get("text", "")
+        if len(text)==24 and all(ch in "0123456789abcdef" for ch in text):
+            print(text, end="")
+        break
+')"
+[ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
+APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
+unset PAIRING_CODE
+tap_by_resid_required "settings_back_button"
+echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
+
 # AppBot Eye floating overlay: grant SYSTEM_ALERT_WINDOW the same way other ungrantable-by-dialog
 # permissions are pre-granted in this script (appops set), since there is no runtime request
 # dialog for this one -- only the system Settings screen can grant it, which MainActivity's own
