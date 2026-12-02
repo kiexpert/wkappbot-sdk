@@ -112,6 +112,21 @@ jobs:
           # Cloudflare quick-tunnel hostname and rejects all unapproved targets.
           printf '%s' "$APPBOT_DEVICE_ORIGIN" | npx --yes wrangler@4 secret put DEVICE_ORIGIN --name wkappbot-mcp
           echo "Owner phone origin secret synchronized"
+      - name: Configure device bridge key when owner secret exists
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: android-appbot/cloudflare-gateway
+        env:
+          APPBOT_DEVICE_KEY: ${{ secrets.APPBOT_DEVICE_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$APPBOT_DEVICE_KEY" ]; then
+            echo "::warning::APPBOT_DEVICE_KEY missing; reverse WebSocket remains disabled"
+            exit 0
+          fi
+          [[ "$APPBOT_DEVICE_KEY" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Device key must be 64 lowercase hex characters"; exit 1; }
+          printf '%s' "$APPBOT_DEVICE_KEY" | npx --yes wrangler@4 secret put DEVICE_KEY --name wkappbot-mcp
+          echo "Device bridge key provisioned without revealing credentials"
       - name: Verify deployed gateway and unauthenticated MCP boundary
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         shell: bash
@@ -122,15 +137,21 @@ jobs:
           printf '%s' "$health" | jq -e '.gateway == true' >/dev/null
           configured=$(printf '%s' "$health" | jq -r '.configured')
           echo "public_gateway_ready=true configured=$configured"
+          transport=$(printf '%s' "$health" | jq -r '.transport // "tunnel"')
+          online=$(printf '%s' "$health" | jq -r '.deviceOnline // false')
+          echo "bridge_transport=$transport device_online=$online"
           response=$(curl --max-time 20 -sS -o "$RUNNER_TEMP/mcp-boundary.json" -w '%{http_code}' \
             -H 'Content-Type: application/json' -X POST "$base/mcp" \
             --data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
           echo "unauthenticated_mcp_http=$response"
-          if [ "$configured" = true ]; then
+          if [ "$configured" = true ] && [ "$online" = true ]; then
             [ "$response" = 401 ] || { echo "::error::Phone authentication boundary unavailable"; exit 1; }
             curl -fsS --max-time 20 "$base/.well-known/oauth-authorization-server" | \
               jq -e --arg issuer "$base" '.issuer == $issuer' >/dev/null
             echo "stable_oauth_discovery=PASS"
+          elif [ "$configured" = true ]; then
+            [ "$response" = 503 ] || { echo "::error::Offline phone must fail closed"; exit 1; }
+            echo "::warning::Worker deployed but paired Android phone is offline"
           else
             [ "$response" = 503 ] || { echo "::error::Unconfigured gateway did not fail closed"; exit 1; }
             echo "::warning::Set SDK Actions secret APPBOT_DEVICE_ORIGIN to current phone HTTPS tunnel root"
