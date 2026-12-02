@@ -1,0 +1,9 @@
+run=46862452103 commit=45a7cfec88e77f3a5d24a190ef7a9becb15a4dac
+Wed Dec  2 10:34:04 UTC 2026
+{
+  "version": "0.1.0",
+  "mcpPortListening": true,
+  "accessibilityServiceBound": true
+}
+Unauthenticated MCP status: 401
+exit=0
