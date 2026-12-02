@@ -94,14 +94,14 @@ object UpdateManager {
     }
 
     /** Fire-and-forget: spawns a background thread. Safe to call from the main thread. */
-    fun checkNow(ctx: Context) {
+    fun checkNow(ctx: Context, force: Boolean = false) {
         if (checking) return
         checking = true
         installPhase = InstallPhase.CHECKING
         val appCtx = ctx.applicationContext
         thread(name = "appbot-update-check") {
             try {
-                performCheck(appCtx)
+                performCheck(appCtx, force)
             } finally {
                 checking = false
             }
@@ -120,7 +120,7 @@ object UpdateManager {
             installPhase = InstallPhase.AWAITING_PERMISSION
             return
         }
-        checkNow(ctx)
+        checkNow(ctx, force = true)
     }
 
     /** [UpdateInstallReceiver]'s own callback once the system reports the install's real outcome. */
@@ -129,7 +129,7 @@ object UpdateManager {
     }
 
     /** Synchronous -- call off the main thread (WorkManager's Worker already runs off it). */
-    fun performCheck(ctx: Context) {
+    fun performCheck(ctx: Context, force: Boolean = false) {
         val p = prefs(ctx)
         p.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply()
         try {
@@ -160,9 +160,10 @@ object UpdateManager {
                 .putString(KEY_LATEST_VERSION_NAME, latestName)
                 .putString(KEY_LAST_ERROR, null)
                 .apply()
-            if (latestCode > installedVersionCode(ctx)) {
+            if (latestCode > installedVersionCode(ctx) || (force && latestCode == installedVersionCode(ctx))) {
                 downloadAndInstall(ctx, versionJson.getString("url"), versionJson.getString("sha256"))
             } else {
+                if (force) throw Exception("Refusing to install an older version")
                 installPhase = InstallPhase.IDLE
             }
         } catch (e: Exception) {
