@@ -372,7 +372,28 @@ export default {
         const sealed = await sealVault(v.AUTH_VAULT_KEY, d, c, sample);
         const opened = await openVault(v.AUTH_VAULT_KEY, d, c, sealed);
         stage = "github";
-        await listVaultFiles(v);
+        const files = await listVaultFiles(v);
+        if (url.searchParams.get("session") === "verify") {
+          stage = "session";
+          const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
+          for (const f of files) {
+            if (f.device_id !== deviceId) continue;
+            const saved = await loadVault(v, f.device_id, f.client_id);
+            if (!saved?.session?.managed) continue;
+            stage = "mcp";
+            const req = new Request(BASE + "/mcp", {
+              method: "POST",
+              headers: { "authorization": "Bearer " + saved.session.access_token,
+                "content-type": "application/json", "accept": "application/json, text/event-stream" },
+              body: JSON.stringify({jsonrpc:"2.0",id:1,method:"tools/list",params:{}})
+            });
+            const response = await bridgeRequest(req, env, new URL(req.url));
+            const result = await response.json();
+            const ok = response.ok && Array.isArray(result?.result?.tools);
+            return Response.json({ok, stage, status:response.status}, {status:ok?200:502});
+          }
+          return Response.json({ok:false,stage}, {status:404});
+        }
         return Response.json({ ok: opened.refresh_token === sample.refresh_token });
       } catch (e) {
         return Response.json({ ok: false, stage, type: e?.name || "Error" }, { status: 500 });
