@@ -3,7 +3,6 @@ on:
   workflow_dispatch:
   push:
     branches: [feat/android-chatgpt-oauth]
-    paths: ['android-appbot/cloudflare-gateway/**', '.github/workflows/android-appbot-cloudflare.yml']
 permissions:
   contents: read
 jobs:
