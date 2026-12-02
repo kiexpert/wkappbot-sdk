@@ -69,13 +69,24 @@ class AppBotA11yService : AccessibilityService() {
         }
     }
 
-    /** Dump the active window as nested JSON, depth-limited. */
-    fun dumpTree(maxDepth: Int = 12): JSONObject {
+    /**
+     * Browser content can be deeper than twelve accessibility levels.
+     * Enforce both depth and total-node budgets to avoid unbounded Binder
+     * traversal. Results remain behind the owner's authorized MCP token.
+     */
+    fun dumpTree(maxDepth: Int = 32): JSONObject {
         val root = rootInActiveWindow ?: return JSONObject().put("error", "no active window")
-        return nodeToJson(root, 0, maxDepth)
+        val remaining = intArrayOf(2000)
+        val output = nodeToJson(root, 0, maxDepth.coerceIn(1, 32), remaining)
+        output.put("treeNodeBudget", 2000)
+        output.put("treeNodeCount", 2000 - remaining[0])
+        output.put("treeTruncated", remaining[0] == 0)
+        return output
     }
 
-    private fun nodeToJson(node: AccessibilityNodeInfo, depth: Int, maxDepth: Int): JSONObject {
+    private fun nodeToJson(node: AccessibilityNodeInfo, depth: Int, maxDepth: Int, remaining: IntArray): JSONObject {
+        if (remaining[0] <= 0) return JSONObject().put("truncated", true)
+        remaining[0]--
         val o = JSONObject()
         o.put("class", node.className?.toString() ?: "")
         o.put("text", node.text?.toString() ?: "")
@@ -87,12 +98,14 @@ class AppBotA11yService : AccessibilityService() {
         val r = android.graphics.Rect()
         node.getBoundsInScreen(r)
         o.put("bounds", JSONArray(listOf(r.left, r.top, r.right, r.bottom)))
-        if (depth < maxDepth) {
+        if (depth < maxDepth && remaining[0] > 0) {
             val kids = JSONArray()
-            for (i in 0 until node.childCount) {
-                node.getChild(i)?.let { kids.put(nodeToJson(it, depth + 1, maxDepth)) }
+            for (i in 0 until node.childCount && remaining[0] > 0) {
+                node.getChild(i)?.let { kids.put(nodeToJson(it, depth + 1, maxDepth, remaining)) }
             }
             o.put("children", kids)
+        } else if (node.childCount > 0) {
+            o.put("truncated", true)
         }
         return o
     }
