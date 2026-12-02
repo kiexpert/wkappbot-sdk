@@ -3,7 +3,7 @@
     <base-config cleartextTrafficPermitted="false" />
     <!-- Bridge can call only the existing MCP server on device loopback using HTTP. -->
     <domain-config cleartextTrafficPermitted="true">
-        <domain>localhost</domain>
-        <domain>127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
     </domain-config>
 </network-security-config>
