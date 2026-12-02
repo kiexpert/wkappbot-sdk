@@ -42,7 +42,7 @@ jobs:
           key="$(tr -d '\r\n' < "$RUNNER_TEMP/wk-device-key")"
           [[ "$key" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid device key format'; exit 1; }
           echo "::add-mask::$key"
-          payload="$(jq -n --arg key "$key" '{name:"DEVICE_KEY",text:$key,type:"secret"}')"
+          payload="$(jq -n --arg key "$key" '{name:"DEVICE_KEY",text:$key,type:"secret_text"}')"
           code="$(curl --silent --show-error --max-time 30 -o "$RUNNER_TEMP/cf-result.json" -w '%{http_code}' \
             -X PUT "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/wkappbot-mcp/secrets" \
             -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
