@@ -311,7 +311,7 @@ function redirectLocation(value, upstream) {
 
 // Refresh only SDK-managed sessions. Third-party ChatGPT clients retain exclusive
 // control of their own rotating refresh token, avoiding cross-client invalidation.
-async function refreshManagedSessions(env) {
+async function refreshManagedSessions(env, force = false) {
   if (!env?.DEVICE || !/^[a-f0-9]{64}$/.test(env.DEVICE_KEY || "") ||
       !env.AUTH_GITHUB_TOKEN) return;
   const status = await getDeviceStub(env).fetch("https://device.internal/status");
@@ -328,7 +328,7 @@ async function refreshManagedSessions(env) {
     const session = saved?.session;
     if (!session?.managed || !session.refresh_token) continue;
     if (session.refresh_expires_at <= Date.now()) continue;
-    if (session.access_expires_at > Date.now() + 3 * 3600000) continue;
+    if (!force && session.access_expires_at > Date.now() + 3 * 3600000) continue;
     const body = new URLSearchParams({
       grant_type: "refresh_token",
       client_id: file.client_id,
@@ -346,6 +346,7 @@ async function refreshManagedSessions(env) {
     refreshed++;
   }
   console.log("AppBot managed OAuth sessions refreshed: " + refreshed);
+  return refreshed;
 }
 export default {
   async scheduled(_event, env, ctx) {
@@ -373,6 +374,11 @@ export default {
         const opened = await openVault(v.AUTH_VAULT_KEY, d, c, sealed);
         stage = "github";
         const files = await listVaultFiles(v);
+        if (url.searchParams.get("session") === "refresh") {
+          stage = "refresh";
+          const refreshed = await refreshManagedSessions(env, true);
+          return Response.json({ok: refreshed > 0, refreshed, stage});
+        }
         if (url.searchParams.get("session") === "verify") {
           stage = "session";
           const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
