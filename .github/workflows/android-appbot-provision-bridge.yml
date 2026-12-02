@@ -27,7 +27,7 @@ jobs:
             -H "Authorization: Bearer $PRIVATE_DOCS_TOKEN" \
             -H 'Accept: application/vnd.github.raw+json' \
             'https://api.github.com/repos/kiexpert/personal-docs/contents/.tmp/wkappbot-device-bridge.key?ref=temp%2Fwkappbot-device-bridge')
-          [ "$status" = 200 ] || { echo "Private docs key retrieval HTTP $status"; exit 1; }
+          [ "$status" = 200 ] || { echo "Private docs key retrieval HTTP $status (verify SDK token access to private repo)"; exit 1; }
           key="$(tr -d '\r\n' < "$RUNNER_TEMP/wk-device-key")"
           [[ "$key" =~ ^[0-9a-f]{64}$ ]] || { echo 'Invalid device key format'; exit 1; }
           echo "::add-mask::$key"
