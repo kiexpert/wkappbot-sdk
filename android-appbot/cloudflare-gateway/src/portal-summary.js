@@ -9,6 +9,13 @@ function safeLabel(raw) {
   if (!s || s.length > 90 || /[@<>]|\b(?:token|password|secret|api key|session|cookie|billing|credit card|\d{6,})\b/i.test(s)) return "";
   return NAVIGATION.test(s) || SAFE_PHRASE.test(s) ? s.slice(0,90) : "";
 }
+function safeControlLabel(raw) {
+  if (typeof raw !== "string") return "";
+  const s=raw.trim().replace(/\s+/g," ");
+  if (!s || s.length > 48 || /[@<>:?&=]|https?:|\b(?:token|password|secret|api key|session|cookie|billing|credit card)\b|\d{5,}/i.test(s))
+    return "";
+  return /^[\p{L}\p{M}\p{N} .,!()_+/#-]+$/u.test(s) ? s : "";
+}
 export function summarizePortalTree(jsonText) {
   if (typeof jsonText !== "string" || jsonText.length > 500000)
     return {ok:false,reason:"invalid_tree_size"};
@@ -16,11 +23,22 @@ export function summarizePortalTree(jsonText) {
   try { root = JSON.parse(jsonText); } catch {return {ok:false,reason:"invalid_tree_json"};}
   if (!root || typeof root !== "object" || Array.isArray(root))
     return {ok:false,reason:"invalid_tree_type"};
-  const stack=[root], labels=[], unique=new Set();
+  const stack=[root], labels=[], controls=[], packages=new Set(), unique=new Set();
   let nodes=0;
   while (stack.length && nodes < 1500) {
     const n=stack.pop();nodes++;
     if (!n || typeof n !== "object" || Array.isArray(n)) continue;
+    const viewId=typeof n.id==="string" ? n.id : "";
+    const pkg=viewId.match(/^([A-Za-z][A-Za-z0-9_.]+):id\//)?.[1];
+    if (pkg && packages.size < 6) packages.add(pkg);
+    if ((n.clickable===true || n.editable===true) && controls.length < 50) {
+      const name=safeControlLabel(n.desc) || safeControlLabel(n.text);
+      const id=viewId.match(/:id\/([A-Za-z0-9_]+)$/)?.[1] || "";
+      if (name || id) controls.push({
+        label:name,resource:id,
+        clickable:n.clickable===true,editable:n.editable===true
+      });
+    }
     for (const field of ["text","desc"]) {
       const label=safeLabel(n[field]);
       if (label && !unique.has(label.toLowerCase()) && labels.length < 45) {
@@ -31,5 +49,5 @@ export function summarizePortalTree(jsonText) {
     if (Array.isArray(n.children)) for(let i=n.children.length-1;i>=0;i--)stack.push(n.children[i]);
   }
   const klass=typeof root.class==="string" ? root.class.slice(0,90).replace(/[^\w.$]/g,"") : "";
-  return {ok:true,rootClass:klass,nodes,labels};
+  return {ok:true,rootClass:klass,nodes,packages:[...packages],labels,controls};
 }
