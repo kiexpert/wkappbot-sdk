@@ -2238,3 +2238,42 @@ jobs:
             [ "$rc" = 0 ] || { echo "OUTPUT-TAIL (exit $rc):"; tail -25 "$RUNNER_TEMP/out.txt" | cut -c1-260; }
             echo "EXIT $rc"
           done
+
+  # kih PR 533 head (owner 2026-12-02): the Stop intent-lock queued-row selftest and the node selftest/parity suite.
+  pr533-selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Resolve the PR 533 head sha
+        id: ref
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          KIH_REPO: ${{ github.repository_owner }}/wkappbot-kih
+        run: echo "sha=$(gh api "repos/$KIH_REPO/commits/83c370b" --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Checkout kih PR 533 head
+        uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ steps.ref.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - name: Head sha and tool versions
+        shell: bash
+        run: echo "PR533-HEAD $(git -C kih log -1 --format=%H) node $(node --version) pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()') os ${{ runner.os }}"
+      - name: The four node checks (RESULT lines verbatim, output tail on a non-zero exit)
+        shell: bash
+        working-directory: kih
+        run: |
+          run_one() {
+            label="$1"; shift
+            echo "CHECK $label :: $*"
+            rc=0; "$@" > "$RUNNER_TEMP/out.txt" 2>&1 || rc=$?
+            grep -E 'RESULT|FAIL|MISMATCH|DIVERG|rror' "$RUNNER_TEMP/out.txt" | cut -c1-260 | head -25
+            [ "$rc" = 0 ] || { echo "OUTPUT-TAIL (exit $rc):"; tail -20 "$RUNNER_TEMP/out.txt" | cut -c1-260; }
+            echo "EXIT $rc"
+          }
+          run_one intent-lock-queued node tools/wkjs/guards/stop/intent-lock.queued.selftest.js
+          run_one wkjs-selftest node tools/wkjs/selftest.js
+          run_one intent-lock-parity node tools/wkjs/parity.js --guard intent-lock --against-ps1
+          run_one stop-parity node tools/wkjs/guards/stop/stop-parity.js
