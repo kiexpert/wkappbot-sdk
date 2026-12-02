@@ -2374,6 +2374,7 @@ jobs:
           echo "WINPKG node bin/wkappbot-code.js --version rc=$rc"; head -14 "$RUNNER_TEMP/v.txt" | cut -c1-240
           rc=0; timeout 600 wkappbot-code --version > "$RUNNER_TEMP/v1.txt" 2>&1 || rc=$?
           echo "WINPKG wkappbot-code --version (via PATH shim, PATH fixed with cygpath -u) rc=$rc"; head -8 "$RUNNER_TEMP/v1.txt" | cut -c1-240
+          echo "WINPKG trigger first-run setup with wkcode --help (as run 46833530123 did)"; node "$nodepk\\bin\\wkappbot-code.js" --help 2>&1 | head -3 | cut -c1-200
           echo "WINPKG waiting for the detached first-run setup (up to 600 s), then looking for the wkappbot core"
           lg="$HOME/.wkappbot-code/postinstall.log"
           for i in $(seq 1 60); do
@@ -2381,7 +2382,7 @@ jobs:
             [ -n "$wk" ] && break; sleep 10
           done
           echo "WINPKG core resolved after $((i*10)) s: ${wk:-none}"
-          echo "WINPKG postinstall.log tail:"; tail -25 "$lg" 2>&1 | cut -c1-220
+          echo "WINPKG postinstall.log tail:"; { tail -25 "$lg" 2>&1 || true; } | cut -c1-220
           echo "WINPKG executables found:"; find "$HOME" -maxdepth 7 -iname 'wkappbot*.exe' 2>/dev/null | head -6
           rc=0; timeout 900 node "$nodepk\\bin\\wkappbot-code.js" doctor > "$RUNNER_TEMP/d.txt" 2>&1 || rc=$?
           echo "WINPKG wkcode doctor rc=$rc"; head -50 "$RUNNER_TEMP/d.txt" | cut -c1-240
