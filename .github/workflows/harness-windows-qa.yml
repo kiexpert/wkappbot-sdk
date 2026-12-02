@@ -2362,6 +2362,12 @@ jobs:
           rc=0; timeout 900 npm i -g wkappbot-code@1.0.7 > "$RUNNER_TEMP/i.txt" 2>&1 || rc=$?
           echo "WINPKG npm i -g rc=$rc"; tail -12 "$RUNNER_TEMP/i.txt" | cut -c1-220
           echo "WINPKG installed optional core pkgs:"; ls "$RUNNER_TEMP/npmg/node_modules/wkappbot-code/node_modules" 2>/dev/null | head; ls "$RUNNER_TEMP/npmg/node_modules" 2>/dev/null | head
+          pk="$RUNNER_TEMP/npmg/node_modules/wkappbot-code"
+          echo "WINPKG pkg dir right after install:"; ls -la "$pk" | head -20; echo "bin/:"; ls "$pk/bin" 2>&1 | head
+          echo "WINPKG RUNNER_TEMP=$RUNNER_TEMP prefix=$(npm prefix -g)"
+          sleep 45
+          echo "WINPKG pkg dir 45 s later:"; ls "$pk" 2>&1 | head -20; echo "bin/:"; ls "$pk/bin" 2>&1 | head
+          echo "WINPKG postinstall logs:"; find "$HOME" -maxdepth 5 -iname 'postinstall*.log' 2>/dev/null | head -3 | while read f; do echo "-- $f"; head -30 "$f" | cut -c1-200; done
           echo "WINPKG bins:"; ls "$RUNNER_TEMP/npmg" | head -20
           rc=0; timeout 600 wkappbot-code --version > "$RUNNER_TEMP/v.txt" 2>&1 || rc=$?
           echo "WINPKG wkappbot-code --version rc=$rc"; head -12 "$RUNNER_TEMP/v.txt" | cut -c1-240
