@@ -26,6 +26,13 @@ jobs:
           assert server['url']=='https://wkappbot-mcp.kiexpert.workers.dev/mcp'
           assert server['extensions']['com.openai']['auth']['client']['mode']=='dcr'
           iface=meta['extensions']['com.openai']['interface']
+          assert 1 <= len(iface['displayName']) <= 30
+          assert 1 <= len(iface['shortDescription']) <= 30
+          assert 1 <= len(iface['developerName']) <= 80
+          for field in ('websiteURL','supportURL','privacyPolicyURL','termsOfServiceURL'):
+              assert iface.get(field, '').startswith('https://'), field
+          assert iface['privacyPolicyURL'].endswith('/docs/wkappbot-privacy-policy.md')
+          assert iface['termsOfServiceURL'].endswith('/docs/wkappbot-terms-of-service.md')
           for field in ['logo','composerIcon']:
               p=root/iface[field]
               assert p.is_file(), p
