@@ -2362,8 +2362,14 @@ jobs:
           rc=0; timeout 900 npm i -g wkappbot-code@1.0.7 > "$RUNNER_TEMP/i.txt" 2>&1 || rc=$?
           echo "WINPKG npm i -g rc=$rc"; tail -12 "$RUNNER_TEMP/i.txt" | cut -c1-220
           echo "WINPKG installed optional core pkgs:"; ls "$RUNNER_TEMP/npmg/node_modules/wkappbot-code/node_modules" 2>/dev/null | head; ls "$RUNNER_TEMP/npmg/node_modules" 2>/dev/null | head
-          echo "WINPKG which wkappbot: $(command -v wkappbot wkappbot.cmd 2>&1 | head -2)"
-          rc=0; timeout 600 wkappbot --version > "$RUNNER_TEMP/v.txt" 2>&1 || rc=$?
-          echo "WINPKG wkappbot --version rc=$rc"; head -8 "$RUNNER_TEMP/v.txt" | cut -c1-220
-          rc=0; timeout 900 wkappbot doctor > "$RUNNER_TEMP/d.txt" 2>&1 || rc=$?
-          echo "WINPKG wkappbot doctor rc=$rc"; head -40 "$RUNNER_TEMP/d.txt" | cut -c1-220
+          echo "WINPKG bins:"; ls "$RUNNER_TEMP/npmg" | head -20
+          rc=0; timeout 600 wkappbot-code --version > "$RUNNER_TEMP/v.txt" 2>&1 || rc=$?
+          echo "WINPKG wkappbot-code --version rc=$rc"; head -12 "$RUNNER_TEMP/v.txt" | cut -c1-240
+          echo "WINPKG wkappbot executables under the fresh HOME and the prefix:"; find "$HOME" "$RUNNER_TEMP/npmg" -maxdepth 6 \( -iname 'wkappbot*.exe' -o -iname 'wkappbot.cmd' -o -iname 'wkappbot-core*' \) 2>/dev/null | head -10
+          wk="$(find "$HOME" "$RUNNER_TEMP/npmg" -maxdepth 6 \( -iname 'wkappbot.exe' -o -iname 'wkappbot.cmd' \) 2>/dev/null | head -1)"
+          echo "WINPKG wkappbot resolved: ${wk:-none}"
+          if [ -n "$wk" ]; then
+            rc=0; timeout 600 "$wk" --version > "$RUNNER_TEMP/v2.txt" 2>&1 || rc=$?; echo "WINPKG wkappbot --version rc=$rc"; head -6 "$RUNNER_TEMP/v2.txt" | cut -c1-240
+            rc=0; timeout 900 "$wk" doctor > "$RUNNER_TEMP/d.txt" 2>&1 || rc=$?; echo "WINPKG wkappbot doctor rc=$rc"; head -40 "$RUNNER_TEMP/d.txt" | cut -c1-240
+          fi
+          rc=0; timeout 300 wkcode --help > "$RUNNER_TEMP/h.txt" 2>&1 || rc=$?; echo "WINPKG wkcode --help rc=$rc"; head -12 "$RUNNER_TEMP/h.txt" | cut -c1-200
