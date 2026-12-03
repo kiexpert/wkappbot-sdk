@@ -125,3 +125,5 @@
 # 1.0.6 re-gate 2: kih main acc11de203e25100e2de9e7ed6ecdb5ff9b17fbb (PR 513: the python modules tools/global_indexer.py imports now ship; run 46558377486 stopped at the install coverage check). Same approved version, comment only, pushed to start the gate now.
 # 1.0.7: kih main 13f4411852d6fa66cfcccce1da0caccb414c1e35 (approval line from scripts/npm-approve-line.sh)
 1.0.7
+# 1.0.8: kih main 50531b2161f7b8bebb596e1a7e2673a05adbaff3 (PR 542; selftest 472/472, parity 3890/3890; spokesman 1203 order 2026-12-03, green-gated release pre-approved by the owner 2026-11-08)
+1.0.8
