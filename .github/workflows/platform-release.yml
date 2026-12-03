@@ -62,7 +62,7 @@ env:
   CORE_REPO: kiexpert/WKAppBot
   # 2026-11-10: core main cc38653 (WKAppBot PR 195): a ".wkappbot-code-install" marker beside the exe = npm install (licensed).
   # 2026-12-02 eye-intent build branch: pinned to WKAppBot PR 225 head (Eye reflex cards replace the Kro card; includes PR 224 placement and PR 222 intent renderer).
-  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '14d0ff02cf7b0a2e26f5c53c316ab9a5059a7570' }}
+  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '3c24c5cdf741bb55de252ca211be7d8a0d6c656f' }}
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 
