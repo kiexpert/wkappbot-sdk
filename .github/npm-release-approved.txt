@@ -127,3 +127,5 @@
 1.0.7
 # 1.0.8: kih main 50531b2161f7b8bebb596e1a7e2673a05adbaff3 (PR 542; selftest 472/472, parity 3890/3890; spokesman 1203 order 2026-12-03, green-gated release pre-approved by the owner 2026-11-08)
 1.0.8
+# 1.0.9: kih main c3bda052398d0ede21f2abb0cc97a3f1b59622a7 (approval line from scripts/npm-approve-line.sh)
+1.0.9
