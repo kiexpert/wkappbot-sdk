@@ -32,6 +32,7 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 - **Intent chips** -- intent chips in the harness prompt flow.
 - **In-process git** -- common git operations run inside the core process instead of spawning git.
 - **One intent line on every Eye card** -- the Windows Eye card shows intent-lock progress with the same renderer and chip rules as the headless card (the same fixture prints byte-identical intent lines on Windows, Linux and macOS).
+- **Eye card placement and reflex cards** -- the Eye card opens at the top-right of the right-most monitor's work area, and reflex cards replace the old chat card on the Eye card.
 - **Skill fork rules and skill dedupe** -- skills follow fork rules, and duplicate skills are removed on contribute.
 
 **Changed**

@@ -61,8 +61,8 @@ concurrency:
 env:
   CORE_REPO: kiexpert/WKAppBot
   # 2026-11-10: core main cc38653 (WKAppBot PR 195): a ".wkappbot-code-install" marker beside the exe = npm install (licensed).
-  # 2026-12-02: v7.13.0-sdk pinned to core main 44b440ae (WKAppBot PR 222 on top of PR 221, 7.12 -> 7.13).
-  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '44b440ae14ca5bb4f49934b8efaf4b000ecb1b04' }}
+  # 2026-12-02: v7.13.0-sdk pinned to core main f33a6081 (WKAppBot PR 225: Eye top-right placement + reflex card, on top of PR 222 and PR 221).
+  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || 'f33a60819069e3cac8ac688d9c5bd6776f396dda' }}
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 
