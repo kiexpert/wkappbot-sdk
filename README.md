@@ -164,7 +164,17 @@ The chain grows. The system gets harder to break.
 
 ## What's New
 
-Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is [v7.11.0-sdk](https://github.com/kiexpert/wkappbot-sdk/releases/tag/v7.11.0-sdk) (2026-09-30). Curated highlights below cover through v7.11.0 (aligned with WKAppBot core v7.11, macOS Portable Phase 1 + CLI Improvements 2026-09-30) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and the [full compare](https://github.com/kiexpert/wkappbot-sdk/compare/v7.10.0-sdk...v7.11.0-sdk) for everything since.
+Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is [v7.13.0-sdk](https://github.com/kiexpert/wkappbot-sdk/releases/tag/v7.13.0-sdk) (2026-12-02). Curated highlights below cover through v7.13.0 (aligned with WKAppBot core v7.11, macOS Portable Phase 1 + CLI Improvements 2026-09-30) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and the [full compare](https://github.com/kiexpert/wkappbot-sdk/compare/v7.10.0-sdk...v7.11.0-sdk) for everything since.
+
+### v7.13.0-sdk highlights (core v7.13 — Eye MCP)
+
+- **Eye MCP** — a11y/UIA work runs in a separate MCP worker process, isolated from the Eye.
+- **Headless Eye** — the Eye can run without a visible window.
+- **Pipe fast path + frozen-Eye safety** — a frozen Eye no longer hangs the commands waiting on it.
+- **In-process git** — common git operations no longer spawn a git process.
+- **One intent line on every Eye card** — the Windows Eye card and the headless card share one intent renderer.
+- **Intent chips**, **skill fork rules** and **skill dedupe** in the harness skill flow.
+- Known gaps: elevated-Eye forwarding, `skill edit` interleaving, and the Windows Eye is not yet split into processes (see CHANGELOG).
 
 ### v7.11.0-sdk highlights (core v7.11 — macOS Portable Phase 1 + CLI Improvements)
 
