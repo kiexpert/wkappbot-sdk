@@ -61,8 +61,8 @@ concurrency:
 env:
   CORE_REPO: kiexpert/WKAppBot
   # 2026-11-10: core main cc38653 (WKAppBot PR 195): a ".wkappbot-code-install" marker beside the exe = npm install (licensed).
-  # 2026-12-02 eye-intent build branch: pinned to WKAppBot PR 222 head (one intent renderer for the Windows and headless Eye cards).
-  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || 'f1078b86e4952f5c9092a4580ed304acb6a871e0' }}
+  # 2026-12-02 eye-intent build branch: pinned to WKAppBot PR 224 head (Eye default placement, top-right of the right-most monitor WorkingArea; includes the PR 222 intent renderer).
+  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '67439fc7f8e672d7455c2e916ed65974dffdd1f4' }}
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 
@@ -314,6 +314,13 @@ jobs:
           v="$(bin/wkappbot-core.exe --version 2>&1 | tr -d '\r' | grep -m1 -E '^wkappbot v[0-9]' || true)"; echo "version line: $v"
           echo "$v" | grep -qE "v[0-9]+\.[0-9]+\.${{ needs.resolve.outputs.patch }}( |$)" \
             || { echo "::error::win-x64 core prints '$v', want patch ${{ needs.resolve.outputs.patch }}"; exit 1; }
+      - name: Eye placement selftest on Windows (expect RESULT 8/8)
+        shell: bash
+        run: |
+          rc=0; timeout 300 bin/wkappbot-core.exe eye placement --selftest > eye-placement.out 2>&1 || rc=$?
+          tr -d '\r' < eye-placement.out | grep -E 'RESULT|FAIL|PASS' | head -30 || true
+          echo "EYE-PLACEMENT-SELFTEST exit $rc"
+          tr -d '\r' < eye-placement.out | tail -5
       - name: Eye intent selftest on Windows (RESULT n/n)
         shell: bash
         run: |
