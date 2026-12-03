@@ -1,4 +1,4 @@
-# WKAppBot v7.13.0-sdk - Windows + Android App Automation Test Framework
+# WKAppBot v7.13.2-sdk - Windows + Android App Automation Test Framework
 
 ## Operating Rules (READ FIRST)
 

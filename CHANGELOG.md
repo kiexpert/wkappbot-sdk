@@ -22,7 +22,7 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
-## [7.13.0-sdk] - 2026-12-02
+## [7.13.2-sdk] - 2026-12-02
 
 ### Aligned with WKAppBot core v7.13 (v7.12 rolled up into this release)
 
