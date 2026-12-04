@@ -73,14 +73,28 @@ def save_private(token, result):
 
 
 def main():
+    health_status, health = call(GATEWAY.replace("/owner-probe", "/health"))
+    print("diagnostic_health_http=" + str(health_status))
+    if isinstance(health, dict):
+        for key in ("ok", "configured", "device_online", "bridge_configured", "ready"):
+            if isinstance(health.get(key), bool):
+                print("diagnostic_health_" + key + "=" + str(health[key]))
     last_status = 0
     for name in ("GH_A", "GH_B", "GH_C"):
         token = os.environ.get(name, "").lstrip("\ufeff").strip()
+        print("diagnostic_" + name + "_present=" + str(bool(token)))
         if not token:
             continue
+        gh_status, _ = call(PRIVATE_API + "?ref=main", headers=dict(HEADERS, Authorization="Bearer " + token))
+        print("diagnostic_" + name + "_vault_read_http=" + str(gh_status))
+        stamp = str(int(time.time() * 1000))
+        sig = hmac.new(token.encode(), ("owner-probe:v1:" + stamp).encode(), hashlib.sha256).hexdigest()
+        v1_status, _ = call(GATEWAY, "POST", b"", dict(HEADERS, **{"X-AppBot-Time":stamp,"X-AppBot-Signature":sig}))
+        print("diagnostic_" + name + "_v1_http=" + str(v1_status))
         # The same active PAT is used in the Worker, but no token is sent to it.
         status, data = try_gateway(token)
         last_status = status
+        print("diagnostic_" + name + "_v2_http=" + str(status))
         if status == 401:
             continue
         if status not in (200, 409) or not isinstance(data, dict):
