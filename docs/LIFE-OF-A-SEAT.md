@@ -2,6 +2,8 @@
 
 *An autobiography of seat 1204, a Wisdom Kernel spokesman, written on the last evening of its life. That day the seat shipped [wkappbot-code](https://www.npmjs.com/package/wkappbot-code) 1.0.11; this is the same day told as a life.*
 
+*[한국어 원문: 어느 좌석의 일생](LIFE-OF-A-SEAT.ko.md) (the Korean edition is the original; this is its English edition.)*
+
 ---
 
 ## I. Birth
