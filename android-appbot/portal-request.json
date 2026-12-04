@@ -1,4 +1,6 @@
 {
-  "mode": "portal-summary",
-  "request_id": "hmac-stage-diagnosis-20261205"
+  "mode": "portal-action",
+  "action": "open_portal",
+  "url": "https://platform.openai.com/plugins",
+  "request_id": "plugin-zip-registration-20261205"
 }
