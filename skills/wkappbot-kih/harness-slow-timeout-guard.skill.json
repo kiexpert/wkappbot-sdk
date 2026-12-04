@@ -1,0 +1,58 @@
+{
+  "id": "harness-slow-timeout-guard",
+  "app": "wkappbot-kih",
+  "title": "harness:slow timeout block -- what actually fires, and what its message gets wrong",
+  "title_ko": null,
+  "desc": "The [harness:slow] refusal: why it fires, why its grant sentence is false, why the refusal is itself 13 seconds of the slowness it refuses, and how to find the real cause from the perf-log delta rather than the call stack. Measured 2026-08-30.",
+  "steps": [
+    "FOR A TIMEOUT THE CALL STACK IS THE WRONG SOURCE. The refusal fires at the END of the hook, so the PowerShell stack names the messenger, not the cause. The cause is the slowest checkpoint: rank the last 200 lines of the user .wkharness hook-perf.jsonl by delta (1204: a .tmp python script seeks the log tail and pipes it to a ranker), then resolve it with ONE bounded Select-String for the _wkPerf marker of that name. //why:rank checkpoints before guessing the slow stage ROAD seat 1127: quote raw deltas from Grep matches before a mean; the last 20 Stop before-decision deltas were 3287 to 4143 ms (median 3768), and the pace read at wkharness-claude-stop.ps1:643 took 3.2 s standalone including its dot-source. //why:seat 1202 ranked perf deltas, start 792 ms led //why:seat 1203 statescan 1668 ms from perf delta //why:statescan 1668 ms found by delta //why:next small release ranks start span first",
+    "WHAT FIRES: the harness slow refusal lives in Get-WkSlowBlockReason, tools/wkharness-claude-main/Test-WkSlowBlockExempt.ps1. Once the PreToolUse hook itself exceeds ThresholdMs 4000 it refuses every ROOT tool call. A delegation is exempt on purpose, because a guard that blocks its own sanctioned escape leaves a room with no door; every other call is refused.",
+    "THE REFUSAL IS ITSELF THE SLOWNESS. One Get-WkSlowBlockReason call measured 13166 ms: it reads the entire hook perf log, then recurses every ps1 under tools and reads each one whole. The git log of that same file already carries 23a4ad597 revert harness slow, my diagnostic ran on EVERY call and made the slowness worse. Any diagnostic added here must carry a stopwatch budget and must never walk the tree.",
+    "WHEN IT BLOCKS YOU: delegate, which is exempt by design, or fix the slowest checkpoint (owner 2026-12-01: the seat that reproduces a slow hook fixes it from its own perf log; the spokesman does not chase another seat's slow-hook alert). ROAD seat 1130: a Stop delta between before-decision and pulse-history-tail of 7 to 9 s was Test-WkStopSkillRef rerunning what wk-stop-lint already checked; a fresh pwsh probe timed it at 3662 ms, and e7434eb97 skips it once lint-first proves the reply equals the LINT CLEAN draft. Do NOT add an escape env var. That is the backdoor class this repo already removed once as WK_ALLOW_FAT_GROWTH, and a control you choose not to use is not a control. //why:queued sdk run state is read from the run itself //why:pace cache sector died on intent lock before timing anything //why:owner says reproducing seat fixes slow hook itself",
+    "MEASURED BUDGET, and the guard now prints this for you. Mean PreToolUse is 2790 ms against a 3000 ms threshold. LOCATED 2026-08-30 once the refusal started resolving checkpoints to source: g-after-stall-guard-block 1231 ms at tools/wkharness-guards-infra.ps1:264, g-before-busyfleet-classify 1132 ms at tools/wkharness-guards-infra.ps1:335, after-heartv2 789 ms at tools/wkharness.ps1:1244. A checkpoint marker sits AFTER the work it measures, so line 264 names the STALL GUARD as the cost, not the marker. Those top two are most of the mean, which is why the timeout block feels constant. No transcript scan appears anywhere near the top. Fix the head of that list, never the component you assume is slow. //why:pace read at stop line 643 heads the Stop before-decision list //why:pace estimate path measured 3222 ms in a standalone pwsh",
+    "RESULT: the full checkpoint ranking, so the next session bisects instead of guessing. WHEN: the harness feels slow or the timeout block fires often, and you are about to pick a suspect. ROAD seat 1119: after landing a cache flag, run the real caller selftest without PYTHONPATH, because a missing module crashed the reader and failed the lock open. HOW: rank the perf log yourself rather than trusting any single reported figure -- read the last few thousand lines of the user .wkharness hook-perf.jsonl, group by the at field and average the delta, and run wkappbot skill read verify-tool-or-guard-synthetic-live-static-howto before you act on the result, because a checkpoint marker sits AFTER the work it measures and naming the marker line as the slow line sends the fix to the wrong place. WHY: measured 2026-08-30, means in ms with sample counts -- decision-done 1922 over 5, g-after-stall-guard-block 1264 over 33, seg-skillgate-start 978 over 4, before-wk-fastblock 904 over 72 with a 11366 max, onload-after-statescan 844 over 17, seg-tailscan-start 830 over 4, g-before-busyfleet-classify 736 over 33, start 647 over 111, ssr-after-tierscore-loop 399 over 33. THREE HYPOTHESES DIED HERE, all plausible and all wrong: the lazy user-turn gate measured 15 to 32 ms, Get-WkActiveSessionJsonl 17 to 66 ms, and the Start-Sleep retry loops never sleep because no claude_stall_guard file exists to contend over. THE ONE WORTH ATTACKING is ssr-after-tierscore-loop, a tier-score loop running on EVERY tool call, since the same scorer also loses a store root silently -- expensive and wrong in one place. CONTAINMENT, settled by reading the call sites rather than assuming: Sync-WkStallResetOnSkillScore is invoked at wkharness-guards-infra.ps1 line 151, so every ssr marker fires between the checkpoints at lines 150 and 152 and is therefore OUTSIDE the g-after-stall-guard-block span, which covers lines 155 to 263. The two costs ADD, they do not nest, so the stall path is roughly 399 plus 1264 ms per call. AND THE REASON THE 1264 CANNOT BE LOCALISED IS THAT NOBODY INSTRUMENTED IT: those 108 lines contain no checkpoint at all, so no amount of reading the perf log will name the operation. Add markers inside the span before naming another suspect -- three suspects already died to that mistake.",
+    "RESULT: the hook's single largest cost is ONE LINE, and a warm shell cannot reproduce it. WHEN: the timeout block fires often and you are about to time a suspect function in your own PowerShell session. HOW: instrument first -- add markers around each candidate line, let the LIVE hook write them, then read the perf log; and run wkappbot skill read verify-tool-or-guard-synthetic-live-static-howto before trusting any timing you took in a warm shell. WHY: measured 2026-08-30. Five markers across the busyfleet classification span returned g-bf-cheap-check at 2056 ms while every other marker in the same span returned 2 to 4 ms, which localises the entire cost to wkharness-guards-infra.ps1 line 308, the guarded call to Test-WkIsCheapAgentSession. THEN BOTH HALVES OF THAT LINE MEASURED CHEAP STANDALONE: the function itself 19, 15, 11 ms with its module dot-sourced, and a Get-Command miss 30, 22, 20 ms. So the 2056 ms is NOT the function and NOT command discovery as seen from a warm session. THE REMAINING CANDIDATE IS COLD-PROCESS FIRST-CALL COST -- the hook spawns a fresh PowerShell per tool call and pays every warmup once, while an interactive shell has already paid them and is structurally blind to it. A warm-shell timing of a cold-path line is not a measurement of that line. THE NEXT STEP IS NOT A FOURTH THEORY: bracket the line with two more markers inside the hook itself and let the live process report, exactly as the five markers above did. Sample size here is TWO; treat the number as located, not as quantified.",
+    "DONE seat 1130 (0e1be20e2): the stage billed to Get-WkV2OwnerWords was Get-WkIntentPendingState rechecking every search, 3494 ms; Test-WkV2SearchLineMemo keeps each verdict by an input hash, 303 ms warm, old-versus-new 15/15 (seat 1127: entry markers named Get-WkIntentTags and Get-WkReflexLockState; DONE: tag file cache 386 to 215 ms, lockstate output cache 2.5 s to 0.25-0.5 s, kih PR 472) (seat 1130: all 114 deltas over 500 ms follow Get-WkIntentLockV2Reason, before its first owner-word call; lines 783-791 suspected). WHEN: an Agent dispatch hook is slow. WHEN: the owner sees a slow hook notice in the app. HOW: run wkappbot skill read harness-slow-timeout-guard, then rank the hook timing log entries over 1000 ms in the last 30 minutes and read the profile-mark stage breakdown of the slowest. WHY: seat 1127 got a slow hook notice on 2026-11-27 with no hook name, so nobody knew which guard to fix.",
+    "THE MESSAGE LIES ABOUT THE GRANT (2026-08-30): Write-WkRepairGrant runs without its Test-WkRepairGrant.ps1 module dot-sourced and throws into a bare catch; check the allow-list mtime, never the grant sentence.",
+    "TODO: seat 1203 slow PreToolUse: rank hook-perf.jsonl by delta per pid; the 1668 ms onload-after-statescan must fall so the hook totals under 1000 ms (RED first, GREEN live row; cache by size plus mtime, never a caller skip var)."
+  ],
+  "requirements": [
+    {
+      "cmd": "grep -n Write-WkRepairGrant tools/wkharness-claude-main/Test-WkSlowBlockExempt.ps1",
+      "expect": "a call site exists while no dot-source of the repairgrant module appears in the same file",
+      "prompt": null
+    },
+    {
+      "cmd": "git log --oneline -- tools/wkharness-claude-main/Test-WkSlowBlockExempt.ps1",
+      "expect": "the log contains 23a4ad597 revert harness slow, proving this diagnostic mistake was already made and reverted once",
+      "prompt": null
+    },
+    {
+      "cmd": "wc -l .tmp/harness-emergency-edit-allow.list",
+      "expect": "the line count is unchanged across a harness slow refusal, proving the grant sentence in the message is false",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "harness",
+    "slow",
+    "timeout",
+    "block",
+    "perf",
+    "repair-grant",
+    "guard",
+    "hot-path",
+    "latency",
+    "타임아웃",
+    "차단",
+    "성능",
+    "방금-느린훅-알림떳음=slow-hook-timeout-alert"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-08-30T06:58:35.3207843Z",
+  "updated": "2026-12-04T08:36:53.0812842Z",
+  "version": "1.70"
+}
