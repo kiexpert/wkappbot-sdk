@@ -381,10 +381,16 @@ export default {
       const stamp = request.headers.get("x-appbot-time") || "";
       const sig = request.headers.get("x-appbot-signature") || "";
       const signed = raw ? "owner-probe:v2:"+stamp+":"+(await hexDigest(raw)) : "owner-probe:v1:"+stamp;
-      if (!/^\d{13}$/.test(stamp) || Math.abs(Date.now()-Number(stamp)) > 60000 ||
-          !/^[a-f0-9]{64}$/.test(sig) ||
-          !(await crypto.subtle.verify("HMAC", key, Uint8Array.from(sig.match(/../g), x=>parseInt(x,16)), enc.encode(signed))))
-        return new Response("Unauthorized", {status:401});
+      // Return only a bounded failure category, never keys, signatures or bodies.
+      const deny = stage => new Response("Unauthorized", {status:401,headers:{
+        "X-AppBot-Auth-Stage":stage,"Cache-Control":"no-store"
+      }});
+      if (!/^\\d{13}$/.test(stamp) || Math.abs(Date.now()-Number(stamp)) > 60000)
+        return deny("timestamp");
+      if (!/^[a-f0-9]{64}$/.test(sig)) return deny("signature-format");
+      const valid = await crypto.subtle.verify("HMAC", key,
+        Uint8Array.from(sig.match(/../g), x=>parseInt(x,16)), enc.encode(signed));
+      if (!valid) return deny("signature-mismatch");
       try {
         await refreshManagedSessions(env);
         const v = await vaultEnvironment(env);
