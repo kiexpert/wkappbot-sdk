@@ -513,9 +513,7 @@ wkappbot skill read claude-md-harness-rules     # Task: harness:skill rule + stu
 - To trigger: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk -> wkappbot skill read macos-ci-via-sdk-relay --keep 'To trigger: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk'
 - ROOT, ROOKIE OR MAIN SESSION: land your files with ONE command from the repo root: wkpush.sh -m FILE1 FILE2 -> wkappbot skill read git-blocked-land-it --keep 'ROOT, ROOKIE OR MAIN SESSION: land your files with ONE command from the repo root: wkpush.sh -m FILE1 FILE2'
 - every report paragraph names a skill id or folder/file name -> wkappbot skill read harness-stop-guard --keep 'every report paragraph names a skill id or folder/file name'
-- (A) session start or post-compaction, run steps 1+2 below. -> wkappbot skill read on-load --keep '(A) session start or post-compaction, run steps 1+2 below.'
-- ARCHITECTURE + WRAPPER SET: Codex native write_file/read_file/apply_patch are hook-DENIED (exit 2) -> wkappbot skill read codex-tool-wrappers --keep 'ARCHITECTURE + WRAPPER SET: Codex native write_file/read_file/apply_patch are hook-DENIED (exit 2)'
-- Treat Codex command results as rc-sensitive: rc=0 is success -> wkappbot skill read codex-cli-wkappbot-usage --keep 'Treat Codex command results as rc-sensitive: rc=0 is success'
+- a release subject saying fixes landed was refused -> wkappbot skill read commit-push-hook-policy-overview --keep 'a release subject saying fixes landed was refused'
 ## Pending
 
 ## harness:skill (?i)[/\\]test-cdp-connectivity\.ps1$
@@ -527,3 +525,7 @@ wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: run-veri
 wkappbot skill read wkpushsdk  # Usage: push the wkappbot-sdk repo to origin (SDK release push), guard-free
 wkappbot skill read wk-gitsync  # Impl: same wk-prefixed internal-git guard-escape pattern for the main repo
 wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: run-verify the sdk push live, not parse-only
+
+## Skill news [ALL]
+
+- wkappbot skill read wkappbot-release-runbook --keep 'a release commit subject says bump, never landed)'
