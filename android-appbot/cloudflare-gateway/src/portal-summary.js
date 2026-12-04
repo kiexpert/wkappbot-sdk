@@ -7,14 +7,12 @@ function safeLabel(raw) {
   if (typeof raw !== "string") return "";
   const s = raw.trim().replace(/\s+/g, " ");
   if (!s || s.length > 90 || /[@<>]|\b(?:token|password|secret|api key|session|cookie|billing|credit card|\d{6,})\b/i.test(s)) return "";
-  return NAVIGATION.test(s) || SAFE_PHRASE.test(s) ? s.slice(0,90) : "";
+  return NAVIGATION.test(s) || SAFE_PHRASE.test(s) && SAFE_PHRASE.exec(s)?.[0]?.toLowerCase() === s.toLowerCase() ? s : "";
 }
 function safeControlLabel(raw) {
-  if (typeof raw !== "string") return "";
-  const s=raw.trim().replace(/\s+/g," ");
-  if (!s || s.length > 48 || /[@<>:?&=]|https?:|\b(?:token|password|secret|api key|session|cookie|billing|credit card)\b|\d{5,}/i.test(s))
-    return "";
-  return /^[\p{L}\p{M}\p{N} .,!()_+/#-]+$/u.test(s) ? s : "";
+  // Clickable content can still be private chat text. Expose only exact
+  // navigation labels; never infer safety from character set or length.
+  return safeLabel(raw);
 }
 export function summarizePortalTree(jsonText) {
   if (typeof jsonText !== "string" || jsonText.length > 500000)
