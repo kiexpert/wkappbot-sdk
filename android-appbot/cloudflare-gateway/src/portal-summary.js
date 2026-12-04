@@ -7,7 +7,7 @@ function safeLabel(raw) {
   if (typeof raw !== "string") return "";
   const s = raw.trim().replace(/\s+/g, " ");
   if (!s || s.length > 90 || /[@<>]|\b(?:token|password|secret|api key|session|cookie|billing|credit card|\d{6,})\b/i.test(s)) return "";
-  return NAVIGATION.test(s) || SAFE_PHRASE.test(s) && SAFE_PHRASE.exec(s)?.[0]?.toLowerCase() === s.toLowerCase() ? s : "";
+  return (NAVIGATION.test(s) || (SAFE_PHRASE.exec(s)?.[0]?.toLowerCase() === s.toLowerCase())) ? s : "";
 }
 function safeControlLabel(raw) {
   // Clickable content can still be private chat text. Expose only exact
