@@ -41,17 +41,30 @@ def call(url, method="GET", data=None, headers=None):
         return exc.code, None
 
 
-def try_gateway(token):
+def owner_probe(token, body):
     stamp = str(int(time.time() * 1000))
-    digest = hashlib.sha256(BODY).hexdigest()
-    signed = "owner-probe:v2:" + stamp + ":" + digest
+    signed = ("owner-probe:v2:" + stamp + ":" + hashlib.sha256(body).hexdigest()) if body else ("owner-probe:v1:" + stamp)
     signature = hmac.new(token.encode(), signed.encode(), hashlib.sha256).hexdigest()
-    headers = dict(HEADERS,
-                   **{"Content-Type": "application/json",
-                      "X-AppBot-Time": stamp,
-                      "X-AppBot-Signature": signature})
-    return call(GATEWAY, "POST", BODY, headers)
+    headers = dict(HEADERS, **{"X-AppBot-Time": stamp, "X-AppBot-Signature": signature})
+    if body:
+        headers["Content-Type"] = "application/json"
+    request = urllib.request.Request(GATEWAY, data=body, method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=70) as reply:
+            return reply.status, json.load(reply), None
+    except urllib.error.HTTPError as exc:
+        # The stage header contains only one of three static diagnostic categories.
+        stage = exc.headers.get("X-AppBot-Auth-Stage", "")
+        if stage not in ("timestamp", "signature-format", "signature-mismatch"):
+            stage = "unknown"
+        if exc.code == 409:
+            try: return exc.code, json.loads(exc.read(4096)), stage
+            except (ValueError, OSError): pass
+        return exc.code, None, stage
 
+
+def try_gateway(token):
+    return owner_probe(token, BODY)[:2]
 
 def save_private(token, result):
     headers = dict(HEADERS,
@@ -87,14 +100,14 @@ def main():
             continue
         gh_status, _ = call(PRIVATE_API + "?ref=main", headers=dict(HEADERS, Authorization="Bearer " + token))
         print("diagnostic_" + name + "_vault_read_http=" + str(gh_status))
-        stamp = str(int(time.time() * 1000))
-        sig = hmac.new(token.encode(), ("owner-probe:v1:" + stamp).encode(), hashlib.sha256).hexdigest()
-        v1_status, _ = call(GATEWAY, "POST", b"", dict(HEADERS, **{"X-AppBot-Time":stamp,"X-AppBot-Signature":sig}))
+        v1_status, _, v1_stage = owner_probe(token, b"")
         print("diagnostic_" + name + "_v1_http=" + str(v1_status))
+        if v1_status == 401: print("diagnostic_" + name + "_v1_stage=" + str(v1_stage))
         # The same active PAT is used in the Worker, but no token is sent to it.
-        status, data = try_gateway(token)
+        status, data, v2_stage = owner_probe(token, BODY)
         last_status = status
         print("diagnostic_" + name + "_v2_http=" + str(status))
+        if status == 401: print("diagnostic_" + name + "_v2_stage=" + str(v2_stage))
         if status == 401:
             continue
         if status not in (200, 409) or not isinstance(data, dict):
