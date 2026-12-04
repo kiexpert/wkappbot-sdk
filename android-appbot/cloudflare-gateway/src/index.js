@@ -385,7 +385,7 @@ export default {
       const deny = stage => new Response("Unauthorized", {status:401,headers:{
         "X-AppBot-Auth-Stage":stage,"Cache-Control":"no-store"
       }});
-      if (!/^\\d{13}$/.test(stamp) || Math.abs(Date.now()-Number(stamp)) > 60000)
+      if (!/^\d{13}$/.test(stamp) || Math.abs(Date.now()-Number(stamp)) > 60000)
         return deny("timestamp");
       if (!/^[a-f0-9]{64}$/.test(sig)) return deny("signature-format");
       const valid = await crypto.subtle.verify("HMAC", key,
