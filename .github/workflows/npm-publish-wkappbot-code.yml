@@ -443,6 +443,8 @@ jobs:
             echo "Pages build attempt $attempt of 3"
             gh api -X POST "repos/${REPO}/pages/builds" >/dev/null 2>&1 || true
             s=unknown
+            # builds/latest can still return the previous errored build right after the POST: let the new one register.
+            sleep 15
             for i in $(seq 1 40); do
               s=$(gh api "repos/${REPO}/pages/builds/latest" -q .status 2>/dev/null || echo unknown)
               echo "build status: $s"
