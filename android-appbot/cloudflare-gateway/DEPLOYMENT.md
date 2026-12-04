@@ -102,3 +102,6 @@ Evidence: [token classification diagnostics](https://github.com/kiexpert/wkappbo
 6. Do not merge main, weaken authentication, or claim public ChatGPT plugin registration without evidence.
 
 Expected development endpoint (not verified): https://wkappbot-mcp.kiexpert.workers.dev/mcp
+
+
+2026-12-05: Owner relay v1/v2 returned HTTP 401 for all three available vault-readable PAT aliases. Re-run existing deployment and credential provisioning to synchronize AUTH_GITHUB_TOKEN; preserve the durable encryption key and existing OAuth grants.
