@@ -6803,7 +6803,15 @@
       "하이쿠",
       "반성",
       "섹터검증",
-      "거짓성공"
+      "거짓성공",
+      "output-lines=printout",
+      "e2e-job=pipeline",
+      "that-show=reveal",
+      "show-why=reason",
+      "stayed-bin=remained",
+      "shims-stayed=lingered",
+      "commits-pushes=publish",
+      "runs-write=output"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run haiku-reflection",
