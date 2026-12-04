@@ -528,4 +528,4 @@ wkappbot skill read verify-tool-or-guard-synthetic-live-static  # Task: run-veri
 
 ## Skill news [ALL]
 
-- wkappbot skill read wkappbot-release-runbook --keep 'a release commit subject says bump, never landed)'
+- wkappbot skill read haiku-reflection --keep '1204: a late PR wake is matched to its run id first)'
