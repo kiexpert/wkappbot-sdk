@@ -513,7 +513,7 @@ wkappbot skill read claude-md-harness-rules     # Task: harness:skill rule + stu
 - To trigger: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk -> wkappbot skill read macos-ci-via-sdk-relay --keep 'To trigger: gh workflow run macos-test.yml --repo kiexpert/wkappbot-sdk'
 - ROOT, ROOKIE OR MAIN SESSION: land your files with ONE command from the repo root: wkpush.sh -m FILE1 FILE2 -> wkappbot skill read git-blocked-land-it --keep 'ROOT, ROOKIE OR MAIN SESSION: land your files with ONE command from the repo root: wkpush.sh -m FILE1 FILE2'
 - every report paragraph names a skill id or folder/file name -> wkappbot skill read harness-stop-guard --keep 'every report paragraph names a skill id or folder/file name'
-- a release subject saying fixes landed was refused -> wkappbot skill read commit-push-hook-policy-overview --keep 'a release subject saying fixes landed was refused'
+- reword a phrase to the same length so the heal fits -> wkappbot skill read harness-tier-score-guard --keep 'reword a phrase to the same length so the heal fits'
 ## Pending
 
 ## harness:skill (?i)[/\\]test-cdp-connectivity\.ps1$
