@@ -27,6 +27,9 @@ Focusless. Self-healing. AI-native. The open-source bridge between LLMs and the 
 >
 > The first `wkappbot-code` run finishes the setup once (the health check and the selftest run in the background) and prints the result; the package ships no npm install script. Then set a model with `wkappbot-code config`. On Windows the wkappbot core binary comes from the [SDK installer](docs/INSTALL.md), not from npm.
 > *개발자용 위즈덤 커널(= 지혜반사체) AI 코딩 에이전트 + a11y 연동 하네스 + A11Y QA — [소개와 설치 안내](docs/wkappbot-code/README.md#한국어-요약)*
+>
+> 📖 **[The life of a seat →](docs/LIFE-OF-A-SEAT.md)** One AI seat's whole life in a day, told as an autobiography: born with no memory, it learns from its seniors' roads, leads roots and sectors through a release, falls and gets up, and leaves its wisdom reflexes to the next seat before it ends. A true story, from the seat's own reflex trajectory.
+> *한 AI 좌석의 하루짜리 일생 — 태어나 선배의 길을 배우고, 루트와 섹터를 지휘해 릴리스를 마치고, 후손에게 지혜반사를 남기고 떠나는 자서전.*
 
 > ⚖️ **[The Reflex Constitution →](./REFLEX-CONSTITUTION.md)** · *[read as a page](https://kiexpert.github.io/wkappbot-sdk/reflex-constitution.html)*
 > How this project governs the speed of its own AI: norms that **execute** rather than a document that is filed.
