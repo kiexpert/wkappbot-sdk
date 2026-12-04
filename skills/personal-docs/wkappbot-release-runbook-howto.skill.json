@@ -1,0 +1,61 @@
+{
+  "id": "wkappbot-release-runbook-howto",
+  "app": "personal-docs",
+  "title": "WKAppBot release runbook howto: 4-phase procedure and guard resolutions",
+  "title_ko": null,
+  "desc": "Procedure for a WKAppBot core minor bump, the wkappbot-sdk public release with notes and README, and the wkappbot-code npm publish. Spec and TODO steps split out of wkappbot-release-runbook (core). Dated session records live in wkappbot-release-runbook-ref.",
+  "steps": [
+    "PHASE 3 SDK sync + publish (public repo; core binaries for every platform come from the SDK build farm, wkappbot skill read macos-ci-via-sdk-relay, platform-release.yml plus publish-to-kih): sector builds SDK protos under .tmp/release-bump-sdk/ (Directory.Build.props 7.6->7.10, CHANGELOG.md with new X.Y.0-sdk entry, README.md version references, wk-release-notes-sdk.md). Cross-repo byte-copy NOT git-mv (different repos): cp .tmp/release-bump-sdk/-f- D:/GitHub/wkappbot-sdk/-canonical-. Stage/commit: git -C D:/GitHub/wkappbot-sdk add + commit -F -msg- -- -files-. Push: bash -c cd-to-sdk-then-wkpush. Publish: gh release create vX.Y.0-sdk --repo kiexpert/wkappbot-sdk --target main --title ... --notes-file -notes-file- -- this creates the tag as side effect. Do NOT git tag beforehand -- git-concurrent-guard falsely blocks it. //why:runbook now links the SDK build farm //why:runbook now links the SDK build farm-unknown",
+    "PHASE 4 runbook capture: fill runbook TBD at each phase-end (never predict); wkappbot skill contribute --app personal-docs --id wkappbot-release-runbook --title ... --steps ... plus one-line pointer from project CLAUDE.md. //why:npm table filled only after root C reports //why:npm table filled only after root C reports-unknown",
+    "Guards seen and how satisfied: forced-like-gate (wkappbot skill edit -id- --like verbatim-fragment --why -why-, fragment MUST be a real step in the target skill); brief-three-artifacts (FENCED code sample + module proto + wired proto + call-site); busy-fleet-guard (dispatch 3 parallel non-overlapping sectors in ONE message); reflex-pulse-gate after each delegation completion (edit -model--reflection with real step fragment); stale .git/index.lock (PowerShell Remove-Item -LiteralPath .git/index.lock -- LiteralPath variant avoids rm -rf misclassification); line-ending drift when awk/sed rewrites a CRLF file (verify with file -path-, re-write if it matters); git-concurrent-guard on git tag (skip it, let gh release create make the tag).",
+    "TODO: Phase 2 notes sector contract -- input: git log --oneline cf2d49247f..HEAD -- *.cs *.csproj *.props (c# only); output: .tmp/release-fill/notes-survey.md (commits grouped by feat/fix/refactor, skip knowledge/chore/skill-mirror commits) + .tmp/release-fill/CHANGELOG.md (new entry header ## [vX.Y.0-sdk] - DATE, subheader Aligned with WKAppBot core vX.Y, bullet highlights grouped by Core/macOS/Fixes). Verification: both files exist, CHANGELOG entry line count > 10, head shows correct version header.",
+    "PHASE 2 release notes + README + promo + secret hygiene fill: sector produces .tmp/release-fill/{CHANGELOG.md, wk-release-notes.md} using .tmp/release-bump/notes-survey.md as source (themed git-log digest since previous bump) and .tmp/release-bump/hygiene-scan.md as clearance. ROOT wires via git mv -f, commits by pathspec, pushes via wkpush -m, verifies on origin.",
+    "PHASE 1 core minor bump: 3 files commit together per VERSIONING.md -- csharp/Directory.Build.props (WKAppBotBaseVersion X.Y -> X.(Y+1)), CHANGELOG.md (## v-new heading at top), VERSIONING.md (Current version).",
+    "Phase 1 sequence: find previous bump commit via git log -1 -S with the version marker; dispatch Haiku sector to build 3 protos under .tmp/release-bump/; ROOT verify by selftest + diff --stat + grep symbol; promote via git add -f .tmp/release-bump/* then git mv -f each proto onto canonical; commit BEFORE build (wktest-build.sh refuses to stage without a bump commit in git history); bash bin/wktest-build.sh auto-deploys core; test staging exe: bin/wktest-core-<model>-v<newver>.exe --version must report new version; launcher: bash bin/wktest-promote.sh; push: bash bin/wkpush.sh -m csharp/Directory.Build.props CHANGELOG.md VERSIONING.md; verify content on origin -- wkpush -m makes NEW hashes so verify by CONTENT not hash.",
+    "TODO: Phase 3 SDK survey sector contract -- input: read D:/GitHub/wkappbot-sdk/CHANGELOG.md, README.md, wk-release-notes-sdk.md, csharp/ structure; output: .tmp/release-bump-sdk/survey.md (last 5 SDK git commits, README version references needing update 7.10->7.11, CHANGELOG top entry confirming v7.10.0-sdk, release notes format, SDK csharp/ directory listing). Constraints: ONLY READ from wkappbot-sdk, never write there. Verification: survey.md exists and wc -l > 15.",
+    "TODO: SMOKE A wkappbot-code PATCH AFTER THE SDK :23 JOB (spokesman 2026-11-12, 0.3.23): the SDK gate proves the farm legs and only this smoke proves the tarball an owner installs. WHEN: a version bump merged to kih main. ROAD seat 1127: never wait for the hourly job; merge the approval line into SDK main .github/npm-release-approved.txt, whose push path starts npm-publish at once (dispatch is 403; run 45961129422). HOW: run wkappbot skill read wkappbot-release-runbook-ref for the dated records, then check that npm view wkappbot-code version reads the new number, install it with npm i -g in a clean HOME and read the postinstall.done line under ~/.wkappbot-code, and run the kih selftests of the changed files on merged main. WHY: 0.3.22 and the kih main package.json agreed before the bump, so the hourly job skipped until the version moved. //why:relayed npm order needs version bump //why:relayed npm order needs version bump-unknown //why:hard test found three install and tool reds before bump",
+    "DECISION: an npm publish that stays 404 after the gate is a registry hold the owner releases (seat 1128, 0.3.67). WHEN: npm-publish prints Publishing ... with tag latest, then npm view pkg@VER stays E404 for over 60 minutes (seat 1130: 1.0.2 staged by run 659 at about 01:19Z, the cron run hit E409 at 01:47Z, live 02:14:11Z; whether the owner clicked is not in the logs, so ask him before calling it automatic), and a rerun gets E409 Cannot publish over previously staged version. HOW: run wkappbot skill read wkappbot-release-runbook, read the publish job log to its end, then ask the owner to open https://www.npmjs.com/package/wkappbot-code, tab Staged Packages, and Approve that version with 2FA (docs: https://docs.npmjs.com/staged-publishing/); keep a background npm view poll so the release is noticed at once, and do not bump past the held number. WHY: 0.3.67, the first package carrying harness/, was held until the owner approved; it went live at 11:07:58Z.",
+    "DONE: release docs for wkappbot-code 1.0.5 (c2a2bd8ed: CHANGELOG 0.3.66 to 1.0.5, 63 lines, merged by kih PR 508) (owner 2026-12-01: update release notes and related docs at every release, the spokesman reviews). WHEN: a wkappbot-code bump. HOW: run wkappbot skill read wkappbot-release-runbook, then add to wkappbot-code/CHANGELOG.md one entry per published version missing from it, newest first in the existing format (heading with version and date, one summary line, bullets naming kih PRs), built from git log origin/main -- wkappbot-code and the SDK .github/npm-release-approved.txt comment lines; check README version mentions. VERIFY: every npm view versions entry from 0.3.66 on has a CHANGELOG heading and git diff --numstat shows additions only. WHY: the CHANGELOG stopped at 0.3.65 while npm reached 1.0.4.",
+    "ROAD (1.0.10: kih 1c101227, SDK fd925b2, run 47296354753 every leg green; a commit subject saying landed is refused by commit-evidence, write bump instead): wkappbot-code 1.0.6 carries every fix landed after 1.0.5 (owner 2026-12-01: ship all bug fixes, QA again). WHEN: kih main holds PR 509 (UserPromptSubmit fetch bounds) and PR 510 (wkroot and Agent.cmd closure, no random summon model) after the 1.0.5 bump. HOW: run wkappbot skill read wkappbot-release-runbook, then bump wkappbot-code/package.json to 1.0.6 and add a CHANGELOG entry naming PR 509 and PR 510 in the same commit, land it on main, write the SDK approval line with scripts/npm-approve-line.sh from the SDK root, and read every QA leg of the npm-publish run. VERIFY: numstat 1 1 on package.json, the CHANGELOG heading 1.0.6, all OS legs and the gate success. WHY: 1.0.5 is staged without these two fixes."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkappbot-release-runbook-howto",
+      "expect": "WKAppBot release runbook howto",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill search release runbook procedure",
+      "expect": "wkappbot-release-runbook-howto",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-release-runbook",
+      "expect": "Phase 3 SDK sync + publish",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "release",
+    " runbook",
+    " howto",
+    " sdk",
+    " bump",
+    " changelog",
+    " wkpush",
+    " gh-release",
+    " npm",
+    " procedure",
+    " guard",
+    " phase",
+    "승인-주소-알려줘=npm-staged-publishing-approve-url-npmjs-package-page",
+    "노드로-변경-작업은-배포-후에-하세요=node-port-powershell-retire-after-npm-release-defer"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-11-09T12:51:44.8388661Z",
+  "updated": "2026-12-04T08:35:32.5165472Z",
+  "version": "1.22"
+}
