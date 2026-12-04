@@ -450,9 +450,9 @@ jobs:
         run: |
           pass=0; total=4
           ok() { pass=$((pass + 1)); echo "CASE $1 PASS"; }; bad() { echo "CASE $1 FAIL ${2:-}"; }
-          n=$(bash bin/wkhippo reflex "$FX" 2>/dev/null | grep -c '^{')
+          n=$(bash bin/wkhippo reflex "$FX" --raw 2>/dev/null | grep -c '^{')
           [ "$n" -eq 4 ] && ok reflex-raw-lines || bad reflex-raw-lines "($n of 4)"
-          bash bin/wkhippo reflex "$FX" 2>/dev/null | grep -q 'uploads/x/a.pdf' && ok upload-prompt-kept || bad upload-prompt-kept
+          bash bin/wkhippo reflex "$FX" --raw 2>/dev/null | grep -q 'uploads/x/a.pdf' && ok upload-prompt-kept || bad upload-prompt-kept
           out=$(bash bin/wkhippo history-push --session zzz-none --dry-run 2>&1)
           case "$out" in *"BACKFILL sessions=0 "*) ok history-push-dry-run ;; *) bad history-push-dry-run "($out)" ;; esac
           out=$(bash bin/wkhippo history-push --session 11111111 --dry-run 2>&1)
