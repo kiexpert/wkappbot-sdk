@@ -10,7 +10,7 @@
 wkappbot --version
 ```
 ```
-WKAppBot v7.6.86 (banner also prints the ASCII logo + eye/a11y/cdp/slack/skill/suggest command groups)
+WKAppBot v7.13.2 (banner also prints the ASCII logo + eye/a11y/cdp/slack/skill/suggest command groups)
 ```
 
 ---
