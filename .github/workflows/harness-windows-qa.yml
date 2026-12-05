@@ -113,7 +113,10 @@ jobs:
       - name: Check out the docs repo
         if: env.LEG_OFF != '1'
         shell: bash
-        run: git clone -q --depth 1 "https://x-access-token:${TOK}@github.com/${REPO}.git" docsrepo
+        run: |
+          # a path holding a literal question mark is illegal on Windows: clone without checkout, skip such paths, then check out
+          git clone -q --depth 1 --no-checkout "https://x-access-token:${TOK}@github.com/${REPO}.git" docsrepo
+          git -C docsrepo sparse-checkout set --no-cone '/*' '!*\?*' && git -C docsrepo checkout -q
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
         if: env.LEG_OFF != '1'
         with:
@@ -450,9 +453,9 @@ jobs:
         run: |
           pass=0; total=4
           ok() { pass=$((pass + 1)); echo "CASE $1 PASS"; }; bad() { echo "CASE $1 FAIL ${2:-}"; }
-          n=$(bash bin/wkhippo reflex "$FX" 2>/dev/null | grep -c '^{')
+          n=$(bash bin/wkhippo reflex "$FX" --raw 2>/dev/null | grep -c '^{')
           [ "$n" -eq 4 ] && ok reflex-raw-lines || bad reflex-raw-lines "($n of 4)"
-          bash bin/wkhippo reflex "$FX" 2>/dev/null | grep -q 'uploads/x/a.pdf' && ok upload-prompt-kept || bad upload-prompt-kept
+          bash bin/wkhippo reflex "$FX" --raw 2>/dev/null | grep -q 'uploads/x/a.pdf' && ok upload-prompt-kept || bad upload-prompt-kept
           out=$(bash bin/wkhippo history-push --session zzz-none --dry-run 2>&1)
           case "$out" in *"BACKFILL sessions=0 "*) ok history-push-dry-run ;; *) bad history-push-dry-run "($out)" ;; esac
           out=$(bash bin/wkhippo history-push --session 11111111 --dry-run 2>&1)
