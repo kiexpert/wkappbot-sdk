@@ -64,15 +64,14 @@ jobs:
             docs/public/wkappbot-sdk-demo.json
             docs/wkappbot-sdk-demo-preview.gif
 
-      - name: Commit the video and redeploy Pages
+      - name: Publish the video to the relay/sdk-demo-video branch
         if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           git config user.name github-actions
           git config user.email github-actions@github.com
           git add docs/public/wkappbot-sdk-demo.mp4 docs/public/wkappbot-sdk-demo.vtt docs/public/wkappbot-sdk-demo.json docs/wkappbot-sdk-demo-preview.gif
           if git diff --cached --quiet; then echo 'No changes'; exit 0; fi
           git commit -m 'chore: rebuild SDK demo video'
-          git push
-          gh workflow run docs.yml --ref main
+          # main is protected (changes land through a pull request), so the build goes to a side branch
+          git push -f origin HEAD:refs/heads/relay/sdk-demo-video
+          echo "STATE video pushed to relay/sdk-demo-video; land it on main with a pull request"

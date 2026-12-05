@@ -4,9 +4,9 @@
 [![extended-smoke](https://github.com/kiexpert/wkappbot-sdk/actions/workflows/extended-smoke.yml/badge.svg)](https://github.com/kiexpert/wkappbot-sdk/actions/workflows/extended-smoke.yml)
 [![Latest Release](https://img.shields.io/github/v/release/kiexpert/wkappbot-sdk?label=download)](https://github.com/kiexpert/wkappbot-sdk/releases/latest)
 
-![WKAppBot Sudo License Demo](docs/wkappbot-sudo-license-demo-preview.gif)
+![WKAppBot SDK demo](docs/wkappbot-sdk-demo-preview.gif)
 
-> ▶ **[전체 영상 보기 →](https://kiexpert.github.io/wkappbot-sdk/)**  ·  Sudo 라이선스로 이런 봇을 만들 수 있습니다
+> ▶ **[Watch the full SDK demo (72 s, English narration and captions) →](https://kiexpert.github.io/wkappbot-sdk/wkappbot-sdk-demo.mp4)**  ·  [Sudo 라이선스로 만든 트레이딩 봇 데모](https://kiexpert.github.io/wkappbot-sdk/)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-8.0-blue)](https://dot.net)
