@@ -3,10 +3,8 @@ name: Deploy docs to GitHub Pages
 on:
   push:
     branches: [main]
-    paths:
-      - 'docs/**'
-      - 'package.json'
-      - '.github/workflows/docs.yml'
+    # No paths filter: the branch-based Pages build of main /docs runs on EVERY push, so this site must
+    # redeploy on every push too, or a push outside docs/** leaves the raw docs/index.html live.
   workflow_dispatch:
 
 permissions:
