@@ -61,7 +61,7 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 - help: add missing ime-relay-daemon entry to CommandHelpMap
 - Portable CI: relax global.json rollForward to latestFeature; correct Portable.slnf JSON format
 
-See [WKAppBot core v7.11.0 release notes](https://github.com/kiexpert/WKAppBot/releases/tag/v7.11.0) for full details.
+See [WKAppBot SDK v7.11.0-sdk release](https://github.com/kiexpert/wkappbot-sdk/releases/tag/v7.11.0-sdk) for full details.
 
 ---
 
@@ -83,7 +83,7 @@ See [WKAppBot core v7.11.0 release notes](https://github.com/kiexpert/WKAppBot/r
 - Codex SKILL.md mirrors retired at call site
 - wkdoctor agy integration carried forward from 7.6.0-sdk
 
-See [WKAppBot core v7.10.0 release notes](https://github.com/kiexpert/WKAppBot/releases/tag/v7.10.0) for full details. Note: SDK jumps 7.6.0-sdk → 7.10.0-sdk by design to align with core minor.
+See [WKAppBot SDK v7.10.0-sdk release](https://github.com/kiexpert/wkappbot-sdk/releases/tag/v7.10.0-sdk) for full details. Note: SDK jumps 7.6.0-sdk → 7.10.0-sdk by design to align with core minor.
 
 ---
 

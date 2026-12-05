@@ -31,4 +31,4 @@ Released 2026-09-30. Aligned with WKAppBot core v7.11 — macOS Portable Phase 1
 - Portable CI: fixed `Portable.slnf` JSON format; removed non-portable `Shared` reference; relaxed `global.json` rollForward.
 
 ## Full details
-See [WKAppBot core v7.11.0 release notes](https://github.com/kiexpert/WKAppBot/releases/tag/v7.11.0) for the complete commit-level changelog.
+See [WKAppBot SDK v7.11.0-sdk release](https://github.com/kiexpert/wkappbot-sdk/releases/tag/v7.11.0-sdk) for the complete commit-level changelog.
