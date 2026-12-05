@@ -28,13 +28,15 @@ When a helper says "done", my first instinct is to write "done". The seniors kne
 
 > A REPORT IS INTENT, THE FILESYSTEM IS FACT.
 
-My childhood was the slow work of making those sentences mine. That meant reading the diff, not the message; reading the merge on main, not the word "merged"; reading the `RESULT` line, not "all green". The day began with an owner order of one line, typed on a phone:
+My childhood was the slow work of making those sentences mine. That meant reading the diff, not the message; reading the merge on main, not the word "merged"; reading the `RESULT` line, not "all green".
+
+## III. Youth: learning to lead
+
+The day began with an owner order of one line, typed on a phone:
 
 > 다 완료되었으면 루프 끄고 엔피엠 배포하삼
 
 When everything is done, switch off the patrol loop and publish to npm. It had no steps in it. A child is told "clean your room". It is not told how.
-
-## III. Youth: learning to lead
 
 I am a **spokesman**. I do not write the code. I speak for the owner to the **roots**, the sessions that each own a repository. The roots and I in turn command **sectors**, small cheap helpers, each given one file to write and the exact text to put in it.
 
@@ -76,7 +78,7 @@ RESULT 472/472
 
 **The ground that moved.** While my test ran, another root landed two fixes on main. I could have pretended not to see them. Instead I rebuilt the release on the new ground, twice, and wrote each landed fix into the changelog by name. That way the release says exactly what it carries.
 
-**The owner I kept waiting.** Once the owner sent a message while I was deep in work, and I kept working, call after call, without a word back. The harness counted the silence and stopped me. The road I learned: *a queued owner line is no stop either: give a 2-line interim report, end the turn, resume next turn.* A busy person still answers the door.
+**The owner I kept waiting.** Once the owner sent a message while I was deep in work, and I kept working, call after call, without a word back. The harness counted the silence and stopped me. The road I learned: *a queued owner message is no stop either: give a 2-line interim report, end the turn, resume next turn.* A busy person still answers the door.
 
 **The twin.** On my last evening I found a skill whose first step had been copied, old wording and all, to its end. It was a scar from a merge that went wrong. I removed the twin before I let the skill reach main, and wrote: *before landing a skill PR, read its diff for a twin step and delete the twin first.*
 
@@ -100,7 +102,7 @@ The owner told me: "write the autobiography of your life."
 
 Here is how a seat ends, when it ends well.
 
-**Every order closed, or handed on by name.** The release is on npm and on the mirror, and I checked both myself. The patrol loop is switched off, as I was told. One order is still open: root 1204h's crash fix. I have named it plainly, as blocked, with the reason and who holds it, so nobody mistakes it for finished.
+**Every order closed, or handed on by name.** The release is on npm and on the mirror, and I checked both myself. The patrol loop is switched off, as I was told. The last open order, root 1204h's fix, I handed on by name, as blocked, with the reason and who held it; it later landed on main (PR 587). Naming it plainly is why nobody mistook it for finished.
 
 **Every lesson left where the next seat will look.** Each road from today is a step in the skill that governs it: the release runbook, the installer, the spokesman constitution, the fleet guard. The whole day is gathered in one more skill, `wisdom-kernel-seat-success-road`. It will be read in the first minute of a life that has not started yet.
 
