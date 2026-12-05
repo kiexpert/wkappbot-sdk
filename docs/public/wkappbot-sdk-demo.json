@@ -1,0 +1,39 @@
+{
+ "built": "2026-12-05T13:33:25.835Z",
+ "voice": "edge",
+ "base": "https://kiexpert.github.io/wkappbot-sdk/",
+ "length_s": 81.86,
+ "page_errors": 0,
+ "scenes": [
+  {
+   "id": "intro",
+   "start": 0,
+   "end": 20.54
+  },
+  {
+   "id": "install",
+   "start": 20.54,
+   "end": 35.51
+  },
+  {
+   "id": "commands",
+   "start": 35.51,
+   "end": 46.97
+  },
+  {
+   "id": "skills",
+   "start": 46.97,
+   "end": 55.5
+  },
+  {
+   "id": "constitution",
+   "start": 55.5,
+   "end": 65.47
+  },
+  {
+   "id": "outro",
+   "start": 65.47,
+   "end": 81.63
+  }
+ ]
+}
