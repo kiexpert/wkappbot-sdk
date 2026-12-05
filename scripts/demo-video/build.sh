@@ -15,7 +15,8 @@ W="$(mktemp -d)"; trap 'rm -rf "$W"' EXIT
 VOICE=$(node -e "console.log(require('$HERE/scenes.json').voice)")
 
 if [ -n "${INSTALL_LOG:-}" ]; then cp "$INSTALL_LOG" "$W/installer-output.log"
-else curl -fsSL https://kiexpert.github.io/wkappbot-kih/webvm/x64/harness/install.sh | sh > "$W/installer-output.log" 2>&1 || true; fi
+else mkdir -p "$W/home"  # throwaway HOME: the installer sets a global git hooksPath that must not gate this runner's own push
+  curl -fsSL https://kiexpert.github.io/wkappbot-kih/webvm/x64/harness/install.sh | HOME="$W/home" sh > "$W/installer-output.log" 2>&1 || true; fi
 grep -q 'PASS 6/6' "$W/installer-output.log" || { echo "STATE install did not print PASS 6/6"; tail -20 "$W/installer-output.log"; exit 1; }
 
 n=$(node -e "console.log(require('$HERE/scenes.json').scenes.length)")
