@@ -65,6 +65,8 @@ object ChatGptOAuth {
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
         .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
     private fun redirectAllowed(uri: String) =
+        uri == "https://claude.ai/api/mcp/auth_callback" ||
+        uri == "https://claude.com/api/mcp/auth_callback" ||
         uri == "https://chatgpt.com/connector_platform_oauth_redirect" ||
         Regex("^https://chatgpt[.]com/connector/oauth/[A-Za-z0-9_-]{8,160}$").matches(uri)
     private fun resourceAllowed(resource: String, base: String) =

@@ -299,10 +299,17 @@ function metadata(body, path, upstream) {
   return JSON.stringify(obj);
 }
 
+// Claude custom-connector OAuth callbacks, exact origin + path only.
+const CLAUDE_CALLBACKS = new Set(["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]);
+
 function redirectLocation(value, upstream) {
-  // Phone OAuth authorizes only ChatGPT callback URLs. Never create open redirects.
+  // Phone OAuth authorizes only ChatGPT and Claude callback URLs. Never create open redirects.
   let u;
   try { u = new URL(value); } catch { return null; }
+  if (u.protocol === "https:" && !u.port && !u.username && !u.password && CLAUDE_CALLBACKS.has(u.origin + u.pathname)) {
+    if (u.searchParams.get("iss") === upstream) u.searchParams.set("iss", BASE);
+    return u.toString();
+  }
   if (u.protocol !== "https:" || u.hostname !== "chatgpt.com" ||
       (u.pathname !== "/connector_platform_oauth_redirect" &&
        !/^\/connector\/oauth\/[A-Za-z0-9_-]{8,160}$/.test(u.pathname))) return null;

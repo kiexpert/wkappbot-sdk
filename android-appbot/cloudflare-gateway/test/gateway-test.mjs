@@ -17,8 +17,8 @@ globalThis.fetch = async (target, init) => {
     return Response.json({ resource: PHONE + "/mcp", authorization_servers: [PHONE] });
   if (pathname === "/authorize")
     return new Response("", { status: 302, headers: {
-      location: "https://chatgpt.com/connector_platform_oauth_redirect?code=opaque&iss=" +
-        encodeURIComponent(PHONE) } });
+      location: (target.searchParams.get("redirect_uri") || "https://chatgpt.com/connector_platform_oauth_redirect") +
+        "?code=opaque&iss=" + encodeURIComponent(PHONE) } });
   if (pathname === "/mcp") {
     if (init.headers.get("authorization") !== "Bearer valid")
       return new Response("", { status: 401, headers: {
@@ -81,6 +81,20 @@ await test("MCP bearer token stays intact, and 401 challenge advertises Worker",
     headers: { Authorization: "Bearer valid" }, body: "{}" });
   assert.equal(ok.status, 200);
   assert.equal(calls.at(-1).auth, "Bearer valid");
+});
+await test("Claude connector callbacks pass, look-alikes are refused", async () => {
+  for (const ok of ["https://claude.ai/api/mcp/auth_callback", "https://claude.com/api/mcp/auth_callback"]) {
+    const response = await call("/authorize?" + new URLSearchParams({ client_id: "client", state: "s", redirect_uri: ok }));
+    const redirect = new URL(response.headers.get("location"));
+    assert.equal(redirect.origin + redirect.pathname, ok, ok);
+    assert.equal(redirect.searchParams.get("iss"), BASE, ok);
+  }
+  for (const bad of ["https://claude.ai/evil", "https://evil.com/api/mcp/auth_callback",
+    "http://claude.ai/api/mcp/auth_callback", "https://claude.ai:444/api/mcp/auth_callback",
+    "https://claude.ai.evil.com/api/mcp/auth_callback", "https://u:p@claude.ai/api/mcp/auth_callback"]) {
+    const response = await call("/authorize?" + new URLSearchParams({ client_id: "client", state: "s", redirect_uri: bad }));
+    assert.equal(response.status, 502, bad);
+  }
 });
 console.log("ALL PASS: " + count + " Cloudflare MCP gateway checks");
 
