@@ -1,0 +1,11 @@
+{
+ "voice": "en-US-AndrewNeural",
+ "scenes": [
+  { "id": "intro", "text": "This is WKAppBot. It automates Windows apps and Chrome by reading the accessibility tree, so it clicks a control by its name, not by its pixels." },
+  { "id": "install", "text": "One line installs the AI harness for Claude Code on Linux, macOS or Windows. The installer checks the published hash, wires the hooks, and must pass its own six point verify. What you see is the real output of this run." },
+  { "id": "commands", "text": "Every command addresses its target with one grap pattern: a window, a Chrome tab, or an Android screen. Find, click, type and read work the same way everywhere." },
+  { "id": "skills", "text": "Know-how lives in skills: tested recipes you can search from the command line, or browse here, grouped by the app that owns them." },
+  { "id": "constitution", "text": "The harness also governs its own AI. The Reflex Constitution turns its rules into checks that run, and the system refuses even its own authors." },
+  { "id": "outro", "text": "WKAppBot is open source on GitHub. Install it today, and let your agents use apps the way people do." }
+ ]
+}
