@@ -115,9 +115,10 @@ jobs:
         shell: bash
         run: |
           # Data file names there can hold characters Windows refuses, so check out only what the tools step runs:
-          # Python scripts and requirements files (the tools take --help and --dry-run, never repo data).
+          # Python scripts and requirements files (the tools take --help and --dry-run, never repo data). protectNTFS is off only so git can
+          # read index paths that NTFS would refuse; the sparse pattern never writes them.
           git clone -q --depth 1 --no-checkout "https://x-access-token:${TOK}@github.com/${REPO}.git" docsrepo
-          git -C docsrepo sparse-checkout set --no-cone '*.py' 'requirements*.txt' && git -C docsrepo checkout -q
+          git -C docsrepo -c core.protectNTFS=false sparse-checkout set --no-cone '*.py' 'requirements*.txt' && git -C docsrepo -c core.protectNTFS=false checkout -q
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
         if: env.LEG_OFF != '1'
         with:
