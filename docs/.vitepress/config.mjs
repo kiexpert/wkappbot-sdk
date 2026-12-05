@@ -22,7 +22,7 @@ export default defineConfig({
       { text: '고급', link: '/advanced/architecture' },
       { text: '요금', link: '/pricing' },
       {
-        text: 'v7.3.0',
+        text: 'v7.13.2',
         items: [
           { text: 'Changelog', link: 'https://github.com/kiexpert/wkappbot-sdk/releases' },
           { text: 'GitHub', link: 'https://github.com/kiexpert/wkappbot-sdk' },
@@ -43,7 +43,7 @@ export default defineConfig({
         {
           text: '도움말',
           items: [
-            { text: 'FAQ', link: '/faq' },
+            { text: 'FAQ', link: '/FAQ' },
             { text: '트러블슈팅', link: '/guide/troubleshooting' },
           ],
         },
