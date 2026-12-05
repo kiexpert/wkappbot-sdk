@@ -46,7 +46,7 @@ jobs:
         id: release
         run: |
           set -eu
-          gh api repos/cloudflare/cloudflared/releases/latest > release.json
+          gh api repos/cloudflare/cloudflared/releases/tags/2026.11.2 > release.json  # pinned: 2026.12.0 (latest since 2026-12-03) turned the emulator check red; raise only with a green emulator run
           tag="$(python3 -c 'import json; print(json.load(open("release.json"))["tag_name"])')"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "cloudflared $tag"
