@@ -1,0 +1,34 @@
+run=46874884506 commit=59352c499e997e84fdfa8741fbc11b3105c9a557
+Wed Dec  2 11:48:52 UTC 2026
+health latency_ms= 620
+PASS health
+health latency_ms= 841
+PASS health query compatibility
+PASS unknown route
+PASS initialize missing
+PASS initialize invalid
+PASS initialize wrong-scheme
+PASS tools/list missing
+PASS tools/list invalid
+PASS tools/list wrong-scheme
+PASS tools/call missing
+PASS tools/call invalid
+PASS tools/call wrong-scheme
+PASS SSE missing auth
+PASS SSE invalid auth
+PASS malformed JSON without auth
+PASS UTF8 body without auth
+health latency_ms= 268
+health latency_ms= 269
+health latency_ms= 274
+health latency_ms= 289
+health latency_ms= 291
+health latency_ms= 304
+health latency_ms= 656
+health latency_ms= 237
+PASS 8 health requests / 4 concurrent
+PASS OAuth protected resource metadata
+PASS OAuth authorization server metadata
+PASS OAuth PKCE S256
+failures= 0
+exit=0
