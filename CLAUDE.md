@@ -56,7 +56,7 @@ build.cmd
 - If you touch the launcher or core runtime path, you must finish the full release loop immediately: build, deploy, hot-swap, and smoke test. Do not stop at source edits, do not wait for extra confirmation, and do not leave the repo in a half-updated state.
 
 ### Minor Version Bump
--> See [VERSIONING.md](../VERSIONING.md) -- commit 3 files together
+-> See [VERSIONING.md](./VERSIONING.md) -- commit 3 files together
 
 ### Source File Size
 ~400 lines/file recommended. **WKAppBot code only** (do NOT refactor customer code!)

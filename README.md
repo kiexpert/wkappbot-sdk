@@ -162,7 +162,7 @@ and the chain grows from one life to the next.
 
 ## What's New
 
-Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is [v7.13.2-sdk](https://github.com/kiexpert/wkappbot-sdk/releases/tag/v7.13.2-sdk) (2026-12-02). Curated highlights below cover through v7.13.0 (aligned with WKAppBot core v7.11, macOS Portable Phase 1 + CLI Improvements 2026-09-30) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and the [full compare](https://github.com/kiexpert/wkappbot-sdk/compare/v7.10.0-sdk...v7.11.0-sdk) for everything since.
+Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is [v7.13.2-sdk](https://github.com/kiexpert/wkappbot-sdk/releases/tag/v7.13.2-sdk) (2026-12-02). Curated highlights below cover through v7.13.2 (aligned with WKAppBot core v7.13, Eye MCP) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and the [full compare](https://github.com/kiexpert/wkappbot-sdk/compare/v7.11.0-sdk...v7.13.2-sdk) for everything since.
 
 ### v7.13.2-sdk highlights (core v7.13 — Eye MCP)
 
@@ -206,7 +206,7 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 | Windows 10 22H2+ | ✅ Fully supported |
 | Windows 10 < 22H2 | ⚠️ Untested |
 | Windows Server 2019+ | ✅ Headless mode (no GUI a11y) |
-| macOS / Linux | ❌ Not supported |
+| macOS / Linux | ⚠️ AI harness ([`wkappbot-code`](docs/wkappbot-code/README.md)) and portable CLI; no GUI a11y automation |
 
 ---
 
@@ -419,7 +419,7 @@ Then put `bin\` on your `PATH` (PowerShell, current user, permanent) and open a 
 
 Prefer not to build? Download `wkappbot-X.Y.Z.zip` from the [latest release](https://github.com/kiexpert/wkappbot-sdk/releases/latest) and extract it anywhere.
 
-> **Requirements:** Windows 10 22621+ (64-bit). No separate .NET runtime needed: the binary is self-contained.
+> **Requirements:** Windows 10 22H2+ or Windows 11 (64-bit). No separate .NET runtime needed: the binary is self-contained.
 > Runtime data (skills, logs, experience DB) lives in `bin\wkappbot.hq\` and is created on first run.
 
 ---
