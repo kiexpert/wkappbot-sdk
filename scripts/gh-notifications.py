@@ -271,8 +271,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--sweep", action="store_true", help="touch the real inbox (the workflow passes this)")
     a = ap.parse_args()
-    if a.selftest:
+    # No mode flag = selftest: the SDK Script Self-Test job runs every changed script with no arguments.
+    if a.selftest or not (a.sweep or a.dry_run):
         return selftest()
     api = pick_token()
     if not api:
