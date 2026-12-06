@@ -367,6 +367,7 @@ class McpServer : Service() {
     }
 
     private fun toolList(): JSONArray {
+        CoreHost.toolsListJson(applicationContext)?.let { s -> runCatching { JSONArray(s) }.getOrNull()?.let { return it } }
         fun tool(name: String, desc: String, props: JSONObject = JSONObject()) = JSONObject()
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
@@ -412,6 +413,7 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
+        CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
