@@ -4,7 +4,8 @@
   manifest's <application> element for debug builds only, never release. See
   res/xml/network_security_config.xml (same source set) for what it permits and why.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application android:networkSecurityConfig="@xml/network_security_config">
         <!-- CI-only fixture for the YouTube Skip-ad presser; see DebugSkipAdFixtureActivity's own
              doc comment. Never present in a release build (debug source set only). -->
@@ -20,6 +21,7 @@
         <!-- CI-only: lets the emulator test start the folder picker hop from adb. -->
         <activity
             android:name=".SafGrantActivity"
-            android:exported="true" />
+            android:exported="true"
+            tools:replace="android:exported" />
     </application>
 </manifest>
