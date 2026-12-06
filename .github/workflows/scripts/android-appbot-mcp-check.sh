@@ -261,8 +261,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "7" ] || { echo "FAIL: expected 7 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,global_action,open_portal" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "10" ] || { echo "FAIL: expected 10 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,global_action,ime_key,ime_type,open_portal,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -272,11 +272,11 @@ for tool in tools:
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
     assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find"))
-    if tool["name"] in ("a11y_click","a11y_type","global_action"):
+    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 7 MCP tools advertise required security annotations")
+print("PASS: all 10 MCP tools advertise required security annotations")
 '
 
 # /health needs no token and must never leak the bearer token itself.
@@ -782,3 +782,28 @@ CLEANUP_EYE_SHOWING="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | p
 if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
   tap_by_resid "home_eye_overlay_switch" || true
 fi
+
+# --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
+mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
+adb shell ime enable $PKG/$NS.AppBotImeService
+adb shell ime set $PKG/$NS.AppBotImeService
+adb shell am start -n $PKG/$NS.DebugImeFixtureActivity
+sleep 2
+tap_if_present "IME will type here" || { echo "FAIL: IME fixture field not found"; exit 1; }
+sleep 2
+A11Y_TYPE_OUT="$(mcp_tool a11y_type '{"text":"nope","target":"IME will type here"}')"
+echo "a11y_type on the refusing field -> $A11Y_TYPE_OUT"
+[ "$A11Y_TYPE_OUT" = "false" ] || { echo "FAIL: the fixture field should refuse ACTION_SET_TEXT"; exit 1; }
+echo "PASS: the fixture field refuses ACTION_SET_TEXT"
+IME_OUT="$(mcp_tool ime_type '{"text":"안녕하세요"}')"
+echo "ime_type -> $IME_OUT"
+printf '%s' "$IME_OUT" | grep -q '"ok":true' || { echo "FAIL: ime_type did not succeed"; exit 1; }
+sleep 1
+adb shell uiautomator dump /sdcard/ime-ui.xml >/dev/null 2>&1 || true
+adb shell cat /sdcard/ime-ui.xml | grep -q '안녕하세요' || { echo "FAIL: the typed Korean text is not in the field"; exit 1; }
+echo "PASS: ime_type put Korean text into a field that refuses ACTION_SET_TEXT"
+IME_COMPOSE_OUT="$(mcp_tool ime_type '{"text":"a","compose":true}')"
+printf '%s' "$IME_COMPOSE_OUT" | grep -q '"ok":true' || { echo "FAIL: composing ime_type did not succeed"; exit 1; }
+IME_KEY_OUT="$(mcp_tool ime_key '{"key":"DEL"}')"
+printf '%s' "$IME_KEY_OUT" | grep -q '"ok":true' || { echo "FAIL: ime_key DEL did not succeed"; exit 1; }
+echo "PASS: ime_type compose and ime_key succeed"
