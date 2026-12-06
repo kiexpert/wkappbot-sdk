@@ -135,3 +135,5 @@
 1.0.11
 # 1.0.12: kih main 07d62a77f6953d31317585bde51be7e3e6660d3b (PRs 609 to 613; clean-HOME gates 1-11 PASS and mode-qa 35/35 on the packed tarball, review sectors PASS; spokesman order relaying the owner, green-gated release pre-approved 2026-11-08)
 1.0.12
+# 1.0.13: kih main 091c42a042ea3c335812fdde54d5d77e47d44847 (PRs 610 to 623; clean-HOME gates 1-11 PASS and mode-qa 35/35 on the packed tarball, SDK parity legs green in run 47678292902, review sectors PASS with two misreads disproved; spokesman order relaying the owner, green-gated release pre-approved 2026-11-08)
+1.0.13
