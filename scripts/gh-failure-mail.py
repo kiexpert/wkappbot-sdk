@@ -277,6 +277,26 @@ def triage_one(info, api):
     }
 
 
+def keep_newest_per_workflow(entries):
+    """Owner rule 2026-12-06: two or more mails for one workflow is an order violation.
+
+    entries: list of (account_name, msg_id, details) for mails whose run is still failing.
+    Groups by account + repo + workflow (branch ignored, as the owner counts per workflow),
+    keeps only the mail of the newest run id in each group and returns (kept, extra);
+    every extra mail is trashed by the caller, its ledger row dropped.
+    """
+    newest = {}
+    for entry in entries:
+        d = entry[2]
+        key = (entry[0], d.get("repo"), d.get("workflow"))
+        if key not in newest or (d.get("run_id") or 0) > (newest[key][2].get("run_id") or 0):
+            newest[key] = entry
+    kept_ids = {id(e) for e in newest.values()}
+    kept = [e for e in entries if id(e) in kept_ids]
+    extra = [e for e in entries if id(e) not in kept_ids]
+    return kept, extra
+
+
 def write_ledger(rows, path=LEDGER_PATH):
     lines = ["| repo | workflow | branch | run_id | first_failed_step | conclusion |",
              "|---|---|---|---|---|---|"]
@@ -292,7 +312,7 @@ def write_ledger(rows, path=LEDGER_PATH):
 def run_real(dry_run, mail, api):
     scanned = 0
     stale_trashed = 0
-    open_rows = []
+    open_entries = []  # (account_name, msg_id, details)
     for account_name, msg in mail.search_github_failures():
         if GITHUB_SENDER not in (msg.sender or "").lower():
             continue  # never touch non-GitHub mail
@@ -308,9 +328,14 @@ def run_real(dry_run, mail, api):
                 mail.trash(account_name, msg.id)
             stale_trashed += 1
         else:
-            open_rows.append(details)
+            open_entries.append((account_name, msg.id, details))
 
-    print(f"scanned={scanned} stale_trashed={stale_trashed} open={len(open_rows)}")
+    kept, extra = keep_newest_per_workflow(open_entries)
+    for account_name, msg_id, _ in extra:
+        if not dry_run:
+            mail.trash(account_name, msg_id)
+    open_rows = [d for _, _, d in kept]
+    print(f"scanned={scanned} stale_trashed={stale_trashed} dup_trashed={len(extra)} open={len(open_rows)}")
     for row in open_rows:
         print(f"open run_id={row['run_id']}")
     if open_rows and not dry_run:
@@ -333,7 +358,7 @@ def bulk_cleanup(mail, api, dry_run):
     Never touches a non-GitHub sender.
     """
     reasons = Counter()
-    open_rows = []
+    open_entries = []  # (account_name, msg_id, details) of still-failing runs
     to_trash = []  # (account_name, msg_id)
 
     for account_name, meta in mail.list_github_mail():
@@ -360,11 +385,18 @@ def bulk_cleanup(mail, api, dry_run):
                 to_trash.append((account_name, meta["id"]))
                 reasons["trash: stale run result (superseded or gone)"] += 1
             else:
-                open_rows.append(details)
-                reasons["kept: run still failing (logged to ledger)"] += 1
+                open_entries.append((account_name, meta["id"], details))
             continue
         to_trash.append((account_name, meta["id"]))
         reasons["trash: other github notification"] += 1
+
+    kept, extra = keep_newest_per_workflow(open_entries)
+    for account_name, msg_id, _ in extra:
+        to_trash.append((account_name, msg_id))
+        reasons["trash: older mail of a still-failing workflow (newest one kept)"] += 1
+    open_rows = [d for _, _, d in kept]
+    if open_rows:
+        reasons["kept: run still failing, newest mail per workflow (logged to ledger)"] += len(open_rows)
 
     trashed = 0
     for i, (account_name, msg_id) in enumerate(to_trash):
