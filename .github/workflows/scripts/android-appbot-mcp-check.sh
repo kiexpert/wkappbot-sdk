@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
-# and asserts tools/list (seven tools) with the bearer token and HTTP 401 without it.
+# and asserts tools/list (ten tools) with the bearer token and HTTP 401 without it.
 set -eu
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
@@ -292,7 +292,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, six tools with token, /health ok and token-free"
+echo "PASS: 401 without token, ten tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
