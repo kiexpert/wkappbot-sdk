@@ -89,10 +89,11 @@ def main():
     health_status, health = call(GATEWAY.replace("/owner-probe", "/health"))
     print("diagnostic_health_http=" + str(health_status))
     if isinstance(health, dict):
-        for key in ("ok", "configured", "device_online", "bridge_configured", "ready"):
+        for key in ("ok", "configured", "device_online", "deviceOnline", "bridge_configured", "ready"):
             if isinstance(health.get(key), bool):
                 print("diagnostic_health_" + key + "=" + str(health[key]))
     last_status = 0
+    candidates = []
     for name in ("GH_A", "GH_B", "GH_C"):
         token = os.environ.get(name, "").lstrip("\ufeff").strip()
         print("diagnostic_" + name + "_present=" + str(bool(token)))
@@ -100,6 +101,8 @@ def main():
             continue
         gh_status, _ = call(PRIVATE_API + "?ref=main", headers=dict(HEADERS, Authorization="Bearer " + token))
         print("diagnostic_" + name + "_vault_read_http=" + str(gh_status))
+        candidates.append((name, token, gh_status))
+    for name, token, gh_status in candidates:
         v1_status, _, v1_stage = owner_probe(token, b"")
         print("diagnostic_" + name + "_v1_http=" + str(v1_status))
         if v1_status == 401: print("diagnostic_" + name + "_v1_stage=" + str(v1_stage))
@@ -112,6 +115,8 @@ def main():
             continue
         if status not in (200, 409) or not isinstance(data, dict):
             print("portal_gateway_http=" + str(status))
+            if REQUEST["mode"] == "portal-summary":
+                continue
             return 1
         screen = data.get("screen")
         if REQUEST["mode"] == "portal-summary" and (not data.get("ok") or not isinstance(screen, dict)):
@@ -134,6 +139,8 @@ def main():
             snapshot["reason"] = str(data.get("reason", ""))[:80]
         if not save_private(token, snapshot):
             print("portal_private_write_failed")
+            if REQUEST["mode"] == "portal-summary":
+                continue
             return 1
         print("portal_private_write=PASS")
         print("portal_mode=" + REQUEST["mode"])
