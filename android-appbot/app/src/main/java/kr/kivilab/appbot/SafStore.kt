@@ -1,0 +1,174 @@
+package kr.kivilab.appbot
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Storage Access Framework folder grants. One persisted tree URI per label ("documents",
+ * "downloads", or any name the caller picks); the owner picks the folder once in the system
+ * picker (SafGrantActivity), the grant survives restarts, and it can be revoked here. Every
+ * function returns a JSON string and never throws, so an MCP caller always gets a readable answer.
+ */
+object SafStore {
+    private const val PREFS = "saf_grants"
+    private const val MAX_READ_BYTES = 256 * 1024
+    private const val AUTHORITY = "com.android.externalstorage.documents"
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun fail(msg: String, needsGrant: Boolean = false): String =
+        JSONObject().put("ok", false).put("error", msg).put("needsGrant", needsGrant).toString()
+
+    /** The granted tree URI for a label, only while the system still lists its persisted permission. */
+    private fun liveTree(ctx: Context, label: String): Uri? {
+        val saved = prefs(ctx).getString(label, null) ?: return null
+        val uri = Uri.parse(saved)
+        val live = ctx.contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isReadPermission && it.isWritePermission
+        }
+        return if (live) uri else null
+    }
+
+    private fun noGrant(label: String) = fail("no folder grant for '$label'; call saf_grant and pick the folder once", true)
+
+    /** Hint for the picker: open straight at Documents or Download on the primary volume. */
+    fun pickerHint(label: String): Uri =
+        DocumentsContract.buildDocumentUri(AUTHORITY, if (label == "downloads") "primary:Download" else "primary:Documents")
+
+    /** Called by SafGrantActivity with the folder the owner picked: persist read and write access. */
+    fun saveGrant(ctx: Context, label: String, tree: Uri): String = try {
+        ctx.contentResolver.takePersistableUriPermission(
+            tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        prefs(ctx).edit().putString(label, tree.toString()).apply()
+        JSONObject().put("ok", true).put("label", label).put("uri", tree.toString()).toString()
+    } catch (e: Exception) {
+        fail("could not persist the grant: ${e.message}")
+    }
+
+    /** Release the persisted permission and forget the label: the next saf call needs a fresh grant. */
+    fun revoke(ctx: Context, label: String): String {
+        val saved = prefs(ctx).getString(label, null) ?: return JSONObject().put("ok", true).put("revoked", false).toString()
+        try {
+            ctx.contentResolver.releasePersistableUriPermission(
+                Uri.parse(saved), Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } catch (_: Exception) {
+        }
+        prefs(ctx).edit().remove(label).apply()
+        return JSONObject().put("ok", true).put("revoked", true).put("label", label).toString()
+    }
+
+    /** All saved labels and whether the system still honours each one. */
+    fun grants(ctx: Context): String {
+        val arr = JSONArray()
+        for ((label, v) in prefs(ctx).all) {
+            arr.put(JSONObject().put("label", label).put("uri", v.toString()).put("live", liveTree(ctx, label) != null))
+        }
+        return JSONObject().put("ok", true).put("grants", arr).toString()
+    }
+
+    private class Doc(val id: String, val mime: String, val size: Long)
+
+    private fun children(ctx: Context, tree: Uri, parentId: String): Map<String, Doc> {
+        val out = LinkedHashMap<String, Doc>()
+        val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        val cols = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE)
+        ctx.contentResolver.query(uri, cols, null, null, null)?.use { c ->
+            while (c.moveToNext()) out[c.getString(1)] = Doc(c.getString(0), c.getString(2) ?: "", if (c.isNull(3)) -1 else c.getLong(3))
+        }
+        return out
+    }
+
+    private fun isDir(d: Doc) = d.mime == DocumentsContract.Document.MIME_TYPE_DIR
+
+    private fun segments(path: String) = path.split('/').filter { it.isNotBlank() }
+
+    /** Document id at a slash path below the tree root; null when a segment is missing. */
+    private fun resolve(ctx: Context, tree: Uri, path: String): Doc? {
+        var cur = Doc(DocumentsContract.getTreeDocumentId(tree), DocumentsContract.Document.MIME_TYPE_DIR, -1)
+        for (seg in segments(path)) {
+            if (!isDir(cur)) return null
+            cur = children(ctx, tree, cur.id)[seg] ?: return null
+        }
+        return cur
+    }
+
+    /** List the folder at path (empty path = the granted root). */
+    fun list(ctx: Context, label: String, path: String): String = try {
+        val tree = liveTree(ctx, label) ?: return noGrant(label)
+        val doc = resolve(ctx, tree, path) ?: return fail("not found: $path")
+        if (!isDir(doc)) return fail("not a folder: $path")
+        val arr = JSONArray()
+        for ((name, d) in children(ctx, tree, doc.id)) {
+            arr.put(JSONObject().put("name", name).put("dir", isDir(d)).put("size", d.size))
+        }
+        JSONObject().put("ok", true).put("label", label).put("path", path).put("entries", arr).toString()
+    } catch (e: Exception) {
+        fail("list failed: ${e.message}")
+    }
+
+    /** Read a text file (UTF-8, first 256 KiB) at path. */
+    fun read(ctx: Context, label: String, path: String): String = try {
+        val tree = liveTree(ctx, label) ?: return noGrant(label)
+        val doc = resolve(ctx, tree, path) ?: return fail("not found: $path")
+        if (isDir(doc)) return fail("is a folder: $path")
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
+        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return fail("cannot open: $path")
+        val cut = bytes.size > MAX_READ_BYTES
+        JSONObject().put("ok", true).put("path", path).put("size", bytes.size).put("truncated", cut)
+            .put("text", String(bytes, 0, minOf(bytes.size, MAX_READ_BYTES), Charsets.UTF_8)).toString()
+    } catch (e: Exception) {
+        fail("read failed: ${e.message}")
+    }
+
+    /** Write text (UTF-8) to path, creating missing folders and the file, replacing existing content. */
+    fun write(ctx: Context, label: String, path: String, text: String): String = try {
+        val tree = liveTree(ctx, label) ?: return noGrant(label)
+        val segs = segments(path)
+        if (segs.isEmpty()) return fail("path is empty")
+        var parent = Doc(DocumentsContract.getTreeDocumentId(tree), DocumentsContract.Document.MIME_TYPE_DIR, -1)
+        for (dir in segs.dropLast(1)) {
+            val next = children(ctx, tree, parent.id)[dir]
+            parent = if (next != null) next else {
+                val made = DocumentsContract.createDocument(ctx.contentResolver,
+                    DocumentsContract.buildDocumentUriUsingTree(tree, parent.id), DocumentsContract.Document.MIME_TYPE_DIR, dir)
+                    ?: return fail("cannot create folder: $dir")
+                Doc(DocumentsContract.getDocumentId(made), DocumentsContract.Document.MIME_TYPE_DIR, -1)
+            }
+            if (!isDir(parent)) return fail("not a folder: $dir")
+        }
+        val name = segs.last()
+        val existing = children(ctx, tree, parent.id)[name]
+        val target = if (existing != null) {
+            DocumentsContract.buildDocumentUriUsingTree(tree, existing.id)
+        } else {
+            DocumentsContract.createDocument(ctx.contentResolver,
+                DocumentsContract.buildDocumentUriUsingTree(tree, parent.id), "application/octet-stream", name)
+                ?: return fail("cannot create file: $name")
+        }
+        val data = text.toByteArray(Charsets.UTF_8)
+        ctx.contentResolver.openOutputStream(target, "wt")?.use { it.write(data) } ?: return fail("cannot open for write: $path")
+        JSONObject().put("ok", true).put("path", path).put("bytes", data.size).toString()
+    } catch (e: Exception) {
+        fail("write failed: ${e.message}")
+    }
+
+    /** Start the system folder picker for a label. A background start can be refused; the JSON says so. */
+    fun launchGrant(ctx: Context, label: String): String {
+        val launched = try {
+            ctx.startActivity(Intent(ctx, SafGrantActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("label", label))
+            true
+        } catch (_: Exception) {
+            false
+        }
+        return JSONObject().put("ok", true).put("launched", launched).put("label", label)
+            .put("note", if (launched) "pick the folder in the system picker and tap Use this folder, then Allow"
+            else "the app could not open the picker from the background; open AppBot or run: am start -n kr.kivilab.appbot/.SafGrantActivity --es label $label").toString()
+    }
+}

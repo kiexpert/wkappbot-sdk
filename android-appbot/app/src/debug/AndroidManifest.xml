@@ -17,5 +17,9 @@
             android:name=".DebugImeFixtureActivity"
             android:exported="true"
             android:label="IME Fixture" />
+        <!-- CI-only: lets the emulator test start the folder picker hop from adb. -->
+        <activity
+            android:name=".SafGrantActivity"
+            android:exported="true" />
     </application>
 </manifest>

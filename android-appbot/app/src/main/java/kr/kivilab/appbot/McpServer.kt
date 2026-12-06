@@ -372,7 +372,7 @@ class McpServer : Service() {
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
                 .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find")
-                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key")
+                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
         return JSONArray()
@@ -400,6 +400,7 @@ class McpServer : Service() {
                 .put("compose", JSONObject().put("type", "boolean").put("default", false))))
             .put(tool("ime_key", "Send a key event via AppBot IME (ENTER, DEL, TAB, SPACE, BACK, DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT) or a numeric keycode", JSONObject()
                 .put("key", JSONObject().put("type", "string"))))
+            .also { arr -> StorageTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
     }
 
     /** ime_type / ime_key: independent of the a11y service; they need AppBot to be the selected keyboard. */
@@ -412,6 +413,7 @@ class McpServer : Service() {
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
+        StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))

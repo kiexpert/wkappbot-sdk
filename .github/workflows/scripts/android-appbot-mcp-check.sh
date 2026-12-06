@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
-# and asserts tools/list (ten tools) with the bearer token and HTTP 401 without it.
+# and asserts tools/list (seventeen tools) with the bearer token and HTTP 401 without it.
 set -eu
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
@@ -261,8 +261,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "10" ] || { echo "FAIL: expected 10 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,global_action,ime_key,ime_type,open_portal,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "17" ] || { echo "FAIL: expected 17 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,global_action,ime_key,ime_type,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -272,11 +272,11 @@ for tool in tools:
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
     assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find"))
-    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli"):
+    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 10 MCP tools advertise required security annotations")
+print("PASS: all 17 MCP tools advertise required security annotations")
 '
 
 # /health needs no token and must never leak the bearer token itself.
@@ -292,7 +292,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, ten tools with token, /health ok and token-free"
+echo "PASS: 401 without token, seventeen tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
@@ -807,3 +807,42 @@ printf '%s' "$IME_COMPOSE_OUT" | grep -q '"ok":true' || { echo "FAIL: composing 
 IME_KEY_OUT="$(mcp_tool ime_key '{"key":"DEL"}')"
 printf '%s' "$IME_KEY_OUT" | grep -q '"ok":true' || { echo "FAIL: ime_key DEL did not succeed"; exit 1; }
 echo "PASS: ime_type compose and ime_key succeed"
+
+# --- SAF proof: grant a folder through the real system picker, list/read/write it over MCP, revoke, grant again ---
+adb shell mkdir -p /sdcard/Documents
+adb shell "echo saf-seed > /sdcard/Documents/saf-seed.txt"
+SAF_NONE="$(mcp_tool saf_list '{"label":"documents"}')"
+echo "saf_list before any grant -> $SAF_NONE"
+printf '%s' "$SAF_NONE" | grep -q '"needsGrant":true' || { echo "FAIL: saf_list should report needsGrant before a grant"; exit 1; }
+echo "PASS: saf_list reports needsGrant before any folder is granted"
+saf_grant_via_picker() {
+  SAF_G="$(mcp_tool saf_grant '{"label":"documents"}')"
+  echo "saf_grant -> $SAF_G"
+  printf '%s' "$SAF_G" | grep -q '"launched":true' || adb shell am start -n $PKG/$NS.SafGrantActivity --es label documents
+  sleep 4
+  tap_if_present "Use this folder" || { echo "FAIL: picker has no Use this folder button"; head -c 3000 ui.xml; exit 1; }
+  sleep 2
+  tap_if_present "Allow" || { echo "FAIL: picker has no Allow button"; head -c 3000 ui.xml; exit 1; }
+  sleep 3
+}
+saf_grant_via_picker
+SAF_LS="$(mcp_tool saf_list '{"label":"documents"}')"
+echo "saf_list after grant -> $SAF_LS"
+printf '%s' "$SAF_LS" | grep -q 'saf-seed.txt' || { echo "FAIL: granted Documents folder does not list the seed file"; exit 1; }
+SAF_RD="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
+printf '%s' "$SAF_RD" | grep -q 'saf-seed' || { echo "FAIL: saf_read did not return the seed text: $SAF_RD"; exit 1; }
+SAF_WR="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt","text":"saf proof ok"}')"
+printf '%s' "$SAF_WR" | grep -q '"ok":true' || { echo "FAIL: saf_write failed: $SAF_WR"; exit 1; }
+adb shell cat /sdcard/Documents/appbot/saf-proof.txt | grep -q 'saf proof ok' || { echo "FAIL: written file is not on the device"; exit 1; }
+echo "PASS: a granted folder lists, reads and writes over MCP"
+mcp_tool saf_revoke '{"label":"documents"}' >/dev/null
+SAF_GONE="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
+printf '%s' "$SAF_GONE" | grep -q '"needsGrant":true' || { echo "FAIL: a revoked grant must ask for a new grant: $SAF_GONE"; exit 1; }
+echo "PASS: a revoked grant answers needsGrant"
+saf_grant_via_picker
+SAF_AGAIN="$(mcp_tool saf_read '{"label":"documents","path":"appbot/saf-proof.txt"}')"
+printf '%s' "$SAF_AGAIN" | grep -q 'saf proof ok' || { echo "FAIL: regrant did not restore access: $SAF_AGAIN"; exit 1; }
+echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-grants"
+PERM_OUT="$(mcp_tool perm_status '{}')"
+printf '%s' "$PERM_OUT" | grep -q '"notifications"' || { echo "FAIL: perm_status lacks notifications: $PERM_OUT"; exit 1; }
+echo "PASS: perm_status lists runtime permissions"
