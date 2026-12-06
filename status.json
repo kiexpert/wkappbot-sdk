@@ -2,7 +2,7 @@
   "schema": 1,
   "service": "haiku-daemon",
   "display_name": "WK in-house model",
-  "state": "starting",
+  "state": "running",
   "kill_switch": "closed",
   "wire": "unset",
   "queue": 0,
@@ -18,7 +18,7 @@
   "last_latency_ms": null,
   "last_first_byte_ms": null,
   "started_at": "2026-12-06T16:12:30.207Z",
-  "updated_at": "2026-12-06T16:12:30.590Z",
+  "updated_at": "2026-12-06T16:17:33.195Z",
   "handoff_at": null,
   "run_id": "47671576581",
   "runner_id": "GitHub Actions 1000333886"
