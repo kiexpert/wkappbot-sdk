@@ -951,8 +951,9 @@ jobs:
           - { os: macos-latest, ps: none }
     name: wkjs-parity (${{ matrix.os }}, ${{ matrix.ps }})
     runs-on: ${{ matrix.os }}
-    # kih PR 82 gives the PS5.1 oracle up to 45 min per slow row; the job cap must sit above it.
-    timeout-minutes: 60
+    # The job cap must sit above the oracle's own timeout (kih tools/wkjs/parity.js): Windows PowerShell 5.1
+    # gets 80 min since kih PR 603, every other host 40 min.
+    timeout-minutes: ${{ matrix.ps == 'powershell' && 100 || 60 }}
     defaults:
       run:
         shell: bash
