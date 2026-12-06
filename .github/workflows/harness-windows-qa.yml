@@ -1590,7 +1590,7 @@ jobs:
         working-directory: kih
         run: |
           probe=tools/a11y-linux/atspi-find-invoke.py
-          [ -f "$probe" ] || { echo "FAIL probe not in this kih ref (it lives on kih spk-a11y-linux until merged)"; echo "RESULT 0/1 (Linux GTK a11y)"; exit 1; }
+          [ -f "$probe" ] || { echo "FAIL probe not in this kih ref (it is on kih main since PR 594; pass harness_ref to test an older ref)"; echo "RESULT 0/1 (Linux GTK a11y)"; exit 1; }
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq xvfb at-spi2-core dbus-x11 python3-pyatspi python3-gi gir1.2-gtk-3.0 >/dev/null
           # apt installs pyatspi and gi for the system interpreter only; a PATH python (3.14 here) may not match them
