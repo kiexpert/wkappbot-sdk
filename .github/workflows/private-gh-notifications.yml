@@ -50,7 +50,7 @@ jobs:
   sweep:
     needs: selftest
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60   # the first sweep marks about 5000 notices done, one API call each
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

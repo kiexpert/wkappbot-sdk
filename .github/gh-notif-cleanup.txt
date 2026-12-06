@@ -2,3 +2,4 @@
 #   census            -> dry run, report only
 #   cleanup <run_id>  -> real sweep, only after <run_id> is a successful run of that workflow
 census
+cleanup 47623942005

@@ -161,11 +161,16 @@ def plan(api, notes):
 def run(api, dry_run):
     notes = api.notifications()
     to_done, reasons = plan(api, notes)
-    marked = 0
+    marked, misses = 0, 0
     if not dry_run:
         for tid, _ in to_done:
             if api.done(tid):
-                marked += 1
+                marked, misses = marked + 1, 0
+            else:
+                misses += 1
+                if misses >= 5:  # rate limit or lost token: stop now, the next scheduled run resumes
+                    print("stopping: 5 mark-done calls failed in a row")
+                    break
     print(f"notifications: dry_run={dry_run} total={len(notes)} to_done={len(to_done)} marked_done={marked}")
     for k in sorted(reasons):
         print(f"category: {k} count={reasons[k]}")
