@@ -113,7 +113,12 @@ jobs:
       - name: Check out the docs repo
         if: env.LEG_OFF != '1'
         shell: bash
-        run: git clone -q --depth 1 "https://x-access-token:${TOK}@github.com/${REPO}.git" docsrepo
+        run: |
+          # Data file names there can hold characters Windows refuses, so check out only what the tools step runs:
+          # Python scripts and requirements files (the tools take --help and --dry-run, never repo data). protectNTFS is off only so git can
+          # read index paths that NTFS would refuse; the sparse pattern never writes them.
+          git clone -q --depth 1 --no-checkout "https://x-access-token:${TOK}@github.com/${REPO}.git" docsrepo
+          git -C docsrepo -c core.protectNTFS=false sparse-checkout set --no-cone '*.py' 'requirements*.txt' && git -C docsrepo -c core.protectNTFS=false checkout -q
       - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
         if: env.LEG_OFF != '1'
         with:
@@ -450,9 +455,9 @@ jobs:
         run: |
           pass=0; total=4
           ok() { pass=$((pass + 1)); echo "CASE $1 PASS"; }; bad() { echo "CASE $1 FAIL ${2:-}"; }
-          n=$(bash bin/wkhippo reflex "$FX" 2>/dev/null | grep -c '^{')
+          n=$(bash bin/wkhippo reflex "$FX" --raw 2>/dev/null | grep -c '^{')
           [ "$n" -eq 4 ] && ok reflex-raw-lines || bad reflex-raw-lines "($n of 4)"
-          bash bin/wkhippo reflex "$FX" 2>/dev/null | grep -q 'uploads/x/a.pdf' && ok upload-prompt-kept || bad upload-prompt-kept
+          bash bin/wkhippo reflex "$FX" --raw 2>/dev/null | grep -q 'uploads/x/a.pdf' && ok upload-prompt-kept || bad upload-prompt-kept
           out=$(bash bin/wkhippo history-push --session zzz-none --dry-run 2>&1)
           case "$out" in *"BACKFILL sessions=0 "*) ok history-push-dry-run ;; *) bad history-push-dry-run "($out)" ;; esac
           out=$(bash bin/wkhippo history-push --session 11111111 --dry-run 2>&1)
@@ -787,8 +792,8 @@ jobs:
             out=$(printf '%s\n' "$out" | mask)
             echo "== $sh ($($sh -c 'echo $BASH_VERSION')) rc=$rc"
             printf '%s\n' "$out" | grep -E '^(PASS|FAIL|SKIP|CASE|RESULT)' | head -80
-            # The driver's install diagnostics (printed only when e2-install fails), already masked above.
-            printf '%s\n' "$out" | grep -E '^(INSTALL-LOG|INSTALL-PATH|INSTALL-PREREQ)' | head -80
+            # The driver's install and u1-uninstall diagnostics (printed only when those cases fail), already masked above.
+            printf '%s\n' "$out" | grep -E '^(INSTALL-LOG|INSTALL-PATH|INSTALL-PREREQ|PRE-[A-Z-]+|POST-[A-Z-]+|STATE-FILES|WORKER-REC|WORKER-LOG|UNLOG-[A-Z]+) ' | head -80
             set -- $r
             [ "$rc" = 0 ] && [ -n "$r" ] && [ "${2%%/*}" = "${2##*/}" ] || { fail=1; echo "-- last lines:"; printf '%s\n' "$out" | grep -v 'DROP ' | tail -20; }
             # Driver case blocks ("--- case <name>" + up to 8 lines: MOCK-DONE / guard refusal text) for diagnosis.
@@ -1585,11 +1590,12 @@ jobs:
         working-directory: kih
         run: |
           probe=tools/a11y-linux/atspi-find-invoke.py
-          [ -f "$probe" ] || { echo "FAIL probe not in this kih ref (it lives on kih spk-a11y-linux until merged)"; echo "RESULT 0/1 (Linux GTK a11y)"; exit 1; }
+          [ -f "$probe" ] || { echo "FAIL probe not in this kih ref (it is on kih main since PR 594; pass harness_ref to test an older ref)"; echo "RESULT 0/1 (Linux GTK a11y)"; exit 1; }
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq xvfb at-spi2-core dbus-x11 python3-pyatspi python3-gi gir1.2-gtk-3.0 >/dev/null
-          py=$(command -v python3.12 || command -v python3)
-          echo "PY $($py --version 2>&1)"
+          # apt installs pyatspi and gi for the system interpreter only; a PATH python (3.14 here) may not match them
+          py=/usr/bin/python3; [ -x "$py" ] || py=$(command -v python3)
+          echo "PY $py $($py --version 2>&1)"
           out=$(xvfb-run -a dbus-run-session -- "$py" -u "$probe" 2>&1) && rc=0 || rc=$?
           # Private kih paths and file names are sha256-masked like the e2e job; pure counts stay readable.
           mask() { perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge'; }
