@@ -4,9 +4,9 @@
 [![extended-smoke](https://github.com/kiexpert/wkappbot-sdk/actions/workflows/extended-smoke.yml/badge.svg)](https://github.com/kiexpert/wkappbot-sdk/actions/workflows/extended-smoke.yml)
 [![Latest Release](https://img.shields.io/github/v/release/kiexpert/wkappbot-sdk?label=download)](https://github.com/kiexpert/wkappbot-sdk/releases/latest)
 
-![WKAppBot SDK demo](docs/wkappbot-sdk-demo-preview.gif)
+![Vibe-coding portal demo](docs/vibe-portal-demo-preview.gif)
 
-> ▶ **[Watch the full SDK demo (72 s, English narration and captions) →](https://kiexpert.github.io/wkappbot-sdk/wkappbot-sdk-demo.mp4)**  ·  [Sudo 라이선스로 만든 트레이딩 봇 데모](https://kiexpert.github.io/wkappbot-sdk/)
+> ▶ **[Watch the full vibe-coding portal demo (3 min 21 s, a real screen recording with Korean narration and captions) →](https://kiexpert.github.io/wkappbot-sdk/vibe-portal-demo.mp4)**  ·  [Sudo 라이선스로 만든 트레이딩 봇 데모](https://kiexpert.github.io/wkappbot-sdk/)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-8.0-blue)](https://dot.net)
