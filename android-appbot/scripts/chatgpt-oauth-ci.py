@@ -136,7 +136,7 @@ check("unauthenticated challenge", status == 401 and "resource_metadata=" in nex
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
 check("authenticated tools/list", status == 200 and
-      len(json.loads(body)["result"]["tools"]) == 7)
+      len(json.loads(body)["result"]["tools"]) == 10)
 status, _, body = mcp(access, "initialize", {
     "protocolVersion": "2025-11-25",
     "clientInfo": {"name": "chatgpt-ci", "version": "1"},

@@ -12,5 +12,10 @@
             android:name=".DebugSkipAdFixtureActivity"
             android:exported="true"
             android:label="Skip Ad Fixture" />
+        <!-- CI-only fixture for IME testing; see DebugImeFixtureActivity's own doc comment. -->
+        <activity
+            android:name=".DebugImeFixtureActivity"
+            android:exported="true"
+            android:label="IME Fixture" />
     </application>
 </manifest>

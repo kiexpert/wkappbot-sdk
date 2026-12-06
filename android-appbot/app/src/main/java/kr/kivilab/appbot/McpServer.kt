@@ -37,7 +37,7 @@ class McpServer : Service() {
         val GLOBAL_ACTIONS = listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen")
 
         val TOOLS = listOf(
-            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal"
+            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key"
         )
 
         @Volatile
@@ -372,7 +372,7 @@ class McpServer : Service() {
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
                 .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find")
-                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli")
+                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key")
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
         return JSONArray()
@@ -395,9 +395,23 @@ class McpServer : Service() {
             .put(tool("open_portal", "Open the official ChatGPT Plugins or OpenAI Platform Apps registration page", JSONObject()
                 .put("url", JSONObject().put("type", "string")
                     .put("enum", JSONArray(listOf("https://chatgpt.com/plugins", "https://platform.openai.com/apps", "https://platform.openai.com/plugins"))))))
+            .put(tool("ime_type", "Type text via AppBot IME (requires IME to be active keyboard)", JSONObject()
+                .put("text", JSONObject().put("type", "string"))
+                .put("compose", JSONObject().put("type", "boolean").put("default", false))))
+            .put(tool("ime_key", "Send a key event via AppBot IME (ENTER, DEL, TAB, SPACE, BACK, DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT) or a numeric keycode", JSONObject()
+                .put("key", JSONObject().put("type", "string"))))
+    }
+
+    /** ime_type / ime_key: independent of the a11y service; they need AppBot to be the selected keyboard. */
+    private fun imeCall(name: String, a: JSONObject): JSONObject {
+        val ime = AppBotImeService.instance
+            ?: return textResult("{\"ok\":false,\"error\":\"AppBot IME is not the active keyboard; enable it in Settings and select it\"}", true)
+        val out = if (name == "ime_type") ime.typeText(a.optString("text"), a.optBoolean("compose", false)) else ime.sendKey(a.optString("key"))
+        return textResult(out, out.contains("\"ok\":false"))
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
+        if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
