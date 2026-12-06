@@ -6,3 +6,4 @@
 #                         census, never a guessed or unrelated run id)
 census
 cleanup 46236455277
+census
