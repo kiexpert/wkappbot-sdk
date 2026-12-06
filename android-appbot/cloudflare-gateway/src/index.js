@@ -1,6 +1,7 @@
 
 import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-vault.js";
 import { summarizePortalTree } from "./portal-summary.js";
+import { skillsHttp, interceptMcpSkill } from "./skills.js";
 
 // Private bidirectional phone connection. The Android owner generates a random
 // 256-bit key locally; its identical value must be saved ONCE as SDK Actions
@@ -73,6 +74,12 @@ async function bridgeRequest(request, env, url) {
   if (size > MAX_BODY) return new Response("Request too large", { status: 413 });
   const body = request.method === "POST" ? await request.text() : "";
   if (enc.encode(body).length > MAX_BODY) return new Response("Request too large", { status: 413 });
+  // Skill search/read/list never needs the phone; answer when a bearer is present
+  // (unauthenticated clients still get the 401 that starts OAuth discovery).
+  if (url.pathname === "/mcp" && request.method === "POST" && request.headers.get("authorization")) {
+    const local = await interceptMcpSkill(body, env);
+    if (local) return local;
+  }
   const headers = {};
   for (const name of ["authorization", "content-type", "accept",
                       "mcp-protocol-version", "mcp-session-id"]) {
@@ -510,6 +517,8 @@ export default {
         "Content-Type":"text/plain; charset=utf-8","Cache-Control":"no-store"
       }});
     }
+    // Public read-only skills endpoint: works with the phone offline, no credentials.
+    if (url.pathname === "/skills/mcp") return skillsHttp(request, env);
     if (url.pathname === "/health" && request.method === "GET") {
       const online = bridgeConfigured ? await getDeviceStub(env).fetch("https://device.internal/status").then(r => r.json()).catch(() => ({ online: false })) : { online: false };
       return Response.json({ gateway: true, configured: bridgeConfigured || !!upstream,

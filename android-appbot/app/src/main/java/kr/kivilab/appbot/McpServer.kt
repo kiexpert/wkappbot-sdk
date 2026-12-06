@@ -37,7 +37,7 @@ class McpServer : Service() {
         val GLOBAL_ACTIONS = listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen")
 
         val TOOLS = listOf(
-            "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal"
+            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal"
         )
 
         @Volatile
@@ -372,10 +372,14 @@ class McpServer : Service() {
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
                 .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find")
-                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action")
+                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli")
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
         return JSONArray()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
+                .put("args", JSONObject().put("oneOf", JSONArray()
+                    .put(JSONObject().put("type", "string"))
+                    .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
             .put(tool("a11y_tree", "Dump the active window as a JSON tree"))
             .put(tool("a11y_find", "Find nodes by text, desc or id", JSONObject()
                 .put("query", JSONObject().put("type", "string"))))
@@ -396,6 +400,7 @@ class McpServer : Service() {
     private fun callTool(name: String, a: JSONObject): JSONObject {
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
+        if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
         val ok: Any = when (name) {
             "a11y_tree" -> svc.dumpTree()
             "a11y_find" -> svc.findByText(a.optString("query"))
@@ -405,6 +410,42 @@ class McpServer : Service() {
             "global_action" -> svc.globalAction(a.optString("name"))
             "open_portal" -> svc.openPortal(a.optString("url"))
             else -> return textResult("unknown tool: $name", true)
+        }
+        return textResult(ok.toString(), false)
+    }
+
+    /** Tokenise a command line like a shell (quotes group words); argv arrays pass through. */
+    private fun argvOf(raw: Any?): List<String> {
+        if (raw is JSONArray) return (0 until raw.length()).map { raw.optString(it) }
+        val out = ArrayList<String>(); val cur = StringBuilder(); var q = 0.toChar(); var has = false
+        for (ch in raw?.toString().orEmpty()) {
+            when {
+                q != 0.toChar() -> if (ch == q) q = 0.toChar() else cur.append(ch)
+                ch == '"' || ch == '\'' -> { q = ch; has = true }
+                ch.isWhitespace() -> { if (cur.isNotEmpty() || has) out.add(cur.toString()); cur.clear(); has = false }
+                else -> cur.append(ch)
+            }
+        }
+        if (cur.isNotEmpty() || has) out.add(cur.toString())
+        return out
+    }
+
+    /** wkappbot_cli: one tool, same argument shape as the Windows CLI; dispatches to the existing handlers. */
+    private fun runCli(svc: AppBotA11yService, raw: Any?): JSONObject {
+        val argv = argvOf(raw)
+        val rest = argv.drop(2).joinToString(" ")
+        val ok: Any = when (argv.getOrNull(0)?.lowercase() to argv.getOrNull(1)?.lowercase()) {
+            "a11y" to "tree" -> svc.dumpTree()
+            "a11y" to "find" -> svc.findByText(rest)
+            "a11y" to "click" -> svc.clickByText(rest)
+            "a11y" to "type" -> svc.setText(argv.getOrNull(2).orEmpty(), argv.getOrNull(3))
+            "a11y" to "scroll" -> svc.scroll(argv.getOrNull(2)?.lowercase() != "back")
+            "global" to argv.getOrNull(1)?.lowercase() -> svc.globalAction(argv[1])
+            "portal" to argv.getOrNull(1)?.lowercase() -> svc.openPortal(argv[1])
+            else -> return textResult(
+                if (argv.getOrNull(0)?.lowercase() == "skill")
+                    "skill search|read|list is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this."
+                else "unsupported command: ${argv.joinToString(" ")}. Supported: a11y tree|find|click|type|scroll, global <action>, portal <url>, skill ...", true)
         }
         return textResult(ok.toString(), false)
     }
