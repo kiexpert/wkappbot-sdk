@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Refresh bundled skill index
+        run: node android-appbot/cloudflare-gateway/build-skills-index.mjs
       - name: Validate
         run: |
           node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js

@@ -2,6 +2,7 @@
 // `skill search|read|list` subcommands of the wkappbot_cli MCP tool from this
 // repository's public skills/ tree, so they work while the phone is offline.
 // Only this repository is ever contacted; no credentials are required.
+import bundledIndex from "./skills-index.json" with { type: "json" };
 export const SKILL_REPO = "kiexpert/wkappbot-sdk";
 const TREE_TTL_MS = 10 * 60 * 1000;
 const ID_RE = /^[A-Za-z0-9._-]{1,120}$/;
@@ -22,7 +23,11 @@ export async function skillTree(env, now = Date.now()) {
   const res = await fetch(`https://api.github.com/repos/${SKILL_REPO}/git/trees/main?recursive=1`, { headers });
   if (!res.ok) {
     if (treeCache.entries) return treeCache.entries; // serve stale on upstream failure
-    throw new Error("skill index unavailable (HTTP " + res.status + ")");
+    // GitHub API rate limit (shared egress IP) or outage: use the index bundled at deploy time.
+    // Raw file reads are not API-limited, so search/read keep working.
+    const entries = bundledIndex.map(([app, id]) => ({ app, id, path: `skills/${app}/${id}.skill.json` }));
+    treeCache = { at: now - TREE_TTL_MS + 60_000, entries }; // retry the live API after 1 minute
+    return entries;
   }
   const data = await res.json();
   const entries = [];

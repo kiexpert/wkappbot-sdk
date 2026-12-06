@@ -52,7 +52,7 @@ Phone commands: `a11y tree|find|click|type|scroll`, `global <back|home|recents|n
 
 ### Skill search (offline-capable)
 
-The gateway lists `skills/APP/ID.skill.json` through the Git tree API (cached 10 minutes), ranks by id words (all query words in the id +6, id equal to the joined query +10, `-ref`/`-t3` −3 and `-howto` −1 only when the id matched), reads top candidates from `raw.githubusercontent.com` and adds a title/description/tag score capped at 10. Only this repository is contacted; no token is required (an optional `GITHUB_TOKEN` Worker secret only raises the API rate limit).
+The gateway lists `skills/APP/ID.skill.json` through the Git tree API (cached 10 minutes), ranks by id words (all query words in the id +6, id equal to the joined query +10, `-ref`/`-t3` −3 and `-howto` −1 only when the id matched), reads top candidates from `raw.githubusercontent.com` and adds a title/description/tag score capped at 10. Only this repository is contacted; no token is required (an optional `GITHUB_TOKEN` Worker secret only raises the API rate limit). If the GitHub API is rate-limited, the Worker falls back to a skill index bundled at deploy time; file reads come from `raw.githubusercontent.com` and are not API-limited.
 
 ## 5. Connecting clients
 
@@ -76,11 +76,27 @@ Then run `/mcp` in Claude Code and authenticate `appbot-phone`.
 | `/mcp` → 503 | Phone offline (fail-closed) | Reconnect phone; `/skills/mcp` still works |
 | `/mcp` → 401 | No/expired OAuth token | Re-run the client's connect/authenticate flow |
 | `Accessibility service is not enabled` | WKAppBot accessibility service off | Settings → Accessibility → WKAppBot → On |
-| `skill index unavailable (HTTP 403)` | GitHub API rate limit for the Worker's egress IP | Retry after a minute; stale cache is served when available; optional `GITHUB_TOKEN` secret |
+| `skill index unavailable` | GitHub API unreachable and no cache | The Worker falls back to the skill index bundled at deploy time (`src/skills-index.json`), so this appears only if raw file reads also fail; retry later |
 | `unsupported command` | Command family not on Android | See parity table |
 | 413 | Body over 1 MiB (`/skills/mcp`: 64 KiB) | Send a smaller request |
 
 ## 7. Windows vs Android parity
+
+### Android verb inventory (from `McpServer.kt`)
+
+| MCP tool | `wkappbot_cli` form | Phone handler |
+|---|---|---|
+| `wkappbot_cli` | any line below | `runCli` dispatcher |
+| `a11y_tree` | `a11y tree` | `dumpTree()` |
+| `a11y_find` | `a11y find <text>` | `findByText()` |
+| `a11y_click` | `a11y click <text>` | `clickByText()` |
+| `a11y_type` | `a11y type <text> [target]` | `setText()` |
+| `a11y_scroll` | `a11y scroll [back]` | `scroll()` |
+| `global_action` | `global <back\|home\|recents\|notifications\|quick_settings\|power_dialog\|lock_screen>` | `globalAction()` |
+| `open_portal` | `portal <url>` | `openPortal()` (allow-listed OpenAI/ChatGPT registration pages) |
+| (gateway) | `skill search\|read\|list` | Answered by the Worker, never reaches the phone; the phone replies with a hint if it ever receives one |
+
+### Command families
 
 Android implements the commands an on-device accessibility service can perform. Mapping from the Android tool list (`McpServer.kt`) to Windows `wkappbot` command families:
 
