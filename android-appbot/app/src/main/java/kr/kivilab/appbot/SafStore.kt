@@ -99,7 +99,7 @@ object SafStore {
     }
 
     /** List the folder at path (empty path = the granted root). */
-    fun list(ctx: Context, label: String, path: String): String = try {
+    fun list(ctx: Context, label: String, path: String): String { return try {
         val tree = liveTree(ctx, label) ?: return noGrant(label)
         val doc = resolve(ctx, tree, path) ?: return fail("not found: $path")
         if (!isDir(doc)) return fail("not a folder: $path")
@@ -111,9 +111,10 @@ object SafStore {
     } catch (e: Exception) {
         fail("list failed: ${e.message}")
     }
+    }
 
     /** Read a text file (UTF-8, first 256 KiB) at path. */
-    fun read(ctx: Context, label: String, path: String): String = try {
+    fun read(ctx: Context, label: String, path: String): String { return try {
         val tree = liveTree(ctx, label) ?: return noGrant(label)
         val doc = resolve(ctx, tree, path) ?: return fail("not found: $path")
         if (isDir(doc)) return fail("is a folder: $path")
@@ -125,9 +126,10 @@ object SafStore {
     } catch (e: Exception) {
         fail("read failed: ${e.message}")
     }
+    }
 
     /** Write text (UTF-8) to path, creating missing folders and the file, replacing existing content. */
-    fun write(ctx: Context, label: String, path: String, text: String): String = try {
+    fun write(ctx: Context, label: String, path: String, text: String): String { return try {
         val tree = liveTree(ctx, label) ?: return noGrant(label)
         val segs = segments(path)
         if (segs.isEmpty()) return fail("path is empty")
@@ -156,6 +158,7 @@ object SafStore {
         JSONObject().put("ok", true).put("path", path).put("bytes", data.size).toString()
     } catch (e: Exception) {
         fail("write failed: ${e.message}")
+    }
     }
 
     /** Start the system folder picker for a label. A background start can be refused; the JSON says so. */
