@@ -88,5 +88,5 @@ jobs:
               echo "$CLEANUP_FILE says: ${LINE:-<empty>} -> census"
             fi
           fi
-          echo "running: python scripts/gh-notifications.py $FLAGS"
-          python scripts/gh-notifications.py $FLAGS
+          echo "running: python scripts/gh-notifications.py --sweep $FLAGS"
+          python scripts/gh-notifications.py --sweep $FLAGS
