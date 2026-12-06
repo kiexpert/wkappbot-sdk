@@ -17,6 +17,7 @@ foreach ($commit in $commits) {
     Where-Object { $_ -match $pattern } |
     Where-Object { $f = $_; -not ($ExcludePathPrefixes | Where-Object { $f -like "$_*" }) } |
     Where-Object { $f = $_; -not ($ExcludeFiles       | Where-Object { $f -eq $_ }) } |
+    Where-Object { Test-Path -LiteralPath $_ } |  # a commit that deletes a script lists it too; there is nothing left to run
     Sort-Object -Unique)
   if ($candidateFiles.Count -gt 0) {
     $selectedCommit = $commit
