@@ -1,0 +1,92 @@
+name: private-gh-notifications
+
+# Owner 2026-12-06: the GitHub notification inbox itself (github.com/notifications), not the mail
+# copy, must hold no handled or unneeded notices, and two or more notices for one workflow is an
+# order violation. scripts/gh-notifications.py marks done (the inbox "Done" action): every older
+# notice of the same repo + workflow, the newest one too once that workflow has succeeded since,
+# closed or merged PR/issue notices and release notices. Open PRs and issues, security and
+# dependency alerts and anything unknown stay. Public log: counts and 8-char repo hashes only.
+#
+# Push-gated road (this seat cannot workflow_dispatch): .github/gh-notif-cleanup.txt's newest
+# non-comment line drives a push-triggered run:
+#   "census"           -> --dry-run (report, change nothing)
+#   "cleanup <run_id>"  -> real, ONLY after <run_id> is a successful run of this workflow
+# The 2-hourly schedule runs real mode, so the inbox stays within the rule after the first cleanup.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Report, but mark nothing done"
+        type: boolean
+        default: true
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/private-gh-notifications.yml
+      - scripts/gh-notifications.py
+      - .github/gh-notif-cleanup.txt
+  schedule:
+    - cron: '37 */2 * * *'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: private-gh-notifications
+  cancel-in-progress: false
+
+jobs:
+  selftest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python scripts/gh-notifications.py --selftest
+
+  sweep:
+    needs: selftest
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Sweep the notification inbox
+        env:
+          NOTIF_TOKEN_A: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          NOTIF_TOKEN_B: ${{ secrets.GH_LICENSE_TOKEN }}
+          NOTIF_TOKEN_C: ${{ secrets.WKAPPBOT_PAT }}
+          NOTIF_TOKEN_D: ${{ secrets.SDK_DISPATCH_PAT }}
+          OWNER_LOGIN: ${{ github.repository_owner }}
+          EVENT_NAME: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          FLAGS=""
+          CLEANUP_FILE=.github/gh-notif-cleanup.txt
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            [ "${{ github.event.inputs.dry_run }}" = "true" ] && FLAGS="--dry-run"
+          elif [ "$EVENT_NAME" = "push" ]; then
+            FLAGS="--dry-run"
+            LINE=$(grep -vE '^[[:space:]]*(#|$)' "$CLEANUP_FILE" 2>/dev/null | tail -1 || true)
+            if [[ "$LINE" =~ ^cleanup[[:space:]]+([0-9]+)[[:space:]]*$ ]]; then
+              RUN_ID="${BASH_REMATCH[1]}"
+              NAME=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json name -q .name 2>/dev/null || echo "")
+              CONC=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json conclusion -q .conclusion 2>/dev/null || echo "")
+              if [ "$NAME" != "private-gh-notifications" ] || [ "$CONC" != "success" ]; then
+                echo "run $RUN_ID is not a successful run of private-gh-notifications (name='$NAME' conclusion='$CONC'): refusing the real sweep"
+                exit 1
+              fi
+              echo "$CLEANUP_FILE says: cleanup $RUN_ID (verified)"
+              FLAGS=""
+            else
+              echo "$CLEANUP_FILE says: ${LINE:-<empty>} -> census"
+            fi
+          fi
+          echo "running: python scripts/gh-notifications.py $FLAGS"
+          python scripts/gh-notifications.py $FLAGS
