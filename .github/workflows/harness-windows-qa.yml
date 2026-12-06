@@ -1593,8 +1593,9 @@ jobs:
           [ -f "$probe" ] || { echo "FAIL probe not in this kih ref (it lives on kih spk-a11y-linux until merged)"; echo "RESULT 0/1 (Linux GTK a11y)"; exit 1; }
           sudo apt-get update -qq >/dev/null
           sudo apt-get install -y -qq xvfb at-spi2-core dbus-x11 python3-pyatspi python3-gi gir1.2-gtk-3.0 >/dev/null
-          py=$(command -v python3.12 || command -v python3)
-          echo "PY $($py --version 2>&1)"
+          # apt installs pyatspi and gi for the system interpreter only; a PATH python (3.14 here) may not match them
+          py=/usr/bin/python3; [ -x "$py" ] || py=$(command -v python3)
+          echo "PY $py $($py --version 2>&1)"
           out=$(xvfb-run -a dbus-run-session -- "$py" -u "$probe" 2>&1) && rc=0 || rc=$?
           # Private kih paths and file names are sha256-masked like the e2e job; pure counts stay readable.
           mask() { perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge'; }
