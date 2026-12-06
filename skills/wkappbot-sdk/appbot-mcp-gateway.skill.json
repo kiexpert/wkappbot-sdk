@@ -1,0 +1,23 @@
+{
+  "id": "appbot-mcp-gateway",
+  "app": "wkappbot-sdk",
+  "title": "AppBot MCP gateway: connect Claude/ChatGPT to the Android phone and search public skills",
+  "title_ko": null,
+  "desc": "One MCP tool, wkappbot_cli, takes the wkappbot command line (a11y tree, a11y click, skill search ...). Public /skills/mcp answers skill search/read/list with the phone offline.",
+  "steps": [
+    "Health: curl https://wkappbot-mcp.kiexpert.workers.dev/health (deviceOnline true means the phone is connected)",
+    "Skills without auth: POST /skills/mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"wkappbot_cli\",\"arguments\":{\"args\":\"skill search wkedit regex\"}}}",
+    "Phone control: add https://wkappbot-mcp.kiexpert.workers.dev/mcp as a ChatGPT developer-mode connector, claude.ai custom connector, or Claude Code .mcp.json http server, then complete OAuth",
+    "Call wkappbot_cli with args as a string or argv array: a11y tree, a11y click \"Settings\", global back, skill read <id>",
+    "Troubleshoot: 503 means phone offline, 401 means re-authenticate, see android-appbot/MCP-WHITEPAPER.md"
+  ],
+  "requirements": [],
+  "primary_cmd": "wkappbot_cli",
+  "tags": ["android", "mcp", "a11y", "gateway", "cloudflare", "skills", "appbot"],
+  "source_refs": ["android-appbot/MCP-WHITEPAPER.md", "android-appbot/cloudflare-gateway/src/skills.js"],
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-12-06",
+  "updated": "2026-12-06",
+  "version": 1
+}

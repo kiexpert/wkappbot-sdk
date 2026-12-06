@@ -29,6 +29,7 @@ jobs:
         run: |
           node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/gateway-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/skills-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-integration-test.mjs
       - name: Resolve account if missing
