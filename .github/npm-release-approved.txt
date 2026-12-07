@@ -137,5 +137,5 @@
 1.0.12
 # 1.0.13: kih main 091c42a042ea3c335812fdde54d5d77e47d44847 (PRs 610 to 623; clean-HOME gates 1-11 PASS and mode-qa 35/35 on the packed tarball, SDK parity legs green in run 47678292902, review sectors PASS with two misreads disproved; spokesman order relaying the owner, green-gated release pre-approved 2026-11-08)
 1.0.13
-# 1.0.14: kih main 561c2384734303c59fc8c057a6538b3fcf20462c (PRs 623 to 636; JS-only PreToolUse verdict 1942 ms to about 190 ms, Eye hand-off after a core swap, install and update refresh the AppBot core to the newest release, hook-row relay fix with the independent review finding fixed; parity --all 3301/3301, wkappbot-code selftest 493/493; spokesman order relaying the owner, green-gated release pre-approved 2026-11-08)
+# 1.0.14: kih main fa0f8689938670d63e2b3946e965ad023f3247bd (PRs 623 to 637; a first install no longer probes the Eye on Windows, selftest 8/8, gate-12 mode-qa equal to 1.0.13; JS-only PreToolUse verdict 1942 ms to about 190 ms, Eye hand-off after a core swap, install and update refresh the AppBot core to the newest release, hook-row relay fix with the independent review finding fixed; parity --all 3301/3301, wkappbot-code selftest 493/493; spokesman order relaying the owner, green-gated release pre-approved 2026-11-08)
 1.0.14
