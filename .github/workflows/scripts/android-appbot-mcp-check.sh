@@ -173,6 +173,9 @@ wait_for_settings_focus() {
   # any crash evidence for our package/the Settings app, plus the top activity itself, so the
   # real cause doesn't need guessing.
   echo "--- dumpsys activity top (wait_for_settings_focus final failure) ---" >&2
+  echo "--- power and keyguard state at the failure ---" >&2
+  adb shell dumpsys power 2>/dev/null | grep -E "mWakefulness=|Display Power: state=" >&2 || true
+  adb shell dumpsys window 2>/dev/null | grep -E "isKeyguardShowing|mDreamingLockscreen|mShowingDream" | head -5 >&2 || true
   adb shell dumpsys activity top 2>/dev/null | head -40 >&2 || true
   adb logcat -d -t 200 2>/dev/null | grep -iE "FATAL EXCEPTION|AndroidRuntime|kr\.kivilab\.appbot|com\.android\.settings" >&2 || true
   printf '%s' "$top"
