@@ -681,3 +681,32 @@ jobs:
             gh release upload "$TAG" "${SHOTS[@]}" --clobber
           fi
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+
+  emulator-core:
+    name: Emulator core hot-swap check (API 34)
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-debug-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run emulator and prove the core hot-swap
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/workflows/scripts/android-appbot-core-check.sh

@@ -1,5 +1,6 @@
 package kr.kivilab.appbot.ui
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,17 +25,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kr.kivilab.appbot.CoreHost
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.UpdateManager
 
@@ -100,6 +104,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { ConnectionInfoCard(endpoint, eventsEndpoint) }
+            item { CoreCard() }
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
             item { DeviceBridgeCard(deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
@@ -375,4 +380,34 @@ private fun StatusCard(statusJsonText: String, onCheckStatus: () -> Unit, onCopy
             SelectionContainer { Text(statusJsonText, style = MaterialTheme.typography.bodySmall) }
         }
     }
+}
+
+/** Host API and core versions with a check-now button: the core updates by a signed package, never by reinstalling the APK. */
+@Composable
+private fun CoreCard() {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf("Core: loading") }
+    LaunchedEffect(Unit) { text = coreLine(ctx) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Core update", style = MaterialTheme.typography.titleMedium)
+            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("core_versions_text"))
+            Button(
+                onClick = {
+                    text = "Core: checking"
+                    Thread {
+                        CoreHost.checkNow(ctx.applicationContext, null, null)
+                        text = coreLine(ctx)
+                    }.start()
+                },
+                modifier = Modifier.testTag("core_check_button"),
+            ) { Text("Check core now") }
+        }
+    }
+}
+
+private fun coreLine(ctx: Context): String {
+    val s = CoreHost.status(ctx)
+    val last = s.optJSONObject("lastCheck")?.optString("outcome") ?: "never"
+    return "Host API " + s.optInt("hostApi") + ", core " + s.optString("coreVersion") + " (" + s.optString("coreOrigin") + "), last check: " + last
 }
