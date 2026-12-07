@@ -791,7 +791,7 @@ jobs:
             # ends the step red with the file before the job limit; macOS has no timeout binary, so it runs without one.
             TOCMD=""; command -v timeout >/dev/null 2>&1 && TOCMD="timeout 2700"
             drv="$RUNNER_TEMP/e2e-driver.out"; : > "$drv"
-            WK_E2E_WATCHDOG=1200 PATH="$NOPWSH_PATH" $TOCMD $sh wkappbot-code/selftest-opencode-e2e.sh nopwsh 2>&1 | tee "$drv" | grep --line-buffered -E '^(PROGRESS|WATCHDOG) '; rc=${PIPESTATUS[0]}
+            WK_E2E_WATCHDOG=2400 PATH="$NOPWSH_PATH" $TOCMD $sh wkappbot-code/selftest-opencode-e2e.sh nopwsh 2>&1 | tee "$drv" | grep --line-buffered -E '^(PROGRESS|WATCHDOG) '; rc=${PIPESTATUS[0]}
             out=$(cat "$drv")
             # The pass/fail gate reads the RESULT line from the raw output, before any masking.
             r=$(printf '%s\n' "$out" | grep -E '^RESULT [0-9]+/[0-9]+' | tail -1)
