@@ -98,6 +98,13 @@
             android:name=".EyeOverlayService"
             android:exported="false" />
 
+        <!-- Restore the owner-approved fixed connection after same-signer APK updates. -->
+        <receiver android:name=".AppReplacedReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Target of the PendingIntent passed to PackageInstaller.Session.commit() in
              UpdateManager; the system alone invokes it, never another app or an external intent. -->
         <receiver android:name=".UpdateInstallReceiver" android:exported="false" />
