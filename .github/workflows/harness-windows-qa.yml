@@ -1826,3 +1826,5 @@ jobs:
           { echo "### $LEG_ID: respawned, network"; echo "$NET_WHY"; echo "fresh run: leg=$LEG_ID respawn=$next parent=$PARENT"; } >> "$GITHUB_STEP_SUMMARY"
 
 # qa trigger for kih fix to the wkgrdb uninstall sweep
+
+# qa rerun on the pinned kih head
