@@ -1,0 +1,36 @@
+name: qa-cn-diag
+# Throwaway diagnostic for kih selftest-core-newest cn5/cn6 on macOS. Runs only on the qa/kih-cn-diag branch.
+on:
+  push:
+    branches: [qa/kih-cn-diag]
+  workflow_dispatch:
+jobs:
+  cn-diag:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: 'main', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: tools and plain selftest
+        working-directory: kih/wkappbot-code
+        run: |
+          set +e
+          echo "uname: $(uname -a)"; which curl; curl --version | head -3; curl -V | grep -i protocols
+          echo "bash: $(bash --version | head -1)"
+          node selftest-core-newest.mjs 2>&1 | cut -c1-500
+          echo "selftest rc=$?"
+      - name: repro the acquire by hand with a file mock
+        working-directory: kih/wkappbot-code
+        run: |
+          set +e
+          R=$(mktemp -d /tmp/wk-cn-diag-XXXX); mkdir -p "$R/lib" "$R/rel" "$R/d"
+          cp lib/wk-bin-acquire.sh "$R/lib/"
+          printf '#!/bin/sh\necho new\n' > "$R/rel/wkappbot-darwin-arm64"
+          H=$(shasum -a 256 "$R/rel/wkappbot-darwin-arm64" | cut -d' ' -f1)
+          printf '%s  wkappbot-darwin-arm64\n' "$H" > "$R/rel/SHA256SUMS"
+          printf '#!/bin/sh\necho old\n' > "$R/d/wkappbot"; chmod +x "$R/d/wkappbot"
+          echo "== curl by hand"; curl -fsSL -m 20 "file://$R/rel/wkappbot-darwin-arm64" -o "$R/out1"; echo "curl rc=$?"
+          echo "== acquire"; WK_BIN_BASE="file://$R/rel" WK_BIN_TIMEOUT=20 bash -x "$R/lib/wk-bin-acquire.sh" acquire --dest "$R/d/wkappbot" 2>&1 | tail -40 | cut -c1-400
+          echo "acquire rc=${PIPESTATUS[0]}"
