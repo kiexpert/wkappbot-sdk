@@ -50,6 +50,7 @@ object UpdateManager {
     private const val KEY_LATEST_VERSION_CODE = "latestVersionCode"
     private const val KEY_LATEST_VERSION_NAME = "latestVersionName"
     private const val KEY_LAST_ERROR = "lastError"
+    private const val KEY_OPEN_AFTER_UPDATE = "openAfterUpdate"
     private const val KEY_DEBUG_BASE_URL = "debugBaseUrlOverride"
 
     private const val RELEASES_API = "https://api.github.com/repos/kiexpert/wkappbot-sdk/releases/tags/android-appbot-v0.1.0-debug"
@@ -122,6 +123,18 @@ object UpdateManager {
             return
         }
         checkNow(ctx, force = true)
+    }
+
+    /** A successful same-package replacement can consume this once, without persisting a launch loop. */
+    fun consumeOpenAfterUpdate(ctx: Context): Boolean {
+        val p = prefs(ctx)
+        val requested = p.getBoolean(KEY_OPEN_AFTER_UPDATE, false)
+        if (requested) p.edit().remove(KEY_OPEN_AFTER_UPDATE).commit()
+        return requested
+    }
+
+    fun clearOpenAfterUpdate(ctx: Context) {
+        prefs(ctx).edit().remove(KEY_OPEN_AFTER_UPDATE).commit()
     }
 
     /** [UpdateInstallReceiver]'s own callback once the system reports the install's real outcome. */
@@ -268,7 +281,15 @@ object UpdateManager {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
             installPhase = InstallPhase.AWAITING_CONFIRMATION
-            session.commit(pi.intentSender)
+            // Only an owner-approved in-app install may request opening the UI afterwards.
+            // This survives the process being killed by PackageManager.
+            check(prefs(ctx).edit().putBoolean(KEY_OPEN_AFTER_UPDATE, true).commit())
+            try {
+                session.commit(pi.intentSender)
+            } catch (e: Exception) {
+                clearOpenAfterUpdate(ctx)
+                throw e
+            }
         }
     }
 }

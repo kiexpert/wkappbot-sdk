@@ -121,11 +121,15 @@ class McpServer : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            // The notification's Stop button is the owner kill switch.
+            // Prevent a later package replacement or sticky restart from reconnecting.
+            DeviceBridge.setOwnerEnabled(this, false)
             stopSelf()
             return START_NOT_STICKY
         }
         startForegroundCompat()
         if (!running) startServer()
+        if (DeviceBridge.ownerEnabled(this)) DeviceBridge.start(this)
         return START_STICKY
     }
 
@@ -149,7 +153,13 @@ class McpServer : Service() {
         val stopPi = android.app.PendingIntent.getService(
             this, 0, stopIntent, android.app.PendingIntent.FLAG_IMMUTABLE
         )
+        val openPi = android.app.PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
         val n: Notification = Notification.Builder(this, CHANNEL_ID)
+            .setContentIntent(openPi)
             .setContentTitle("WKAppBot MCP on 127.0.0.1:$PORT")
             .setContentText("Tap Stop to disconnect all models")
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
