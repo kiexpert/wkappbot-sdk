@@ -800,6 +800,8 @@ jobs:
             printf '%s\n' "$out" | grep -E '^(PASS|FAIL|SKIP|CASE|RESULT)' | head -80
             # The driver's install and u1-uninstall diagnostics (printed only when those cases fail), already masked above.
             printf '%s\n' "$out" | grep -E '^(INSTALL-LOG|INSTALL-PATH|INSTALL-PREREQ|PRE-[A-Z-]+|POST-[A-Z-]+|STATE-FILES|WORKER-REC|WORKER-LOG|UNLOG-[A-Z]+) ' | head -80
+            # The whole uninstall.log (the driver prints it indented by two spaces after "uninstall rc N:"), so the per-step "uninstall step ... at N ms" marks show where the time goes.
+            printf '%s\n' "$out" | grep -E '^(uninstall rc [0-9]+:|  (uninstall|shim|links|settings|hooksPath|harness|push-gate|config|remove|bin)[ :])' | head -120
             set -- $r
             [ "$rc" = 0 ] && [ -n "$r" ] && [ "${2%%/*}" = "${2##*/}" ] || { fail=1; echo "-- last lines:"; printf '%s\n' "$out" | grep -v 'DROP ' | tail -20; }
             # Driver case blocks ("--- case <name>" + up to 8 lines: MOCK-DONE / guard refusal text) for diagnosis.
