@@ -139,3 +139,5 @@
 1.0.13
 # 1.0.14: kih main fa0f8689938670d63e2b3946e965ad023f3247bd (PRs 623 to 637; a first install no longer probes the Eye on Windows, selftest 8/8, gate-12 mode-qa equal to 1.0.13; JS-only PreToolUse verdict 1942 ms to about 190 ms, Eye hand-off after a core swap, install and update refresh the AppBot core to the newest release, hook-row relay fix with the independent review finding fixed; parity --all 3301/3301, wkappbot-code selftest 493/493; spokesman order relaying the owner, green-gated release pre-approved 2026-11-08)
 1.0.14
+# 1.0.15: kih main fd6da705c3c34925d572a2630cbc0f50d6fc8aac (approval line from scripts/npm-approve-line.sh)
+1.0.15
