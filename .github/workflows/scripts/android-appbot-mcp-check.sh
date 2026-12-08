@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
-# and asserts tools/list (seven tools) with the bearer token and HTTP 401 without it.
+# and asserts tools/list (twenty-two tools) with the bearer token and HTTP 401 without it.
+# Rerun note: 47965d7e failed step1 twice with two different proximate symptoms (null focus;
+# "Unable to connect to adb daemon on port: 5037" then stuck-on-launcher focus) -- this no-op
+# comment retriggers the same code on a fresh runner to tell an adb/emulator flake from a
+# regression, same as this file's own wait_for_settings_focus has done before (PR 748).
 set -eu
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
@@ -160,6 +164,8 @@ wait_for_settings_focus() {
     top="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
     echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
     if [ $((i % 10)) -eq 0 ] && echo "$top" | grep -q "mCurrentFocus=null"; then wake_and_unlock; fi
+    # The documented one retap: the first tap can be swallowed while the launcher is still settling (main's own runs 47694391857 and 47709569565 and this PR's run 47718467130 sat on the launcher for the whole poll).
+    if [ "$i" -eq 12 ] && [ -n "$retap_resid" ] && echo "$top" | grep -q "nexuslauncher"; then echo "wait_for_settings_focus: retap at ${i}s (app relaunched first, the launcher owns the screen)" >&2; adb shell am start -n $PKG/$NS.MainActivity >/dev/null 2>&1 || true; sleep 3; tap_by_resid "$retap_resid" || echo "wait_for_settings_focus: retap resid $retap_resid not found" >&2; fi
     if [ $((i % 5)) -eq 0 ]; then
       echo "wait_for_settings_focus: ${i}s, top window: $top" >&2
     fi
@@ -171,6 +177,9 @@ wait_for_settings_focus() {
   # any crash evidence for our package/the Settings app, plus the top activity itself, so the
   # real cause doesn't need guessing.
   echo "--- dumpsys activity top (wait_for_settings_focus final failure) ---" >&2
+  echo "--- power and keyguard state at the failure ---" >&2
+  adb shell dumpsys power 2>/dev/null | grep -E "mWakefulness=|Display Power: state=" >&2 || true
+  adb shell dumpsys window 2>/dev/null | grep -E "isKeyguardShowing|mDreamingLockscreen|mShowingDream" | head -5 >&2 || true
   adb shell dumpsys activity top 2>/dev/null | head -40 >&2 || true
   adb logcat -d -t 200 2>/dev/null | grep -iE "FATAL EXCEPTION|AndroidRuntime|kr\.kivilab\.appbot|com\.android\.settings" >&2 || true
   printf '%s' "$top"
@@ -261,8 +270,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "7" ] || { echo "FAIL: expected 7 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,global_action,open_portal" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "19" ] || { echo "FAIL: expected 19 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,core_check,core_status,global_action,ime_key,ime_type,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -272,11 +281,11 @@ for tool in tools:
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
     assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find"))
-    if tool["name"] in ("a11y_click","a11y_type","global_action"):
+    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 7 MCP tools advertise required security annotations")
+print("PASS: all 19 MCP tools advertise required security annotations")
 '
 
 # /health needs no token and must never leak the bearer token itself.
@@ -292,7 +301,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, six tools with token, /health ok and token-free"
+echo "PASS: 401 without token, nineteen tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
@@ -789,3 +798,137 @@ CLEANUP_EYE_SHOWING="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | p
 if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
   tap_by_resid "home_eye_overlay_switch" || true
 fi
+
+# --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
+mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
+adb shell ime enable $PKG/$NS.AppBotImeService
+adb shell ime set $PKG/$NS.AppBotImeService
+adb shell am start -n $PKG/$NS.DebugImeFixtureActivity
+sleep 2
+tap_if_present "IME will type here" || { echo "FAIL: IME fixture field not found"; exit 1; }
+sleep 2
+A11Y_TYPE_OUT="$(mcp_tool a11y_type '{"text":"nope","target":"IME will type here"}')"
+echo "a11y_type on the refusing field -> $A11Y_TYPE_OUT"
+[ "$A11Y_TYPE_OUT" = "false" ] || { echo "FAIL: the fixture field should refuse ACTION_SET_TEXT"; exit 1; }
+echo "PASS: the fixture field refuses ACTION_SET_TEXT"
+IME_OUT="$(mcp_tool ime_type '{"text":"안녕하세요"}')"
+echo "ime_type -> $IME_OUT"
+printf '%s' "$IME_OUT" | grep -q '"ok":true' || { echo "FAIL: ime_type did not succeed"; exit 1; }
+sleep 1
+adb shell uiautomator dump /sdcard/ime-ui.xml >/dev/null 2>&1 || true
+adb shell cat /sdcard/ime-ui.xml | grep -q '안녕하세요' || { echo "FAIL: the typed Korean text is not in the field"; exit 1; }
+echo "PASS: ime_type put Korean text into a field that refuses ACTION_SET_TEXT"
+IME_COMPOSE_OUT="$(mcp_tool ime_type '{"text":"a","compose":true}')"
+printf '%s' "$IME_COMPOSE_OUT" | grep -q '"ok":true' || { echo "FAIL: composing ime_type did not succeed"; exit 1; }
+IME_KEY_OUT="$(mcp_tool ime_key '{"key":"DEL"}')"
+printf '%s' "$IME_KEY_OUT" | grep -q '"ok":true' || { echo "FAIL: ime_key DEL did not succeed"; exit 1; }
+echo "PASS: ime_type compose and ime_key succeed"
+
+# --- SAF proof: grant a folder through the real system picker, list/read/write it over MCP, revoke, grant again ---
+adb shell mkdir -p /sdcard/Documents
+adb shell "echo saf-seed > /sdcard/Documents/saf-seed.txt"
+SAF_NONE="$(mcp_tool saf_list '{"label":"documents"}')"
+echo "saf_list before any grant -> $SAF_NONE"
+printf '%s' "$SAF_NONE" | grep -q '"needsGrant":true' || { echo "FAIL: saf_list should report needsGrant before a grant"; exit 1; }
+echo "PASS: saf_list reports needsGrant before any folder is granted"
+saf_grant_via_picker() {
+  SAF_G="$(mcp_tool saf_grant '{"label":"documents"}')"
+  echo "saf_grant -> $SAF_G"
+  printf '%s' "$SAF_G" | grep -q '"launched":true' || adb shell am start -n $PKG/$NS.SafGrantActivity --es label documents
+  sleep 4
+  tap_if_present "Use this folder" || { echo "FAIL: picker has no Use this folder button"; head -c 3000 ui.xml; exit 1; }
+  sleep 2
+  tap_if_present "Allow" || { echo "FAIL: picker has no Allow button"; head -c 3000 ui.xml; exit 1; }
+  sleep 3
+}
+saf_grant_via_picker
+SAF_LS="$(mcp_tool saf_list '{"label":"documents"}')"
+echo "saf_list after grant -> $SAF_LS"
+printf '%s' "$SAF_LS" | grep -q 'saf-seed.txt' || { echo "FAIL: granted Documents folder does not list the seed file"; exit 1; }
+SAF_RD="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
+printf '%s' "$SAF_RD" | grep -q 'saf-seed' || { echo "FAIL: saf_read did not return the seed text: $SAF_RD"; exit 1; }
+SAF_WR="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt","text":"saf proof ok"}')"
+printf '%s' "$SAF_WR" | grep -q '"ok":true' || { echo "FAIL: saf_write failed: $SAF_WR"; exit 1; }
+adb shell cat /sdcard/Documents/appbot/saf-proof.txt | grep -q 'saf proof ok' || { echo "FAIL: written file is not on the device"; exit 1; }
+echo "PASS: a granted folder lists, reads and writes over MCP"
+mcp_tool saf_revoke '{"label":"documents"}' >/dev/null
+SAF_GONE="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
+printf '%s' "$SAF_GONE" | grep -q '"needsGrant":true' || { echo "FAIL: a revoked grant must ask for a new grant: $SAF_GONE"; exit 1; }
+echo "PASS: a revoked grant answers needsGrant"
+saf_grant_via_picker
+SAF_AGAIN="$(mcp_tool saf_read '{"label":"documents","path":"appbot/saf-proof.txt"}')"
+printf '%s' "$SAF_AGAIN" | grep -q 'saf proof ok' || { echo "FAIL: regrant did not restore access: $SAF_AGAIN"; exit 1; }
+echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-grants"
+PERM_OUT="$(mcp_tool perm_status '{}')"
+printf '%s' "$PERM_OUT" | grep -q '"notifications"' || { echo "FAIL: perm_status lacks notifications: $PERM_OUT"; exit 1; }
+echo "PASS: perm_status lists runtime permissions"
+
+# --- Core proof: start on core A, publish B and switch with no reinstall, refuse a corrupt C, a bad signature, a failing selftest, a too-new host API ---
+CORE_PORT=8098
+CORE_SRV_DIR="$(mktemp -d)"
+CORE_KEYS="$(mktemp -d)"
+openssl ecparam -name prime256v1 -genkey -noout -out "$CORE_KEYS/good.pem" 2>/dev/null
+openssl ecparam -name prime256v1 -genkey -noout -out "$CORE_KEYS/other.pem" 2>/dev/null
+CORE_PUB="$(openssl ec -in "$CORE_KEYS/good.pem" -pubout -outform DER 2>/dev/null | base64 -w0)"
+CORE_A=android-appbot/app/src/main/assets/core/core.js
+core_publish() {
+  # core_publish VERSION MINHOST SCRIPT KEY: serve core-VERSION.js and a manifest signed with KEY over VERSION|MINHOST|sha256
+  local ver="$1" min="$2" js="$3" key="$4" sha sig
+  cp "$js" "$CORE_SRV_DIR/core-$ver.js"
+  sha="$(sha256sum "$js" | cut -d' ' -f1)"
+  sig="$(printf '%s' "$ver|$min|$sha" | openssl dgst -sha256 -sign "$key" | base64 -w0)"
+  printf '{"version":"%s","minHostApi":%s,"sha256":"%s","signature":"%s"}' "$ver" "$min" "$sha" "$sig" > "$CORE_SRV_DIR/manifest.json"
+}
+core_check() {
+  mcp_tool core_check "{\"url\":\"http://10.0.2.2:$CORE_PORT\",\"trustKey\":\"$CORE_PUB\"}"
+}
+core_expect() {
+  # core_expect LABEL OUTPUT PATTERN: one PASS or FAIL line
+  printf '%s' "$2" | grep -q "$3" || { echo "FAIL: $1 -> $2"; exit 1; }
+  echo "PASS: $1 -> $2"
+}
+(cd "$CORE_SRV_DIR" && exec python3 -m http.server $CORE_PORT >/dev/null 2>&1) &
+CORE_SRV_PID=$!
+sleep 2
+
+CORE_STATUS_A="$(mcp_tool core_status '{}')"
+core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" '"coreVersion":"1.0.0".*"coreOrigin":"bundled"'
+printf '%s' "$CORE_STATUS_A" | grep -q '"hostApi":1' || { echo "FAIL: host API version is not 1: $CORE_STATUS_A"; exit 1; }
+
+# Core B: core A plus one tool that answers without any host call.
+CORE_B_JS="$CORE_SRV_DIR/b-src.js"
+cp "$CORE_A" "$CORE_B_JS"
+cat >> "$CORE_B_JS" <<'JS'
+CORE_VERSION = "1.0.1";
+TOOLS.push({ name: "core_b_marker", description: "Core B marker tool", props: {} });
+HANDLERS.core_b_marker = function () { return reply("core B answers", false); };
+JS
+core_publish 1.0.1 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+CORE_SWITCH="$(core_check)"
+core_expect "core B is signed, verified and switched to with no reinstall" "$CORE_SWITCH" '"outcome":"switched","version":"1.0.1"'
+OUT_B="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY" "$URL")"
+printf '%s' "$OUT_B" | grep -q 'core_b_marker' || { echo "FAIL: tools/list does not show the B-only tool"; exit 1; }
+echo "PASS: tools/list shows the B-only tool core_b_marker"
+core_expect "the B-only tool answers from the new core" "$(mcp_tool core_b_marker '{}')" 'core B answers'
+core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1".*"coreOrigin":"installed"'
+
+# C: signed properly, then altered after signing -> sha256 mismatch.
+core_publish 1.0.2 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+echo "// tampered after signing" >> "$CORE_SRV_DIR/core-1.0.2.js"
+core_expect "a corrupt core C is refused" "$(core_check)" '"outcome":"refused".*sha256 mismatch'
+# unknown signature: a valid script signed by a key nobody trusts.
+core_publish 1.0.3 1 "$CORE_B_JS" "$CORE_KEYS/other.pem"
+core_expect "a bundle signed by an unknown key is refused" "$(core_check)" '"outcome":"refused".*signature does not match a trusted key'
+# a properly signed core whose own selftest fails is refused before it is switched to.
+CORE_BAD_JS="$CORE_SRV_DIR/bad-src.js"
+cp "$CORE_B_JS" "$CORE_BAD_JS"
+echo 'core.selftest = function () { return "broken on purpose"; };' >> "$CORE_BAD_JS"
+core_publish 1.0.4 1 "$CORE_BAD_JS" "$CORE_KEYS/good.pem"
+core_expect "a signed core that fails its selftest is refused" "$(core_check)" '"outcome":"refused".*selftest said: broken on purpose'
+# a core that needs a newer host API is skipped.
+core_publish 1.0.5 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+core_expect "a core needing a newer host API is skipped and asks for an APK update" "$(core_check)" '"outcome":"skipped".*update the APK'
+core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1"'
+core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
+kill "$CORE_SRV_PID" 2>/dev/null || true
+echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"

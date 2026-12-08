@@ -31,11 +31,15 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_SUCCESS -> {
                 UpdateManager.recordError(context, null)
                 UpdateManager.markInstallResult(success = true)
+                // The app process may be replaced before this callback arrives.
+                // The package-replaced receiver races safely on a one-shot persisted flag.
+                AppReplacedReceiver.reopenAfterOwnerUpdate(context)
             }
             else -> {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 UpdateManager.recordError(context, "install failed: status=$status message=$msg")
                 UpdateManager.markInstallResult(success = false)
+                UpdateManager.clearOpenAfterUpdate(context)
             }
         }
     }

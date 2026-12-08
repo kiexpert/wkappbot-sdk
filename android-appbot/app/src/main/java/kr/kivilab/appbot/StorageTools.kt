@@ -1,0 +1,52 @@
+package kr.kivilab.appbot
+
+import android.content.Context
+import org.json.JSONObject
+
+/**
+ * MCP tools for phone storage and runtime permissions (owner 2026-11-29 parity item 4): folder
+ * grants through the Storage Access Framework, list/read/write inside a granted folder, and
+ * one-tap runtime permission requests. McpServer only lists TOOLS and forwards to call().
+ */
+object StorageTools {
+    private fun str(desc: String) = JSONObject().put("type", "string").put("description", desc)
+
+    private val LABEL = str("Folder label: documents (default), downloads, or any name you choose")
+
+    /** name, description, input properties. */
+    val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
+        Triple("saf_grant", "Open the system folder picker once so the owner grants a folder (Documents or Download); the grant persists",
+            JSONObject().put("label", LABEL)),
+        Triple("saf_revoke", "Revoke a persisted folder grant; the next saf call asks for a new grant",
+            JSONObject().put("label", LABEL)),
+        Triple("saf_list", "List a granted folder, or the saved grants when no label is given; needsGrant true means call saf_grant",
+            JSONObject().put("label", LABEL).put("path", str("Slash path below the granted folder; empty = its root"))),
+        Triple("saf_read", "Read a text file (UTF-8, first 256 KiB) from a granted folder",
+            JSONObject().put("label", LABEL).put("path", str("Slash path of the file"))),
+        Triple("saf_write", "Write a text file (UTF-8) into a granted folder, creating folders; replaces existing content",
+            JSONObject().put("label", LABEL).put("path", str("Slash path of the file")).put("text", str("File content"))),
+        Triple("perm_status", "Show granted, denied or not_required for notifications and media read permissions", JSONObject()),
+        Triple("perm_request", "Open the one-tap system dialog for a runtime permission: notifications, media_images, media_video, media_audio",
+            JSONObject().put("name", str("notifications, media_images, media_video or media_audio"))),
+    )
+
+    val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
+
+    /** Tools that change stored data or grants. */
+    val DESTRUCTIVE: Set<String> = setOf("saf_write", "saf_revoke")
+
+    /** JSON text for a storage tool, or null when the name is not one of them. */
+    fun call(ctx: Context, name: String, a: JSONObject): String? {
+        val label = a.optString("label").ifBlank { "documents" }.lowercase()
+        return when (name) {
+            "saf_grant" -> SafStore.launchGrant(ctx, label)
+            "saf_revoke" -> SafStore.revoke(ctx, label)
+            "saf_list" -> if (a.optString("label").isBlank()) SafStore.grants(ctx) else SafStore.list(ctx, label, a.optString("path"))
+            "saf_read" -> SafStore.read(ctx, label, a.optString("path"))
+            "saf_write" -> SafStore.write(ctx, label, a.optString("path"), a.optString("text"))
+            "perm_status" -> DevicePerms.status(ctx)
+            "perm_request" -> DevicePerms.launchRequest(ctx, a.optString("name"))
+            else -> null
+        }
+    }
+}

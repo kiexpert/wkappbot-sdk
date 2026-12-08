@@ -59,6 +59,20 @@ object DeviceBridgeKeys {
 /** Explicit user opt-in. Outgoing TLS WebSocket; no named tunnel, inbound port or automatic
  * remote activation on process restart. Existing local McpServer owns OAuth and all tool calls. */
 object DeviceBridge {
+    // Owner consent survives a same-package, same-signer APK replacement.
+    // Never infer consent from a working device key or an OAuth session.
+    private const val PREFS = "appbot_device_bridge"
+    private const val KEY_OWNER_ENABLED = "owner_enabled"
+
+    fun ownerEnabled(ctx: Context): Boolean =
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getBoolean(KEY_OWNER_ENABLED, false)
+
+    fun setOwnerEnabled(ctx: Context, enabled: Boolean) {
+        check(ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putBoolean(KEY_OWNER_ENABLED, enabled).commit())
+    }
+
     private const val ENDPOINT = "wss://wkappbot-mcp.kiexpert.workers.dev/device/connect"
     private const val ISSUER = "https://wkappbot-mcp.kiexpert.workers.dev"
     private const val MAX_BODY = 1_048_576

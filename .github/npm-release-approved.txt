@@ -133,3 +133,13 @@
 1.0.10
 # 1.0.11: kih main 75802018cf61dd8957286f77d25b3328ab50616d (approval line from scripts/npm-approve-line.sh)
 1.0.11
+# 1.0.12: kih main 07d62a77f6953d31317585bde51be7e3e6660d3b (PRs 609 to 613; clean-HOME gates 1-11 PASS and mode-qa 35/35 on the packed tarball, review sectors PASS; spokesman order relaying the owner, green-gated release pre-approved 2026-11-08)
+1.0.12
+# 1.0.13: kih main 091c42a042ea3c335812fdde54d5d77e47d44847 (PRs 610 to 623; clean-HOME gates 1-11 PASS and mode-qa 35/35 on the packed tarball, SDK parity legs green in run 47678292902, review sectors PASS with two misreads disproved; spokesman order relaying the owner, green-gated release pre-approved 2026-11-08)
+1.0.13
+# 1.0.14: kih main fa0f8689938670d63e2b3946e965ad023f3247bd (PRs 623 to 637; a first install no longer probes the Eye on Windows, selftest 8/8, gate-12 mode-qa equal to 1.0.13; JS-only PreToolUse verdict 1942 ms to about 190 ms, Eye hand-off after a core swap, install and update refresh the AppBot core to the newest release, hook-row relay fix with the independent review finding fixed; parity --all 3301/3301, wkappbot-code selftest 493/493; spokesman order relaying the owner, green-gated release pre-approved 2026-11-08)
+1.0.14
+# 1.0.15: kih main fd6da705c3c34925d572a2630cbc0f50d6fc8aac (approval line from scripts/npm-approve-line.sh)
+1.0.15
+# 1.0.16: kih main c5afc087613b6de7b91d4565d887f48c09e479e9 (approval line from scripts/npm-approve-line.sh)
+1.0.16

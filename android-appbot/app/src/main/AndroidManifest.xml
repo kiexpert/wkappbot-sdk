@@ -8,6 +8,14 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Normal permission (auto-granted once declared); lets the SAF-grant notification actually
+         pop the picker to the foreground on API 29+ instead of silently waiting for a tap. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- Media read for the phone-parity storage tools (perm_request asks in context, one tap). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <application
         android:label="@string/app_name"
@@ -40,6 +48,19 @@
             </intent-filter>
         </activity>
 
+        <!-- Hop to the system folder picker for the saf_grant tool; the debug variant exports it
+             so the emulator test can start it from adb when the background start is refused. -->
+        <activity
+            android:name=".SafGrantActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
+
+        <!-- One-tap runtime permission dialog for the perm_request tool. -->
+        <activity
+            android:name=".PermRequestActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
+
         <service
             android:name=".AppBotA11yService"
             android:exported="true"
@@ -51,6 +72,18 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/a11y_config" />
+        </service>
+
+        <service
+            android:name=".AppBotImeService"
+            android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
         </service>
 
         <service
@@ -67,6 +100,13 @@
         <service
             android:name=".EyeOverlayService"
             android:exported="false" />
+
+        <!-- Restore the owner-approved fixed connection after same-signer APK updates. -->
+        <receiver android:name=".AppReplacedReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Target of the PendingIntent passed to PackageInstaller.Session.commit() in
              UpdateManager; the system alone invokes it, never another app or an external intent. -->

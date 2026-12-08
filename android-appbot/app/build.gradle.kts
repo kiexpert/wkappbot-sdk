@@ -102,6 +102,8 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
     // Owner-initiated TLS WebSocket for fixed Cloudflare Worker, with ping and reconnect.
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Embedded JS engine for the updatable core (CoreRuntime.kt); QuickJS is not thread safe, so each core owns one thread.
+    implementation("app.cash.quickjs:quickjs-android:0.9.2")
 
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.compose.material3:material3")

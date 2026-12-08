@@ -38,6 +38,13 @@ jobs:
       - name: Copy static skill-browser pages into build output
         run: cp -r docs/skills docs/.vitepress/dist/skills
 
+      - name: Publish the bundled AppBot core update channel
+        # CoreHost.DEFAULT_UPDATE_URL points release builds at <pages>/core/manifest.json for
+        # core_check; without this the check 404s. Mirrors the exact signed bundle already shipped
+        # inside the public APK (same version as the running core -> checkNow reports "uptodate",
+        # never a swap of code that was not already in the signed app).
+        run: cp -r android-appbot/app/src/main/assets/core docs/.vitepress/dist/core
+
       - uses: actions/configure-pages@1f0c5cde4bc74cd7e1254d0cb4de8d49e9068c7d  # v4
 
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa  # v3

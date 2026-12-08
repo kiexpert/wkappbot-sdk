@@ -1,5 +1,6 @@
 package kr.kivilab.appbot.ui
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -24,17 +25,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kr.kivilab.appbot.CoreHost
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.UpdateManager
 
@@ -57,6 +61,7 @@ fun SettingsScreen(
     chatGptPairingSeconds: Long,
     onGenerateChatGptCode: () -> Unit,
     onRevokeChatGpt: () -> Unit,
+    deviceBridgeEnabled: Boolean,
     deviceBridgeState: String,
     deviceBridgeId: String,
     deviceBridgeError: String?,
@@ -100,8 +105,9 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { ConnectionInfoCard(endpoint, eventsEndpoint) }
+            item { CoreCard() }
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
-            item { DeviceBridgeCard(deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
+            item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
             items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
             item { AddTokenCard(onAddToken) }
@@ -133,6 +139,7 @@ fun SettingsScreen(
 
 @Composable
 private fun DeviceBridgeCard(
+    enabled: Boolean,
     state: String,
     id: String,
     error: String?,
@@ -143,7 +150,7 @@ private fun DeviceBridgeCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Cloudflare 고정 연결", style = MaterialTheme.typography.titleMedium)
             Text("기기 ID: $id", modifier = Modifier.testTag("device_bridge_id"))
-            Text("연결 상태: $state", modifier = Modifier.testTag("device_bridge_state"))
+            Text("고정 연결: ${if (enabled) "유지" else "꺼짐"} / 상태: $state", modifier = Modifier.testTag("device_bridge_state"))
             error?.let { Text("연결 오류: $it", style = MaterialTheme.typography.bodySmall) }
             Text("고정 주소: https://wkappbot-mcp.kiexpert.workers.dev/mcp",
                  style = MaterialTheme.typography.bodySmall)
@@ -152,11 +159,11 @@ private fun DeviceBridgeCard(
             Button(onClick = onCopyKey, modifier = Modifier.testTag("device_bridge_copy_key")) {
                 Text("기기 연결키 복사")
             }
-            Button(onClick = { onToggle(state == "OFF" || state == "ERROR") },
+            Button(onClick = { onToggle(!enabled) },
                    modifier = Modifier.testTag("device_bridge_toggle")) {
-                Text(if (state == "OFF" || state == "ERROR") "고정 연결 시작" else "고정 연결 중지")
+                Text(if (enabled) "고정 연결 중지" else "고정 연결 시작")
             }
-            Text("원격 접근은 이 버튼을 누른 후에만 시작하며 MCP 서버 중지 시 함께 종료됩니다.",
+            Text("원격 연결은 명시적으로 켠 경우에만 업데이트 후 다시 연결됩니다. MCP 서버 중지 시 자동 복원도 해제됩니다.",
                  style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -375,4 +382,34 @@ private fun StatusCard(statusJsonText: String, onCheckStatus: () -> Unit, onCopy
             SelectionContainer { Text(statusJsonText, style = MaterialTheme.typography.bodySmall) }
         }
     }
+}
+
+/** Host API and core versions with a check-now button: the core updates by a signed package, never by reinstalling the APK. */
+@Composable
+private fun CoreCard() {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf("Core: loading") }
+    LaunchedEffect(Unit) { text = coreLine(ctx) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Core update", style = MaterialTheme.typography.titleMedium)
+            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("core_versions_text"))
+            Button(
+                onClick = {
+                    text = "Core: checking"
+                    Thread {
+                        CoreHost.checkNow(ctx.applicationContext, null, null)
+                        text = coreLine(ctx)
+                    }.start()
+                },
+                modifier = Modifier.testTag("core_check_button"),
+            ) { Text("Check core now") }
+        }
+    }
+}
+
+private fun coreLine(ctx: Context): String {
+    val s = CoreHost.status(ctx)
+    val last = s.optJSONObject("lastCheck")?.optString("outcome") ?: "never"
+    return "Host API " + s.optInt("hostApi") + ", core " + s.optString("coreVersion") + " (" + s.optString("coreOrigin") + "), last check: " + last
 }

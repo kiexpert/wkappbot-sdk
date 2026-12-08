@@ -63,6 +63,7 @@ class MainActivity : ComponentActivity() {
     private var notifGranted by mutableStateOf(false)
     private var installUnknownApps by mutableStateOf(false)
     private var mcpRunning by mutableStateOf(false)
+    private var deviceBridgeEnabled by mutableStateOf(false)
     private var deviceBridgeState by mutableStateOf("OFF")
     private var deviceBridgeId by mutableStateOf("")
     private var deviceBridgeError by mutableStateOf<String?>(null)
@@ -102,9 +103,20 @@ class MainActivity : ComponentActivity() {
         applyDebugIntentOverrides(intent)
         scheduleUpdateChecks()
         UpdateManager.checkNow(this)
+        scheduleCoreUpdateChecks()
+        // Delayed, not fired straight from onCreate: this check's own network timeout (CoreHost's
+        // 8s connect / 15s read) would otherwise run concurrently with UpdateManager's own
+        // just-above and with the UI still settling from a cold start -- extra thread/socket
+        // contention right when a CI emulator is already tightest on resources.
+        mainHandler.postDelayed({ CoreHost.checkNowAsync(this) }, 5000)
         a11yWizardStep1Visited = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_A11Y_WIZARD_STEP1_VISITED, false)
         refreshAll()
+        // A same-signer update kills this process and its foreground service.
+        // Restore only the owner's previously enabled fixed bridge.
+        if (DeviceBridge.ownerEnabled(this) && McpServer.instance == null) {
+            startForegroundService(Intent(this, McpServer::class.java))
+        }
         // An already-set-up device must never see the wizard (or its "완료" banner) pop up on a
         // plain cold start -- only a device that is actually mid-setup needs it.
         a11yWizardDismissed = a11yEnabled
@@ -143,6 +155,7 @@ class MainActivity : ComponentActivity() {
                             chatGptPairingSeconds = chatGptPairingSeconds,
                             onGenerateChatGptCode = ::generateChatGptCode,
                             onRevokeChatGpt = ::revokeChatGpt,
+                            deviceBridgeEnabled = deviceBridgeEnabled,
                             deviceBridgeState = deviceBridgeState,
                             deviceBridgeId = deviceBridgeId,
                             deviceBridgeError = deviceBridgeError,
@@ -242,6 +255,7 @@ class MainActivity : ComponentActivity() {
         notifGranted = DeviceChecks.hasNotificationPermission(this)
         installUnknownApps = DeviceChecks.canInstallUnknownApps(this)
         mcpRunning = McpServer.instance?.running == true
+        deviceBridgeEnabled = DeviceBridge.ownerEnabled(this)
         deviceBridgeState = DeviceBridge.state
         deviceBridgeError = DeviceBridge.lastError
         deviceBridgeId = DeviceBridgeKeys.id(this)
@@ -282,8 +296,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun onDeviceBridgeToggle(enabled: Boolean) {
+        // Persist only the owner's explicit choice, not a transient WebSocket status.
+        DeviceBridge.setOwnerEnabled(this, enabled)
         if (enabled) {
-            // Explicit remote enable; foreground MCP service is kept as the owner kill switch.
+            // Foreground MCP service remains the owner kill switch.
             if (McpServer.instance == null) {
                 startForegroundService(Intent(this, McpServer::class.java))
             }
@@ -504,5 +520,14 @@ class MainActivity : ComponentActivity() {
             .build()
         WorkManager.getInstance(this)
             .enqueueUniquePeriodicWork("appbot-update-check", ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    /** Same shape as [scheduleUpdateChecks], for the signed core (CoreHost) instead of the APK itself. */
+    private fun scheduleCoreUpdateChecks() {
+        val request = PeriodicWorkRequestBuilder<CoreUpdateCheckWorker>(6, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(this)
+            .enqueueUniquePeriodicWork("appbot-core-update-check", ExistingPeriodicWorkPolicy.KEEP, request)
     }
 }

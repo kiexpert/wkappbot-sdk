@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+# Core hot-swap proof on its own emulator: starts the debug APK, then proves core A to B with no reinstall, a corrupt C, an unknown signature,
+# a failing selftest and a too-new host API. Split from android-appbot-mcp-check.sh so the accessibility wizard flake cannot hide this proof.
+set -eu
+# Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
+# script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
+# runner to self-test it -- this script instead needs the emulator-runner job's adb and the
+# apk/*.apk this repo's own build-apk job produces; neither exists outside that job. No-op
+# successfully rather than fail self-test on an environment it was never meant to run in.
+if ! command -v adb >/dev/null 2>&1; then
+  echo "SKIP: no adb on PATH -- this script only runs inside the android-appbot-build.yml emulator-mcp job"
+  exit 0
+fi
+# This script only ever installs the debug APK (build-apk / assembleDebug); debug now carries its
+# own applicationIdSuffix (".debug", see app/build.gradle.kts) so it never collides with the
+# stable-signed release package on signature. PKG is the installed package (what adb pm/dumpsys/
+# run-as/appops/am -n's left side need); NS is the unsuffixed Kotlin/manifest namespace, which
+# applicationIdSuffix does NOT change -- component class names (am -n's right side, and the
+# accessibility-service id) must still resolve against NS, never PKG.
+PKG=kr.kivilab.appbot.debug
+NS=kr.kivilab.appbot
+APK="$(ls apk/*.apk | head -n 1)"
+
+# wake_and_unlock: the emulator screen can be off or behind the keyguard (PR 683 run e8dbfaa:
+# mCurrentFocus=null for the whole focus wait). Wake, dismiss the keyguard, keep the screen on.
+# Test-only; every adb call is non-fatal so a failed wake never aborts the check by itself.
+wake_and_unlock() {
+  echo "wake_and_unlock" >&2
+  adb shell input keyevent KEYCODE_WAKEUP || true
+  adb shell wm dismiss-keyguard || true
+  adb shell svc power stayon true || true
+  adb shell settings put system screen_off_timeout 2147483647 || true
+  sleep 2
+}
+adb wait-for-device
+# shellcheck source=android-appbot-anr-guard.sh
+source "$(dirname "$0")/android-appbot-anr-guard.sh"
+anr_guard_settle
+adb install -r "$APK"
+adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
+
+tap_by_resid() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  coords="$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse("ui.xml")
+except Exception:
+    sys.exit(1)
+for n in tree.iter("node"):
+    if (n.get("resource-id") or "") == want:
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  [ -n "$coords" ] || return 1
+  adb shell input tap $coords
+}
+tap_by_resid_required() {
+  tap_by_resid "$1" && return 0
+  echo "FAIL: resource-id not found in UI: $1" >&2
+  echo "--- ui.xml ---" >&2
+  cat ui.xml >&2 2>/dev/null
+  exit 1
+}
+# dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
+# there 2026-11-29 (spokesman relay) since this script and android-appbot-dex-window-check.sh had
+# grown identical local copies, diverging only in a --display argument the shared version now
+# takes as an optional $1. See that file for the full escalation history.
+# First launch generates the per-install bearer token(s). Step 7 (per-AI identity) replaced the
+# single flat "token" prefs entry with a "named_tokens" JSON array (ClientSessions.kt); take the
+# first entry's token, same as the app's own ClientSessions.ensureAtLeastOne() default.
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 5
+wake_and_unlock
+dismiss_anr_and_relaunch
+PREFS_XML="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
+TOKEN="$(printf '%s' "$PREFS_XML" | python3 -c "
+import sys, re, json, html
+xml = sys.stdin.read()
+m = re.search(r'name=\"named_tokens\">(.*?)</string>', xml, re.DOTALL)
+if not m:
+    sys.exit(0)
+tokens = json.loads(html.unescape(m.group(1)))
+print(tokens[0]['token'] if tokens else '', end='')
+")"
+[ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; echo "$PREFS_XML"; exit 1; }
+dismiss_anr_and_relaunch
+
+adb shell settings put secure enabled_accessibility_services $PKG/$NS.AppBotA11yService
+adb shell settings put secure accessibility_enabled 1
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 3
+dismiss_anr_and_relaunch
+# First launch shows a non-cancelable first-run consent screen; dismiss it (best-effort: it may
+# already be gone if this is a later launch of the singleTask activity, or was already dismissed
+# above for the accessibility wizard proof).
+tap_by_resid "consent_continue_button" || true
+sleep 1
+# step3Done (the real accessibility-enabled signal) is the wizard's one terminal gate for its own
+# "완료" screen -- not an AND across all 3 steps -- precisely so this adb shortcut (which
+# bypasses the step1/step2 UI flow entirely) still reaches it; see HomeScreen's own
+# AccessibilityWizardCard comment for why that's also correct on a real device, not just a
+# CI-only workaround.
+tap_by_resid_required "home_a11y_wizard_done_button"
+sleep 1
+tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
+echo "PASS: accessibility wizard is gone once its own done button is tapped"
+# McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
+tap_by_resid_required "home_mcp_switch"
+sleep 5
+adb forward tcp:8765 tcp:8765
+URL=http://127.0.0.1:8765/mcp
+BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
+# --- Core proof: start on core A, publish B and switch with no reinstall, refuse a corrupt C, a bad signature, a failing selftest, a too-new host API ---
+CORE_PORT=8098
+CORE_SRV_DIR="$(mktemp -d)"
+CORE_KEYS="$(mktemp -d)"
+openssl ecparam -name prime256v1 -genkey -noout -out "$CORE_KEYS/good.pem" 2>/dev/null
+openssl ecparam -name prime256v1 -genkey -noout -out "$CORE_KEYS/other.pem" 2>/dev/null
+CORE_PUB="$(openssl ec -in "$CORE_KEYS/good.pem" -pubout -outform DER 2>/dev/null | base64 -w0)"
+CORE_A=android-appbot/app/src/main/assets/core/core.js
+core_publish() {
+  # core_publish VERSION MINHOST SCRIPT KEY: serve core-VERSION.js and a manifest signed with KEY over VERSION|MINHOST|sha256
+  local ver="$1" min="$2" js="$3" key="$4" sha sig
+  cp "$js" "$CORE_SRV_DIR/core-$ver.js"
+  sha="$(sha256sum "$js" | cut -d' ' -f1)"
+  sig="$(printf '%s' "$ver|$min|$sha" | openssl dgst -sha256 -sign "$key" | base64 -w0)"
+  printf '{"version":"%s","minHostApi":%s,"sha256":"%s","signature":"%s"}' "$ver" "$min" "$sha" "$sig" > "$CORE_SRV_DIR/manifest.json"
+}
+core_check() {
+  mcp_tool core_check "{\"url\":\"http://10.0.2.2:$CORE_PORT\",\"trustKey\":\"$CORE_PUB\"}"
+}
+core_expect() {
+  # core_expect LABEL OUTPUT PATTERN: one PASS or FAIL line
+  printf '%s' "$2" | grep -q "$3" || { echo "FAIL: $1 -> $2"; exit 1; }
+  echo "PASS: $1 -> $2"
+}
+(cd "$CORE_SRV_DIR" && exec python3 -m http.server $CORE_PORT >/dev/null 2>&1) &
+CORE_SRV_PID=$!
+sleep 2
+
+CORE_STATUS_A="$(mcp_tool core_status '{}')"
+core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" '"coreVersion":"1.0.0".*"coreOrigin":"bundled"'
+printf '%s' "$CORE_STATUS_A" | grep -q '"hostApi":1' || { echo "FAIL: host API version is not 1: $CORE_STATUS_A"; exit 1; }
+
+# Core B: core A plus one tool that answers without any host call.
+CORE_B_JS="$CORE_SRV_DIR/b-src.js"
+cp "$CORE_A" "$CORE_B_JS"
+cat >> "$CORE_B_JS" <<'JS'
+CORE_VERSION = "1.0.1";
+TOOLS.push({ name: "core_b_marker", description: "Core B marker tool", props: {} });
+HANDLERS.core_b_marker = function () { return reply("core B answers", false); };
+JS
+core_publish 1.0.1 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+CORE_SWITCH="$(core_check)"
+core_expect "core B is signed, verified and switched to with no reinstall" "$CORE_SWITCH" '"outcome":"switched","version":"1.0.1"'
+OUT_B="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY" "$URL")"
+printf '%s' "$OUT_B" | grep -q 'core_b_marker' || { echo "FAIL: tools/list does not show the B-only tool"; exit 1; }
+echo "PASS: tools/list shows the B-only tool core_b_marker"
+core_expect "the B-only tool answers from the new core" "$(mcp_tool core_b_marker '{}')" 'core B answers'
+core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1".*"coreOrigin":"installed"'
+
+# C: signed properly, then altered after signing -> sha256 mismatch.
+core_publish 1.0.2 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+echo "// tampered after signing" >> "$CORE_SRV_DIR/core-1.0.2.js"
+core_expect "a corrupt core C is refused" "$(core_check)" '"outcome":"refused".*sha256 mismatch'
+# unknown signature: a valid script signed by a key nobody trusts.
+core_publish 1.0.3 1 "$CORE_B_JS" "$CORE_KEYS/other.pem"
+core_expect "a bundle signed by an unknown key is refused" "$(core_check)" '"outcome":"refused".*signature does not match a trusted key'
+# a properly signed core whose own selftest fails is refused before it is switched to.
+CORE_BAD_JS="$CORE_SRV_DIR/bad-src.js"
+cp "$CORE_B_JS" "$CORE_BAD_JS"
+echo 'core.selftest = function () { return "broken on purpose"; };' >> "$CORE_BAD_JS"
+core_publish 1.0.4 1 "$CORE_BAD_JS" "$CORE_KEYS/good.pem"
+core_expect "a signed core that fails its selftest is refused" "$(core_check)" '"outcome":"refused".*selftest said: broken on purpose'
+# a core that needs a newer host API is skipped.
+core_publish 1.0.5 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+core_expect "a core needing a newer host API is skipped and asks for an APK update" "$(core_check)" '"outcome":"skipped".*update the APK'
+core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1"'
+core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
+kill "$CORE_SRV_PID" 2>/dev/null || true
+echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
