@@ -81,9 +81,11 @@ object YoutubeSkipAd {
 
     private val SKIP_WORDS = listOf("skip ad", "skip ads", "skip", "건너뛰기", "광고 건너뛰기")
 
-    /** True for YouTube's skip control: text/desc starting with Skip / 건너뛰기, or a skip_ad view id. Pure, so fixture-testable. */
+    /** True for YouTube's skip control: text/desc starting with Skip / 건너뛰기, or a *skip_ad_button / *skip_button view id. Pure, so fixture-testable. */
     fun isSkipLabel(text: CharSequence?, desc: CharSequence?, viewId: String?): Boolean {
-        if (viewId != null && viewId.lowercase().contains("skip_ad")) return true
+        // Specific ids only: a broad "skip_ad" match also hits AppBot's own settings_skip_ad_switch and turns the feature off.
+        val id = viewId?.lowercase().orEmpty()
+        if (id.endsWith("skip_ad_button") || id.endsWith("skip_ads_button") || id.endsWith("skip_button")) return true
         return listOf(text, desc).any { c ->
             val t = c?.toString()?.trim()?.lowercase().orEmpty()
             t.isNotEmpty() && t.length <= 40 && SKIP_WORDS.any { t.startsWith(it) } && !t.startsWith("skip navigation")
