@@ -471,7 +471,73 @@ class McpServer : Service() {
         return out
     }
 
-    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, skill search|read|list, help, version"
+    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, " +
+        "file list|read|write|glob [--label name], skill search|read|list, help, version"
+
+    /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
+     *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
+     *  grant answers needsGrant exactly like a direct saf_list/saf_read/saf_write call would. */
+    private fun fileCliResult(verb: String, argv: List<String>): JSONObject {
+        var rest = argv.drop(2)
+        var label = "documents"
+        val li = rest.indexOfFirst { it.equals("--label", ignoreCase = true) }
+        if (li >= 0 && li + 1 < rest.size) {
+            label = rest[li + 1].lowercase()
+            rest = rest.subList(0, li) + rest.subList(li + 2, rest.size)
+        }
+        val a = JSONObject().put("label", label)
+        return when (verb) {
+            "list" -> {
+                val out = StorageTools.call(applicationContext, "saf_list", a.put("path", rest.getOrNull(0).orEmpty()))!!
+                textResult(out, out.contains("\"ok\":false"))
+            }
+            "read" -> {
+                val out = StorageTools.call(applicationContext, "saf_read", a.put("path", rest.getOrNull(0).orEmpty()))!!
+                textResult(out, out.contains("\"ok\":false"))
+            }
+            "write" -> {
+                val out = StorageTools.call(applicationContext, "saf_write",
+                    a.put("path", rest.getOrNull(0).orEmpty()).put("text", rest.drop(1).joinToString(" ")))!!
+                textResult(out, out.contains("\"ok\":false"))
+            }
+            "glob" -> fileGlobResult(label, rest.getOrNull(0).orEmpty())
+            else -> textResult("unsupported file verb: $verb. Supported: file list|read|write|glob", true)
+        }
+    }
+
+    /** `*` = any run of characters, `?` = exactly one; everything else matched literally, case-insensitive. */
+    private fun globToRegex(pattern: String): Regex {
+        val sb = StringBuilder("^")
+        for (ch in pattern) when (ch) {
+            '*' -> sb.append(".*")
+            '?' -> sb.append(".")
+            else -> sb.append(Regex.escape(ch.toString()))
+        }
+        sb.append("$")
+        return Regex(sb.toString(), RegexOption.IGNORE_CASE)
+    }
+
+    /** Single directory only (same scope as saf_list itself): splits the pattern on the last '/',
+     *  lists that directory, and keeps entries whose name matches the glob suffix ('*'/'?'), case-
+     *  insensitively. Not recursive; a '**' or a pattern spanning several directories is not supported. */
+    private fun fileGlobResult(label: String, pattern: String): JSONObject {
+        if (pattern.isBlank()) return textResult("usage: file glob <pattern> [--label name]", true)
+        val slash = pattern.lastIndexOf('/')
+        val dir = if (slash >= 0) pattern.substring(0, slash) else ""
+        val namePattern = if (slash >= 0) pattern.substring(slash + 1) else pattern
+        val listing = StorageTools.call(applicationContext, "saf_list", JSONObject().put("label", label).put("path", dir)) ?: return textResult("saf_list unavailable", true)
+        val parsed = try { JSONObject(listing) } catch (_: Exception) { return textResult(listing, true) }
+        if (!parsed.optBoolean("ok", false)) return textResult(listing, true)
+        val regex = globToRegex(namePattern)
+        val entries = parsed.optJSONArray("entries") ?: JSONArray()
+        val matched = JSONArray()
+        for (i in 0 until entries.length()) {
+            val e = entries.optJSONObject(i) ?: continue
+            if (regex.matches(e.optString("name"))) matched.put(e)
+        }
+        return textResult(JSONObject().put("ok", true).put("label", label).put("path", dir)
+            .put("pattern", namePattern).put("entries", matched).toString(), false)
+    }
 
     /** wkappbot_cli: one tool, same argument shape as the Windows CLI; dispatches to the existing handlers. */
     private fun runCli(svc: AppBotA11yService, raw: Any?): JSONObject {
@@ -484,6 +550,10 @@ class McpServer : Service() {
             "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
             "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
             "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
+        }
+        if (head == "file") {
+            val verb = argv.getOrNull(1)?.lowercase() ?: return textResult("usage: file list|read|write|glob <path> [--label name]", true)
+            return fileCliResult(verb, argv)
         }
         if (head == "help") return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
         if (head == "version") return textResult(

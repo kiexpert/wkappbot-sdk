@@ -103,6 +103,8 @@ class MainActivity : ComponentActivity() {
         applyDebugIntentOverrides(intent)
         scheduleUpdateChecks()
         UpdateManager.checkNow(this)
+        scheduleCoreUpdateChecks()
+        CoreHost.checkNowAsync(this)
         a11yWizardStep1Visited = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_A11Y_WIZARD_STEP1_VISITED, false)
         refreshAll()
@@ -514,5 +516,14 @@ class MainActivity : ComponentActivity() {
             .build()
         WorkManager.getInstance(this)
             .enqueueUniquePeriodicWork("appbot-update-check", ExistingPeriodicWorkPolicy.KEEP, request)
+    }
+
+    /** Same shape as [scheduleUpdateChecks], for the signed core (CoreHost) instead of the APK itself. */
+    private fun scheduleCoreUpdateChecks() {
+        val request = PeriodicWorkRequestBuilder<CoreUpdateCheckWorker>(6, TimeUnit.HOURS)
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(this)
+            .enqueueUniquePeriodicWork("appbot-core-update-check", ExistingPeriodicWorkPolicy.KEEP, request)
     }
 }
