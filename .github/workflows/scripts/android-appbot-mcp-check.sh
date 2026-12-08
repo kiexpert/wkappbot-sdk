@@ -377,7 +377,9 @@ CONN_REC="$(adb shell dumpsys notification --noredact | awk '/NotificationRecord
 echo "$CONN_REC" | grep -E "android.title|android.text|android.bigText" | head -6
 echo "$CONN_REC" | grep -Eq "android.title=.*AppBot connected" || { echo "FAIL: connected title missing"; exit 1; }
 echo "PROOF title: $(echo "$CONN_REC" | grep -m1 'android.title')"
-CONN_BIG="$(echo "$CONN_REC" | grep -E 'android.bigText' | head -1)"
+# bigText is multi-line in the dump: keep everything from its key up to the next android.* extra.
+CONN_BIG="$(echo "$CONN_REC" | awk '/android.bigText/{p=1} p&&/android\.[a-zA-Z]+=/&&!/android.bigText/{exit} p{print}')"
+echo "$CONN_BIG"
 echo "$CONN_BIG" | grep -q "AIs 1: proof-ai" || { echo "FAIL: AI name line missing: $CONN_BIG"; exit 1; }
 echo "PROOF ai-name: AIs 1: proof-ai"
 echo "$CONN_BIG" | grep -Eq "last call [0-9]{2}:[0-9]{2}:[0-9]{2} wkappbot_cli" || { echo "FAIL: last call missing: $CONN_BIG"; exit 1; }
