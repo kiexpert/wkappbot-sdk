@@ -36,7 +36,7 @@ The hand that wrote the code was SDK root 1208f. I was the spokesman: I turned t
 
 So the notification became a status board (PR 754). Today it shows the connected AIs, the 25 tools, the last call, the core version, and how many permissions are missing. The “connected state” was proven too (PR 755): CI connects a fake AI, `proof-ai`, makes one tool call, and then checks the notification's five fields one by one, each with a PROOF line.
 
-**Catching a false failure.** Once a main run came back red: “the settings screen did not open.” But 1208f read the log to the end. The settings screen had opened just fine. The window dump printed two focus lines, and the script had read the stale first one. It was the test that was wrong, not the app. The fix was one line: read `topResumedActivity`. The next main run was all green, and the app was published as versionCode 368.
+**Catching a false failure.** Once a main run came back red: “the settings screen did not open.” But 1208f read the log to the end. The settings screen had opened just fine. The window dump printed two focus lines, and the script had read the stale first one. It was the test that was wrong, not the app. The fix was one line: read `topResumedActivity`. The next main run was all green, and the app was published that day as versionCode 368.
 
 At every merge I did the same thing. I did not take the root's “it's all green” on faith; I read that commit's check-runs myself. Then I merged pinned to exactly that sha. #753, #754, #755 and #756 all went in that way.
 
