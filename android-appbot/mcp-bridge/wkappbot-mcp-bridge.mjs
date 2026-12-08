@@ -8,6 +8,7 @@ import { readFileSync, writeFileSync, mkdirSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { createHmac, randomBytes } from "node:crypto";
 
 const BASE = (process.env.APPBOT_GATEWAY || "https://wkappbot-mcp.kiexpert.workers.dev").replace(/\/$/, "");
 const TOKEN_FILE = process.env.APPBOT_TOKEN_FILE || join(homedir(), ".wkappbot", "appbot-token.json");
@@ -19,6 +20,21 @@ export function saveToken(tok, file = TOKEN_FILE) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   writeFileSync(file, JSON.stringify(tok), { mode: 0o600 });
   try { chmodSync(file, 0o600); } catch {}
+}
+// Seat mode: APPBOT_SEAT_ID + APPBOT_SEAT_KEY (from the seat'"'"'s secret store, never printed) mint a <=1h access token.
+export async function mintSeatToken(file = TOKEN_FILE) {
+  const seat = process.env.APPBOT_SEAT_ID, key = process.env.APPBOT_SEAT_KEY;
+  if (!seat || !key) return null;
+  const stamp = String(Date.now()), nonce = randomBytes(16).toString("hex");
+  const sig = createHmac("sha256", key).update(`seat-token:v1:${stamp}:${nonce}:${seat}`).digest("hex");
+  const res = await fetch(BASE + "/seat/token", { method: "POST", signal: AbortSignal.timeout(30000),
+    headers: { "x-appbot-time": stamp, "x-appbot-nonce": nonce, "x-appbot-seat": seat, "x-appbot-signature": sig } });
+  if (!res.ok) return null;
+  const j = await res.json();
+  if (!j.access_token) return null;
+  const tok = { access_token: j.access_token, seat: true, expires_at: Date.now() + j.expires_in * 1000 };
+  saveToken(tok, file);
+  return tok;
 }
 async function post(path, body, bearer, session) {
   const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
@@ -51,10 +67,14 @@ export async function forward(line, state) {
   const fail = (m) => notification ? null : JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: m } });
   try {
     let tok = state.tok ?? (state.tok = loadToken());
+    if (tok?.seat && tok.expires_at < Date.now() + 60000) tok = state.tok = null;
+    if (!tok?.access_token) tok = state.tok = await mintSeatToken();
     let r;
     if (tok?.access_token) {
       r = await post("/mcp", line, tok.access_token, state.session);
-      if (r.status === 401 && (state.tok = await refresh(tok))) r = await post("/mcp", line, state.tok.access_token, state.session);
+      if (r.status === 401 && tok.seat) state.tok = await mintSeatToken();
+      else if (r.status === 401) state.tok = await refresh(tok);
+      if (r.status === 401 && state.tok) r = await post("/mcp", line, state.tok.access_token, state.session);
       if (r.status === 401) { state.tok = null; r = await post("/skills/mcp", line); } // expired: degrade to public tools
     } else {
       r = await post("/skills/mcp", line);

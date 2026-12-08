@@ -30,6 +30,7 @@ jobs:
           node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/gateway-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/skills-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/seat-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-integration-test.mjs
       - name: Resolve account if missing
@@ -128,6 +129,23 @@ jobs:
           [[ "$APPBOT_DEVICE_KEY" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::Device key must be 64 lowercase hex characters"; exit 1; }
           printf '%s' "$APPBOT_DEVICE_KEY" | npx --yes wrangler@4 secret put DEVICE_KEY --name wkappbot-mcp
           echo "Device bridge key provisioned without revealing credentials"
+      - name: Configure seat token mint when owner secrets exist
+        if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
+        working-directory: android-appbot/cloudflare-gateway
+        env:
+          SEAT_KEY: ${{ secrets.APPBOT_SEAT_KEY }}
+          SEAT_CLIENT_ID: ${{ secrets.APPBOT_SEAT_CLIENT_ID }}
+          SEAT_REVOKED: ${{ vars.APPBOT_SEAT_REVOKED }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Revoke switch: repository variable APPBOT_SEAT_REVOKED=1 stops all seat minting on next deploy.
+          printf '%s' "$([ "$SEAT_REVOKED" = 1 ] && echo 1 || echo 0)" | npx --yes wrangler@4 secret put SEAT_REVOKED --name wkappbot-mcp >/dev/null
+          if [ -z "$SEAT_KEY" ] || [ -z "$SEAT_CLIENT_ID" ]; then echo "Seat secrets absent; seat endpoint stays disabled"; exit 0; fi
+          [[ "$SEAT_CLIENT_ID" =~ ^appbot_[0-9a-f]{32}$ ]] || { echo "::error::Seat client id format"; exit 1; }
+          printf '%s' "$SEAT_KEY" | npx --yes wrangler@4 secret put SEAT_KEY --name wkappbot-mcp >/dev/null
+          printf '%s' "$SEAT_CLIENT_ID" | npx --yes wrangler@4 secret put SEAT_CLIENT_ID --name wkappbot-mcp >/dev/null
+          echo "Seat token mint configured (values not printed)"
       - name: Provision private GitHub access for encrypted OAuth vault
         if: ${{ env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != '' }}
         working-directory: android-appbot/cloudflare-gateway
