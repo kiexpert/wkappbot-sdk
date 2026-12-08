@@ -1095,6 +1095,13 @@ relaunch_leg() {
   [ -n "$RELAUNCHED" ] || { echo "FAIL: relaunch leg $LEG: MainActivity never came to the front"; exit 1; }
   [ "$UPD_NOTIFS" = "0" ] || { echo "FAIL: relaunch leg $LEG: an updates notification exists"; exit 1; }
   [ "$START_LINES" = "1" ] || { echo "FAIL: relaunch leg $LEG: expected exactly one 'relaunch: start issued' line per update, got $START_LINES"; exit 1; }
+  # Optional $3: a 'refused from receiver' line must exist, and the single start must come from the a11y rebind.
+  if [ "${3:-}" = "refused-then-a11y" ]; then
+    REFUSED_LINES="$(adb logcat -d 2>/dev/null | grep 'AppBotRelaunch' | grep -c 'relaunch: start refused from receiver' || true)"
+    A11Y_LINES="$(adb logcat -d 2>/dev/null | grep 'AppBotRelaunch' | grep -c 'relaunch: start issued from a11y rebind' || true)"
+    echo "relaunch leg $LEG: 'start refused from receiver' lines = $REFUSED_LINES, 'start issued from a11y rebind' lines = $A11Y_LINES"
+    [ "$REFUSED_LINES" = "1" ] && [ "$A11Y_LINES" = "1" ] || { echo "FAIL: relaunch leg $LEG: expected one refused-from-receiver line and one issued-from-a11y-rebind line"; exit 1; }
+  fi
   echo "PASS: relaunch leg $LEG (MainActivity top within ${RELAUNCHED}s, zero updates notifications)"
 }
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
@@ -1102,3 +1109,8 @@ relaunch_leg "overlay-granted"
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW deny
 # The accessibility rebind after an install is the system's own schedule, so this leg gets a longer window than the direct-start leg.
 relaunch_leg "overlay-denied-a11y-on" 25
+# Leg C: the OS refuses the direct start (debug hook in AppReplacedReceiver), so only the accessibility rebind can bring
+# MainActivity up: proves the refused branch, which the emulator never takes on its own.
+printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="refuse_direct_start" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_debug.xml'"
+relaunch_leg "direct-start-refused-a11y-finishes" 25 refused-then-a11y
+adb shell "run-as $PKG rm -f shared_prefs/appbot_debug.xml" || true
