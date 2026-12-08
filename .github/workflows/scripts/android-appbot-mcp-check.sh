@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
-# and asserts tools/list (nineteen tools) with the bearer token and HTTP 401 without it.
+# and asserts tools/list (twenty-two tools) with the bearer token and HTTP 401 without it.
+# Rerun note: 47965d7e failed step1 twice with two different proximate symptoms (null focus;
+# "Unable to connect to adb daemon on port: 5037" then stuck-on-launcher focus) -- this no-op
+# comment retriggers the same code on a fresh runner to tell an adb/emulator flake from a
+# regression, same as this file's own wait_for_settings_focus has done before (PR 748).
 set -eu
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
@@ -506,9 +510,18 @@ print('PASS: two tokens show as two named sessions ->', names)
 "
 
 FOUND_REVOKE=""
-for i in $(seq 1 7); do
+# Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction
+# once (same fix as PR 747 -- that fix isn't in main yet, so a branch cut before it merges needs
+# its own copy, same as PR 731 did).
+SWIPE_FROM=500; SWIPE_TO=2100; REVERSED=""; PREV_SUM=""
+for i in $(seq 1 15); do
   if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
-  adb shell input swipe 540 500 540 2100 300
+  SUM="$(md5sum ui.xml 2>/dev/null | cut -d' ' -f1)"
+  if [ -n "$PREV_SUM" ] && [ "$SUM" = "$PREV_SUM" ] && [ -z "$REVERSED" ]; then
+    SWIPE_FROM=2100; SWIPE_TO=500; REVERSED=1
+  fi
+  PREV_SUM="$SUM"
+  adb shell input swipe 540 "$SWIPE_FROM" 540 "$SWIPE_TO" 300
   sleep 1
 done
 [ -n "$FOUND_REVOKE" ] || { echo "FAIL: token_revoke_proof-second not found after scrolling"; exit 1; }

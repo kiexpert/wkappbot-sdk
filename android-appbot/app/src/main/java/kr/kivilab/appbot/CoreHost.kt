@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.concurrent.thread
 
 /**
  * The loaded JS core, its updates and its status. The Kotlin side owns only the host API (HostApi.kt); the tool registry and
@@ -42,6 +43,13 @@ object CoreHost {
             rt.retire()
         }
         return null
+    }
+
+    /** Non-blocking: the manifest/script fetch and signature check in [checkNow] are network I/O,
+     *  never call that directly from the main thread. Used by the on-start and 6h periodic auto-check. */
+    fun checkNowAsync(ctx: Context) {
+        val appCtx = ctx.applicationContext
+        thread(name = "appbot-core-check") { checkNow(appCtx, null, null) }
     }
 
     fun toolsListJson(ctx: Context): String? = runtime(ctx)?.toolsList()
