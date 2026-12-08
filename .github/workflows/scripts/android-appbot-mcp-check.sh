@@ -180,8 +180,13 @@ wait_for_settings_focus() {
     # Capture crash evidence while it is still in the log buffer (the failure-time dump 90s later has scrolled past it).
     if [ "$i" -eq 4 ] && ! echo "$top" | grep -q "com.android.settings"; then
       echo "--- early logcat (4s after the tap): crashes / ANRs / our package ---" >&2
-      adb logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR in|Process kr.kivilab.appbot.* has died|am_crash|am_anr" -A8 | tail -60 >&2 || true
-      adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|mResumedActivity" | head -3 >&2 || true
+      adb logcat -d -v time 2>/dev/null | grep -E "FATAL EXCEPTION|ANR in|has died|am_crash|am_anr|ActivityTaskManager|ActivityManager: (Start|Displayed|Killing)|kr\.kivilab|com\.android\.settings" | tail -50 >&2 || true
+      echo "--- window focus / focused app / top activities ---" >&2
+      adb shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp|mInputMethodTarget" | head -4 >&2 || true
+      adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|mResumedActivity|Hist  #|ResumedActivity" | head -8 >&2 || true
+      echo "--- what is on screen (ui dump: resource-ids and texts) ---" >&2
+      adb shell uiautomator dump /sdcard/early-ui.xml >/dev/null 2>&1 || true
+      adb shell cat /sdcard/early-ui.xml 2>/dev/null | grep -oE '(resource-id|text|package)="[^"]+"' | sort -u | head -40 >&2 || true
     fi
     if [ $((i % 5)) -eq 0 ]; then
       echo "wait_for_settings_focus: ${i}s, top window: $top" >&2
