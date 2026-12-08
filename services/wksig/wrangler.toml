@@ -1,0 +1,16 @@
+name = "wksig"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "CHANNEL"
+class_name = "Channel"
+
+[[durable_objects.bindings]]
+name = "LIMITER"
+class_name = "IpLimiter"
+
+[[migrations]]
+tag = "v1-wksig"
+new_sqlite_classes = ["Channel", "IpLimiter"]
