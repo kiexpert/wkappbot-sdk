@@ -501,9 +501,16 @@ print('PASS: two tokens show as two named sessions ->', names)
 "
 
 FOUND_REVOKE=""
-for i in $(seq 1 7); do
+# Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
+SWIPE_FROM=500; SWIPE_TO=2100; REVERSED=""; PREV_SUM=""
+for i in $(seq 1 15); do
   if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
-  adb shell input swipe 540 500 540 2100 300
+  SUM="$(md5sum ui.xml 2>/dev/null | cut -d' ' -f1)"
+  if [ -n "$PREV_SUM" ] && [ "$SUM" = "$PREV_SUM" ] && [ -z "$REVERSED" ]; then
+    SWIPE_FROM=2100; SWIPE_TO=500; REVERSED=1
+  fi
+  PREV_SUM="$SUM"
+  adb shell input swipe 540 "$SWIPE_FROM" 540 "$SWIPE_TO" 300
   sleep 1
 done
 [ -n "$FOUND_REVOKE" ] || { echo "FAIL: token_revoke_proof-second not found after scrolling"; exit 1; }
