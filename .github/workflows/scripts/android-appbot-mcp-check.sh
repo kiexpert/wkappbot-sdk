@@ -177,6 +177,12 @@ wait_for_settings_focus() {
     if [ $((i % 10)) -eq 0 ] && echo "$top" | grep -q "mCurrentFocus=null"; then wake_and_unlock; fi
     # The documented one retap: the first tap can be swallowed while the launcher is still settling (main's own runs 47694391857 and 47709569565 and this PR's run 47718467130 sat on the launcher for the whole poll).
     if { [ "$i" -eq 12 ] || [ "$i" -eq 28 ]; } && [ -n "$retap_resid" ] && echo "$top" | grep -q "nexuslauncher"; then echo "wait_for_settings_focus: retap at ${i}s (app relaunched first, the launcher owns the screen)" >&2; adb shell am start -n $PKG/$NS.MainActivity >/dev/null 2>&1 || true; sleep 3; tap_by_resid "$retap_resid" || echo "wait_for_settings_focus: retap resid $retap_resid not found" >&2; fi
+    # Capture crash evidence while it is still in the log buffer (the failure-time dump 90s later has scrolled past it).
+    if [ "$i" -eq 4 ] && ! echo "$top" | grep -q "com.android.settings"; then
+      echo "--- early logcat (4s after the tap): crashes / ANRs / our package ---" >&2
+      adb logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|ANR in|Process kr.kivilab.appbot.* has died|am_crash|am_anr" -A8 | tail -60 >&2 || true
+      adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|mResumedActivity" | head -3 >&2 || true
+    fi
     if [ $((i % 5)) -eq 0 ]; then
       echo "wait_for_settings_focus: ${i}s, top window: $top" >&2
     fi
@@ -981,6 +987,9 @@ relaunch_leg() {
   LEG="$1"
   adb shell input keyevent KEYCODE_HOME; sleep 2
   # The in-app updater sets this flag before installing; a raw `adb install -r` does not, so set it the same way.
+  # The running app can rewrite this prefs file from memory (dropping the flag) before the install kills it,
+  # so make the app idle first: HOME + a pause lets its update-check writes finish.
+  sleep 5
   printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="openAfterUpdate" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_update.xml'"
   adb install -r "$APK" >/dev/null
   RELAUNCHED=""
