@@ -160,7 +160,7 @@ wait_for_settings_focus() {
   local retap_resid="${1:-}"
   local top=""
   dismiss_anr_and_relaunch
-  for i in $(seq 1 45); do
+  for i in $(seq 1 90); do
     top="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
     echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
     if [ $((i % 10)) -eq 0 ] && echo "$top" | grep -q "mCurrentFocus=null"; then wake_and_unlock; fi
