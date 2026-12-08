@@ -290,9 +290,9 @@ print("PASS: all 25 MCP tools advertise required security annotations")
 
 # In-app browser selftest: offscreen WebView on a data: page, no network needed.
 echo "--- in-app browser (browser_* tools) ---"
-bcall() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL"; }
-PAGE='data:text/html,<title>wk-browser-selftest</title><textarea id=t></textarea><button id=b onclick="document.title=\"clicked\"">go</button>'
-B_OPEN="$(bcall browser_open "{\"url\":\"$PAGE\"}")"
+bcall() { BODY_JSON="$(python3 -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":sys.argv[1],"arguments":json.loads(sys.argv[2])}}))' "$1" "$2")"; curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY_JSON" "$URL"; }
+PAGE="data:text/html,<title>wk-browser-selftest</title><textarea id=t></textarea><button id=b onclick=document.title='clicked'>go</button>"
+B_OPEN="$(bcall browser_open "$(python3 -c 'import json,sys; print(json.dumps({"url":sys.argv[1]}))' "$PAGE")")"
 echo "browser_open -> $B_OPEN"
 printf '%s' "$B_OPEN" | grep -q 'wk-browser-selftest' || { echo "FAIL: browser_open title"; exit 1; }
 printf '%s' "$B_OPEN" | grep -q 'hasTextarea\\":true' || { echo "FAIL: browser_open hasTextarea"; exit 1; }
