@@ -7,6 +7,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.CardDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -53,6 +60,7 @@ fun HomeScreen(
     eyeOverlayRunning: Boolean,
     onEyeOverlayToggle: (Boolean) -> Unit,
     checklistRows: List<ChecklistRowUi>,
+    connectedAis: List<String>,
     versionName: String,
     updateLatestVersionName: String?,
     updateLastError: String?,
@@ -79,26 +87,42 @@ fun HomeScreen(
             )
         },
     ) { padding ->
+        var advancedOpen by rememberSaveable { mutableStateOf(false) }
+        val listState = rememberLazyListState()
+        // Opening Advanced scrolls it into view: its rows must be composed for the setup scripts and the owner alike.
+        LaunchedEffect(advancedOpen) { if (advancedOpen) listState.animateScrollToItem(1) }
+        val pending = checklistRows.filter { !it.done && it.buttonLabel != null }
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            item { StatusHeroCard(connected = a11yEnabled && mcpRunning, ais = connectedAis) }
             item {
-                ServiceStateCard(
-                    a11yEnabled = a11yEnabled,
-                    onA11yRowClick = onA11yRowClick,
-                    mcpRunning = mcpRunning,
-                    onMcpToggle = onMcpToggle,
-                    eyeOverlayRunning = eyeOverlayRunning,
-                    onEyeOverlayToggle = onEyeOverlayToggle,
-                )
+                TextButton(
+                    onClick = { advancedOpen = !advancedOpen },
+                    modifier = Modifier.fillMaxWidth().testTag("home_advanced_toggle"),
+                ) {
+                    Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
+                }
+            }
+            if (advancedOpen) {
+                item {
+                    ServiceStateCard(
+                        a11yEnabled = a11yEnabled,
+                        onA11yRowClick = onA11yRowClick,
+                        mcpRunning = mcpRunning,
+                        onMcpToggle = onMcpToggle,
+                        eyeOverlayRunning = eyeOverlayRunning,
+                        onEyeOverlayToggle = onEyeOverlayToggle,
+                    )
+                }
+                item { VersionFooter(versionName, updateLatestVersionName, updateLastError) }
             }
             // Owner's own real-device report (2026-11-29): the accessibility toggle alone left
-            // them stuck on Android 13+'s Restricted Settings gate, not knowing there even was a
-            // second step. A dedicated, prominent 3-step wizard -- not buried as items 1/2 of the
-            // five-row checklist below -- gated on a11yWizardDismissed (not a11yEnabled directly)
-            // so it can show one final "완료" state on the same recomposition the service turns
-            // on, instead of vanishing in that same frame.
+            // them stuck on Android 13+'s Restricted Settings gate. A dedicated wizard, gated on
+            // a11yWizardDismissed so it can show one final "done" state on the recomposition in
+            // which the service turns on.
             if (!a11yWizardDismissed) {
                 item {
                     AccessibilityWizardCard(
@@ -112,13 +136,53 @@ fun HomeScreen(
                     )
                 }
             }
-            item {
-                Text(stringResource(R.string.checklist_title), style = MaterialTheme.typography.titleMedium)
+            item { NeedsAttentionCard(pending) }
+        }
+    }
+}
+
+/** One big answer to "is it working": connected to an AI or not, and which AIs. */
+@Composable
+private fun StatusHeroCard(connected: Boolean, ais: List<String>) {
+    val container = if (connected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
+    val onContainer = if (connected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Card(
+        modifier = Modifier.fillMaxWidth().testTag("home_status_card"),
+        colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
+    ) {
+        Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                stringResource(if (connected) R.string.home_status_connected else R.string.home_status_waiting),
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.testTag("home_status_title"),
+            )
+            Text(
+                if (ais.isEmpty()) stringResource(R.string.home_status_no_ai) else ais.joinToString(", "),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+}
+
+/** Only what is still missing, each row taking the owner straight to the exact system screen. */
+@Composable
+private fun NeedsAttentionCard(pending: List<ChecklistRowUi>) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("home_needs_card")) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (pending.isEmpty()) {
+                Text(stringResource(R.string.home_all_set), style = MaterialTheme.typography.titleMedium)
+                return@Card
             }
-            items(checklistRows) { ChecklistItemCard(it) }
-            item {
+            Text(stringResource(R.string.home_needs_title), style = MaterialTheme.typography.titleMedium)
+            pending.forEach { row ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(row.label, style = MaterialTheme.typography.bodyLarge)
+                    Text(row.hint, style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = row.onClick, modifier = Modifier.fillMaxWidth().testTag(row.testTag)) {
+                        Text(row.buttonLabel ?: "")
+                    }
+                }
                 HorizontalDivider()
-                VersionFooter(versionName, updateLatestVersionName, updateLastError)
             }
         }
     }

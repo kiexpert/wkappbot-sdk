@@ -112,6 +112,33 @@ tap_by_resid_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
+# After a launch the app window must actually take input focus: on failing runs the focused window stayed
+# the launcher's own for the whole script, so a tap on our button never started Settings. Poll up to 10 s for a
+# kr.kivilab focus; if it never comes, wake the screen and launch once more, poll again, and print the focus line.
+ensure_app_focus() {
+  local f=""
+  for round in 1 2; do
+    for _ in $(seq 1 10); do
+      f="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+      echo "$f" | grep -q "kr.kivilab" && { echo "app focus: $f" >&2; return 0; }
+      sleep 1
+    done
+    [ "$round" -eq 1 ] && { echo "app focus missing after 10s ($f); waking the screen and launching again" >&2; adb shell input keyevent KEYCODE_WAKEUP; adb shell am start -n $PKG/$NS.MainActivity >/dev/null 2>&1 || true; sleep 2; }
+  done
+  echo "app focus still missing before the tap: $f" >&2
+  return 1
+}
+# The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
+# opening Advanced first when the switch is not on screen, and closing it again so the layout the
+# rest of the script expects is restored.
+tap_home_switch() {
+  if tap_by_resid "$1"; then return 0; fi
+  tap_by_resid_required "home_advanced_toggle"
+  sleep 1
+  tap_by_resid_required "$1"
+  sleep 1
+  tap_by_resid "home_advanced_toggle" || true
+}
 # dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
 # there 2026-11-29 (spokesman relay) since this script and android-appbot-dex-window-check.sh had
 # grown identical local copies, diverging only in a --display argument the shared version now
@@ -166,6 +193,17 @@ wait_for_settings_focus() {
     if [ $((i % 10)) -eq 0 ] && echo "$top" | grep -q "mCurrentFocus=null"; then wake_and_unlock; fi
     # The documented one retap: the first tap can be swallowed while the launcher is still settling (main's own runs 47694391857 and 47709569565 and this PR's run 47718467130 sat on the launcher for the whole poll).
     if { [ "$i" -eq 12 ] || [ "$i" -eq 28 ]; } && [ -n "$retap_resid" ] && echo "$top" | grep -q "nexuslauncher"; then echo "wait_for_settings_focus: retap at ${i}s (app relaunched first, the launcher owns the screen)" >&2; adb shell am start -n $PKG/$NS.MainActivity >/dev/null 2>&1 || true; sleep 3; tap_by_resid "$retap_resid" || echo "wait_for_settings_focus: retap resid $retap_resid not found" >&2; fi
+    # Capture crash evidence while it is still in the log buffer (the failure-time dump 90s later has scrolled past it).
+    if [ "$i" -eq 4 ] && ! echo "$top" | grep -q "com.android.settings"; then
+      echo "--- early logcat (4s after the tap): crashes / ANRs / our package ---" >&2
+      adb logcat -d -v time 2>/dev/null | grep -E "FATAL EXCEPTION|ANR in|has died|am_crash|am_anr|ActivityTaskManager|ActivityManager: (Start|Displayed|Killing)|kr\.kivilab|com\.android\.settings" | tail -50 >&2 || true
+      echo "--- window focus / focused app / top activities ---" >&2
+      adb shell dumpsys window 2>/dev/null | grep -E "mCurrentFocus|mFocusedApp|mInputMethodTarget" | head -4 >&2 || true
+      adb shell dumpsys activity activities 2>/dev/null | grep -E "topResumedActivity|mResumedActivity|Hist  #|ResumedActivity" | head -8 >&2 || true
+      echo "--- what is on screen (ui dump: resource-ids and texts) ---" >&2
+      adb shell uiautomator dump /sdcard/early-ui.xml >/dev/null 2>&1 || true
+      adb shell cat /sdcard/early-ui.xml 2>/dev/null | grep -oE '(resource-id|text|package)="[^"]+"' | sort -u | head -40 >&2 || true
+    fi
     if [ $((i % 5)) -eq 0 ]; then
       echo "wait_for_settings_focus: ${i}s, top window: $top" >&2
     fi
@@ -189,6 +227,7 @@ echo "--- Accessibility wizard proof (service still off) ---"
 tap_by_resid "consent_continue_button" || true
 sleep 1
 wake_and_unlock
+ensure_app_focus || true
 tap_by_resid_required "home_a11y_wizard_step1_button"
 TOP1="$(wait_for_settings_focus "home_a11y_wizard_step1_button")" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: step1 button did not open system Settings -- $TOP1"; exit 1; }
 echo "dumpsys window focus line after step1 tap: $TOP1"
@@ -255,7 +294,7 @@ sleep 1
 tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
 echo "PASS: accessibility wizard is gone once its own done button is tapped"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
-tap_by_resid_required "home_mcp_switch"
+tap_home_switch "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
@@ -367,7 +406,7 @@ echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
 # of that tool with a second, separately-added WindowManager window, not a defect in the overlay
 # itself. The app's own measured state is the more trustworthy source here.
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
-tap_by_resid_required "home_eye_overlay_switch"
+tap_home_switch "home_eye_overlay_switch"
 sleep 2
 EYE_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
 EYE_SHOWING="$(printf '%s' "$EYE_HEALTH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("eyeOverlayShowing"))')"
@@ -812,7 +851,7 @@ sleep 2
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
 sleep 1
-tap_by_resid_required "home_mcp_switch"
+tap_home_switch "home_mcp_switch"
 sleep 3
 
 # Cleanup only, not a workaround: the Eye overlay proof above deliberately leaves it running
@@ -823,7 +862,7 @@ sleep 1
 dismiss_anr_and_relaunch
 CLEANUP_EYE_SHOWING="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("eyeOverlayShowing"))' 2>/dev/null || true)"
 if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
-  tap_by_resid "home_eye_overlay_switch" || true
+  tap_home_switch "home_eye_overlay_switch" || true
 fi
 
 # --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
@@ -863,11 +902,17 @@ saf_grant_via_picker() {
   echo "saf_grant -> $SAF_G"
   printf '%s' "$SAF_G" | grep -q '"launched":true' || adb shell am start -n $PKG/$NS.SafGrantActivity --es label documents
   sleep 4
-  # The system picker is slow on a loaded runner: poll for each button instead of one fixed sleep.
-  PICKED=""; for _ in $(seq 1 10); do tap_if_present "Use this folder" && { PICKED=1; break; }; sleep 1; done
-  [ -n "$PICKED" ] || { echo "FAIL: picker has no Use this folder button"; head -c 3000 ui.xml; exit 1; }
-  sleep 2
-  ALLOWED=""; for _ in $(seq 1 15); do tap_if_present "Allow" && { ALLOWED=1; break; }; sleep 1; done
+  # The system picker is slow on a loaded runner and a tap on "Use this folder" can be swallowed while it
+  # is still settling: tap, wait a few seconds for the confirmation dialog's "Allow", and tap again if it never came.
+  ALLOWED=""
+  for ATTEMPT in 1 2 3; do
+    PICKED=""; for _ in $(seq 1 10); do tap_if_present "Use this folder" && { PICKED=1; break; }; sleep 1; done
+    [ -n "$PICKED" ] || { echo "FAIL: picker has no Use this folder button"; head -c 3000 ui.xml; exit 1; }
+    sleep 2
+    for _ in $(seq 1 6); do tap_if_present "Allow" && { ALLOWED=1; break; }; sleep 1; done
+    [ -n "$ALLOWED" ] && break
+    echo "saf picker: no Allow after attempt $ATTEMPT, tapping Use this folder again"
+  done
   [ -n "$ALLOWED" ] || { echo "FAIL: picker has no Allow button"; head -c 3000 ui.xml; exit 1; }
   sleep 3
 }
@@ -970,6 +1015,9 @@ relaunch_leg() {
   LEG="$1"
   adb shell input keyevent KEYCODE_HOME; sleep 2
   # The in-app updater sets this flag before installing; a raw `adb install -r` does not, so set it the same way.
+  # The running app can rewrite this prefs file from memory (dropping the flag) before the install kills it,
+  # so make the app idle first: HOME + a pause lets its update-check writes finish.
+  sleep 5
   printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="openAfterUpdate" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_update.xml'"
   adb install -r "$APK" >/dev/null
   RELAUNCHED=""
