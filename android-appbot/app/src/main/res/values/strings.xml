@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">WKAppBot</string>
     <string name="app_tagline">Wisdom Kernel AppBot Reflex Driver</string>
-    <string name="a11y_description">WKAppBot reads the screen tree and performs taps (including gesture taps on on-screen controls such as YouTube's Skip button), text entry, scrolls and back/home when a model calls the localhost MCP server.</string>
+    <string name="a11y_description">WKAppBot reads the screen tree and performs taps (including gesture taps on on-screen controls such as the YouTube Skip button), text entry, scrolls and back/home when a model calls the localhost MCP server.</string>
 
     <!-- Consent screen: shown once before first use (non-dismissable until acknowledged), and
          again on demand from Home. The device owner's screen, so Korean. -->
