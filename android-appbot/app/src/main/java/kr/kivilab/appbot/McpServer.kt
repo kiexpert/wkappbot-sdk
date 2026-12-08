@@ -434,6 +434,19 @@ class McpServer : Service() {
     private fun callTool(name: String, a: JSONObject): JSONObject {
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        if (name == "wkappbot_cli") {
+            // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
+            val argv = argvOf(a.opt("args"))
+            when (argv.getOrNull(0)?.lowercase()) {
+                "browser" -> return BrowserTools.cli(applicationContext, argv).let { textResult(it, it.contains("\"ok\":false")) }
+                "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
+                    val svc = AppBotA11yService.instance
+                        ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
+                    val how = svc.clickSkipAd()
+                    return textResult(if (how != null) "{\"ok\":true,\"pressed\":\"$how\"}" else "{\"ok\":false,\"error\":\"no skip-ad button in the active window\"}", how == null)
+                }
+            }
+        }
         CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
