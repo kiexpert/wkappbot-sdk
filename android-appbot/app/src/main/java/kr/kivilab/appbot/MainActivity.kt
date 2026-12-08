@@ -48,9 +48,6 @@ class MainActivity : ComponentActivity() {
         private const val KEY_A11Y_WIZARD_STEP1_VISITED = "a11y_wizard_step1_visited"
         private const val REQ_NOTIFICATIONS = 1001
         private const val TICK_MS = 500L
-
-        /** Last onResume time; the post-update relaunch check reads it to know whether the alarm launch worked. */
-        @Volatile var lastResumeMs = 0L
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -193,7 +190,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        lastResumeMs = System.currentTimeMillis()
+        AppReplacedReceiver.clearRelaunchPending(this)
         // The update button opens Settings' "install unknown apps" screen when that permission is
         // missing (see onInstallUpdate); refreshAll() below re-reads the real permission state, so
         // this resumes the install the owner was already trying to do, rather than leaving it

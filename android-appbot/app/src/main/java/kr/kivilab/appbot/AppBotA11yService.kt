@@ -31,6 +31,7 @@ class AppBotA11yService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        AppReplacedReceiver.finishRelaunchFromA11y(applicationContext)
         instance = this
     }
 

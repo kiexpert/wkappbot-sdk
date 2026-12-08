@@ -961,3 +961,30 @@ core_expect "core B is still the running core after every refusal" "$(mcp_tool c
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
 kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
+
+# --- Post-update self-relaunch proof: no notification, MainActivity comes to the front by itself. ---
+# Leg A: overlay granted (direct start from AppReplacedReceiver). Leg B: overlay denied, a11y still on
+# (AppBotA11yService.onServiceConnected finishes the launch after the system rebinds it).
+relaunch_leg() {
+  LEG="$1"
+  adb shell input keyevent KEYCODE_HOME; sleep 2
+  # The in-app updater sets this flag before installing; a raw `adb install -r` does not, so set it the same way.
+  adb shell run-as $PKG sh -c "f=shared_prefs/appbot_update.xml; [ -f \$f ] || printf '<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?>\n<map>\n</map>\n' > \$f; sed -i '/openAfterUpdate/d' \$f; sed -i 's#</map>#<boolean name=\"openAfterUpdate\" value=\"true\" />\n</map>#' \$f"
+  adb install -r "$APK" >/dev/null
+  RELAUNCHED=""
+  for i in 1 2 3 4 5 6 7 8; do
+    sleep 1
+    if adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -q "$NS.MainActivity"; then RELAUNCHED="$i"; break; fi
+  done
+  echo "relaunch leg $LEG: MainActivity top after ${RELAUNCHED:-never}s"
+  adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -2
+  UPD_NOTIFS="$(adb shell dumpsys notification --noredact | grep -c 'appbot_updated' || true)"
+  echo "relaunch leg $LEG: updates-channel notification records = $UPD_NOTIFS"
+  [ -n "$RELAUNCHED" ] || { echo "FAIL: relaunch leg $LEG: MainActivity never came to the front"; exit 1; }
+  [ "$UPD_NOTIFS" = "0" ] || { echo "FAIL: relaunch leg $LEG: an updates notification exists"; exit 1; }
+  echo "PASS: relaunch leg $LEG (MainActivity top within ${RELAUNCHED}s, zero updates notifications)"
+}
+adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+relaunch_leg "overlay-granted"
+adb shell appops set $PKG SYSTEM_ALERT_WINDOW deny
+relaunch_leg "overlay-denied-a11y-on"
