@@ -44,7 +44,7 @@
     <string name="status_copied_toast">상태가 복사되었습니다</string>
 
     <string name="tunnel_title">원격 연결 (Cloudflare 터널)</string>
-    <string name="tunnel_hint">켜면 외부에서 공개 URL로 이 기기의 MCP 서버에 접속할 수 있습니다. 기본은 꺼짐이며, 앱을 재시작하면 다시 꺼집니다. 모든 요청에는 여전히 베어러 토큰이 필요합니다.</string>
+    <string name="tunnel_hint">켜면 외부에서 공개 URL로 이 기기의 MCP 서버에 접속할 수 있습니다. 기본은 꺼짐이며, 앱을 재시작하면 다시 꺼집니다. 모든 요청에는 여전히 접근 토큰(Bearer)이 필요합니다.</string>
     <string name="tunnel_switch_label">원격 연결 켜기</string>
     <string name="tunnel_state_idle">대기 중</string>
     <string name="tunnel_state_starting">연결 시도 중…</string>
@@ -59,9 +59,9 @@
     <string name="home_mcp_label">MCP 서버 (127.0.0.1:8765)</string>
     <string name="home_mcp_hint_on">실행 중</string>
     <string name="home_mcp_hint_off">중지됨</string>
-    <string name="home_token_title">베어러 토큰</string>
-    <string name="home_token_copy_cd">토큰 복사</string>
-    <string name="home_token_copied_toast">토큰이 복사되었습니다</string>
+    <string name="home_token_title">접근 토큰 (access token)</string>
+    <string name="home_token_copy_cd">접근 토큰 복사</string>
+    <string name="home_token_copied_toast">접근 토큰이 복사되었습니다</string>
     <string name="home_endpoint_title">MCP 엔드포인트</string>
     <string name="home_consent_review_button">하는 일 다시 보기</string>
     <string name="home_settings_button">설정</string>
@@ -99,12 +99,12 @@
     <string name="settings_back">홈으로</string>
     <string name="settings_connection_title">연결 정보</string>
     <string name="settings_events_endpoint_title">실시간 이벤트 (SSE)</string>
-    <string name="settings_tokens_title">토큰 (AI별)</string>
+    <string name="settings_tokens_title">접근 토큰 (access token, AI별)</string>
     <string name="settings_token_copy">복사</string>
     <string name="settings_token_revoke">해제</string>
-    <string name="settings_add_token_label">새 토큰 이름</string>
+    <string name="settings_add_token_label">새 접근 토큰 이름</string>
     <string name="settings_add_token_button">추가</string>
-    <string name="settings_sessions_title">연결된 AI</string>
+    <string name="settings_sessions_title">연결된 AI (connected clients)</string>
     <string name="settings_sessions_empty">아직 연결된 AI가 없습니다.</string>
     <string name="settings_session_tool_calls">도구 호출 %1$d회</string>
     <string name="settings_automations_title">자동화</string>

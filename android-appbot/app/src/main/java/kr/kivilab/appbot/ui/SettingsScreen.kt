@@ -149,7 +149,7 @@ private fun DeviceBridgeCard(
     Card(modifier = Modifier.fillMaxWidth().testTag("device_bridge_card")) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Cloudflare 고정 연결", style = MaterialTheme.typography.titleMedium)
-            Text("기기 ID: $id", modifier = Modifier.testTag("device_bridge_id"))
+            Text("기기 ID (device ID): $id", modifier = Modifier.testTag("device_bridge_id"))
             Text("고정 연결: ${if (enabled) "유지" else "꺼짐"} / 상태: $state", modifier = Modifier.testTag("device_bridge_state"))
             error?.let { Text("연결 오류: $it", style = MaterialTheme.typography.bodySmall) }
             Text("고정 주소: https://wkappbot-mcp.kiexpert.workers.dev/mcp",
@@ -179,7 +179,7 @@ private fun ChatGptPairingCard(
     Card(modifier = Modifier.fillMaxWidth().testTag("chatgpt_oauth_card")) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("ChatGPT OAuth 연결", style = MaterialTheme.typography.titleMedium)
-            Text("ChatGPT 웹에서 이 폰의 Cloudflare URL + /mcp를 등록한 후, 승인 화면이 열리면 이 폰에서 일회용 코드를 생성해 입력하세요. 화면 읽기와 터치, 입력 권한이 허용됩니다.",
+            Text("ChatGPT 웹에서 이 폰의 Cloudflare URL + /mcp를 등록한 후, 승인 화면이 열리면 이 폰에서 페어링 코드(pairing code)를 생성해 입력하세요. 화면 읽기와 터치, 입력 권한이 허용됩니다.",
                 style = MaterialTheme.typography.bodySmall)
             if (code != null && seconds > 0) {
                 SelectionContainer {
@@ -190,7 +190,7 @@ private fun ChatGptPairingCard(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onGenerate, modifier = Modifier.testTag("chatgpt_generate_code")) {
-                    Text("승인 코드 생성")
+                    Text("페어링 코드 생성 (pairing code)")
                 }
                 TextButton(onClick = onRevoke, modifier = Modifier.testTag("chatgpt_revoke_oauth")) {
                     Text("ChatGPT 연결 폐기")

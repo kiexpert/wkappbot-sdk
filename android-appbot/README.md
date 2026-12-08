@@ -167,7 +167,7 @@ client registration, alongside its existing named Bearer tokens.
    OAuth. The server advertises /.well-known/oauth-protected-resource and
    /.well-known/oauth-authorization-server, plus /register, /authorize, /token.
 3. When ChatGPT opens the authorization page, on your phone go to WKAppBot
-   Settings > ChatGPT OAuth 연결 > 승인 코드 생성, then enter the 24-character
+   Settings > ChatGPT OAuth 연결 > 페어링 코드 생성 (pairing code), then enter the 24-character
    one-time code into that browser page. It lasts five minutes and five attempts.
 4. ChatGPT gets a one-hour MCP-scoped access token and a rotating refresh token
    (up to 30 days). Settings > ChatGPT 연결 폐기 revokes all issued OAuth tokens.

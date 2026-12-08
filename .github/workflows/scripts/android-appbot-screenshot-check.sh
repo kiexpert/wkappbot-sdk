@@ -121,7 +121,11 @@ for MODE_PAIR in "no light" "yes dark"; do
   tap_by_resid_required "home_settings_button"
   sleep 1
   capture "settings-$MODE.png"
+  # Scroll down twice so the token list and the connected-clients section (below the fold at 360dp) are visible too.
+  adb shell input swipe 180 620 180 120 300; sleep 1
+  adb shell input swipe 180 620 180 120 300; sleep 1
+  capture "settings-scrolled-$MODE.png"
 done
 
-echo "PASS: captured consent/home/settings screens in light and dark mode at 360dp width -> $OUT"
+echo "PASS: captured consent/home/settings (+ scrolled settings: tokens, connected clients) screens in light and dark mode at 360dp width -> $OUT"
 ls -la "$OUT"

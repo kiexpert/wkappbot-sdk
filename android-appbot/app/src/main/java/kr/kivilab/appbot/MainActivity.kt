@@ -366,7 +366,7 @@ class MainActivity : ComponentActivity() {
             putBoolean("android.content.extra.IS_SENSITIVE", true)
         }
         cm.setPrimaryClip(clip)
-        Toast.makeText(this, "승인 코드가 복사되었습니다", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "페어링 코드가 복사되었습니다", Toast.LENGTH_SHORT).show()
     }
 
     private fun revokeChatGpt() {
