@@ -75,3 +75,4 @@ jobs:
             adb shell chmod 755 /data/local/tmp/wkcore/wkappbot
             adb shell /data/local/tmp/wkcore/wkappbot --version | tee version.txt
             grep -E '^wkappbot v7\.[0-9]+\.[0-9]+' version.txt
+# rerun marker: PlatformLabel android fix (core a6f603d1d)
