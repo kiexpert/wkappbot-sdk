@@ -865,9 +865,12 @@ saf_grant_via_picker() {
   echo "saf_grant -> $SAF_G"
   printf '%s' "$SAF_G" | grep -q '"launched":true' || adb shell am start -n $PKG/$NS.SafGrantActivity --es label documents
   sleep 4
-  tap_if_present "Use this folder" || { echo "FAIL: picker has no Use this folder button"; head -c 3000 ui.xml; exit 1; }
+  # The system picker is slow on a loaded runner: poll for each button instead of one fixed sleep.
+  PICKED=""; for _ in $(seq 1 10); do tap_if_present "Use this folder" && { PICKED=1; break; }; sleep 1; done
+  [ -n "$PICKED" ] || { echo "FAIL: picker has no Use this folder button"; head -c 3000 ui.xml; exit 1; }
   sleep 2
-  tap_if_present "Allow" || { echo "FAIL: picker has no Allow button"; head -c 3000 ui.xml; exit 1; }
+  ALLOWED=""; for _ in $(seq 1 15); do tap_if_present "Allow" && { ALLOWED=1; break; }; sleep 1; done
+  [ -n "$ALLOWED" ] || { echo "FAIL: picker has no Allow button"; head -c 3000 ui.xml; exit 1; }
   sleep 3
 }
 saf_grant_via_picker
