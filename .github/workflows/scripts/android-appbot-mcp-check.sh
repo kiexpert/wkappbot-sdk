@@ -245,56 +245,52 @@ wait_for_settings_focus() {
   printf '%s' "$top"
   return 1
 }
-echo "--- Accessibility wizard proof (service still off) ---"
-tap_by_resid "consent_continue_button" || true
+echo "--- First-launch setup + accessibility wizard proof (service still off) ---"
+# Fresh-install tap count: every tap this section makes on the owner's behalf is counted; the final Android
+# accessibility toggle is the owner's own tap on the system screen (CI flips it with settings put), so it is added.
+FRESH_TAPS=0
+tap_by_resid "consent_continue_button" && FRESH_TAPS=$((FRESH_TAPS+1)) || true
 sleep 1
 wake_and_unlock
+# Accepting consent opens the first missing permission's exact screen once (accessibility details), unasked.
+TOP0="$(wait_for_settings_focus)" || { echo "FAIL: first launch did not open the first missing permission screen -- $TOP0"; exit 1; }
+echo "dumpsys window focus line after consent: $TOP0"
+adb shell uiautomator dump /sdcard/first-ui.xml >/dev/null 2>&1 || true
+adb shell cat /sdcard/first-ui.xml 2>/dev/null | grep -q 'WKAppBot\|AppBot' || { echo "FAIL: the first-launch screen is not AppBot's own accessibility screen"; exit 1; }
+echo "PASS: first launch opened AppBot's accessibility screen once, with 0 extra taps"
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+dismiss_anr_and_relaunch
+# ...and only once: a plain relaunch must stay on the app, never jump to Settings again.
+adb shell am start -n $PKG/$NS.MainActivity >/dev/null 2>&1 || true
+sleep 6
+AGAIN="$(top_focus_line)"
+echo "focus after a second launch: $AGAIN"
+echo "$AGAIN" | grep -q "kr.kivilab" || { echo "FAIL: a later launch left the app (first-launch screen must open only once): $AGAIN"; exit 1; }
+echo "PASS: the first-launch screen does not open again on a later launch"
 ensure_app_focus || true
+
 tap_scroll_required "home_a11y_wizard_step1_button"
+FRESH_TAPS=$((FRESH_TAPS+1))
 TOP1="$(wait_for_settings_focus "home_a11y_wizard_step1_button")" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: step1 button did not open system Settings -- $TOP1"; exit 1; }
 echo "dumpsys window focus line after step1 tap: $TOP1"
-echo "PASS: 1. 손쉬운 사용 설정 열어보기 button opened system Settings"
+echo "PASS: 1. 앱 정보 열기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 dismiss_anr_and_relaunch
-
-# step1's checkmark is a plain persisted "visited" flag -- no OS signal exists for it -- so
-# confirm it actually flipped once tapped. Same scroll-and-retry reasoning as every other
-# LazyColumn-viewport check in this script, in case the label scrolled out of a single dump.
-STEP1_LABEL_TEXT=""
-for i in $(seq 1 6); do
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb pull /sdcard/ui.xml ui.xml >/dev/null
-  STEP1_LABEL_TEXT="$(python3 -c "
-import xml.etree.ElementTree as ET
-for n in ET.parse('ui.xml').iter('node'):
-    if (n.get('resource-id') or '') == 'home_a11y_wizard_step1_label':
-        print(n.get('text') or '')
-        break
-")"
-  [ -n "$STEP1_LABEL_TEXT" ] && break
-  adb shell input swipe 540 2100 540 500 300
-  sleep 1
-done
-echo "step1 label text: $STEP1_LABEL_TEXT"
-printf '%s' "$STEP1_LABEL_TEXT" | grep -q "완료" || { echo "FAIL: step1's checkmark did not appear after tapping it once"; exit 1; }
-echo "PASS: step1's checkmark appears once tapped"
 
 tap_scroll_required "home_a11y_wizard_step2_button"
+FRESH_TAPS=$((FRESH_TAPS+1))
 TOP2="$(wait_for_settings_focus "home_a11y_wizard_step2_button")" || { echo "dumpsys window focus line after step2 tap: $TOP2"; echo "FAIL: step2 button did not open system Settings -- $TOP2"; exit 1; }
 echo "dumpsys window focus line after step2 tap: $TOP2"
-echo "PASS: 2. 앱 정보 열기 button opened system Settings"
+echo "PASS: 2. 손쉬운 사용 켜기 button opened system Settings"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 dismiss_anr_and_relaunch
-
-tap_scroll_required "home_a11y_wizard_step3_button"
-TOP3="$(wait_for_settings_focus "home_a11y_wizard_step3_button")" || { echo "dumpsys window focus line after step3 tap: $TOP3"; echo "FAIL: step3 button did not open system Settings -- $TOP3"; exit 1; }
-echo "dumpsys window focus line after step3 tap: $TOP3"
-echo "PASS: 3. 손쉬운 사용 다시 켜기 button opened system Settings"
-adb shell input keyevent KEYCODE_BACK
-sleep 1
-dismiss_anr_and_relaunch
+FRESH_TAPS=$((FRESH_TAPS+1))
+echo "FRESH-INSTALL TAPS: $FRESH_TAPS (consent + wizard step 1 + wizard step 2 + the owner's own accessibility toggle; the first permission screen opens by itself)"
+[ "$FRESH_TAPS" -le 4 ] || { echo "FAIL: fresh install needs $FRESH_TAPS taps, budget is 4"; exit 1; }
+echo "PASS: fresh-install tap count within budget ($FRESH_TAPS <= 4)"
 
 adb shell settings put secure enabled_accessibility_services $PKG/$NS.AppBotA11yService
 adb shell settings put secure accessibility_enabled 1

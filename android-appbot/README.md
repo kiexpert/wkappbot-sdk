@@ -49,8 +49,10 @@ confirm each step:
 - **Google Play Protect** blocks or warns on an unknown app that requests an Accessibility
   Service. On the warning, tap **More details** → **Install anyway**.
 - **Android 13+** hides the Accessibility toggle for a sideloaded app by default. Home shows a
-  3-step wizard for exactly this (open Accessibility settings once, allow restricted settings in
-  App info, then open Accessibility settings again to actually flip the toggle) -- the manual
+  2-step wizard for exactly this (allow restricted settings in App info, then open Accessibility
+  settings to actually flip the toggle); accepting the first-run consent already opens
+  AppBot's own Accessibility screen once, which is what makes the restricted-settings menu
+  appear -- the manual
   path is **Settings → Apps → WKAppBot → App info → Allow restricted settings**, then enable the
   service as usual.
 - A debug-signed APK (`appbot-debug.apk`) re-triggers these warnings on every reinstall, and

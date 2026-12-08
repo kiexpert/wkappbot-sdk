@@ -107,7 +107,7 @@ for MODE_PAIR in "no light" "yes dark"; do
 
   # debug_force_consent (debug-build-only, see MainActivity.applyDebugIntentOverrides) always
   # shows the Consent screen, independent of whether a prior pass already acknowledged it.
-  CONSENT_LAUNCH="adb shell am start -n $PKG/$NS.MainActivity --ez debug_force_consent true"
+  CONSENT_LAUNCH="adb shell am start -n $PKG/$NS.MainActivity --ez debug_force_consent true --ez debug_skip_first_setup true"
   eval "$CONSENT_LAUNCH"
   sleep 3
   dismiss_anr "$CONSENT_LAUNCH"

@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
         private const val KEY_NOTIF_REQUESTED = "notif_permission_requested"
-        private const val KEY_A11Y_WIZARD_STEP1_VISITED = "a11y_wizard_step1_visited"
+        private const val KEY_FIRST_SETUP_OPENED = "first_setup_screen_opened"
         private const val REQ_NOTIFICATIONS = 1001
         private const val TICK_MS = 500L
     }
@@ -82,7 +82,6 @@ class MainActivity : ComponentActivity() {
     private var skipAdEnabled by mutableStateOf(false)
     private var skipAdPressCount by mutableStateOf(0)
     private var restrictedSettingsAllowed by mutableStateOf(false)
-    private var a11yWizardStep1Visited by mutableStateOf(false)
     // Session-only (not persisted): true once all 3 wizard steps are done and the owner has
     // tapped its own "확인" button -- lets the wizard show a brief "완료" state on the very
     // recomposition where a11yEnabled flips true, instead of vanishing in the same frame the
@@ -110,8 +109,6 @@ class MainActivity : ComponentActivity() {
         // just-above and with the UI still settling from a cold start -- extra thread/socket
         // contention right when a CI emulator is already tightest on resources.
         mainHandler.postDelayed({ CoreHost.checkNowAsync(this) }, 5000)
-        a11yWizardStep1Visited = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
-            .getBoolean(KEY_A11Y_WIZARD_STEP1_VISITED, false)
         refreshAll()
         // A same-signer update kills this process and its foreground service.
         // Restore only the owner's previously enabled fixed bridge.
@@ -133,11 +130,9 @@ class MainActivity : ComponentActivity() {
                             a11yEnabled = a11yEnabled,
                             onA11yRowClick = { openAccessibilityDetailsSettings() },
                             a11yWizardDismissed = a11yWizardDismissed,
-                            a11yWizardStep1Done = a11yWizardStep1Visited,
-                            a11yWizardStep2Done = restrictedSettingsAllowed,
-                            onA11yWizardStep1 = ::onA11yWizardStep1,
-                            onA11yWizardStep2 = ::openAppInfoSettings,
-                            onA11yWizardStep3 = ::onA11yWizardStep3,
+                            a11yWizardRestrictedDone = restrictedSettingsAllowed,
+                            onA11yWizardRestricted = ::openAppInfoSettings,
+                            onA11yWizardEnable = ::openAccessibilityDetailsSettings,
                             onA11yWizardDone = { a11yWizardDismissed = true },
                             mcpRunning = mcpRunning,
                             onMcpToggle = ::onMcpToggle,
@@ -232,8 +227,31 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun acknowledgeConsent() {
-        getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_DISCLOSURE_SHOWN, true).apply()
+        val prefs = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(KEY_DISCLOSURE_SHOWN, true).apply()
         screen = Screen.HOME
+        // Fresh install only (this path runs once, when the owner accepts the first-run consent): open the first missing
+        // permission's exact screen so the owner starts on it instead of hunting for it. Never again on later launches.
+        if (!prefs.getBoolean(KEY_FIRST_SETUP_OPENED, false)) {
+            prefs.edit().putBoolean(KEY_FIRST_SETUP_OPENED, true).apply()
+            mainHandler.postDelayed({ openFirstMissingPermissionScreen() }, 600)
+        }
+    }
+
+    /** Exact screen of the first gate that is still missing; accessibility comes first and doubles as the old wizard step 1. */
+    private fun openFirstMissingPermissionScreen() {
+        refreshAll()
+        try {
+            when {
+                !a11yEnabled -> openAccessibilityDetailsSettings()
+                !batteryExempt -> startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+                !notifGranted -> requestNotificationPermission()
+                !installUnknownApps -> startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                !overlayGranted -> startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
+        } catch (_: Exception) {
+            // The Home checklist still has a button for every gate.
+        }
     }
 
     // --- Live state: one ticker refreshes every gate the Home/Settings screens show, so returning
@@ -422,16 +440,6 @@ class MainActivity : ComponentActivity() {
     // opens it first (not expected to work yet), step 2 lifts the restriction, step 3 re-opens it
     // to actually flip the toggle.
 
-    private fun onA11yWizardStep1() {
-        if (!a11yWizardStep1Visited) {
-            a11yWizardStep1Visited = true
-            getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit()
-                .putBoolean(KEY_A11Y_WIZARD_STEP1_VISITED, true).apply()
-        }
-        openAccessibilityDetailsSettings()
-    }
-
-    private fun onA11yWizardStep3() = openAccessibilityDetailsSettings()
 
     // "android.settings.ACCESSIBILITY_DETAILS_SETTINGS" (API 26+, AOSP's own
     // AccessibilityDetailsSettingsFragment) lands directly on AppBot's own toggle instead of the
@@ -523,6 +531,11 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra("debug_update_base_url")?.let { UpdateManager.setDebugBaseUrlOverride(this, it) }
         if (DeviceChecks.isDebugBuild(this) && intent?.getBooleanExtra("debug_force_consent", false) == true) {
             screen = Screen.CONSENT
+        }
+        // CI scripts that test other features (core hot-swap, DeX window, screenshots) must not be pulled into Settings
+        // by the first-launch permission screen; android-appbot-mcp-check.sh is the one script that proves that screen.
+        if (DeviceChecks.isDebugBuild(this) && intent?.getBooleanExtra("debug_skip_first_setup", false) == true) {
+            getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_FIRST_SETUP_OPENED, true).apply()
         }
         if (intent?.hasExtra("debug_skip_ad_fixture_mode") == true) {
             YoutubeSkipAd.setDebugFixtureMode(this, intent.getBooleanExtra("debug_skip_ad_fixture_mode", false))

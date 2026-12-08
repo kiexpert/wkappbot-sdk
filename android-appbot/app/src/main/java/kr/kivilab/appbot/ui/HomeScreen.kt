@@ -49,11 +49,9 @@ fun HomeScreen(
     a11yEnabled: Boolean,
     onA11yRowClick: () -> Unit,
     a11yWizardDismissed: Boolean,
-    a11yWizardStep1Done: Boolean,
-    a11yWizardStep2Done: Boolean,
-    onA11yWizardStep1: () -> Unit,
-    onA11yWizardStep2: () -> Unit,
-    onA11yWizardStep3: () -> Unit,
+    a11yWizardRestrictedDone: Boolean,
+    onA11yWizardRestricted: () -> Unit,
+    onA11yWizardEnable: () -> Unit,
     onA11yWizardDone: () -> Unit,
     mcpRunning: Boolean,
     onMcpToggle: (Boolean) -> Unit,
@@ -106,12 +104,10 @@ fun HomeScreen(
             if (!a11yWizardDismissed) {
                 item {
                     AccessibilityWizardCard(
-                        step1Done = a11yWizardStep1Done,
-                        step2Done = a11yWizardStep2Done,
-                        step3Done = a11yEnabled,
-                        onStep1Click = onA11yWizardStep1,
-                        onStep2Click = onA11yWizardStep2,
-                        onStep3Click = onA11yWizardStep3,
+                        step1Done = a11yWizardRestrictedDone,
+                        step2Done = a11yEnabled,
+                        onStep1Click = onA11yWizardRestricted,
+                        onStep2Click = onA11yWizardEnable,
                         onDoneClick = onA11yWizardDone,
                     )
                 }
@@ -237,10 +233,8 @@ private fun ServiceStateCard(
 private fun AccessibilityWizardCard(
     step1Done: Boolean,
     step2Done: Boolean,
-    step3Done: Boolean,
     onStep1Click: () -> Unit,
     onStep2Click: () -> Unit,
-    onStep3Click: () -> Unit,
     onDoneClick: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -251,7 +245,7 @@ private fun AccessibilityWizardCard(
             // already having happened -- step1/step2 stay purely progressive checkmarks, not a
             // second gate on top of this one, so a CI/debug shortcut that flips the service on
             // directly (bypassing the UI flow steps 1-2 drive) still correctly reaches "done".
-            if (step3Done) {
+            if (step2Done) {
                 Text(
                     stringResource(R.string.home_a11y_wizard_done_title),
                     style = MaterialTheme.typography.titleMedium,
@@ -280,15 +274,6 @@ private fun AccessibilityWizardCard(
                 labelTestTag = "home_a11y_wizard_step2_label",
                 buttonTestTag = "home_a11y_wizard_step2_button",
                 onClick = onStep2Click,
-            )
-            AccessibilityWizardStep(
-                label = stringResource(R.string.home_a11y_wizard_step3_label),
-                hint = stringResource(R.string.home_a11y_wizard_step3_hint),
-                buttonLabel = stringResource(R.string.home_a11y_wizard_step3_button),
-                done = step3Done,
-                labelTestTag = "home_a11y_wizard_step3_label",
-                buttonTestTag = "home_a11y_wizard_step3_button",
-                onClick = onStep3Click,
             )
             HorizontalDivider()
             Text(
