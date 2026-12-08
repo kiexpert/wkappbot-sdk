@@ -1,8 +1,13 @@
 package kr.kivilab.appbot
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import org.json.JSONArray
 import org.json.JSONObject
@@ -161,7 +166,35 @@ object SafStore {
     }
     }
 
-    /** Start the system folder picker for a label. A background start can be refused; the JSON says so. */
+    private const val GRANT_CHANNEL_ID = "appbot_saf_grant"
+    private const val GRANT_NOTIF_ID = 8766
+
+    /** Android 10+ can silently drop a startActivity() from a background process (no exception,
+     *  no picker either -- exactly the owner's report). A full-screen-intent notification is the
+     *  one officially documented way back to the foreground that does not depend on which exact
+     *  background-activity-start exemption this process happens to hold at the moment. */
+    private fun notifyGrantNeeded(ctx: Context, label: String) {
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(NotificationChannel(GRANT_CHANNEL_ID, "WKAppBot folder access", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val pi = PendingIntent.getActivity(ctx, label.hashCode(),
+            Intent(ctx, SafGrantActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("label", label),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = Notification.Builder(ctx, GRANT_CHANNEL_ID)
+            .setContentTitle("WKAppBot needs a folder")
+            .setContentText("Tap to pick the '$label' folder for the connected AI")
+            .setSmallIcon(android.R.drawable.ic_menu_save)
+            .setFullScreenIntent(pi, true)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .build()
+        try { nm.notify(GRANT_NOTIF_ID, n) } catch (_: Exception) {}
+    }
+
+    /** Start the system folder picker for a label: tries a direct foreground start first, and
+     *  always also arms the notification fallback, since a direct start that does not throw is
+     *  not proof the picker actually became visible. `launched` reflects only the direct attempt. */
     fun launchGrant(ctx: Context, label: String): String {
         val launched = try {
             ctx.startActivity(Intent(ctx, SafGrantActivity::class.java)
@@ -170,8 +203,9 @@ object SafStore {
         } catch (_: Exception) {
             false
         }
+        notifyGrantNeeded(ctx, label)
         return JSONObject().put("ok", true).put("launched", launched).put("label", label)
-            .put("note", if (launched) "pick the folder in the system picker and tap Use this folder, then Allow"
-            else "the app could not open the picker from the background; open AppBot or run: am start -n kr.kivilab.appbot/.SafGrantActivity --es label $label").toString()
+            .put("note", "pick the folder in the system picker and tap Use this folder, then Allow -- " +
+                "if it did not open, tap the 'WKAppBot needs a folder' notification").toString()
     }
 }
