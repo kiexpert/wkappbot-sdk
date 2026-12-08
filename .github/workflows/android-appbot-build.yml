@@ -459,21 +459,29 @@ jobs:
 
       - name: Pre-install the emulator system image (retry on download flake)
         run: |
-          # Only the "Premature EOF" download flake is retried (3 tries, 20 s pause) and fails loudly after the
-          # third. Anything else (image already present or a layout this step does not know) is logged and left
-          # to the emulator runner's own install, so this step never invents a failure.
+          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
+          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
+          # third); anything else is logged and left to the emulator runner's own install.
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKM=""
+          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
+                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
+            [ -x "$c" ] && { SDKM="$c"; break; }
+          done
+          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
           IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: $(command -v sdkmanager || echo missing); image dir: $IMG"
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
+          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
           for try in 1 2 3; do
-            OUT="$(sdkmanager --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
+            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
             echo "$OUT" | tail -5
             if echo "$OUT" | grep -q "Premature EOF"; then
               echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
             fi
-            ls "$IMG" 2>/dev/null | head -5 || true
-            echo "system image step done (try $try)"; exit 0
+            echo "system image install ran with $SDKM (try $try); image dir listing:"
+            ls -la "$IMG" 2>&1 | head -8
+            exit 0
           done
           echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
           exit 1
@@ -514,21 +522,29 @@ jobs:
 
       - name: Pre-install the emulator system image (retry on download flake)
         run: |
-          # Only the "Premature EOF" download flake is retried (3 tries, 20 s pause) and fails loudly after the
-          # third. Anything else (image already present or a layout this step does not know) is logged and left
-          # to the emulator runner's own install, so this step never invents a failure.
+          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
+          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
+          # third); anything else is logged and left to the emulator runner's own install.
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKM=""
+          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
+                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
+            [ -x "$c" ] && { SDKM="$c"; break; }
+          done
+          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
           IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: $(command -v sdkmanager || echo missing); image dir: $IMG"
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
+          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
           for try in 1 2 3; do
-            OUT="$(sdkmanager --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
+            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
             echo "$OUT" | tail -5
             if echo "$OUT" | grep -q "Premature EOF"; then
               echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
             fi
-            ls "$IMG" 2>/dev/null | head -5 || true
-            echo "system image step done (try $try)"; exit 0
+            echo "system image install ran with $SDKM (try $try); image dir listing:"
+            ls -la "$IMG" 2>&1 | head -8
+            exit 0
           done
           echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
           exit 1
@@ -568,21 +584,29 @@ jobs:
 
       - name: Pre-install the emulator system image (retry on download flake)
         run: |
-          # Only the "Premature EOF" download flake is retried (3 tries, 20 s pause) and fails loudly after the
-          # third. Anything else (image already present or a layout this step does not know) is logged and left
-          # to the emulator runner's own install, so this step never invents a failure.
+          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
+          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
+          # third); anything else is logged and left to the emulator runner's own install.
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKM=""
+          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
+                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
+            [ -x "$c" ] && { SDKM="$c"; break; }
+          done
+          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
           IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: $(command -v sdkmanager || echo missing); image dir: $IMG"
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
+          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
           for try in 1 2 3; do
-            OUT="$(sdkmanager --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
+            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
             echo "$OUT" | tail -5
             if echo "$OUT" | grep -q "Premature EOF"; then
               echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
             fi
-            ls "$IMG" 2>/dev/null | head -5 || true
-            echo "system image step done (try $try)"; exit 0
+            echo "system image install ran with $SDKM (try $try); image dir listing:"
+            ls -la "$IMG" 2>&1 | head -8
+            exit 0
           done
           echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
           exit 1
@@ -623,21 +647,29 @@ jobs:
 
       - name: Pre-install the emulator system image (retry on download flake)
         run: |
-          # Only the "Premature EOF" download flake is retried (3 tries, 20 s pause) and fails loudly after the
-          # third. Anything else (image already present or a layout this step does not know) is logged and left
-          # to the emulator runner's own install, so this step never invents a failure.
+          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
+          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
+          # third); anything else is logged and left to the emulator runner's own install.
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKM=""
+          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
+                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
+            [ -x "$c" ] && { SDKM="$c"; break; }
+          done
+          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
           IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: $(command -v sdkmanager || echo missing); image dir: $IMG"
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
+          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
           for try in 1 2 3; do
-            OUT="$(sdkmanager --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
+            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
             echo "$OUT" | tail -5
             if echo "$OUT" | grep -q "Premature EOF"; then
               echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
             fi
-            ls "$IMG" 2>/dev/null | head -5 || true
-            echo "system image step done (try $try)"; exit 0
+            echo "system image install ran with $SDKM (try $try); image dir listing:"
+            ls -la "$IMG" 2>&1 | head -8
+            exit 0
           done
           echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
           exit 1
@@ -783,21 +815,29 @@ jobs:
 
       - name: Pre-install the emulator system image (retry on download flake)
         run: |
-          # Only the "Premature EOF" download flake is retried (3 tries, 20 s pause) and fails loudly after the
-          # third. Anything else (image already present or a layout this step does not know) is logged and left
-          # to the emulator runner's own install, so this step never invents a failure.
+          # sdkmanager is usually not on PATH on the runner image: look for the SDK command-line tools by full path
+          # first. Only the "Premature EOF" download flake is retried (3 tries, 20 s pause, loud failure after the
+          # third); anything else is logged and left to the emulator runner's own install.
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKM=""
+          for c in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" \
+                   "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
+            [ -x "$c" ] && { SDKM="$c"; break; }
+          done
+          [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
           IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
-          echo "sdkmanager: $(command -v sdkmanager || echo missing); image dir: $IMG"
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          echo "sdkmanager: ${SDKM:-not found}; SDK root: $SDK_ROOT; image dir: $IMG"
+          if [ -z "$SDKM" ]; then echo "no sdkmanager found; leaving the system image to the emulator runner"; exit 0; fi
+          yes | "$SDKM" --licenses >/dev/null 2>&1 || true
           for try in 1 2 3; do
-            OUT="$(sdkmanager --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
+            OUT="$(yes | "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 2>&1 || true)"
             echo "$OUT" | tail -5
             if echo "$OUT" | grep -q "Premature EOF"; then
               echo "system image download hit Premature EOF (try $try of 3); retrying in 20 s"; sleep 20; continue
             fi
-            ls "$IMG" 2>/dev/null | head -5 || true
-            echo "system image step done (try $try)"; exit 0
+            echo "system image install ran with $SDKM (try $try); image dir listing:"
+            ls -la "$IMG" 2>&1 | head -8
+            exit 0
           done
           echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
           exit 1
