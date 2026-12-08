@@ -1,0 +1,138 @@
+package kr.kivilab.appbot
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.Handler
+import android.os.Looper
+import android.util.Base64
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * The owner's dedicated in-app browser (a Chromium WebView) driven through MCP.
+ *
+ * It is the owner's own browser on the owner's own phone: logins are typed by the owner and live
+ * in the WebView's persistent cookie store. It runs offscreen (never attached to a window) until a
+ * human step is needed; [needHuman] then pops [BrowserActivity] and re-parents this same WebView
+ * into it, so the session carries over. Remote debugging is enabled only once this screen exists.
+ */
+object BrowserController {
+    private val main = Handler(Looper.getMainLooper())
+    @SuppressLint("StaticFieldLeak") // application-context WebView; re-parented into BrowserActivity
+    private var web: WebView? = null
+    @Volatile private var loadLatch: CountDownLatch? = null
+    @Volatile private var loadError: String? = null
+    @Volatile var humanReason: String? = null
+        private set
+
+    private const val W = 1080
+    private const val H = 1920
+
+    private fun <T> onMain(timeoutMs: Long = 30_000, block: () -> T): T {
+        if (Looper.myLooper() == Looper.getMainLooper()) return block()
+        val out = AtomicReference<Any?>(); val err = AtomicReference<Throwable?>()
+        val done = CountDownLatch(1)
+        main.post { try { out.set(block()) } catch (t: Throwable) { err.set(t) } finally { done.countDown() } }
+        if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("browser timed out after ${timeoutMs}ms")
+        err.get()?.let { throw it }
+        @Suppress("UNCHECKED_CAST") return out.get() as T
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun view(ctx: Context): WebView {
+        web?.let { return it }
+        WebView.setWebContentsDebuggingEnabled(true) // only once this screen exists
+        val w = WebView(ctx.applicationContext)
+        w.settings.javaScriptEnabled = true
+        w.settings.domStorageEnabled = true // persistent logins (localStorage) + cookies
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        w.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(v: WebView, url: String) {
+                CookieManager.getInstance().flush()
+                loadLatch?.countDown()
+            }
+            override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
+                if (req.isForMainFrame) { loadError = "${e.errorCode} ${e.description}"; loadLatch?.countDown() }
+            }
+        }
+        w.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+        w.layout(0, 0, W, H)
+        web = w
+        return w
+    }
+
+    /** The activity takes the live WebView out of / back into the controller. */
+    internal fun webView(ctx: Context): WebView = onMain { view(ctx) }
+    internal fun release() { onMain { CookieManager.getInstance().flush() } }
+
+    private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000): String {
+        val res = AtomicReference<String>(); val done = CountDownLatch(1)
+        main.post { view(ctx).evaluateJavascript(js) { res.set(it); done.countDown() } }
+        if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("eval timed out")
+        return res.get() ?: "null"
+    }
+
+    /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
+    fun open(ctx: Context, url: String): JSONObject {
+        require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
+        val latch = CountDownLatch(1); loadError = null; loadLatch = latch
+        onMain { view(ctx).loadUrl(url) }
+        val finished = latch.await(45, TimeUnit.SECONDS)
+        val r = JSONObject().put("url", url).put("finished", finished)
+        loadError?.let { return r.put("error", it) }
+        // Navigation Timing L2 carries the main document's HTTP status (Chromium 109+).
+        r.put("status", evalRaw(ctx, "(performance.getEntriesByType('navigation')[0]||{}).responseStatus||0").toIntOrNull() ?: 0)
+        r.put("title", JSONObject("{\"t\":${evalRaw(ctx, "document.title")}}").optString("t"))
+        r.put("hasTextarea", evalRaw(ctx, "!!document.querySelector('textarea')") == "true")
+        return r
+    }
+
+    fun eval(ctx: Context, js: String): String = evalRaw(ctx, js)
+
+    private fun q(s: String) = JSONObject.quote(s)
+
+    /** Click via the DOM (works offscreen). */
+    fun click(ctx: Context, selector: String): String =
+        evalRaw(ctx, "(function(){var e=document.querySelector(${q(selector)});if(!e)return 'no match';e.click();return 'clicked'})()")
+
+    /** Type via the native value setter + input event so React-style editors see it. */
+    fun type(ctx: Context, selector: String, text: String): String = evalRaw(ctx, """(function(){
+        var e=document.querySelector(${q(selector)});if(!e)return 'no match';e.focus();
+        var p=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+        if(e.isContentEditable){e.textContent=${q(text)}}
+        else{Object.getOwnPropertyDescriptor(p,'value').set.call(e,${q(text)})}
+        e.dispatchEvent(new Event('input',{bubbles:true}));return 'typed'})()""")
+
+    /** PNG of the current page, base64. Draws the (offscreen or foreground) WebView into a bitmap. */
+    fun screenshot(ctx: Context): String = onMain {
+        val w = view(ctx)
+        val bw = if (w.width > 0) w.width else W
+        val bh = if (w.height > 0) w.height else H
+        val bmp = Bitmap.createBitmap(bw / 2, bh / 2, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp); c.scale(0.5f, 0.5f); w.draw(c)
+        val bos = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
+        Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
+    }
+
+    /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */
+    fun needHuman(ctx: Context, reason: String): String {
+        humanReason = reason
+        val i = Intent(ctx, BrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra("reason", reason)
+        ctx.startActivity(i)
+        return "browser foregrounded: $reason"
+    }
+
+    fun humanDone() { humanReason = null }
+}

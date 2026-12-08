@@ -37,7 +37,8 @@ class McpServer : Service() {
         val GLOBAL_ACTIONS = listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen")
 
         val TOOLS = listOf(
-            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key"
+            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key",
+            "browser_open", "browser_eval", "browser_screenshot", "browser_type", "browser_click", "browser_need_human"
         )
 
         @Volatile
@@ -383,7 +384,7 @@ class McpServer : Service() {
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
                 .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || name == "app_list")
-                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name))
+                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
         return JSONArray()
@@ -414,6 +415,7 @@ class McpServer : Service() {
             .also { arr -> StorageTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> MediaTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> BrowserTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
     }
 
     /** ime_type / ime_key: independent of the a11y service; they need AppBot to be the selected keyboard. */
@@ -430,6 +432,9 @@ class McpServer : Service() {
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        if (name == "wkappbot_cli" && argvOf(a.opt("args")).getOrNull(0)?.lowercase() == "browser")
+            return BrowserTools.cli(applicationContext, argvOf(a.opt("args"))).let { textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
@@ -475,7 +480,7 @@ class McpServer : Service() {
         return out
     }
 
-    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, " +
+    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
         "file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec <pkg-or-label>, skill search|read|list, help, version"
 
     /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same

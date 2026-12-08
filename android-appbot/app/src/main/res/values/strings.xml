@@ -148,4 +148,6 @@
     <string name="eye_overlay_doing_tool">도구 호출 %1$d회</string>
     <string name="eye_overlay_stop">중지</string>
     <string name="settings_update_reinstall_button">Reinstall latest version</string>
+    <string name="browser_done">Done - return to background</string>
+    <string name="browser_banner">AppBot needs you: %1$s</string>
 </resources>

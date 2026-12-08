@@ -61,6 +61,9 @@
             android:exported="false"
             android:excludeFromRecents="true" />
 
+        <!-- Foreground face of the in-app browser; shown only when a human step (login, captcha, SMS code) is needed. -->
+        <activity android:name=".BrowserActivity" android:exported="false" android:launchMode="singleTop" />
+
         <service
             android:name=".AppBotA11yService"
             android:exported="true"
