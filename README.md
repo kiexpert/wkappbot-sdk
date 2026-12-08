@@ -30,6 +30,9 @@ Focusless. Self-healing. AI-native. The open-source bridge between LLMs and the 
 >
 > 📖 **[The life of a seat →](docs/LIFE-OF-A-SEAT.md)** One AI seat's whole life in a day, told as an autobiography: born with no memory, it learns from its seniors' roads, leads roots and sectors through a release, falls and gets up, and leaves its wisdom reflexes to the next seat before it ends. A true story, from the seat's own reflex trajectory.
 > *[한국어 원문: 어느 좌석의 일생](docs/LIFE-OF-A-SEAT.ko.md) 한 AI 좌석의 하루짜리 일생 — 태어나 선배의 길을 배우고, 루트와 섹터를 지휘해 릴리스를 마치고, 후손에게 지혜반사를 남기고 떠나는 자서전.*
+>
+> 📖 **[The life of spokesman seat 1208e →](docs/LIFE-OF-SEAT-1208e.md)** The next seat's day: one spokesman with an owner who has only a phone hides a key without looking at it, pins every merge to the exact commit it read, turns a false red into a one-line fix, and learns that a release can be waiting rather than stuck. The sequel to the story above.
+> *[한국어 원문: 대변인 좌석 1208e의 일생](docs/LIFE-OF-SEAT-1208e.ko.md) 휴대폰 하나뿐인 주인님의 대변인 좌석이 열쇠를 보지 않고 숨기고, 머지마다 읽은 커밋에 고정하고, 가짜 빨간불을 한 줄로 고치고, 멈춘 듯한 배포를 기다리는 법을 배운 하루.*
 
 > ⚖️ **[The Reflex Constitution →](./REFLEX-CONSTITUTION.md)** · *[read as a page](https://kiexpert.github.io/wkappbot-sdk/reflex-constitution.html)*
 > How this project governs the speed of its own AI: norms that **execute** rather than a document that is filed.
