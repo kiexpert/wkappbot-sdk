@@ -457,6 +457,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Pre-install the emulator system image (retry on download flake)
+        run: |
+          # sdkmanager can exit 0 after "Premature EOF", so success means the image files really exist.
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          for try in 1 2 3; do
+            sdkmanager --install 'system-images;android-34;google_apis;x86_64' >/dev/null 2>&1 || true
+            if [ -f "$IMG/source.properties" ] && ls "$IMG"/*.img >/dev/null 2>&1; then echo "system image ready (try $try)"; exit 0; fi
+            echo "system image download incomplete (try $try of 3); retrying in 20 s"; sleep 20
+          done
+          echo "::error::system-images;android-34;google_apis;x86_64 could not be downloaded after 3 tries (sdkmanager network failure, not a code failure)"
+          exit 1
       - name: Run emulator and prove the upgrade install
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -492,6 +505,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Pre-install the emulator system image (retry on download flake)
+        run: |
+          # sdkmanager can exit 0 after "Premature EOF", so success means the image files really exist.
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          for try in 1 2 3; do
+            sdkmanager --install 'system-images;android-34;google_apis;x86_64' >/dev/null 2>&1 || true
+            if [ -f "$IMG/source.properties" ] && ls "$IMG"/*.img >/dev/null 2>&1; then echo "system image ready (try $try)"; exit 0; fi
+            echo "system image download incomplete (try $try of 3); retrying in 20 s"; sleep 20
+          done
+          echo "::error::system-images;android-34;google_apis;x86_64 could not be downloaded after 3 tries (sdkmanager network failure, not a code failure)"
+          exit 1
       - name: Run emulator and check MCP
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -526,6 +552,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Pre-install the emulator system image (retry on download flake)
+        run: |
+          # sdkmanager can exit 0 after "Premature EOF", so success means the image files really exist.
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          for try in 1 2 3; do
+            sdkmanager --install 'system-images;android-34;google_apis;x86_64' >/dev/null 2>&1 || true
+            if [ -f "$IMG/source.properties" ] && ls "$IMG"/*.img >/dev/null 2>&1; then echo "system image ready (try $try)"; exit 0; fi
+            echo "system image download incomplete (try $try of 3); retrying in 20 s"; sleep 20
+          done
+          echo "::error::system-images;android-34;google_apis;x86_64 could not be downloaded after 3 tries (sdkmanager network failure, not a code failure)"
+          exit 1
       - name: Run emulator and capture screenshots
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -561,6 +600,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Pre-install the emulator system image (retry on download flake)
+        run: |
+          # sdkmanager can exit 0 after "Premature EOF", so success means the image files really exist.
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          for try in 1 2 3; do
+            sdkmanager --install 'system-images;android-34;google_apis;x86_64' >/dev/null 2>&1 || true
+            if [ -f "$IMG/source.properties" ] && ls "$IMG"/*.img >/dev/null 2>&1; then echo "system image ready (try $try)"; exit 0; fi
+            echo "system image download incomplete (try $try of 3); retrying in 20 s"; sleep 20
+          done
+          echo "::error::system-images;android-34;google_apis;x86_64 could not be downloaded after 3 tries (sdkmanager network failure, not a code failure)"
+          exit 1
       - name: Run emulator and check DeX/freeform windowing
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -701,6 +753,19 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      - name: Pre-install the emulator system image (retry on download flake)
+        run: |
+          # sdkmanager can exit 0 after "Premature EOF", so success means the image files really exist.
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          IMG="$SDK_ROOT/system-images/android-34/google_apis/x86_64"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          for try in 1 2 3; do
+            sdkmanager --install 'system-images;android-34;google_apis;x86_64' >/dev/null 2>&1 || true
+            if [ -f "$IMG/source.properties" ] && ls "$IMG"/*.img >/dev/null 2>&1; then echo "system image ready (try $try)"; exit 0; fi
+            echo "system image download incomplete (try $try of 3); retrying in 20 s"; sleep 20
+          done
+          echo "::error::system-images;android-34;google_apis;x86_64 could not be downloaded after 3 tries (sdkmanager network failure, not a code failure)"
+          exit 1
       - name: Run emulator and prove the core hot-swap
         uses: reactivecircus/android-emulator-runner@v2
         with:
