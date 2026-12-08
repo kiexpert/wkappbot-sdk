@@ -563,6 +563,14 @@ jobs:
           # owner-directed fix that actually addresses why the dialog takes the foreground.
           script: bash .github/workflows/scripts/android-appbot-mcp-check.sh
 
+      - name: Upload the notification-shade screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-notification-shade
+          path: notif-shade.png
+          if-no-files-found: ignore
+
   ui-screenshots:
     name: Compose UI screenshots (light/dark, 360dp)
     needs: build-apk
