@@ -112,6 +112,22 @@ tap_by_resid_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
+# After a launch the app window must actually take input focus: on failing runs the focused window stayed
+# the launcher's own for the whole script, so a tap on our button never started Settings. Poll up to 10 s for a
+# kr.kivilab focus; if it never comes, wake the screen and launch once more, poll again, and print the focus line.
+ensure_app_focus() {
+  local f=""
+  for round in 1 2; do
+    for _ in $(seq 1 10); do
+      f="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+      echo "$f" | grep -q "kr.kivilab" && { echo "app focus: $f" >&2; return 0; }
+      sleep 1
+    done
+    [ "$round" -eq 1 ] && { echo "app focus missing after 10s ($f); waking the screen and launching again" >&2; adb shell input keyevent KEYCODE_WAKEUP; adb shell am start -n $PKG/$NS.MainActivity >/dev/null 2>&1 || true; sleep 2; }
+  done
+  echo "app focus still missing before the tap: $f" >&2
+  return 1
+}
 # The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
 # opening Advanced first when the switch is not on screen, and closing it again so the layout the
 # rest of the script expects is restored.
@@ -211,6 +227,7 @@ echo "--- Accessibility wizard proof (service still off) ---"
 tap_by_resid "consent_continue_button" || true
 sleep 1
 wake_and_unlock
+ensure_app_focus || true
 tap_by_resid_required "home_a11y_wizard_step1_button"
 TOP1="$(wait_for_settings_focus "home_a11y_wizard_step1_button")" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: step1 button did not open system Settings -- $TOP1"; exit 1; }
 echo "dumpsys window focus line after step1 tap: $TOP1"
