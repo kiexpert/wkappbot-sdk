@@ -5,6 +5,9 @@ name: Android Core Build
 # NativeAOT is not possible: no linux-bionic ILCompiler pack exists on nuget.org/dotnet-public/dotnet9/dotnet10/dotnet-tools
 # (only 8.0.0-preview.6), so this publishes a self-contained CoreCLR bionic build. Does not touch release or npm steps.
 on:
+  push:
+    branches: [ 'claude/android-core-build-1208' ]
+    paths: [ '.github/workflows/android-core-build.yml' ]
   workflow_dispatch:
     inputs:
       core_ref:
@@ -31,7 +34,7 @@ jobs:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
         run: |
           git clone -q "https://x-access-token:${GH_TOKEN}@github.com/kiexpert/WKAppBot.git" wkab
-          git -C wkab fetch -q --tags origin "${{ inputs.core_ref }}"
+          git -C wkab fetch -q --tags origin "${{ inputs.core_ref || 'claude/android-core-build-1208' }}"
           git -C wkab checkout -q FETCH_HEAD
       - name: Publish (self-contained CoreCLR bionic)
         run: |
