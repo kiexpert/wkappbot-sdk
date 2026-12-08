@@ -270,8 +270,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "30" ] || { echo "FAIL: expected 30 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,intent,media_list,media_read,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "25" ] || { echo "FAIL: expected 25 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -285,7 +285,7 @@ for tool in tools:
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 30 MCP tools advertise required security annotations")
+print("PASS: all 25 MCP tools advertise required security annotations")
 '
 
 # In-app browser selftest: offscreen WebView on a data: page, no network needed.
