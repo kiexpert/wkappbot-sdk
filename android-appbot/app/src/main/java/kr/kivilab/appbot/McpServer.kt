@@ -382,8 +382,8 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name))
-                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name))
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || name == "app_list")
+                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
         return JSONArray()
@@ -413,6 +413,7 @@ class McpServer : Service() {
                 .put("key", JSONObject().put("type", "string"))))
             .also { arr -> StorageTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> MediaTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
     }
 
     /** ime_type / ime_key: independent of the a11y service; they need AppBot to be the selected keyboard. */
@@ -428,6 +429,7 @@ class McpServer : Service() {
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
@@ -474,7 +476,7 @@ class McpServer : Service() {
     }
 
     private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, " +
-        "file list|read|write|glob [--label name], sh <command>, skill search|read|list, help, version"
+        "file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec <pkg-or-label>, skill search|read|list, help, version"
 
     /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
      *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
@@ -558,6 +560,17 @@ class McpServer : Service() {
         }
     }
 
+    /** `packageName` when the token looks like one (has a dot), else `label` -- same heuristic for
+     *  "app launch" and "exec". */
+    private fun appLaunchArg(target: String) =
+        JSONObject().put(if (target.contains('.')) "packageName" else "label", target)
+
+    private fun appLaunchCliResult(target: String): JSONObject {
+        if (target.isBlank()) return textResult("usage: app launch <package-or-label> (or: exec <package-or-label>)", true)
+        val out = AppLaunchTools.call(applicationContext, "app_launch", appLaunchArg(target))!!
+        return textResult(out, out.contains("\"ok\":false"))
+    }
+
     /** wkappbot_cli: one tool, same argument shape as the Windows CLI; dispatches to the existing handlers. */
     private fun runCli(svc: AppBotA11yService, raw: Any?): JSONObject {
         shCommand(raw)?.let { cmd ->
@@ -574,7 +587,13 @@ class McpServer : Service() {
             "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
             "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
             "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
+            "app" to "launch" -> return appLaunchCliResult(argv.getOrNull(2).orEmpty())
+            "app" to "list" -> {
+                val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
+                return textResult(out, out.contains("\"ok\":false"))
+            }
         }
+        if (head == "exec") return appLaunchCliResult(argv.getOrNull(1).orEmpty())
         if (head == "file") {
             val verb = argv.getOrNull(1)?.lowercase() ?: return textResult("usage: file list|read|write|glob <path> [--label name]", true)
             return fileCliResult(verb, argv)
