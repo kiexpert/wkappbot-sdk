@@ -280,6 +280,15 @@ switch and in `/health`.
 | `a11y_type` | Set text on an editable node |
 | `a11y_scroll` | Scroll forward or backward |
 | `global_action` | `back`, `home`, `recents`, `notifications`, `quick_settings`, `power_dialog`, `lock_screen` |
+| `browser_open` | Open an http(s) URL in the in-app browser (offscreen Chromium WebView, logins persist); returns status, title, `hasTextarea` |
+| `browser_eval` | Run JavaScript in the in-app browser page |
+| `browser_screenshot` | Base64 PNG of the in-app browser page |
+| `browser_type` / `browser_click` | Type into / click the element matching a CSS selector |
+| `browser_need_human` | Bring the browser to the front so the owner can do a login, captcha or SMS-code step; tap Done to send it back offscreen |
+
+`wkappbot_cli` also accepts `browser open|eval|screenshot|type|click|human ...` and `youtube skip` (presses YouTube's Skip control: node, then clickable ancestor, then clickable owner by bounds, then a gesture tap).
+
+After an in-app update the app reopens itself with no notification (direct start under the display-over-other-apps exemption, finished by the accessibility service on rebind if refused). A brand-new first install cannot self-launch; use the installer's Open button.
 
 ## Build
 
