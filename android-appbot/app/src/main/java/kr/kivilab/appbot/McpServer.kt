@@ -112,6 +112,8 @@ class McpServer : Service() {
     private var startTimeMs = 0L
     @Volatile private var lastToolCallAtMs: Long? = null
     @Volatile private var lastToolCallError: String? = null
+    @Volatile private var lastToolName: String? = null
+    private var lastNotifyMs = 0L
 
     override fun onCreate() {
         super.onCreate()
@@ -122,7 +124,7 @@ class McpServer : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            // The notification's Stop button is the owner kill switch.
+            // Stop is the in-app kill switch (Home > Advanced > MCP server switch); the notification no longer carries it.
             // Prevent a later package replacement or sticky restart from reconnecting.
             DeviceBridge.setOwnerEnabled(this, false)
             stopSelf()
@@ -150,24 +152,60 @@ class McpServer : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "WKAppBot MCP", NotificationManager.IMPORTANCE_LOW))
         }
-        val stopIntent = Intent(this, McpServer::class.java).setAction(ACTION_STOP)
-        val stopPi = android.app.PendingIntent.getService(
-            this, 0, stopIntent, android.app.PendingIntent.FLAG_IMMUTABLE
-        )
+        startForeground(NOTIF_ID, buildStatusNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    }
+
+    /** Re-post the one persistent notification with fresh status (at most every 2 s); same id and channel, so never a second notification. */
+    private fun refreshNotification() {
+        val now = System.currentTimeMillis()
+        if (now - lastNotifyMs < 2000) return
+        lastNotifyMs = now
+        try { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildStatusNotification()) } catch (_: Exception) {}
+    }
+
+    /**
+     * The persistent notification is a status line, not a control: title = connected/waiting, body = which AIs, tool count,
+     * last tool call, core version, a pending update, and one short line for missing permissions. Tapping opens the app
+     * (Home checklist); there is no Stop action -- stopping lives in the app under Advanced.
+     */
+    private fun buildStatusNotification(): Notification {
+        val ais = ClientSessions.liveSessions().map { it.clientInfo?.optString("name").orEmpty().ifEmpty { it.tokenName } }.distinct()
+        val toolCount = runCatching { toolList().length() }.getOrDefault(0)
+        val last = lastToolCallAtMs?.let {
+            val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date(it))
+            "last call $t ${lastToolName.orEmpty()}"
+        } ?: "no tool calls yet"
+        val core = CoreHost.status(applicationContext).optString("coreVersion", "").takeIf { it.isNotEmpty() && it != "null" }
+        val upd = UpdateManager.statusJson(this)
+        val updLine = upd.optString("latestVersionName", "").takeIf {
+            it.isNotEmpty() && it != "null" && upd.optLong("latestVersionCode", -1) > upd.optLong("installedVersionCode", -1)
+        }?.let { "update $it available" }
+        val missing = listOf(
+            DeviceChecks.isAccessibilityServiceEnabled(this),
+            DeviceChecks.isIgnoringBatteryOptimizations(this),
+            DeviceChecks.hasNotificationPermission(this),
+            DeviceChecks.canInstallUnknownApps(this),
+            android.provider.Settings.canDrawOverlays(this),
+        ).count { !it }
+        val lines = ArrayList<String>()
+        lines.add(if (ais.isEmpty()) "AIs: none connected" else "AIs ${ais.size}: ${ais.joinToString(", ")}")
+        lines.add("tools $toolCount · $last" + (core?.let { " · core $it" } ?: ""))
+        updLine?.let { lines.add(it) }
+        if (missing > 0) lines.add("권한 ${missing}개 필요")
         val openPi = android.app.PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
         )
-        val n: Notification = Notification.Builder(this, CHANNEL_ID)
+        return Notification.Builder(this, CHANNEL_ID)
             .setContentIntent(openPi)
-            .setContentTitle("WKAppBot is running")
-            .setContentText("Tap Stop to disconnect connected AI models")
+            .setContentTitle(if (ais.isEmpty()) "AppBot waiting" else "AppBot connected")
+            .setContentText(lines.first())
+            .setStyle(Notification.BigTextStyle().bigText(lines.joinToString("\n")))
             .setSmallIcon(android.R.drawable.ic_dialog_info)
-            .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .build()
-        startForeground(NOTIF_ID, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     }
 
     private fun startServer() {
@@ -350,6 +388,7 @@ class McpServer : Service() {
                 val selected = if (requested in versions) requested else "2025-11-25"
                 val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
                 ClientSessions.recordActivity(this, token, clientInfo)
+                refreshNotification()
                 result(id, JSONObject()
                     .put("protocolVersion", selected)
                     .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", "0.1.0"))
@@ -367,10 +406,12 @@ class McpServer : Service() {
                 val name = params.optString("name")
                 val args = params.optJSONObject("arguments") ?: JSONObject()
                 lastToolCallAtMs = System.currentTimeMillis()
+                lastToolName = name
                 val r = callTool(name, args)
                 lastToolCallError = if (r.optBoolean("isError", false)) {
                     r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
                 } else null
+                refreshNotification()
                 result(id, r)
             }
             else -> error(id, -32601, "method not found: $method")

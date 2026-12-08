@@ -355,6 +355,16 @@ echo "$NOTIF_DUMP"
 NOTIF_N="$(printf '%s' "$NOTIF_DUMP" | grep -c 'NotificationRecord' || true)"
 [ "$NOTIF_N" = "1" ] || { echo "FAIL: expected exactly 1 AppBot notification after fresh install, got $NOTIF_N"; exit 1; }
 echo "PASS: exactly one AppBot notification after fresh install"
+# The persistent notification is a status line: connected/waiting title, no Stop action.
+NOTIF_REC="$(adb shell dumpsys notification --noredact | awk '/NotificationRecord.*pkg=kr.kivilab.appbot/{p=1} p{print} p&&/^  NotificationRecord/&&!/kr.kivilab.appbot/{exit}' | head -80)"
+echo "$NOTIF_REC" | grep -E "android.title|android.text|android.bigText|actions=|\[0\]" | head -8
+echo "$NOTIF_REC" | grep -Eq "android.title=.*AppBot (waiting|connected)" || { echo "FAIL: notification title is not 'AppBot waiting|connected'"; exit 1; }
+if echo "$NOTIF_REC" | grep -q '"Stop"'; then echo "FAIL: the persistent notification still has a Stop action"; exit 1; fi
+echo "PASS: persistent notification is a status line (title AppBot waiting|connected, no Stop action)"
+adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
+sleep 2
+adb shell screencap -p /sdcard/notif-shade.png >/dev/null 2>&1 && adb pull /sdcard/notif-shade.png notif-shade.png >/dev/null 2>&1 || true
+adb shell cmd statusbar collapse >/dev/null 2>&1 || true
 
 # In-app browser selftest: offscreen WebView on a data: page, no network needed.
 echo "--- in-app browser (browser_* tools) ---"
