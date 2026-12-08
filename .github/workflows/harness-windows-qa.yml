@@ -788,7 +788,7 @@ jobs:
           for sh in $shells; do
             # The driver streams through tee into a file, so its PROGRESS and WATCHDOG lines print live (the old out=$(...)
             # capture printed nothing until the driver returned, and a 50-minute cancel showed an empty step). timeout 2700
-            # ends the step red with the file before the job limit; macOS has no timeout binary, so it runs without one. The driver's watchdog sleep closes fd 3 (kih PR 652), so tee ends with the driver, not with the watchdog time.
+            # ends the step red with the file before the job limit; macOS has no timeout binary, so it runs without one. The driver's watchdog sleep closes fd 3 (kih PR 652), so tee ends with the driver, not with the watchdog time. The uninstall ends the detached stop-archive children at once (kih holders-cut), which cuts the Windows holders wait.
             TOCMD=""; command -v timeout >/dev/null 2>&1 && TOCMD="timeout 2700"
             drv="$RUNNER_TEMP/e2e-driver.out"; : > "$drv"
             WK_E2E_WATCHDOG=2400 PATH="$NOPWSH_PATH" $TOCMD $sh wkappbot-code/selftest-opencode-e2e.sh nopwsh 2>&1 | tee "$drv" | grep --line-buffered -E '^(PROGRESS|WATCHDOG) '; rc=${PIPESTATUS[0]}
