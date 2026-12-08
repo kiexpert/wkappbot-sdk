@@ -288,6 +288,13 @@ for tool in tools:
 print("PASS: all 25 MCP tools advertise required security annotations")
 '
 
+# Fresh install must post exactly ONE notification (the foreground-service one).
+NOTIF_DUMP="$(adb shell dumpsys notification --noredact | grep -E 'NotificationRecord.*pkg=kr.kivilab.appbot' || true)"
+echo "$NOTIF_DUMP"
+NOTIF_N="$(printf '%s' "$NOTIF_DUMP" | grep -c 'NotificationRecord' || true)"
+[ "$NOTIF_N" = "1" ] || { echo "FAIL: expected exactly 1 AppBot notification after fresh install, got $NOTIF_N"; exit 1; }
+echo "PASS: exactly one AppBot notification after fresh install"
+
 # In-app browser selftest: offscreen WebView on a data: page, no network needed.
 echo "--- in-app browser (browser_* tools) ---"
 bcall() { BODY_JSON="$(python3 -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":sys.argv[1],"arguments":json.loads(sys.argv[2])}}))' "$1" "$2")"; curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY_JSON" "$URL"; }
