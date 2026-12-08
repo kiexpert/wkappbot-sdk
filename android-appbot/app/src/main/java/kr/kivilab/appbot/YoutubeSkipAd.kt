@@ -74,8 +74,19 @@ object YoutubeSkipAd {
     /** Scans the active window for a clickable "skip ad" node and clicks it. True if one was pressed. */
     fun maybeSkip(ctx: Context, service: AppBotA11yService): Boolean {
         if (!isEnabled(ctx)) return false
-        val pressed = service.clickByText("skip ad")
+        val pressed = service.clickSkipAd() != null
         if (pressed) recordPress(ctx)
         return pressed
+    }
+
+    private val SKIP_WORDS = listOf("skip ad", "skip ads", "skip", "건너뛰기", "광고 건너뛰기")
+
+    /** True for YouTube's skip control: text/desc starting with Skip / 건너뛰기, or a skip_ad view id. Pure, so fixture-testable. */
+    fun isSkipLabel(text: CharSequence?, desc: CharSequence?, viewId: String?): Boolean {
+        if (viewId != null && viewId.lowercase().contains("skip_ad")) return true
+        return listOf(text, desc).any { c ->
+            val t = c?.toString()?.trim()?.lowercase().orEmpty()
+            t.isNotEmpty() && t.length <= 40 && SKIP_WORDS.any { t.startsWith(it) } && !t.startsWith("skip navigation")
+        }
     }
 }

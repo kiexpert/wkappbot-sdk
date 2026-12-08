@@ -486,7 +486,7 @@ class McpServer : Service() {
     }
 
     private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
-        "file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec <pkg-or-label>, skill search|read|list, help, version"
+        "youtube skip, browser open|eval|screenshot|type|click|human, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec <pkg-or-label>, skill search|read|list, help, version"
 
     /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
      *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
@@ -597,6 +597,10 @@ class McpServer : Service() {
             "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
             "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
             "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
+            "youtube" to "skip" -> {
+                val how = svc.clickSkipAd()
+                return textResult(if (how != null) "{\"ok\":true,\"pressed\":\"$how\"}" else "{\"ok\":false,\"error\":\"no skip-ad button in the active window\"}", how == null)
+            }
             "app" to "launch" -> return appLaunchCliResult(argv.getOrNull(2).orEmpty())
             "app" to "list" -> {
                 val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!

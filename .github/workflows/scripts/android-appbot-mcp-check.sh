@@ -302,6 +302,11 @@ bcall browser_click '{"selector":"#b"}' | grep -q clicked || { echo "FAIL: brows
 B_SHOT="$(bcall browser_screenshot '{}' | python3 -c 'import json,sys; print(len(json.loads(json.load(sys.stdin)["result"]["content"][0]["text"])["result"]))')"
 [ "$B_SHOT" -gt 1000 ] || { echo "FAIL: browser_screenshot too small ($B_SHOT)"; exit 1; }
 echo "PASS: in-app browser open/type/eval/click/screenshot"
+# youtube skip verb: with no skip button on screen it must answer ok:false (never crash, never a bare "true").
+YT_SKIP="$(bcall wkappbot_cli '{"args":"youtube skip"}')"
+echo "youtube skip -> $YT_SKIP"
+printf '%s' "$YT_SKIP" | grep -q 'no skip-ad button' || { echo "FAIL: youtube skip verb"; exit 1; }
+echo "PASS: youtube skip verb answers without a skip button"
 
 # /health needs no token and must never leak the bearer token itself.
 HEALTH="$(curl -s "http://127.0.0.1:8765/health")"

@@ -168,6 +168,30 @@ class AppBotA11yService : AccessibilityService() {
         return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
     }
 
+    /**
+     * Press YouTube's skip-ad control. The button is often a non-clickable text/desc view inside the
+     * player overlay, so: (1) the matching node itself, (2) its clickable ancestor, (3) any clickable
+     * node whose bounds contain the match's centre (an overlay container that owns the touch).
+     * Returns how it was pressed ("node" | "ancestor" | "bounds") or null.
+     */
+    fun clickSkipAd(): String? {
+        val root = rootInActiveWindow ?: return null
+        val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
+            .firstOrNull() ?: return null
+        if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"
+        var n: AccessibilityNodeInfo? = hit.parent
+        while (n != null) {
+            if (n.isClickable && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "ancestor"
+            n = n.parent
+        }
+        val r = android.graphics.Rect(); hit.getBoundsInScreen(r)
+        val cx = r.centerX(); val cy = r.centerY()
+        val owner = matchNodes(root, "", 2000) {
+            val b = android.graphics.Rect(); it.getBoundsInScreen(b); it.isClickable && b.contains(cx, cy)
+        }.firstOrNull()
+        return if (owner?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) "bounds" else null
+    }
+
     /** Set text on the first editable node, optionally scoped by a text/description/id match. */
     fun setText(text: String, targetQuery: String?): Boolean {
         val root = rootInActiveWindow ?: return false
