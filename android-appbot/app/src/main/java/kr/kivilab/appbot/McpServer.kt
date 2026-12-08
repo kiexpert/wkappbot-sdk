@@ -382,7 +382,7 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name))
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
@@ -412,6 +412,7 @@ class McpServer : Service() {
             .put(tool("ime_key", "Send a key event via AppBot IME (ENTER, DEL, TAB, SPACE, BACK, DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT) or a numeric keycode", JSONObject()
                 .put("key", JSONObject().put("type", "string"))))
             .also { arr -> StorageTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> MediaTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
     }
 
     /** ime_type / ime_key: independent of the a11y service; they need AppBot to be the selected keyboard. */
@@ -426,6 +427,7 @@ class McpServer : Service() {
         CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
@@ -472,7 +474,7 @@ class McpServer : Service() {
     }
 
     private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, " +
-        "file list|read|write|glob [--label name], skill search|read|list, help, version"
+        "file list|read|write|glob [--label name], sh <command>, skill search|read|list, help, version"
 
     /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
      *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
@@ -539,8 +541,30 @@ class McpServer : Service() {
             .put("pattern", namePattern).put("entries", matched).toString(), false)
     }
 
+    /** The shell command text after a leading "sh" verb, taken verbatim (not re-tokenised by
+     *  argvOf) so the command's own quoting/pipes/redirects survive -- or null when `raw` is not
+     *  an "sh ..." call. A JSONArray form still has each element rejoined with one space, same as
+     *  every other multi-word verb in this file; only the single-string form is kept byte-exact. */
+    private fun shCommand(raw: Any?): String? {
+        if (raw is JSONArray) {
+            if (raw.length() == 0 || raw.optString(0).lowercase() != "sh") return null
+            return (1 until raw.length()).joinToString(" ") { raw.optString(it) }
+        }
+        val s = raw?.toString()?.trim() ?: return null
+        return when {
+            s.equals("sh", ignoreCase = true) -> ""
+            s.length >= 3 && s.substring(0, 2).equals("sh", ignoreCase = true) && s[2].isWhitespace() -> s.substring(3).trim()
+            else -> null
+        }
+    }
+
     /** wkappbot_cli: one tool, same argument shape as the Windows CLI; dispatches to the existing handlers. */
     private fun runCli(svc: AppBotA11yService, raw: Any?): JSONObject {
+        shCommand(raw)?.let { cmd ->
+            val out = ShellTool.run(this, cmd)
+            val ok = try { JSONObject(out).optBoolean("ok", false) } catch (_: Exception) { false }
+            return textResult(out, !ok)
+        }
         val argv = argvOf(raw)
         val rest = argv.drop(2).joinToString(" ")
         val head = argv.getOrNull(0)?.lowercase()
