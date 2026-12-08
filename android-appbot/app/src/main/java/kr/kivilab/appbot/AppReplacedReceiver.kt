@@ -33,22 +33,35 @@ class AppReplacedReceiver : BroadcastReceiver() {
     companion object {
         private const val TAG = "AppBotRelaunch"
         private const val KEY_RELAUNCH_PENDING = "relaunch_pending"
+        private const val A11Y_GRACE_MS = 3000L
 
         /** May also be called by the installer success callback, whichever arrives first. */
         fun reopenAfterOwnerUpdate(context: Context) {
             if (!UpdateManager.consumeOpenAfterUpdate(context)) return
             context.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RELAUNCH_PENDING, true).commit()
             val ok = startMain(context)
-            android.util.Log.i(TAG, "relaunch: direct start from receiver ${if (ok) "issued" else "refused"}; a11y rebind finishes it if MainActivity does not resume")
+            android.util.Log.i(TAG, "relaunch: start ${if (ok) "issued" else "refused"} from receiver; the a11y rebind starts it only if MainActivity is still not up after ${A11Y_GRACE_MS} ms")
         }
 
-        /** AppBotA11yService.onServiceConnected: if the direct start did not bring MainActivity up, start it now (once per update). */
+        /**
+         * AppBotA11yService.onServiceConnected: the system rebinds the service right after the update, usually in the same
+         * instant as the receiver's start. Wait a short grace period and start MainActivity only if it still has not
+         * resumed (MainActivity.onResume clears the flag), so a working direct start is never followed by a second one.
+         */
         fun finishRelaunchFromA11y(context: Context) {
-            val p = context.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+            val appCtx = context.applicationContext
+            val p = appCtx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
             if (!p.getBoolean(KEY_RELAUNCH_PENDING, false)) return
-            p.edit().remove(KEY_RELAUNCH_PENDING).commit()
-            val ok = startMain(context)
-            android.util.Log.i(TAG, "relaunch: a11y onServiceConnected start ${if (ok) "issued" else "refused"}")
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                val prefs = appCtx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+                if (!prefs.getBoolean(KEY_RELAUNCH_PENDING, false)) {
+                    android.util.Log.i(TAG, "relaunch: a11y rebind found MainActivity already up, no second start")
+                    return@postDelayed
+                }
+                prefs.edit().remove(KEY_RELAUNCH_PENDING).commit()
+                val ok = startMain(appCtx)
+                android.util.Log.i(TAG, "relaunch: start ${if (ok) "issued" else "refused"} from a11y rebind (direct start did not bring MainActivity up)")
+            }, A11Y_GRACE_MS)
         }
 
         /** MainActivity.onResume: the app is in front, nothing left to do. */
