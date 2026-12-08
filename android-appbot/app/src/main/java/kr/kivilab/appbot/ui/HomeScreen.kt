@@ -77,9 +77,6 @@ fun HomeScreen(
                     }
                 },
                 actions = {
-                    TextButton(onClick = onReviewConsent) {
-                        Text(stringResource(R.string.home_consent_review_button))
-                    }
                     TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings_button")) {
                         Text(stringResource(R.string.home_settings_button))
                     }
@@ -137,6 +134,11 @@ fun HomeScreen(
                         eyeOverlayRunning = eyeOverlayRunning,
                         onEyeOverlayToggle = onEyeOverlayToggle,
                     )
+                }
+                item {
+                    TextButton(onClick = onReviewConsent, modifier = Modifier.fillMaxWidth().testTag("home_consent_review_button")) {
+                        Text(stringResource(R.string.home_consent_review_button))
+                    }
                 }
                 item { VersionFooter(versionName, updateLatestVersionName, updateLastError) }
             }
