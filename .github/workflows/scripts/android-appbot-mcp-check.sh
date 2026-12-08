@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
 # and asserts tools/list (twenty-two tools) with the bearer token and HTTP 401 without it.
+# Rerun note: 47965d7e failed step1 twice with two different proximate symptoms (null focus;
+# "Unable to connect to adb daemon on port: 5037" then stuck-on-launcher focus) -- this no-op
+# comment retriggers the same code on a fresh runner to tell an adb/emulator flake from a
+# regression, same as this file's own wait_for_settings_focus has done before (PR 748).
 set -eu
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
