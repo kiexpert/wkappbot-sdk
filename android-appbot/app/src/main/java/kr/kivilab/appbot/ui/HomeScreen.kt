@@ -90,14 +90,35 @@ fun HomeScreen(
         var advancedOpen by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
         // Opening Advanced scrolls it into view: its rows must be composed for the setup scripts and the owner alike.
-        LaunchedEffect(advancedOpen) { if (advancedOpen) listState.animateScrollToItem(1) }
-        val pending = checklistRows.filter { !it.done && it.buttonLabel != null }
+        LaunchedEffect(advancedOpen) { if (advancedOpen) listState.animateScrollToItem(advancedItemIndex(a11yWizardDismissed)) }
+        val wizardShown = !a11yWizardDismissed
+        val pending = checklistRows.filter {
+            !it.done && it.buttonLabel != null && !(wizardShown && (it.testTag == "checklist_button_1" || it.testTag == "checklist_button_2"))
+        }
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { StatusHeroCard(connected = a11yEnabled && mcpRunning, ais = connectedAis) }
+            item { NeedsAttentionCard(pending) }
+            // Owner's own real-device report (2026-11-29): the accessibility toggle alone left
+            // them stuck on Android 13+'s Restricted Settings gate. A dedicated wizard, gated on
+            // a11yWizardDismissed so it can show one final "done" state on the recomposition in
+            // which the service turns on.
+            if (!a11yWizardDismissed) {
+                item {
+                    AccessibilityWizardCard(
+                        step1Done = a11yWizardStep1Done,
+                        step2Done = a11yWizardStep2Done,
+                        step3Done = a11yEnabled,
+                        onStep1Click = onA11yWizardStep1,
+                        onStep2Click = onA11yWizardStep2,
+                        onStep3Click = onA11yWizardStep3,
+                        onDoneClick = onA11yWizardDone,
+                    )
+                }
+            }
             item {
                 TextButton(
                     onClick = { advancedOpen = !advancedOpen },
@@ -119,24 +140,6 @@ fun HomeScreen(
                 }
                 item { VersionFooter(versionName, updateLatestVersionName, updateLastError) }
             }
-            // Owner's own real-device report (2026-11-29): the accessibility toggle alone left
-            // them stuck on Android 13+'s Restricted Settings gate. A dedicated wizard, gated on
-            // a11yWizardDismissed so it can show one final "done" state on the recomposition in
-            // which the service turns on.
-            if (!a11yWizardDismissed) {
-                item {
-                    AccessibilityWizardCard(
-                        step1Done = a11yWizardStep1Done,
-                        step2Done = a11yWizardStep2Done,
-                        step3Done = a11yEnabled,
-                        onStep1Click = onA11yWizardStep1,
-                        onStep2Click = onA11yWizardStep2,
-                        onStep3Click = onA11yWizardStep3,
-                        onDoneClick = onA11yWizardDone,
-                    )
-                }
-            }
-            item { NeedsAttentionCard(pending) }
         }
     }
 }
@@ -365,3 +368,6 @@ private fun VersionFooter(versionName: String, latestVersionName: String?, lastE
         Text(updateText, style = MaterialTheme.typography.bodySmall)
     }
 }
+
+/** Index of the first Advanced item in the Home list: hero, needs card, then the wizard when it is still shown, then the toggle. */
+private fun advancedItemIndex(wizardDismissed: Boolean): Int = if (wizardDismissed) 3 else 4
