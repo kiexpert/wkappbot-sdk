@@ -62,6 +62,7 @@ class MainActivity : ComponentActivity() {
     private var batteryExempt by mutableStateOf(false)
     private var notifGranted by mutableStateOf(false)
     private var installUnknownApps by mutableStateOf(false)
+    private var overlayGranted by mutableStateOf(false)
     private var mcpRunning by mutableStateOf(false)
     private var deviceBridgeEnabled by mutableStateOf(false)
     private var deviceBridgeState by mutableStateOf("OFF")
@@ -143,6 +144,7 @@ class MainActivity : ComponentActivity() {
                             eyeOverlayRunning = eyeOverlayRunning,
                             onEyeOverlayToggle = ::onEyeOverlayToggle,
                             checklistRows = buildChecklistRows(),
+                            connectedAis = connectedAiNames(),
                             versionName = DeviceChecks.appVersionName(this@MainActivity),
                             updateLatestVersionName = updateLatestVersionName,
                             updateLastError = updateLastError,
@@ -255,6 +257,7 @@ class MainActivity : ComponentActivity() {
         batteryExempt = DeviceChecks.isIgnoringBatteryOptimizations(this)
         notifGranted = DeviceChecks.hasNotificationPermission(this)
         installUnknownApps = DeviceChecks.canInstallUnknownApps(this)
+        overlayGranted = Settings.canDrawOverlays(this)
         mcpRunning = McpServer.instance?.running == true
         deviceBridgeEnabled = DeviceBridge.ownerEnabled(this)
         deviceBridgeState = DeviceBridge.state
@@ -485,7 +488,18 @@ class MainActivity : ComponentActivity() {
             done = installUnknownApps,
             testTag = "checklist_button_5",
         ) { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) },
+        ChecklistRowUi(
+            label = getString(R.string.checklist_item6_label),
+            hint = getString(R.string.checklist_item6_hint),
+            buttonLabel = getString(R.string.checklist_item6_button),
+            done = overlayGranted,
+            testTag = "checklist_button_6",
+        ) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) },
     )
+
+    /** Names of the AIs with a live session this run: the client's own name from initialize, else the token's label. */
+    private fun connectedAiNames(): List<String> =
+        ClientSessions.liveSessions().map { it.clientInfo?.optString("name").orEmpty().ifEmpty { it.tokenName } }.distinct()
 
     private fun requestNotificationPermission() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return

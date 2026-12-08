@@ -66,6 +66,17 @@ tap_by_resid_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
+# The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
+# opening Advanced first when the switch is not on screen, and closing it again so the layout the
+# rest of the script expects is restored.
+tap_home_switch() {
+  if tap_by_resid "$1"; then return 0; fi
+  tap_by_resid_required "home_advanced_toggle"
+  sleep 1
+  tap_by_resid_required "$1"
+  sleep 1
+  tap_by_resid "home_advanced_toggle" || true
+}
 # dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
 # there 2026-11-29 (spokesman relay) since this script and android-appbot-dex-window-check.sh had
 # grown identical local copies, diverging only in a --display argument the shared version now
@@ -110,7 +121,7 @@ sleep 1
 tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
 echo "PASS: accessibility wizard is gone once its own done button is tapped"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
-tap_by_resid_required "home_mcp_switch"
+tap_home_switch "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp

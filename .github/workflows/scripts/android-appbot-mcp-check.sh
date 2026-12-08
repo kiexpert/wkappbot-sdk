@@ -112,6 +112,17 @@ tap_by_resid_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
+# The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
+# opening Advanced first when the switch is not on screen, and closing it again so the layout the
+# rest of the script expects is restored.
+tap_home_switch() {
+  if tap_by_resid "$1"; then return 0; fi
+  tap_by_resid_required "home_advanced_toggle"
+  sleep 1
+  tap_by_resid_required "$1"
+  sleep 1
+  tap_by_resid "home_advanced_toggle" || true
+}
 # dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
 # there 2026-11-29 (spokesman relay) since this script and android-appbot-dex-window-check.sh had
 # grown identical local copies, diverging only in a --display argument the shared version now
@@ -255,7 +266,7 @@ sleep 1
 tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
 echo "PASS: accessibility wizard is gone once its own done button is tapped"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
-tap_by_resid_required "home_mcp_switch"
+tap_home_switch "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
@@ -367,7 +378,7 @@ echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
 # of that tool with a second, separately-added WindowManager window, not a defect in the overlay
 # itself. The app's own measured state is the more trustworthy source here.
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
-tap_by_resid_required "home_eye_overlay_switch"
+tap_home_switch "home_eye_overlay_switch"
 sleep 2
 EYE_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
 EYE_SHOWING="$(printf '%s' "$EYE_HEALTH" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("eyeOverlayShowing"))')"
@@ -812,7 +823,7 @@ sleep 2
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
 sleep 1
-tap_by_resid_required "home_mcp_switch"
+tap_home_switch "home_mcp_switch"
 sleep 3
 
 # Cleanup only, not a workaround: the Eye overlay proof above deliberately leaves it running
@@ -823,7 +834,7 @@ sleep 1
 dismiss_anr_and_relaunch
 CLEANUP_EYE_SHOWING="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin).get("eyeOverlayShowing"))' 2>/dev/null || true)"
 if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
-  tap_by_resid "home_eye_overlay_switch" || true
+  tap_home_switch "home_eye_overlay_switch" || true
 fi
 
 # --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
