@@ -38,7 +38,9 @@ export async function mintSeatToken(file = TOKEN_FILE) {
 }
 async function post(path, body, bearer, session) {
   const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
-  if (bearer) headers.authorization = "Bearer " + bearer;
+  // Also send the bearer as X-AppBot-Authorization: a cloud session proxy may replace
+  // Authorization for this host with its own connector credential.
+  if (bearer) headers.authorization = headers["x-appbot-authorization"] = "Bearer " + bearer;
   if (session) headers["mcp-session-id"] = session;
   const res = await fetch(BASE + path, { method: "POST", headers, body, signal: AbortSignal.timeout(60000) });
   return { status: res.status, text: await res.text(), session: res.headers.get("mcp-session-id") };
