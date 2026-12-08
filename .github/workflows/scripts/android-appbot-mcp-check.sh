@@ -969,7 +969,7 @@ relaunch_leg() {
   LEG="$1"
   adb shell input keyevent KEYCODE_HOME; sleep 2
   # The in-app updater sets this flag before installing; a raw `adb install -r` does not, so set it the same way.
-  adb shell run-as $PKG sh -c "f=shared_prefs/appbot_update.xml; [ -f \$f ] || printf '<?xml version=\"1.0\" encoding=\"utf-8\" standalone=\"yes\" ?>\n<map>\n</map>\n' > \$f; sed -i '/openAfterUpdate/d' \$f; sed -i 's#</map>#<boolean name=\"openAfterUpdate\" value=\"true\" />\n</map>#' \$f"
+  printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="openAfterUpdate" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_update.xml'"
   adb install -r "$APK" >/dev/null
   RELAUNCHED=""
   for i in 1 2 3 4 5 6 7 8; do
