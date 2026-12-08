@@ -1041,6 +1041,7 @@ relaunch_leg() {
   # so make the app idle first: HOME + a pause lets its update-check writes finish.
   sleep 5
   printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="openAfterUpdate" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_update.xml'"
+  adb logcat -c 2>/dev/null || true   # per-leg log: the "start issued" count below is for this update only
   adb install -r "$APK" >/dev/null
   RELAUNCHED=""
   for i in $(seq 1 "${2:-8}"); do
@@ -1053,8 +1054,13 @@ relaunch_leg() {
   adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -2
   UPD_NOTIFS="$(adb shell dumpsys notification --noredact | grep -c 'appbot_updated' || true)"
   echo "relaunch leg $LEG: updates-channel notification records = $UPD_NOTIFS"
+  # Exactly one start per update: wait out the a11y grace period, then count the "start issued" lines.
+  sleep 4
+  START_LINES="$(adb logcat -d 2>/dev/null | grep 'AppBotRelaunch' | grep -c 'relaunch: start issued' || true)"
+  echo "relaunch leg $LEG: 'relaunch: start issued' lines in the log so far = $START_LINES"
   [ -n "$RELAUNCHED" ] || { echo "FAIL: relaunch leg $LEG: MainActivity never came to the front"; exit 1; }
   [ "$UPD_NOTIFS" = "0" ] || { echo "FAIL: relaunch leg $LEG: an updates notification exists"; exit 1; }
+  [ "$START_LINES" = "1" ] || { echo "FAIL: relaunch leg $LEG: expected exactly one 'relaunch: start issued' line per update, got $START_LINES"; exit 1; }
   echo "PASS: relaunch leg $LEG (MainActivity top within ${RELAUNCHED}s, zero updates notifications)"
 }
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
