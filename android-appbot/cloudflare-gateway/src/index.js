@@ -2,6 +2,7 @@
 import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-vault.js";
 import { summarizePortalTree } from "./portal-summary.js";
 import { skillsHttp, interceptMcpSkill } from "./skills.js";
+import { handleSeatToken, seatGate } from "./seat.js";
 
 // Private bidirectional phone connection. The Android owner generates a random
 // 256-bit key locally; its identical value must be saved ONCE as SDK Actions
@@ -76,14 +77,19 @@ async function bridgeRequest(request, env, url) {
   if (enc.encode(body).length > MAX_BODY) return new Response("Request too large", { status: 413 });
   // Skill search/read/list never needs the phone; answer when a bearer is present
   // (unauthenticated clients still get the 401 that starts OAuth discovery).
-  if (url.pathname === "/mcp" && request.method === "POST" && request.headers.get("authorization")) {
+  // A cloud session proxy may replace Authorization for this host with its own connector
+  // credential; X-AppBot-Authorization carries the same bearer past it. The phone still
+  // validates the token, so this adds no new way in.
+  const appAuth = request.headers.get("x-appbot-authorization") || "";
+  const auth = /^Bearer [\x21-\x7e]{16,4096}$/.test(appAuth) ? appAuth : request.headers.get("authorization");
+  if (url.pathname === "/mcp" && request.method === "POST" && auth) {
     const local = await interceptMcpSkill(body, env);
     if (local) return local;
   }
   const headers = {};
   for (const name of ["authorization", "content-type", "accept",
                       "mcp-protocol-version", "mcp-session-id"]) {
-    const value = request.headers.get(name);
+    const value = name === "authorization" ? auth : request.headers.get(name);
     if (value) headers[name] = value;
   }
   const reply = await stub.fetch("https://device.internal/forward", {
@@ -177,6 +183,10 @@ export class DeviceConnection {
         }
         return new Response(key, { headers: { "Cache-Control": "no-store" } });
       });
+    }
+    if (path === "/seat-gate" && request.method === "POST") {
+      const { seat, nonce, now } = await request.json();
+      return this.ctx.blockConcurrencyWhile(async () => Response.json(await seatGate(this.ctx.storage, seat, nonce, now)));
     }
     if (path === "/status")
       return Response.json({ online: !!this.onlineSocket() });
@@ -375,6 +385,20 @@ export default {
     if (url.origin !== BASE) return new Response("Unknown gateway origin", { status: 421 });
     const upstream = deviceOrigin(env);
     const bridgeConfigured = !!env.DEVICE && /^[0-9a-f]{64}$/.test(env.DEVICE_KEY || "");
+    // Dedicated seat token mint (see seat.js for the limits).
+    if (url.pathname === "/seat/token" && request.method === "POST") {
+      if (!bridgeConfigured || !env.AUTH_GITHUB_TOKEN) return new Response("Unavailable", { status: 503 });
+      return handleSeatToken(request, env, {
+        now: () => Date.now(),
+        gate: async (seat, nonce, now) => (await getDeviceStub(env).fetch("https://device.internal/seat-gate", {
+          method: "POST", body: JSON.stringify({ seat, nonce, now }) })).json(),
+        loadSession: async () => {
+          const vaultEnv = await vaultEnvironment(env);
+          const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
+          return (await loadVault(vaultEnv, deviceId, env.SEAT_CLIENT_ID))?.session || null;
+        }
+      });
+    }
     // Narrow owner CI probe; never return screen contents or OAuth credentials.
     if (url.pathname === "/owner-probe" && request.method === "POST") {
       const secret = env.AUTH_GITHUB_TOKEN?.trim();

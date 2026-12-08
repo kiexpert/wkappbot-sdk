@@ -382,8 +382,8 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find")
-                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name))
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || name == "app_list")
+                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
         return JSONArray()
@@ -412,6 +412,8 @@ class McpServer : Service() {
             .put(tool("ime_key", "Send a key event via AppBot IME (ENTER, DEL, TAB, SPACE, BACK, DPAD_UP, DPAD_DOWN, DPAD_LEFT, DPAD_RIGHT) or a numeric keycode", JSONObject()
                 .put("key", JSONObject().put("type", "string"))))
             .also { arr -> StorageTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> MediaTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
     }
 
     /** ime_type / ime_key: independent of the a11y service; they need AppBot to be the selected keyboard. */
@@ -426,20 +428,35 @@ class McpServer : Service() {
         CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
+        when (name) {
+            "a11y_click" -> {
+                val q = a.optString("query")
+                return boolResult(svc.clickByText(q), "no clickable match for: $q")
+            }
+            "a11y_type" -> return boolResult(svc.setText(a.optString("text"), a.optString("target").ifEmpty { null }), "no editable match")
+            "a11y_scroll" -> return boolResult(svc.scroll(a.optBoolean("forward", true)), "no scrollable node")
+            "global_action" -> return globalActionResult(svc, a.optString("name"))
+            "open_portal" -> return boolResult(svc.openPortal(a.optString("url")), "invalid url")
+        }
         val ok: Any = when (name) {
             "a11y_tree" -> svc.dumpTree()
             "a11y_find" -> svc.findByText(a.optString("query"))
-            "a11y_click" -> svc.clickByText(a.optString("query"))
-            "a11y_type" -> svc.setText(a.optString("text"), a.optString("target").ifEmpty { null })
-            "a11y_scroll" -> svc.scroll(a.optBoolean("forward", true))
-            "global_action" -> svc.globalAction(a.optString("name"))
-            "open_portal" -> svc.openPortal(a.optString("url"))
             else -> return textResult("unknown tool: $name", true)
         }
         return textResult(ok.toString(), false)
+    }
+
+    /** A boolean a11y action is `isError` on false, with a reason -- never a bare "false" that looks like success. */
+    private fun boolResult(ok: Boolean, failReason: String) = textResult(if (ok) "true" else failReason, !ok)
+
+    private fun globalActionResult(svc: AppBotA11yService, name: String): JSONObject {
+        if (name !in GLOBAL_ACTIONS) return textResult("unknown action: $name", true)
+        return boolResult(svc.globalAction(name), "global action failed: $name")
     }
 
     /** Tokenise a command line like a shell (quotes group words); argv arrays pass through. */
@@ -458,22 +475,141 @@ class McpServer : Service() {
         return out
     }
 
+    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, " +
+        "file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec <pkg-or-label>, skill search|read|list, help, version"
+
+    /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
+     *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
+     *  grant answers needsGrant exactly like a direct saf_list/saf_read/saf_write call would. */
+    private fun fileCliResult(verb: String, argv: List<String>): JSONObject {
+        var rest = argv.drop(2)
+        var label = "documents"
+        val li = rest.indexOfFirst { it.equals("--label", ignoreCase = true) }
+        if (li >= 0 && li + 1 < rest.size) {
+            label = rest[li + 1].lowercase()
+            rest = rest.subList(0, li) + rest.subList(li + 2, rest.size)
+        }
+        val a = JSONObject().put("label", label)
+        return when (verb) {
+            "list" -> {
+                val out = StorageTools.call(applicationContext, "saf_list", a.put("path", rest.getOrNull(0).orEmpty()))!!
+                textResult(out, out.contains("\"ok\":false"))
+            }
+            "read" -> {
+                val out = StorageTools.call(applicationContext, "saf_read", a.put("path", rest.getOrNull(0).orEmpty()))!!
+                textResult(out, out.contains("\"ok\":false"))
+            }
+            "write" -> {
+                val out = StorageTools.call(applicationContext, "saf_write",
+                    a.put("path", rest.getOrNull(0).orEmpty()).put("text", rest.drop(1).joinToString(" ")))!!
+                textResult(out, out.contains("\"ok\":false"))
+            }
+            "glob" -> fileGlobResult(label, rest.getOrNull(0).orEmpty())
+            else -> textResult("unsupported file verb: $verb. Supported: file list|read|write|glob", true)
+        }
+    }
+
+    /** `*` = any run of characters, `?` = exactly one; everything else matched literally, case-insensitive. */
+    private fun globToRegex(pattern: String): Regex {
+        val sb = StringBuilder("^")
+        for (ch in pattern) when (ch) {
+            '*' -> sb.append(".*")
+            '?' -> sb.append(".")
+            else -> sb.append(Regex.escape(ch.toString()))
+        }
+        sb.append("$")
+        return Regex(sb.toString(), RegexOption.IGNORE_CASE)
+    }
+
+    /** Single directory only (same scope as saf_list itself): splits the pattern on the last '/',
+     *  lists that directory, and keeps entries whose name matches the glob suffix ('*'/'?'), case-
+     *  insensitively. Not recursive; a '**' or a pattern spanning several directories is not supported. */
+    private fun fileGlobResult(label: String, pattern: String): JSONObject {
+        if (pattern.isBlank()) return textResult("usage: file glob <pattern> [--label name]", true)
+        val slash = pattern.lastIndexOf('/')
+        val dir = if (slash >= 0) pattern.substring(0, slash) else ""
+        val namePattern = if (slash >= 0) pattern.substring(slash + 1) else pattern
+        val listing = StorageTools.call(applicationContext, "saf_list", JSONObject().put("label", label).put("path", dir)) ?: return textResult("saf_list unavailable", true)
+        val parsed = try { JSONObject(listing) } catch (_: Exception) { return textResult(listing, true) }
+        if (!parsed.optBoolean("ok", false)) return textResult(listing, true)
+        val regex = globToRegex(namePattern)
+        val entries = parsed.optJSONArray("entries") ?: JSONArray()
+        val matched = JSONArray()
+        for (i in 0 until entries.length()) {
+            val e = entries.optJSONObject(i) ?: continue
+            if (regex.matches(e.optString("name"))) matched.put(e)
+        }
+        return textResult(JSONObject().put("ok", true).put("label", label).put("path", dir)
+            .put("pattern", namePattern).put("entries", matched).toString(), false)
+    }
+
+    /** The shell command text after a leading "sh" verb, taken verbatim (not re-tokenised by
+     *  argvOf) so the command's own quoting/pipes/redirects survive -- or null when `raw` is not
+     *  an "sh ..." call. A JSONArray form still has each element rejoined with one space, same as
+     *  every other multi-word verb in this file; only the single-string form is kept byte-exact. */
+    private fun shCommand(raw: Any?): String? {
+        if (raw is JSONArray) {
+            if (raw.length() == 0 || raw.optString(0).lowercase() != "sh") return null
+            return (1 until raw.length()).joinToString(" ") { raw.optString(it) }
+        }
+        val s = raw?.toString()?.trim() ?: return null
+        return when {
+            s.equals("sh", ignoreCase = true) -> ""
+            s.length >= 3 && s.substring(0, 2).equals("sh", ignoreCase = true) && s[2].isWhitespace() -> s.substring(3).trim()
+            else -> null
+        }
+    }
+
+    /** `packageName` when the token looks like one (has a dot), else `label` -- same heuristic for
+     *  "app launch" and "exec". */
+    private fun appLaunchArg(target: String) =
+        JSONObject().put(if (target.contains('.')) "packageName" else "label", target)
+
+    private fun appLaunchCliResult(target: String): JSONObject {
+        if (target.isBlank()) return textResult("usage: app launch <package-or-label> (or: exec <package-or-label>)", true)
+        val out = AppLaunchTools.call(applicationContext, "app_launch", appLaunchArg(target))!!
+        return textResult(out, out.contains("\"ok\":false"))
+    }
+
     /** wkappbot_cli: one tool, same argument shape as the Windows CLI; dispatches to the existing handlers. */
     private fun runCli(svc: AppBotA11yService, raw: Any?): JSONObject {
+        shCommand(raw)?.let { cmd ->
+            val out = ShellTool.run(this, cmd)
+            val ok = try { JSONObject(out).optBoolean("ok", false) } catch (_: Exception) { false }
+            return textResult(out, !ok)
+        }
         val argv = argvOf(raw)
         val rest = argv.drop(2).joinToString(" ")
-        val ok: Any = when (argv.getOrNull(0)?.lowercase() to argv.getOrNull(1)?.lowercase()) {
+        val head = argv.getOrNull(0)?.lowercase()
+        when (head to argv.getOrNull(1)?.lowercase()) {
+            "a11y" to "click" -> return boolResult(svc.clickByText(rest), "no clickable match for: $rest")
+            "a11y" to "type" -> return boolResult(svc.setText(argv.getOrNull(2).orEmpty(), argv.getOrNull(3)), "no editable match")
+            "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
+            "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
+            "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
+            "app" to "launch" -> return appLaunchCliResult(argv.getOrNull(2).orEmpty())
+            "app" to "list" -> {
+                val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
+                return textResult(out, out.contains("\"ok\":false"))
+            }
+        }
+        if (head == "exec") return appLaunchCliResult(argv.getOrNull(1).orEmpty())
+        if (head == "file") {
+            val verb = argv.getOrNull(1)?.lowercase() ?: return textResult("usage: file list|read|write|glob <path> [--label name]", true)
+            return fileCliResult(verb, argv)
+        }
+        if (head == "help") return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
+        if (head == "version") return textResult(
+            "appbot-android ${DeviceChecks.appVersionName(this)}; core " +
+                CoreHost.status(applicationContext).let { "${it.optString("coreVersion", "none")} (host API ${it.optInt("hostApi")})" },
+            false)
+        val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)
-            "a11y" to "click" -> svc.clickByText(rest)
-            "a11y" to "type" -> svc.setText(argv.getOrNull(2).orEmpty(), argv.getOrNull(3))
-            "a11y" to "scroll" -> svc.scroll(argv.getOrNull(2)?.lowercase() != "back")
-            "global" to argv.getOrNull(1)?.lowercase() -> svc.globalAction(argv[1])
-            "portal" to argv.getOrNull(1)?.lowercase() -> svc.openPortal(argv[1])
             else -> return textResult(
-                if (argv.getOrNull(0)?.lowercase() == "skill")
+                if (head == "skill")
                     "skill search|read|list is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this."
-                else "unsupported command: ${argv.joinToString(" ")}. Supported: a11y tree|find|click|type|scroll, global <action>, portal <url>, skill ...", true)
+                else "unsupported command: ${argv.joinToString(" ")}. Supported: $CLI_VERBS", true)
         }
         return textResult(ok.toString(), false)
     }

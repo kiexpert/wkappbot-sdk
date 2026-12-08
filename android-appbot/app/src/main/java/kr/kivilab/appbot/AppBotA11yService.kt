@@ -112,31 +112,67 @@ class AppBotA11yService : AccessibilityService() {
         return o
     }
 
+    /**
+     * Bounded tree walk (same node budget/depth cap as [dumpTree]) matching a query against text,
+     * content description OR view id, case-insensitively. [AccessibilityNodeInfo.findAccessibilityNodeInfosByText]
+     * never matches view ids and can miss Compose/WebView nodes depending on how they expose their
+     * accessibility tree, so every by-text lookup (find/click/type) goes through this walk instead.
+     * An empty query matches every node, same as an unscoped lookup.
+     */
+    private fun matchNodes(
+        root: AccessibilityNodeInfo,
+        query: String,
+        limit: Int,
+        extra: (AccessibilityNodeInfo) -> Boolean = { true }
+    ): List<AccessibilityNodeInfo> {
+        val q = query.lowercase()
+        val out = ArrayList<AccessibilityNodeInfo>()
+        val remaining = intArrayOf(2000)
+        fun walk(node: AccessibilityNodeInfo, depth: Int) {
+            if (remaining[0] <= 0 || out.size >= limit) return
+            remaining[0]--
+            val text = node.text?.toString().orEmpty()
+            val desc = node.contentDescription?.toString().orEmpty()
+            val id = node.viewIdResourceName.orEmpty()
+            if ((q.isEmpty() || text.lowercase().contains(q) || desc.lowercase().contains(q) || id.lowercase().contains(q)) &&
+                extra(node)) {
+                out.add(node)
+            }
+            if (depth >= 32) return
+            for (i in 0 until node.childCount) {
+                if (remaining[0] <= 0 || out.size >= limit) return
+                node.getChild(i)?.let { walk(it, depth + 1) }
+            }
+        }
+        walk(root, 0)
+        return out
+    }
+
     /** Find nodes whose text, description or view id contains the query. */
     fun findByText(query: String, limit: Int = 20): JSONArray {
         val out = JSONArray()
         val root = rootInActiveWindow ?: return out
-        val hits = root.findAccessibilityNodeInfosByText(query) ?: emptyList()
-        for (n in hits.take(limit)) {
-            out.put(JSONObject().put("text", n.text?.toString() ?: "").put("id", n.viewIdResourceName ?: "").put("clickable", n.isClickable))
+        for (n in matchNodes(root, query, limit)) {
+            out.put(JSONObject().put("text", n.text?.toString() ?: "").put("desc", n.contentDescription?.toString() ?: "")
+                .put("id", n.viewIdResourceName ?: "").put("clickable", n.isClickable))
         }
         return out
     }
 
-    /** Click the first clickable node (or its clickable ancestor) matching the text. */
+    /** Click the first clickable node (or its clickable ancestor) matching the text, description or id. */
     fun clickByText(query: String): Boolean {
         val root = rootInActiveWindow ?: return false
-        val hit = root.findAccessibilityNodeInfosByText(query)?.firstOrNull() ?: return false
+        val hit = matchNodes(root, query, 1).firstOrNull() ?: return false
         var n: AccessibilityNodeInfo? = hit
         while (n != null && !n.isClickable) n = n.parent
         return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
     }
 
-    /** Set text on the first editable node, optionally scoped by a text match. */
+    /** Set text on the first editable node, optionally scoped by a text/description/id match. */
     fun setText(text: String, targetQuery: String?): Boolean {
         val root = rootInActiveWindow ?: return false
         val node = if (targetQuery.isNullOrBlank()) findFirstEditable(root)
-        else root.findAccessibilityNodeInfosByText(targetQuery)?.firstOrNull { it.isEditable }
+        else matchNodes(root, targetQuery, 1) { it.isEditable }.firstOrNull()
         node ?: return false
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)

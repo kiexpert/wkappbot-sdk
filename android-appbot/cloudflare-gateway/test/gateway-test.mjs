@@ -154,4 +154,16 @@ await test("WS bridge forwards only MCP and OAuth routes without credentials in 
   assert.equal((await call("/not-an-appbot-route", {}, bridgeEnv)).status, 404);
   assert.equal((await call("/mcp", { method: "DELETE" }, bridgeEnv)).status, 405);
 });
+await test("X-AppBot-Authorization carries the bearer past a proxy that replaced Authorization", async () => {
+  online = true;
+  const res = await call("/mcp", { method: "POST",
+    headers: { Authorization: "Bearer proxy-connector-expired", "X-AppBot-Authorization": "Bearer seat-access-0123456789" },
+    body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }, bridgeEnv);
+  assert.equal(res.status, 200);
+  assert.equal(bridgeForward.headers.authorization, "Bearer seat-access-0123456789");
+  await call("/mcp", { method: "POST",
+    headers: { Authorization: "Bearer private-access", "X-AppBot-Authorization": "Basic not-a-bearer" },
+    body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }, bridgeEnv);
+  assert.equal(bridgeForward.headers.authorization, "Bearer private-access");
+});
 console.log("ALL PASS: " + count + " total Cloudflare MCP gateway checks");
