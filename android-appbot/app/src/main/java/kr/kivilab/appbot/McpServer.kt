@@ -429,17 +429,30 @@ class McpServer : Service() {
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
+        when (name) {
+            "a11y_click" -> {
+                val q = a.optString("query")
+                return boolResult(svc.clickByText(q), "no clickable match for: $q")
+            }
+            "a11y_type" -> return boolResult(svc.setText(a.optString("text"), a.optString("target").ifEmpty { null }), "no editable match")
+            "a11y_scroll" -> return boolResult(svc.scroll(a.optBoolean("forward", true)), "no scrollable node")
+            "global_action" -> return globalActionResult(svc, a.optString("name"))
+            "open_portal" -> return boolResult(svc.openPortal(a.optString("url")), "invalid url")
+        }
         val ok: Any = when (name) {
             "a11y_tree" -> svc.dumpTree()
             "a11y_find" -> svc.findByText(a.optString("query"))
-            "a11y_click" -> svc.clickByText(a.optString("query"))
-            "a11y_type" -> svc.setText(a.optString("text"), a.optString("target").ifEmpty { null })
-            "a11y_scroll" -> svc.scroll(a.optBoolean("forward", true))
-            "global_action" -> svc.globalAction(a.optString("name"))
-            "open_portal" -> svc.openPortal(a.optString("url"))
             else -> return textResult("unknown tool: $name", true)
         }
         return textResult(ok.toString(), false)
+    }
+
+    /** A boolean a11y action is `isError` on false, with a reason -- never a bare "false" that looks like success. */
+    private fun boolResult(ok: Boolean, failReason: String) = textResult(if (ok) "true" else failReason, !ok)
+
+    private fun globalActionResult(svc: AppBotA11yService, name: String): JSONObject {
+        if (name !in GLOBAL_ACTIONS) return textResult("unknown action: $name", true)
+        return boolResult(svc.globalAction(name), "global action failed: $name")
     }
 
     /** Tokenise a command line like a shell (quotes group words); argv arrays pass through. */
@@ -458,22 +471,32 @@ class McpServer : Service() {
         return out
     }
 
+    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, skill search|read|list, help, version"
+
     /** wkappbot_cli: one tool, same argument shape as the Windows CLI; dispatches to the existing handlers. */
     private fun runCli(svc: AppBotA11yService, raw: Any?): JSONObject {
         val argv = argvOf(raw)
         val rest = argv.drop(2).joinToString(" ")
-        val ok: Any = when (argv.getOrNull(0)?.lowercase() to argv.getOrNull(1)?.lowercase()) {
+        val head = argv.getOrNull(0)?.lowercase()
+        when (head to argv.getOrNull(1)?.lowercase()) {
+            "a11y" to "click" -> return boolResult(svc.clickByText(rest), "no clickable match for: $rest")
+            "a11y" to "type" -> return boolResult(svc.setText(argv.getOrNull(2).orEmpty(), argv.getOrNull(3)), "no editable match")
+            "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
+            "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
+            "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
+        }
+        if (head == "help") return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
+        if (head == "version") return textResult(
+            "appbot-android ${DeviceChecks.appVersionName(this)}; core " +
+                CoreHost.status(applicationContext).let { "${it.optString("coreVersion", "none")} (host API ${it.optInt("hostApi")})" },
+            false)
+        val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)
-            "a11y" to "click" -> svc.clickByText(rest)
-            "a11y" to "type" -> svc.setText(argv.getOrNull(2).orEmpty(), argv.getOrNull(3))
-            "a11y" to "scroll" -> svc.scroll(argv.getOrNull(2)?.lowercase() != "back")
-            "global" to argv.getOrNull(1)?.lowercase() -> svc.globalAction(argv[1])
-            "portal" to argv.getOrNull(1)?.lowercase() -> svc.openPortal(argv[1])
             else -> return textResult(
-                if (argv.getOrNull(0)?.lowercase() == "skill")
+                if (head == "skill")
                     "skill search|read|list is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this."
-                else "unsupported command: ${argv.joinToString(" ")}. Supported: a11y tree|find|click|type|scroll, global <action>, portal <url>, skill ...", true)
+                else "unsupported command: ${argv.joinToString(" ")}. Supported: $CLI_VERBS", true)
         }
         return textResult(ok.toString(), false)
     }
