@@ -69,7 +69,7 @@ PY
 # identical local copies, diverging only in the --display argument below; the shared version
 # takes it as an optional $1 so it relaunches on our secondary display, not the default one.
 
-adb shell am start --display "$DISPLAY_ID" --windowingMode 5 -n $PKG/$NS.MainActivity
+adb shell am start --display "$DISPLAY_ID" --windowingMode 5 -n $PKG/$NS.MainActivity --ez debug_skip_first_setup true
 sleep 3
 dismiss_anr_and_relaunch "$DISPLAY_ID"
 

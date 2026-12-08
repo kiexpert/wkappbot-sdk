@@ -106,7 +106,7 @@ tap_home_switch() {
 # First launch generates the per-install bearer token(s). Step 7 (per-AI identity) replaced the
 # single flat "token" prefs entry with a "named_tokens" JSON array (ClientSessions.kt); take the
 # first entry's token, same as the app's own ClientSessions.ensureAtLeastOne() default.
-adb shell am start -n $PKG/$NS.MainActivity
+adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_first_setup true
 sleep 5
 wake_and_unlock
 dismiss_anr_and_relaunch

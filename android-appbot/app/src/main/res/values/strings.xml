@@ -80,16 +80,13 @@
          sometimes only appears after Accessibility settings has already been opened once, so
          step 1 opens it first (not expected to work yet), step 2 lifts the restriction, step 3
          re-opens it to actually flip the toggle. -->
-    <string name="home_a11y_wizard_title">손쉬운 사용 켜기 (3단계)</string>
-    <string name="home_a11y_wizard_step1_label">1. 손쉬운 사용 설정 열어보기</string>
-    <string name="home_a11y_wizard_step1_hint">아직 켜지지 않아도 괜찮습니다. 다음 메뉴가 나타나게 하기 위한 준비 단계입니다.</string>
-    <string name="home_a11y_wizard_step1_button">1. 손쉬운 사용 설정 열기</string>
-    <string name="home_a11y_wizard_step2_label">2. 제한된 설정 허용</string>
-    <string name="home_a11y_wizard_step2_hint">오른쪽 위 ⋮ 메뉴 → "제한된 설정 허용" → 화면 잠금(PIN·패턴·지문 등)으로 본인 확인.</string>
-    <string name="home_a11y_wizard_step2_button">2. 앱 정보 열기</string>
-    <string name="home_a11y_wizard_step3_label">3. 손쉬운 사용 다시 켜기</string>
-    <string name="home_a11y_wizard_step3_hint">이제 목록에서 AppBot을 찾아 켜주세요. 뜨는 경고 문구는 정상입니다.</string>
-    <string name="home_a11y_wizard_step3_button">3. 손쉬운 사용 켜기</string>
+    <string name="home_a11y_wizard_title">손쉬운 사용 켜기 (2단계)</string>
+    <string name="home_a11y_wizard_step1_label">1. 제한된 설정 허용</string>
+    <string name="home_a11y_wizard_step1_hint">오른쪽 위 ⋮ 메뉴 → "제한된 설정 허용" → 화면 잠금(PIN·패턴·지문 등)으로 본인 확인. 메뉴가 보이지 않으면 아래 2단계를 한 번 열었다가 돌아오세요.</string>
+    <string name="home_a11y_wizard_step1_button">1. 앱 정보 열기</string>
+    <string name="home_a11y_wizard_step2_label">2. 손쉬운 사용 켜기</string>
+    <string name="home_a11y_wizard_step2_hint">목록에서 AppBot을 찾아 켜주세요. 뜨는 경고 문구는 정상입니다.</string>
+    <string name="home_a11y_wizard_step2_button">2. 손쉬운 사용 켜기</string>
     <string name="home_a11y_wizard_done_title">완료 ✓</string>
     <string name="home_a11y_wizard_done_button">확인</string>
     <string name="home_a11y_wizard_advanced_note">고급: 위 방법이 어렵다면, PC와 연결한 무선 디버깅(adb)으로 한 번에 권한을 줄 수도 있습니다 (WRITE_SECURE_SETTINGS). 자세한 방법은 WKAppBot 문서를 참고하세요.</string>
