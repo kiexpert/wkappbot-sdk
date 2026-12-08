@@ -66,16 +66,38 @@ tap_by_resid_required() {
   cat ui.xml >&2 2>/dev/null
   exit 1
 }
+# The Home list is lazy: rows below the fold are not in the UI dump. Scroll down until the resource-id shows up.
+tap_scroll_resid() {
+  # Two passes: from where the list is now down to the bottom, then from the very top down again
+  # (the row may be above the current scroll position).
+  for pass in 1 2; do
+    for _ in 1 2 3 4 5 6 7 8; do
+      tap_by_resid "$1" && return 0
+      adb shell input swipe 540 1700 540 700 300
+      sleep 1
+    done
+    [ "$pass" -eq 1 ] && scroll_home_top
+  done
+  return 1
+}
+tap_scroll_required() {
+  tap_scroll_resid "$1" && return 0
+  echo "FAIL: resource-id not found in UI even after scrolling: $1" >&2
+  cat ui.xml >&2 2>/dev/null
+  exit 1
+}
+scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1800 200; done; sleep 1; }
 # The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
 # opening Advanced first when the switch is not on screen, and closing it again so the layout the
 # rest of the script expects is restored.
 tap_home_switch() {
   if tap_by_resid "$1"; then return 0; fi
-  tap_by_resid_required "home_advanced_toggle"
+  tap_scroll_required "home_advanced_toggle"
+  sleep 2
+  tap_scroll_required "$1"
   sleep 1
-  tap_by_resid_required "$1"
-  sleep 1
-  tap_by_resid "home_advanced_toggle" || true
+  tap_scroll_resid "home_advanced_toggle" || true
+  scroll_home_top
 }
 # dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
 # there 2026-11-29 (spokesman relay) since this script and android-appbot-dex-window-check.sh had
@@ -116,7 +138,7 @@ sleep 1
 # bypasses the step1/step2 UI flow entirely) still reaches it; see HomeScreen's own
 # AccessibilityWizardCard comment for why that's also correct on a real device, not just a
 # CI-only workaround.
-tap_by_resid_required "home_a11y_wizard_done_button"
+tap_scroll_required "home_a11y_wizard_done_button"
 sleep 1
 tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
 echo "PASS: accessibility wizard is gone once its own done button is tapped"

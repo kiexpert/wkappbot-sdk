@@ -128,16 +128,38 @@ ensure_app_focus() {
   echo "app focus still missing before the tap: $f" >&2
   return 1
 }
+# The Home list is lazy: rows below the fold are not in the UI dump. Scroll down until the resource-id shows up.
+tap_scroll_resid() {
+  # Two passes: from where the list is now down to the bottom, then from the very top down again
+  # (the row may be above the current scroll position).
+  for pass in 1 2; do
+    for _ in 1 2 3 4 5 6 7 8; do
+      tap_by_resid "$1" && return 0
+      adb shell input swipe 540 1700 540 700 300
+      sleep 1
+    done
+    [ "$pass" -eq 1 ] && scroll_home_top
+  done
+  return 1
+}
+tap_scroll_required() {
+  tap_scroll_resid "$1" && return 0
+  echo "FAIL: resource-id not found in UI even after scrolling: $1" >&2
+  cat ui.xml >&2 2>/dev/null
+  exit 1
+}
+scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1800 200; done; sleep 1; }
 # The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
 # opening Advanced first when the switch is not on screen, and closing it again so the layout the
 # rest of the script expects is restored.
 tap_home_switch() {
   if tap_by_resid "$1"; then return 0; fi
-  tap_by_resid_required "home_advanced_toggle"
+  tap_scroll_required "home_advanced_toggle"
+  sleep 2
+  tap_scroll_required "$1"
   sleep 1
-  tap_by_resid_required "$1"
-  sleep 1
-  tap_by_resid "home_advanced_toggle" || true
+  tap_scroll_resid "home_advanced_toggle" || true
+  scroll_home_top
 }
 # dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
 # there 2026-11-29 (spokesman relay) since this script and android-appbot-dex-window-check.sh had
@@ -228,7 +250,7 @@ tap_by_resid "consent_continue_button" || true
 sleep 1
 wake_and_unlock
 ensure_app_focus || true
-tap_by_resid_required "home_a11y_wizard_step1_button"
+tap_scroll_required "home_a11y_wizard_step1_button"
 TOP1="$(wait_for_settings_focus "home_a11y_wizard_step1_button")" || { echo "dumpsys window focus line after step1 tap: $TOP1"; echo "FAIL: step1 button did not open system Settings -- $TOP1"; exit 1; }
 echo "dumpsys window focus line after step1 tap: $TOP1"
 echo "PASS: 1. 손쉬운 사용 설정 열어보기 button opened system Settings"
@@ -258,7 +280,7 @@ echo "step1 label text: $STEP1_LABEL_TEXT"
 printf '%s' "$STEP1_LABEL_TEXT" | grep -q "완료" || { echo "FAIL: step1's checkmark did not appear after tapping it once"; exit 1; }
 echo "PASS: step1's checkmark appears once tapped"
 
-tap_by_resid_required "home_a11y_wizard_step2_button"
+tap_scroll_required "home_a11y_wizard_step2_button"
 TOP2="$(wait_for_settings_focus "home_a11y_wizard_step2_button")" || { echo "dumpsys window focus line after step2 tap: $TOP2"; echo "FAIL: step2 button did not open system Settings -- $TOP2"; exit 1; }
 echo "dumpsys window focus line after step2 tap: $TOP2"
 echo "PASS: 2. 앱 정보 열기 button opened system Settings"
@@ -266,7 +288,7 @@ adb shell input keyevent KEYCODE_BACK
 sleep 1
 dismiss_anr_and_relaunch
 
-tap_by_resid_required "home_a11y_wizard_step3_button"
+tap_scroll_required "home_a11y_wizard_step3_button"
 TOP3="$(wait_for_settings_focus "home_a11y_wizard_step3_button")" || { echo "dumpsys window focus line after step3 tap: $TOP3"; echo "FAIL: step3 button did not open system Settings -- $TOP3"; exit 1; }
 echo "dumpsys window focus line after step3 tap: $TOP3"
 echo "PASS: 3. 손쉬운 사용 다시 켜기 button opened system Settings"
@@ -289,7 +311,7 @@ sleep 1
 # bypasses the step1/step2 UI flow entirely) still reaches it; see HomeScreen's own
 # AccessibilityWizardCard comment for why that's also correct on a real device, not just a
 # CI-only workaround.
-tap_by_resid_required "home_a11y_wizard_done_button"
+tap_scroll_required "home_a11y_wizard_done_button"
 sleep 1
 tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
 echo "PASS: accessibility wizard is gone once its own done button is tapped"
