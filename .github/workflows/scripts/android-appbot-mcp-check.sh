@@ -972,11 +972,13 @@ relaunch_leg() {
   printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="openAfterUpdate" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_update.xml'"
   adb install -r "$APK" >/dev/null
   RELAUNCHED=""
-  for i in 1 2 3 4 5 6 7 8; do
+  for i in $(seq 1 "${2:-8}"); do
     sleep 1
     if adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -q "$NS.MainActivity"; then RELAUNCHED="$i"; break; fi
   done
-  echo "relaunch leg $LEG: MainActivity top after ${RELAUNCHED:-never}s"
+  echo "relaunch leg $LEG: MainActivity top after ${RELAUNCHED:-never} s (limit ${2:-8})"
+  echo "a11y enabled services: $(adb shell settings get secure enabled_accessibility_services)"
+  adb logcat -d -t 400 2>/dev/null | grep -E "AppBotRelaunch" | tail -5 || true
   adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -2
   UPD_NOTIFS="$(adb shell dumpsys notification --noredact | grep -c 'appbot_updated' || true)"
   echo "relaunch leg $LEG: updates-channel notification records = $UPD_NOTIFS"
@@ -987,4 +989,5 @@ relaunch_leg() {
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
 relaunch_leg "overlay-granted"
 adb shell appops set $PKG SYSTEM_ALERT_WINDOW deny
-relaunch_leg "overlay-denied-a11y-on"
+# The accessibility rebind after an install is the system's own schedule, so this leg gets a longer window than the direct-start leg.
+relaunch_leg "overlay-denied-a11y-on" 25
