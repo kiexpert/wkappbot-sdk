@@ -14,12 +14,25 @@
 #   (3) poll dumpsys window for the launcher actually owning focus, instead of a fixed sleep --
 #       sys.boot_completed=1 (what the emulator-runner action itself waits for) only means the
 #       kernel/zygote finished, not that the launcher's own UI thread has settled.
+# Foreground component, one line. `dumpsys window` can print several mCurrentFocus lines (a stale
+# launcher entry first, the real window after it): run 48168063433 grepped the first and judged the
+# step1 tap a failure for 90 s while com.android.settings was the resumed activity the whole time.
+# topResumedActivity is the authoritative answer; the last mCurrentFocus is only a fallback.
+top_focus_line() {
+  local t
+  t="$(adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -m1 'topResumedActivity=' | sed 's/^ *//' || true)"
+  if [ -z "$t" ] || echo "$t" | grep -q "topResumedActivity=null"; then
+    t="$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep 'mCurrentFocus' | tail -1 | sed 's/^ *//' || true)"
+  fi
+  [ -n "$t" ] || t="mCurrentFocus=null"
+  printf '%s\n' "$t"
+}
 anr_guard_settle() {
   adb shell settings put global hide_error_dialogs 1 2>/dev/null || true
   adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
   echo "waiting for the launcher to own focus before the first launch..."
   for i in $(seq 1 60); do
-    FOCUS="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+    FOCUS="$(top_focus_line)"
     case "$FOCUS" in
       *launcher*|*Launcher*) echo "launcher has focus after ${i}s: $FOCUS"; return 0 ;;
     esac

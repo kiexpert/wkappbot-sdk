@@ -119,7 +119,7 @@ ensure_app_focus() {
   local f=""
   for round in 1 2; do
     for _ in $(seq 1 10); do
-      f="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+      f="$(top_focus_line)"
       echo "$f" | grep -q "kr.kivilab" && { echo "app focus: $f" >&2; return 0; }
       sleep 1
     done
@@ -210,7 +210,7 @@ wait_for_settings_focus() {
   local top=""
   dismiss_anr_and_relaunch
   for i in $(seq 1 90); do
-    top="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
+    top="$(top_focus_line)"
     echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
     if [ $((i % 10)) -eq 0 ] && echo "$top" | grep -q "mCurrentFocus=null"; then wake_and_unlock; fi
     # The documented one retap: the first tap can be swallowed while the launcher is still settling (main's own runs 47694391857 and 47709569565 and this PR's run 47718467130 sat on the launcher for the whole poll).
@@ -364,6 +364,34 @@ echo "PASS: persistent notification is a status line (title AppBot waiting|conne
 adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
 sleep 2
 adb shell screencap -p /sdcard/notif-shade.png >/dev/null 2>&1 && adb pull /sdcard/notif-shade.png notif-shade.png >/dev/null 2>&1 || true
+adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+
+# CONNECTED state: one MCP client initializes and makes one tool call IMMEDIATELY (inside the 2 s refresh
+# throttle, so this also proves the trailing refresh); the notification must then name the AI, the last call
+# and the core version, and still carry no Stop action.
+echo "--- connected notification state ---"
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"proof-ai","version":"1.0"}}}' "$URL" >/dev/null
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wkappbot_cli","arguments":{"args":"youtube skip"}}}' "$URL" >/dev/null
+sleep 4
+CONN_REC="$(adb shell dumpsys notification --noredact | awk '/NotificationRecord.*pkg=kr.kivilab.appbot/{p=1} p{print} p&&/^  NotificationRecord/&&!/kr.kivilab.appbot/{exit}' | head -80)"
+echo "$CONN_REC" | grep -E "android.title|android.text|android.bigText" | head -6
+echo "$CONN_REC" | grep -Eq "android.title=.*AppBot connected" || { echo "FAIL: connected title missing"; exit 1; }
+echo "PROOF title: $(echo "$CONN_REC" | grep -m1 'android.title')"
+# bigText is multi-line in the dump: keep everything from its key up to the next android.* extra.
+CONN_BIG="$(echo "$CONN_REC" | awk '/android.bigText/{p=1} p&&/android\.[a-zA-Z]+=/&&!/android.bigText/{exit} p{print}')"
+echo "$CONN_BIG"
+echo "$CONN_BIG" | grep -q "AIs 1: proof-ai" || { echo "FAIL: AI name line missing: $CONN_BIG"; exit 1; }
+echo "PROOF ai-name: AIs 1: proof-ai"
+echo "$CONN_BIG" | grep -Eq "last call [0-9]{2}:[0-9]{2}:[0-9]{2} wkappbot_cli" || { echo "FAIL: last call missing: $CONN_BIG"; exit 1; }
+echo "PROOF last-call: $(echo "$CONN_BIG" | grep -oE 'last call [0-9:]+ wkappbot_cli')"
+echo "$CONN_BIG" | grep -Eq "core [0-9]+\.[0-9]+" || { echo "FAIL: core version line missing: $CONN_BIG"; exit 1; }
+echo "PROOF core-version: $(echo "$CONN_BIG" | grep -oE 'core [0-9][0-9A-Za-z.+-]*')"
+if echo "$CONN_REC" | grep -q '"Stop"'; then echo "FAIL: connected notification has a Stop action"; exit 1; fi
+echo "PROOF no-stop-action: actions list has no Stop"
+echo "PASS: connected notification shows the AI name, the last call and the core version, with no Stop action"
+adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
+sleep 2
+adb shell screencap -p /sdcard/notif-shade-connected.png >/dev/null 2>&1 && adb pull /sdcard/notif-shade-connected.png notif-shade-connected.png >/dev/null 2>&1 || true
 adb shell cmd statusbar collapse >/dev/null 2>&1 || true
 
 # In-app browser selftest: offscreen WebView on a data: page, no network needed.
