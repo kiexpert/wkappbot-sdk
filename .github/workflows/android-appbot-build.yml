@@ -189,11 +189,15 @@ jobs:
     timeout-minutes: 2
     outputs:
       has_keystore: ${{ steps.check.outputs.has }}
+      has_core_key: ${{ steps.check.outputs.has_core }}
     steps:
       - id: check
         env:
           KS: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
-        run: echo "has=$([ -n "$KS" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          CK: ${{ secrets.CORE_SIGNING_PRIVATE_KEY }}
+        run: |
+          echo "has=$([ -n "$KS" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "has_core=$([ -n "$CK" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   # One-time: generates a release keystore in this runner (never on a human's machine, never
   # printed) and drops it through the existing secret-drop-apply.yml road so it lands as repo
@@ -318,6 +322,109 @@ jobs:
       - name: Clean up local key material
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/keystore.b64"
+
+  # One-time: generates the signing key for downloadable cores (ECDSA P-256) in this runner, never on a human's
+  # machine and never printed. The private half goes through the same secret-drop road as the APK keystore and lands as the
+  # repo secret CORE_SIGNING_PRIVATE_KEY; the public half (not secret) is published as an artifact and in the job summary and
+  # then committed to assets/core/release-pubkey.txt. Gated on the secret not existing yet, and refused outright once a
+  # public key is committed: a new private key under an old public key would silently break every core update.
+  ensure-core-signing-key:
+    name: Generate core signing key (one-time)
+    needs: check-release-secret
+    if: needs.check-release-secret.outputs.has_core_key == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET_HASH: 754961bb6a5574dd
+      T1: ${{ secrets.GH_LICENSE_TOKEN }}
+      T2: ${{ secrets.WKAPPBOT_PAT }}
+      T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refuse to rotate once a public key is committed
+        run: |
+          set -eu
+          if [ -s android-appbot/app/src/main/assets/core/release-pubkey.txt ]; then
+            echo "::error::A core public key is committed but CORE_SIGNING_PRIVATE_KEY is missing. Restore the original secret; a new key would break every core update."
+            exit 1
+          fi
+      - name: Find the target repo and a token that can reach it
+        run: |
+          set -u
+          for t in "$T1" "$T2" "$T3"; do
+            [ -n "$t" ] || continue
+            names=$(GH_TOKEN="$t" gh repo list kiexpert --visibility private --limit 300 --json nameWithOwner -q '.[].nameWithOwner' 2>/dev/null || true)
+            for n in $names; do
+              if [ "$(printf %s "$n" | sha256sum | cut -c1-16)" = "$TARGET_HASH" ]; then
+                echo "::add-mask::$n"
+                echo "::add-mask::${n#*/}"
+                echo "::add-mask::$t"
+                { echo "REPO=$n"; echo "TOK=$t"; } >> "$GITHUB_ENV"
+                echo "target found"
+                exit 0
+              fi
+            done
+          done
+          echo "no token reaches the target repo"; exit 1
+      - name: Refuse to generate if a drop is already pending
+        run: |
+          set -u
+          rm -rf pending-drop
+          if git clone -q --depth 1 -b relay/secret-drop "https://x-access-token:${TOK}@github.com/${REPO}.git" pending-drop 2>/dev/null; then
+            if [ -f pending-drop/CORE_SIGNING_PRIVATE_KEY ]; then
+              echo "a core key drop is already pending on relay/secret-drop (not yet applied) -- not generating another"
+              echo "SKIP=1" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          fi
+          echo "SKIP=0" >> "$GITHUB_ENV"
+      - name: Generate the key pair (private half never printed)
+        if: env.SKIP != '1'
+        run: |
+          set -eu
+          umask 077
+          openssl ecparam -name prime256v1 -genkey -noout -out "$RUNNER_TEMP/ec.pem"
+          openssl pkcs8 -topk8 -nocrypt -in "$RUNNER_TEMP/ec.pem" -out "$RUNNER_TEMP/core-private.pem"
+          base64 -w0 "$RUNNER_TEMP/core-private.pem" > "$RUNNER_TEMP/core-private.b64"
+          # X.509 SubjectPublicKeyInfo DER, base64: exactly what CoreStore.parseKey reads.
+          openssl ec -in "$RUNNER_TEMP/ec.pem" -pubout -outform DER 2>/dev/null | base64 -w0 > release-pubkey.txt
+          echo "core signing key generated; public key fingerprint:"
+          openssl ec -in "$RUNNER_TEMP/ec.pem" -pubout -outform DER 2>/dev/null | sha256sum | cut -c1-16
+          { echo "### Core signing public key (commit this to android-appbot/app/src/main/assets/core/release-pubkey.txt)"; echo; echo '```'; cat release-pubkey.txt; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Drop the private half for secret-drop-apply.yml
+        if: env.SKIP != '1'
+        run: |
+          set -eu
+          rm -rf drop
+          if git clone -q --depth 1 -b relay/secret-drop "https://x-access-token:${TOK}@github.com/${REPO}.git" drop 2>/dev/null; then
+            echo "existing drop branch: adding alongside whatever else is pending"
+          else
+            git clone -q --depth 1 "https://x-access-token:${TOK}@github.com/${REPO}.git" drop
+            git -C drop checkout --orphan relay/secret-drop
+            git -C drop rm -rf --quiet . 2>/dev/null || true
+          fi
+          cp "$RUNNER_TEMP/core-private.b64" drop/CORE_SIGNING_PRIVATE_KEY
+          cd drop
+          git config user.name "android-core-signing-key"
+          git config user.email "android-core-signing-key@users.noreply.github.com"
+          git add CORE_SIGNING_PRIVATE_KEY
+          git commit -q -m "drop: CORE_SIGNING_PRIVATE_KEY"
+          for i in 1 2 3; do
+            git push -q "https://x-access-token:${TOK}@github.com/${REPO}.git" HEAD:relay/secret-drop && exit 0
+            [ "$i" = 3 ] && exit 1
+            sleep 5
+            git fetch -q origin relay/secret-drop && git rebase -q origin/relay/secret-drop || true
+          done
+      - name: Publish the public half
+        if: env.SKIP != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-signing-pubkey
+          path: release-pubkey.txt
+          retention-days: 90
+      - name: Clean up local key material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/ec.pem" "$RUNNER_TEMP/core-private.pem" "$RUNNER_TEMP/core-private.b64"
 
   build-release-apk:
     name: Build signed release APK
