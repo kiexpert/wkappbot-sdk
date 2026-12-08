@@ -73,4 +73,13 @@ await test("/mcp answers skill calls only with bearer; others go to the phone", 
   const noAuth = await (await req({})).json();
   assert.equal(noAuth.result, "phone");
 });
+await test("API 403 falls back to bundled index", async () => {
+  resetSkillCache();
+  const real = globalThis.fetch;
+  globalThis.fetch = async (u, i) => String(u).startsWith("https://api.github.com") ? new Response("rate", { status: 403 }) : real(u, i);
+  const r = await (await rpc("/skills/mcp", cli("skill list"))).json();
+  globalThis.fetch = real; resetSkillCache();
+  assert.equal(r.result.isError, false);
+  assert.match(r.result.content[0].text, /^\d+ public skills/);
+});
 console.log("ALL PASS: " + count + " skills gateway checks");

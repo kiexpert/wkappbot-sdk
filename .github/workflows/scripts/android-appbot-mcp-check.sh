@@ -510,9 +510,7 @@ print('PASS: two tokens show as two named sessions ->', names)
 "
 
 FOUND_REVOKE=""
-# Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction
-# once (same fix as PR 747 -- that fix isn't in main yet, so a branch cut before it merges needs
-# its own copy, same as PR 731 did).
+# Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
 SWIPE_FROM=500; SWIPE_TO=2100; REVERSED=""; PREV_SUM=""
 for i in $(seq 1 15); do
   if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
