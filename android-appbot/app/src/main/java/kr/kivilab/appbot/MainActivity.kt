@@ -104,7 +104,11 @@ class MainActivity : ComponentActivity() {
         scheduleUpdateChecks()
         UpdateManager.checkNow(this)
         scheduleCoreUpdateChecks()
-        CoreHost.checkNowAsync(this)
+        // Delayed, not fired straight from onCreate: this check's own network timeout (CoreHost's
+        // 8s connect / 15s read) would otherwise run concurrently with UpdateManager's own
+        // just-above and with the UI still settling from a cold start -- extra thread/socket
+        // contention right when a CI emulator is already tightest on resources.
+        mainHandler.postDelayed({ CoreHost.checkNowAsync(this) }, 5000)
         a11yWizardStep1Visited = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_A11Y_WIZARD_STEP1_VISITED, false)
         refreshAll()

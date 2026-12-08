@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
-# and asserts tools/list (nineteen tools) with the bearer token and HTTP 401 without it.
+# and asserts tools/list (twenty-two tools) with the bearer token and HTTP 401 without it.
 set -eu
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
