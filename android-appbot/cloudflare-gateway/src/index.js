@@ -77,14 +77,19 @@ async function bridgeRequest(request, env, url) {
   if (enc.encode(body).length > MAX_BODY) return new Response("Request too large", { status: 413 });
   // Skill search/read/list never needs the phone; answer when a bearer is present
   // (unauthenticated clients still get the 401 that starts OAuth discovery).
-  if (url.pathname === "/mcp" && request.method === "POST" && request.headers.get("authorization")) {
+  // A cloud session proxy may replace Authorization for this host with its own connector
+  // credential; X-AppBot-Authorization carries the same bearer past it. The phone still
+  // validates the token, so this adds no new way in.
+  const appAuth = request.headers.get("x-appbot-authorization") || "";
+  const auth = /^Bearer [\x21-\x7e]{16,4096}$/.test(appAuth) ? appAuth : request.headers.get("authorization");
+  if (url.pathname === "/mcp" && request.method === "POST" && auth) {
     const local = await interceptMcpSkill(body, env);
     if (local) return local;
   }
   const headers = {};
   for (const name of ["authorization", "content-type", "accept",
                       "mcp-protocol-version", "mcp-session-id"]) {
-    const value = request.headers.get(name);
+    const value = name === "authorization" ? auth : request.headers.get(name);
     if (value) headers[name] = value;
   }
   const reply = await stub.fetch("https://device.internal/forward", {
