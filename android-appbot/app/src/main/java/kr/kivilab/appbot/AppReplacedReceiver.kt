@@ -40,13 +40,40 @@ class AppReplacedReceiver : BroadcastReceiver() {
         /** May also be called by the installer success callback, whichever arrives first. */
         fun reopenAfterOwnerUpdate(context: Context) {
             if (!UpdateManager.consumeOpenAfterUpdate(context)) return
+            val am = context.getSystemService(android.app.AlarmManager::class.java)
             val open = Intent(context, MainActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             )
-            // A direct open is permitted only on platforms where the package installer provides
-            // a suitable background activity launch exemption. Never circumvent system policy.
-            try { context.startActivity(open) } catch (_: RuntimeException) { }
-            notifyTapToOpen(context, open)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val launch = PendingIntent.getActivity(context, 1, open, flags)
+            val now = System.currentTimeMillis()
+            val exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()
+            try {
+                if (exact) am.setExactAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, now + RELAUNCH_DELAY_MS, launch)
+                else am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, now + RELAUNCH_DELAY_MS, launch)
+                android.util.Log.i(TAG, "relaunch: alarm scheduled (exact=$exact)")
+            } catch (e: RuntimeException) {
+                android.util.Log.w(TAG, "relaunch: alarm refused (${e.javaClass.simpleName}); notification path")
+                notifyTapToOpen(context, open)
+                return
+            }
+            // If the alarm launch was refused (background-activity-start limits), MainActivity never resumes: then post the tap notification.
+            val check = PendingIntent.getBroadcast(
+                context, 2, Intent(context, RelaunchCheckReceiver::class.java).putExtra("since", now), flags
+            )
+            am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, now + RELAUNCH_DELAY_MS + 3000, check)
+        }
+
+        private const val TAG = "AppBotRelaunch"
+        private const val RELAUNCH_DELAY_MS = 3000L
+
+        internal fun notifyIfNotRelaunched(context: Context, since: Long) {
+            if (MainActivity.lastResumeMs >= since) {
+                android.util.Log.i(TAG, "relaunch: alarm launch worked, no notification")
+                return
+            }
+            android.util.Log.w(TAG, "relaunch: alarm launch refused on API ${Build.VERSION.SDK_INT}; notification path")
+            notifyTapToOpen(context, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         }
 
         private fun notifyTapToOpen(context: Context, open: Intent) {

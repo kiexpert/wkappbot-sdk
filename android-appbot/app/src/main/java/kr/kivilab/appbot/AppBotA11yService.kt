@@ -189,7 +189,12 @@ class AppBotA11yService : AccessibilityService() {
         val owner = matchNodes(root, "", 2000) {
             val b = android.graphics.Rect(); it.getBoundsInScreen(b); it.isClickable && b.contains(cx, cy)
         }.firstOrNull()
-        return if (owner?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) "bounds" else null
+        if (owner?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return "bounds"
+        if (r.isEmpty) return null
+        // Last resort: tap the node's centre with a gesture (needs canPerformGestures).
+        val path = android.graphics.Path().apply { moveTo(cx.toFloat(), cy.toFloat()) }
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50)).build()
+        return if (dispatchGesture(gesture, null, null)) "gesture" else null
     }
 
     /** Set text on the first editable node, optionally scoped by a text/description/id match. */
