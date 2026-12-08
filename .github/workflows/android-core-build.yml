@@ -1,0 +1,74 @@
+name: Android Core Build
+
+# Builds the WKAppBot desktop core CLI (WKAppBot.CLI.Linux, WkAndroidCore gate) for Android bionic and runs --version on an
+# API 34 emulator. Runs here because this repo is public (KVM-backed emulator; the private core repo's runners have no KVM).
+# NativeAOT is not possible: no linux-bionic ILCompiler pack exists on nuget.org/dotnet-public/dotnet9/dotnet10/dotnet-tools
+# (only 8.0.0-preview.6), so this publishes a self-contained CoreCLR bionic build. Does not touch release or npm steps.
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: 'Branch/tag of kiexpert/WKAppBot to build'
+        default: 'claude/android-core-build-1208'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-bionic-arm64, abi: arm64-v8a }
+          - { rid: linux-bionic-x64,   abi: x86_64 }
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          git clone -q "https://x-access-token:${GH_TOKEN}@github.com/kiexpert/WKAppBot.git" wkab
+          git -C wkab fetch -q --tags origin "${{ inputs.core_ref }}"
+          git -C wkab checkout -q FETCH_HEAD
+      - name: Publish (self-contained CoreCLR bionic)
+        run: |
+          set -eo pipefail
+          cd wkab/csharp/src/WKAppBot.CLI.Linux
+          dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} \
+            -p:WkAndroidCore=true -p:WkAndroidTfm=net10.0 -o publish 2>&1 | tee publish.log
+      - name: Stage as libwkappbot.so
+        run: |
+          mkdir -p out/${{ matrix.abi }}
+          cp -r wkab/csharp/src/WKAppBot.CLI.Linux/publish out/${{ matrix.abi }}/core
+          cp wkab/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot out/${{ matrix.abi }}/libwkappbot.so
+          du -sh out/${{ matrix.abi }}/core; ls -l out/${{ matrix.abi }}/libwkappbot.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libwkappbot-${{ matrix.abi }}
+          path: out/
+
+  emulator-verify:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: libwkappbot-x86_64, path: art }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - name: --version on API 34 x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          script: |
+            adb push art/x86_64/core /data/local/tmp/wkcore
+            adb shell chmod 755 /data/local/tmp/wkcore/wkappbot
+            adb shell /data/local/tmp/wkcore/wkappbot --version | tee version.txt
+            grep -E '^wkappbot v7\.[0-9]+\.[0-9]+' version.txt
