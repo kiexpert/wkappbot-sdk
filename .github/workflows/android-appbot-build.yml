@@ -568,7 +568,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: android-appbot-notification-shade
-          path: notif-shade.png
+          path: |
+            notif-shade.png
+            notif-shade-connected.png
           if-no-files-found: ignore
 
   ui-screenshots:

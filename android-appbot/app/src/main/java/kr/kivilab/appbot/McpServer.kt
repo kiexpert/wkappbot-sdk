@@ -156,9 +156,19 @@ class McpServer : Service() {
     }
 
     /** Re-post the one persistent notification with fresh status (at most every 2 s); same id and channel, so never a second notification. */
+    private val notifyHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    @Volatile private var notifyPending = false
+
     private fun refreshNotification() {
         val now = System.currentTimeMillis()
-        if (now - lastNotifyMs < 2000) return
+        if (now - lastNotifyMs < 2000) {
+            // Throttled: post once more when the window ends, so a call made right after initialize never leaves a stale line.
+            if (!notifyPending) {
+                notifyPending = true
+                notifyHandler.postDelayed({ notifyPending = false; refreshNotification() }, 2000 - (now - lastNotifyMs) + 50)
+            }
+            return
+        }
         lastNotifyMs = now
         try { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildStatusNotification()) } catch (_: Exception) {}
     }
