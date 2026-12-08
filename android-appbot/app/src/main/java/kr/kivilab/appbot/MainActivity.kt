@@ -131,7 +131,7 @@ class MainActivity : ComponentActivity() {
                         )
                         Screen.HOME -> HomeScreen(
                             a11yEnabled = a11yEnabled,
-                            onA11yRowClick = { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+                            onA11yRowClick = { openAccessibilityDetailsSettings() },
                             a11yWizardDismissed = a11yWizardDismissed,
                             a11yWizardStep1Done = a11yWizardStep1Visited,
                             a11yWizardStep2Done = restrictedSettingsAllowed,
@@ -466,7 +466,7 @@ class MainActivity : ComponentActivity() {
             buttonLabel = getString(R.string.checklist_item2_button),
             done = a11yEnabled,
             testTag = "checklist_button_2",
-        ) { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) },
+        ) { openAccessibilityDetailsSettings() },
         ChecklistRowUi(
             label = getString(R.string.checklist_item3_label),
             hint = getString(R.string.checklist_item3_hint),
