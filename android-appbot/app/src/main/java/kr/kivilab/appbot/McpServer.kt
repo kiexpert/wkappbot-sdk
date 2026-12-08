@@ -432,12 +432,13 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
+        // Host-owned tools first: the core answers "unknown tool" for names it does not know.
+        BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
-        BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli" && argvOf(a.opt("args")).getOrNull(0)?.lowercase() == "browser")
             return BrowserTools.cli(applicationContext, argvOf(a.opt("args"))).let { textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
