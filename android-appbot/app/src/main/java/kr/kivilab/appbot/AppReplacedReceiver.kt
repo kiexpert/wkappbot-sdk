@@ -1,22 +1,19 @@
 package kr.kivilab.appbot
 
-import android.Manifest
-import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 
 /**
  * The package installer kills our process on a same-signer update.
  * Restore the owner's explicit fixed-bridge choice, never an implicit remote grant.
  *
- * Android 10+ can block background activity launches. Reopening the UI is best effort;
- * the system notification is the owner-controlled fallback when launch is blocked.
+ * Android 10+ blocks background activity starts except for exempt apps. AppBot qualifies through
+ * (a) the SYSTEM_ALERT_WINDOW grant (the Eye overlay's), which allows the direct start below, and
+ * (b) its system-bound AccessibilityService: the system rebinds it after the update and
+ * onServiceConnected finishes the launch if (a) did not. No notification is ever posted; if both are
+ * refused the app simply stays in Recents. A brand-new first install cannot self-launch (a never-opened
+ * app is in the stopped state and gets no broadcast): the installer's Open button is the road there.
  */
 class AppReplacedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -34,43 +31,34 @@ class AppReplacedReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        private const val UPDATE_CHANNEL_ID = "appbot_updated"
-        private const val UPDATE_NOTIFICATION_ID = 8766
+        private const val TAG = "AppBotRelaunch"
+        private const val KEY_RELAUNCH_PENDING = "relaunch_pending"
 
         /** May also be called by the installer success callback, whichever arrives first. */
         fun reopenAfterOwnerUpdate(context: Context) {
             if (!UpdateManager.consumeOpenAfterUpdate(context)) return
-            val open = Intent(context, MainActivity::class.java).addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            )
-            // A direct open is permitted only on platforms where the package installer provides
-            // a suitable background activity launch exemption. Never circumvent system policy.
-            try { context.startActivity(open) } catch (_: RuntimeException) { }
-            notifyTapToOpen(context, open)
+            context.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RELAUNCH_PENDING, true).commit()
+            val ok = startMain(context)
+            android.util.Log.i(TAG, "relaunch: direct start from receiver ${if (ok) "issued" else "refused"}; a11y rebind finishes it if MainActivity does not resume")
         }
 
-        private fun notifyTapToOpen(context: Context, open: Intent) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-            ) return
-
-            val nm = context.getSystemService(NotificationManager::class.java) ?: return
-            nm.createNotificationChannel(NotificationChannel(
-                UPDATE_CHANNEL_ID, "WKAppBot updates", NotificationManager.IMPORTANCE_DEFAULT
-            ))
-            val pending = PendingIntent.getActivity(
-                context, 0, open,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val notification = Notification.Builder(context, UPDATE_CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_menu_view)
-                .setContentTitle("WKAppBot 업데이트 완료")
-                .setContentText("앱을 열려면 누르세요")
-                .setContentIntent(pending)
-                .setAutoCancel(true)
-                .build()
-            try { nm.notify(UPDATE_NOTIFICATION_ID, notification) }
-            catch (_: SecurityException) { }
+        /** AppBotA11yService.onServiceConnected: if the direct start did not bring MainActivity up, start it now (once per update). */
+        fun finishRelaunchFromA11y(context: Context) {
+            val p = context.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+            if (!p.getBoolean(KEY_RELAUNCH_PENDING, false)) return
+            p.edit().remove(KEY_RELAUNCH_PENDING).commit()
+            val ok = startMain(context)
+            android.util.Log.i(TAG, "relaunch: a11y onServiceConnected start ${if (ok) "issued" else "refused"}")
         }
+
+        /** MainActivity.onResume: the app is in front, nothing left to do. */
+        fun clearRelaunchPending(context: Context) {
+            context.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit().remove(KEY_RELAUNCH_PENDING).apply()
+        }
+
+        private fun startMain(context: Context): Boolean = try {
+            context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            true
+        } catch (e: RuntimeException) { false }
     }
 }

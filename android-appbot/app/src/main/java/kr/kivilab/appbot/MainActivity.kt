@@ -190,6 +190,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppReplacedReceiver.clearRelaunchPending(this)
         // The update button opens Settings' "install unknown apps" screen when that permission is
         // missing (see onInstallUpdate); refreshAll() below re-reads the real permission state, so
         // this resumes the install the owner was already trying to do, rather than leaving it

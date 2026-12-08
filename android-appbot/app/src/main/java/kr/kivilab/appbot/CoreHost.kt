@@ -122,6 +122,10 @@ object CoreHost {
             if (minApi > HOST_API_VERSION) {
                 return result("skipped", ver, "needs host API $minApi, this APK has $HOST_API_VERSION: update the APK")
             }
+            if (!m.has("sha256") || !m.has("signature")) {
+                // The channel names a version but publishes no signed bundle (core-$ver.js is a 404): nothing to install, not a failure.
+                return result("uptodate", ver, "channel lists $ver but publishes no signed bundle yet; keeping core $current")
+            }
             val js = get("$base/core-$ver.js")
             val why = CoreStore.verify(m, js, CoreStore.trustedKeys(ctx))
             if (why != "") return result("refused", ver, why)

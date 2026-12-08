@@ -160,12 +160,12 @@ wait_for_settings_focus() {
   local retap_resid="${1:-}"
   local top=""
   dismiss_anr_and_relaunch
-  for i in $(seq 1 45); do
+  for i in $(seq 1 90); do
     top="$(adb shell dumpsys window 2>/dev/null | grep -m1 'mCurrentFocus' || true)"
     echo "$top" | grep -q "com.android.settings" && { printf '%s' "$top"; return 0; }
     if [ $((i % 10)) -eq 0 ] && echo "$top" | grep -q "mCurrentFocus=null"; then wake_and_unlock; fi
     # The documented one retap: the first tap can be swallowed while the launcher is still settling (main's own runs 47694391857 and 47709569565 and this PR's run 47718467130 sat on the launcher for the whole poll).
-    if [ "$i" -eq 12 ] && [ -n "$retap_resid" ] && echo "$top" | grep -q "nexuslauncher"; then echo "wait_for_settings_focus: retap at ${i}s (app relaunched first, the launcher owns the screen)" >&2; adb shell am start -n $PKG/$NS.MainActivity >/dev/null 2>&1 || true; sleep 3; tap_by_resid "$retap_resid" || echo "wait_for_settings_focus: retap resid $retap_resid not found" >&2; fi
+    if { [ "$i" -eq 12 ] || [ "$i" -eq 28 ]; } && [ -n "$retap_resid" ] && echo "$top" | grep -q "nexuslauncher"; then echo "wait_for_settings_focus: retap at ${i}s (app relaunched first, the launcher owns the screen)" >&2; adb shell am start -n $PKG/$NS.MainActivity >/dev/null 2>&1 || true; sleep 3; tap_by_resid "$retap_resid" || echo "wait_for_settings_focus: retap resid $retap_resid not found" >&2; fi
     if [ $((i % 5)) -eq 0 ]; then
       echo "wait_for_settings_focus: ${i}s, top window: $top" >&2
     fi
@@ -270,8 +270,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "19" ] || { echo "FAIL: expected 19 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,core_check,core_status,global_action,ime_key,ime_type,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "25" ] || { echo "FAIL: expected 25 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -285,8 +285,35 @@ for tool in tools:
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 19 MCP tools advertise required security annotations")
+print("PASS: all 25 MCP tools advertise required security annotations")
 '
+
+# Fresh install must post exactly ONE notification (the foreground-service one).
+NOTIF_DUMP="$(adb shell dumpsys notification --noredact | grep -E 'NotificationRecord.*pkg=kr.kivilab.appbot' || true)"
+echo "$NOTIF_DUMP"
+NOTIF_N="$(printf '%s' "$NOTIF_DUMP" | grep -c 'NotificationRecord' || true)"
+[ "$NOTIF_N" = "1" ] || { echo "FAIL: expected exactly 1 AppBot notification after fresh install, got $NOTIF_N"; exit 1; }
+echo "PASS: exactly one AppBot notification after fresh install"
+
+# In-app browser selftest: offscreen WebView on a data: page, no network needed.
+echo "--- in-app browser (browser_* tools) ---"
+bcall() { BODY_JSON="$(python3 -c 'import json,sys; print(json.dumps({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":sys.argv[1],"arguments":json.loads(sys.argv[2])}}))' "$1" "$2")"; curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY_JSON" "$URL"; }
+PAGE="data:text/html,<title>wk-browser-selftest</title><textarea id=t></textarea><button id=b onclick=document.title='clicked'>go</button>"
+B_OPEN="$(bcall browser_open "$(python3 -c 'import json,sys; print(json.dumps({"url":sys.argv[1]}))' "$PAGE")")"
+echo "browser_open -> $B_OPEN"
+printf '%s' "$B_OPEN" | grep -q 'wk-browser-selftest' || { echo "FAIL: browser_open title"; exit 1; }
+printf '%s' "$B_OPEN" | grep -q 'hasTextarea\\":true' || { echo "FAIL: browser_open hasTextarea"; exit 1; }
+bcall browser_type '{"selector":"#t","text":"hello"}' | grep -q typed || { echo "FAIL: browser_type"; exit 1; }
+bcall browser_eval '{"js":"document.getElementById(\"t\").value"}' | grep -q hello || { echo "FAIL: browser_eval did not see typed text"; exit 1; }
+bcall browser_click '{"selector":"#b"}' | grep -q clicked || { echo "FAIL: browser_click"; exit 1; }
+B_SHOT="$(bcall browser_screenshot '{}' | python3 -c 'import json,sys; print(len(json.loads(json.load(sys.stdin)["result"]["content"][0]["text"])["result"]))')"
+[ "$B_SHOT" -gt 1000 ] || { echo "FAIL: browser_screenshot too small ($B_SHOT)"; exit 1; }
+echo "PASS: in-app browser open/type/eval/click/screenshot"
+# youtube skip verb: with no skip button on screen it must answer ok:false (never crash, never a bare "true").
+YT_SKIP="$(bcall wkappbot_cli '{"args":"youtube skip"}')"
+echo "youtube skip -> $YT_SKIP"
+printf '%s' "$YT_SKIP" | grep -q 'no skip-ad button' || { echo "FAIL: youtube skip verb"; exit 1; }
+echo "PASS: youtube skip verb answers without a skip button"
 
 # /health needs no token and must never leak the bearer token itself.
 HEALTH="$(curl -s "http://127.0.0.1:8765/health")"
@@ -301,7 +328,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, nineteen tools with token, /health ok and token-free"
+echo "PASS: 401 without token, 25 tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
@@ -836,9 +863,12 @@ saf_grant_via_picker() {
   echo "saf_grant -> $SAF_G"
   printf '%s' "$SAF_G" | grep -q '"launched":true' || adb shell am start -n $PKG/$NS.SafGrantActivity --es label documents
   sleep 4
-  tap_if_present "Use this folder" || { echo "FAIL: picker has no Use this folder button"; head -c 3000 ui.xml; exit 1; }
+  # The system picker is slow on a loaded runner: poll for each button instead of one fixed sleep.
+  PICKED=""; for _ in $(seq 1 10); do tap_if_present "Use this folder" && { PICKED=1; break; }; sleep 1; done
+  [ -n "$PICKED" ] || { echo "FAIL: picker has no Use this folder button"; head -c 3000 ui.xml; exit 1; }
   sleep 2
-  tap_if_present "Allow" || { echo "FAIL: picker has no Allow button"; head -c 3000 ui.xml; exit 1; }
+  ALLOWED=""; for _ in $(seq 1 15); do tap_if_present "Allow" && { ALLOWED=1; break; }; sleep 1; done
+  [ -n "$ALLOWED" ] || { echo "FAIL: picker has no Allow button"; head -c 3000 ui.xml; exit 1; }
   sleep 3
 }
 saf_grant_via_picker
@@ -932,3 +962,33 @@ core_expect "core B is still the running core after every refusal" "$(mcp_tool c
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
 kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
+
+# --- Post-update self-relaunch proof: no notification, MainActivity comes to the front by itself. ---
+# Leg A: overlay granted (direct start from AppReplacedReceiver). Leg B: overlay denied, a11y still on
+# (AppBotA11yService.onServiceConnected finishes the launch after the system rebinds it).
+relaunch_leg() {
+  LEG="$1"
+  adb shell input keyevent KEYCODE_HOME; sleep 2
+  # The in-app updater sets this flag before installing; a raw `adb install -r` does not, so set it the same way.
+  printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="openAfterUpdate" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_update.xml'"
+  adb install -r "$APK" >/dev/null
+  RELAUNCHED=""
+  for i in $(seq 1 "${2:-8}"); do
+    sleep 1
+    if adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -q "$NS.MainActivity"; then RELAUNCHED="$i"; break; fi
+  done
+  echo "relaunch leg $LEG: MainActivity top after ${RELAUNCHED:-never} s (limit ${2:-8})"
+  echo "a11y enabled services: $(adb shell settings get secure enabled_accessibility_services)"
+  adb logcat -d -t 400 2>/dev/null | grep -E "AppBotRelaunch" | tail -5 || true
+  adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | head -2
+  UPD_NOTIFS="$(adb shell dumpsys notification --noredact | grep -c 'appbot_updated' || true)"
+  echo "relaunch leg $LEG: updates-channel notification records = $UPD_NOTIFS"
+  [ -n "$RELAUNCHED" ] || { echo "FAIL: relaunch leg $LEG: MainActivity never came to the front"; exit 1; }
+  [ "$UPD_NOTIFS" = "0" ] || { echo "FAIL: relaunch leg $LEG: an updates notification exists"; exit 1; }
+  echo "PASS: relaunch leg $LEG (MainActivity top within ${RELAUNCHED}s, zero updates notifications)"
+}
+adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+relaunch_leg "overlay-granted"
+adb shell appops set $PKG SYSTEM_ALERT_WINDOW deny
+# The accessibility rebind after an install is the system's own schedule, so this leg gets a longer window than the direct-start leg.
+relaunch_leg "overlay-denied-a11y-on" 25

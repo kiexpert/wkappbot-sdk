@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">WKAppBot</string>
     <string name="app_tagline">Wisdom Kernel AppBot Reflex Driver</string>
-    <string name="a11y_description">WKAppBot reads the screen tree and performs taps, text entry, scrolls and back/home when a model calls the localhost MCP server.</string>
+    <string name="a11y_description">WKAppBot reads the screen tree and performs taps (including gesture taps on on-screen controls such as the YouTube Skip button), text entry, scrolls and back/home when a model calls the localhost MCP server.</string>
 
     <!-- Consent screen: shown once before first use (non-dismissable until acknowledged), and
          again on demand from Home. The device owner's screen, so Korean. -->
@@ -11,7 +11,7 @@
     <string name="consent_tool_read_label">화면 읽기</string>
     <string name="consent_tool_read_desc">현재 화면의 텍스트, 버튼, 위치 등 접근성 트리를 읽습니다.</string>
     <string name="consent_tool_act_label">탭 · 입력 · 스크롤 수행</string>
-    <string name="consent_tool_act_desc">탭, 텍스트 입력, 스크롤, 뒤로/홈 버튼을 실행합니다.</string>
+    <string name="consent_tool_act_desc">탭(화면 좌표 제스처 탭 포함), 텍스트 입력, 스크롤, 뒤로/홈 버튼을 실행합니다.</string>
     <string name="consent_locked_hint">손쉬운 사용 서비스 승인에 함께 포함되며 개별로 끌 수 없습니다.</string>
     <string name="consent_tool_tunnel_desc">기본값은 꺼짐이며 앱을 재시작하면 다시 꺼집니다. 홈 화면에서도 언제든 켜고 끌 수 있습니다.</string>
     <string name="consent_kill_switch_hint">“MCP 서버 중지”를 누르거나 설정 → 손쉬운 사용에서 AppBot을 끄면 모든 모델 호출이 즉시 중지됩니다.</string>
@@ -148,4 +148,6 @@
     <string name="eye_overlay_doing_tool">도구 호출 %1$d회</string>
     <string name="eye_overlay_stop">중지</string>
     <string name="settings_update_reinstall_button">Reinstall latest version</string>
+    <string name="browser_done">Done - return to background</string>
+    <string name="browser_banner">AppBot needs you: %1$s</string>
 </resources>

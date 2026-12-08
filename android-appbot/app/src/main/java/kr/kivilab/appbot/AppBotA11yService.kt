@@ -31,6 +31,7 @@ class AppBotA11yService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        AppReplacedReceiver.finishRelaunchFromA11y(applicationContext)
         instance = this
     }
 
@@ -166,6 +167,35 @@ class AppBotA11yService : AccessibilityService() {
         var n: AccessibilityNodeInfo? = hit
         while (n != null && !n.isClickable) n = n.parent
         return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+    }
+
+    /**
+     * Press YouTube's skip-ad control. The button is often a non-clickable text/desc view inside the
+     * player overlay, so: (1) the matching node itself, (2) its clickable ancestor, (3) any clickable
+     * node whose bounds contain the match's centre (an overlay container that owns the touch).
+     * Returns how it was pressed ("node" | "ancestor" | "bounds") or null.
+     */
+    fun clickSkipAd(): String? {
+        val root = rootInActiveWindow ?: return null
+        val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
+            .firstOrNull() ?: return null
+        if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"
+        var n: AccessibilityNodeInfo? = hit.parent
+        while (n != null) {
+            if (n.isClickable && n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "ancestor"
+            n = n.parent
+        }
+        val r = android.graphics.Rect(); hit.getBoundsInScreen(r)
+        val cx = r.centerX(); val cy = r.centerY()
+        val owner = matchNodes(root, "", 2000) {
+            val b = android.graphics.Rect(); it.getBoundsInScreen(b); it.isClickable && b.contains(cx, cy)
+        }.firstOrNull()
+        if (owner?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return "bounds"
+        if (r.isEmpty) return null
+        // Last resort: tap the node's centre with a gesture (needs canPerformGestures).
+        val path = android.graphics.Path().apply { moveTo(cx.toFloat(), cy.toFloat()) }
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50)).build()
+        return if (dispatchGesture(gesture, null, null)) "gesture" else null
     }
 
     /** Set text on the first editable node, optionally scoped by a text/description/id match. */

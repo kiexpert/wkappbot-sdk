@@ -37,7 +37,8 @@ class McpServer : Service() {
         val GLOBAL_ACTIONS = listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen")
 
         val TOOLS = listOf(
-            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key"
+            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key",
+            "browser_open", "browser_eval", "browser_screenshot", "browser_type", "browser_click", "browser_need_human"
         )
 
         @Volatile
@@ -160,9 +161,9 @@ class McpServer : Service() {
         )
         val n: Notification = Notification.Builder(this, CHANNEL_ID)
             .setContentIntent(openPi)
-            .setContentTitle("WKAppBot MCP on 127.0.0.1:$PORT")
-            .setContentText("Tap Stop to disconnect all models")
-            .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setContentTitle("WKAppBot is running")
+            .setContentText("Tap Stop to disconnect connected AI models")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
             .addAction(Notification.Action.Builder(null, "Stop", stopPi).build())
             .setOngoing(true)
             .build()
@@ -377,15 +378,20 @@ class McpServer : Service() {
     }
 
     private fun toolList(): JSONArray {
-        CoreHost.toolsListJson(applicationContext)?.let { s -> runCatching { JSONArray(s) }.getOrNull()?.let { return it } }
         fun tool(name: String, desc: String, props: JSONObject = JSONObject()) = JSONObject()
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
                 .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || name == "app_list")
-                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name))
+                .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
+        CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
+            // The core supplies its own list; the in-app browser lives in the host, so append it.
+            val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
+            BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            return arr
+        } }
         return JSONArray()
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
@@ -414,6 +420,7 @@ class McpServer : Service() {
             .also { arr -> StorageTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> MediaTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> BrowserTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
     }
 
     /** ime_type / ime_key: independent of the a11y service; they need AppBot to be the selected keyboard. */
@@ -425,11 +432,28 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
+        // Host-owned tools first: the core answers "unknown tool" for names it does not know.
+        BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        if (name == "wkappbot_cli") {
+            // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
+            val argv = argvOf(a.opt("args"))
+            when (argv.getOrNull(0)?.lowercase()) {
+                "browser" -> return BrowserTools.cli(applicationContext, argv).let { textResult(it, it.contains("\"ok\":false")) }
+                "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
+                    val svc = AppBotA11yService.instance
+                        ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
+                    val how = svc.clickSkipAd()
+                    return textResult(if (how != null) "{\"ok\":true,\"pressed\":\"$how\"}" else "{\"ok\":false,\"error\":\"no skip-ad button in the active window\"}", how == null)
+                }
+            }
+        }
         CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        if (name == "wkappbot_cli" && argvOf(a.opt("args")).getOrNull(0)?.lowercase() == "browser")
+            return BrowserTools.cli(applicationContext, argvOf(a.opt("args"))).let { textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
@@ -475,8 +499,8 @@ class McpServer : Service() {
         return out
     }
 
-    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, " +
-        "file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec <pkg-or-label>, skill search|read|list, help, version"
+    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
+        "youtube skip, browser open|eval|screenshot|type|click|human, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec <pkg-or-label>, skill search|read|list, help, version"
 
     /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
      *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
@@ -587,6 +611,10 @@ class McpServer : Service() {
             "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
             "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
             "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
+            "youtube" to "skip" -> {
+                val how = svc.clickSkipAd()
+                return textResult(if (how != null) "{\"ok\":true,\"pressed\":\"$how\"}" else "{\"ok\":false,\"error\":\"no skip-ad button in the active window\"}", how == null)
+            }
             "app" to "launch" -> return appLaunchCliResult(argv.getOrNull(2).orEmpty())
             "app" to "list" -> {
                 val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
