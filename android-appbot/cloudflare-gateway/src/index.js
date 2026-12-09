@@ -171,7 +171,7 @@ async function bridgeRequest(request, env, url) {
         access_token: issued.access_token,
         refresh_token: issued.refresh_token,
         access_expires_at: now + Number(issued.expires_in || 3600) * 1000,
-        refresh_expires_at: now + 30 * 86400 * 1000,
+        refresh_expires_at: Number.MAX_SAFE_INTEGER, // the phone's refresh token never expires; only the owner's revoke ends it
         scope: issued.scope || "appbot:control",
         resource: BASE + "/mcp"
       };

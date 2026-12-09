@@ -2,7 +2,7 @@
 # Eye pipe QA (owner order 2026-12-09, "the Eye tick starts the daemon and skill commands go faster through the pipe on every OS").
 # Usage: eye-pipe-timing.sh <wkappbot binary>
 # 1. `eye tick` must exist: a core that answers "Unknown command" is a SKIP (exit 0), never a pass of the feature.
-# 2. Three `skill read on-load` runs with the daemon DOWN (eye shutdown first), then `eye tick` brings it up and three more run.
+# 2. Three `skill read on-load` runs with the daemon DOWN (eye stop first; the published Windows launcher only knows eye shutdown), then `eye tick` brings it up and three more run.
 #    Every run is timed end to end and runs with WKAPPBOT_PIPE_TRACE=1 so the trace line "[PIPE] route=eye|core cmd=VERB ms=N" is kept.
 # 3. PASS only when every UP run printed route=eye and the median UP time is below the median DOWN time.
 # Tick exit codes: 0 up, 2 busy and skipped, 1 failed. All six timings and every trace line are printed.
@@ -72,7 +72,7 @@ if [ "$ppipe" = 0 ]; then
 fi
 
 echo "--- daemon DOWN"
-"$BIN" eye shutdown >/dev/null 2>&1; sleep 2
+"$BIN" eye stop >/dev/null 2>&1 || "$BIN" eye shutdown >/dev/null 2>&1; sleep 2
 down_ms=(); ALL_TIMINGS=""
 for i in 1 2 3; do l="$(timed down$i)"; echo "$l"; ALL_TIMINGS="$ALL_TIMINGS
 $l"; down_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')"); done
