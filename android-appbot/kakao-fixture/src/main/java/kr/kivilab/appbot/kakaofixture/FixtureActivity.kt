@@ -37,7 +37,7 @@ class FixtureActivity : Activity() {
                 }
             }
         }
-        if (chat) list.stackFromBottom = true
+        if (chat) list.isStackFromBottom = true
         setContentView(list)
     }
 }
