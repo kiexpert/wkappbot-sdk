@@ -1243,8 +1243,11 @@ jobs:
         run: |
           set +e
           # Which harness commit the installer under test came from (the published install channel follows kih main).
-          sha="$(git ls-remote "https://x-access-token:${KIH_TOKEN}@github.com/${GITHUB_REPOSITORY_OWNER}/wkappbot-kih.git" refs/heads/main 2>/dev/null | cut -c1-40)"
-          echo "kih main at run time: ${sha:-unknown}"
+          # The published installer's own version.json (what a user gets) next to kih main (what was merged).
+          echo "installer version.json: $(curl -fsSL --max-time 20 https://kiexpert.github.io/wkappbot-kih/webvm/x64/harness/version.json 2>&1 | head -c 300)"
+          api="$(curl -sS --max-time 20 -o "$RUNNER_TEMP/kih-main.json" -w '%{http_code}' -H "Authorization: token ${KIH_TOKEN}" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${GITHUB_REPOSITORY_OWNER}/wkappbot-kih/commits/main" 2>&1)"
+          sha="$(sed -n 's/^  "sha": *"\([0-9a-f]\{40\}\)".*/\1/p' "$RUNNER_TEMP/kih-main.json" 2>/dev/null | head -1)"
+          echo "kih main at run time: ${sha:-unknown} (api http ${api:-none}; $(head -c 160 "$RUNNER_TEMP/kih-main.json" 2>/dev/null | tr '\n' ' '))"
           n=0; ok=0
           tools="node bash wkroot wkhippo Agent"
           if [ "$RUNNER_OS" = Windows ]; then
