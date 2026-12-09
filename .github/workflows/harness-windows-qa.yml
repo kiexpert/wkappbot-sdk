@@ -1253,6 +1253,9 @@ jobs:
           echo "kih main at run time: ${sha:-unknown} (api http ${api:-none}; $(head -c 160 "$RUNNER_TEMP/kih-main.json" 2>/dev/null | tr '\n' ' '))"
           n=0; ok=0
           tools="node bash wkroot wkhippo Agent"
+          # Linux: node is a prerequisite, not a harness launcher (installing a runtime into a customer HOME is the owner's call);
+          # the expected list is the four launchers, and node is printed as an information line.
+          if [ "$RUNNER_OS" = Linux ]; then tools="bash wkroot wkhippo Agent"; fi
           if [ "$RUNNER_OS" = Windows ]; then
             export FRESH_PATH_WIN="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')")"
             echo "fresh PATH = registry Machine + User (a new shell sees exactly this)"
@@ -1270,6 +1273,10 @@ jobs:
               n=$((n+1))
               if [ -n "$p" ]; then ok=$((ok+1)); echo "  PASS $t -> $p"; else echo "  FAIL $t -> MISSING"; fi
             done
+          fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            np="$(env -i HOME="$FRESH_HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" bash -lc 'command -v node' 2>/dev/null | tail -1)"
+            echo "  INFO node (prerequisite, not counted) -> ${np:-MISSING}"
           fi
           echo "RESULT bare-name $ok/$n ($RUNNER_OS)"
           [ "$ok" = "$n" ]
