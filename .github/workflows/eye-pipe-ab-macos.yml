@@ -17,36 +17,28 @@ jobs:
     env:
       CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
       GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
-      CORE_RUN: "48221972397"
-      CORE_REF: main
-      SCRIPT_PATH: csharp/src/WKAppBot.CLI.Linux/eye-pipe-ab.sh
+      CORE_RUN: "48424958202"
+      CORE_REF: claude/portable-r2r-1209
+      SCRIPT_PATH: csharp/src/WKAppBot.CLI.Linux/client-startup-ab.sh
     steps:
       - uses: actions/checkout@v5
-      - name: Fetch the portable macOS artifact and the A/B script
+      - name: Fetch both macOS artifacts (standard A, ReadyToRun B) and the startup A/B script
         run: |
           set -eu
-          [ -n "$CORE_REPO" ] && [ -n "$GH_TOKEN" ] || { echo "EYE-PIPE-AB SKIP (no core secrets)"; exit 0; }
-          rm -rf core-art && mkdir core-art
-          gh run download "$CORE_RUN" --repo "$CORE_REPO" -n wkappbot-osx-arm64 -D core-art
-          f=$(ls core-art | head -1); cp "core-art/$f" wkappbot-osx-arm64; chmod +x wkappbot-osx-arm64
-          gh api -H "Accept: application/vnd.github.raw" "repos/$CORE_REPO/contents/$SCRIPT_PATH?ref=$CORE_REF" > eye-pipe-ab.sh
-          echo "artifact bytes: $(wc -c < wkappbot-osx-arm64)  script lines: $(wc -l < eye-pipe-ab.sh)"
-          ls skills | head -3 >/dev/null
-      - name: 1. eye-pipe-timing.sh with the core-main binary (cwd = this checkout, which has skills/)
+          [ -n "$CORE_REPO" ] && [ -n "$GH_TOKEN" ] || { echo "STARTUP-AB SKIP (no core secrets)"; exit 0; }
+          for a in wkappbot-osx-arm64 wkappbot-osx-arm64-r2r; do
+            rm -rf "dl-$a" && mkdir "dl-$a"
+            gh run download "$CORE_RUN" --repo "$CORE_REPO" -n "$a" -D "dl-$a"
+            f=$(ls "dl-$a" | head -1); cp "dl-$a/$f" "$a"; chmod +x "$a"
+          done
+          gh api -H "Accept: application/vnd.github.raw" "repos/$CORE_REPO/contents/$SCRIPT_PATH?ref=$CORE_REF" > client-startup-ab.sh
+          echo "A bytes: $(wc -c < wkappbot-osx-arm64)  B bytes: $(wc -c < wkappbot-osx-arm64-r2r)  script lines: $(wc -l < client-startup-ab.sh)"
+      - name: client-startup-ab.sh (SIZE, COLD, EYE, STARTUP lines)
         run: |
-          bash scripts/qa/eye-pipe-timing.sh "$PWD/wkappbot-osx-arm64" 2>&1 | tee timing.out || true
+          [ -f client-startup-ab.sh ] || { echo "no script"; exit 0; }
+          bash client-startup-ab.sh "$PWD/wkappbot-osx-arm64" "$PWD/wkappbot-osx-arm64-r2r" 9 2>&1 | tee ab.out || true
+          echo "---- summary"; grep -E "^(SIZE|COLD|EYE|STARTUP)" ab.out | head -60
+      - name: eye-pipe-timing.sh with the r2r binary (cwd = this checkout)
+        run: |
+          bash scripts/qa/eye-pipe-timing.sh "$PWD/wkappbot-osx-arm64-r2r" 2>&1 | tee timing.out || true
           echo "---- summary"; grep -E "^(TRACE|RESULT|FAIL)" timing.out
-      - name: 2. PIPE trace x3 with the daemon up, from the checkout root
-        run: |
-          B="$PWD/wkappbot-osx-arm64"
-          "$B" eye tick >/dev/null 2>&1 || true; sleep 3
-          for i in 1 2 3; do WKAPPBOT_PIPE_TRACE=1 "$B" skill list 2>&1 >/dev/null | grep -E "PIPE:STAGES|PIPE:DAEMON-DETAIL|\[PIPE\]" | sed "s/^/run$i /"; done
-      - name: 3. the same call from an EMPTY cwd
-        run: |
-          B="$PWD/wkappbot-osx-arm64"; d=$(mktemp -d); cd "$d"
-          for i in 1 2 3; do WKAPPBOT_PIPE_TRACE=1 "$B" skill list 2>&1 >/dev/null | grep -E "PIPE:STAGES|PIPE:DAEMON-DETAIL|\[PIPE\]" | sed "s/^/empty-cwd run$i /"; done
-      - name: 4. eye-pipe-ab.sh (EXEC and AB lines)
-        run: |
-          [ -f eye-pipe-ab.sh ] || { echo "no A/B script"; exit 0; }
-          bash eye-pipe-ab.sh "$PWD/wkappbot-osx-arm64" 7 2>&1 | tee ab.out || true
-          echo "---- summary"; grep -E "^(  )?(down|up|lite|cache_off|cache_on):|^EXEC |^AB |PIPE:STAGES|PIPE:DAEMON-DETAIL" ab.out | head -60
