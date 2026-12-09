@@ -29,11 +29,11 @@ partial class Program
                 StartInfo = new ProcessStartInfo
                 {
                     FileName = core,
-                    UseShellExecute       = false,
-                    CreateNoWindow        = true,  // no ConPTY handle inheritance
+                    UseShellExecute = false,
+                    CreateNoWindow = true,  // no ConPTY handle inheritance
                     RedirectStandardInput = true,  // pipe stdin -> Core holds no ConPTY stdin
                     RedirectStandardOutput = false, // Core writes directly to Launcher's stdout handle
-                    RedirectStandardError  = false, // Core writes directly to Launcher's stderr handle
+                    RedirectStandardError = false, // Core writes directly to Launcher's stderr handle
                 }
             };
             // Strip MSYS2/Cygwin PTY env vars -- AppHost deadlock prevention (same as fastExit path)
@@ -75,15 +75,15 @@ partial class Program
             // Parse --timeout N (seconds) -- Launcher-level watchdog.
             // Works for ALL commands, including ones that don't implement their own timeout.
             // stdout/stderr inherited (no piping overhead); Launcher simply kills Core if exceeded.
-            int timeoutSec  = 0;
+            int timeoutSec = 0;
             int timeoutExit = 2;
             for (int i = 0; i < args.Length - 1; i++)
             {
-                if (args[i] == "--timeout"      && int.TryParse(args[i + 1], out var t) && t > 0) timeoutSec  = t;
-                if (args[i] == "--timeout-exit" && int.TryParse(args[i + 1], out var e))           timeoutExit = e;
+                if (args[i] == "--timeout" && int.TryParse(args[i + 1], out var t) && t > 0) timeoutSec = t;
+                if (args[i] == "--timeout-exit" && int.TryParse(args[i + 1], out var e)) timeoutExit = e;
             }
 
-            bool useFastExit   = fastExitTimeoutMs > 0;
+            bool useFastExit = fastExitTimeoutMs > 0;
             bool useStdoutRelay = stdoutRelayOnly && !useFastExit;
             // For grap/grep one-shot: temp file relay avoids all pipe/ConPTY handle issues.
             // ConPTY (bash -> Launcher -> Core) swaps stdout/stderr handles in Core when UseShellExecute=false
@@ -115,13 +115,13 @@ partial class Program
                     // Core detects piped stdin -> Console.IsInputRedirected=true -> skips interactive init.
                     // "\0UIT" (4 bytes, exact flush) = Core signaling Launcher to TerminateSelf immediately.
                     RedirectStandardOutput = true,
-                    RedirectStandardError  = true,
-                    RedirectStandardInput  = true,
+                    RedirectStandardError = true,
+                    RedirectStandardInput = true,
                     StandardOutputEncoding = System.Text.Encoding.UTF8,
-                    StandardErrorEncoding  = System.Text.Encoding.UTF8,
+                    StandardErrorEncoding = System.Text.Encoding.UTF8,
                     // CreateNoWindow=true: prevents console window creation for ALL Core spawns.
                     // Together with all-streams-redirected, Core has zero ConPTY handles -> no LPC init.
-                    CreateNoWindow         = true,
+                    CreateNoWindow = true,
                 }
             };
             // File-based handshake: Core creates .ready BEFORE TerminateProcess (file visible immediately).
@@ -246,7 +246,7 @@ partial class Program
                     // File-based fast path: poll for .ready (Core creates it BEFORE TerminateProcess).
                     // File created by live process -> visible to GetFileAttributesW immediately.
                     var readyPath = relayFilePath + ".ready";
-                    var ackPath   = relayFilePath + ".ack";
+                    var ackPath = relayFilePath + ".ack";
                     Prof($"relay: polling .ready path={readyPath}");
                     var readyDeadline = _sw.ElapsedMilliseconds + 5000;
                     bool readyFound = false;
@@ -291,13 +291,23 @@ partial class Program
                         ? new TranscodeStream(Console.OpenStandardOutput(), _consoleCodePage)
                         : Console.OpenStandardOutput();
                     var fStderr = Console.OpenStandardError();
-                    var fOut = System.Threading.Tasks.Task.Run(() => {
-                        try { var b = new byte[4096]; int n;
-                              while ((n = proc.StandardOutput.BaseStream.Read(b,0,b.Length)) > 0) { fStdout.Write(b,0,n); fStdout.Flush(); } } catch { }
+                    var fOut = System.Threading.Tasks.Task.Run(() =>
+                    {
+                        try
+                        {
+                            var b = new byte[4096]; int n;
+                            while ((n = proc.StandardOutput.BaseStream.Read(b, 0, b.Length)) > 0) { fStdout.Write(b, 0, n); fStdout.Flush(); }
+                        }
+                        catch { }
                     });
-                    var fErr = System.Threading.Tasks.Task.Run(() => {
-                        try { var b = new byte[4096]; int n;
-                              while ((n = proc.StandardError.BaseStream.Read(b,0,b.Length)) > 0) { fStderr.Write(b,0,n); fStderr.Flush(); } } catch { }
+                    var fErr = System.Threading.Tasks.Task.Run(() =>
+                    {
+                        try
+                        {
+                            var b = new byte[4096]; int n;
+                            while ((n = proc.StandardError.BaseStream.Read(b, 0, b.Length)) > 0) { fStderr.Write(b, 0, n); fStderr.Flush(); }
+                        }
+                        catch { }
                     });
                     proc.WaitForExit();
                     System.Threading.Tasks.Task.WhenAll(fOut, fErr).Wait(500);

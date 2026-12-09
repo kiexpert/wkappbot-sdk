@@ -22,11 +22,11 @@ partial class Program
         IntPtr chromeHwnd, RECT targetRect, int maxAttempts = 5)
     {
         Console.Error.WriteLine($"[PLACEMENT:VALIDATE-ENTRY] chrome=0x{chromeHwnd.ToInt64():X} target=(L={targetRect.Left},T={targetRect.Top},R={targetRect.Right},B={targetRect.Bottom}) maxAttempts={maxAttempts}");
-        const int DeltaPosThreshold  = 15; // x/y px — allow up to ±15px for frame/border variance
+        const int DeltaPosThreshold = 15; // x/y px — allow up to ±15px for frame/border variance
         const int DeltaSizeThreshold = 30; // w/h px— Chrome outer window drifts ~14-18px from SetWindowPos target (DWM frame); mirrors Core 50px tolerance
-        const int StabilizationMs    = 150; // longer settle time for DWM composition
-        const int GetRectTimeoutMs   = 200;
-        const uint SWP_NOZORDER   = 0x0004;
+        const int StabilizationMs = 150; // longer settle time for DWM composition
+        const int GetRectTimeoutMs = 200;
+        const uint SWP_NOZORDER = 0x0004;
         const uint SWP_NOACTIVATE = 0x0010;
 
         RECT finalRect = default;
@@ -52,9 +52,9 @@ partial class Program
             var preTask = System.Threading.Tasks.Task.Run(() => { gotPre = TryGetWindowRectLTRB(chromeHwnd, out pre); });
             if (preTask.Wait(GetRectTimeoutMs) && gotPre)
             {
-                int pdX = Math.Abs(pre.Left   - targetRect.Left);
-                int pdY = Math.Abs(pre.Top    - targetRect.Top);
-                int pdW = Math.Abs(pre.Width  - targetRect.Width);
+                int pdX = Math.Abs(pre.Left - targetRect.Left);
+                int pdY = Math.Abs(pre.Top - targetRect.Top);
+                int pdW = Math.Abs(pre.Width - targetRect.Width);
                 int pdH = Math.Abs(pre.Height - targetRect.Height);
                 bool preOk = pdX < DeltaPosThreshold && pdY < DeltaPosThreshold
                           && pdW < DeltaSizeThreshold && pdH < DeltaSizeThreshold;
@@ -116,9 +116,9 @@ partial class Program
 
             // Step 4: compute deltas. Use absolute values so a window that
             // overshot vs. undershot both count.
-            int dX = Math.Abs(actual.Left   - targetRect.Left);
-            int dY = Math.Abs(actual.Top    - targetRect.Top);
-            int dW = Math.Abs(actual.Width  - targetRect.Width);
+            int dX = Math.Abs(actual.Left - targetRect.Left);
+            int dY = Math.Abs(actual.Top - targetRect.Top);
+            int dW = Math.Abs(actual.Width - targetRect.Width);
             int dH = Math.Abs(actual.Height - targetRect.Height);
             bool withinThreshold = dX < DeltaPosThreshold
                                  && dY < DeltaPosThreshold
@@ -159,10 +159,10 @@ partial class Program
                         int newH = targetRect.Height;
                         if (newW > currentWa.Right - currentWa.Left) newW = currentWa.Right - currentWa.Left;
                         if (newH > currentWa.Bottom - currentWa.Top) newH = currentWa.Bottom - currentWa.Top;
-                        if (newL < currentWa.Left)              newL = currentWa.Left;
-                        if (newT < currentWa.Top)               newT = currentWa.Top;
-                        if (newL + newW > currentWa.Right)      newL = currentWa.Right - newW;
-                        if (newT + newH > currentWa.Bottom)     newT = currentWa.Bottom - newH;
+                        if (newL < currentWa.Left) newL = currentWa.Left;
+                        if (newT < currentWa.Top) newT = currentWa.Top;
+                        if (newL + newW > currentWa.Right) newL = currentWa.Right - newW;
+                        if (newT + newH > currentWa.Bottom) newT = currentWa.Bottom - newH;
                         targetRect = new RECT { Left = newL, Top = newT, Right = newL + newW, Bottom = newT + newH };
                         initialWorkArea = currentWa;
                     }
@@ -228,9 +228,9 @@ partial class Program
 
                 writer.WritePropertyName("delta");
                 writer.WriteStartArray();
-                writer.WriteNumberValue(actual.Left   - expected.Left);
-                writer.WriteNumberValue(actual.Top    - expected.Top);
-                writer.WriteNumberValue(actual.Width  - expected.Width);
+                writer.WriteNumberValue(actual.Left - expected.Left);
+                writer.WriteNumberValue(actual.Top - expected.Top);
+                writer.WriteNumberValue(actual.Width - expected.Width);
                 writer.WriteNumberValue(actual.Height - expected.Height);
                 writer.WriteEndArray();
 

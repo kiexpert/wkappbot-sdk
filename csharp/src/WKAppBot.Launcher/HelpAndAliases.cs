@@ -55,7 +55,7 @@ partial class Program
             proc.WaitForExit();
             // Heal runs from AppBotExit (the centralized exit point) so it
             // fires on every exit path from here on, not just this one.
-            _pendingHealLink  = myPath;
+            _pendingHealLink = myPath;
             _pendingHealTarget = target;
             AppBotExit(proc.ExitCode);
         }
@@ -79,7 +79,7 @@ partial class Program
     /// </summary>
     static void RunPendingHardlinkHealOnExit()
     {
-        var linkPath   = _pendingHealLink;
+        var linkPath = _pendingHealLink;
         var targetPath = _pendingHealTarget;
         if (string.IsNullOrEmpty(linkPath) || string.IsNullOrEmpty(targetPath)) return;
 
@@ -99,13 +99,13 @@ partial class Program
             // shell doesn't hold a pipe to the helper after we TerminateSelf.
             var psi = new System.Diagnostics.ProcessStartInfo
             {
-                FileName  = targetPath,
+                FileName = targetPath,
                 UseShellExecute = false,
-                CreateNoWindow  = true,
-                WindowStyle     = System.Diagnostics.ProcessWindowStyle.Hidden,
-                RedirectStandardInput  = true,
+                CreateNoWindow = true,
+                WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
-                RedirectStandardError  = true,
+                RedirectStandardError = true,
             };
             psi.ArgumentList.Add("--heal-link");
             psi.ArgumentList.Add(linkPath);
@@ -113,9 +113,9 @@ partial class Program
             var p = System.Diagnostics.Process.Start(psi);
             if (p != null)
             {
-                try { p.StandardInput.Close();  } catch { }
+                try { p.StandardInput.Close(); } catch { }
                 try { p.StandardOutput.Close(); } catch { }
-                try { p.StandardError.Close();  } catch { }
+                try { p.StandardError.Close(); } catch { }
             }
         }
         catch (Exception ex)
@@ -197,14 +197,14 @@ partial class Program
             if (string.IsNullOrEmpty(dir)) return;
 
             var launcherName = Path.GetFileName(exePath); // wkappbot.exe
-            var coreName     = Path.GetFileNameWithoutExtension(exePath) + "-core.exe"; // wkappbot-core.exe
-            var corePath     = Path.Combine(dir, coreName);
+            var coreName = Path.GetFileNameWithoutExtension(exePath) + "-core.exe"; // wkappbot-core.exe
+            var corePath = Path.Combine(dir, coreName);
             long launcherSize = new FileInfo(exePath).Length;
 
             var aliasNames = BusyboxAliases.Select(x => x.name).Distinct();
             foreach (var alias in aliasNames)
             {
-                var linkPath   = Path.Combine(dir, alias + ".exe");
+                var linkPath = Path.Combine(dir, alias + ".exe");
                 // grap/grep/logcat -> Core directly (no Launcher relay needed, ~0.2s startup)
                 var targetName = CoreDirectAliases.Contains(alias) && File.Exists(corePath)
                     ? coreName : launcherName;

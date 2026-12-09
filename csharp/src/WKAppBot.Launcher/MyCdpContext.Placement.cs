@@ -42,8 +42,8 @@ partial class Program
             // client area calculation. Compensate by requesting slightly larger dimensions.
             const int DefaultChromeW = 800;
             const int DefaultChromeH = 710;  // outer height = content(600) + toolbar(~110px)
-            const int CompensationW  = 18;  // pixels to add for Chrome internal sizing
-            const int CompensationH  = 9;   // pixels to add for Chrome internal sizing
+            const int CompensationW = 18;  // pixels to add for Chrome internal sizing
+            const int CompensationH = 9;   // pixels to add for Chrome internal sizing
             int targetW = DefaultChromeW + CompensationW;
             int targetH = DefaultChromeH + CompensationH;
 
@@ -105,14 +105,14 @@ partial class Program
                 if (targetH > rcMonitor.Bottom - rcMonitor.Top) targetH = rcMonitor.Bottom - rcMonitor.Top;
                 // Soft clamp LEFT/TOP: allow up to 100px outside the monitor edge.
                 int minX = rcMonitor.Left - 100;
-                int minY = rcMonitor.Top  - 100;
+                int minY = rcMonitor.Top - 100;
                 if (targetX < minX) targetX = minX;
                 if (targetY < minY) targetY = minY;
                 // Hard clamp RIGHT/BOTTOM: leave 200px so the title bar / close
                 // button remain on-screen and reachable.
-                int maxX = rcMonitor.Right  - 200;
+                int maxX = rcMonitor.Right - 200;
                 int maxY = rcMonitor.Bottom - 200;
-                if (targetX + targetW > rcMonitor.Right)  targetX = Math.Min(rcMonitor.Right  - targetW, maxX);
+                if (targetX + targetW > rcMonitor.Right) targetX = Math.Min(rcMonitor.Right - targetW, maxX);
                 if (targetY + targetH > rcMonitor.Bottom) targetY = Math.Min(rcMonitor.Bottom - targetH, maxY);
             }
             else
@@ -239,7 +239,8 @@ partial class Program
             // Secondary key: largest visible window area, so the main browser window
             // (800x600+) is preferred over a small popup or app window from the same
             // process when startedAt times are equal (same chrome.exe process).
-            candidates.Sort((a, b) => {
+            candidates.Sort((a, b) =>
+            {
                 int cmp = b.startedAt.CompareTo(a.startedAt);
                 if (cmp != 0) return cmp;
                 // Same process: prefer larger window (browser > popup)
@@ -254,7 +255,7 @@ partial class Program
 
             // SWP_NOZORDER (0x0004) | SWP_NOACTIVATE (0x0010) -- move without
             // disturbing focus or Z-order.
-            const uint SWP_NOZORDER   = 0x0004;
+            const uint SWP_NOZORDER = 0x0004;
             const uint SWP_NOACTIVATE = 0x0010;
 
             // Before SetWindowPos, restore Chrome to normal state (SW_RESTORE = 9)
@@ -275,9 +276,9 @@ partial class Program
             // DESIRED final size (DefaultChromeW, DefaultChromeH) not the compensation target.
             var expected = new RECT
             {
-                Left   = targetX,
-                Top    = targetY,
-                Right  = targetX + DefaultChromeW,  // Compare against desired 800x600
+                Left = targetX,
+                Top = targetY,
+                Right = targetX + DefaultChromeW,  // Compare against desired 800x600
                 Bottom = targetY + DefaultChromeH,  // not the compensated 818x609
             };
             var (placementOk, finalRect, attempts) = TryValidateAndCorrectPlacement(target, expected, maxAttempts: 5);
