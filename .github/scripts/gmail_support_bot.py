@@ -12,7 +12,7 @@ Usage:
   python gmail_support_bot.py --dry-run  # print drafts without sending
 """
 
-import os, json, base64, re, urllib.request, urllib.parse, email.mime.text, email.mime.multipart
+import os, json, base64, re, urllib.request, urllib.parse, email.mime.text, email.mime.multipart, email.utils
 from datetime import datetime, timezone
 
 # ── Config ──────────────────────────────────────────────────────────────────
@@ -209,31 +209,102 @@ def get_or_create_label(name):
                                    "messageListVisibility": "show"})
     return r.get("id")
 
+# Positive intent is required on this shared inbox. Leave everything else unread.
+PRODUCT = re.compile(r"\bwk[\s_-]*app[\s_-]*bot(?:-(?:sdk|code|core|harness))?\b", re.I)
+NOT_SUPPORT = re.compile(
+    r"\b(?:partnerships?|partner program|collaborat(?:e|ion)|sponsor(?:ship)?|"
+    r"founding builder|newsletter|webinar|invitation to|invite you|survey|"
+    r"delivery status notification|undeliverable|successfully published|rate limit update)\b"
+    r"|제휴|협업|파트너십|협찬|뉴스레터|설문", re.I)
+REQUEST = re.compile(
+    r"\b(?:how (?:do|can|to)|help(?: with)?|support request|cannot|can['’]t|"
+    r"not (?:working|activat\w*|install\w*|receiv\w*)|unable to|broken|fails?|"
+    r"failing|failed|error|crash(?:es|ed|ing)?|refund|please (?:help|check|activate))\b"
+    r"|문의|도와|어떻게|안\s*(?:돼|되|됩|됨|됐|됩니)|오류|실패|환불|확인\s*부탁", re.I)
+TOPIC = re.compile(
+    r"\b(?:licen[cs]e|activat\w*|install\w*|updat\w*|billing|payment|subscription|"
+    r"refund|renew\w*|usage|setup|configur\w*|commands?|skills?|mcp|oauth|"
+    r"run|start|use|crash\w*|error|fail\w*|not working)\b"
+    r"|라이선스|활성화|설치|업데이트|결제|구독|환불|갱신|사용법|실행|연결|인증|오류|실패", re.I)
+DIRECT_SUBJECT = re.compile(
+    r"^(?:\[[^\]]+\]\s*)?(?:wk[\s_-]*app[\s_-]*bot\s*[:：–-]?\s*)?"
+    r"(?:licen[cs]e activation|installation help|support request|라이선스 활성화|설치 문의|사용법 문의)"
+    r"[\s:：.!?]*$", re.I)
+GITHUB_ID_LINE = re.compile(r"^\s*github\s*(?:id|아이디)\s*[:：]\s*@?[\w-]+\s*$", re.I | re.M)
+
+def current_body(body):
+    lines = []
+    for line in body.splitlines():
+        if re.match(r"^\s*(?:--\s*$|On\b.*wrote:\s*$|[-\s]*Original Message[-\s]*$|"
+                    r"[-\s]*Forwarded message[-\s]*$|From:\s|보낸 사람:\s)", line, re.I):
+            break
+        if not line.lstrip().startswith(">"):
+            lines.append(line)
+    return "\n".join(lines)
+
+def support_eligible(headers, subject, body, sender):
+    auto = headers.get("auto-submitted", "").strip().lower()
+    precedence = headers.get("precedence", "").strip().lower()
+    content_type = headers.get("content-type", "").lower()
+    address = email.utils.parseaddr(sender)[1].lower()
+    if (not address or address == SUPPORT_EMAIL.lower()
+            or re.match(r"^(?:mailer-daemon|postmaster|security|accounts)@", address)
+            or address in {"notifications@github.com", "support@github.com", "mailer@github.com",
+                           "service@intl.paypal.com", "service@paypal.com"}
+            or address.rsplit("@", 1)[-1] in {"stripe.com", "gitguardian.com"}
+            or re.search(r"(?:^|[._+-])(?:no-?reply|do-not-reply)@", address)
+            or (auto and auto != "no") or precedence in {"bulk", "list", "junk"}
+            or headers.get("return-path", "").strip() == "<>"
+            or any(key in headers for key in ("list-id", "list-unsubscribe", "list-post", "x-autoreply", "x-autorespond"))
+            or "multipart/report" in content_type or "delivery-status" in content_type):
+        return False
+    text = subject + "\n" + body
+    if re.match(r"^\s*(?:fw|fwd|전달)\s*:", subject, re.I) or NOT_SUPPORT.search(text):
+        return False
+    if DIRECT_SUBJECT.fullmatch(subject.strip()) and GITHUB_ID_LINE.search(body):
+        return True
+    return bool(PRODUCT.search(text) and REQUEST.search(text) and TOPIC.search(text))
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 def process_emails():
     print(f"[gmail_bot] Starting {'(DRY RUN)' if DRY_RUN else ''}...")
 
-    # Find unread emails in inbox (not already processed)
-    q = "is:unread in:inbox -label:wkappbot-support"
-    result = gmail(f"messages?q={urllib.parse.quote(q)}&maxResults=10")
-    messages = result.get("messages", [])
+    # Snapshot candidate IDs before making any Gmail mutations.
+    q = ("is:unread in:inbox -label:wkappbot-support -category:promotions "
+         '{wkappbot "wk app bot" "license activation" "라이선스 활성화"}')
+    messages = []
+    page_token = None
+    while True:
+        params = {"q": q, "maxResults": 100}
+        if page_token:
+            params["pageToken"] = page_token
+        result = gmail("messages?" + urllib.parse.urlencode(params))
+        if "_error" in result:
+            raise RuntimeError(f"Gmail search failed: {result['_error']}")
+        messages.extend(result.get("messages", []))
+        page_token = result.get("nextPageToken")
+        if not page_token:
+            break
     if not messages:
-        print("[gmail_bot] No unread emails.")
+        print("[gmail_bot] No unread support candidates.")
         return 0
 
-    label_id = None if DRY_RUN else get_or_create_label(LICENSE_LABEL)
+    label_id = None
     processed = 0
 
-    for msg_ref in messages:
+    for msg_ref in {msg["id"]: msg for msg in messages}.values():
         msg = gmail(f"messages/{msg_ref['id']}?format=full")
         if "_error" in msg:
             continue
 
-        headers = {h["name"]: h["value"] for h in msg.get("payload", {}).get("headers", [])}
-        subject = headers.get("Subject", "(no subject)")
-        sender  = headers.get("From", "")
-        msg_id  = headers.get("Message-ID", "")
+        headers = {h["name"].lower(): h["value"] for h in msg.get("payload", {}).get("headers", [])}
+        subject = headers.get("subject", "(no subject)")
+        sender  = headers.get("from", "")
+        msg_id  = headers.get("message-id", "")
         thread_id = msg.get("threadId", "")
+
+        if not thread_id or not msg_id:
+            continue
 
         # Extract body text
         body_text = ""
@@ -247,20 +318,23 @@ def process_emails():
 
         print(f"\n[gmail_bot] Email: {subject[:60]} | From: {sender[:40]}")
 
-        # Skip system/notification senders — only reply to real customers
-        SKIP_SENDERS = [
-            "noreply@", "no-reply@", "do-not-reply@",
-            "notifications@github.com", "support@github.com",
-            "service@intl.paypal.com", "service@paypal.com",
-            "stripe.com", "gitguardian.com",
-            "mailer@github.com", "security@", "accounts@",
-        ]
-        if any(s in sender.lower() for s in SKIP_SENDERS):
-            print(f"  [SKIP] system/notification sender")
-            # Mark as read so it doesn't re-appear
-            if not DRY_RUN:
-                gmail(f"messages/{msg_ref['id']}/modify", "POST",
-                      {"removeLabelIds": ["UNREAD"]})
+        body_text = current_body(body_text)
+        if not support_eligible(headers, subject, body_text, sender):
+            print("  [SKIP] no clear WKAppBot support request")
+            continue
+
+        # Avoid sending twice if a prior send succeeded but the label write failed.
+        thread = gmail("threads/" + urllib.parse.quote(thread_id, safe="") + "?format=metadata")
+        if "_error" in thread or not thread.get("messages"):
+            print("  [SKIP] could not verify thread history")
+            continue
+        if any(
+            "SENT" in item.get("labelIds", [])
+            and any(h["name"].lower() == "in-reply-to" and msg_id in h["value"].split()
+                    for h in item.get("payload", {}).get("headers", []))
+            for item in thread["messages"]
+        ):
+            print("  [SKIP] already answered")
             continue
 
         reply_body = generate_reply(subject, body_text, sender)
@@ -269,6 +343,11 @@ def process_emails():
             print(f"  [DRY RUN] Reply draft:\n{reply_body[:300]}...")
             continue
 
+        if label_id is None:
+            label_id = get_or_create_label(LICENSE_LABEL)
+            if not label_id:
+                raise RuntimeError("Cannot get support label; refusing to send")
+
         # Build reply
         mime = email.mime.multipart.MIMEMultipart()
         mime["To"]         = sender
@@ -276,6 +355,7 @@ def process_emails():
         mime["Subject"]    = f"Re: {subject}" if not subject.startswith("Re:") else subject
         mime["In-Reply-To"] = msg_id
         mime["References"]  = msg_id
+        mime["Auto-Submitted"] = "auto-replied"
         mime.attach(email.mime.text.MIMEText(reply_body, "plain", "utf-8"))
         raw = base64.urlsafe_b64encode(mime.as_bytes()).decode()
 
