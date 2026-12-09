@@ -1,6 +1,12 @@
 package kr.kivilab.appbot
 
+import android.app.ActivityOptions
 import android.content.Context
+import android.content.Intent
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.ImageReader
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import org.json.JSONArray
@@ -27,14 +33,61 @@ object KakaoTools {
             JSONObject().put("pages", int("Scroll-back pages to gather, default 0"))),
         Triple("kakao_files", "Read-only: files KakaoTalk saved that this app can see (granted Download folder, MediaStore under Android/media/com.kakao.talk); name, size, date",
             JSONObject().put("limit", int("Max files per source, default 100"))),
+        Triple("kakao_open", "Open KakaoTalk on an off-screen virtual display so the phone screen is not touched; if Android refuses, the exact refusal is returned and, with fallback true (default), KakaoTalk is opened normally",
+            JSONObject().put("fallback", JSONObject().put("type", "boolean").put("description", "Open on the main screen when the off-screen launch is refused (default true)"))),
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
+
+    // The virtual display and its surface live as long as the app does: closing them would end the tasks on it.
+    private var vdisplay: VirtualDisplay? = null
+    private var reader: ImageReader? = null
 
     fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
         "kakao_rooms" -> rooms(a.optInt("limit", 50).coerceIn(1, 200))
         "kakao_read" -> read(a.optInt("pages", 0).coerceIn(0, 5))
         "kakao_files" -> files(ctx, a.optInt("limit", 100).coerceIn(1, 500))
+        "kakao_open" -> open(ctx, a.optBoolean("fallback", true))
         else -> null
+    }
+
+    @Synchronized
+    private fun open(ctx: Context, fallback: Boolean): String {
+        val launch = ctx.packageManager.getLaunchIntentForPackage(PKG)
+            ?: return refusal("not_installed", "$PKG is not installed on this phone")
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        var refused: String
+        try {
+            if (vdisplay == null) {
+                val ir = ImageReader.newInstance(1080, 2400, PixelFormat.RGBA_8888, 2)
+                val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+                val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+                vdisplay = dm.createVirtualDisplay("appbot-offscreen", 1080, 2400, 420, ir.surface, flags)
+                reader = ir
+            }
+            val id = vdisplay?.display?.displayId ?: throw IllegalStateException("virtual display has no id")
+            val opts = ActivityOptions.makeBasic().setLaunchDisplayId(id)
+            ctx.startActivity(launch, opts.toBundle())
+            val svc = AppBotA11yService.instance
+            var seen: Int? = null
+            for (i in 0 until 12) {
+                Thread.sleep(500)
+                seen = svc?.displayOfPackage(PKG)
+                if (seen != null) break
+            }
+            if (seen != null && seen == id) return JSONObject().put("ok", true).put("offscreen", true).put("displayId", id).toString()
+            refused = if (seen == null) "launch accepted for display $id but the Accessibility service sees no $PKG window on any display"
+            else "launch accepted for display $id but the $PKG window is on display $seen"
+        } catch (e: Exception) {
+            refused = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(300)
+        }
+        val out = JSONObject().put("ok", false).put("error", "offscreen_refused").put("refusal", refused)
+        if (!fallback) return out.put("fallback", "not requested").toString()
+        return try {
+            ctx.startActivity(launch)
+            out.put("fallback", "opened on the main screen").toString()
+        } catch (e: Exception) {
+            out.put("fallback", "main-screen launch failed: " + (e.javaClass.simpleName + ": " + (e.message ?: "")).take(200)).toString()
+        }
     }
 
     private fun refusal(error: String, detail: String) =
