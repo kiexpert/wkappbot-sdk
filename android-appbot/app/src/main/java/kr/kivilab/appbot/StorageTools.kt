@@ -21,6 +21,8 @@ object StorageTools {
             JSONObject().put("label", LABEL)),
         Triple("saf_list", "List a granted folder, or the saved grants when no label is given; needsGrant true means call saf_grant",
             JSONObject().put("label", LABEL).put("path", str("Slash path below the granted folder; empty = its root"))),
+        Triple("saf_stat", "Read-only file metadata from a granted folder: size, last-modified (epoch ms) and the SHA-256 of the whole content, streamed",
+            JSONObject().put("label", LABEL).put("path", str("Slash path of the file"))),
         Triple("saf_read", "Read a text file (UTF-8, first 256 KiB) from a granted folder",
             JSONObject().put("label", LABEL).put("path", str("Slash path of the file"))),
         Triple("saf_write", "Write a text file (UTF-8) into a granted folder, creating folders; replaces existing content",
@@ -42,6 +44,7 @@ object StorageTools {
             "saf_grant" -> SafStore.launchGrant(ctx, label)
             "saf_revoke" -> SafStore.revoke(ctx, label)
             "saf_list" -> if (a.optString("label").isBlank()) SafStore.grants(ctx) else SafStore.list(ctx, label, a.optString("path"))
+            "saf_stat" -> SafStore.stat(ctx, label, a.optString("path"))
             "saf_read" -> SafStore.read(ctx, label, a.optString("path"))
             "saf_write" -> SafStore.write(ctx, label, a.optString("path"), a.optString("text"))
             "perm_status" -> DevicePerms.status(ctx)

@@ -180,6 +180,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # CI-only stand-in carrying KakaoTalk's package name (kakao-fixture module); never published.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kakao-fixture-apk
+          path: android-appbot/kakao-fixture/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
   # Secrets can't be read directly in a job-level `if:`, so a cheap first job resolves it once
   # into a plain boolean output that the gated jobs below can condition on.
   check-release-secret:
@@ -671,6 +679,11 @@ jobs:
         with:
           name: android-appbot-debug-apk
           path: apk
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: kakao-fixture-apk
+          path: fixture
 
       - name: Enable KVM
         run: |

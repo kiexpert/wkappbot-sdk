@@ -433,7 +433,7 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || name == "app_list")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || KakaoTools.NAMES.contains(name) || name == "saf_stat" || name == "app_list")
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
@@ -441,6 +441,9 @@ class McpServer : Service() {
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            // Host-owned read-only tools the signed core does not know yet.
+            (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
+                .forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             return arr
         } }
         return JSONArray()
@@ -472,6 +475,7 @@ class McpServer : Service() {
             .also { arr -> MediaTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> BrowserTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> KakaoTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
     }
 
     /** ime_type / ime_key: independent of the a11y service; they need AppBot to be the selected keyboard. */
@@ -485,6 +489,8 @@ class McpServer : Service() {
     private fun callTool(name: String, a: JSONObject): JSONObject {
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        KakaoTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli") {
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             val argv = argvOf(a.opt("args"))
