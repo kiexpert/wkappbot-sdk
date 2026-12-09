@@ -13,9 +13,16 @@ cat > "$ps1" <<'PSEOF'
 param([string]$Bin = '')
 $ErrorActionPreference = 'Stop'
 function Get-FollowLines([string[]]$Lines) { @($Lines | Where-Object { $_ -match '\[EYE-FOLLOW\]' }) }
+# Exact core format (EyeFollow.cs): [EYE-FOLLOW] <caller|caller-gone> hwnd=0x<HEX> -> (<x>,<y>) eye=<w>x<h>
+$FollowRx = '\[EYE-FOLLOW\] (caller|caller-gone) hwnd=0x([0-9A-F]+) -> \((-?\d+),(-?\d+)\) eye=(\d+)x(\d+)'
+function Parse-Follow([string]$Line) {
+  if ($Line -notmatch $FollowRx) { return $null }
+  [pscustomobject]@{ Why = $Matches[1]; Hwnd = $Matches[2]; X = [int]$Matches[3]; Y = [int]$Matches[4]; W = [int]$Matches[5]; H = [int]$Matches[6] }
+}
 if (-not $Bin) {
   $t = Get-FollowLines @('a', '[EYE-FOLLOW] x=1 y=2', 'b [EYE-FOLLOW] moved')
-  if ($t.Count -ne 2) { Write-Host 'SELFTEST FAIL'; exit 1 }
+  $p = Parse-Follow '[EYE-FOLLOW] caller hwnd=0x1A2B -> (-12,34) eye=300x180'
+  if ($t.Count -ne 2 -or $p.Why -ne 'caller' -or $p.Hwnd -ne '1A2B' -or $p.X -ne -12 -or $p.Y -ne 34 -or $p.W -ne 300 -or $p.H -ne 180 -or (Parse-Follow 'junk')) { Write-Host 'SELFTEST FAIL'; exit 1 }
   Write-Host 'SELFTEST PASS (eye-follow-leg helper)'; exit 0
 }
 Add-Type @'
@@ -30,6 +37,9 @@ $st = (& $Bin eye status 2>&1 | Out-String).Trim()
 Write-Host "eye status: $($st.Split("`n")[0])"
 if ($st -notmatch 'follow-log=(\S+)') { Write-Host 'EYE-FOLLOW-LEG SKIP (core has no `eye status` follow-log line yet)'; exit 0 }
 $log = $Matches[1]
+# The Eye must be up before the command; tracking starts at the `skill list` call that hands it the caller HWND.
+& $Bin eye tick 2>&1 | Out-Null
+Start-Sleep -Seconds 3
 $before = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
 # A console window the way a user opens one; the command runs inside it.
 $p = Start-Process cmd.exe -ArgumentList '/k', "`"$((Resolve-Path $Bin).Path)`" skill list" -PassThru
@@ -48,11 +58,22 @@ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 3
 $after = if (Test-Path $log) { @(Get-Content $log) } else { @() }
 $new = Get-FollowLines @($after | Select-Object -Skip $before)
-Write-Host "EYE-FOLLOW lines appended: $($new.Count) (log lines before=$before after=$($after.Count))"
-$new | Select-Object -First 12 | ForEach-Object { Write-Host "  $_" }
-if ($new.Count -ge 1) { Write-Host 'EYE-FOLLOW-LEG PASS'; exit 0 }
-Write-Host 'EYE-FOLLOW-LEG FAIL: moving the console window produced no [EYE-FOLLOW] line'
-exit 1
+Write-Host "EYE-FOLLOW lines appended: $($new.Count) (log lines before=$before after=$($after.Count)); console hwnd=0x$($h.ToInt64().ToString('X'))"
+$new | Select-Object -First 16 | ForEach-Object { Write-Host "  $_" }
+$parsed = @($new | ForEach-Object { Parse-Follow $_ } | Where-Object { $_ })
+$callers = @($parsed | Where-Object { $_.Why -eq 'caller' })
+$mine = @($callers | Where-Object { $_.Hwnd -eq $h.ToInt64().ToString('X') })
+$positions = @($mine | ForEach-Object { "$($_.X),$($_.Y)" } | Select-Object -Unique)
+$gone = @($parsed | Where-Object { $_.Why -eq 'caller-gone' })
+if ($callers.Count -eq 0) { Write-Host 'EYE-FOLLOW-LEG FAIL: no `caller` line at all (the launcher may not have resolved the cmd.exe console HWND as the caller; see the Eye HWND-RX line)'; exit 1 }
+if ($mine.Count -eq 0) { Write-Host 'EYE-FOLLOW-LEG FAIL: the Eye followed another window, not the console we moved'; exit 1 }
+if ($positions.Count -lt 2) { Write-Host "EYE-FOLLOW-LEG FAIL: only $($positions.Count) distinct follow position for 3 console moves"; exit 1 }
+# Informational: expected top-left = (right - eyeW - 8, top + 8) before clamping; 100% DPI on the runner.
+$last = $mine[-1]; $lastMove = $steps[-1]
+Write-Host "last follow=($($last.X),$($last.Y)) eye=$($last.W)x$($last.H); console moved to ($($lastMove[0]),$($lastMove[1]))"
+if ($gone.Count -eq 0) { Write-Host 'EYE-FOLLOW-LEG FAIL: no `caller-gone` line after the console window was closed'; exit 1 }
+Write-Host "EYE-FOLLOW-LEG PASS (caller lines=$($mine.Count) distinct positions=$($positions.Count) caller-gone=$($gone.Count))"
+exit 0
 PSEOF
 if ! command -v pwsh >/dev/null 2>&1; then echo "eye-follow-leg: pwsh not available, SKIP"; exit 0; fi
 if [ $# -eq 0 ]; then pwsh -NoProfile -File "$ps1"; else pwsh -NoProfile -File "$ps1" -Bin "$1"; fi
