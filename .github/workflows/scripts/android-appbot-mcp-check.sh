@@ -327,8 +327,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "29" ] || { echo "FAIL: expected 29 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,kakao_files,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "30" ] || { echo "FAIL: expected 30 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -342,7 +342,7 @@ for tool in tools:
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 29 MCP tools advertise required security annotations")
+print("PASS: all 30 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -442,7 +442,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, 29 tools with token, /health ok and token-free"
+echo "PASS: 401 without token, 30 tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
@@ -1049,6 +1049,30 @@ echo "kakao_files -> $KK_FILES" | cut -c1-300
 printf '%s' "$KK_FILES" | grep -q '"ok":true' || { echo "FAIL: kakao_files must answer ok with what it can see"; exit 1; }
 printf '%s' "$KK_FILES" | grep -q '"limits"' || { echo "FAIL: kakao_files must state its limits"; exit 1; }
 echo "PASS: kakao_files lists what is reachable and states what is not"
+# Off-screen launch (owner order 2026-12-09): the outcome on this emulator is recorded either way; both answers must be definitive.
+adb shell am force-stop com.kakao.talk || true
+sleep 2
+KK_OPEN="$(mcp_tool kakao_open '{"fallback":false}')"
+echo "KAKAO-OFFSCREEN kakao_open fallback=false -> $KK_OPEN"
+if printf '%s' "$KK_OPEN" | grep -q '"ok":true'; then
+  sleep 3
+  KK_OFF_ROOMS="$(mcp_tool kakao_rooms '{"limit":2}')"
+  echo "kakao_rooms on the off-screen display -> $KK_OFF_ROOMS" | cut -c1-300
+  printf '%s' "$KK_OFF_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_open reported an off-screen window but kakao_rooms cannot read it"; exit 1; }
+  echo "PASS: KakaoTalk stand-in opened on an off-screen virtual display and read through the Accessibility service"
+else
+  printf '%s' "$KK_OPEN" | grep -q '"error":"offscreen_refused"' || { echo "FAIL: kakao_open must either succeed or return offscreen_refused with the refusal text"; exit 1; }
+  printf '%s' "$KK_OPEN" | grep -q '"refusal":"[^"]' || { echo "FAIL: the refusal text is empty"; exit 1; }
+  echo "PASS: off-screen launch refused by Android with its exact refusal text (recorded above); fallback not requested"
+  adb shell am force-stop com.kakao.talk || true
+  KK_FB="$(mcp_tool kakao_open '{}')"
+  echo "KAKAO-OFFSCREEN kakao_open fallback=true -> $KK_FB"
+  printf '%s' "$KK_FB" | grep -q '"fallback":"opened on the main screen"' || { echo "FAIL: the fallback did not open KakaoTalk on the main screen"; exit 1; }
+  sleep 3
+  KK_FB_ROOMS="$(mcp_tool kakao_rooms '{"limit":2}')"
+  printf '%s' "$KK_FB_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: after the fallback kakao_rooms cannot read the main-screen window: $KK_FB_ROOMS"; exit 1; }
+  echo "PASS: the fallback opens KakaoTalk on the main screen and kakao_rooms reads it"
+fi
 adb shell pm uninstall com.kakao.talk >/dev/null || true
 adb shell input keyevent KEYCODE_HOME || true
 
