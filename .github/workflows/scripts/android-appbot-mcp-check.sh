@@ -1053,7 +1053,7 @@ echo "PASS: kakao_files lists what is reachable and states what is not"
 adb shell am force-stop com.kakao.talk || true
 sleep 2
 KK_OPEN="$(mcp_tool kakao_open '{"fallback":false}')"
-echo "KAKAO-OFFSCREEN kakao_open fallback=false -> $KK_OPEN" | cut -c1-700
+echo "KAKAO-OFFSCREEN kakao_open fallback=false -> $KK_OPEN"
 if printf '%s' "$KK_OPEN" | grep -q '"ok":true'; then
   sleep 3
   KK_OFF_ROOMS="$(mcp_tool kakao_rooms '{"limit":2}')"
@@ -1066,7 +1066,7 @@ else
   echo "PASS: off-screen launch refused by Android with its exact refusal text (recorded above); fallback not requested"
   adb shell am force-stop com.kakao.talk || true
   KK_FB="$(mcp_tool kakao_open '{}')"
-  echo "KAKAO-OFFSCREEN kakao_open fallback=true -> $KK_FB" | cut -c1-700
+  echo "KAKAO-OFFSCREEN kakao_open fallback=true -> $KK_FB"
   printf '%s' "$KK_FB" | grep -q '"fallback":"opened on the main screen"' || { echo "FAIL: the fallback did not open KakaoTalk on the main screen"; exit 1; }
   sleep 3
   KK_FB_ROOMS="$(mcp_tool kakao_rooms '{"limit":2}')"

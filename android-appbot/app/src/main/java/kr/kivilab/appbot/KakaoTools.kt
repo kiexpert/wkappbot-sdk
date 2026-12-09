@@ -78,7 +78,7 @@ object KakaoTools {
             refused = if (seen == null) "launch accepted for display $id but the Accessibility service sees no $PKG window on any display"
             else "launch accepted for display $id but the $PKG window is on display $seen"
         } catch (e: Exception) {
-            refused = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(300)
+            refused = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(1500)
         }
         val out = JSONObject().put("ok", false).put("error", "offscreen_refused").put("refusal", refused)
         if (!fallback) return out.put("fallback", "not requested").toString()
