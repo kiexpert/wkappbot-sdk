@@ -1,0 +1,40 @@
+name: Eye pipe A/B (macOS, core PR artifact)
+# Core ROOT 1208a request 2026-12-09: run the core's eye-pipe A/B script against the portable macOS artifact of a core
+# branch on a real macOS runner, with the repo skills folder as cwd (the project-skill scan was the cost), and print its
+# full timing output. The core repo is read through the existing secrets and never named; only timing lines are printed.
+# A push touching this file runs it (a cloud seat cannot dispatch).
+on:
+  push:
+    paths:
+      - .github/workflows/eye-pipe-ab-macos.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  eye-pipe-ab:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    env:
+      CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
+      GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+      CORE_RUN: "48219303867"
+      CORE_REF: claude/eye-pipe-macos-profile-1209
+      SCRIPT_PATH: csharp/src/WKAppBot.CLI.Linux/eye-pipe-ab.sh
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch the portable macOS artifact and the A/B script
+        run: |
+          set -eu
+          [ -n "$CORE_REPO" ] && [ -n "$GH_TOKEN" ] || { echo "EYE-PIPE-AB SKIP (no core secrets)"; exit 0; }
+          rm -rf core-art && mkdir core-art
+          gh run download "$CORE_RUN" --repo "$CORE_REPO" -n wkappbot-osx-arm64 -D core-art
+          f=$(ls core-art | head -1); cp "core-art/$f" wkappbot-osx-arm64; chmod +x wkappbot-osx-arm64
+          gh api -H "Accept: application/vnd.github.raw" "repos/$CORE_REPO/contents/$SCRIPT_PATH?ref=$CORE_REF" > eye-pipe-ab.sh
+          echo "artifact bytes: $(wc -c < wkappbot-osx-arm64)  script lines: $(wc -l < eye-pipe-ab.sh)"
+          ls skills | head -3 >/dev/null
+      - name: Run the A/B (cwd = this repo, which has skills/)
+        run: |
+          [ -f eye-pipe-ab.sh ] || exit 0
+          bash eye-pipe-ab.sh ./wkappbot-osx-arm64 7 2>&1 | tee ab.out
+          echo "---- summary lines"
+          grep -E "^(  )?(down|up|lite|cache_off|cache_on):|^EXEC |^AB |PIPE:STAGES|PIPE:DAEMON-DETAIL" ab.out | head -60
