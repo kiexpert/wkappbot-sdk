@@ -106,6 +106,15 @@ Expected development endpoint (not verified): https://wkappbot-mcp.kiexpert.work
 
 2026-12-05: Owner relay v1/v2 returned HTTP 401 for all three available vault-readable PAT aliases. Re-run existing deployment and credential provisioning to synchronize AUTH_GITHUB_TOKEN; preserve the durable encryption key and existing OAuth grants.
 
+## Claude connector OAuth (Worker-owned)
+
+The claude.ai custom connector cannot use phone-issued OAuth tokens through the proxy (the phone
+answered 401). The Worker therefore runs the OAuth flow itself for relay clients (`rly_` client ids,
+Claude callback URLs only; `src/relay-oauth.js`). The owner pastes the phone token once on the
+Worker's `/authorize` page; the Worker stores it in the device Durable Object and issues its own
+tokens: access 365 days, refresh never expires and is never rotated, `/revoke` (RFC 7009) or a phone
+401 ends the grant. `/mcp` swaps a relay token for the stored phone token. ChatGPT and SDK-managed
+sessions keep the phone-owned flow. Selftest: `test/relay-oauth-test.mjs`.
 ## Token lifetimes (owner order 2026-12-09)
 
 | Token | Lifetime | Where it is set |
