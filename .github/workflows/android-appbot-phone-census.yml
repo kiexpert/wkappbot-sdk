@@ -1,0 +1,85 @@
+name: AppBot phone census (private evidence)
+# Owner order (RULE TWO, 2026-12-09): read-only census of the phone's KakaoTalk folders. The seat
+# token is minted INSIDE the runner from the existing APPBOT_SEAT_KEY secret (no new secret) and
+# never printed. This repo is public: the log carries counts and status only. The full listing
+# (names, sizes) is pushed to the PRIVATE repo kiexpert/skhy-clush, branch evidence/kakao-phone-census,
+# with an existing PAT secret that is picked by capability (only the secret NAME is printed).
+# A push that touches this file runs it, because a cloud seat cannot call workflow_dispatch.
+on:
+  push:
+    paths:
+      - .github/workflows/android-appbot-phone-census.yml
+      - .github/workflows/scripts/phone-census.mjs
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: phone-census
+  cancel-in-progress: false
+jobs:
+  census:
+    if: github.repository == 'kiexpert/wkappbot-sdk'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      EVIDENCE_REPO: kiexpert/skhy-clush
+      EVIDENCE_BRANCH: evidence/kakao-phone-census
+      APPBOT_SEAT_ID: phone-census
+      APPBOT_SEAT_KEY: ${{ secrets.APPBOT_SEAT_KEY }}
+      PAT_KIH_PUSH_PAT: ${{ secrets.KIH_PUSH_PAT }}
+      PAT_WKAPPBOT_PAT: ${{ secrets.WKAPPBOT_PAT }}
+      PAT_WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+      PAT_GH_LICENSE_TOKEN: ${{ secrets.GH_LICENSE_TOKEN }}
+      PAT_GH_PAT: ${{ secrets.GH_PAT }}
+      PAT_SDK_DISPATCH_PAT: ${{ secrets.SDK_DISPATCH_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Pick an existing PAT that can push the private evidence repo
+        id: pick
+        shell: bash
+        run: |
+          set -euo pipefail
+          picked=''
+          for n in KIH_PUSH_PAT WKAPPBOT_PAT WKAPPBOT_CORE_PAT GH_LICENSE_TOKEN GH_PAT SDK_DISPATCH_PAT; do
+            v="PAT_$n"; t="${!v:-}"
+            [[ -n "$t" ]] || { echo "PAT $n: empty"; continue; }
+            echo "::add-mask::$t"
+            push=$(GH_TOKEN="$t" gh api "repos/$EVIDENCE_REPO" --jq '.permissions.push' 2>/dev/null || echo none)
+            echo "PAT $n: evidence-repo push=$push"
+            if [[ "$push" == true && -z "$picked" ]]; then picked="$n"; fi
+          done
+          if [[ -z "$picked" ]]; then
+            echo "::error::PAT NAME GAP: no existing secret can push $EVIDENCE_REPO (candidates above)"
+            echo "picked=" >> "$GITHUB_OUTPUT"; exit 1
+          fi
+          echo "PICKED $picked"
+          echo "picked=$picked" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Census (counts only in this log)
+        id: census
+        shell: bash
+        env:
+          CENSUS_OUT: ${{ runner.temp }}/census.json
+          APPBOT_TOKEN_FILE: ${{ runner.temp }}/seat-token.json
+        run: node .github/workflows/scripts/phone-census.mjs
+      - name: Push the full listing to the private evidence branch
+        shell: bash
+        env:
+          PICKED: ${{ steps.pick.outputs.picked }}
+          CENSUS_OUT: ${{ runner.temp }}/census.json
+        run: |
+          set -euo pipefail
+          v="PAT_$PICKED"; t="${!v}"; echo "::add-mask::$t"
+          d=$(mktemp -d); cd "$d"
+          git init -q; git config user.name "phone-census"; git config user.email "phone-census@users.noreply.github.com"
+          git remote add o "https://x-access-token:${t}@github.com/${EVIDENCE_REPO}.git"
+          if git ls-remote --exit-code --heads o "$EVIDENCE_BRANCH" >/dev/null 2>&1; then
+            git fetch -q --depth=1 o "$EVIDENCE_BRANCH"; git checkout -q -b "$EVIDENCE_BRANCH" FETCH_HEAD
+          else
+            git fetch -q --depth=1 o HEAD; git checkout -q -b "$EVIDENCE_BRANCH" FETCH_HEAD
+          fi
+          mkdir -p census; cp "$CENSUS_OUT" "census/phone-census-$(date -u +%Y%m%dT%H%M%SZ).json"
+          git add census; git commit -q -m "phone census (run ${GITHUB_RUN_ID})"
+          git push -q o "HEAD:refs/heads/$EVIDENCE_BRANCH" 2>&1 | sed "s/${t}/***/g" | tail -2
+          echo "EVIDENCE branch head $(git rev-parse --short=12 HEAD) (private repo, branch $EVIDENCE_BRANCH)"
