@@ -7,7 +7,20 @@
 # 3. PASS only when every UP run printed route=eye and the median UP time is below the median DOWN time.
 # Tick exit codes: 0 up, 2 busy and skipped, 1 failed. All six timings and every trace line are printed.
 set -u
-BIN="${1:?usage: eye-pipe-timing.sh <wkappbot binary>}"
+
+# No argument = self-test (the CI script self-test runs every changed script this way): the two SKIP paths against fake cores.
+if [ "$#" -eq 0 ]; then
+  d="$(mktemp -d)"
+  printf '#!/bin/sh\necho "Unknown command: eye"\nexit 1\n' > "$d/absent"
+  printf '#!/bin/sh\ncase "$1 $2" in "eye tick") echo "eye: not running"; exit 0;; *) exit 1;; esac\n' > "$d/oldcore"
+  chmod +x "$d/absent" "$d/oldcore"
+  for c in absent oldcore; do
+    out="$(bash "$0" "$d/$c" 2>&1)"; rc=$?
+    if [ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q '^SKIP'; then echo "SELFTEST ok: $c -> SKIP"; else echo "SELFTEST FAIL: $c rc=$rc"; printf '%s\n' "$out"; rm -rf "$d"; exit 1; fi
+  done
+  rm -rf "$d"; echo "SELFTEST PASS: a core without the eye verb and a pre-feature core are both skipped"; exit 0
+fi
+BIN="$1"
 
 timed() { # timed <label>: run `skill read on-load`, print "TIMING <label> ms=N rc=R" and the PIPE trace line it wrote
   python3 - "$BIN" "$1" <<'PY'
