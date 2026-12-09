@@ -30,11 +30,12 @@ using System; using System.Runtime.InteropServices;
 public static class W32 {
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 }
 '@
 $st = (& $Bin eye status 2>&1 | Out-String).Trim()
-Write-Host "eye status: $($st.Split("`n")[0])"
+Write-Host "eye status (first 3 lines): $((($st -split "`n") | Select-Object -First 3) -join ' | ')"
 if ($st -notmatch 'follow-log=(\S+)') { Write-Host 'EYE-FOLLOW-LEG SKIP (core has no `eye status` follow-log line yet)'; exit 0 }
 $log = $Matches[1]
 # The Eye must be up before the command; tracking starts at the `skill list` call that hands it the caller HWND.
@@ -42,11 +43,18 @@ $log = $Matches[1]
 Start-Sleep -Seconds 3
 $before = if (Test-Path $log) { @(Get-Content $log).Count } else { 0 }
 # A console window the way a user opens one; the command runs inside it.
-$p = Start-Process cmd.exe -ArgumentList '/k', "`"$((Resolve-Path $Bin).Path)`" skill list" -PassThru
-Start-Sleep -Seconds 4
-$p.Refresh()
-$h = $p.MainWindowHandle
-if ($h -eq [IntPtr]::Zero) { Write-Host 'EYE-FOLLOW-LEG SKIP (no console window handle on this runner)'; exit 0 }
+$title = 'WKQA-EYE-FOLLOW'
+$p = Start-Process cmd.exe -ArgumentList '/k', "title $title & `"$((Resolve-Path $Bin).Path)`" skill list" -PassThru
+$h = [IntPtr]::Zero
+for ($i = 0; $i -lt 20 -and $h -eq [IntPtr]::Zero; $i++) {
+  Start-Sleep -Milliseconds 500
+  $h = [W32]::FindWindow('ConsoleWindowClass', $title)
+  if ($h -eq [IntPtr]::Zero) { $h = [W32]::FindWindow($null, $title) }
+  if ($h -eq [IntPtr]::Zero) { $p.Refresh(); $h = $p.MainWindowHandle }
+}
+if ($h -eq [IntPtr]::Zero) { Write-Host 'EYE-FOLLOW-LEG SKIP (no console window handle on this runner: cmd.exe has no top-level window in this session)'; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; exit 0 }
+Write-Host "console window found hwnd=0x$($h.ToInt64().ToString('X'))"
+Start-Sleep -Seconds 2
 $steps = @(@(100, 100), @(400, 250), @(700, 120))
 foreach ($s in $steps) {
   [void][W32]::SetWindowPos($h, [IntPtr]::Zero, $s[0], $s[1], 0, 0, 0x0001 -bor 0x0004)  # SWP_NOSIZE | SWP_NOZORDER
