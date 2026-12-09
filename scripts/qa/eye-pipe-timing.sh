@@ -20,6 +20,8 @@ ms = int((time.perf_counter() - t) * 1000)
 trace = [l for l in (p.stderr or "").splitlines() if l.startswith("[PIPE]")]
 print("TIMING %s ms=%d rc=%d" % (label, ms, p.returncode))
 print("TRACE %s %s" % (label, trace[-1] if trace else "(no [PIPE] line)"))
+if p.returncode != 0:
+    print("OUTPUT %s %s" % (label, " | ".join(((p.stdout or "") + (p.stderr or "")).strip().splitlines()[:3])[:300]))
 PY
 }
 
@@ -29,21 +31,33 @@ case "$out" in
   *"Unknown command"*|*"unknown command"*) echo "SKIP eye verb absent on this core (answers Unknown command); the harness skips the tick the same way"; exit 0;;
 esac
 [ "$rc" = 0 ] || [ "$rc" = 2 ] || { echo "FAIL eye tick exit code $rc (0 up, 2 busy, 1 failed)"; exit 1; }
+# A core from before the daemon feature answers `eye tick` with "eye: not running" and rc 0 and never starts one: that is
+# "feature absent on this core" (SKIP). A core that has the feature starts the daemon, so a second tick must not say that.
+sleep 3
+out2="$("$BIN" eye tick 2>&1)"; rc2=$?
+echo "eye tick again: rc=$rc2 $(printf '%s' "$out2" | head -1)"
+case "$out2" in
+  *"not running"*) echo "SKIP eye tick does not start a daemon on this core (pre-feature core, answers 'not running'); the leg goes live when a core with the daemon is published"; exit 0;;
+esac
 
 echo "--- daemon DOWN"
 "$BIN" eye shutdown >/dev/null 2>&1; sleep 2
-down_ms=()
-for i in 1 2 3; do l="$(timed down$i)"; echo "$l"; down_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')"); done
+down_ms=(); ALL_TIMINGS=""
+for i in 1 2 3; do l="$(timed down$i)"; echo "$l"; ALL_TIMINGS="$ALL_TIMINGS
+$l"; down_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')"); done
 
 echo "--- daemon UP (eye tick)"
 "$BIN" eye tick; echo "eye tick rc=$?"; sleep 3
 up_ms=(); up_routes=0
 for i in 1 2 3; do
-  l="$(timed up$i)"; echo "$l"
+  l="$(timed up$i)"; echo "$l"; ALL_TIMINGS="$ALL_TIMINGS
+$l"
   up_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')")
   printf '%s\n' "$l" | grep -q 'route=eye' && up_routes=$((up_routes+1))
 done
 
+bad="$(printf '%s\n' "$ALL_TIMINGS" | grep -c ' rc=[1-9]')"
+[ "$bad" = 0 ] || { echo "FAIL: $bad of the six skill read runs exited non-zero"; exit 1; }
 med() { printf '%s\n' "$@" | sort -n | sed -n 2p; }
 md="$(med "${down_ms[@]}")"; mu="$(med "${up_ms[@]}")"
 echo "RESULT eye-pipe: down median ${md} ms, up median ${mu} ms, up runs with route=eye: ${up_routes}/3"
