@@ -404,6 +404,21 @@ bcall browser_click '{"selector":"#b"}' | grep -q clicked || { echo "FAIL: brows
 B_SHOT="$(bcall browser_screenshot '{}' | python3 -c 'import json,sys; print(len(json.loads(json.load(sys.stdin)["result"]["content"][0]["text"])["result"]))')"
 [ "$B_SHOT" -gt 1000 ] || { echo "FAIL: browser_screenshot too small ($B_SHOT)"; exit 1; }
 echo "PASS: in-app browser open/type/eval/click/screenshot"
+# DeepSeek proof (owner order): the in-app browser, driven over the same bearer-token MCP route this job already uses, opens a
+# real chat site. The proof line reports what the site really answered (HTTP status, page title, whether a chat textarea exists);
+# only a malformed tool answer fails the job, because a third-party site that is down or shows a bot check is not this app's defect.
+DS_OPEN="$(bcall browser_open '{"url":"https://chat.deepseek.com"}')"
+DS_LINE="$(printf '%s' "$DS_OPEN" | python3 -c '
+import json, sys
+outer = json.load(sys.stdin)
+r = json.loads(json.loads(outer["result"]["content"][0]["text"])["result"]) if isinstance(json.loads(outer["result"]["content"][0]["text"]).get("result"), str) else json.loads(outer["result"]["content"][0]["text"])
+if "error" in r:
+    print("DEEPSEEK PROOF: unreachable error=%s finished=%s" % (r["error"], r.get("finished")))
+else:
+    assert isinstance(r.get("status"), int) and "title" in r and "hasTextarea" in r, r
+    print("DEEPSEEK PROOF: url=%s status=%s title=%r hasTextarea=%s" % (r["url"], r["status"], r["title"], r["hasTextarea"]))
+')" || { echo "FAIL: browser_open on the DeepSeek page returned a malformed answer: $DS_OPEN"; exit 1; }
+echo "$DS_LINE"
 # youtube skip verb: with no skip button on screen it must answer ok:false (never crash, never a bare "true").
 YT_SKIP="$(bcall wkappbot_cli '{"args":"youtube skip"}')"
 echo "youtube skip -> $YT_SKIP"
