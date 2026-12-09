@@ -222,12 +222,12 @@ partial class Program
             // Only hard-block for off-screen callers (chrome would land off-screen).
             var reason = callerValidation.Status switch
             {
-                "no_caller_window"        => "no caller window -- placement skipped",
-                "invalid_window_type"     => "caller is desktop or PseudoConsoleWindow -- placement skipped",
+                "no_caller_window" => "no caller window -- placement skipped",
+                "invalid_window_type" => "caller is desktop or PseudoConsoleWindow -- placement skipped",
                 "caller_is_explorer_shell" => "caller resolved to explorer.exe's taskbar -- not session-specific, placement skipped",
-                "caller_offscreen"        => "caller window is off-screen",
-                "caller_foreign_process"  => "caller foreground belongs to an unrelated process -- placement skipped",
-                _                         => "caller HWND invalid -- placement skipped",
+                "caller_offscreen" => "caller window is off-screen",
+                "caller_foreign_process" => "caller foreground belongs to an unrelated process -- placement skipped",
+                _ => "caller HWND invalid -- placement skipped",
             };
             Console.Error.WriteLine($"[LAUNCHER] {cmd}: {reason} (fg: {GetWindowSnapshot(fgHwnd)})");
             // Only hard-block when caller is genuinely off-screen (would misplace Chrome).

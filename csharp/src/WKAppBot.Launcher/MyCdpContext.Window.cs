@@ -102,9 +102,9 @@ partial class Program
                 && DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, out RECT vis, 16) == 0
                 && vis.Width > 0 && vis.Height > 0)
             {
-                int l = vis.Left   - outer.Left;
-                int t = vis.Top    - outer.Top;
-                int r = outer.Right  - vis.Right;
+                int l = vis.Left - outer.Left;
+                int t = vis.Top - outer.Top;
+                int r = outer.Right - vis.Right;
                 int b = outer.Bottom - vis.Bottom;
                 if (l >= 0 && l <= 30 && t >= 0 && t <= 30
                     && r >= 0 && r <= 30 && b >= 0 && b <= 30)
@@ -158,9 +158,9 @@ partial class Program
 
         foreach (var mr in rects)
         {
-            if (r.Left   < mr.Right
-             && r.Right  > mr.Left
-             && r.Top    < mr.Bottom
+            if (r.Left < mr.Right
+             && r.Right > mr.Left
+             && r.Top < mr.Bottom
              && r.Bottom > mr.Top)
             {
                 return false; // intersects this monitor → on-screen
@@ -178,13 +178,13 @@ partial class Program
             bool cloaked = IsWindowCloaked(hwnd);
             bool gotRect = TryGetWindowRectLTRB(hwnd, out var rect);
 
-            if (!gotRect)               { LogValidation(hwnd, default, true, visible, cloaked, "get_rect_failed"); return true; }
-            if (cloaked)                { LogValidation(hwnd, rect,    true, visible, cloaked, "cloaked");        return true; }
-            if (!visible)               { LogValidation(hwnd, rect,    true, visible, cloaked, "not_visible");    return true; }
+            if (!gotRect) { LogValidation(hwnd, default, true, visible, cloaked, "get_rect_failed"); return true; }
+            if (cloaked) { LogValidation(hwnd, rect, true, visible, cloaked, "cloaked"); return true; }
+            if (!visible) { LogValidation(hwnd, rect, true, visible, cloaked, "not_visible"); return true; }
             if (rect.Right <= rect.Left || rect.Bottom <= rect.Top)
-                                        { LogValidation(hwnd, rect,    true, visible, cloaked, "degenerate_rect"); return true; }
+            { LogValidation(hwnd, rect, true, visible, cloaked, "degenerate_rect"); return true; }
             if (IsRectOutsideAllMonitors(rect))
-                                        { LogValidation(hwnd, rect,    true, visible, cloaked, "outside_all_monitors"); return true; }
+            { LogValidation(hwnd, rect, true, visible, cloaked, "outside_all_monitors"); return true; }
 
             LogValidation(hwnd, rect, true, visible, cloaked, "on_screen");
             return false;
@@ -285,7 +285,7 @@ partial class Program
         public uint dwFlags;
     }
 
-    const uint MONITOR_DEFAULTTONULL    = 0x00000000;
+    const uint MONITOR_DEFAULTTONULL = 0x00000000;
     const uint MONITOR_DEFAULTTONEAREST = 0x00000002;
 
     [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
@@ -340,7 +340,7 @@ partial class Program
             mi.cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>();
             if (!GetMonitorInfoW(hMon, ref mi)) return false;
             rcMonitor = mi.rcMonitor;
-            rcWork    = mi.rcWork;
+            rcWork = mi.rcWork;
             return rcMonitor.Right > rcMonitor.Left && rcMonitor.Bottom > rcMonitor.Top;
         }
         catch

@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
-using STARTUPINFOW = AppBotPipe.STARTUPINFOW;
 using PROCESS_INFORMATION = AppBotPipe.PROCESS_INFORMATION;
+using STARTUPINFOW = AppBotPipe.STARTUPINFOW;
 
 namespace WKAppBot.Launcher;
 
@@ -15,7 +15,7 @@ partial class Program
     /// </summary>
     static int RunMcpProxy(string[] args)
     {
-        var dir  = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
         var core = ResolveCoreExe();
 
         if (!File.Exists(core))
@@ -24,13 +24,13 @@ partial class Program
             return 1;
         }
 
-        int timeoutSec  = 0;
+        int timeoutSec = 0;
         int timeoutExit = 2;
-        bool showWt     = args.Any(a => a == "--wt");
+        bool showWt = args.Any(a => a == "--wt");
         for (int i = 0; i < args.Length - 1; i++)
         {
-            if (args[i] == "--timeout"      && int.TryParse(args[i + 1], out var t) && t > 0) timeoutSec  = t;
-            if (args[i] == "--timeout-exit" && int.TryParse(args[i + 1], out var e))           timeoutExit = e;
+            if (args[i] == "--timeout" && int.TryParse(args[i + 1], out var t) && t > 0) timeoutSec = t;
+            if (args[i] == "--timeout-exit" && int.TryParse(args[i + 1], out var e)) timeoutExit = e;
         }
 
         // --wt: redirect Core stderr to a temp log and open a Windows Terminal tab tailing it
@@ -50,8 +50,8 @@ partial class Program
                 var fgBeforeWt = FocusGuard.GetForegroundWindow();
                 Process.Start(new ProcessStartInfo
                 {
-                    FileName        = "wt.exe",
-                    Arguments       = $"--window 0 new-tab --title \"{wtTitle}\" -- powershell -NoExit -Command \"{psCmd}\"",
+                    FileName = "wt.exe",
+                    Arguments = $"--window 0 new-tab --title \"{wtTitle}\" -- powershell -NoExit -Command \"{psCmd}\"",
                     UseShellExecute = true,
                 });
                 Console.Error.WriteLine($"[LAUNCHER:MCP] WT monitor tab opened -> {wtLogFile}");
@@ -89,9 +89,9 @@ partial class Program
         {
             cb = System.Runtime.InteropServices.Marshal.SizeOf<STARTUPINFOW>(),
             dwFlags = STARTF_USESTDHANDLES,
-            hStdInput  = hCoreStdinRead,   // Core reads from this pipe
+            hStdInput = hCoreStdinRead,   // Core reads from this pipe
             hStdOutput = hCoreStdoutWrite,  // Core writes to this pipe
-            hStdError  = GetStdHandle(-12), // stderr inherited directly
+            hStdError = GetStdHandle(-12), // stderr inherited directly
         };
         if (!CreateProcessW(null, cmdArr, IntPtr.Zero, IntPtr.Zero, true,
             CREATE_UNICODE_ENVIRONMENT, IntPtr.Zero, Environment.CurrentDirectory, ref si, out var pi))
@@ -393,7 +393,8 @@ partial class Program
                 if (_activeStdinWriter is IDisposable d) { try { d.Dispose(); } catch { } _activeStdinWriter = null; }
                 if (_adminStdinWrite != IntPtr.Zero) { CloseHandle(_adminStdinWrite); _adminStdinWrite = IntPtr.Zero; }
             }
-        }) { IsBackground = true, Name = "mcp-stdin-router" };
+        })
+        { IsBackground = true, Name = "mcp-stdin-router" };
         stdinRelay.Start();
 
         // -- Normal Core stdout relay (main thread) --

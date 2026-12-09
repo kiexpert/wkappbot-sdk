@@ -50,13 +50,13 @@ internal static partial class AppBotPipe
 
     // -- Constants --------------------------------------------
 
-    internal const uint DETACHED_PROCESS          = 0x00000008;
-    internal const uint CREATE_NO_WINDOW          = 0x08000000;
+    internal const uint DETACHED_PROCESS = 0x00000008;
+    internal const uint CREATE_NO_WINDOW = 0x08000000;
     internal const uint CREATE_BREAKAWAY_FROM_JOB = 0x01000000;
     internal const uint CREATE_UNICODE_ENVIRONMENT = 0x00000400;
-    internal const uint STARTF_USESTDHANDLES      = 0x100;
-    internal const uint STARTF_USESHOWWINDOW      = 0x1;
-    internal const uint HANDLE_FLAG_INHERIT        = 0x1;
+    internal const uint STARTF_USESTDHANDLES = 0x100;
+    internal const uint STARTF_USESHOWWINDOW = 0x1;
+    internal const uint HANDLE_FLAG_INHERIT = 0x1;
 
     // -- P/Invoke --------------------------------------------─
 
@@ -166,7 +166,8 @@ internal static partial class AppBotPipe
             if (hStdInWrite != IntPtr.Zero)
                 StdIn = new System.IO.StreamWriter(
                     new System.IO.FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(hStdInWrite, true), System.IO.FileAccess.Write),
-                    new System.Text.UTF8Encoding(false)) { AutoFlush = true };
+                    new System.Text.UTF8Encoding(false))
+                { AutoFlush = true };
             if (hStdOutRead != IntPtr.Zero)
                 StdOut = new System.IO.StreamReader(
                     new System.IO.FileStream(new Microsoft.Win32.SafeHandles.SafeFileHandle(hStdOutRead, true), System.IO.FileAccess.Read),
@@ -292,15 +293,15 @@ internal static partial class AppBotPipe
                 Environment.SetEnvironmentVariable(kv.Key, kv.Value);
 
         // Close child-side pipe handles in parent
-        if (hStdInRead  != IntPtr.Zero) CloseHandle(hStdInRead);
+        if (hStdInRead != IntPtr.Zero) CloseHandle(hStdInRead);
         if (hStdOutWrite != IntPtr.Zero) CloseHandle(hStdOutWrite);
         if (hStdErrWrite != IntPtr.Zero) CloseHandle(hStdErrWrite);
 
         if (!ok)
         {
-            if (hStdInWrite  != IntPtr.Zero) CloseHandle(hStdInWrite);
-            if (hStdOutRead  != IntPtr.Zero) CloseHandle(hStdOutRead);
-            if (hStdErrRead  != IntPtr.Zero) CloseHandle(hStdErrRead);
+            if (hStdInWrite != IntPtr.Zero) CloseHandle(hStdInWrite);
+            if (hStdOutRead != IntPtr.Zero) CloseHandle(hStdOutRead);
+            if (hStdErrRead != IntPtr.Zero) CloseHandle(hStdErrRead);
             return null;
         }
         CloseHandle(pi.hThread);
@@ -418,8 +419,14 @@ internal static partial class AppBotPipe
         CreatePipe(out var hStderrRead, out var hStderrWrite, IntPtr.Zero, 0);
         SetHandleInformation(hStderrWrite, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
 
-        var si = new STARTUPINFOW { cb = Marshal.SizeOf<STARTUPINFOW>(), dwFlags = STARTF_USESTDHANDLES,
-            hStdInput = hStdinRead, hStdOutput = hStdoutWrite, hStdError = hStderrWrite };
+        var si = new STARTUPINFOW
+        {
+            cb = Marshal.SizeOf<STARTUPINFOW>(),
+            dwFlags = STARTF_USESTDHANDLES,
+            hStdInput = hStdinRead,
+            hStdOutput = hStdoutWrite,
+            hStdError = hStderrWrite
+        };
 
         var cmdLine = ($"\"{exe}\" mcp" + '\0').ToCharArray();
         bool ok = CreateProcess(null, cmdLine, IntPtr.Zero, IntPtr.Zero, true,
@@ -432,12 +439,12 @@ internal static partial class AppBotPipe
 
         pid = (int)pi.dwProcessId;
         CloseHandle(pi.hThread);
-        stdinStream  = new System.IO.FileStream(
-            new Microsoft.Win32.SafeHandles.SafeFileHandle(hStdinWrite,  true), System.IO.FileAccess.Write);
+        stdinStream = new System.IO.FileStream(
+            new Microsoft.Win32.SafeHandles.SafeFileHandle(hStdinWrite, true), System.IO.FileAccess.Write);
         stdoutStream = new System.IO.FileStream(
-            new Microsoft.Win32.SafeHandles.SafeFileHandle(hStdoutRead,  true), System.IO.FileAccess.Read);
+            new Microsoft.Win32.SafeHandles.SafeFileHandle(hStdoutRead, true), System.IO.FileAccess.Read);
         stderrStream = new System.IO.FileStream(
-            new Microsoft.Win32.SafeHandles.SafeFileHandle(hStderrRead,  true), System.IO.FileAccess.Read);
+            new Microsoft.Win32.SafeHandles.SafeFileHandle(hStderrRead, true), System.IO.FileAccess.Read);
         return true;
     }
 
