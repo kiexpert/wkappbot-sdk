@@ -52,6 +52,7 @@ on:
     paths:
       - '.github/workflows/harness-windows-qa.yml'
       - 'scripts/qa/ai-cli-cases.sh'
+      - 'scripts/qa/eye-pipe-timing.sh'
       - 'README.md'
 
 permissions:
@@ -1361,6 +1362,51 @@ jobs:
             -f parent="$PARENT" -f harness_ref="$HARNESS_REF" -f break_guard="$BREAK_GUARD" -f fake_net_fail="$FAKE_NEXT"
           echo "RESPAWNED, NETWORK: $LEG_ID -> fresh run 'leg=$LEG_ID respawn=$next parent=$PARENT' ($NET_WHY)"
           { echo "### $LEG_ID: respawned, network"; echo "$NET_WHY"; echo "fresh run: leg=$LEG_ID respawn=$next parent=$PARENT"; } >> "$GITHUB_STEP_SUMMARY"
+
+  # Owner 2026-12-09: "the Eye tick starts the daemon and skill commands go faster through the pipe on every OS".
+  # Each OS runs the published core: `eye tick` must exist (a core that answers Unknown command is a SKIP, the same rule
+  # the harness uses), three `skill read on-load` with the daemon down, `eye tick`, three with it up; the leg passes only
+  # when every up run prints route=eye and the up median is faster. All six timings and trace lines are in the log.
+  eye-pipe-qa:
+    name: eye-pipe-qa (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/qa/eye-pipe-timing.sh
+          sparse-checkout-cone-mode: false
+      - name: Download the published core and check its sha256
+        run: |
+          set -eu
+          base=https://github.com/${{ github.repository }}/releases/latest/download
+          curl -fsSL "$base/SHA256SUMS" -o SHA256SUMS
+          fetch() { # fetch <asset>: download and, when SHA256SUMS lists it, verify it
+            curl -fsSL "$base/$1" -o "$1"
+            want=$(awk -v n="$1" '$2==n || $2=="*"n {print $1}' SHA256SUMS)
+            got=$( (sha256sum "$1" 2>/dev/null || shasum -a 256 "$1") | cut -d' ' -f1)
+            if [ -n "$want" ]; then echo "ASSET $1 sha256 want=${want:0:16} got=${got:0:16}"; [ "$want" = "$got" ]; else echo "ASSET $1 not listed in SHA256SUMS (got=${got:0:16})"; fi
+          }
+          if [ "$RUNNER_OS" = Windows ]; then
+            fetch wkappbot.exe
+            fetch wkappbot-core.exe.xz
+            python3 -c "import lzma,shutil; shutil.copyfileobj(lzma.open('wkappbot-core.exe.xz'), open('wkappbot-core.exe','wb'))"
+            echo "BIN=./wkappbot.exe" >> "$GITHUB_ENV"
+          else
+            a=wkappbot-linux-x64; [ "$RUNNER_OS" = macOS ] && a=wkappbot-osx-arm64
+            fetch "$a"; cp "$a" wkappbot; chmod +x wkappbot
+            echo "BIN=./wkappbot" >> "$GITHUB_ENV"
+          fi
+      - name: Eye pipe timing (3 runs daemon down, 3 runs daemon up)
+        run: bash scripts/qa/eye-pipe-timing.sh "$BIN"
 
   # Owner 2026-11-07: a11y support per platform, measured before it is advertised. Downloads the published portable
   # binary for the runner (releases/latest, sha256-checked against SHA256SUMS) and runs the a11y discovery commands a
