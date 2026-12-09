@@ -26,6 +26,7 @@ jobs:
       EVIDENCE_BRANCH: evidence/kakao-phone-census
       APPBOT_SEAT_ID: phone-census
       APPBOT_SEAT_KEY: ${{ secrets.APPBOT_SEAT_KEY }}
+      APPBOT_PHONE_TOKEN: ${{ secrets.APPBOT_PHONE_TOKEN }}
       PAT_KIH_PUSH_PAT: ${{ secrets.KIH_PUSH_PAT }}
       PAT_WKAPPBOT_PAT: ${{ secrets.WKAPPBOT_PAT }}
       PAT_WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
@@ -59,10 +60,13 @@ jobs:
       - name: Census (counts only in this log)
         id: census
         shell: bash
+        # APPBOT_PHONE_TOKEN is registered as a masked value before any step can print it
         env:
           CENSUS_OUT: ${{ runner.temp }}/census.json
           APPBOT_TOKEN_FILE: ${{ runner.temp }}/seat-token.json
-        run: node .github/workflows/scripts/phone-census.mjs
+        run: |
+          [ -z "$APPBOT_PHONE_TOKEN" ] || echo "::add-mask::$APPBOT_PHONE_TOKEN"
+          node .github/workflows/scripts/phone-census.mjs
       - name: Push the full listing to the private evidence branch
         shell: bash
         env:

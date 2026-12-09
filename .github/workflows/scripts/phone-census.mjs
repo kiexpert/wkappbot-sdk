@@ -36,8 +36,23 @@ async function mintSeat(file) {
 
 const out = process.env.CENSUS_OUT;
 const state = {};
-const tok = await mintSeat(process.env.APPBOT_TOKEN_FILE);
-if (!tok) process.exit(2);
+// Token source: the owner's never-expiring per-AI token (APPBOT_PHONE_TOKEN) first, the seat mint as the fallback.
+// Only the SOURCE NAME is printed, never a value.
+let tok = null, source = "none";
+const phone = (process.env.APPBOT_PHONE_TOKEN || "").trim();
+if (phone) {
+  tok = { access_token: phone };
+  saveToken(tok, process.env.APPBOT_TOKEN_FILE);
+  source = "phone-token";
+} else {
+  tok = await mintSeat(process.env.APPBOT_TOKEN_FILE);
+  if (tok) source = "seat";
+}
+console.log(`CENSUS token-source ${source}`);
+if (!tok) {
+  console.log("CENSUS APPBOT_PHONE_TOKEN is not set (and the seat mint is unavailable); nothing was called");
+  process.exit(2);
+}
 let id = 0;
 const rpc = async (method, params = {}) => {
   const r = JSON.parse(await forward(JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }), state));
@@ -51,6 +66,11 @@ const call = async (name, args = {}) => {
 };
 await rpc("initialize", { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "phone-census", version: "1" } });
 const tools = (await rpc("tools/list")).tools.map(t => t.name);
+if (!tools.includes("saf_list")) {
+  // The bridge degrades to the public skills server on a rejected token or an offline phone.
+  console.log(`CENSUS FAIL: the phone tools are not reachable with the ${source} token (rejected, expired or the phone is offline); tools=${tools.length}`);
+  process.exit(3);
+}
 console.log(`CENSUS tools=${tools.length} saf_list=${tools.includes("saf_list")} saf_stat=${tools.includes("saf_stat")}`);
 const report = { generated: new Date().toISOString(), tools, grants: null, folders: {} };
 report.grants = await call("saf_list", {});
