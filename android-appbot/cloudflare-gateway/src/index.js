@@ -3,6 +3,7 @@ import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-va
 import { summarizePortalTree } from "./portal-summary.js";
 import { skillsHttp, interceptMcpSkill } from "./skills.js";
 import { handleSeatToken, seatGate } from "./seat.js";
+import { relayHandle, relayMetadata, relayPhoneToken, revokeGrant, isRelayClient, isClaudeCallback } from "./relay-oauth.js";
 
 // Private bidirectional phone connection. The Android owner generates a random
 // 256-bit key locally; its identical value must be saved ONCE as SDK Actions
@@ -16,6 +17,7 @@ const BRIDGE_METHODS = new Map([
   ["/register", ["POST"]],
   ["/authorize", ["GET", "POST"]],
   ["/token", ["POST"]],
+  ["/revoke", ["POST"]],
 ]);
 const MAX_BODY = 1_048_576;
 const enc = new TextEncoder();
@@ -54,6 +56,14 @@ async function vaultEnvironment(env) {
   if (!vaultConfigured(derived)) throw new Error("Device vault key invalid");
   return derived;
 }
+function relayStore(stub) {
+  const call = body => stub.fetch("https://device.internal/relay-kv", { method: "POST", body: JSON.stringify(body) });
+  return {
+    get: async key => (await (await call({ op: "get", key })).json()).value ?? null,
+    put: async (key, value) => { await call({ op: "put", key, value }); },
+    delete: async key => { await call({ op: "delete", key }); }
+  };
+}
 async function bridgeRequest(request, env, url) {
   const stub = getDeviceStub(env);
   if (url.pathname === "/device/connect") {
@@ -81,7 +91,34 @@ async function bridgeRequest(request, env, url) {
   // credential; X-AppBot-Authorization carries the same bearer past it. The phone still
   // validates the token, so this adds no new way in.
   const appAuth = request.headers.get("x-appbot-authorization") || "";
-  const auth = /^Bearer [\x21-\x7e]{16,4096}$/.test(appAuth) ? appAuth : request.headers.get("authorization");
+  let auth = /^Bearer [\x21-\x7e]{16,4096}$/.test(appAuth) ? appAuth : request.headers.get("authorization");
+  // Claude connector: the Worker itself is the OAuth server (relay-oauth.js). Relay-owned
+  // clients/tokens are handled here; everything else keeps the phone-owned flow.
+  const store = relayStore(stub);
+  const ctx = { store, base: BASE, now: () => Date.now(),
+    checkPhone: async token => (await stub.fetch("https://device.internal/forward", { method: "POST",
+      headers: { "content-type": "application/json" }, body: JSON.stringify({ method: "POST", path: "/mcp",
+        headers: { authorization: "Bearer " + token, "content-type": "application/json",
+                   accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }) })).status === 200 };
+  if (request.method === "GET" && url.pathname.startsWith("/.well-known/oauth-"))
+    return Response.json(relayMetadata(BASE, url.pathname.replace(/\/mcp$/, "")), { headers: { "Cache-Control": "no-store" } });
+  let relayGrant = null;
+  const form = request.method === "POST" && url.pathname !== "/mcp" ? new URLSearchParams(body) : url.searchParams;
+  const relayRoute = url.pathname === "/revoke" ||
+    (url.pathname === "/register" && (() => { try { const u = JSON.parse(body).redirect_uris; return Array.isArray(u) && u.length > 0 && u.every(isClaudeCallback); } catch { return false; } })()) ||
+    ((url.pathname === "/authorize" || url.pathname === "/token") && isRelayClient(form.get("client_id")));
+  if (relayRoute) {
+    const handled = await relayHandle(new Request(request.url, { method: request.method, body: request.method === "POST" ? body : undefined }), url, ctx);
+    if (handled) return handled;
+  }
+  const bearer = (auth || "").match(/^Bearer (\S+)$/)?.[1] || "";
+  if (url.pathname === "/mcp" && bearer.startsWith("rly_")) {
+    relayGrant = await relayPhoneToken(store, bearer, ctx.now);
+    if (!relayGrant) return new Response("", { status: 401, headers: { "Cache-Control": "no-store",
+      "WWW-Authenticate": 'Bearer resource_metadata="' + BASE + '/.well-known/oauth-protected-resource", scope="appbot:control"' } });
+    auth = "Bearer " + relayGrant.phone;
+  }
   if (url.pathname === "/mcp" && request.method === "POST" && auth) {
     const local = await interceptMcpSkill(body, env);
     if (local) return local;
@@ -98,6 +135,7 @@ async function bridgeRequest(request, env, url) {
     body: JSON.stringify({ method: request.method, path: url.pathname + url.search,
                            headers, body })
   });
+  if (relayGrant && reply.status === 401) await revokeGrant(store, relayGrant.grantId); // phone token revoked in the app
   // A phone-issued token is stored only AFTER the owner OAuth server issued it.
   // No client-supplied device ID, no external session impersonation.
   // SDK-managed credentials may be refreshed independently without rotating
@@ -187,6 +225,16 @@ export class DeviceConnection {
     if (path === "/seat-gate" && request.method === "POST") {
       const { seat, nonce, now } = await request.json();
       return this.ctx.blockConcurrencyWhile(async () => Response.json(await seatGate(this.ctx.storage, seat, nonce, now)));
+    }
+    if (path === "/relay-kv" && request.method === "POST") {
+      const { op, key, value } = await request.json();
+      if (typeof key !== "string" || !/^(?:client|code|grant|refresh|access):[A-Za-z0-9_]{1,80}$/.test(key))
+        return new Response("Bad key", { status: 400 });
+      const k = "relay:" + key;
+      if (op === "put") await this.ctx.storage.put(k, value);
+      else if (op === "delete") await this.ctx.storage.delete(k);
+      else if (op !== "get") return new Response("Bad op", { status: 400 });
+      return Response.json({ value: op === "get" ? (await this.ctx.storage.get(k)) ?? null : null }, { headers: { "Cache-Control": "no-store" } });
     }
     if (path === "/status")
       return Response.json({ online: !!this.onlineSocket() });

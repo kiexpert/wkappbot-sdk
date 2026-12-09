@@ -33,6 +33,7 @@ jobs:
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/gateway-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/skills-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/seat-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/relay-oauth-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-integration-test.mjs
       - name: Resolve account if missing
