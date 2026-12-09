@@ -12,13 +12,13 @@ Usage:
   python gmail_support_bot.py --dry-run  # print drafts without sending
 """
 
-import os, json, base64, re, urllib.request, urllib.parse, email.mime.text, email.mime.multipart, email.utils
+import os, sys, json, base64, re, urllib.request, urllib.parse, email.mime.text, email.mime.multipart, email.utils
 from datetime import datetime, timezone
 
 # ── Config ──────────────────────────────────────────────────────────────────
-CLIENT_ID     = os.environ["GMAIL_CLIENT_ID"]
-CLIENT_SECRET = os.environ["GMAIL_CLIENT_SECRET"]
-REFRESH_TOKEN = os.environ["GMAIL_REFRESH_TOKEN"]
+CLIENT_ID     = os.environ.get("GMAIL_CLIENT_ID", "")
+CLIENT_SECRET = os.environ.get("GMAIL_CLIENT_SECRET", "")
+REFRESH_TOKEN = os.environ.get("GMAIL_REFRESH_TOKEN", "")
 GH_TOKEN      = os.environ.get("GH_LICENSE_TOKEN", "")
 SLACK_TOKEN   = os.environ.get("SLACK_BOT_TOKEN", "")
 SLACK_CHANNEL = "C0APNELH2LR"
@@ -384,4 +384,13 @@ def process_emails():
     return processed
 
 if __name__ == "__main__":
+    # The Script Self-Test runs every changed script with no arguments and none of the secrets set. GitHub Actions sets a
+    # secret's variable even when the secret is empty, so "not set at all" means a self-test run: do nothing and exit 0.
+    # A set-but-empty secret in the real workflow is a configuration error and still stops with a message.
+    required = ("GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN")
+    if not any(k in os.environ for k in required):
+        print("[gmail_bot] GMAIL_* secrets are not set in this environment (self-test run): nothing read, nothing sent.")
+        sys.exit(0)
+    if not (CLIENT_ID and CLIENT_SECRET and REFRESH_TOKEN):
+        sys.exit("[gmail_bot] GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET and GMAIL_REFRESH_TOKEN must all be non-empty")
     process_emails()
