@@ -1035,7 +1035,7 @@ printf '%s' "$KK_ROOMS" | grep -q '"ok":true' || { echo "FAIL: kakao_rooms did n
 printf '%s' "$KK_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_rooms is missing the first room"; exit 1; }
 printf '%s' "$KK_ROOMS" | grep -q 'last message 1' || { echo "FAIL: kakao_rooms is missing the last-message text"; exit 1; }
 echo "PASS: kakao_rooms reads the chat list rows (title, last message, time)"
-adb shell am start -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen chat >/dev/null
+adb shell am start -S -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen chat >/dev/null
 sleep 4
 KK_READ="$(mcp_tool kakao_read '{"pages":2}')"
 echo "kakao_read -> $KK_READ" | cut -c1-300
