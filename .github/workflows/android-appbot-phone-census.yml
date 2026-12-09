@@ -1,4 +1,5 @@
 name: AppBot phone census (private evidence)
+# Rerun 2026-12-09 22:3x after the owner lifted the pause; reads APPBOT_PHONE_TOKEN first, the seat mint second.
 # Owner order (RULE TWO, 2026-12-09): read-only census of the phone's KakaoTalk folders. The seat
 # token is minted INSIDE the runner from the existing APPBOT_SEAT_KEY secret (no new secret) and
 # never printed. This repo is public: the log carries counts and status only. The full listing
