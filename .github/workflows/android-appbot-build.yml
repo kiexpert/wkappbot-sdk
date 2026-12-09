@@ -391,6 +391,13 @@ jobs:
           echo "core signing key generated; public key fingerprint:"
           openssl ec -in "$RUNNER_TEMP/ec.pem" -pubout -outform DER 2>/dev/null | sha256sum | cut -c1-16
           { echo "### Core signing public key (commit this to android-appbot/app/src/main/assets/core/release-pubkey.txt)"; echo; echo '```'; cat release-pubkey.txt; echo; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the public half
+        if: env.SKIP != '1'
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-signing-pubkey
+          path: release-pubkey.txt
+          retention-days: 90
       - name: Drop the private half for secret-drop-apply.yml
         if: env.SKIP != '1'
         run: |
@@ -410,18 +417,14 @@ jobs:
           git add CORE_SIGNING_PRIVATE_KEY
           git commit -q -m "drop: CORE_SIGNING_PRIVATE_KEY"
           for i in 1 2 3; do
-            git push -q "https://x-access-token:${TOK}@github.com/${REPO}.git" HEAD:relay/secret-drop && exit 0
+            if git push -q "https://x-access-token:${TOK}@github.com/${REPO}.git" HEAD:relay/secret-drop; then
+              echo "dropped CORE_SIGNING_PRIVATE_KEY for the public key whose sha256 prefix is $(base64 -d "$GITHUB_WORKSPACE/release-pubkey.txt" | sha256sum | cut -c1-16)" | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             [ "$i" = 3 ] && exit 1
             sleep 5
             git fetch -q origin relay/secret-drop && git rebase -q origin/relay/secret-drop || true
           done
-      - name: Publish the public half
-        if: env.SKIP != '1'
-        uses: actions/upload-artifact@v4
-        with:
-          name: core-signing-pubkey
-          path: release-pubkey.txt
-          retention-days: 90
       - name: Clean up local key material
         if: always()
         run: rm -f "$RUNNER_TEMP/ec.pem" "$RUNNER_TEMP/core-private.pem" "$RUNNER_TEMP/core-private.b64"
