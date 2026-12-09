@@ -1,0 +1,135 @@
+package kr.kivilab.appbot
+
+import android.content.Context
+import android.provider.MediaStore
+import android.view.accessibility.AccessibilityNodeInfo
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Read-only KakaoTalk tools (owner order 2026-12-09): what the Accessibility service can see of
+ * com.kakao.talk plus the files the app saved where Android lets this app look. Nothing here sends,
+ * deletes or taps: kakao_read may scroll the open chat backwards to collect earlier messages, nothing else.
+ *
+ * Limits, stated in every refusal instead of guessed around: another app's window is readable only
+ * while Android exposes it (a window on a display the service cannot see answers no_window); the
+ * folder Android/media/com.kakao.talk is outside every Storage Access Framework tree on Android 11+, so
+ * kakao_files reaches it only through MediaStore (images, video, audio) and the granted Download folder.
+ */
+object KakaoTools {
+    const val PKG = "com.kakao.talk"
+    private fun int(desc: String) = JSONObject().put("type", "integer").put("description", desc)
+
+    val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
+        Triple("kakao_rooms", "Read-only: the KakaoTalk chat list as the screen shows it (one entry per row with its texts); needs the chat list on screen",
+            JSONObject().put("limit", int("Max rows, default 50"))),
+        Triple("kakao_read", "Read-only: the messages of the chat open in KakaoTalk, top to bottom; pages (0-5) scrolls the chat back to gather older messages",
+            JSONObject().put("pages", int("Scroll-back pages to gather, default 0"))),
+        Triple("kakao_files", "Read-only: files KakaoTalk saved that this app can see (granted Download folder, MediaStore under Android/media/com.kakao.talk); name, size, date",
+            JSONObject().put("limit", int("Max files per source, default 100"))),
+    )
+    val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
+
+    fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
+        "kakao_rooms" -> rooms(a.optInt("limit", 50).coerceIn(1, 200))
+        "kakao_read" -> read(a.optInt("pages", 0).coerceIn(0, 5))
+        "kakao_files" -> files(ctx, a.optInt("limit", 100).coerceIn(1, 500))
+        else -> null
+    }
+
+    private fun refusal(error: String, detail: String) =
+        JSONObject().put("ok", false).put("error", error).put("detail", detail).toString()
+
+    private fun rootOrRefusal(): Pair<AccessibilityNodeInfo?, String?> {
+        val svc = AppBotA11yService.instance
+            ?: return null to refusal("a11y_off", "Accessibility service is not enabled")
+        val root = svc.rootOfPackage(PKG)
+            ?: return null to refusal("no_window", "KakaoTalk has no window this service can read; open it first (app_launch com.kakao.talk)")
+        return root to null
+    }
+
+    private fun texts(n: AccessibilityNodeInfo, out: MutableList<Triple<String, String, Int>>, budget: IntArray) {
+        if (budget[0]-- <= 0) return
+        val t = n.text?.toString().orEmpty().ifBlank { n.contentDescription?.toString().orEmpty() }
+        if (t.isNotBlank()) {
+            val r = android.graphics.Rect(); n.getBoundsInScreen(r)
+            out.add(Triple(t, n.viewIdResourceName.orEmpty(), r.top))
+        }
+        for (i in 0 until n.childCount) n.getChild(i)?.let { texts(it, out, budget) }
+    }
+
+    private fun firstScrollable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (n.isScrollable) return n
+        for (i in 0 until n.childCount) n.getChild(i)?.let { c -> firstScrollable(c)?.let { return it } }
+        return null
+    }
+
+    private fun rooms(limit: Int): String {
+        val (root, refuse) = rootOrRefusal(); if (root == null) return refuse!!
+        val list = firstScrollable(root) ?: return refusal("no_list", "no scrollable chat list on the KakaoTalk screen; open the chat list tab")
+        val rows = JSONArray()
+        for (i in 0 until list.childCount) {
+            if (rows.length() >= limit) break
+            val row = list.getChild(i) ?: continue
+            val parts = ArrayList<Triple<String, String, Int>>(); texts(row, parts, intArrayOf(40))
+            if (parts.isEmpty()) continue
+            rows.put(JSONObject().put("title", parts[0].first).put("texts", JSONArray(parts.map { it.first }))
+                .put("ids", JSONArray(parts.map { it.second })))
+        }
+        return JSONObject().put("ok", true).put("rooms", rows).put("count", rows.length())
+            .put("note", "title is the first text of each row; the other texts keep screen order (last message, time, unread badge)").toString()
+    }
+
+    private fun read(pages: Int): String {
+        val (root, refuse) = rootOrRefusal(); if (root == null) return refuse!!
+        val seen = LinkedHashSet<String>()
+        val messages = ArrayList<JSONObject>()
+        fun collect(r: AccessibilityNodeInfo, front: Boolean) {
+            val parts = ArrayList<Triple<String, String, Int>>(); texts(r, parts, intArrayOf(600))
+            val fresh = parts.sortedBy { it.third }.filter { seen.add(it.first + "|" + it.third) }
+            val objs = fresh.map { JSONObject().put("text", it.first).put("id", it.second) }
+            if (front) messages.addAll(0, objs) else messages.addAll(objs)
+        }
+        collect(root, false)
+        val list = firstScrollable(root)
+        var scrolled = 0
+        if (list != null) repeat(pages) {
+            if (!list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return@repeat
+            scrolled++
+            Thread.sleep(400)
+            list.refresh()
+            val again = AppBotA11yService.instance?.rootOfPackage(PKG) ?: return@repeat
+            collect(again, true)
+        }
+        return JSONObject().put("ok", true).put("messages", JSONArray(messages)).put("count", messages.size)
+            .put("scrolledBack", scrolled).toString()
+    }
+
+    private fun files(ctx: Context, limit: Int): String {
+        val out = JSONObject().put("ok", true)
+        val saf = JSONObject()
+        for ((label, path) in listOf("download" to "KakaoTalk", "download" to "KakaoTalkDownload", "download" to "Download/KakaoTalk", "documents" to "KakaoTalk")) {
+            val r = runCatching { JSONObject(SafStore.list(ctx, label, path)) }.getOrNull() ?: continue
+            if (r.optBoolean("ok")) saf.put("$label:$path", r.optJSONArray("entries") ?: JSONArray())
+            else saf.put("$label:$path", JSONObject().put("refused", r.optString("error", r.optBoolean("needsGrant").toString())))
+        }
+        out.put("safFolders", saf)
+        val media = JSONArray()
+        var mediaError: String? = null
+        try {
+            val cols = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_MODIFIED,
+                MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.RELATIVE_PATH)
+            ctx.contentResolver.query(MediaStore.Files.getContentUri("external"), cols,
+                "${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?", arrayOf("Android/media/$PKG/%"),
+                "${MediaStore.MediaColumns.DATE_MODIFIED} DESC")?.use { c ->
+                while (c.moveToNext() && media.length() < limit)
+                    media.put(JSONObject().put("name", c.getString(0)).put("size", c.getLong(1)).put("modified", c.getLong(2) * 1000)
+                        .put("mime", c.getString(3) ?: "").put("path", c.getString(4) ?: ""))
+            }
+        } catch (e: Exception) { mediaError = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(120) }
+        out.put("mediaStore", media)
+        if (mediaError != null) out.put("mediaStoreError", mediaError)
+        out.put("limits", "Android 11+ hides Android/media/$PKG from every folder grant; MediaStore shows only images, video and audio there (media permission needed); other file types are reachable only after KakaoTalk saves them to Download")
+        return out.toString()
+    }
+}

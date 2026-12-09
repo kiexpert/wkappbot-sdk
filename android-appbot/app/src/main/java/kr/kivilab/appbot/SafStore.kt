@@ -75,16 +75,18 @@ object SafStore {
         return JSONObject().put("ok", true).put("grants", arr).toString()
     }
 
-    private class Doc(val id: String, val mime: String, val size: Long)
+    private class Doc(val id: String, val mime: String, val size: Long, val modified: Long = -1)
 
     private fun children(ctx: Context, tree: Uri, parentId: String): Map<String, Doc> {
         val out = LinkedHashMap<String, Doc>()
         val uri = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
         val cols = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE)
+            DocumentsContract.Document.COLUMN_MIME_TYPE, DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED)
         ctx.contentResolver.query(uri, cols, null, null, null)?.use { c ->
-            while (c.moveToNext()) out[c.getString(1)] = Doc(c.getString(0), c.getString(2) ?: "", if (c.isNull(3)) -1 else c.getLong(3))
+            while (c.moveToNext()) out[c.getString(1)] = Doc(c.getString(0), c.getString(2) ?: "", if (c.isNull(3)) -1 else c.getLong(3),
+                if (c.isNull(4)) -1 else c.getLong(4))
         }
         return out
     }
@@ -110,11 +112,30 @@ object SafStore {
         if (!isDir(doc)) return fail("not a folder: $path")
         val arr = JSONArray()
         for ((name, d) in children(ctx, tree, doc.id)) {
-            arr.put(JSONObject().put("name", name).put("dir", isDir(d)).put("size", d.size))
+            arr.put(JSONObject().put("name", name).put("dir", isDir(d)).put("size", d.size).put("modified", d.modified))
         }
         JSONObject().put("ok", true).put("label", label).put("path", path).put("entries", arr).toString()
     } catch (e: Exception) {
         fail("list failed: ${e.message}")
+    }
+    }
+
+    /** Read-only metadata of one file: size, last-modified (epoch ms) and a streamed SHA-256 of the whole content. */
+    fun stat(ctx: Context, label: String, path: String): String { return try {
+        val tree = liveTree(ctx, label) ?: return noGrant(label)
+        val doc = resolve(ctx, tree, path) ?: return fail("not found: $path")
+        if (isDir(doc)) return fail("is a folder: $path")
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var total = 0L
+        ctx.contentResolver.openInputStream(uri)?.use { input ->
+            val buf = ByteArray(64 * 1024)
+            while (true) { val n = input.read(buf); if (n < 0) break; digest.update(buf, 0, n); total += n }
+        } ?: return fail("cannot open: $path")
+        JSONObject().put("ok", true).put("path", path).put("size", total).put("modified", doc.modified)
+            .put("sha256", digest.digest().joinToString("") { "%02x".format(it) }).toString()
+    } catch (e: Exception) {
+        fail("stat failed: ${e.message}")
     }
     }
 

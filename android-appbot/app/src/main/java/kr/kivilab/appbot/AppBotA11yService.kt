@@ -76,6 +76,16 @@ class AppBotA11yService : AccessibilityService() {
      * Enforce both depth and total-node budgets to avoid unbounded Binder
      * traversal. Results remain behind the owner's authorized MCP token.
      */
+    /** Root of the first window of [pkg] this service can read: the active window when it matches, else any interactive window. */
+    fun rootOfPackage(pkg: String): AccessibilityNodeInfo? {
+        rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }?.let { return it }
+        for (w in windows) {
+            val r = w.root ?: continue
+            if (r.packageName?.toString() == pkg) return r
+        }
+        return null
+    }
+
     fun dumpTree(maxDepth: Int = 32): JSONObject {
         val root = rootInActiveWindow ?: return JSONObject().put("error", "no active window")
         val remaining = intArrayOf(2000)
