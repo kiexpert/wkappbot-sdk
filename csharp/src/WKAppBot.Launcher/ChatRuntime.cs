@@ -513,34 +513,34 @@ partial class Program
                         return true;
 
                     case "claude":
-                    {
-                        var directExe = resolvedEntrypoint.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)
-                            ? Path.Combine(entryDir, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe")
-                            : resolvedEntrypoint;
-                        if (File.Exists(directExe))
                         {
-                            fileName = directExe;
-                            launchArgs = providerArgs.Where(a => !a.Equals("--skip-trust", StringComparison.OrdinalIgnoreCase)).ToArray();
-                            return true;
-                        }
-                        error = $"claude executable not found for {resolvedEntrypoint}";
-                        return false;
-                    }
-
-                    case "gemini":
-                    {
-                        var bundleJs = Path.Combine(entryDir, "node_modules", "@google", "gemini-cli", "bundle", "gemini.js");
-                        if (!File.Exists(bundleJs))
-                        {
-                            error = $"gemini bundle not found for {resolvedEntrypoint}";
+                            var directExe = resolvedEntrypoint.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)
+                                ? Path.Combine(entryDir, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe")
+                                : resolvedEntrypoint;
+                            if (File.Exists(directExe))
+                            {
+                                fileName = directExe;
+                                launchArgs = providerArgs.Where(a => !a.Equals("--skip-trust", StringComparison.OrdinalIgnoreCase)).ToArray();
+                                return true;
+                            }
+                            error = $"claude executable not found for {resolvedEntrypoint}";
                             return false;
                         }
 
-                        var localNode = Path.Combine(entryDir, "node.exe");
-                        fileName = File.Exists(localNode) ? localNode : "node";
-                        launchArgs = new[] { bundleJs }.Concat(providerArgs).ToArray();
-                        return true;
-                    }
+                    case "gemini":
+                        {
+                            var bundleJs = Path.Combine(entryDir, "node_modules", "@google", "gemini-cli", "bundle", "gemini.js");
+                            if (!File.Exists(bundleJs))
+                            {
+                                error = $"gemini bundle not found for {resolvedEntrypoint}";
+                                return false;
+                            }
+
+                            var localNode = Path.Combine(entryDir, "node.exe");
+                            fileName = File.Exists(localNode) ? localNode : "node";
+                            launchArgs = new[] { bundleJs }.Concat(providerArgs).ToArray();
+                            return true;
+                        }
 
                     case "gemini-web":
                         error = "gemini-web does not support headless pipe mode";

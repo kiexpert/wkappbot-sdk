@@ -142,11 +142,11 @@ public static class PseudoConsoleRunner
             // Parent no longer needs its copies of child-end handles (already closed above).
             // Start reader + stdin translator threads.
             readerThread = new Thread(() => RelayOutput(outputRead, onOutput, onOutputText, mirrorToTerminal, cts.Token))
-                { IsBackground = true, Name = "conpty-reader" };
+            { IsBackground = true, Name = "conpty-reader" };
             readerThread.Start();
 
             inputThread = new Thread(() => RelayInput(inputWrite, hPC, onLineReady, cts.Token))
-                { IsBackground = true, Name = "conpty-stdin" };
+            { IsBackground = true, Name = "conpty-stdin" };
             inputThread.Start();
 
             // -- Wait for child to exit --
@@ -332,23 +332,23 @@ public static class PseudoConsoleRunner
         // VT arrows etc -- ESC [ X
         string? csi = key.Key switch
         {
-            ConsoleKey.UpArrow    => "\x1b[A",
-            ConsoleKey.DownArrow  => "\x1b[B",
+            ConsoleKey.UpArrow => "\x1b[A",
+            ConsoleKey.DownArrow => "\x1b[B",
             ConsoleKey.RightArrow => "\x1b[C",
-            ConsoleKey.LeftArrow  => "\x1b[D",
-            ConsoleKey.Home       => "\x1b[H",
-            ConsoleKey.End        => "\x1b[F",
-            ConsoleKey.Delete     => "\x1b[3~",
-            ConsoleKey.PageUp     => "\x1b[5~",
-            ConsoleKey.PageDown   => "\x1b[6~",
-            ConsoleKey.F1         => "\x1bOP",
-            ConsoleKey.F2         => "\x1bOQ",
-            ConsoleKey.F3         => "\x1bOR",
-            ConsoleKey.F4         => "\x1bOS",
-            ConsoleKey.F5         => "\x1b[15~",
-            ConsoleKey.F6         => "\x1b[17~",
-            ConsoleKey.F7         => "\x1b[18~",
-            ConsoleKey.F8         => "\x1b[19~",
+            ConsoleKey.LeftArrow => "\x1b[D",
+            ConsoleKey.Home => "\x1b[H",
+            ConsoleKey.End => "\x1b[F",
+            ConsoleKey.Delete => "\x1b[3~",
+            ConsoleKey.PageUp => "\x1b[5~",
+            ConsoleKey.PageDown => "\x1b[6~",
+            ConsoleKey.F1 => "\x1bOP",
+            ConsoleKey.F2 => "\x1bOQ",
+            ConsoleKey.F3 => "\x1bOR",
+            ConsoleKey.F4 => "\x1bOS",
+            ConsoleKey.F5 => "\x1b[15~",
+            ConsoleKey.F6 => "\x1b[17~",
+            ConsoleKey.F7 => "\x1b[18~",
+            ConsoleKey.F8 => "\x1b[19~",
             _ => null,
         };
         if (csi != null) return System.Text.Encoding.ASCII.GetBytes(csi);

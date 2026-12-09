@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
-using STARTUPINFOW = AppBotPipe.STARTUPINFOW;
 using PROCESS_INFORMATION = AppBotPipe.PROCESS_INFORMATION;
+using STARTUPINFOW = AppBotPipe.STARTUPINFOW;
 
 namespace WKAppBot.Launcher;
 
@@ -297,41 +297,41 @@ partial class Program
             // happens to appear in the process ancestry. Caller HWND for placement is resolved
             // by MyCdpContext via console/ancestor/host chain, and by Eye IPC via __hwnd: prefix.
             // Build JSON with stealth \r after each field -- cursor resets, no wrap
-            if (!quietFind && !(args.Length > 0 && Array.Exists(new[]{"skill","suggest","file","screensaver","speak"}, c => c.Equals(args[0], StringComparison.OrdinalIgnoreCase)))
+            if (!quietFind && !(args.Length > 0 && Array.Exists(new[] { "skill", "suggest", "file", "screensaver", "speak" }, c => c.Equals(args[0], StringComparison.OrdinalIgnoreCase)))
                 && Environment.GetEnvironmentVariable("WKAPPBOT_WORKER") != "1") // suppress in worker/script context
             {
-            var err = Console.Error;
-            void F(string s) { err.Write(s); err.Write('\r'); } // field + reset cursor
-            F($"{{\"_\":\"LAUNCH\",\"pid\":{myPid},\"sid\":{sid}");
-            if (consoleHwnd != IntPtr.Zero) { F($",\"con\":\"0x{consoleHwnd:X}\",\"cls\":\"{consoleName}\""); }
-            if (fgHwnd != IntPtr.Zero) { F($",\"fg\":\"0x{fgHwnd:X}\""); if (fgTitle.Length > 0) { F($",\"fgT\":\"{fgTitle.Replace("\"","'")}\""); } }
-            F($",\"cwd\":\"{cwd.Replace("\\","\\\\")}\"");
-            // Parent chain
-            F(",\"chain\":[");
-            var chainPid = myPid;
-            for (int ci = 0; ci < 10; ci++)
-            {
-                var pp = GetParentProcessId(chainPid);
-                if (pp <= 0 || pp == chainPid) break;
-                var pName = "?"; var pHwnd = IntPtr.Zero; var pTitle = "";
-                try
+                var err = Console.Error;
+                void F(string s) { err.Write(s); err.Write('\r'); } // field + reset cursor
+                F($"{{\"_\":\"LAUNCH\",\"pid\":{myPid},\"sid\":{sid}");
+                if (consoleHwnd != IntPtr.Zero) { F($",\"con\":\"0x{consoleHwnd:X}\",\"cls\":\"{consoleName}\""); }
+                if (fgHwnd != IntPtr.Zero) { F($",\"fg\":\"0x{fgHwnd:X}\""); if (fgTitle.Length > 0) { F($",\"fgT\":\"{fgTitle.Replace("\"", "'")}\""); } }
+                F($",\"cwd\":\"{cwd.Replace("\\", "\\\\")}\"");
+                // Parent chain
+                F(",\"chain\":[");
+                var chainPid = myPid;
+                for (int ci = 0; ci < 10; ci++)
                 {
-                    var p = System.Diagnostics.Process.GetProcessById(pp);
-                    pName = p.ProcessName;
-                    pHwnd = p.MainWindowHandle;
-                    if (pHwnd != IntPtr.Zero) { var tb = new System.Text.StringBuilder(80); GetWindowTextW(pHwnd, tb, 80); pTitle = tb.ToString(); }
+                    var pp = GetParentProcessId(chainPid);
+                    if (pp <= 0 || pp == chainPid) break;
+                    var pName = "?"; var pHwnd = IntPtr.Zero; var pTitle = "";
+                    try
+                    {
+                        var p = System.Diagnostics.Process.GetProcessById(pp);
+                        pName = p.ProcessName;
+                        pHwnd = p.MainWindowHandle;
+                        if (pHwnd != IntPtr.Zero) { var tb = new System.Text.StringBuilder(80); GetWindowTextW(pHwnd, tb, 80); pTitle = tb.ToString(); }
+                    }
+                    catch { }
+                    if (ci > 0) err.Write(',');
+                    F($"{{\"pid\":{pp},\"name\":\"{pName}\"");
+                    if (pHwnd != IntPtr.Zero) F($",\"hwnd\":\"0x{pHwnd:X}\"");
+                    if (pTitle.Length > 0) F($",\"title\":\"{(pTitle.Length > 50 ? pTitle[..47] + "..." : pTitle).Replace("\"", "'")}\"");
+                    err.Write('}');
+                    chainPid = pp;
                 }
-                catch { }
-                if (ci > 0) err.Write(',');
-                F($"{{\"pid\":{pp},\"name\":\"{pName}\"");
-                if (pHwnd != IntPtr.Zero) F($",\"hwnd\":\"0x{pHwnd:X}\"");
-                if (pTitle.Length > 0) F($",\"title\":\"{(pTitle.Length > 50 ? pTitle[..47] + "..." : pTitle).Replace("\"","'")}\"");
-                err.Write('}');
-                chainPid = pp;
-            }
-            err.Write("]}");
-            err.Write("\r" + new string(' ', 80) + "\r"); // final erase
-            err.Flush();
+                err.Write("]}");
+                err.Write("\r" + new string(' ', 80) + "\r"); // final erase
+                err.Flush();
             }
         }
         catch { }
@@ -346,8 +346,8 @@ partial class Program
         // Busybox-style: if invoked as a11y.exe / wka11y.exe / etc., prepend implicit command.
         // Must be done in Launcher because Core is spawned as a new process -- argv[0] loses the symlink name.
         // Also auto-create missing symlinks when running as wkappbot.exe.
-        var argv0      = Environment.GetCommandLineArgs().FirstOrDefault() ?? "";
-        var exeBase    = Path.GetFileNameWithoutExtension(argv0).ToLowerInvariant();
+        var argv0 = Environment.GetCommandLineArgs().FirstOrDefault() ?? "";
+        var exeBase = Path.GetFileNameWithoutExtension(argv0).ToLowerInvariant();
         prof($"exeBase={exeBase}");
         var implicitCmd = BusyboxAliases
             .Where(x => exeBase == x.name || exeBase.Contains(x.name))
@@ -408,7 +408,7 @@ partial class Program
         // license status: Launcher-owned command (needs GitHub token, no Core needed)
         if (args.Length >= 2
             && args[0].Equals("license", StringComparison.OrdinalIgnoreCase)
-            && args[1].Equals("status",  StringComparison.OrdinalIgnoreCase))
+            && args[1].Equals("status", StringComparison.OrdinalIgnoreCase))
         {
             var rc = LicenseStatus.PrintAsync().GetAwaiter().GetResult();
             Console.Out.Flush();
@@ -569,7 +569,7 @@ partial class Program
         }
 
         // Routing control flags -- parsed by Launcher, stripped before forwarding to Eye/Core
-        bool onlyEye  = args.Any(a => a == "--only-eye");
+        bool onlyEye = args.Any(a => a == "--only-eye");
         bool onlyCore = args.Any(a => a == "--only-core");
 
         if (onlyEye && onlyCore)
@@ -781,9 +781,9 @@ partial class Program
                 var _dir2 = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
                 var _core2 = ResolveCoreExe();
                 var _relayBase = Directory.Exists(@"C:\Temp") ? @"C:\Temp" : Path.GetTempPath();
-                var _relayFile    = Path.Combine(_relayBase, $"wkappbot-relay-{Environment.ProcessId}.txt");
-                var _readyPath    = _relayFile + ".ready";
-                var _ackPath      = _relayFile + ".ack";
+                var _relayFile = Path.Combine(_relayBase, $"wkappbot-relay-{Environment.ProcessId}.txt");
+                var _readyPath = _relayFile + ".ready";
+                var _ackPath = _relayFile + ".ack";
                 var _exitCodePath = _relayFile + ".exitcode";
                 foreach (var p in new[] { _relayFile, _readyPath, _ackPath, _exitCodePath }) try { File.Delete(p); } catch { }
 
@@ -876,7 +876,8 @@ partial class Program
                 Console.Error.WriteLine($"[HANG-DIAG-L] 8s: step={_lDiagStep} elapsed={_lSw.ElapsedMilliseconds}ms");
                 Thread.Sleep(18_000);
                 Console.Error.WriteLine($"[HANG-DIAG-L] 26s: step={_lDiagStep} elapsed={_lSw.ElapsedMilliseconds}ms");
-            }) { IsBackground = true, Name = "LauncherHangDiag" };
+            })
+            { IsBackground = true, Name = "LauncherHangDiag" };
             _lWatchdog.Start();
 
             // Core calls FastExit (TerminateProcess) after flushing help output.
@@ -1017,8 +1018,8 @@ partial class Program
     // PER_MONITOR_AWARE_V2 = -4 gives the launcher the same coordinate space
     // Chrome uses, so GetWindowRect / SetWindowPos exchange physical pixels.
     static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 = new IntPtr(-4);
-    static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE    = new IntPtr(-3);
-    static readonly IntPtr DPI_AWARENESS_CONTEXT_SYSTEM_AWARE         = new IntPtr(-2);
+    static readonly IntPtr DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE = new IntPtr(-3);
+    static readonly IntPtr DPI_AWARENESS_CONTEXT_SYSTEM_AWARE = new IntPtr(-2);
 
     [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
     static extern bool SetProcessDpiAwarenessContext(IntPtr dpiContext);
@@ -1086,10 +1087,10 @@ partial class Program
     [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
     static extern bool GetQueuedCompletionStatus(IntPtr port, out uint bytes,
         out UIntPtr key, out IntPtr ov, uint timeout);
-    const uint PIPE_ACCESS_INBOUND  = 0x00000001;
+    const uint PIPE_ACCESS_INBOUND = 0x00000001;
     const uint FILE_FLAG_OVERLAPPED = 0x40000000;
-    const uint GENERIC_WRITE        = 0x40000000;
-    const uint OPEN_EXISTING        = 3;
+    const uint GENERIC_WRITE = 0x40000000;
+    const uint OPEN_EXISTING = 3;
     [System.Runtime.InteropServices.DllImport("kernel32.dll")]
     static extern bool FlushFileBuffers(IntPtr h);
     const uint HANDLE_FLAG_INHERIT = AppBotPipe.HANDLE_FLAG_INHERIT;
@@ -1107,7 +1108,7 @@ partial class Program
         bool inh, uint flags, IntPtr env, string? cwd, ref STARTUPINFOW si, out PROCESS_INFORMATION pi)
         => AppBotPipe.CreateProcess(app, cmd, pa, ta, inh, flags, env, cwd, ref si, out pi, out _, "LAUNCHER");
 
-    const uint DETACHED_PROCESS          = AppBotPipe.DETACHED_PROCESS;
+    const uint DETACHED_PROCESS = AppBotPipe.DETACHED_PROCESS;
     const uint CREATE_BREAKAWAY_FROM_JOB = AppBotPipe.CREATE_BREAKAWAY_FROM_JOB;
     const uint CREATE_UNICODE_ENVIRONMENT = AppBotPipe.CREATE_UNICODE_ENVIRONMENT;
 
@@ -1187,9 +1188,9 @@ partial class Program
         {
             cb = System.Runtime.InteropServices.Marshal.SizeOf<STARTUPINFOW>(),
             dwFlags = STARTF_USESTDHANDLES,
-            hStdInput  = INVALID_HANDLE, // no stdin (DETACHED_PROCESS has no console)
+            hStdInput = INVALID_HANDLE, // no stdin (DETACHED_PROCESS has no console)
             hStdOutput = hStdoutWrite,
-            hStdError  = hStderrWrite,
+            hStdError = hStderrWrite,
         };
         bool ok = CreateProcessW(null, cmdArr, IntPtr.Zero, IntPtr.Zero, true, // bInheritHandles=true for pipe handles
             DETACHED_PROCESS | CREATE_BREAKAWAY_FROM_JOB | CREATE_UNICODE_ENVIRONMENT,
@@ -1210,7 +1211,7 @@ partial class Program
     /// </summary>
     static int RunGrapDetached(string[] args, int timeoutMs)
     {
-        var dir  = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
         var core = ResolveCoreExe();
         if (!File.Exists(core))
         {
@@ -1221,7 +1222,7 @@ partial class Program
         var relayBase = Directory.Exists(@"C:\Temp") ? @"C:\Temp" : Path.GetTempPath();
         var relayFile = Path.Combine(relayBase, $"wkappbot-relay-{Environment.ProcessId}.txt");
         var readyPath = relayFile + ".ready";
-        var ackPath   = relayFile + ".ack";
+        var ackPath = relayFile + ".ack";
         foreach (var p in new[] { relayFile, readyPath, ackPath }) try { File.Delete(p); } catch { }
 
         var envPtr = BuildDetachedEnvBlock(relayFile);
@@ -1372,7 +1373,8 @@ partial class Program
         readonly System.Diagnostics.Stopwatch _sw;
         public LauncherStderrCapture(System.IO.TextWriter inner,
             System.Collections.Generic.List<(long ms, string msg)> buf,
-            System.Diagnostics.Stopwatch sw) { _inner = inner; _buf = buf; _sw = sw; }
+            System.Diagnostics.Stopwatch sw)
+        { _inner = inner; _buf = buf; _sw = sw; }
         public override System.Text.Encoding Encoding => _inner.Encoding;
         public override void WriteLine(string? value)
         {
