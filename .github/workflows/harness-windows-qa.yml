@@ -1405,6 +1405,27 @@ jobs:
             fetch "$a"; cp "$a" wkappbot; chmod +x wkappbot
             echo "BIN=./wkappbot" >> "$GITHUB_ENV"
           fi
+      - name: Core under test from core main (Linux, macOS; no tag needed)
+        # Owner 2026-12-09: the Eye pipe is proven on core main before a tag exists. The newest successful main run of the core's
+        # "Portable CLI Build" workflow carries wkappbot-linux-x64 / wkappbot-osx-arm64; the core repo is read through the existing
+        # secrets and never named. No reachable artifact = the release binary stays (the leg then SKIPs as before).
+        if: runner.os != 'Windows'
+        env:
+          CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
+          CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          set +e
+          [ -n "$CORE_REPO" ] && [ -n "$CORE_PAT" ] || { echo "no core secrets: release binary stays"; exit 0; }
+          art=wkappbot-linux-x64; [ "$RUNNER_OS" = macOS ] && art=wkappbot-osx-arm64
+          export GH_TOKEN="$CORE_PAT"
+          run=$(gh api "repos/$CORE_REPO/actions/workflows/wkappbot-portable-release.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0]|"\(.id) \(.head_sha[0:8])"' 2>/dev/null)
+          [ -n "$run" ] && [ "$run" != "null" ] || { echo "no successful core main run reachable: release binary stays"; exit 0; }
+          id=${run%% *}; echo "core main run $id (commit ${run##* })"
+          rm -rf core-art && mkdir core-art
+          gh run download "$id" --repo "$CORE_REPO" -n "$art" -D core-art >/dev/null 2>&1 || { echo "artifact $art not downloadable: release binary stays"; exit 0; }
+          f=$(ls core-art | head -1); [ -n "$f" ] || { echo "artifact empty: release binary stays"; exit 0; }
+          cp "core-art/$f" wkappbot && chmod +x wkappbot
+          echo "using the core main binary ($art from run $id)"
       - name: Eye pipe timing (3 runs daemon down, 3 runs daemon up)
         run: bash scripts/qa/eye-pipe-timing.sh "$BIN"
 
