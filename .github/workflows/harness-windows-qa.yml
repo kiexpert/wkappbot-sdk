@@ -5,6 +5,7 @@ name: Harness QA (Windows + macOS)
 # second time under /bin/bash 3.2, the shell a stock Mac starts hooks with.
 # Only RESULT and CASE lines are printed; nothing from the harness repo is published.
 # Proof run 2026-11-26: kih main e096cd5d (O11-O13: PRs 438-441) before wkappbot-code 0.3.61.
+# Rerun 2026-12-09: portal selftest tooltip waits raised to 15000 ms (aiportal-demo PR 271, merge 1efbbb01); the macOS portal-selftest leg is the proof.
 
 # RESPAWN ON A BAD NETWORK (owner 2026-11-09, the scalper-runner road; the same road as wkappbot-code-os-qa.yml): every
 # job leg first probes the hosts it needs (curl --retry 6 --retry-delay 5). A leg whose runner has a dead network does
