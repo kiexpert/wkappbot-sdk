@@ -34,12 +34,19 @@ class AppReplacedReceiver : BroadcastReceiver() {
         private const val TAG = "AppBotRelaunch"
         private const val KEY_RELAUNCH_PENDING = "relaunch_pending"
         private const val A11Y_GRACE_MS = 3000L
+        private const val DEBUG_PREFS = "appbot_debug"
+        private const val KEY_DEBUG_REFUSE_DIRECT_START = "refuse_direct_start"
 
         /** May also be called by the installer success callback, whichever arrives first. */
         fun reopenAfterOwnerUpdate(context: Context) {
             if (!UpdateManager.consumeOpenAfterUpdate(context)) return
             context.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RELAUNCH_PENDING, true).commit()
-            val ok = startMain(context)
+            // Debug builds only (CI): act as if the OS refused the direct start, so the accessibility-rebind road is
+            // exercised for real even on an emulator that lets the direct start through. Own prefs file: the app
+            // never rewrites it from memory, so it survives the install that kills the process.
+            val refuseForTest = DeviceChecks.isDebugBuild(context) &&
+                context.getSharedPreferences(DEBUG_PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DEBUG_REFUSE_DIRECT_START, false)
+            val ok = if (refuseForTest) false else startMain(context)
             android.util.Log.i(TAG, "relaunch: start ${if (ok) "issued" else "refused"} from receiver; the a11y rebind starts it only if MainActivity is still not up after ${A11Y_GRACE_MS} ms")
         }
 
