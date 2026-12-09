@@ -45,9 +45,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -c /dev/kvm
-          sudo chown root:kvm /dev/kvm
-          sudo chmod 0666 /dev/kvm
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo udevadm settle
+          test -c /dev/kvm || { echo "::error::KVM device is unavailable after udev setup"; exit 1; }
           command -v ffmpeg
           command -v ffprobe
           mkdir -p "$RUNNER_TEMP/wkappbot-demo"
@@ -55,7 +57,7 @@ jobs:
           setup=.github/workflows/scripts/android-appbot-mcp-check.sh
           demo=.github/workflows/scripts/.wkappbot-record.sh
           # Stop after local startup: never run the later OAuth, remote bridge, or other tools.
-          awk '1; /^[[:space:]]*adb forward tcp:8765 tcp:8765[[:space:]]*$/ {found=1;exit} END{if(!found)exit 1}' "$setup" > "$demo"
+          awk '1; /^[[:space:]]*adb forward tcp:8765 tcp:8765[[:space:]]*$/ {found=1;exit} END{if(!found)exit 1}' "$setup" > "$demo" || { echo '::error::Pinned emulator fixture no longer has the expected local-forward marker'; exit 1; }
           cat > "$demo.tail" <<'SH'
           export TOKEN
           echo SETTINGS > "$RUNNER_TEMP/wkappbot-stage"
