@@ -1763,7 +1763,9 @@ jobs:
           }
           PS1T=tools/Get-WkRootDefaultModel-selftest.ps1
           SHT=tools/wkharness-lite-createsession-selftest.sh
-          for f in "$PS1T" "$SHT"; do [ -f "$f" ] || { echo "MISSING $f"; fail=1; }; done
+          # kih main deleted every ps1 (PR 662): the PowerShell selftest is optional now, the shell selftest stays required.
+          [ -f "$PS1T" ] || echo "NOTE $PS1T is not in the harness repo any more (ps1 files were removed upstream); PowerShell legs skipped"
+          for f in "$SHT"; do [ -f "$f" ] || { echo "MISSING $f"; fail=1; }; done
           if [ -f "$PS1T" ]; then
             leg "pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')" pwsh -NoProfile -File "$PS1T"
             if [ "$RUNNER_OS" = Windows ]; then
