@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -159,12 +160,54 @@ check("health does not leak secrets", status == 200 and
 
 refresh_args = {"grant_type": "refresh_token", "client_id": client_id,
                 "refresh_token": refresh, "resource": BASE + "/mcp"}
+check("access token lives 365 days (expires_in)", tokens["expires_in"] == 31536000)
+
+# Time travel on the emulator (userdebug image: adb root works). The device clock is the one the app's token checks read.
+def adb(*args, **kw):
+    return subprocess.run(["adb", *args], check=True, stdout=subprocess.PIPE, text=True, **kw).stdout.strip()
+
+def device_epoch():
+    return int(adb("shell", "date", "+%s"))
+
+def set_device_epoch(epoch):
+    stamp = time.strftime("%m%d%H%M%Y.%S", time.gmtime(epoch))
+    adb("shell", "date", "-u", stamp)
+
+adb("root"); adb("wait-for-device")
+adb("forward", "tcp:8765", "tcp:8765")
+adb("shell", "settings", "put", "global", "auto_time", "0")
+t_issue = device_epoch()
+wall_issue = time.time()
+
+# 1. Two hours later: past the OLD one-hour access TTL. The same access token must still work.
+set_device_epoch(t_issue + 2 * 3600)
+check("after 2 h (old TTL was 1 h) the access token still lists tools", mcp(access)[0] == 200)
+
+# 2. Refresh does not consume the refresh token: a retry (lost response) gets another valid access token.
 status, _, body = req("/token", "POST", refresh_args)
-new_access = json.loads(body)["access_token"]
-check("refresh rotation", status == 200 and new_access != access)
-check("old refresh replay rejected", req("/token", "POST", refresh_args)[0] == 400)
-check("old access revoked on refresh", mcp(access)[0] == 401)
-check("rotated access is valid", mcp(new_access)[0] == 200)
+reply = json.loads(body)
+new_access = reply["access_token"]
+check("refresh returns the same refresh token and a new access token",
+      status == 200 and reply["refresh_token"] == refresh and new_access != access)
+status, _, body = req("/token", "POST", refresh_args)
+retry_access = json.loads(body)["access_token"]
+check("retrying the same refresh (lost response) still works", status == 200 and retry_access not in (access, new_access))
+check("earlier access tokens stay valid until their own expiry",
+      mcp(access)[0] == 200 and mcp(new_access)[0] == 200 and mcp(retry_access)[0] == 200)
+
+# 3. 366 days later: past the access token TTL and far past the old 30-day refresh TTL.
+set_device_epoch(t_issue + 366 * 86400)
+check("after 366 days the first access token has expired", mcp(access)[0] == 401)
+status, _, body = req("/token", "POST", refresh_args)
+late_access = json.loads(body)["access_token"]
+check("after 366 days the refresh token still works", status == 200)
+check("tools/list with the freshly refreshed token", mcp(late_access)[0] == 200)
+new_access = late_access
+
+# Restore the device clock to real time, then hand root back.
+set_device_epoch(t_issue + int(time.time() - wall_issue))
+adb("unroot"); adb("wait-for-device")
+adb("forward", "tcp:8765", "tcp:8765")
 
 # The owner revokes OAuth on the actual app Settings screen, not through an HTTP test hook.
 def tap_ui(tag):

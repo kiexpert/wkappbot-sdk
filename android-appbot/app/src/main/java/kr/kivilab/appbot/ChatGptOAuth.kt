@@ -23,9 +23,27 @@ object ChatGptOAuth {
     private const val CODES = "codes"
     private const val TOKENS = "tokens"
     private const val SCOPE = "appbot:control"
-    private const val ACCESS_MS = 3600000L
-    private const val REFRESH_MS = 2592000000L
+    // Owner order 2026-12-09: a connected AI stays authorized. Access tokens live 365 days (was 1 hour); a refresh token never
+    // expires (was 30 days) and only the owner ends it ("ChatGPT 연결 폐기" in Settings). Tokens are stored as hashes in
+    // SharedPreferences (durable), never in memory only.
+    private const val ACCESS_MS = 31_536_000_000L
+    private const val REFRESH_NEVER = Long.MAX_VALUE
+    private const val MAX_LIVE_ACCESS = 4
     private val random = SecureRandom()
+    private fun now() = System.currentTimeMillis()
+
+    /** Adds one access token to an entry, keeping the newest [MAX_LIVE_ACCESS] unexpired ones (a retry never invalidates the previous answer). */
+    private fun withAccess(entry: JSONObject, accessHash: String, exp: Long): JSONObject {
+        val kept = ArrayList<JSONObject>()
+        val old = entry.optJSONArray("accesses") ?: JSONArray()
+        for (i in 0 until old.length()) old.optJSONObject(i)?.let { if (it.optLong("exp") > now()) kept.add(it) }
+        kept.add(JSONObject().put("h", accessHash).put("exp", exp))
+        val list = JSONArray()
+        for (a in kept.takeLast(MAX_LIVE_ACCESS)) list.put(a)
+        entry.put("accesses", list)
+        entry.remove("access_hash"); entry.remove("access_expires")
+        return entry
+    }
     private var pairing: String? = null
     private var pairingExpires = 0L
     private var attempts = 0
@@ -47,7 +65,7 @@ object ChatGptOAuth {
         val items = arr(ctx, key)
         for (i in 0 until items.length()) {
             val item = items.optJSONObject(i) ?: continue
-            if (item.optLong("expires") > System.currentTimeMillis()) result.put(item)
+            if (item.optLong("expires") > now()) result.put(item)
         }
         return result
     }
@@ -206,8 +224,10 @@ This connection allows screen reading, taps and text input. Only approve your ow
                 else remaining.put(item)
             }
             if (matched == null) return error(400, "invalid_grant")
-            // Consume code/refresh token before any further checks: no replay or verifier guessing.
-            put(ctx, key, remaining)
+            // An authorization code is consumed before any further check: no replay or verifier guessing. A refresh token is
+            // NOT consumed: a client whose response was lost, or that retries, must still be able to refresh. (Rotating and
+            // consuming it made one lost response permanent: the managed gateway session then stayed on an expired access token.)
+            if (!isRefresh) put(ctx, key, remaining)
             val resource = p["resource"].orEmpty()
             if (resource != matched.optString("resource") || !resourceAllowed(resource, base))
                 return error(400, "invalid_grant")
@@ -221,14 +241,26 @@ This connection allows screen reading, taps and text input. Only approve your ow
                 if (!eq(challenge, matched.optString("challenge"))) return error(400, "invalid_grant")
             }
             val access = hex(32)
-            val refresh = hex(32)
+            val issuedAt = now()
             val tokens = live(ctx, TOKENS)
-            tokens.put(JSONObject().put("client_id", id).put("access_hash", hash(access))
-                .put("refresh_hash", hash(refresh)).put("resource", resource)
-                .put("access_expires", System.currentTimeMillis() + ACCESS_MS)
-                .put("expires", System.currentTimeMillis() + REFRESH_MS))
-            put(ctx, TOKENS, tokens)
-            return Reply(200, JSONObject().put("access_token", access).put("refresh_token", refresh)
+            val refreshOut: String
+            if (isRefresh) {
+                // Same refresh token (echoed back: the client just proved it holds it), a fresh access token added.
+                refreshOut = p["refresh_token"].orEmpty()
+                val out = JSONArray()
+                for (i in 0 until tokens.length()) {
+                    val t = tokens.optJSONObject(i) ?: continue
+                    out.put(if (t.optString("client_id") == id && eq(t.optString("refresh_hash"), given))
+                        withAccess(t, hash(access), issuedAt + ACCESS_MS).put("expires", REFRESH_NEVER) else t)
+                }
+                put(ctx, TOKENS, out)
+            } else {
+                refreshOut = hex(32)
+                tokens.put(withAccess(JSONObject().put("client_id", id).put("refresh_hash", hash(refreshOut))
+                    .put("resource", resource).put("expires", REFRESH_NEVER), hash(access), issuedAt + ACCESS_MS))
+                put(ctx, TOKENS, tokens)
+            }
+            return Reply(200, JSONObject().put("access_token", access).put("refresh_token", refreshOut)
                 .put("token_type", "Bearer").put("expires_in", ACCESS_MS / 1000)
                 .put("scope", SCOPE).toString(), headers = mapOf("Cache-Control" to "no-store"))
         }
@@ -242,9 +274,14 @@ This connection allows screen reading, taps and text input. Only approve your ow
         val tokens = live(ctx, TOKENS)
         for (i in 0 until tokens.length()) {
             val t = tokens.optJSONObject(i) ?: continue
-            if (t.optLong("access_expires") > System.currentTimeMillis() &&
-                resourceAllowed(t.optString("resource"), base) &&
-                eq(given, t.optString("access_hash"))) return true
+            if (!resourceAllowed(t.optString("resource"), base)) continue
+            // Entries written before the long-lived change carry one access_hash/access_expires pair.
+            if (t.optLong("access_expires") > now() && eq(given, t.optString("access_hash"))) return true
+            val list = t.optJSONArray("accesses") ?: continue
+            for (j in 0 until list.length()) {
+                val a = list.optJSONObject(j) ?: continue
+                if (a.optLong("exp") > now() && eq(given, a.optString("h"))) return true
+            }
         }
         return false
     }

@@ -105,3 +105,16 @@ Expected development endpoint (not verified): https://wkappbot-mcp.kiexpert.work
 
 
 2026-12-05: Owner relay v1/v2 returned HTTP 401 for all three available vault-readable PAT aliases. Re-run existing deployment and credential provisioning to synchronize AUTH_GITHUB_TOKEN; preserve the durable encryption key and existing OAuth grants.
+
+## Token lifetimes (owner order 2026-12-09)
+
+| Token | Lifetime | Where it is set |
+|---|---|---|
+| Phone OAuth access token | 365 days (was 1 hour) | `ChatGptOAuth.kt` `ACCESS_MS` |
+| Phone OAuth refresh token | never expires; only the owner's "ChatGPT 연결 폐기" ends it (was 30 days) | `ChatGptOAuth.kt` `REFRESH_NEVER` |
+| Refresh grant | does not rotate or consume the refresh token, so a lost response or a retry cannot lock a client out; the newest 4 unexpired access tokens stay valid | `ChatGptOAuth.kt` `/token` |
+| Gateway managed session | `refresh_expires_at` is unlimited (was now + 30 days); the 15-minute cron still tops up access tokens while the phone is online | `src/index.js` |
+| Per-AI named bearer token | no expiry; revoked from the app | `ClientSessions.kt` |
+| Seat token (cloud session) | at most 1 hour, on purpose: it is minted by an HMAC-signed request with no owner present, never comes with a refresh token, is rate limited and can be stopped with `SEAT_REVOKED=1` | `src/seat.js` `SEAT_MAX_TTL_S` |
+
+The emulator job proves it: issue, advance the device clock 2 hours (past the old TTL), refresh, retry the refresh, advance 366 days, refresh again, list tools, then revoke from the Settings screen and expect 401 (`android-appbot/scripts/chatgpt-oauth-ci.py`).
