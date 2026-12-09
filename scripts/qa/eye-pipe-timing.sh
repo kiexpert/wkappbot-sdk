@@ -23,12 +23,12 @@ fi
 BIN="$1"
 
 timed() { # timed <label>: run `skill read on-load`, print "TIMING <label> ms=N rc=R" and the PIPE trace line it wrote
-  python3 - "$BIN" "$1" <<'PY'
+  python3 - "$BIN" "$1" "$EYE_ARGS" <<'PY'
 import os, subprocess, sys, time
-bin_, label = sys.argv[1], sys.argv[2]
+bin_, label, args = sys.argv[1], sys.argv[2], sys.argv[3].split()
 env = dict(os.environ, WKAPPBOT_PIPE_TRACE="1")
 t = time.perf_counter()
-p = subprocess.run([bin_, "skill", "read", "on-load"], env=env, capture_output=True, text=True, timeout=120)
+p = subprocess.run([bin_] + args, env=env, capture_output=True, text=True, timeout=120)
 ms = int((time.perf_counter() - t) * 1000)
 trace = [l for l in (p.stderr or "").splitlines() if l.startswith("[PIPE]")]
 print("TIMING %s ms=%d rc=%d" % (label, ms, p.returncode))
@@ -52,6 +52,24 @@ echo "eye tick again: rc=$rc2 $(printf '%s' "$out2" | head -1)"
 case "$out2" in
   *"not running"*) echo "SKIP eye tick does not start a daemon on this core (pre-feature core, answers 'not running'); the leg goes live when a core with the daemon is published"; exit 0;;
 esac
+
+# Which command is timed: `skill read on-load` when the core has that skill, else `skill list` (a bare runner has no on-load skill).
+# And is there a trace line at all? A launcher or core that predates WKAPPBOT_PIPE_TRACE prints no "[PIPE]" line: that is a SKIP,
+# the same staging rule as above (the leg goes live when a build with the route line is published).
+probe() { # probe <args...>: print "<rc> <number of [PIPE] lines>"
+  python3 - "$BIN" "$@" <<'PY'
+import os, subprocess, sys
+p = subprocess.run([sys.argv[1]] + sys.argv[2:], env=dict(os.environ, WKAPPBOT_PIPE_TRACE="1"), capture_output=True, text=True, timeout=120)
+print(p.returncode, sum(1 for l in (p.stderr or "").splitlines() if l.startswith("[PIPE]")))
+PY
+}
+EYE_ARGS="skill read on-load"
+read -r prc ppipe <<<"$(probe $EYE_ARGS)"
+if [ "$prc" != 0 ]; then EYE_ARGS="skill list"; read -r prc ppipe <<<"$(probe $EYE_ARGS)"; fi
+echo "timed command: wkappbot $EYE_ARGS (probe rc=$prc, [PIPE] lines=$ppipe)"
+if [ "$ppipe" = 0 ]; then
+  echo "SKIP no [PIPE] route line from this build (it predates WKAPPBOT_PIPE_TRACE); the leg goes live when a build with the route line is published"; exit 0
+fi
 
 echo "--- daemon DOWN"
 "$BIN" eye shutdown >/dev/null 2>&1; sleep 2
