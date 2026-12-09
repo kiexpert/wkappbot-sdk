@@ -411,7 +411,11 @@ DS_OPEN="$(bcall browser_open '{"url":"https://chat.deepseek.com"}')"
 DS_LINE="$(printf '%s' "$DS_OPEN" | python3 -c '
 import json, sys
 outer = json.load(sys.stdin)
-r = json.loads(json.loads(outer["result"]["content"][0]["text"])["result"]) if isinstance(json.loads(outer["result"]["content"][0]["text"]).get("result"), str) else json.loads(outer["result"]["content"][0]["text"])
+body = json.loads(outer["result"]["content"][0]["text"])
+# The tool answers {"ok":true,"result":{...}} (the result is an object here, a string for screenshots).
+r = body.get("result", body)
+if isinstance(r, str):
+    r = json.loads(r)
 if "error" in r:
     print("DEEPSEEK PROOF: unreachable error=%s finished=%s" % (r["error"], r.get("finished")))
 else:
