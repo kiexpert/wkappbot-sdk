@@ -543,7 +543,10 @@ jobs:
           found() { command -v "$1" >/dev/null 2>&1 && return 0
             f=$(find "$HOME" ${LOCALAPPDATA:+"$(cygpath -u "$LOCALAPPDATA" 2>/dev/null || echo "$LOCALAPPDATA")"} -maxdepth 5 \( -name "$1" -o -name "$1.exe" -o -name "$1.cmd" \) -type f 2>/dev/null | head -1)
             [ -n "$f" ] && addpath "$(dirname "$f")" && command -v "$1" >/dev/null 2>&1; }
-          npm i -g @anthropic-ai/claude-code @openai/codex > "$RUNNER_TEMP/npm.log" 2>&1 || tail -5 "$RUNNER_TEMP/npm.log"
+          # Two installs, not one: with both packages in one `npm i -g` the Windows leg got codex without its platform package
+          # (run 48210659764, "Missing optional dependency @openai/codex-win32-x64"); the vendor's own advice is to install codex alone.
+          npm i -g @anthropic-ai/claude-code > "$RUNNER_TEMP/npm.log" 2>&1 || tail -5 "$RUNNER_TEMP/npm.log"
+          npm i -g @openai/codex@latest >> "$RUNNER_TEMP/npm.log" 2>&1 || tail -5 "$RUNNER_TEMP/npm.log"
           python3 -m pip install -q muse-cli || true
           if [ "$win" -eq 1 ]; then
             pwsh -NoProfile -Command "irm https://x.ai/cli/install.ps1 | iex" > "$RUNNER_TEMP/grok.log" 2>&1 || tail -5 "$RUNNER_TEMP/grok.log"
