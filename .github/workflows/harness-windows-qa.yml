@@ -1432,6 +1432,41 @@ jobs:
       - name: Eye pipe timing (3 runs daemon down, 3 runs daemon up)
         run: bash scripts/qa/eye-pipe-timing.sh "$BIN"
 
+  # Owner 2026-12-09: the Eye window must follow the console the user moves. The core under test is the no-tag
+  # "Windows core artifact" of the core main (artifact wkappbot-win-x64); no reachable artifact = SKIP (the leg is then
+  # not proof of anything, it says so). The core repo is read through the existing secrets and never named.
+  eye-follow-qa:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            scripts/qa/eye-follow-leg.sh
+          sparse-checkout-cone-mode: false
+      - name: Helper self-test
+        shell: bash
+        run: bash scripts/qa/eye-follow-leg.sh
+      - name: Core main Windows artifact
+        id: art
+        shell: bash
+        env:
+          CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
+          CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          set +e
+          [ -n "$CORE_REPO" ] && [ -n "$CORE_PAT" ] || { echo "EYE-FOLLOW-LEG SKIP (no core secrets)"; echo "have=0" >> "$GITHUB_OUTPUT"; exit 0; }
+          export GH_TOKEN="$CORE_PAT"
+          id=$(gh api "repos/$CORE_REPO/actions/workflows/win-core-artifact.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id' 2>/dev/null)
+          [ -n "$id" ] && [ "$id" != null ] || { echo "EYE-FOLLOW-LEG SKIP (no successful core main artifact run reachable)"; echo "have=0" >> "$GITHUB_OUTPUT"; exit 0; }
+          rm -rf core-art && mkdir core-art
+          gh run download "$id" --repo "$CORE_REPO" -n wkappbot-win-x64 -D core-art >/dev/null 2>&1 || { echo "EYE-FOLLOW-LEG SKIP (artifact not downloadable)"; echo "have=0" >> "$GITHUB_OUTPUT"; exit 0; }
+          echo "core main artifact run $id"; echo "have=1" >> "$GITHUB_OUTPUT"
+      - name: Eye follow leg (move a console window, read the follow log)
+        if: steps.art.outputs.have == '1'
+        shell: bash
+        run: bash scripts/qa/eye-follow-leg.sh ./core-art/wkappbot.exe
+
   # Owner 2026-11-07: a11y support per platform, measured before it is advertised. Downloads the published portable
   # binary for the runner (releases/latest, sha256-checked against SHA256SUMS) and runs the a11y discovery commands a
   # user would try first. Every command prints rc and its first lines; RESULT n/n counts the commands that exit 0 and
