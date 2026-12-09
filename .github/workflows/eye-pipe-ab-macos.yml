@@ -17,8 +17,8 @@ jobs:
     env:
       CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
       GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
-      CORE_RUN: "48219303867"
-      CORE_REF: claude/eye-pipe-macos-profile-1209
+      CORE_RUN: "48221972397"
+      CORE_REF: main
       SCRIPT_PATH: csharp/src/WKAppBot.CLI.Linux/eye-pipe-ab.sh
     steps:
       - uses: actions/checkout@v5
@@ -32,9 +32,21 @@ jobs:
           gh api -H "Accept: application/vnd.github.raw" "repos/$CORE_REPO/contents/$SCRIPT_PATH?ref=$CORE_REF" > eye-pipe-ab.sh
           echo "artifact bytes: $(wc -c < wkappbot-osx-arm64)  script lines: $(wc -l < eye-pipe-ab.sh)"
           ls skills | head -3 >/dev/null
-      - name: Run the A/B (cwd = this repo, which has skills/)
+      - name: 1. eye-pipe-timing.sh with the core-main binary (cwd = this checkout, which has skills/)
         run: |
-          [ -f eye-pipe-ab.sh ] || exit 0
-          bash eye-pipe-ab.sh ./wkappbot-osx-arm64 7 2>&1 | tee ab.out
-          echo "---- summary lines"
-          grep -E "^(  )?(down|up|lite|cache_off|cache_on):|^EXEC |^AB |PIPE:STAGES|PIPE:DAEMON-DETAIL" ab.out | head -60
+          bash scripts/qa/eye-pipe-timing.sh "$PWD/wkappbot-osx-arm64" 2>&1 | tee timing.out || true
+          echo "---- summary"; grep -E "^(TRACE|RESULT|FAIL)" timing.out
+      - name: 2. PIPE trace x3 with the daemon up, from the checkout root
+        run: |
+          B="$PWD/wkappbot-osx-arm64"
+          "$B" eye tick >/dev/null 2>&1 || true; sleep 3
+          for i in 1 2 3; do WKAPPBOT_PIPE_TRACE=1 "$B" skill list 2>&1 >/dev/null | grep -E "PIPE:STAGES|PIPE:DAEMON-DETAIL|\[PIPE\]" | sed "s/^/run$i /"; done
+      - name: 3. the same call from an EMPTY cwd
+        run: |
+          B="$PWD/wkappbot-osx-arm64"; d=$(mktemp -d); cd "$d"
+          for i in 1 2 3; do WKAPPBOT_PIPE_TRACE=1 "$B" skill list 2>&1 >/dev/null | grep -E "PIPE:STAGES|PIPE:DAEMON-DETAIL|\[PIPE\]" | sed "s/^/empty-cwd run$i /"; done
+      - name: 4. eye-pipe-ab.sh (EXEC and AB lines)
+        run: |
+          [ -f eye-pipe-ab.sh ] || { echo "no A/B script"; exit 0; }
+          bash eye-pipe-ab.sh "$PWD/wkappbot-osx-arm64" 7 2>&1 | tee ab.out || true
+          echo "---- summary"; grep -E "^(  )?(down|up|lite|cache_off|cache_on):|^EXEC |^AB |PIPE:STAGES|PIPE:DAEMON-DETAIL" ab.out | head -60
