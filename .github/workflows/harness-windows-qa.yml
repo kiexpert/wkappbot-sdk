@@ -1,10 +1,12 @@
 name: Harness QA (Windows + macOS)
+# Bare-name acceptance rerun against kih main 1e270f70 (Pages harness version 7a9bc27f, built 2026-12-09T04:19Z); this push reruns the web-install and harness legs.
 
 # Runs the harness repo's own self-tests on Windows and macOS runners, so a harness change made on a
 # Linux cloud VM is proven on the owner's two desktop platforms too. On macOS the Bash self-tests run a
 # second time under /bin/bash 3.2, the shell a stock Mac starts hooks with.
 # Only RESULT and CASE lines are printed; nothing from the harness repo is published.
 # Proof run 2026-11-26: kih main e096cd5d (O11-O13: PRs 438-441) before wkappbot-code 0.3.61.
+# Rerun 2026-12-09: portal selftest tooltip waits raised to 15000 ms (aiportal-demo PR 271, merge 1efbbb01); the macOS portal-selftest leg is the proof.
 
 # RESPAWN ON A BAD NETWORK (owner 2026-11-09, the scalper-runner road; the same road as wkappbot-code-os-qa.yml): every
 # job leg first probes the hosts it needs (curl --retry 6 --retry-delay 5). A leg whose runner has a dead network does
@@ -1240,6 +1242,42 @@ jobs:
           echo "RESULT $ok/$n"
           [ "$ok" = "$n" ]
 
+      - name: Fresh shell resolves node, bash, wkroot, wkhippo and Agent by bare name (owner 2026-12-09)
+        if: always() && env.LEG_OFF != '1' && matrix.py == 'real'
+        env:
+          KIH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          set +e
+          # Which harness commit the installer under test came from (the published install channel follows kih main).
+          # The published installer's own version.json (what a user gets) next to kih main (what was merged).
+          echo "installer version.json: $(curl -fsSL --max-time 20 https://kiexpert.github.io/wkappbot-kih/webvm/x64/harness/version.json 2>&1 | head -c 300)"
+          api="$(curl -sS --max-time 20 -o "$RUNNER_TEMP/kih-main.json" -w '%{http_code}' -H "Authorization: token ${KIH_TOKEN}" -H 'Accept: application/vnd.github+json' "https://api.github.com/repos/${GITHUB_REPOSITORY_OWNER}/wkappbot-kih/commits/main" 2>&1)"
+          sha="$(sed -n 's/^  "sha": *"\([0-9a-f]\{40\}\)".*/\1/p' "$RUNNER_TEMP/kih-main.json" 2>/dev/null | head -1)"
+          echo "kih main at run time: ${sha:-unknown} (api http ${api:-none}; $(head -c 160 "$RUNNER_TEMP/kih-main.json" 2>/dev/null | tr '\n' ' '))"
+          n=0; ok=0
+          tools="node bash wkroot wkhippo Agent"
+          # Owner 2026-12-09: the harness breaks without its runtime, so node counts on every OS (5 of 5).
+          if [ "$RUNNER_OS" = Windows ]; then
+            export FRESH_PATH_WIN="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')")"
+            echo "fresh PATH = registry Machine + User (a new shell sees exactly this)"
+            for t in $tools; do
+              p="$(powershell -NoProfile -Command "\$env:PATH=\$env:FRESH_PATH_WIN; (Get-Command $t -ErrorAction SilentlyContinue | Select-Object -First 1).Source" 2>/dev/null | tr -d '\r')"
+              n=$((n+1))
+              if [ -n "$p" ]; then
+                if [ "$t" = bash ] && ! printf '%s' "$p" | grep -qi 'git'; then echo "  FAIL bash resolves to $p, not Git Bash"; else ok=$((ok+1)); echo "  PASS $t -> $p"; fi
+              else echo "  FAIL $t -> MISSING"; fi
+            done
+          else
+            if [ "$RUNNER_OS" = macOS ]; then sh_cmd='zsh -ilc'; else sh_cmd='bash -lc'; fi
+            for t in $tools; do
+              p="$(env -i HOME="$FRESH_HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" $sh_cmd "command -v $t" 2>/dev/null | tail -1)"
+              n=$((n+1))
+              if [ -n "$p" ]; then ok=$((ok+1)); echo "  PASS $t -> $p"; else echo "  FAIL $t -> MISSING"; fi
+            done
+          fi
+          echo "RESULT bare-name $ok/$n ($RUNNER_OS)"
+          [ "$ok" = "$n" ]
+
       - name: Respawn this leg on a fresh runner (network down; capped at 2 respawns, the third is a real red)
         if: always() && env.NET_DOWN == '1'
         shell: bash
@@ -1763,7 +1801,9 @@ jobs:
           }
           PS1T=tools/Get-WkRootDefaultModel-selftest.ps1
           SHT=tools/wkharness-lite-createsession-selftest.sh
-          for f in "$PS1T" "$SHT"; do [ -f "$f" ] || { echo "MISSING $f"; fail=1; }; done
+          # kih main deleted every ps1 (PR 662): the PowerShell selftest is optional now, the shell selftest stays required.
+          [ -f "$PS1T" ] || echo "NOTE $PS1T is not in the harness repo any more (ps1 files were removed upstream); PowerShell legs skipped"
+          for f in "$SHT"; do [ -f "$f" ] || { echo "MISSING $f"; fail=1; }; done
           if [ -f "$PS1T" ]; then
             leg "pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')" pwsh -NoProfile -File "$PS1T"
             if [ "$RUNNER_OS" = Windows ]; then
