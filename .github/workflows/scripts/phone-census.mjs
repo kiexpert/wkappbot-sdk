@@ -4,12 +4,40 @@
 // STATUS only (this repo is public); the full listing goes to the file named by CENSUS_OUT,
 // which the workflow pushes to a PRIVATE repo. No phone writes, no downloads.
 import { writeFileSync } from "node:fs";
-import { mintSeatToken, forward } from "../../../android-appbot/mcp-bridge/wkappbot-mcp-bridge.mjs";
+import { createHmac, randomBytes } from "node:crypto";
+import { saveToken, forward } from "../../../android-appbot/mcp-bridge/wkappbot-mcp-bridge.mjs";
+
+const BASE = (process.env.APPBOT_GATEWAY || "https://wkappbot-mcp.kiexpert.workers.dev").replace(/\/$/, "");
+// Mint here (same signing as the bridge) so the log can show the HTTP status and the gateway's error word.
+// The reason is one of seat.js's fixed lowercase words; the token and the signature are never printed.
+async function mintSeat(file) {
+  const seat = process.env.APPBOT_SEAT_ID, key = process.env.APPBOT_SEAT_KEY;
+  if (!key) { console.log("CENSUS seat-mint FAIL: APPBOT_SEAT_KEY is not set in this repository's secrets"); return null; }
+  if (!seat) { console.log("CENSUS seat-mint FAIL: APPBOT_SEAT_ID is empty"); return null; }
+  const stamp = String(Date.now()), nonce = randomBytes(16).toString("hex");
+  const sig = createHmac("sha256", key).update(`seat-token:v1:${stamp}:${nonce}:${seat}`).digest("hex");
+  let res;
+  try {
+    res = await fetch(BASE + "/seat/token", { method: "POST", signal: AbortSignal.timeout(30000),
+      headers: { "x-appbot-time": stamp, "x-appbot-nonce": nonce, "x-appbot-seat": seat, "x-appbot-signature": sig } });
+  } catch (e) { console.log("CENSUS seat-mint FAIL: network " + (e?.name || "error")); return null; }
+  const text = await res.text();
+  let j = null; try { j = JSON.parse(text); } catch {}
+  if (!res.ok || !j?.access_token) {
+    const reason = /^[a-z_]{3,40}$/.test(j?.error || "") ? j.error : "unparsed";
+    console.log(`CENSUS seat-mint FAIL: HTTP ${res.status} reason=${reason}`);
+    return null;
+  }
+  console.log(`CENSUS seat-mint OK: HTTP ${res.status} ttl=${j.expires_in}s`);
+  const tok = { access_token: j.access_token, seat: true, expires_at: Date.now() + j.expires_in * 1000 };
+  saveToken(tok, file);
+  return tok;
+}
 
 const out = process.env.CENSUS_OUT;
 const state = {};
-const tok = await mintSeatToken(process.env.APPBOT_TOKEN_FILE);
-if (!tok) { console.log("CENSUS seat-mint FAIL"); process.exit(2); }
+const tok = await mintSeat(process.env.APPBOT_TOKEN_FILE);
+if (!tok) process.exit(2);
 let id = 0;
 const rpc = async (method, params = {}) => {
   const r = JSON.parse(await forward(JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }), state));
