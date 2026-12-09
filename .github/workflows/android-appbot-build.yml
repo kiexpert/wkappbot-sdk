@@ -430,6 +430,53 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/ec.pem" "$RUNNER_TEMP/core-private.pem" "$RUNNER_TEMP/core-private.b64"
 
+  # Uses CORE_SIGNING_PRIVATE_KEY (dropped once by ensure-core-signing-key): signs the bundled core's manifest exactly as
+  # CoreStore verifies it (ECDSA P-256 over "version|minHostApi|sha256"), then verifies the signature with the PUBLIC key that
+  # is committed in the APK assets, proves a tampered message is refused, and keeps the signed pair as an artifact.
+  sign-core:
+    name: Sign the bundled core and verify it with the committed public key
+    needs: check-release-secret
+    if: needs.check-release-secret.outputs.has_core_key == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CK: ${{ secrets.CORE_SIGNING_PRIVATE_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sign, verify, and prove a tampered message is refused
+        run: |
+          set -eu
+          umask 077
+          A=android-appbot/app/src/main/assets/core
+          printf '%s' "$CK" | base64 -d > "$RUNNER_TEMP/core-private.pem"
+          # The secret must be the private half of the committed public key.
+          openssl ec -in "$RUNNER_TEMP/core-private.pem" -pubout -outform DER 2>/dev/null | base64 -w0 > "$RUNNER_TEMP/derived-pub.txt"
+          [ "$(cat "$RUNNER_TEMP/derived-pub.txt")" = "$(tr -d '[:space:]' < $A/release-pubkey.txt)" ] || { echo "::error::CORE_SIGNING_PRIVATE_KEY does not match the committed release-pubkey.txt"; exit 1; }
+          echo "secret CORE_SIGNING_PRIVATE_KEY matches the committed public key (sha256 prefix $(base64 -d "$RUNNER_TEMP/derived-pub.txt" | sha256sum | cut -c1-16))"
+          ver="$(python3 -c "import json;print(json.load(open('$A/manifest.json'))['version'])")"
+          min="$(python3 -c "import json;print(json.load(open('$A/manifest.json')).get('minHostApi',1))")"
+          sha="$(sha256sum $A/core.js | cut -d' ' -f1)"
+          msg="$ver|$min|$sha"
+          printf '%s' "$msg" | openssl dgst -sha256 -sign "$RUNNER_TEMP/core-private.pem" > "$RUNNER_TEMP/sig.der"
+          { echo '-----BEGIN PUBLIC KEY-----'; tr -d '[:space:]' < $A/release-pubkey.txt | fold -w64; echo; echo '-----END PUBLIC KEY-----'; } > "$RUNNER_TEMP/pub.pem"
+          printf '%s' "$msg" | openssl dgst -sha256 -verify "$RUNNER_TEMP/pub.pem" -signature "$RUNNER_TEMP/sig.der"
+          echo "SIGNED-CORE PROOF: core $ver (minHostApi $min, sha256 prefix ${sha:0:16}) signature verified with the committed public key"
+          if printf '%s' "$msg tampered" | openssl dgst -sha256 -verify "$RUNNER_TEMP/pub.pem" -signature "$RUNNER_TEMP/sig.der" >/dev/null 2>&1; then
+            echo "::error::a tampered message verified"; exit 1
+          fi
+          echo "SIGNED-CORE PROOF: a tampered message is refused"
+          mkdir -p signed-core
+          cp $A/core.js "signed-core/core-$ver.js"
+          printf '{"version":"%s","minHostApi":%s,"sha256":"%s","signature":"%s"}' "$ver" "$min" "$sha" "$(base64 -w0 < "$RUNNER_TEMP/sig.der")" > signed-core/manifest.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-core
+          path: signed-core
+          retention-days: 30
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP/core-private.pem" "$RUNNER_TEMP/derived-pub.txt" "$RUNNER_TEMP/sig.der"
+
   build-release-apk:
     name: Build signed release APK
     needs: [check-release-secret, fetch-cloudflared]
