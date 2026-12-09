@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+# Eye pipe QA (owner order 2026-12-09, "the Eye tick starts the daemon and skill commands go faster through the pipe on every OS").
+# Usage: eye-pipe-timing.sh <wkappbot binary>
+# 1. `eye tick` must exist: a core that answers "Unknown command" is a SKIP (exit 0), never a pass of the feature.
+# 2. Three `skill read on-load` runs with the daemon DOWN (eye shutdown first), then `eye tick` brings it up and three more run.
+#    Every run is timed end to end and runs with WKAPPBOT_PIPE_TRACE=1 so the trace line "[PIPE] route=eye|core cmd=VERB ms=N" is kept.
+# 3. PASS only when every UP run printed route=eye and the median UP time is below the median DOWN time.
+# Tick exit codes: 0 up, 2 busy and skipped, 1 failed. All six timings and every trace line are printed.
+set -u
+BIN="${1:?usage: eye-pipe-timing.sh <wkappbot binary>}"
+
+timed() { # timed <label>: run `skill read on-load`, print "TIMING <label> ms=N rc=R" and the PIPE trace line it wrote
+  python3 - "$BIN" "$1" <<'PY'
+import os, subprocess, sys, time
+bin_, label = sys.argv[1], sys.argv[2]
+env = dict(os.environ, WKAPPBOT_PIPE_TRACE="1")
+t = time.perf_counter()
+p = subprocess.run([bin_, "skill", "read", "on-load"], env=env, capture_output=True, text=True, timeout=120)
+ms = int((time.perf_counter() - t) * 1000)
+trace = [l for l in (p.stderr or "").splitlines() if l.startswith("[PIPE]")]
+print("TIMING %s ms=%d rc=%d" % (label, ms, p.returncode))
+print("TRACE %s %s" % (label, trace[-1] if trace else "(no [PIPE] line)"))
+PY
+}
+
+out="$("$BIN" eye tick 2>&1)"; rc=$?
+echo "eye tick probe: rc=$rc"; printf '%s\n' "$out" | head -5
+case "$out" in
+  *"Unknown command"*|*"unknown command"*) echo "SKIP eye verb absent on this core (answers Unknown command); the harness skips the tick the same way"; exit 0;;
+esac
+[ "$rc" = 0 ] || [ "$rc" = 2 ] || { echo "FAIL eye tick exit code $rc (0 up, 2 busy, 1 failed)"; exit 1; }
+
+echo "--- daemon DOWN"
+"$BIN" eye shutdown >/dev/null 2>&1; sleep 2
+down_ms=()
+for i in 1 2 3; do l="$(timed down$i)"; echo "$l"; down_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')"); done
+
+echo "--- daemon UP (eye tick)"
+"$BIN" eye tick; echo "eye tick rc=$?"; sleep 3
+up_ms=(); up_routes=0
+for i in 1 2 3; do
+  l="$(timed up$i)"; echo "$l"
+  up_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')")
+  printf '%s\n' "$l" | grep -q 'route=eye' && up_routes=$((up_routes+1))
+done
+
+med() { printf '%s\n' "$@" | sort -n | sed -n 2p; }
+md="$(med "${down_ms[@]}")"; mu="$(med "${up_ms[@]}")"
+echo "RESULT eye-pipe: down median ${md} ms, up median ${mu} ms, up runs with route=eye: ${up_routes}/3"
+[ "$up_routes" = 3 ] || { echo "FAIL: not every UP run printed route=eye"; exit 1; }
+[ "$mu" -lt "$md" ] || { echo "FAIL: the UP runs are not faster than the DOWN runs"; exit 1; }
+echo "PASS eye pipe is faster with the daemon up on every run route=eye"

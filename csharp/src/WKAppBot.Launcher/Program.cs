@@ -742,8 +742,10 @@ partial class Program
             if (isFileMutation && eyeTimeoutMs <= 0) eyeTimeoutMs = 30_000;
             int firstOutputMs = isFirstOutputGuardCmd && !isFileMutation ? 100 : 0; // 100ms first-output guard -> Core fallback
             prof($"Eye pipe attempt cmd={cmd}");
+            _pipeTraceCmd = cmd;
             if (EyeCmdPipeClient.TryDelegate(relayArgs, out int code, eyeTimeoutMs, eyeTimeoutExit, firstOutputMs))
             {
+                _pipeTraceRoute = "eye";
                 prof("Eye pipe: delegated");
                 // Placement was already triggered at init time (TryTrackMyCdpAccess → TryMoveWebBotNearCaller).
                 // Stage 2/3 watcher (MyCdpContext.Stage23.cs) handles post-CDP-connect re-validation.
@@ -755,6 +757,7 @@ partial class Program
                 return code; // unreachable
             }
             prof("Eye pipe: unavailable, falling back to Core");
+            _pipeTraceRoute = "core";
 
             if (onlyEye)
             {
@@ -1271,8 +1274,28 @@ partial class Program
         return 0; // unreachable
     }
 
+    // WKAPPBOT_PIPE_TRACE=1: one stderr line per routed call, "[PIPE] route=eye|core cmd=VERB ms=N" (QA proof that a command
+    // went through the Eye pipe and how long the launcher took end to end). Only commands that attempt the Eye pipe set a route.
+    static readonly long _pipeTraceT0 = System.Diagnostics.Stopwatch.GetTimestamp();
+    static string? _pipeTraceRoute, _pipeTraceCmd;
+
+    static void EmitPipeTrace()
+    {
+        try
+        {
+            if (_pipeTraceRoute == null || Environment.GetEnvironmentVariable("WKAPPBOT_PIPE_TRACE") != "1") return;
+            var ms = (long)System.Diagnostics.Stopwatch.GetElapsedTime(_pipeTraceT0).TotalMilliseconds;
+            // The launcher captures stderr into a buffer that is shown only on error; the trace goes to the real stderr.
+            var w = _originalStderr ?? Console.Error;
+            w.WriteLine($"[PIPE] route={_pipeTraceRoute} cmd={_pipeTraceCmd} ms={ms}");
+            w.Flush();
+        }
+        catch { }
+    }
+
     static void TerminateSelf(uint code)
     {
+        EmitPipeTrace();
         ChromeProfileSync.WaitForPendingSync();
         TerminateProcess(GetCurrentProcess(), code);
     }
