@@ -1,5 +1,5 @@
 name: Harness QA (Windows + macOS)
-# Bare-name acceptance rerun against kih main 86e4d8d2 (PR 662: PATH fix for Agent, wkhippo, wkroot); this push reruns the web-install and harness legs.
+# Bare-name acceptance rerun against kih main 1e270f70 (Pages harness version 7a9bc27f, built 2026-12-09T04:19Z); this push reruns the web-install and harness legs.
 
 # Runs the harness repo's own self-tests on Windows and macOS runners, so a harness change made on a
 # Linux cloud VM is proven on the owner's two desktop platforms too. On macOS the Bash self-tests run a
