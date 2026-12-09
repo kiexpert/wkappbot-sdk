@@ -327,8 +327,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "25" ] || { echo "FAIL: expected 25 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "30" ] || { echo "FAIL: expected 30 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -337,12 +337,12 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","kakao_rooms","kakao_read","kakao_files","saf_stat"))
     if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 25 MCP tools advertise required security annotations")
+print("PASS: all 30 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -442,7 +442,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, 25 tools with token, /health ok and token-free"
+echo "PASS: 401 without token, 30 tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
@@ -1012,6 +1012,69 @@ echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-gran
 PERM_OUT="$(mcp_tool perm_status '{}')"
 printf '%s' "$PERM_OUT" | grep -q '"notifications"' || { echo "FAIL: perm_status lacks notifications: $PERM_OUT"; exit 1; }
 echo "PASS: perm_status lists runtime permissions"
+
+# --- Owner order 2026-12-09: read-only KakaoTalk tools proven on a stand-in app that carries com.kakao.talk (never the real app) ---
+SAF_ST="$(mcp_tool saf_stat '{"label":"documents","path":"appbot/saf-proof.txt"}')"
+echo "saf_stat -> $SAF_ST"
+WANT_SHA="$(printf '%s' 'saf proof ok' | sha256sum | cut -d' ' -f1)"
+printf '%s' "$SAF_ST" | grep -q "\"sha256\":\"$WANT_SHA\"" || { echo "FAIL: saf_stat sha256 does not match the file content"; exit 1; }
+printf '%s' "$SAF_ST" | grep -Eq '"modified":[0-9]{10,}' || { echo "FAIL: saf_stat has no last-modified date"; exit 1; }
+echo "PASS: saf_stat returns size, last-modified and the exact sha256 of the file"
+KK_REFUSED="$(mcp_tool kakao_rooms '{}')"
+echo "kakao_rooms with no KakaoTalk window -> $KK_REFUSED"
+printf '%s' "$KK_REFUSED" | grep -q '"error":"no_window"' || { echo "FAIL: kakao_rooms must refuse with no_window while KakaoTalk is not open"; exit 1; }
+echo "PASS: kakao_rooms refuses with a stated reason when KakaoTalk has no window"
+KFIX="$(ls fixture/*.apk 2>/dev/null | head -n 1)"
+[ -n "$KFIX" ] || { echo "FAIL: the KakaoTalk stand-in APK is missing"; exit 1; }
+adb install -r "$KFIX" >/dev/null
+adb shell am start -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen rooms >/dev/null
+sleep 4
+KK_ROOMS="$(mcp_tool kakao_rooms '{"limit":5}')"
+echo "kakao_rooms -> $KK_ROOMS" | cut -c1-400
+printf '%s' "$KK_ROOMS" | grep -q '"ok":true' || { echo "FAIL: kakao_rooms did not read the chat list"; exit 1; }
+printf '%s' "$KK_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_rooms is missing the first room"; exit 1; }
+printf '%s' "$KK_ROOMS" | grep -q 'last message 1' || { echo "FAIL: kakao_rooms is missing the last-message text"; exit 1; }
+echo "PASS: kakao_rooms reads the chat list rows (title, last message, time)"
+adb shell am start -S -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen chat >/dev/null
+sleep 4
+KK_READ="$(mcp_tool kakao_read '{"pages":2}')"
+echo "kakao_read -> $KK_READ" | cut -c1-300
+printf '%s' "$KK_READ" | grep -q '"ok":true' || { echo "FAIL: kakao_read did not read the chat"; exit 1; }
+printf '%s' "$KK_READ" | grep -q 'message 60' || { echo "FAIL: kakao_read is missing the newest message"; exit 1; }
+KK_N="$(printf '%s' "$KK_READ" | python3 -c 'import json,sys; print(json.load(sys.stdin)["count"])')"
+echo "kakao_read count=$KK_N"
+echo "PASS: kakao_read returns the open chat's messages (count $KK_N)"
+KK_FILES="$(mcp_tool kakao_files '{}')"
+echo "kakao_files -> $KK_FILES" | cut -c1-300
+printf '%s' "$KK_FILES" | grep -q '"ok":true' || { echo "FAIL: kakao_files must answer ok with what it can see"; exit 1; }
+printf '%s' "$KK_FILES" | grep -q '"limits"' || { echo "FAIL: kakao_files must state its limits"; exit 1; }
+echo "PASS: kakao_files lists what is reachable and states what is not"
+# Off-screen launch (owner order 2026-12-09): the outcome on this emulator is recorded either way; both answers must be definitive.
+adb shell am force-stop com.kakao.talk || true
+sleep 2
+KK_OPEN="$(mcp_tool kakao_open '{"fallback":false}')"
+echo "KAKAO-OFFSCREEN kakao_open fallback=false -> $KK_OPEN"
+if printf '%s' "$KK_OPEN" | grep -q '"ok":true'; then
+  sleep 3
+  KK_OFF_ROOMS="$(mcp_tool kakao_rooms '{"limit":2}')"
+  echo "kakao_rooms on the off-screen display -> $KK_OFF_ROOMS" | cut -c1-300
+  printf '%s' "$KK_OFF_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_open reported an off-screen window but kakao_rooms cannot read it"; exit 1; }
+  echo "PASS: KakaoTalk stand-in opened on an off-screen virtual display and read through the Accessibility service"
+else
+  printf '%s' "$KK_OPEN" | grep -q '"error":"offscreen_refused"' || { echo "FAIL: kakao_open must either succeed or return offscreen_refused with the refusal text"; exit 1; }
+  printf '%s' "$KK_OPEN" | grep -q '"refusal":"[^"]' || { echo "FAIL: the refusal text is empty"; exit 1; }
+  echo "PASS: off-screen launch refused by Android with its exact refusal text (recorded above); fallback not requested"
+  adb shell am force-stop com.kakao.talk || true
+  KK_FB="$(mcp_tool kakao_open '{}')"
+  echo "KAKAO-OFFSCREEN kakao_open fallback=true -> $KK_FB"
+  printf '%s' "$KK_FB" | grep -q '"fallback":"opened on the main screen"' || { echo "FAIL: the fallback did not open KakaoTalk on the main screen"; exit 1; }
+  sleep 3
+  KK_FB_ROOMS="$(mcp_tool kakao_rooms '{"limit":2}')"
+  printf '%s' "$KK_FB_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: after the fallback kakao_rooms cannot read the main-screen window: $KK_FB_ROOMS"; exit 1; }
+  echo "PASS: the fallback opens KakaoTalk on the main screen and kakao_rooms reads it"
+fi
+adb shell pm uninstall com.kakao.talk >/dev/null || true
+adb shell input keyevent KEYCODE_HOME || true
 
 # --- Core proof: start on core A, publish B and switch with no reinstall, refuse a corrupt C, a bad signature, a failing selftest, a too-new host API ---
 CORE_PORT=8098

@@ -76,6 +76,35 @@ class AppBotA11yService : AccessibilityService() {
      * Enforce both depth and total-node budgets to avoid unbounded Binder
      * traversal. Results remain behind the owner's authorized MCP token.
      */
+    /** Root of the first window of [pkg] this service can read: the active window when it matches, else any window on any display. */
+    fun rootOfPackage(pkg: String): AccessibilityNodeInfo? {
+        rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }?.let { return it }
+        for (w in allWindows()) {
+            val r = w.root ?: continue
+            if (r.packageName?.toString() == pkg) return r
+        }
+        return null
+    }
+
+    /** Windows of every display the service can see (API 30+), else the default display's. */
+    fun allWindows(): List<android.view.accessibility.AccessibilityWindowInfo> =
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val all = windowsOnAllDisplays
+            (0 until all.size()).flatMap { all.valueAt(it) }
+        } else windows
+
+    /** Display id of the first window of [pkg], or null when no window of it is visible to the service. */
+    fun displayOfPackage(pkg: String): Int? {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val all = windowsOnAllDisplays
+            for (i in 0 until all.size()) {
+                if (all.valueAt(i).any { it.root?.packageName?.toString() == pkg }) return all.keyAt(i)
+            }
+            return null
+        }
+        return if (windows.any { it.root?.packageName?.toString() == pkg }) 0 else null
+    }
+
     fun dumpTree(maxDepth: Int = 32): JSONObject {
         val root = rootInActiveWindow ?: return JSONObject().put("error", "no active window")
         val remaining = intArrayOf(2000)
