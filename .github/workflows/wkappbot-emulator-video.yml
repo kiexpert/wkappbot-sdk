@@ -1,0 +1,133 @@
+name: WKAppBot Android emulator demo
+on:
+  push:
+    branches: [ci/wkappbot-emulator-video]
+    paths: [.github/workflows/wkappbot-emulator-video.yml]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  record:
+    if: github.ref == 'refs/heads/ci/wkappbot-emulator-video'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      SOURCE_RUN: '46279609601'
+    steps:
+      - name: Resolve revision of the verified test APK
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.sha }}
+          path: fixture-source
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-debug-apk
+          path: fixture-source/apk
+          run-id: ${{ env.SOURCE_RUN }}
+          github-token: ${{ github.token }}
+
+      - name: Prepare KVM and fixture-only recording
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown root:kvm /dev/kvm
+          sudo chmod 0666 /dev/kvm
+          command -v ffmpeg
+          command -v ffprobe
+          mkdir -p "$RUNNER_TEMP/wkappbot-demo"
+          cd fixture-source
+          setup=.github/workflows/scripts/android-appbot-mcp-check.sh
+          demo=.github/workflows/scripts/.wkappbot-record.sh
+          # Stop after local startup: never run the later OAuth, remote bridge, or other tools.
+          awk '1; /^[[:space:]]*adb forward tcp:8765 tcp:8765[[:space:]]*$/ {found=1;exit} END{if(!found)exit 1}' "$setup" > "$demo"
+          cat > "$demo.tail" <<'SH'
+          export TOKEN
+          echo SETTINGS > "$RUNNER_TEMP/wkappbot-stage"
+          adb shell am start -W -a android.settings.SETTINGS >/dev/null
+          out="$RUNNER_TEMP/wkappbot-demo"
+          raw="$RUNNER_TEMP/wkappbot-raw.mp4"
+          textfile="$RUNNER_TEMP/wkappbot-caption.txt"
+          # Record the emulator Settings UI only, never token or setup screens.
+          adb shell screenrecord --bit-rate 3500000 --time-limit 12 /sdcard/wkappbot-demo.mp4 >/dev/null 2>&1 &
+          recording=$!
+          echo MCP > "$RUNNER_TEMP/wkappbot-stage"
+          python3 - "$textfile" <<'PY'
+          import json, os, pathlib, sys, time, urllib.request
+
+          def find(query):
+              data = json.dumps({'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'name':'a11y_find','arguments':{'query':query}}}).encode()
+              req = urllib.request.Request('http://127.0.0.1:8765/mcp', data=data,
+                  headers={'Content-Type':'application/json','Authorization':'Bearer '+os.environ['TOKEN']})
+              with urllib.request.urlopen(req, timeout=5) as reply:
+                  result = json.load(reply)['result']
+              if result.get('isError'):
+                  raise RuntimeError('a11y_find returned an error')
+              nodes = json.loads(result['content'][0]['text'])
+              if not isinstance(nodes, list):
+                  raise RuntimeError('expected a node list')
+              return len(nodes)
+
+          for _ in range(5):
+              for q in ('Network & internet', 'Connected devices', 'Apps', 'Settings'):
+                  n = find(q)
+                  if n:
+                      break
+              if n:
+                  break
+              time.sleep(0.5)
+          assert n > 0, 'stock Android Settings returned no known label'
+          missing = find('__wkappbot_review_missing__')
+          assert missing == 0, 'missing-label case returned an unexpected match'
+          pathlib.Path(sys.argv[1]).write_text(
+              'WKAppBot | Android emulator | local MCP\n'
+              f'a11y_find("{q}"): {n} match(es)\n'
+              'a11y_find(nonexistent label): 0 matches\n'
+              'Read-only; no physical phone or ChatGPT OAuth\n', encoding='utf-8')
+          PY
+          echo ENCODE > "$RUNNER_TEMP/wkappbot-stage"
+          wait "$recording"
+          adb pull /sdcard/wkappbot-demo.mp4 "$raw" >/dev/null
+          ffmpeg -nostdin -v error -y -i "$raw" -an \
+            -vf "scale=720:-2,pad=720:ih+148:0:0:black,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:textfile=$textfile:fontsize=22:fontcolor=white:line_spacing=5:x=18:y=h-134" \
+            -c:v libx264 -preset fast -crf 24 -pix_fmt yuv420p -movflags +faststart "$out/WKAppBot-emulator-demo.mp4"
+          ffmpeg -nostdin -v error -i "$out/WKAppBot-emulator-demo.mp4" -f null -
+          ffprobe -v error -show_entries format=duration,size -of json "$out/WKAppBot-emulator-demo.mp4"
+          cp "$textfile" "$out/verified-results.txt"
+          SH
+          cat "$demo.tail" >> "$demo"
+          bash -n "$demo"
+
+      - name: Run the emulator and record actual localhost MCP results
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 420
+          script: cd fixture-source && (bash .github/workflows/scripts/.wkappbot-record.sh > "$RUNNER_TEMP/wkappbot-record-private.log" 2>&1 || { echo "::error::Fixture recording failed at $(cat "$RUNNER_TEMP/wkappbot-stage" 2>/dev/null || echo SETUP). Private setup logs were not uploaded."; exit 1; }) && cat "$RUNNER_TEMP/wkappbot-demo/verified-results.txt"
+
+      - name: Upload verified recording to this workflow run
+        uses: actions/upload-artifact@v4
+        with:
+          name: wkappbot-emulator-demo
+          path: ${{ runner.temp }}/wkappbot-demo/
+          if-no-files-found: error
+          retention-days: 7
