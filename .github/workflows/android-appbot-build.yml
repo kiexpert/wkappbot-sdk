@@ -344,7 +344,8 @@ jobs:
       - name: Refuse to rotate once a public key is committed
         run: |
           set -eu
-          if [ -s android-appbot/app/src/main/assets/core/release-pubkey.txt ]; then
+          # The placeholder file holds a single newline: only real (non-whitespace) content counts as a committed key.
+          if [ -n "$(tr -d '[:space:]' < android-appbot/app/src/main/assets/core/release-pubkey.txt)" ]; then
             echo "::error::A core public key is committed but CORE_SIGNING_PRIVATE_KEY is missing. Restore the original secret; a new key would break every core update."
             exit 1
           fi
