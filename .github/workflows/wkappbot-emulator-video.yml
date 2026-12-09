@@ -48,8 +48,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-          sudo udevadm settle
           test -c /dev/kvm || { echo "::error::KVM device is unavailable after udev setup"; exit 1; }
+          echo "KVM is available"
+          if ! command -v ffmpeg >/dev/null || ! test -f /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf; then
+            sudo apt-get -qq update
+            sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core
+          fi
           command -v ffmpeg
           command -v ffprobe
           mkdir -p "$RUNNER_TEMP/wkappbot-demo"
