@@ -7,7 +7,8 @@ partial class Program
         try
         {
             var allChromeProcs = System.Diagnostics.Process.GetProcessesByName("chrome");
-            var mainBrowserProcs = allChromeProcs.Where(p => {
+            var mainBrowserProcs = allChromeProcs.Where(p =>
+            {
                 try { return p.MainWindowHandle != IntPtr.Zero; }
                 catch { return false; }
             }).ToArray();

@@ -36,10 +36,10 @@ static class LicenseStatus
         // Call 2: latest trusted commit → tier + expiry from commit message
         var (tierStr, cdpExpiry, sudoExpiry) = await GetLicenseAsync(http, user);
 
-        var now         = DateTime.UtcNow;
-        var cdpEnabled  = tierStr != null || perm is "read" or "write" or "admin";
+        var now = DateTime.UtcNow;
+        var cdpEnabled = tierStr != null || perm is "read" or "write" or "admin";
         var sudoEnabled = perm is "write" or "admin";
-        var sudoActive  = sudoEnabled
+        var sudoActive = sudoEnabled
                           && tierStr?.Contains("sudo") == true
                           && (!sudoExpiry.HasValue || sudoExpiry.Value > now);
 
@@ -47,8 +47,8 @@ static class LicenseStatus
         {
             "admin" => "Dev",
             "write" => tierStr?.Contains("sudo") == true ? "Sudo" : "CDP",
-            "read"  => "CDP",
-            _       => tierStr != null ? "CDP (invite pending)" : "Free",
+            "read" => "CDP",
+            _ => tierStr != null ? "CDP (invite pending)" : "Free",
         };
 
         Console.WriteLine($"  User    : @{user}");
@@ -82,22 +82,22 @@ static class LicenseStatus
             var resp = await http.PostAsync("https://api.github.com/graphql",
                 new StringContent(body, System.Text.Encoding.UTF8, "application/json"));
             using var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync());
-            var data  = doc.RootElement.GetProperty("data");
+            var data = doc.RootElement.GetProperty("data");
             var login = data.GetProperty("viewer").GetProperty("login").GetString();
-            var vp    = data.GetProperty("repository").TryGetProperty("viewerPermission", out var vpEl)
+            var vp = data.GetProperty("repository").TryGetProperty("viewerPermission", out var vpEl)
                         ? vpEl.GetString()?.ToLowerInvariant() : null;
             // GraphQL returns ADMIN/WRITE/READ/TRIAGE/MAINTAIN/null
-            var perm  = vp switch { "admin" => "admin", "write" => "write", "read" => "read", _ => "none" };
+            var perm = vp switch { "admin" => "admin", "write" => "write", "read" => "read", _ => "none" };
             return (login, perm);
         }
         catch { return (null, null); }
     }
 
     static readonly HashSet<string> TrustedAuthors = ["kiexpert", "github-actions[bot]"];
-    static readonly System.Text.RegularExpressions.Regex ExpRe  =
+    static readonly System.Text.RegularExpressions.Regex ExpRe =
         new(@"(cdp|sudo)=(\S+)", System.Text.RegularExpressions.RegexOptions.Compiled);
     static readonly System.Text.RegularExpressions.Regex TierRe =
-        new(@"tier=([\w+]+)",    System.Text.RegularExpressions.RegexOptions.Compiled);
+        new(@"tier=([\w+]+)", System.Text.RegularExpressions.RegexOptions.Compiled);
 
     static async Task<(string? tier, DateTime? cdp, DateTime? sudo)> GetLicenseAsync(HttpClient http, string user)
     {
@@ -108,20 +108,20 @@ static class LicenseStatus
             using var doc = JsonDocument.Parse(json);
             if (doc.RootElement.GetArrayLength() == 0) return (null, null, null);
 
-            var c     = doc.RootElement[0];
+            var c = doc.RootElement[0];
             var login = c.TryGetProperty("author", out var a) && a.ValueKind != JsonValueKind.Null
                         ? (a.TryGetProperty("login", out var l) ? l.GetString() ?? "" : "") : "";
-            var name  = c.GetProperty("commit").GetProperty("author").GetProperty("name").GetString() ?? "";
+            var name = c.GetProperty("commit").GetProperty("author").GetProperty("name").GetString() ?? "";
             if (!TrustedAuthors.Contains(login) && !TrustedAuthors.Contains(name))
                 return (null, null, null);
 
-            var msg     = c.GetProperty("commit").GetProperty("message").GetString() ?? "";
+            var msg = c.GetProperty("commit").GetProperty("message").GetString() ?? "";
             var tierStr = TierRe.Match(msg) is { Success: true } tm ? tm.Groups[1].Value : null;
             DateTime? cdp = null, sudo = null;
             foreach (System.Text.RegularExpressions.Match m in ExpRe.Matches(msg))
             {
                 var dt = DateTime.Parse(m.Groups[2].Value, null, System.Globalization.DateTimeStyles.RoundtripKind);
-                if (m.Groups[1].Value == "cdp")  cdp  = dt;
+                if (m.Groups[1].Value == "cdp") cdp = dt;
                 if (m.Groups[1].Value == "sudo") sudo = dt;
             }
             return (tierStr, cdp, sudo);
@@ -160,7 +160,7 @@ static class LicenseStatus
 
     static string FmtRemaining(TimeSpan t)
     {
-        if (t.TotalDays >= 1)  return $"{(int)t.TotalDays}일 {t.Hours}시간";
+        if (t.TotalDays >= 1) return $"{(int)t.TotalDays}일 {t.Hours}시간";
         if (t.TotalHours >= 1) return $"{(int)t.TotalHours}시간 {t.Minutes}분";
         return $"{(int)t.TotalMinutes}분";
     }
@@ -199,9 +199,9 @@ static class LicenseStatus
             p.StartInfo = new System.Diagnostics.ProcessStartInfo("gh", "auth token")
             {
                 RedirectStandardOutput = true,
-                RedirectStandardError  = true,
-                UseShellExecute        = false,
-                CreateNoWindow         = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
             };
             p.Start();
             var tok = p.StandardOutput.ReadToEnd().Trim();

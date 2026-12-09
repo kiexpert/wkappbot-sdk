@@ -1,4 +1,4 @@
-﻿// Stage 2 / Stage 3 placement corrections for post-launch Chrome windows.
+// Stage 2 / Stage 3 placement corrections for post-launch Chrome windows.
 //
 // Architecture
 // ------------
@@ -145,13 +145,13 @@ partial class Program
             // args[0] is __bg-place-chrome, already consumed by Main routing.
             // The Launcher passes the full argv array including the marker,
             // so the offset starts at 1 here.
-            var hwndStr  = args[1];
-            var portStr  = args[2];
-            var lStr     = args[3];
-            var tStr     = args[4];
-            var rStr     = args[5];
-            var bStr     = args[6];
-            var fromCmd  = args.Length > 7 ? args[7] : "";
+            var hwndStr = args[1];
+            var portStr = args[2];
+            var lStr = args[3];
+            var tStr = args[4];
+            var rStr = args[5];
+            var bStr = args[6];
+            var fromCmd = args.Length > 7 ? args[7] : "";
 
             if (!TryParseHexOrDec(hwndStr, out long hwndVal)
                 || !int.TryParse(portStr, out int cdpPort)
@@ -306,7 +306,7 @@ partial class Program
         // racing us; only escalate on true involuntary failures).
         bool isBenignRace =
             trigger == "ws_receive_error" || trigger == "ws_closed" ||
-            trigger == "ws_open_failed"  || trigger == "no_ws_url" ||
+            trigger == "ws_open_failed" || trigger == "no_ws_url" ||
             trigger == "cdp_enable_failed" || trigger == "timeout";
 
         bool shouldFireSuggest = !placementOk
@@ -373,10 +373,10 @@ partial class Program
 
             uint currentDpi = TryGetWindowDpiSafe(chromeHwnd);
             if (currentDpi < MinDpi || currentDpi > MaxDpi) currentDpi = 96;
-            if (callerDpi  < MinDpi || callerDpi  > MaxDpi) callerDpi  = 96;
+            if (callerDpi < MinDpi || callerDpi > MaxDpi) callerDpi = 96;
 
             double currentScale = currentDpi / 96.0;
-            double callerScale  = callerDpi  / 96.0;
+            double callerScale = callerDpi / 96.0;
             bool dpiMatch = currentDpi == callerDpi;
 
             // Read Chrome's actual rect now (after Stage 2 stabilized things).
@@ -390,8 +390,8 @@ partial class Program
 
             // If DPIs match and the rect is close to target, nothing to do.
             int dX = Math.Abs(actual.Left - stage1Target.Left);
-            int dY = Math.Abs(actual.Top  - stage1Target.Top);
-            int dW = Math.Abs(actual.Width  - stage1Target.Width);
+            int dY = Math.Abs(actual.Top - stage1Target.Top);
+            int dW = Math.Abs(actual.Width - stage1Target.Width);
             int dH = Math.Abs(actual.Height - stage1Target.Height);
 
             if (dpiMatch && dX < DeltaThreshold && dY < DeltaThreshold && dW < DeltaThreshold && dH < DeltaThreshold)
@@ -402,9 +402,9 @@ partial class Program
                 GetDwmShadowOffsets(chromeHwnd, out int mL, out int mT, out int mR, out int mB);
                 if (mL > 0 || mT > 0 || mR > 0 || mB > 0)
                 {
-                    int sL2 = stage1Target.Left   - mL;
-                    int sT2 = stage1Target.Top    - mT;
-                    int sW2 = stage1Target.Width  + mL + mR;
+                    int sL2 = stage1Target.Left - mL;
+                    int sT2 = stage1Target.Top - mT;
+                    int sW2 = stage1Target.Width + mL + mR;
                     int sH2 = stage1Target.Height + mT + mB;
                     SetWindowPos(chromeHwnd, IntPtr.Zero, sL2, sT2, sW2, sH2, SWP_NOZORDER | SWP_NOACTIVATE);
                     Console.Error.WriteLine(
@@ -432,7 +432,7 @@ partial class Program
             if (!dpiMatch && callerDpi > 0)
             {
                 double r = (double)currentDpi / (double)callerDpi;
-                newW = (int)Math.Round(stage1Target.Width  * r);
+                newW = (int)Math.Round(stage1Target.Width * r);
                 newH = (int)Math.Round(stage1Target.Height * r);
             }
 
@@ -449,11 +449,11 @@ partial class Program
             // authoritative anchor; fall back to actual only if stage1's
             // monitor cannot be resolved (extreme edge case).
             int cX = stage1Target.Left + Math.Max(1, stage1Target.Width) / 2;
-            int cY = stage1Target.Top  + Math.Max(1, stage1Target.Height) / 2;
+            int cY = stage1Target.Top + Math.Max(1, stage1Target.Height) / 2;
             if (!TryGetWorkArea(cX, cY, out var workArea))
             {
                 cX = actual.Left + Math.Max(1, actual.Width) / 2;
-                cY = actual.Top  + Math.Max(1, actual.Height) / 2;
+                cY = actual.Top + Math.Max(1, actual.Height) / 2;
                 Console.Error.WriteLine(
                     $"[PLACEMENT:STAGE3] stage1Target center ({stage1Target.Left + stage1Target.Width / 2},{stage1Target.Top + stage1Target.Height / 2}) off-monitor -- falling back to actual center for work-area probe");
                 TryGetWorkArea(cX, cY, out workArea);
@@ -467,15 +467,15 @@ partial class Program
             {
                 if (newW > workArea.Right - workArea.Left) newW = workArea.Right - workArea.Left;
                 if (newH > workArea.Bottom - workArea.Top) newH = workArea.Bottom - workArea.Top;
-                if (newL < workArea.Left)              newL = workArea.Left;
-                if (newT < workArea.Top)               newT = workArea.Top;
-                if (newL + newW > workArea.Right)      newL = workArea.Right - newW;
-                if (newT + newH > workArea.Bottom)     newT = workArea.Bottom - newH;
+                if (newL < workArea.Left) newL = workArea.Left;
+                if (newT < workArea.Top) newT = workArea.Top;
+                if (newL + newW > workArea.Right) newL = workArea.Right - newW;
+                if (newT + newH > workArea.Bottom) newT = workArea.Bottom - newH;
             }
 
             var corrected = new RECT { Left = newL, Top = newT, Right = newL + newW, Bottom = newT + newH };
             int correctedDx = corrected.Left - actual.Left;
-            int correctedDy = corrected.Top  - actual.Top;
+            int correctedDy = corrected.Top - actual.Top;
 
             GetDwmShadowOffsets(chromeHwnd, out int sL, out int sT, out int sR, out int sB);
             SetWindowPos(chromeHwnd, IntPtr.Zero, newL - sL, newT - sT, newW + sL + sR, newH + sT + sB, SWP_NOZORDER | SWP_NOACTIVATE);

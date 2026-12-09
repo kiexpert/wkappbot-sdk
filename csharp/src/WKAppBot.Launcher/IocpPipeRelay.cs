@@ -5,8 +5,8 @@
 // so file-based sentinel is the primary exit mechanism.
 
 using System.Text;
-using STARTUPINFOW = AppBotPipe.STARTUPINFOW;
 using PROCESS_INFORMATION = AppBotPipe.PROCESS_INFORMATION;
+using STARTUPINFOW = AppBotPipe.STARTUPINFOW;
 
 namespace WKAppBot.Launcher;
 
@@ -23,7 +23,7 @@ partial class Program
         System.Collections.Generic.List<(long ms, string msg)>? stderrBuf = null)
     {
         Prof("IOCP: RunCoreDetachedNormal enter");
-        var dir  = System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var dir = System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
         var core = ResolveCoreExe();
         Prof($"IOCP: core={core} exists={System.IO.File.Exists(core)}");
         if (!System.IO.File.Exists(core)) return RunCore(args); // fallback
@@ -32,8 +32,8 @@ partial class Program
         int timeoutSec = 0, timeoutExit = 2;
         for (int i = 0; i < args.Length - 1; i++)
         {
-            if (args[i] == "--timeout"      && int.TryParse(args[i + 1], out var t) && t > 0) timeoutSec  = t;
-            if (args[i] == "--timeout-exit" && int.TryParse(args[i + 1], out var e))           timeoutExit = e;
+            if (args[i] == "--timeout" && int.TryParse(args[i + 1], out var t) && t > 0) timeoutSec = t;
+            if (args[i] == "--timeout-exit" && int.TryParse(args[i + 1], out var e)) timeoutExit = e;
         }
 
         // Build env: current process env minus MSYS2/PTY vars + WKAPPBOT_EXIT_FILE
@@ -193,9 +193,9 @@ partial class Program
         {
             cb = System.Runtime.InteropServices.Marshal.SizeOf<STARTUPINFOW>(),
             dwFlags = STARTF_USESTDHANDLES,
-            hStdInput  = INVALID_HANDLE,
+            hStdInput = INVALID_HANDLE,
             hStdOutput = hClientOut,
-            hStdError  = hClientErr,
+            hStdError = hClientErr,
         };
         // NOTE: Use IntPtr.Zero (inherit parent env) instead of custom envBlock.
         // Environment.SetEnvironmentVariable("WKAPPBOT_EXIT_FILE") was called before this point.
@@ -281,7 +281,7 @@ partial class Program
         // Stderr strategy: passthrough (--stderr) or buffer-only (default)
         Action<byte[], int> writeStderr = showStderr
             ? (buf, len) => { _stderr.Write(buf, 0, len); _stderr.Flush(); }
-            : (buf, len) => { if (stderrBuf != null) lock (stderrBuf) stderrBuf.Add((_sw.ElapsedMilliseconds, System.Text.Encoding.UTF8.GetString(buf, 0, len).TrimEnd())); };
+        : (buf, len) => { if (stderrBuf != null) lock (stderrBuf) stderrBuf.Add((_sw.ElapsedMilliseconds, System.Text.Encoding.UTF8.GetString(buf, 0, len).TrimEnd())); };
         int effectiveTimeoutMs = timeoutSec > 0 ? timeoutSec * 1000 : 0;
 
         // IOCP relay in background thread
@@ -308,7 +308,8 @@ partial class Program
                     ReadFileOv(hPipeErr, bufErr, (uint)bufErr.Length, out _, ref ovRErr);
                 }
             }
-        }) { IsBackground = true, Name = "IOCP-Relay" };
+        })
+        { IsBackground = true, Name = "IOCP-Relay" };
         iocpThread.Start();
 
         // Main thread: poll event + process handle (diagnostic)
