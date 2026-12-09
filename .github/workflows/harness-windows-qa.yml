@@ -1236,6 +1236,38 @@ jobs:
           echo "RESULT $ok/$n"
           [ "$ok" = "$n" ]
 
+      - name: Fresh shell resolves node, bash, wkroot, wkhippo and Agent by bare name (owner 2026-12-09)
+        if: always() && env.LEG_OFF != '1' && matrix.py == 'real'
+        env:
+          KIH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          set +e
+          # Which harness commit the installer under test came from (the published install channel follows kih main).
+          sha="$(git ls-remote "https://x-access-token:${KIH_TOKEN}@github.com/${GITHUB_REPOSITORY_OWNER}/wkappbot-kih.git" refs/heads/main 2>/dev/null | cut -c1-40)"
+          echo "kih main at run time: ${sha:-unknown}"
+          n=0; ok=0
+          tools="node bash wkroot wkhippo Agent"
+          if [ "$RUNNER_OS" = Windows ]; then
+            export FRESH_PATH_WIN="$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('PATH','Machine')+';'+[Environment]::GetEnvironmentVariable('PATH','User')")"
+            echo "fresh PATH = registry Machine + User (a new shell sees exactly this)"
+            for t in $tools; do
+              p="$(powershell -NoProfile -Command "\$env:PATH=\$env:FRESH_PATH_WIN; (Get-Command $t -ErrorAction SilentlyContinue | Select-Object -First 1).Source" 2>/dev/null | tr -d '\r')"
+              n=$((n+1))
+              if [ -n "$p" ]; then
+                if [ "$t" = bash ] && ! printf '%s' "$p" | grep -qi 'git'; then echo "  FAIL bash resolves to $p, not Git Bash"; else ok=$((ok+1)); echo "  PASS $t -> $p"; fi
+              else echo "  FAIL $t -> MISSING"; fi
+            done
+          else
+            if [ "$RUNNER_OS" = macOS ]; then sh_cmd='zsh -ilc'; else sh_cmd='bash -lc'; fi
+            for t in $tools; do
+              p="$(env -i HOME="$FRESH_HOME" PATH="/usr/bin:/bin:/usr/sbin:/sbin" $sh_cmd "command -v $t" 2>/dev/null | tail -1)"
+              n=$((n+1))
+              if [ -n "$p" ]; then ok=$((ok+1)); echo "  PASS $t -> $p"; else echo "  FAIL $t -> MISSING"; fi
+            done
+          fi
+          echo "RESULT bare-name $ok/$n ($RUNNER_OS)"
+          [ "$ok" = "$n" ]
+
       - name: Respawn this leg on a fresh runner (network down; capped at 2 respawns, the third is a real red)
         if: always() && env.NET_DOWN == '1'
         shell: bash
