@@ -2,8 +2,11 @@ package kr.kivilab.appbot
 
 import android.app.Instrumentation
 import android.content.Intent
+import android.graphics.Rect
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
@@ -84,7 +87,8 @@ internal class SkillSafPickerProof(private val inst: Instrumentation) {
         waitStatus("No local edit yet")
         appClick("Choose backup file and preview restore")
         pickerClick(FOLDER)
-        pickerClick(file)
+        check(file.matches(Regex("WKAppBot-skill-[A-Za-z0-9-]+[.]json")))
+        pickerClick(file, documentTouch = true)
         waitStatus("Preview only. Apply to commit.")
         check(history.load(ID) == null) { "Preview wrote a revision" }
         appClick("Apply conflict-free preview")
@@ -158,21 +162,60 @@ internal class SkillSafPickerProof(private val inst: Instrumentation) {
         }) { "Expected lab status $needle; saw $observed" }
     }
 
-    private fun pickerClick(label: String) {
+    private fun pickerClick(label: String, documentTouch: Boolean = false) {
+        var observed = "no active window"
         check(waitUntil {
             val root = inst.uiAutomation.rootInActiveWindow ?: return@waitUntil false
             val packageName = root.packageName?.toString().orEmpty()
+            observed = "active package=$packageName"
             if (!packageName.endsWith(".documentsui")) return@waitUntil false
-            root.findAccessibilityNodeInfosByText(label).any { node ->
-                if ((node.text?.toString()?.equals(label, ignoreCase = true) == true ||
-                    node.contentDescription?.toString()?.equals(label, ignoreCase = true) == true) &&
-                    node.isVisibleToUser && node.isEnabled) {
-                    generateSequence<AccessibilityNodeInfo>(node) { it.parent }.take(5).any {
-                        it.isEnabled && it.isClickable && it.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                    }
-                } else false
+            val candidates = root.findAccessibilityNodeInfosByText(label).filter { node ->
+                (node.text?.toString()?.equals(label, ignoreCase = !documentTouch) == true ||
+                    node.contentDescription?.toString()?.equals(label, ignoreCase = !documentTouch) == true) &&
+                    node.isVisibleToUser
             }
-        }) { "DocumentsUI control unavailable: $label" }
+            observed += "; exact visible=${candidates.size}; enabled=${candidates.count { it.isEnabled }}"
+            if (documentTouch) {
+                // DocumentsUI directory cards open through its RecyclerView gesture listener.
+                // Touch only the exact unique visible and enabled file title; never guess a tile.
+                val node = candidates.singleOrNull()?.takeIf { it.isEnabled } ?: return@waitUntil false
+                val bounds = Rect().also { node.getBoundsInScreen(it) }
+                if (bounds.isEmpty) return@waitUntil false
+                return@waitUntil touchCenter(bounds)
+            }
+            candidates.filter { it.isEnabled }.any { node ->
+                generateSequence<AccessibilityNodeInfo>(node) { it.parent }.take(5).any {
+                    it.isEnabled && it.isClickable && it.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                }
+            }
+        }) { "DocumentsUI control unavailable: $label ($observed; ${pickerSummary()})" }
+    }
+
+    private fun touchCenter(bounds: Rect): Boolean {
+        val time = SystemClock.uptimeMillis()
+        fun send(action: Int): Boolean {
+            val event = MotionEvent.obtain(time, SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            return try { inst.uiAutomation.injectInputEvent(event, true) } finally { event.recycle() }
+        }
+        return send(MotionEvent.ACTION_DOWN) && send(MotionEvent.ACTION_UP)
+    }
+
+    private fun pickerSummary(): String {
+        val root = inst.uiAutomation.rootInActiveWindow ?: return "no accessibility root"
+        if (!root.packageName.toString().endsWith(".documentsui")) return "not DocumentsUI"
+        val queue = java.util.ArrayDeque<AccessibilityNodeInfo>().apply { add(root) }
+        val labels = mutableListOf<String>()
+        repeat(80) {
+            val node = queue.pollFirst() ?: return labels.take(22).joinToString(" | ")
+            if (node.isVisibleToUser) {
+                val label = (node.text ?: node.contentDescription)?.toString()?.take(120)
+                if (!label.isNullOrBlank()) labels += "$label (enabled=${node.isEnabled})"
+                for (index in 0 until node.childCount) node.getChild(index)?.let(queue::add)
+            }
+        }
+        return labels.take(22).joinToString(" | ")
     }
 
     private fun descendants(view: View): List<View> =
