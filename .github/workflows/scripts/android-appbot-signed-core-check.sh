@@ -36,20 +36,26 @@ PY
 }
 # The Inspector is a local debug-only app experiment. Release Settings are unaffected.
 verify_debug_inspector() {
-  local width height coords
+  local width height x
   read -r width height < <(adb shell wm size | tail -1 | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/' | tr -d '\r')
+  x="$((width*19/20))"
+  # Scroll in the outer Settings gutter, not inside the selectable HTML viewport.
+  inspect_swipe() {
+    if [[ "$1" == up ]]; then
+      adb shell input swipe "$x" "$((height*3/4))" "$x" "$((height/3))" 250
+    else
+      adb shell input swipe "$x" "$((height/3))" "$x" "$((height*3/4))" 250
+    fi
+  }
   find_inspect() {
     local id="$1" direction="$2" coords
     for _ in {1..8}; do
       snapshot
       coords="$(location_for "$id")"
       if [[ -n "$coords" ]]; then adb shell input tap $coords; return 0; fi
-      if [[ "$direction" == up ]]; then
-        adb shell input swipe "$((width/2))" "$((height*3/4))" "$((width/2))" "$((height/3))" 250
-      else
-        adb shell input swipe "$((width/2))" "$((height/3))" "$((width/2))" "$((height*3/4))" 250
-      fi
+      inspect_swipe "$direction"
     done
+    echo "FAIL: Inspector control did not become visible: $id" >&2
     all_ids
     return 1
   }
@@ -71,7 +77,7 @@ assert "REDACTED_LOCAL_FIXTURE" not in html
 print(count[1])
 INSPECT
       then return 0; fi
-      adb shell input swipe "$((width/2))" "$((height*3/4))" "$((width/2))" "$((height/3))" 250 >/dev/null
+      inspect_swipe up >/dev/null
     done
     return 1
   }
@@ -103,12 +109,10 @@ print(ids[-1] if ids else "")
 ')"
   [[ -n "$display" ]]
   adb shell am start --display "$display" -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen window-proof >/dev/null
-  adb shell am start -W --display 0 -n "$pkg/kr.kivilab.appbot.MainActivity" >/dev/null
+  # Recreate the activity to reset the Settings/Inspector scroll state and the previous report.
+  # Don't stop the package: its accessibility service needs to remain connected.
+  adb shell am start -W --activity-clear-task --activity-new-task --display 0 -n "$pkg/kr.kivilab.appbot.MainActivity" >/dev/null
   sleep 2
-  # Re-enter Settings so the previous long HTML sample isn't left in the viewport.
-  snapshot
-  coords="$(location_for settings_back_button)"
-  if [[ -n "$coords" ]]; then adb shell input tap $coords; fi
   find_inspect home_settings_button up
   find_inspect window_inspect_lab_open up
   find_inspect window_inspect_load_windows up
@@ -121,15 +125,22 @@ print(ids[-1] if ids else "")
   for _ in {1..9}; do
     snapshot
     if python3 - "$ui" <<'LIVEINSPECT'
-import sys, xml.etree.ElementTree as ET
+import re, sys, xml.etree.ElementTree as ET
 rows={n.get("resource-id","").split(":id/")[-1]: n.get("text","") for n in ET.parse(sys.argv[1]).iter("node")}
 assert "선택한 실제 창" in rows.get("window_inspect_source","")
 html=rows.get("window_inspect_html","")
-assert 'data-id="android:id/button1"' in html and 'data-rel="target"' in html and "data-bounds=" in html
-assert "WKAppBot window fixture ready" in html
+match = re.search(r'<button\b([^>]*)>[^<]*WKAppBot window fixture ready[^<]*</button>', html)
+assert match, html[:500]
+attrs = match[1]
+assert 'data-id="android:id/button1"' in attrs and 'data-rel="target"' in attrs, attrs
+bounds = re.search(r'data-bounds="(-?\d+),(-?\d+),(-?\d+),(-?\d+)"', attrs)
+assert bounds, attrs
+left, top, right, bottom = map(int, bounds.groups())
+assert 0 <= left < right <= 1024 and 0 <= top < bottom <= 768, bounds[0]
+print("Exact fixture button bounds: " + bounds[0])
 LIVEINSPECT
     then seen=1; break; fi
-    adb shell input swipe "$((width/2))" "$((height*3/4))" "$((width/2))" "$((height/3))" 250
+    inspect_swipe up
   done
   [[ "$seen" = 1 ]] || { echo "FAIL: app Inspector did not render its actual selected secondary window"; return 1; }
   echo "PASS: native app Inspector inspected the actual secondary-display window with the correct target and bounds"

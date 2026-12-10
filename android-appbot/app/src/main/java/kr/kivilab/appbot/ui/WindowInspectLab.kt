@@ -155,7 +155,9 @@ internal fun WindowInspectLab() {
             report?.let { r ->
                 Text(r.bytes.toString() + "바이트 · 생략 " + r.omitted + "개", modifier = Modifier.testTag("window_inspect_report"))
                 SelectionContainer {
-                    Text(r.html, fontFamily = FontFamily.Monospace, modifier = Modifier.testTag("window_inspect_html"))
+                    Column(Modifier.fillMaxWidth(0.9f).heightIn(max = 180.dp).verticalScroll(rememberScrollState())) {
+                        Text(r.html, fontFamily = FontFamily.Monospace, modifier = Modifier.testTag("window_inspect_html").fillMaxWidth())
+                    }
                 }
             }
             screenshot?.let { Image(it.asImageBitmap(), contentDescription = "선택한 앱의 원본 창", modifier = Modifier.fillMaxWidth()) }
