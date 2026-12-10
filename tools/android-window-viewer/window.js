@@ -3,6 +3,9 @@ const $ = id => document.getElementById(id);
 const status = $("status"), pick = $("pick"), live = $("live"), image = $("frame"), list = $("buttons");
 const nonce = document.querySelector('meta[name="wk-session"]').content;
 let windows = [], key = null, generation = 0, busy = false;
+image.addEventListener("load", () => {
+  if (!image.hidden && image.naturalWidth > 0) image.dataset.decoded = "yes";
+});
 async function api(method, data = {}) {
   const r = await fetch("/api/" + method, {
     method: "POST", cache: "no-store", credentials: "same-origin",
@@ -19,6 +22,7 @@ function controls(enabled) {
 }
 function clearFrame() {
   image.hidden = true;
+  delete image.dataset.decoded;
   image.removeAttribute("src");
   $("empty").hidden = false;
 }
@@ -52,8 +56,8 @@ async function update(pixelsOnly = false) {
       status.textContent = "화면을 가져오지 못했어요: " + (data.frameError || "이미지가 없어요.");
       return;
     }
-    image.src = "data:image/png;base64," + data.png;
     image.hidden = false;
+    image.src = "data:image/png;base64," + data.png;
     $("empty").hidden = true;
     status.textContent = active.packageName + " · " + data.width + "×" + data.height + " · 미리보기";
   } catch (error) { if (id === generation) failed(error.message); }

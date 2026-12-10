@@ -21,13 +21,13 @@ def run():
             page.select_option("#pick", "0")
             expect(page.get_by_role("button", name="대상 버튼")).to_be_visible()
             expect(page.locator("#frame")).to_be_visible()
-            page.wait_for_function("document.querySelector('#frame').naturalWidth===1")
+            expect(page.locator("#frame")).to_have_attribute("data-decoded", "yes")
             assert fixture.mobile.clicked == 0
-            with page.expect_response(lambda rsp: rsp.url.endswith("/api/click")) as click:
-                page.get_by_role("button", name="대상 버튼").click()
+            with page.expect_response(lambda rsp: rsp.url.endswith("/api/view")):
+                with page.expect_response(lambda rsp: rsp.url.endswith("/api/click")) as click:
+                    page.get_by_role("button", name="대상 버튼").click()
             assert click.value.json()["ok"] is True and fixture.mobile.clicked == 1
-            # Wait for the view refresh following the confirmed manual action to finish.
-            page.wait_for_function("busy === false")
+            expect(page.get_by_role("button", name="대상 버튼")).to_be_visible()
             fixture.mobile.secure = True
             page.get_by_role("button", name="새로고침").click()
             expect(page.locator("#status")).to_contain_text("android_protected_window")
