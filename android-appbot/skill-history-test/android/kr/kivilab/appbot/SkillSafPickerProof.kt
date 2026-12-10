@@ -45,7 +45,7 @@ internal class SkillSafPickerProof(private val inst: Instrumentation) {
         appClick("Commit local edit")
         waitStatus("Automatic backup created and verified")
         val first = snapshotNames()
-        check(first.size == 1)
+        check(first.size == 1) { "Expected one verified snapshot; found ${first.size}" }
         val firstHead = history.load(ID)?.head
 
         // Identical commit remains the same head and cannot create another document.
@@ -103,10 +103,25 @@ internal class SkillSafPickerProof(private val inst: Instrumentation) {
             DocumentsContract.getTreeDocumentId(it.uri) == "primary:Documents/$FOLDER"
     }?.uri
 
-    private fun snapshotNames(): Set<String> =
-        inst.uiAutomation.executeShellCommand("find /sdcard/Documents/$FOLDER -type f -name 'WKAppBot-skill-*.json' | sort | xargs -r sha256sum")
-            .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().use { reader -> reader.readLines() } }
-            .filter { it.contains("/WKAppBot-skill-") && it.endsWith(".json") }.toSet()
+    private fun snapshotNames(): Set<String> {
+        // Android 14 UiAutomation launches Runtime.exec directly: shell pipes and globbing do not run.
+        val folder = "/sdcard/Documents/$FOLDER"
+        check(shellLines("ls -ld $folder").singleOrNull()?.endsWith(folder) == true) { "Synthetic Documents folder inaccessible" }
+        val filenames = shellLines("ls -1 $folder")
+            .filter { it.startsWith("WKAppBot-skill-") && it.endsWith(".json") }
+        return filenames.map { name ->
+            check(name.matches(Regex("WKAppBot-skill-[A-Za-z0-9-]+[.]json"))) { "Unexpected snapshot filename" }
+            val hash = shellLines("sha256sum $folder/$name").singleOrNull()
+            check(hash != null && hash.matches(Regex("[a-f0-9]{64} +${Regex.escape("$folder/$name")}"))) {
+                "Cannot hash synthetic snapshot $name"
+            }
+            hash
+        }.toSet()
+    }
+
+    private fun shellLines(command: String): List<String> =
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(command))
+            .bufferedReader().use { it.readLines() }
 
     private fun edit(value: String) {
         inst.runOnMainSync {
