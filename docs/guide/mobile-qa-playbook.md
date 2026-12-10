@@ -5,6 +5,22 @@ recipe names the environment that actually ran it. A debug APK, synthetic fixtur
 simulator run describes that candidate only. For a new change, use the linked workflow as
 a starting point and verify the new commit separately.
 
+## Planned wins (not yet verified)
+
+These are next checks, not success stories or shipping claims. Give each item a specific
+acceptance test. Move it below with an exact run or device record when it passes. When a
+check is blocked, change the test setup or implementation to address the observed cause
+instead of rerunning an unchanged job. Remove a plan if there is no supported route.
+
+| Next win | Proof required before promotion |
+| --- | --- |
+| DeX read-only window inventory | An authorized test lists both displays and the exact app window IDs through the same MCP command, with metadata only. Confirm the secondary app is visible in WindowManager. Report real DeX and emulator evidence separately. |
+| Unfocused video ad skip | With focus deliberately held by a different app, the exact button in the video window receives the node action and no other window is touched. Test focus transitions and a decoy control. |
+| Inspector for a real secondary window | Select a real secondary-display fixture from the Android app, verify its target, bounds, and byte budgets, then port the same checks to CLI output. |
+| Browser view for a real Android window | Over an owner-approved session, render pixels for the selected window and keep semantic controls separate. Verify exact targeting, deliberate control activation, and that capture stops and clears after revocation. |
+| Embedded Git through the Android app | The signed candidate should use its in-app native library for the guarded read verbs, verify identical repository bytes before and after, and reject caller paths, URLs, and unsupported verbs. Record x86_64 emulator and ARM64 device checks separately. |
+| iPhone assistive-switch and Files device proof | Test pairing, wake/reconnect, and next/select with the settings app closed on a real iPhone. Verify Files access and revocation on the chosen provider separately. |
+
 ## Android accessibility and exact targeting
 
 - **Read-only discovery.** Drive a stock Android 34 emulator through the public MCP entry
