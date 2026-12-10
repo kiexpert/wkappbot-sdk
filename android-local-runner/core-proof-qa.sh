@@ -6,3 +6,4 @@ adb install "$apk"
 adb install "$testapk"
 adb shell am instrument -w kr.kivilab.appbot.debug.test/kr.kivilab.appbot.GuardedCoreInstrumentation | tee /tmp/wk-core-guard-proof.log
 grep -qF 'PASS: real bundled QuickJS core version after shell preflight; denied, unsupported and missing hook never call core' /tmp/wk-core-guard-proof.log
+grep -qF 'PASS: public core gate rejects malformed, timeout and compound input with zero dispatches' /tmp/wk-core-guard-proof.log

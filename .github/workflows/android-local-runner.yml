@@ -1,5 +1,6 @@
 name: Android local runner prototype
 on:
+  workflow_call:
   pull_request:
     paths: ["android-local-runner/**", ".github/workflows/android-local-runner.yml"]
 permissions:
@@ -42,4 +43,8 @@ jobs:
           api-level: 34
           arch: x86_64
           disable-animations: true
-          script: bash android-local-runner/emulator-qa.sh && bash android-local-runner/core-proof-qa.sh
+          script: >-
+            bash android-local-runner/emulator-qa.sh &&
+            bash android-local-runner/core-proof-qa.sh &&
+            bash .github/workflows/scripts/android-appbot-signed-core-check.sh
+            android-appbot/app/build/outputs/apk/debug kr.kivilab.appbot.debug

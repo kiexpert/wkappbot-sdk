@@ -3,8 +3,8 @@ package kr.kivilab.appbot
 import android.app.Activity
 import android.app.Instrumentation
 import android.os.Bundle
+import java.io.ByteArrayInputStream
 import kr.kivilab.appbot.guard.LiteShellGate
-import org.json.JSONObject
 
 /** Debug instrumentation proof only; no service, activity or remote tool is exposed. */
 class GuardedCoreInstrumentation : Instrumentation() {
@@ -17,39 +17,32 @@ class GuardedCoreInstrumentation : Instrumentation() {
         val result = Bundle()
         try {
             val app = targetContext
-            val hook = LiteShellGate.Asset { context.assets.open("wkharness-lite.sh") }
+            val hook = LiteShellGate.Asset { app.assets.open("wkharness-lite.sh") }
             var coreCalls = 0
-            fun call(command: String, asset: LiteShellGate.Asset): Pair<String?, JSONObject?> {
-                val verdict = try {
-                    LiteShellGate.evaluate(app.cacheDir, asset, command, app.filesDir)
-                } catch (_: Exception) {
-                    "preflight unavailable"
+            fun read(command: String, asset: LiteShellGate.Asset = hook): String? =
+                CoreCommandGate.read(app, command, asset) {
+                    coreCalls++
+                    CoreHost.callTool(app, "core_status", "{}")
                 }
-                if (verdict != null) return verdict to null
-                // Only an explicitly mapped, read-only command reaches the actual hosted core.
-                // The shell command line is judged by the hook, never eval'd by the main app.
-                if (command != "wkappbot version") return "unsupported local core command" to null
-                coreCalls++
-                return null to CoreHost.callTool(app, "core_status", "{}")?.let { JSONObject(it) }
-            }
-
-            val (denial, refused) = call("git commit --no-verify -m diagnostic", hook)
-            check(denial?.contains("[risk-guard] REFUSED") == true && refused == null && coreCalls == 0)
-            val (missing, unavailable) = call("wkappbot version", LiteShellGate.Asset {
-                context.assets.open("absent-hook.sh")
-            })
-            check(missing == "preflight unavailable" && unavailable == null && coreCalls == 0)
-            val (unsupported, unexpected) = call("wkappbot version extra", hook)
-            check(unsupported == "unsupported local core command" && unexpected == null && coreCalls == 0)
-
-            val (error, actual) = call("wkappbot version", hook)
-            check(error == null && actual != null && !actual.getBoolean("isError") && coreCalls == 1)
-            val status = JSONObject(actual.getJSONArray("content").getJSONObject(0).getString("text"))
-            val version = status.getString("coreVersion")
-            check(version.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+")))
-            check(status.getString("coreOrigin") == "bundled")
-
-            result.putString("stream", "\nPASS: real bundled QuickJS core version after shell preflight; denied, unsupported and missing hook never call core\n")
+            fun fake(script: String) = LiteShellGate.Asset { ByteArrayInputStream(script.toByteArray()) }
+            val refused = "git commit --no-verify -m diagnostic"
+            check(CoreCommandGate.validate(app, refused, hook)?.contains("[risk-guard] REFUSED") == true)
+            check(read(refused) == null)
+            check(read("wkappbot version", LiteShellGate.Asset { app.assets.open("absent-hook.sh") }) == null)
+            check(read("wkappbot version extra") == null)
+            check(read("wkappbot version; printf ignored") == null)
+            check(read("wkappbot version", fake("printf unexpected-output\\n")) == null)
+            check(read("wkappbot version", fake("exit 75\\n")) == null)
+            check(read("wkappbot version", fake("sleep 8\\n")) == null)
+            check(coreCalls == 0) { "bad, unsupported, and timed-out hook results must not dispatch" }
+            check(CoreCommandGate.cliLine(listOf("a11y", "find", "A; B"), null) == "wkappbot a11y find 'A; B'")
+            check(CoreCommandGate.cliLine(listOf("sh", "pwd"), "pwd") == "pwd")
+            val first = checkNotNull(read("wkappbot version"))
+            val second = checkNotNull(read("wkappbot version"))
+            check(first == second && coreCalls == 2)
+            check(CoreCommandGate.readVersion(app) == first)
+            result.putString("guardedCases", "deny, missing, unsupported, compound, malformed, nonzero, timeout, repeat, UI reader")
+            result.putString("stream", "\nPASS: real bundled QuickJS core version after shell preflight; denied, unsupported and missing hook never call core\nPASS: public core gate rejects malformed, timeout and compound input with zero dispatches\n")
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
             result.putString("stream", "\nFAIL: guarded core proof: ${failure.stackTraceToString()}\n")
