@@ -226,7 +226,6 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
 @main struct WKSwitchApp: App {
     @StateObject private var link = SwitchLink()
     @State private var mapping = Mapping()
-    @State private var showFiles = false
 
     var body: some Scene {
         WindowGroup {
@@ -278,13 +277,12 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                         Text("화면을 읽으려면 설정 → 손쉬운 사용에서 VoiceOver를 켜세요.")
                     }
                     Section("선택 기능") {
-                        Button("WKAppBot 파일") { showFiles = true }
+                        NavigationLink("WKAppBot 파일") { FileAccessPanel() }
                             .accessibilityIdentifier("files-open")
                             .accessibilityHint("선택한 파일과 폴더를 읽고 복사본을 저장합니다.")
                     }
                 }
                 .navigationTitle("WKAppBot 설정")
-                .sheet(isPresented: $showFiles) { FileAccessPanel() }
                 .onChange(of: link.status) { message in
                     if !link.busy && UIAccessibility.isVoiceOverRunning {
                         UIAccessibility.post(notification: .announcement, argument: message)

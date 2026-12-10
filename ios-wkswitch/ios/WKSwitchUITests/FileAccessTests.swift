@@ -7,44 +7,57 @@ final class FileAccessTests: XCTestCase {
         app.launchEnvironment = ["WKAPPBOT_QA_ID": UUID().uuidString, "WKAPPBOT_QA_MODE": "normal"]
         app.launch()
 
-        let files = app.buttons["files-open"]
+        func element(_ id: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(identifier: id).firstMatch
+        }
+        func assertStatus(_ phrase: String, file: StaticString = #filePath, line: UInt = #line) {
+            let status = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", phrase)).firstMatch
+            XCTAssertTrue(status.waitForExistence(timeout: 10), app.debugDescription, file: file, line: line)
+        }
+
+        let files = element("files-open")
         XCTAssertTrue(app.buttons["scan-device"].waitForExistence(timeout: 15))
         for _ in 0..<3 where !files.isHittable { app.swipeUp() }
         XCTAssertTrue(files.isHittable)
         XCTAssertEqual(files.label, "WKAppBot 파일")
         files.tap()
-        XCTAssertTrue(app.buttons["파일 선택"].waitForExistence(timeout: 12))
-        XCTAssertTrue(app.buttons["폴더 선택"].exists)
+        let chooseFile = element("files-pick-file")
+        XCTAssertTrue(chooseFile.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(chooseFile.label, "파일 선택")
+        XCTAssertEqual(element("files-pick-folder").label, "폴더 선택")
 
-        let fixture = app.buttons["files-fixture"]
+        let fixture = element("files-fixture")
         XCTAssertTrue(fixture.isHittable)
         fixture.tap()
-        let nested = app.buttons["하위 폴더"]
-        XCTAssertTrue(nested.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["외부 링크"].exists)
-        let oversized = app.buttons["too-large.bin"]
+        let nested = element("files-item-하위 폴더")
+        XCTAssertTrue(nested.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(element("files-item-외부 링크").exists)
+        let oversized = element("files-item-too-large.bin")
         XCTAssertTrue(oversized.exists)
         oversized.tap()
-        let failure = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "최대 4MB")).firstMatch
-        XCTAssertTrue(failure.waitForExistence(timeout: 10))
-        XCTAssertFalse(app.buttons["files-export"].exists)
+        assertStatus("최대 4MB")
+        XCTAssertFalse(element("files-export").exists)
 
         nested.tap()
-        let sample = app.buttons["sample.txt"]
-        XCTAssertTrue(sample.waitForExistence(timeout: 10))
+        let sample = element("files-item-sample.txt")
+        XCTAssertTrue(sample.waitForExistence(timeout: 10), app.debugDescription)
         sample.tap()
-        XCTAssertTrue(app.staticTexts["WKAppBot fixture text"].waitForExistence(timeout: 10))
-        let exporter = app.buttons["files-export"]
-        XCTAssertTrue(exporter.exists)
+        let preview = element("files-preview")
+        let exporter = element("files-export")
+        for _ in 0..<3 where !exporter.isHittable { app.swipeUp() }
+        XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(preview.label.contains("WKAppBot fixture text") ||
+                      (preview.value as? String)?.contains("WKAppBot fixture text") == true)
+        XCTAssertTrue(exporter.isHittable)
         XCTAssertEqual(exporter.label, "파일에 복사본 저장")
 
-        let revoke = app.buttons["files-revoke"]
+        let revoke = element("files-revoke")
         for _ in 0..<3 where !revoke.isHittable { app.swipeDown() }
         XCTAssertTrue(revoke.isHittable)
         revoke.tap()
-        XCTAssertTrue(app.staticTexts["선택한 파일 접근을 해제했어요."].waitForExistence(timeout: 10))
+        assertStatus("선택한 파일 접근을 해제했어요.")
         XCTAssertFalse(sample.exists)
         XCTAssertFalse(exporter.exists)
-        XCTAssertFalse(app.staticTexts["WKAppBot fixture text"].exists)
+        XCTAssertFalse(preview.exists)
     }
 }

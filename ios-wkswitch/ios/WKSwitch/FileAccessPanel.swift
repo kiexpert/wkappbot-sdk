@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 struct FileAccessPanel: View {
     private enum Selection: Equatable { case file, folder }
 
-    @Environment(\.dismiss) private var dismiss
     @State private var selection: Selection = .folder
     @State private var picking = false
     @State private var reader: ScopedFileReader?
@@ -18,81 +17,81 @@ struct FileAccessPanel: View {
     @State private var exporting = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                Section("파일 접근") {
-                    Button("파일 선택") { choose(.file) }
-                        .accessibilityHint("파일 앱에서 열 파일 한 개를 고릅니다.")
-                    Button("폴더 선택") { choose(.folder) }
-                        .accessibilityHint("선택한 폴더 아래의 항목만 탐색합니다.")
-                    if reader != nil {
-                        Button("접근 해제") { clear("선택한 파일 접근을 해제했어요.") }
-                            .accessibilityIdentifier("files-revoke")
-                    }
-                    #if DEBUG && targetEnvironment(simulator)
-                    if QADevice.fromEnvironment() != nil {
-                        Button("테스트 폴더 열기") { openFixture() }
-                            .accessibilityIdentifier("files-fixture")
-                    }
-                    #endif
-                    Text(status).accessibilityIdentifier("files-status")
-                    if busy { ProgressView("읽는 중") }
+        Form {
+            Section("파일 접근") {
+                Button("파일 선택") { choose(.file) }
+                    .accessibilityHint("파일 앱에서 열 파일 한 개를 고릅니다.")
+                    .accessibilityIdentifier("files-pick-file")
+                Button("폴더 선택") { choose(.folder) }
+                    .accessibilityHint("선택한 폴더 아래의 항목만 탐색합니다.")
+                    .accessibilityIdentifier("files-pick-folder")
+                if reader != nil {
+                    Button("접근 해제") { clear("선택한 파일 접근을 해제했어요.") }
+                        .accessibilityIdentifier("files-revoke")
                 }
-                if let directory = folders.last {
-                    Section(directory.lastPathComponent) {
-                        if folders.count > 1 {
-                            Button("상위 폴더") { openFolder(Array(folders.dropLast())) }
-                                .disabled(busy)
-                        }
-                        ForEach(entries) { entry in
-                            Button {
-                                if entry.isDirectory { openFolder(folders + [entry.url]) }
-                                else { openFile(entry.url) }
-                            } label: {
-                                Label(entry.name, systemImage: entry.isDirectory ? "folder" : "doc")
-                            }
-                            .accessibilityLabel(entry.name)
-                            .accessibilityHint(entry.isDirectory ? "폴더 열기" : "파일 내용과 복사 메뉴 열기")
+                #if DEBUG && targetEnvironment(simulator)
+                if QADevice.fromEnvironment() != nil {
+                    Button("테스트 폴더 열기") { openFixture() }
+                        .accessibilityIdentifier("files-fixture")
+                }
+                #endif
+                Text(status).accessibilityIdentifier("files-status")
+                if busy { ProgressView("읽는 중") }
+            }
+            if let directory = folders.last {
+                Section(directory.lastPathComponent) {
+                    if folders.count > 1 {
+                        Button("상위 폴더") { openFolder(Array(folders.dropLast())) }
                             .disabled(busy)
-                        }
                     }
-                }
-                if let payload {
-                    Section("파일 내용") {
-                        Text(payload.name).accessibilityAddTraits(.isHeader)
-                        Text(ByteCountFormatter.string(fromByteCount: Int64(payload.data.count), countStyle: .file))
-                        if let preview = payload.preview {
-                            Text(preview).textSelection(.enabled)
-                                .accessibilityIdentifier("files-preview")
-                        } else {
-                            Text("텍스트 미리보기를 지원하지 않는 파일이에요. 복사본은 저장할 수 있어요.")
+                    ForEach(entries) { entry in
+                        Button {
+                            if entry.isDirectory { openFolder(folders + [entry.url]) }
+                            else { openFile(entry.url) }
+                        } label: {
+                            Label(entry.name, systemImage: entry.isDirectory ? "folder" : "doc")
                         }
-                        Button("파일에 복사본 저장") { exporting = true }
-                            .accessibilityHint("파일 앱을 열어 복사본의 위치를 선택합니다.")
-                            .accessibilityIdentifier("files-export")
+                        .accessibilityLabel(entry.name)
+                        .accessibilityIdentifier("files-item-" + entry.name)
+                        .accessibilityHint(entry.isDirectory ? "폴더 열기" : "파일 내용과 복사 메뉴 열기")
+                        .disabled(busy)
                     }
                 }
             }
-            .navigationTitle("WKAppBot 파일")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("닫기") { clear(""); dismiss() } } }
-            .fileImporter(isPresented: $picking,
-                          allowedContentTypes: selection == .folder ? [.folder] : [.item]) { result in
-                do {
-                    let url = try result.get()
-                    clear("")
-                    reader = ScopedFileReader(root: url, isFolder: selection == .folder)
-                    if selection == .folder { openFolder([url]) }
-                    else { openFile(url) }
-                } catch { updateStatus("파일 앱에서 항목을 선택하지 못했어요.") }
-            }
-            .fileExporter(isPresented: $exporting,
-                          document: payload.map { FileCopy(data: $0.data) },
-                          contentType: payload?.type ?? .data,
-                          defaultFilename: copyName) { result in
-                switch result {
-                case .success: updateStatus("복사본을 저장했어요.")
-                case .failure: updateStatus("복사본을 저장하지 못했어요.")
+            if let payload {
+                Section("파일 내용") {
+                    Text(payload.name).accessibilityAddTraits(.isHeader)
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(payload.data.count), countStyle: .file))
+                    if let preview = payload.preview {
+                        Text(preview).textSelection(.enabled)
+                            .accessibilityIdentifier("files-preview")
+                    } else {
+                        Text("텍스트 미리보기를 지원하지 않는 파일이에요. 복사본은 저장할 수 있어요.")
+                    }
+                    Button("파일에 복사본 저장") { exporting = true }
+                        .accessibilityHint("파일 앱을 열어 복사본의 위치를 선택합니다.")
+                        .accessibilityIdentifier("files-export")
                 }
+            }
+        }
+        .navigationTitle("WKAppBot 파일")
+        .fileImporter(isPresented: $picking,
+                      allowedContentTypes: selection == .folder ? [.folder] : [.item]) { result in
+            do {
+                let url = try result.get()
+                clear("")
+                reader = ScopedFileReader(root: url, isFolder: selection == .folder)
+                if selection == .folder { openFolder([url]) }
+                else { openFile(url) }
+            } catch { updateStatus("파일 앱에서 항목을 선택하지 못했어요.") }
+        }
+        .fileExporter(isPresented: $exporting,
+                      document: payload.map { FileCopy(data: $0.data) },
+                      contentType: payload?.type ?? .data,
+                      defaultFilename: copyName) { result in
+            switch result {
+            case .success: updateStatus("복사본을 저장했어요.")
+            case .failure: updateStatus("복사본을 저장하지 못했어요.")
             }
         }
     }
