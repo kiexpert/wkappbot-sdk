@@ -1,4 +1,4 @@
-name: WKSwitch prototype
+name: WKAppBot iPhone prototype
 
 on:
   pull_request:

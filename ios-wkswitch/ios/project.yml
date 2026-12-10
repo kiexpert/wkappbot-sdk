@@ -11,7 +11,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: kr.kivilab.wkswitch.prototype
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Connect directly to WKSwitch to read and save its button settings."
+        INFOPLIST_KEY_CFBundleDisplayName: WKAppBot
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Connect directly to WKAppBot to read and save its button settings."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         SWIFT_VERSION: "5.0"
     scheme:

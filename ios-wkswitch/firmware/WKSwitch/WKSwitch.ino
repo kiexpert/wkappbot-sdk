@@ -65,9 +65,9 @@ void setup() {
     fsReady = InternalFS.begin();
 
     Bluefruit.begin(1, 0);
-    Bluefruit.setName("WKSwitch");
+    Bluefruit.setName("WKAppBot");
     deviceInfo.setManufacturer("WKAppBot");
-    deviceInfo.setModel("WKSwitch prototype");
+    deviceInfo.setModel("WKAppBot prototype");
     deviceInfo.begin();
     hid.begin();
     Bluefruit.Periph.setConnIntervalMS(20, 30);

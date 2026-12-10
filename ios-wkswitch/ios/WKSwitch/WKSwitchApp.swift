@@ -27,7 +27,7 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         available = central.state == .poweredOn
         if !available {
-            cancel("Bluetooth를 켜고 WKSwitch에 Bluetooth 접근을 허용하세요.")
+            cancel("Bluetooth를 켜고 WKAppBot에 Bluetooth 접근을 허용하세요.")
         }
     }
     private func deadline(_ seconds: Double, _ action: @escaping () -> Void) {
@@ -92,7 +92,7 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     func peripheral(_ p: CBPeripheral, didDiscoverServices error: Error?) {
         guard p === target else { return }
         guard error == nil, let service = p.services?.first(where: { $0.uuid == configService }) else {
-            cancel("WKSwitch 설정 서비스를 찾지 못했어요."); return
+            cancel("WKAppBot 설정 서비스를 찾지 못했어요."); return
         }
         p.discoverCharacteristics([savedUUID, writeUUID], for: service)
     }
@@ -101,7 +101,7 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         guard error == nil,
               let read = service.characteristics?.first(where: { $0.uuid == savedUUID && $0.properties.contains(.read) }),
               let write = service.characteristics?.first(where: { $0.uuid == writeUUID && $0.properties.contains(.write) }) else {
-            cancel("호환되지 않는 WKSwitch 펌웨어예요."); return
+            cancel("호환되지 않는 WKAppBot 펌웨어예요."); return
         }
         readChar = read
         writeChar = write
@@ -154,9 +154,9 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                 Form {
                     Section("연결") {
                         Text(link.status)
-                        Button("WKSwitch 찾기") { link.scan() }.disabled(!link.available || link.busy)
+                        Button("WKAppBot 찾기") { link.scan() }.disabled(!link.available || link.busy)
                         ForEach(link.candidates, id: \.identifier) { device in
-                            Button(device.name ?? "WKSwitch") { link.open(device) }.disabled(link.busy)
+                            Button(device.name ?? "WKAppBot") { link.open(device) }.disabled(link.busy)
                         }
                     }
                     Section {
@@ -179,7 +179,7 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                         Text("이 앱은 설정만 바꿉니다. 스위치가 보내는 입력을 iPhone이 처리합니다.")
                     }
                 }
-                .navigationTitle("WKSwitch 설정")
+                .navigationTitle("WKAppBot 설정")
                 .onReceive(link.$saved) { if let confirmed = $0 { mapping = confirmed } }
             }
         }
