@@ -13,6 +13,10 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     @Published private(set) var busy = false
     @Published private(set) var available = false
     private var manager: CBCentralManager!
+    #if DEBUG && targetEnvironment(simulator)
+    let qa = QADevice.fromEnvironment()
+    @Published private(set) var qaFound = false
+    #endif
     private var target: CBPeripheral?
     private var readChar: CBCharacteristic?
     private var writeChar: CBCharacteristic?
@@ -22,6 +26,13 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
 
     override init() {
         super.init()
+        #if DEBUG && targetEnvironment(simulator)
+        if let qa {
+            available = qa.mode != .offline
+            if !available { status = "Bluetooth를 켜고 WKAppBot에 Bluetooth 접근을 허용하세요." }
+            return
+        }
+        #endif
         manager = CBCentralManager(delegate: self, queue: .main)
     }
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -43,6 +54,18 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func scan() {
         guard available, !busy else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        if let qa {
+            cancel("장치를 찾는 중…")
+            busy = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                self.qaFound = qa.mode != .noDevice
+                self.busy = false
+                self.status = self.qaFound ? "설정할 장치를 선택하세요." : "장치가 없어요. 전원과 Bluetooth 페어링을 확인하세요."
+            }
+            return
+        }
+        #endif
         cancel("장치를 찾는 중…")
         candidates.removeAll()
         manager.retrieveConnectedPeripherals(withServices: [configService]).forEach { remember($0) }
@@ -69,8 +92,11 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     private func cancel(_ message: String) {
         stopTimer()
-        manager.stopScan()
-        if let p = target { manager.cancelPeripheralConnection(p) }
+        manager?.stopScan()
+        if let p = target { manager?.cancelPeripheralConnection(p) }
+        #if DEBUG && targetEnvironment(simulator)
+        qaFound = false
+        #endif
         target = nil
         readChar = nil
         writeChar = nil
@@ -107,12 +133,46 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         writeChar = write
         p.readValue(for: read)
     }
-    func save(_ mapping: Mapping) {
-        guard !busy, mapping.valid, mapping != saved, let p = target, let write = writeChar else { return }
+    #if DEBUG && targetEnvironment(simulator)
+    func openQA() {
+        guard let qa, qaFound, !busy else { return }
+        status = "설정을 읽는 중…"
+        busy = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            self.acceptRead(qa.read(), retry: nil)
+        }
+    }
+    private func readQA(_ qa: QADevice) {
+        acceptRead(qa.read()) { [weak self] in self?.readQA(qa) }
+    }
+    #endif
+
+    private func beginSave(_ mapping: Mapping) {
         busy = true
         expected = mapping
         checks = 0
         status = "설정 버튼을 누른 채 기다려 주세요."
+    }
+
+    func save(_ mapping: Mapping) {
+        guard !busy, mapping.valid, let saved, mapping != saved else { return }
+        #if DEBUG && targetEnvironment(simulator)
+        if let qa {
+            beginSave(mapping)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                if qa.mode == .disconnect {
+                    self.cancel("연결이 끊겼어요. 다시 찾아 연결하세요.")
+                } else if qa.mode == .normal && !qa.write(mapping.data) {
+                    self.cancel("저장하지 못했어요.")
+                } else {
+                    self.readQA(qa)
+                }
+            }
+            return
+        }
+        #endif
+        guard let p = target, let write = writeChar else { return }
+        beginSave(mapping)
         p.writeValue(mapping.data, for: write, type: .withResponse)
         deadline(10) { [weak self] in self?.cancel("저장을 확인하지 못했어요. 다시 연결해 값을 읽어 주세요.") }
     }
@@ -123,14 +183,20 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     }
     func peripheral(_ p: CBPeripheral, didUpdateValueFor c: CBCharacteristic, error: Error?) {
         guard p === target, c === readChar else { return }
-        guard error == nil, let data = c.value, let actual = Mapping(data: data) else {
+        acceptRead(error == nil ? c.value : nil) { [weak self, weak p, weak c] in
+            guard let self, let p, let c, p === self.target else { return }
+            p.readValue(for: c)
+        }
+    }
+    private func acceptRead(_ data: Data?, retry: (() -> Void)?) {
+        guard let data, let actual = Mapping(data: data) else {
             cancel("설정을 읽을 수 없어요. iPhone Bluetooth 설정에서 먼저 페어링해 주세요."); return
         }
-        if let requested = expected, requested != actual, checks < 3 {
+        if let requested = expected, requested != actual, checks < 3, let retry {
             checks += 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self, weak p, weak c] in
-                guard let self, let p, let c, p === self.target, self.expected == requested else { return }
-                p.readValue(for: c)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                guard self?.expected == requested else { return }
+                retry()
             }
             return
         }
@@ -153,8 +219,17 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
             NavigationStack {
                 Form {
                     Section("연결") {
-                        Text(link.status)
-                        Button("WKAppBot 찾기") { link.scan() }.disabled(!link.available || link.busy)
+                        Text(link.status).accessibilityIdentifier("link-status")
+                        #if DEBUG && targetEnvironment(simulator)
+                        if link.qaFound {
+                            Button("WKAppBot 테스트 장치") { link.openQA() }
+                                .disabled(link.busy)
+                                .accessibilityIdentifier("device-fixture")
+                        }
+                        #endif
+                        Button("WKAppBot 찾기") { link.scan() }
+                            .disabled(!link.available || link.busy)
+                            .accessibilityIdentifier("scan-device")
                         ForEach(link.candidates, id: \.identifier) { device in
                             Button(device.name ?? "WKAppBot") { link.open(device) }.disabled(link.busy)
                         }
@@ -163,12 +238,19 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                         Picker("스위치 A", selection: $mapping.a) {
                             ForEach(0...9, id: \.self) { Text(String($0)).tag($0) }
                         }
+                        .pickerStyle(.navigationLink)
+                        .disabled(link.busy)
+                        .accessibilityIdentifier("switch-a")
                         Picker("스위치 B", selection: $mapping.b) {
                             ForEach(0...9, id: \.self) { Text(String($0)).tag($0) }
                         }
+                        .pickerStyle(.navigationLink)
+                        .disabled(link.busy)
+                        .accessibilityIdentifier("switch-b")
                         if !mapping.valid { Text("서로 다른 숫자를 선택하세요.") }
                         Button("장치에 저장") { link.save(mapping) }
                             .disabled(link.saved == nil || link.busy || !mapping.valid || link.saved == mapping)
+                            .accessibilityIdentifier("save-mapping")
                     } header: {
                         Text("스위치 키 설정")
                     } footer: {

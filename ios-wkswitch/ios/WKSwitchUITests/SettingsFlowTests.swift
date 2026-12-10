@@ -1,0 +1,132 @@
+import XCTest
+
+final class SettingsFlowTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var scan: XCUIElement { app.buttons["scan-device"] }
+    private var save: XCUIElement { app.buttons["save-mapping"] }
+    private var fakeDevice: XCUIElement { app.buttons["device-fixture"] }
+
+    override func setUpWithError() throws {
+        continueAfterFailure = false
+        app = XCUIApplication()
+    }
+
+    private func launch(_ mode: String, id: String = UUID().uuidString) {
+        app.launchEnvironment = ["WKAPPBOT_QA_ID": id, "WKAPPBOT_QA_MODE": mode]
+        app.launch()
+        XCTAssertTrue(scan.waitForExistence(timeout: 15))
+    }
+
+    private func status(_ prefix: String, file: StaticString = #filePath, line: UInt = #line) {
+        let element = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
+        XCTAssertTrue(element.waitForExistence(timeout: 12), "Missing state: \(prefix)", file: file, line: line)
+    }
+
+    private func connect() {
+        scan.tap()
+        XCTAssertTrue(fakeDevice.waitForExistence(timeout: 12))
+        fakeDevice.tap()
+        status("연결됨.")
+        XCTAssertFalse(save.isEnabled, "An unchanged profile must not be written")
+    }
+
+    private func pick(_ axis: String, _ digit: String) {
+        let identifier = "switch-" + axis.lowercased()
+        let title = "스위치 " + axis
+        let row = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@", identifier, title)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let option = app.staticTexts[digit].firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 10))
+        option.tap()
+        // SwiftUI navigation-link pickers can keep the option list open after selecting.
+        if app.navigationBars[title].exists {
+            app.navigationBars[title].buttons.firstMatch.tap()
+        }
+        XCTAssertTrue(save.waitForExistence(timeout: 10))
+    }
+
+    func testSaveReadbackAndRelaunch() {
+        let id = UUID().uuidString
+        launch("normal", id: id)
+        connect()
+        pick("A", "3")
+        pick("B", "4")
+        XCTAssertTrue(save.isEnabled)
+        save.tap()
+        status("장치에 저장됐어요.")
+        app.terminate()
+        launch("normal", id: id)
+        connect()
+        // Selecting exactly the saved pair must keep Save disabled even after a cold launch.
+        pick("A", "3")
+        pick("B", "4")
+        XCTAssertFalse(save.isEnabled)
+        pick("B", "5")
+        XCTAssertTrue(save.isEnabled)
+    }
+
+    func testDuplicateKeysDisableSave() {
+        launch("normal")
+        connect()
+        pick("A", "2")
+        status("서로 다른 숫자를 선택하세요.")
+        XCTAssertFalse(save.isEnabled)
+        pick("A", "3")
+        XCTAssertTrue(save.isEnabled)
+    }
+
+    func testRejectedWriteNeverClaimsSuccess() {
+        let id = UUID().uuidString
+        launch("reject", id: id)
+        connect()
+        pick("A", "3")
+        save.tap()
+        status("설정이 바뀌지 않았어요.")
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertFalse(app.staticTexts["장치에 저장됐어요."].exists)
+        app.terminate()
+        launch("normal", id: id)
+        connect()
+        pick("A", "1")
+        XCTAssertFalse(save.isEnabled)
+    }
+
+    func testDisconnectDuringSaveRequiresReconnect() {
+        let id = UUID().uuidString
+        launch("disconnect", id: id)
+        connect()
+        pick("A", "3")
+        save.tap()
+        status("연결이 끊겼어요.")
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertFalse(app.staticTexts["장치에 저장됐어요."].exists)
+        app.terminate()
+        launch("normal", id: id)
+        connect()
+        pick("A", "1")
+        XCTAssertFalse(save.isEnabled)
+    }
+
+    func testInvalidDeviceDataCannotBeSaved() {
+        launch("corrupt")
+        scan.tap()
+        XCTAssertTrue(fakeDevice.waitForExistence(timeout: 10))
+        fakeDevice.tap()
+        status("설정을 읽을 수 없어요.")
+        XCTAssertFalse(save.isEnabled)
+    }
+
+    func testBluetoothOffAndNoDevice() {
+        launch("offline")
+        status("Bluetooth를 켜고")
+        XCTAssertFalse(scan.isEnabled)
+        XCTAssertFalse(save.isEnabled)
+        app.terminate()
+        launch("noDevice")
+        scan.tap()
+        status("장치가 없어요.")
+        XCTAssertFalse(fakeDevice.exists)
+        XCTAssertFalse(save.isEnabled)
+    }
+}

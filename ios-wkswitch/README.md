@@ -24,3 +24,7 @@
 ## 검증
 
 `c++ -std=c++11 tests/switch_logic.cpp -o /tmp/wkswitch && /tmp/wkswitch`로 디바운스, 재연결 억제, 프로토콜 검사를 실행합니다. CI는 가능한 3바이트 설정 프레임 전체와 가짜 BLE/플래시로 실제 펌웨어의 입력·저장 경로(1만 회 입력, 재연결, 설정 거부 및 저장 고장)를 검사합니다. 또한 Swift 모델 테스트, iPhone 시뮬레이터 빌드·실행, Feather 펌웨어 컴파일을 수행합니다. Linux에서 Feather 바이너리 패키징에는 [Adafruit nrfutil](https://github.com/adafruit/Adafruit_nRF52_nrfutil)이 필요합니다. 실제 Bluetooth/HID, 플래시 재부팅 유지, VoiceOver 탐색, Switch Control 동작은 Feather 보드와 실제 iPhone에서 별도로 검증해야 합니다.
+
+### GitHub Actions iPhone QA
+
+macOS 러너의 iPhone 시뮬레이터에서 XCUITest가 실제 설정 앱을 눌러 검증합니다. 테스트용 장치는 Debug 시뮬레이터에서 명시적으로 켰을 때만 사용합니다. 연결과 저장 응답은 모의 장치이지만, 입력 유효성 검사·설정 읽기 확인·사용자 상태 표시에는 앱의 공통 코드를 사용합니다. 설정을 파일에 원자적으로 쓰고 앱을 완전히 종료한 후 다시 읽습니다. 중복 키, 저장 거절, 저장 중 연결 끊김, 손상 응답, Bluetooth 꺼짐, 장치 없음도 확인합니다. 결과는 Actions의 `wkappbot-ios-qa-results`에 남습니다. 실제 BLE 페어링/HID, 보드의 전원 재시작과 플래시, Apple Switch Control 및 VoiceOver는 이 테스트의 검증 범위가 아닙니다.
