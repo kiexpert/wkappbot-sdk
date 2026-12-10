@@ -136,8 +136,12 @@ status, headers, _ = mcp()
 check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
-check("authenticated tools/list", status == 200 and
-      len(json.loads(body)["result"]["tools"]) == 30)
+advertised = json.loads(body)["result"]["tools"] if status == 200 else []
+by_name = {tool["name"]: tool for tool in advertised}
+check("authenticated tools/list", status == 200 and len(advertised) == 32 and len(by_name) == 32 and
+      all(by_name.get(n, {}).get("annotations", {}).get("readOnlyHint") is True
+          for n in ("a11y_windows", "a11y_window_tree")) and
+      set(by_name["a11y_window_tree"]["inputSchema"]["required"]) == {"packageName", "displayId", "windowId"})
 status, _, body = mcp(access, "initialize", {
     "protocolVersion": "2025-11-25",
     "clientInfo": {"name": "chatgpt-ci", "version": "1"},
