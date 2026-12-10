@@ -147,3 +147,5 @@
 1.0.17
 # 1.0.18: kih main b26be35fdaa1fb9b1291c3254a1847d352814799 (approval line from scripts/npm-approve-line.sh)
 1.0.18
+# 1.0.19: kih main bc966cef9ba55945fee31979ac8cda8a5d277f83 (hotfix: checkout marker, queued gate parity; PR 668; wkappbot-code selftest-checkout-marker 9/9, Test-WkQgLanding-selftest 21/21, queued-interim-gate 43/43, wkjs selftest 45/45; owner order 2026-12-10 relayed by spokesman 1210: fix the important bugs, deploy an npm hotfix; green-gated release pre-approved 2026-11-08). The gate still publishes only when every packed-tgz OS leg passes.
+1.0.19
