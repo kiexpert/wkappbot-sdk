@@ -19,7 +19,7 @@ instead of rerunning an unchanged job. Remove a plan if there is no supported ro
 | Inspector for a real secondary window | Select a real secondary-display fixture from the Android app, verify its target, bounds, and byte budgets, then port the same checks to CLI output. |
 | Browser view for a real Android window | Over an owner-approved session, render pixels for the selected window and keep semantic controls separate. Verify exact targeting, deliberate control activation, and that capture stops and clears after revocation. |
 | Embedded Git through the Android app | The signed candidate should use its in-app native library for the guarded read verbs, verify identical repository bytes before and after, and reject caller paths, URLs, and unsupported verbs. Record x86_64 emulator and ARM64 device checks separately. |
-| Restore local skill edits after reinstall | Commit a synthetic skill edit without a remote; prove retained data on upgrade and restore from a user-selected snapshot after uninstall. Repeat restore and assert no duplicate commits, no lost local changes, and no remote write. |
+| Skill restore with the real Documents picker | Check backup and restore after uninstall by selecting the actual folder and file in Android's picker, not by transporting the fixture through the CI host. Check an opted-in backup after editing and permission revocation. |
 | iPhone assistive-switch and Files device proof | Test pairing, wake/reconnect, and next/select with the settings app closed on a real iPhone. Verify Files access and revocation on the chosen provider separately. |
 
 ### Local skill recovery design (planned)
@@ -143,6 +143,14 @@ restoring a snapshot does not create a remote or push content.
   covered 956 public skills and 30 cases. Use exact `app/skill` to disambiguate equal
   names; include title/tag matches for discovery and retain the last good public
   index for reads. Exercise a real catalog as well as small deterministic fixtures.
+
+- **Local skill recovery after uninstall.** The [Android 34 debug APK proof](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48613144096/job/149390669906)
+  committed the synthetic skill locally, uninstalled the app, installed it again, and
+  restored the exported checkpoint on the fresh app. The merge preserved independent
+  catalog and local edits, kept both sides of a conflict out of the write path, and
+  repeated restore kept the same HEAD. Stock Git separately checked the bare repositories
+  and the restored file bytes, with no remote configured. The emulator transported the
+  synthetic checkpoint through the CI host; this success exercises the app recovery engine.
 
 ## iPhone and assistive devices
 
