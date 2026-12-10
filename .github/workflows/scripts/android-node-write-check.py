@@ -25,6 +25,19 @@ def find(desc):
             if n["desc"] == desc and n["editable"]]
 
 
+def expect_readback(desc, expected):
+    # The separate MCP inspection may briefly see the previous Android snapshot.
+    # Give accessibility events time to invalidate it; never repeat the write.
+    deadline = time.monotonic() + 3
+    while True:
+        actual = [n["text"] for n in find(desc)]
+        if actual == [expected]:
+            return
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{desc}: expected {[expected]!r}, observed {actual!r}")
+        time.sleep(0.1)
+
+
 for _ in range(15):
     try:
         matches = find("QA unique editor")
@@ -62,13 +75,13 @@ assert find("QA rejecting editor")[0]["text"] == "seed rejecting"
 assert find("QA ignoring editor")[0]["text"] == "seed ignoring"
 assert find("QA unique editor")[0]["text"] == "seed unique"
 expect("VERIFIED", base)
-assert find("QA unique editor")[0]["text"] == "fixture verified"
+expect_readback("QA unique editor", "fixture verified")
 expect("INVALID_TARGET", {"args": ["a11y", "type", "legacy"]}, "wkappbot_cli")
 expect("VERIFIED", {"args": ["a11y", "type", "again via CLI", "QA unique editor",
                              base["packageName"], str(base["windowId"])]}, "wkappbot_cli")
-assert find("QA unique editor")[0]["text"] == "again via CLI"
+expect_readback("QA unique editor", "again via CLI")
 expect("VERIFIED", dict(base, text=""))
-assert find("QA unique editor")[0]["text"] == ""
+expect_readback("QA unique editor", "")
 # Move to a different Activity in the same APK and ensure the old target cannot write.
 subprocess.run(["adb", "shell", "am", "start", "-W", "-n", sys.argv[2]],
                check=True, capture_output=True, text=True, timeout=20)
