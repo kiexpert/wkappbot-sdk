@@ -100,7 +100,8 @@
     <string name="settings_sessions_empty">아직 연결된 AI가 없습니다.</string>
     <string name="settings_session_tool_calls">도구 호출 %1$d회</string>
     <string name="settings_automations_title">자동화</string>
-    <string name="settings_skip_ad_label">유튜브 광고 건너뛰기</string>
+    <string name="settings_skip_ad_label">동영상 광고 스킵</string>
+    <string name="settings_skip_ad_summary">광고 건너뛰기와 광고로 바뀐 화면 방향 복구를 함께 켭니다.</string>
     <string name="settings_skip_ad_press_count">%1$d회 눌렀습니다</string>
 
     <!-- Named-tunnel onboarding: owner-pasted Cloudflare tunnel token, replacing the quick

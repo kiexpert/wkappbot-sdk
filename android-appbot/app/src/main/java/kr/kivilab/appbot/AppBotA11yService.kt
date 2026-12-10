@@ -31,13 +31,19 @@ class AppBotA11yService : AccessibilityService() {
             private set
     }
 
+    private val youtubeRotation by lazy { YoutubeRotationRecovery(this) }
+
+    internal fun updateYoutubeRotationRecovery() { youtubeRotation.configure() }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         AppReplacedReceiver.finishRelaunchFromA11y(applicationContext)
         instance = this
+        updateYoutubeRotationRecovery()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        youtubeRotation.onEvent(event)
         // Tree is read on demand by the MCP server; no event caching here.
         // Skip-ad is the one thing driven by the event stream itself, not polled on demand: the
         // button must be pressed the moment it appears, not whenever an AI next happens to call
@@ -49,7 +55,13 @@ class AppBotA11yService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    override fun onDestroy() {
+        youtubeRotation.stop()
+        super.onDestroy()
+    }
+
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        youtubeRotation.stop()
         instance = null
         return super.onUnbind(intent)
     }

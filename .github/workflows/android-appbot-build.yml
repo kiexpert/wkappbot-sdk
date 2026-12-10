@@ -141,6 +141,21 @@ jobs:
           [ -n "$KS" ] || { echo "::error::Missing persistent signing key"; exit 1; }
           printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
+      - name: Test Android automation policy
+        run: |
+          gradle testDebugUnitTest --no-daemon
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          paths = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*YoutubeRotationPolicyTest.xml")
+          assert len(paths) == 1, paths
+          suite = ET.parse(paths[0]).getroot()
+          cases = suite.findall("testcase")
+          assert len(cases) == 10, len(cases)
+          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          print("PASS: 10 YouTube rotation policy cases; manual, stale and unrelated rotation stay untouched")
+          PY
+
       - name: Build debug APK
         env:
           ANDROID_RELEASE_KEYSTORE_PATH: ${{ github.ref == 'refs/heads/main' && format('{0}/release.keystore', runner.temp) || '' }}

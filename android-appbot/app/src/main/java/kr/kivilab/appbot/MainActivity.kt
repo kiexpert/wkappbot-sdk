@@ -350,8 +350,7 @@ class MainActivity : ComponentActivity() {
         eyeOverlayRunning = checked
     }
 
-    // --- YouTube Skip-ad presser (first automation): a plain on/off switch, driven purely by
-    // AppBotA11yService's own event stream -- nothing here polls or schedules anything.
+    // --- One switch for video ad skipping and scoped orientation recovery.
 
     private fun onSkipAdToggle(checked: Boolean) {
         YoutubeSkipAd.setEnabled(this, checked)

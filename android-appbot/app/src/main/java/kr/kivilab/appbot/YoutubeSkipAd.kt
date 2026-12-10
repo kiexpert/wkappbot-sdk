@@ -23,6 +23,7 @@ object YoutubeSkipAd {
 
     fun setEnabled(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        AppBotA11yService.instance?.updateYoutubeRotationRecovery()
     }
 
     fun pressCount(ctx: Context): Int = prefs(ctx).getInt(KEY_PRESS_COUNT, 0)

@@ -119,7 +119,13 @@ fun SettingsScreen(
                 items(sessions) { SessionCard(it) }
             }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
-            item { SkipAdCard(skipAdEnabled, skipAdPressCount, onSkipAdToggle) }
+            item {
+                VideoAdCard(
+                    skipEnabled = skipAdEnabled,
+                    skipPressCount = skipAdPressCount,
+                    onSkipToggle = onSkipAdToggle,
+                )
+            }
             item {
                 UpdateCard(
                     installedVersionCode = installedVersionCode,
@@ -274,23 +280,28 @@ private fun SessionCard(session: SessionUi) {
 }
 
 @Composable
-private fun SkipAdCard(enabled: Boolean, pressCount: Int, onToggle: (Boolean) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+private fun VideoAdCard(
+    skipEnabled: Boolean,
+    skipPressCount: Int,
+    onSkipToggle: (Boolean) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("settings_video_ad_card")) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.settings_skip_ad_label), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.settings_skip_ad_summary), style = MaterialTheme.typography.bodySmall)
                 Text(
-                    stringResource(R.string.settings_skip_ad_press_count, pressCount),
+                    stringResource(R.string.settings_skip_ad_press_count, skipPressCount),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             Switch(
-                checked = enabled,
-                onCheckedChange = onToggle,
+                checked = skipEnabled,
+                onCheckedChange = onSkipToggle,
                 modifier = Modifier.testTag("settings_skip_ad_switch"),
             )
         }
