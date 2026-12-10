@@ -316,7 +316,20 @@ every first-install warning.
 ### Read-only DeX and secondary-display discovery
 
 The authenticated `a11y_windows` MCP tool (or guarded existing `wkappbot_cli`
-with `["a11y","windows"]`) returns only Android-exposed application window
-identity, display number, bounds, and focus flags. It does not read text,
-capture pixels, move focus, click, or request additional device permissions.
-The default Android display is 0; a monitor may have another ID.
+with `["a11y","windows"]`) returns Android-exposed app and input-method (IME)
+windows with exact package/display/window IDs, type, bounds, layer, focus, and
+whether a structure-only tree is available. It does not move focus, click, or
+request additional permissions. Display 0 is the default. Android can expose an
+IME window without revealing its package or tree; these are not guessed.
+
+Use `a11y_window_tree` with the exact `packageName`, `displayId`, and
+`windowId` from that list. Optional `maxNodes` (1–600, default 200) and
+`maxDepth` (0–24, default 12) bound traversal; `truncated` reports budget
+limits and `filtered` indicates that Android omitted or we skipped nodes.
+An editor role and `supportsSetText` reflect Android's own node metadata and
+do not promise a write will succeed. Node indexes are local to one response.
+Hidden, password, sensitive and mismatched nodes are excluded. Text, resource
+names, descriptions, editor contents, keyboard suggestions, and pixels are
+never read into this response; Android's public window enumeration does not
+supply an authoritative secure-content classification. The preexisting
+`a11y_tree` active-window response is unchanged.

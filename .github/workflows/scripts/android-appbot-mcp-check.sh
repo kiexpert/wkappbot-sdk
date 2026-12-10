@@ -328,8 +328,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "31" ] || { echo "FAIL: expected 31 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,a11y_windows,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "32" ] || { echo "FAIL: expected 32 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,a11y_window_tree,a11y_windows,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -338,7 +338,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_windows","kakao_rooms","kakao_read","kakao_files","saf_stat"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","kakao_rooms","kakao_read","kakao_files","saf_stat"))
     if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
@@ -373,7 +373,7 @@ ids=sorted(set(int(i) for i in re.findall(r"mDisplayId=(\d+)",sys.stdin.read()))
 print(ids[-1] if ids else "")
 ')"
 [ -n "$PLIST_DISPLAY" ] || { echo "FAIL: no secondary display for read-only inventory"; exit 1; }
-adb shell am start -W --display "$PLIST_DISPLAY" --windowingMode 5 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen rooms
+adb shell am start -W --display "$PLIST_DISPLAY" --windowingMode 5 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen exact-tree
 # Verify WindowManager really put our test fixture on the secondary display.
 FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
   /Window #[0-9]+ Window/ { active = ($0 ~ /com\.kakao\.talk.*FixtureActivity/) }
@@ -391,7 +391,9 @@ assert int(sys.argv[1]) in d["displayIds"],d
 w=d["windows"]
 assert any(x["packageName"]=="com.kakao.talk" and x["displayId"]==int(sys.argv[1]) for x in w),d
 assert any(x["packageName"]=="kr.kivilab.appbot.debug" and x["displayId"]==0 for x in w),d
-assert all(set(x)=={"packageName","displayId","windowId","active","focused","bounds"} for x in w),d
+assert type(d["truncated"]) is bool,d
+assert all(set(x)=={"packageName","displayId","windowId","type","active","focused","accessibilityFocused","layer","bounds","treeAvailable"} for x in w),d
+assert all(x["type"] in ("application","ime") for x in w),d
 print("PASS: read-only window inventory distinguished fixture monitor from primary and contained no screen content")
 ' "$PLIST_DISPLAY"
 }
@@ -403,7 +405,40 @@ done
 [ -n "$PILOT" ]
 mcp_tool wkappbot_cli '{"args":["a11y","windows"]}' | inventory_validate
 echo "PASS: guarded existing MCP CLI also enumerated both Android displays"
+PILOT_TARGET="$(mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+rows=json.load(sys.stdin)["windows"]
+w=next(x for x in rows if x["packageName"]=="com.kakao.talk" and x["displayId"]==int(sys.argv[1]))
+assert w["treeAvailable"] is True,w
+print(json.dumps({k:w[k] for k in ("packageName","displayId","windowId")}))
+' "$PLIST_DISPLAY")"
+mcp_tool a11y_window_tree "$PILOT_TARGET" | python3 -c '
+import json,sys
+raw=sys.stdin.read()
+assert "SYNTHETIC_" not in raw,raw
+def walk(n):
+    assert "text" not in n and "desc" not in n and "id" not in n,n
+    yield n
+    for c in n["children"]:
+        yield from walk(c)
+r=json.loads(raw)
+assert r["structureOnly"] and r["type"]=="application" and not r["truncated"],r
+nodes=list(walk(r["tree"]))
+assert len(nodes)==r["nodeCount"],r
+editors=[n for n in nodes if n["editable"]]
+assert len(editors)==1 and editors[0]["supportsSetText"],r
+l,t,rr,b=editors[0]["bounds"]
+assert l<rr and t<b,r
+print("PASS: exact secondary-display MCP tree recovered the normal editor capability and excluded the password, hidden and text fixture data")
+'
+NARROW_TARGET="$(printf '%s' "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); x.update(maxNodes=1);print(json.dumps(x))')"
+mcp_tool a11y_window_tree "$NARROW_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["nodeCount"]==1 and x["truncated"],x'
+WRONG_DISPLAY="$(printf '%s' "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); x.update(displayId=0);print(json.dumps(x))')"
+mcp_tool a11y_window_tree "$WRONG_DISPLAY" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
+mcp_tool a11y_window_tree '{"packageName":"com.kakao.talk","displayId":0}' | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="invalid_target",x'
 adb shell pm uninstall com.kakao.talk >/dev/null
+mcp_tool a11y_window_tree "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
+echo "PASS: exact MCP trees disclose truncation and fail closed for a missing, wrong-display, or stale target"
 adb shell settings delete global overlay_display_devices
 adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
 sleep 2
@@ -994,10 +1029,24 @@ fi
 # --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
 adb shell ime enable $PKG/$NS.AppBotImeService
 adb shell ime set $PKG/$NS.AppBotImeService
+adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell am start -n $PKG/$NS.DebugImeFixtureActivity
 sleep 2
 tap_if_present "IME will type here" || { echo "FAIL: IME fixture field not found"; exit 1; }
 sleep 2
+IME_WINDOW_OK=""
+for _ in $(seq 1 8); do
+  if mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+r=json.load(sys.stdin)
+wins=[w for w in r["windows"] if w["type"]=="ime" and w["displayId"]==0]
+assert wins,r
+assert all(w["packageName"] in (sys.argv[1],None) and w["windowId"]>=0 for w in wins),wins
+print("PASS: real synthetic keyboard window is identified as IME, separately from the app")
+' "$PKG"; then IME_WINDOW_OK=1; break; fi
+  sleep 1
+done
+[ -n "$IME_WINDOW_OK" ]
 A11Y_TYPE_OUT="$(mcp_tool a11y_type '{"text":"nope","target":"IME will type here"}')"
 echo "a11y_type on the refusing field -> $A11Y_TYPE_OUT"
 [ "$A11Y_TYPE_OUT" = "false" ] || { echo "FAIL: the fixture field should refuse ACTION_SET_TEXT"; exit 1; }
@@ -1014,6 +1063,7 @@ printf '%s' "$IME_COMPOSE_OUT" | grep -q '"ok":true' || { echo "FAIL: composing 
 IME_KEY_OUT="$(mcp_tool ime_key '{"key":"DEL"}')"
 printf '%s' "$IME_KEY_OUT" | grep -q '"ok":true' || { echo "FAIL: ime_key DEL did not succeed"; exit 1; }
 echo "PASS: ime_type compose and ime_key succeed"
+adb shell settings delete secure show_ime_with_hard_keyboard
 
 # --- SAF proof: grant a folder through the real system picker, list/read/write it over MCP, revoke, grant again ---
 adb shell mkdir -p /sdcard/Documents
