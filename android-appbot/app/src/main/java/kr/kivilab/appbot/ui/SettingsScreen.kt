@@ -74,8 +74,6 @@ fun SettingsScreen(
     onAddToken: (name: String) -> Unit,
     onRevokeToken: (TokenUi) -> Unit,
     sessions: List<SessionUi>,
-    youtubeRotationEnabled: Boolean,
-    onYoutubeRotationToggle: (Boolean) -> Unit,
     skipAdEnabled: Boolean,
     skipAdPressCount: Int,
     onSkipAdToggle: (Boolean) -> Unit,
@@ -125,8 +123,6 @@ fun SettingsScreen(
                     skipEnabled = skipAdEnabled,
                     skipPressCount = skipAdPressCount,
                     onSkipToggle = onSkipAdToggle,
-                    rotationEnabled = youtubeRotationEnabled,
-                    onRotationToggle = onYoutubeRotationToggle,
                 )
             }
             item {
@@ -290,38 +286,26 @@ private fun VideoAdCard(
     skipEnabled: Boolean,
     skipPressCount: Int,
     onSkipToggle: (Boolean) -> Unit,
-    rotationEnabled: Boolean,
-    onRotationToggle: (Boolean) -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth().testTag("settings_video_ad_card")) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.settings_skip_ad_label), style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        stringResource(R.string.settings_skip_ad_press_count, skipPressCount),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Switch(
-                    checked = skipEnabled,
-                    onCheckedChange = onSkipToggle,
-                    modifier = Modifier.testTag("settings_skip_ad_switch"),
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.settings_skip_ad_label), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.settings_skip_ad_summary), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    stringResource(R.string.settings_skip_ad_press_count, skipPressCount),
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("동영상 광고 화면 방향 복구", style = MaterialTheme.typography.bodyLarge)
-                    Text("광고 표시와 회전이 함께 감지된 경우만 복구합니다. 광고를 건너뛰지는 않습니다.",
-                        style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(
-                    checked = rotationEnabled,
-                    onCheckedChange = onRotationToggle,
-                    modifier = Modifier.testTag("settings_youtube_rotation_switch"),
-                )
-            }
+            Switch(
+                checked = skipEnabled,
+                onCheckedChange = onSkipToggle,
+                modifier = Modifier.testTag("settings_skip_ad_switch"),
+            )
         }
     }
 }

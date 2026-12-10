@@ -1,6 +1,5 @@
 package kr.kivilab.appbot
 
-import android.content.Context
 import android.graphics.Point
 import android.graphics.Rect
 import android.hardware.display.DisplayManager
@@ -16,15 +15,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 /** Optional local accessibility feature. Does not change system rotation, skip ads, or use gestures. */
 internal class YoutubeRotationRecovery(private val service: AppBotA11yService) {
     companion object {
-        private const val PREF = "youtube_ad_rotation_recovery"
         private const val PKG = YoutubeSkipAd.YOUTUBE_PACKAGE
         private const val INTERVAL = 650L
-        private fun prefs(ctx: Context) = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
-        fun isEnabled(ctx: Context) = prefs(ctx).getBoolean(PREF, false)
-        fun setEnabled(ctx: Context, enabled: Boolean) {
-            prefs(ctx).edit().putBoolean(PREF, enabled).apply()
-            AppBotA11yService.instance?.updateYoutubeRotationRecovery()
-        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -59,7 +51,7 @@ internal class YoutubeRotationRecovery(private val service: AppBotA11yService) {
     }
 
     fun configure() {
-        val want = isEnabled(service) && orientation.canDetectOrientation()
+        val want = YoutubeSkipAd.isEnabled(service) && orientation.canDetectOrientation()
         if (want == enabled) return
         if (!want) { stop(); return }
         enabled = true
