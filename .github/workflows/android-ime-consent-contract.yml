@@ -1,0 +1,28 @@
+name: Android IME consent contract model
+on:
+  pull_request:
+    paths:
+      - 'android-appbot/qa/ime-consent/**'
+      - '.github/workflows/android-ime-consent-contract.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  local-consent-model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Exercise exact-target and replay refusal contract (no device)
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$(mktemp -d)"
+          trap 'rm -rf "$out"' EXIT
+          javac -encoding UTF-8 --release 17 -d "$out" android-appbot/qa/ime-consent/*.java
+          java -cp "$out" ConsentOracleTest
