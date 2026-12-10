@@ -177,9 +177,25 @@ core_expect() {
 CORE_SRV_PID=$!
 sleep 2
 
+APK_VERSION="$(adb shell dumpsys package "$PKG" | tr -d '\r' | sed -n 's/^[[:space:]]*versionName=//p' | head -1)"
+[ -n "$APK_VERSION" ] || { echo "FAIL: no installed APK versionName"; exit 1; }
+INIT_VERSION="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data '{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}' "$URL" | \
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["serverInfo"]["version"])')"
+[ "$INIT_VERSION" = "$APK_VERSION" ] || { echo "FAIL: MCP initialize differs from installed APK version"; exit 1; }
+check_cli_version() {
+  local args="$1" version="$2" actual
+  actual="$(mcp_tool wkappbot_cli "$args")"
+  [ "$actual" = "appbot-android $APK_VERSION; core $version (host API 1)" ] || {
+    echo "FAIL: unexpected CLI version: $actual (expected core $version)"; exit 1;
+  }
+}
 CORE_STATUS_A="$(mcp_tool core_status '{}')"
 core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" '"coreVersion":"1.0.0".*"coreOrigin":"bundled"'
 printf '%s' "$CORE_STATUS_A" | grep -q '"hostApi":1' || { echo "FAIL: host API version is not 1: $CORE_STATUS_A"; exit 1; }
+
+check_cli_version '{"args":["version"]}' 1.0.0
+check_cli_version '{"args":"--version"}' 1.0.0
 
 # Core B: core A plus one tool that answers without any host call.
 CORE_B_JS="$CORE_SRV_DIR/b-src.js"
@@ -197,6 +213,8 @@ printf '%s' "$OUT_B" | grep -q 'core_b_marker' || { echo "FAIL: tools/list does 
 echo "PASS: tools/list shows the B-only tool core_b_marker"
 core_expect "the B-only tool answers from the new core" "$(mcp_tool core_b_marker '{}')" 'core B answers'
 core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1".*"coreOrigin":"installed"'
+
+check_cli_version '{"args":["--version"]}' 1.0.1
 
 # C: signed properly, then altered after signing -> sha256 mismatch.
 core_publish 1.0.2 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
@@ -216,5 +234,7 @@ core_publish 1.0.5 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 core_expect "a core needing a newer host API is skipped and asks for an APK update" "$(core_check)" '"outcome":"skipped".*update the APK'
 core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1"'
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
+check_cli_version '{"args":["version"]}' 1.0.1
+echo "PASS: APK, MCP and CLI versions agree before and after signed Android runtime update"
 kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"

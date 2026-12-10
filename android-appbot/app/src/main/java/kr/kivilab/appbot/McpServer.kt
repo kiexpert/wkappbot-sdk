@@ -401,7 +401,8 @@ class McpServer : Service() {
                 refreshNotification()
                 result(id, JSONObject()
                     .put("protocolVersion", selected)
-                    .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", "0.1.0"))
+                    .put("serverInfo", JSONObject().put("name", "appbot-android")
+                        .put("version", DeviceChecks.appVersionName(applicationContext)))
                     .put("capabilities", JSONObject().put("tools", JSONObject())))
             }
             "ping" -> result(id, JSONObject())
@@ -433,13 +434,14 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status")
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
-                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
+                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != "core_status"))
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
+            if ("core_status" !in have) arr.put(tool("core_status", "Report the active Android runtime version and origin"))
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             // Host-owned read-only tools the signed core does not know yet.
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
@@ -447,6 +449,7 @@ class McpServer : Service() {
             return arr
         } }
         return JSONArray()
+            .put(tool("core_status", "Report the active Android runtime version and origin"))
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -487,6 +490,8 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
+        // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
+        if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         KakaoTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
@@ -494,7 +499,14 @@ class McpServer : Service() {
         if (name == "wkappbot_cli") {
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             val argv = argvOf(a.opt("args"))
-            when (argv.getOrNull(0)?.lowercase()) {
+            val verb = argv.firstOrNull()?.lowercase()
+            if (argv.size == 1 && (verb == "version" || verb == "--version")) {
+                val status = CoreHost.status(applicationContext)
+                val runtimeVersion = if (status.isNull("coreVersion")) "none" else status.getString("coreVersion")
+                return textResult("appbot-android ${DeviceChecks.appVersionName(applicationContext)}; core " +
+                    "$runtimeVersion (host API ${status.getInt("hostApi")})", false)
+            }
+            when (verb) {
                 "browser" -> return BrowserTools.cli(applicationContext, argv).let { textResult(it, it.contains("\"ok\":false")) }
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
                     val svc = AppBotA11yService.instance
@@ -684,10 +696,6 @@ class McpServer : Service() {
             return fileCliResult(verb, argv)
         }
         if (head == "help") return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
-        if (head == "version") return textResult(
-            "appbot-android ${DeviceChecks.appVersionName(this)}; core " +
-                CoreHost.status(applicationContext).let { "${it.optString("coreVersion", "none")} (host API ${it.optInt("hostApi")})" },
-            false)
         val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)
