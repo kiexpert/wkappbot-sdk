@@ -229,6 +229,13 @@ cp "$CORE_B_JS" "$CORE_BAD_JS"
 echo 'core.selftest = function () { return "broken on purpose"; };' >> "$CORE_BAD_JS"
 core_publish 1.0.4 1 "$CORE_BAD_JS" "$CORE_KEYS/good.pem"
 core_expect "a signed core that fails its selftest is refused" "$(core_check)" '"outcome":"refused".*selftest said: broken on purpose'
+# The signature covers the manifest and source, but does not by itself prove the JS reports that version.
+# This signs an unchanged 1.0.1 implementation as 1.0.6; the running core must stay at 1.0.1.
+core_publish 1.0.6 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+core_expect "signed mismatched core version is refused" "$(core_check)" '"outcome":"refused".*runtime version does not match verified bundle manifest'
+check_cli_version '{"args":["version"]}' 1.0.1
+echo "PASS: downloaded signed core reports its own exact version; inconsistent manifest is refused"
+
 # a core that needs a newer host API is skipped.
 core_publish 1.0.5 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 core_expect "a core needing a newer host API is skipped and asks for an APK update" "$(core_check)" '"outcome":"skipped".*update the APK'
