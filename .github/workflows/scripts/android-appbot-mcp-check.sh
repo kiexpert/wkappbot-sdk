@@ -463,7 +463,7 @@ for item in root.iter("node"):
         break
 ')"
 [ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
-APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
+APPBOT_EXPECTED_MCP_TOOLS="$NAMES" APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
 unset PAIRING_CODE
 tap_by_resid_required "settings_back_button"
 echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
