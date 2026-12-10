@@ -316,6 +316,7 @@ tap_home_switch "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
+mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
 CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$URL")"
@@ -449,6 +450,29 @@ echo "PASS: 401 without token, 30 tools with token, /health ok and token-free"
 # Never print the temporary code, OAuth access/refresh tokens or browser redirect code.
 tap_by_resid_required "home_settings_button"
 sleep 1
+# Settings shows the guarded version autonomously. Compare it with both read-only
+# MCP version paths using the existing emulator connection; never start a new service.
+UI_CORE_VERSION=""
+for _ in $(seq 1 6); do
+  adb shell uiautomator dump /sdcard/appbot-core-version-ui.xml >/dev/null
+  UI_CORE_VERSION="$(adb exec-out cat /sdcard/appbot-core-version-ui.xml | python3 -c '
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.fromstring(sys.stdin.read()).iter("node"):
+    if n.get("resource-id", "").split(":id/")[-1] == "core_versions_text":
+        m = re.fullmatch(r"실행 중인 코어 ([0-9]+[.][0-9]+[.][0-9]+)", n.get("text", ""))
+        if m: print(m.group(1))
+        break
+')"
+  [ -z "$UI_CORE_VERSION" ] || break
+  sleep 1
+done
+[ -n "$UI_CORE_VERSION" ] || { echo "FAIL: Settings did not render the running core without a button"; exit 1; }
+MCP_CORE_VERSION="$(mcp_tool core_status '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
+MCP_CLI_VERSION="$(mcp_tool wkappbot_cli '{"args":["version"]}')"
+[ "$MCP_CORE_VERSION" = "$UI_CORE_VERSION" ] && [[ "$MCP_CLI_VERSION" == *"; core $UI_CORE_VERSION" ]] || {
+  echo "FAIL: Settings and authenticated MCP disagree about the running core"; exit 1;
+}
+echo "PASS: Settings, core_status, and guarded MCP version agree: $UI_CORE_VERSION"
 tap_by_resid_required "chatgpt_generate_code"
 sleep 1
 adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
@@ -941,7 +965,6 @@ if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
 fi
 
 # --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
-mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 adb shell ime enable $PKG/$NS.AppBotImeService
 adb shell ime set $PKG/$NS.AppBotImeService
 adb shell am start -n $PKG/$NS.DebugImeFixtureActivity

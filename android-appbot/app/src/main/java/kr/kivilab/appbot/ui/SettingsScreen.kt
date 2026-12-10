@@ -1,6 +1,5 @@
 package kr.kivilab.appbot.ui
 
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -29,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +39,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.CoreHost
+import kr.kivilab.appbot.CoreCommandGate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.UpdateManager
 
@@ -84,9 +88,6 @@ fun SettingsScreen(
     updateErrorText: String?,
     onInstallUpdate: () -> Unit,
     onRecheckUpdate: () -> Unit,
-    statusJsonText: String,
-    onCheckStatus: () -> Unit,
-    onCopyStatus: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -129,9 +130,6 @@ fun SettingsScreen(
                     onInstall = onInstallUpdate,
                     onRecheck = onRecheckUpdate,
                 )
-            }
-            item {
-                StatusCard(statusJsonText, onCheckStatus, onCopyStatus)
             }
         }
     }
@@ -366,50 +364,56 @@ private fun UpdateCard(
     }
 }
 
-@Composable
-private fun StatusCard(statusJsonText: String, onCheckStatus: () -> Unit, onCopyStatus: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.status_title), style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCheckStatus, modifier = Modifier.testTag("status_check_button")) {
-                    Text(stringResource(R.string.status_check_button))
-                }
-                Button(onClick = onCopyStatus, modifier = Modifier.testTag("status_copy_button")) {
-                    Text(stringResource(R.string.status_copy_button))
-                }
-            }
-            SelectionContainer { Text(statusJsonText, style = MaterialTheme.typography.bodySmall) }
-        }
-    }
-}
-
-/** Host API and core versions with a check-now button: the core updates by a signed package, never by reinstalling the APK. */
+/** Show the live guarded version without a developer action; keep the signed-update control. */
 @Composable
 private fun CoreCard() {
-    val ctx = LocalContext.current
-    var text by remember { mutableStateOf("Core: loading") }
-    LaunchedEffect(Unit) { text = coreLine(ctx) }
+    val ctx = LocalContext.current.applicationContext
+    var version by remember(ctx) { mutableStateOf<String?>(null) }
+    var loading by remember(ctx) { mutableStateOf(true) }
+    var checking by remember(ctx) { mutableStateOf(false) }
+    var updateOutcome by remember(ctx) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(ctx) {
+        version = withContext(Dispatchers.IO) { CoreCommandGate.readVersion(ctx) }
+        loading = false
+    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Core update", style = MaterialTheme.typography.titleMedium)
-            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("core_versions_text"))
+            Text(stringResource(R.string.settings_core_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                when {
+                    loading -> stringResource(R.string.settings_core_loading)
+                    version != null -> stringResource(R.string.settings_core_running, version.orEmpty())
+                    else -> stringResource(R.string.settings_core_unavailable)
+                },
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("core_versions_text"),
+            )
             Button(
+                enabled = !loading && !checking,
                 onClick = {
-                    text = "Core: checking"
-                    Thread {
-                        CoreHost.checkNow(ctx.applicationContext, null, null)
-                        text = coreLine(ctx)
-                    }.start()
+                    checking = true
+                    updateOutcome = null
+                    scope.launch {
+                        try {
+                            val (outcome, activeVersion) = withContext(Dispatchers.IO) {
+                                val result = CoreHost.checkNow(ctx, null, null)
+                                result.optString("outcome") to CoreCommandGate.readVersion(ctx)
+                            }
+                            version = activeVersion
+                            updateOutcome = outcome
+                        } finally { checking = false }
+                    }
                 },
                 modifier = Modifier.testTag("core_check_button"),
-            ) { Text("Check core now") }
+            ) { Text(stringResource(R.string.settings_core_check_button)) }
+            val updateMessage = if (checking) R.string.settings_core_checking else when (updateOutcome) {
+                "switched" -> R.string.settings_core_updated
+                "uptodate" -> R.string.settings_core_no_update
+                null -> null
+                else -> R.string.settings_core_update_unavailable
+            }
+            updateMessage?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
         }
     }
-}
-
-private fun coreLine(ctx: Context): String {
-    val s = CoreHost.status(ctx)
-    val last = s.optJSONObject("lastCheck")?.optString("outcome") ?: "never"
-    return "Host API " + s.optInt("hostApi") + ", core " + s.optString("coreVersion") + " (" + s.optString("coreOrigin") + "), last check: " + last
 }

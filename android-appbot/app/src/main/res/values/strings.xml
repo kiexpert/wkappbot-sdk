@@ -37,11 +37,6 @@
     <string name="checklist_status_done">완료 ✓</string>
     <string name="checklist_status_pending">확인 필요</string>
 
-    <string name="status_title">상태 점검</string>
-    <string name="status_check_button">상태 점검</string>
-    <string name="status_copy_button">상태 복사</string>
-    <string name="status_placeholder">\"상태 점검\"을 눌러 확인하세요.</string>
-    <string name="status_copied_toast">상태가 복사되었습니다</string>
 
     <string name="tunnel_title">원격 연결 (Cloudflare 터널)</string>
     <string name="tunnel_hint">켜면 외부에서 공개 URL로 이 기기의 MCP 서버에 접속할 수 있습니다. 기본은 꺼짐이며, 앱을 재시작하면 다시 꺼집니다. 모든 요청에는 여전히 접근 토큰(Bearer)이 필요합니다.</string>
@@ -157,4 +152,13 @@
     <string name="home_all_set">필요한 설정이 모두 끝났어요</string>
     <string name="home_advanced_open">고급 설정 열기</string>
     <string name="home_advanced_close">고급 설정 접기</string>
+    <string name="settings_core_title">코어 업데이트</string>
+    <string name="settings_core_loading">코어 버전을 읽는 중…</string>
+    <string name="settings_core_running">실행 중인 코어 %1$s</string>
+    <string name="settings_core_unavailable">코어 버전을 확인할 수 없어요.</string>
+    <string name="settings_core_check_button">코어 업데이트 확인</string>
+    <string name="settings_core_checking">코어 업데이트 확인 중…</string>
+    <string name="settings_core_updated">코어를 업데이트했어요.</string>
+    <string name="settings_core_no_update">설치할 새 코어가 없어요.</string>
+    <string name="settings_core_update_unavailable">코어 업데이트를 적용하지 못했어요.</string>
 </resources>
