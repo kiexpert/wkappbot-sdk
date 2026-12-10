@@ -7,8 +7,8 @@ import org.junit.Test
 class YoutubeRotationPolicyTest {
     private fun sample(p: YoutubeRotationPolicy, t: Long, landscape: Boolean = false,
                        ad: Boolean = false, pose: Int? = 0, window: Int? = 7,
-                       enter: Boolean = true, exit: Boolean = true): Boolean? =
-        p.observe(t, window, landscape, pose, ad, enter, exit)
+                       enter: Boolean = true, exit: Boolean = true, directAd: Boolean = ad): Boolean? =
+        p.observe(t, window, landscape, pose, ad, enter, exit, directAd)
     private fun ready(p: YoutubeRotationPolicy, landscape: Boolean = false) {
         assertNull(sample(p, 0, landscape))
         assertNull(sample(p, 1600, landscape))
@@ -131,6 +131,11 @@ class YoutubeRotationPolicyTest {
         assertNull(sample(isolated, 2550))
         // This old start window expires even though the isolated marker briefly existed.
         assertNull(sample(isolated, 6000, landscape = true))
+
+        val labelOnly = YoutubeRotationPolicy()
+        ready(labelOnly)
+        for (t in 1900L..7100L step 650L) assertNull(sample(labelOnly, t, ad = true, directAd = false))
+        assertNull(sample(labelOnly, 7750, landscape = true))
 
         val late = YoutubeRotationPolicy()
         observeLongAd(late)
