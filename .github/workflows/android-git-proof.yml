@@ -1,5 +1,7 @@
 name: Android built-in Git pilot
 on:
+  push:
+    branches: [dot/android-libgit2-bionic-ci]
   pull_request:
     paths:
       - android-git-proof/**
