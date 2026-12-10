@@ -1,6 +1,7 @@
 import CoreBluetooth
 import Foundation
 import SwiftUI
+import UIKit
 
 private let configService = CBUUID(string: "B535690F-4EBD-49B3-A3E5-813B81011100")
 private let savedUUID = CBUUID(string: "B535690F-4EBD-49B3-A3E5-813B81011101")
@@ -225,6 +226,7 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
 @main struct WKSwitchApp: App {
     @StateObject private var link = SwitchLink()
     @State private var mapping = Mapping()
+    @State private var showFiles = false
 
     var body: some Scene {
         WindowGroup {
@@ -242,6 +244,7 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                         Button("WKAppBot 찾기") { link.scan() }
                             .disabled(!link.available || link.busy)
                             .accessibilityIdentifier("scan-device")
+                            .accessibilityHint("근처에서 페어링한 WKAppBot 장치를 찾습니다.")
                         ForEach(link.candidates, id: \.identifier) { device in
                             Button(device.name ?? "WKAppBot") { link.open(device) }.disabled(link.busy)
                         }
@@ -263,6 +266,7 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                         Button("장치에 저장") { link.save(mapping) }
                             .disabled(link.saved == nil || link.busy || !mapping.valid || link.saved == mapping)
                             .accessibilityIdentifier("save-mapping")
+                            .accessibilityHint("설정 버튼을 누른 상태에서 장치의 두 키를 바꿉니다.")
                     } header: {
                         Text("스위치 키 설정")
                     } footer: {
@@ -270,10 +274,22 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
                     }
                     Section("iPhone에서 동작 지정") {
                         Text("설정 → 손쉬운 사용 → 스위치 제어 → 스위치 → 새로운 스위치 추가 → 외장. A는 다음 항목으로 이동, B는 항목 선택에 연결하세요.")
-                        Text("이 앱은 설정만 바꿉니다. 스위치가 보내는 입력을 iPhone이 처리합니다.")
+                        Text("스위치가 보내는 입력은 iPhone이 처리합니다. 스위치를 쓰는 동안 WKAppBot을 열어 둘 필요는 없어요.")
+                        Text("화면을 읽으려면 설정 → 손쉬운 사용에서 VoiceOver를 켜세요.")
+                    }
+                    Section("선택 기능") {
+                        Button("WKAppBot 파일") { showFiles = true }
+                            .accessibilityIdentifier("files-open")
+                            .accessibilityHint("선택한 파일과 폴더를 읽고 복사본을 저장합니다.")
                     }
                 }
                 .navigationTitle("WKAppBot 설정")
+                .sheet(isPresented: $showFiles) { FileAccessPanel() }
+                .onChange(of: link.status) { message in
+                    if !link.busy && UIAccessibility.isVoiceOverRunning {
+                        UIAccessibility.post(notification: .announcement, argument: message)
+                    }
+                }
                 .onReceive(link.$saved) { if let confirmed = $0 { mapping = confirmed } }
             }
         }
