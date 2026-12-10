@@ -1,6 +1,7 @@
 package kr.kivilab.appbot
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
@@ -11,6 +12,7 @@ import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
@@ -37,6 +39,14 @@ class AppBotA11yService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Accessibility InputMethod runs alongside the user's selected keyboard.
+            runCatching {
+                val info = serviceInfo
+                info.flags = info.flags or AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
+                serviceInfo = info
+            }
+        }
         AppReplacedReceiver.finishRelaunchFromA11y(applicationContext)
         instance = this
         updateYoutubeRotationRecovery()

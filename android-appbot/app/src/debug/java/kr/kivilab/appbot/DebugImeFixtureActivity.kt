@@ -3,6 +3,7 @@ package kr.kivilab.appbot
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
+import android.text.InputType
 import android.text.TextWatcher
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -55,6 +56,10 @@ class DebugImeFixtureActivity : Activity() {
                 setBackgroundColor(Color.WHITE)
                 addView(editText)
                 addView(textDisplay)
+                addView(EditText(this@DebugImeFixtureActivity).apply {
+                    hint = "Protected fixture"
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                })
             }
         )
     }

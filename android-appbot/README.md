@@ -280,6 +280,7 @@ switch and in `/health`.
 | `a11y_find` | Find nodes by text, description or id |
 | `a11y_click` | Click the first clickable match |
 | `a11y_type` | Set text on an editable node |
+| `ime_status` | Inspect accessibility editor-session state without reading text, passing input, or changing keyboards |
 | `a11y_scroll` | Scroll forward or backward |
 | `global_action` | `back`, `home`, `recents`, `notifications`, `quick_settings`, `power_dialog`, `lock_screen` |
 | `browser_open` | Open an http(s) URL in the in-app browser (offscreen Chromium WebView, logins persist); returns status, title, `hasTextarea` |
@@ -287,6 +288,22 @@ switch and in `/health`.
 | `browser_screenshot` | Base64 PNG of the in-app browser page |
 | `browser_type` / `browser_click` | Type into / click the element matching a CSS selector |
 | `browser_need_human` | Bring the browser to the front so the owner can do a login, captcha or SMS-code step; tap Done to send it back offscreen |
+
+### Input session diagnostics
+
+On Android 13 or newer with the owner-enabled accessibility service, authenticated callers can
+use `ime_status` or the guarded `wkappbot_cli ["ime","status"]`. This uses Android's public
+[accessibility InputMethod metadata API](https://developer.android.com/reference/android/accessibilityservice/InputMethod)
+alongside the selected keyboard. It reports a coarse state and, only for a non-protected editor
+whose package matches the current window, the application package. It never returns field IDs,
+selection, hints, or editor text, and does not keep a session or write handle. Unsupported Android,
+disconnect, no editor, protected input, and ambiguous foreground each return a distinct state.
+
+`targetBound` and `writeSupported` are always false. An editor session or package match cannot
+identify a specific field, including two fields in one Compose window. Safe input without a keyboard
+switch would require exact current-field identity that survives focus-race checks, an on-device
+user confirmation, and tests that reject stale or protected targets. This diagnostic adds no
+typing, Enter, or send fallback. Existing AppBot keyboard actions are unchanged.
 
 `wkappbot_cli` also accepts `browser open|eval|screenshot|type|click|human ...` and `youtube skip` (presses YouTube's Skip control: node, then clickable ancestor, then clickable owner by bounds, then a gesture tap).
 
