@@ -96,8 +96,12 @@ final class FilePickerRoundTripTests: XCTestCase {
             NSPredicate(format: "label IN %@", ["Save", "Move"])
         ).firstMatch
         tap(finishExport, "Save or Move the exported copy")
-        for _ in 0..<3 where !verify.isHittable { app.swipeDown() }
+        // A swipe while the Files sheet is finishing the move can dismiss the sheet
+        // before the exporter reports its result. Wait for real completion first.
+        let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: navigation)
+        XCTAssertEqual(XCTWaiter.wait(for: [closed], timeout: 20), .completed, app.debugDescription)
         status("복사본을 저장했어요.")
+        for _ in 0..<3 where !verify.isHittable { app.swipeDown() }
         XCTAssertTrue(verify.isHittable)
         verify.tap()
         status("원본과 복사본의 바이트가 일치해요.")
