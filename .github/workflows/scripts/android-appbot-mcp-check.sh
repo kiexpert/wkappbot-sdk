@@ -363,7 +363,9 @@ echo "PASS: persistent notification is a status line (title AppBot waiting|conne
 PLIST_APK="$(find fixture -maxdepth 1 -name '*.apk' -type f -print -quit)"
 [ -s "$PLIST_APK" ]
 adb install -r "$PLIST_APK" >/dev/null
-adb shell settings put global overlay_display_devices "1280x800/240"
+adb shell settings put global development_settings_enabled 1
+adb shell settings put global enable_freeform_support 1
+adb shell settings put global overlay_display_devices "1920x1080/320"
 sleep 2
 PLIST_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
 import re,sys
@@ -371,16 +373,25 @@ ids=sorted(set(int(i) for i in re.findall(r"mDisplayId=(\d+)",sys.stdin.read()))
 print(ids[-1] if ids else "")
 ')"
 [ -n "$PLIST_DISPLAY" ] || { echo "FAIL: no secondary display for read-only inventory"; exit 1; }
-adb shell am start -W --display "$PLIST_DISPLAY" -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen rooms >/dev/null
+adb shell am start -W --display "$PLIST_DISPLAY" --windowingMode 5 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen rooms
+# Verify WindowManager really put our test fixture on the secondary display.
+FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
+  /Window #[0-9]+ Window/ { active = ($0 ~ /com\.kakao\.talk.*FixtureActivity/) }
+  active && (/Window #[0-9]+ Window/ || /mDisplayId|mHasSurface|mViewVisibility/) { print }
+')"
+printf 'Expected secondary display %s\n%s\n' "$PLIST_DISPLAY" "$FIXTURE_WM"
+printf '%s' "$FIXTURE_WM" | grep -Eq "mDisplayId=${PLIST_DISPLAY}([[:space:]]|$)"
+printf '%s' "$FIXTURE_WM" | grep -q "mHasSurface=true"
 inventory_validate() {
   python3 -c '
 import json,sys
 d=json.load(sys.stdin)
 assert d["allDisplaysSupported"] is True,d
+assert int(sys.argv[1]) in d["displayIds"],d
 w=d["windows"]
-assert any(x["packageName"]=="com.kakao.talk" and x["displayId"]==int(sys.argv[1]) for x in w),w
-assert any(x["packageName"]=="kr.kivilab.appbot.debug" and x["displayId"]==0 for x in w),w
-assert all(set(x)=={"packageName","displayId","windowId","active","focused","bounds"} for x in w),w
+assert any(x["packageName"]=="com.kakao.talk" and x["displayId"]==int(sys.argv[1]) for x in w),d
+assert any(x["packageName"]=="kr.kivilab.appbot.debug" and x["displayId"]==0 for x in w),d
+assert all(set(x)=={"packageName","displayId","windowId","active","focused","bounds"} for x in w),d
 print("PASS: read-only window inventory distinguished fixture monitor from primary and contained no screen content")
 ' "$PLIST_DISPLAY"
 }

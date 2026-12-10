@@ -13,16 +13,22 @@ internal object WindowInventory {
         val service = AppBotA11yService.instance
             ?: return JSONObject().put("error", "accessibility_unavailable")
         val result = JSONArray()
+        val exposedDisplays = JSONArray()
         fun append(displayId: Int, windows: List<AccessibilityWindowInfo>) {
+            exposedDisplays.put(displayId)
             for (w in windows) {
                 if (result.length() == MAX_WINDOWS) return
                 if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                 val root = w.root ?: continue
-                if (!root.isVisibleToUser || w.id < 0 || root.windowId != w.id) continue
+                // Android's interactive-window list is the authority here. A root node's
+                // visibility bit is not window visibility on every display. Do not read any
+                // descendant data, and require an actual window identity and bounds.
+                if (w.id < 0 || root.windowId != w.id) continue
                 val pkg = root.packageName?.toString()?.takeIf { it.isNotBlank() } ?: continue
                 if (pkg == "android" || pkg.startsWith("com.android.") ||
                     pkg.endsWith(".packageinstaller") || pkg.endsWith(".permissioncontroller")) continue
                 val bounds = Rect().also { w.getBoundsInScreen(it) }
+                if (bounds.isEmpty) continue
                 result.put(JSONObject().put("packageName", pkg).put("displayId", displayId)
                     .put("windowId", w.id).put("active", w.isActive).put("focused", w.isFocused)
                     .put("bounds", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom))))
@@ -33,6 +39,7 @@ internal object WindowInventory {
             val displays = service.windowsOnAllDisplays
             for (i in 0 until displays.size()) append(displays.keyAt(i), displays.valueAt(i))
         } else append(0, service.windows)
-        return JSONObject().put("windows", result).put("allDisplaysSupported", multi).put("limit", MAX_WINDOWS)
+        return JSONObject().put("windows", result).put("displayIds", exposedDisplays)
+            .put("allDisplaysSupported", multi).put("limit", MAX_WINDOWS)
     }
 }
