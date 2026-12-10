@@ -105,7 +105,7 @@ internal object VisibleWindows {
                 if (item.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                 val root = item.root ?: continue
                 val pkg = root.packageName?.toString() ?: continue
-                if (!allowedPackage(pkg) || root.windowId != item.id || !root.isVisibleToUser) continue
+                if (pkg == svc.packageName || !allowedPackage(pkg) || root.windowId != item.id || !root.isVisibleToUser) continue
                 output.add(Target(Key(pkg, display, item.id), item, root))
             }
         }
@@ -138,7 +138,11 @@ internal object VisibleWindows {
             if (w.remaining <= 0) { w.limited = true; break }
             node.getChild(i)?.let { render(it, key, w, depth + 1)?.let { child -> children.put(child) } }
         }
-        return JSONObject().put("class", node.className?.toString().orEmpty())
+        val bounds = Rect().also { node.getBoundsInScreen(it) }
+        return JSONObject().put("bounds", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom)))
+            .put("editable", node.isEditable).put("focused", node.isFocused)
+            .put("checkable", node.isCheckable).put("checked", node.isChecked)
+            .put("class", node.className?.toString().orEmpty())
             .put("viewId", node.viewIdResourceName.orEmpty()).put("text", node.text?.toString().orEmpty().take(256))
             .put("description", node.contentDescription?.toString().orEmpty().take(256))
             .put("enabled", node.isEnabled).put("clickable", node.isClickable).put("children", children)

@@ -94,6 +94,7 @@ fun SettingsScreen(
     onCheckStatus: () -> Unit,
     onCopyStatus: () -> Unit,
 ) {
+    val inspectLab = kr.kivilab.appbot.DeviceChecks.isDebugBuild(LocalContext.current)
     Scaffold(
         topBar = {
             TopAppBar(
@@ -114,6 +115,7 @@ fun SettingsScreen(
             if (android.os.Build.VERSION.SDK_INT >= 34) item { WindowCaptureCard() }
             item { CoreCard() }
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
+            if (inspectLab) item { WindowInspectLab() }
             item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
             items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
