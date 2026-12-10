@@ -74,4 +74,21 @@ class YoutubeRotationPolicyTest {
         val cold = YoutubeRotationPolicy()
         assertNull(sample(cold, 500, landscape = true, ad = true))
     }
+
+    @Test fun longRunningAdDoesNotAuthorizeAnUnrelatedLateRotation() {
+        val p = YoutubeRotationPolicy()
+        ready(p)
+        for (time in listOf(1900L, 2700L, 3500L, 4300L, 5100L))
+            assertNull(sample(p, time, ad = true))
+        assertNull(sample(p, 6200, landscape = true, ad = true))
+    }
+
+    @Test fun laterAdCanRecoverOnlyAfterRestabilizingThePlayer() {
+        val p = YoutubeRotationPolicy()
+        ready(p)
+        assertEquals(false, sample(p, 1900, landscape = true, ad = true))
+        assertNull(sample(p, 4600))
+        assertNull(sample(p, 6200))
+        assertEquals(false, sample(p, 7000, landscape = true, ad = true))
+    }
 }

@@ -6,6 +6,7 @@ internal class YoutubeRotationPolicy {
     private var baseline: Baseline? = null
     private var candidate: Baseline? = null
     private var adAt: Long? = null
+    private var adStartedAt: Long? = null
     private var tried = false
     private var blockedUntil = 0L
 
@@ -13,6 +14,7 @@ internal class YoutubeRotationPolicy {
         baseline = null
         candidate = null
         adAt = null
+        adStartedAt = null
         tried = false
     }
 
@@ -29,11 +31,15 @@ internal class YoutubeRotationPolicy {
             return null
         }
         if (baseline?.let { it.window != window || it.pose != pose } == true) reset()
-        if (ad) adAt = now
+        if (ad) {
+            if (adAt?.let { now - it > 2500 } != false) adStartedAt = now
+            adAt = now
+        }
         val recentAd = adAt?.let { now - it <= 2500 } == true
         if (!recentAd) {
             if (tried) reset()
             adAt = null
+            adStartedAt = null
             val old = candidate
             if (old == null || old.window != window || old.pose != pose || old.landscape != landscape) {
                 candidate = Baseline(window, landscape, pose, now)
@@ -45,7 +51,9 @@ internal class YoutubeRotationPolicy {
 
         candidate = null
         val before = baseline ?: return null
-        if (tried || before.landscape == landscape) return null
+        // Seeing an ad for a long time does not make an unrelated late rotation ad-caused.
+        if (tried || before.landscape == landscape || adStartedAt?.let { now - it > 4000 } != false)
+            return null
         if (before.landscape && !enterReady || !before.landscape && !exitReady) return null
         tried = true
         return before.landscape
