@@ -68,7 +68,6 @@ class MainActivity : ComponentActivity() {
     private var deviceBridgeState by mutableStateOf("OFF")
     private var deviceBridgeId by mutableStateOf("")
     private var deviceBridgeError by mutableStateOf<String?>(null)
-    private var statusJsonText by mutableStateOf("")
     private var chatGptPairingCode by mutableStateOf<String?>(null)
     private var chatGptPairingSeconds by mutableStateOf(0L)
     private var updateLatestVersionName by mutableStateOf<String?>(null)
@@ -94,7 +93,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ClientSessions.ensureAtLeastOne(this)
-        statusJsonText = getString(R.string.status_placeholder)
         screen = if (getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)) {
             Screen.HOME
         } else {
@@ -168,9 +166,6 @@ class MainActivity : ComponentActivity() {
                             skipAdEnabled = skipAdEnabled,
                             skipAdPressCount = skipAdPressCount,
                             onSkipAdToggle = ::onSkipAdToggle,
-                            statusJsonText = statusJsonText,
-                            onCheckStatus = { statusJsonText = McpServer.buildHealthJson(this@MainActivity).toString(2) },
-                            onCopyStatus = ::copyStatus,
                             installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),
                             latestVersionCode = updateLatestVersionCode,
                             updateInstallPhase = updateInstallPhase,
@@ -414,12 +409,6 @@ class MainActivity : ComponentActivity() {
     private fun revokeToken(entry: TokenUi) {
         ClientSessions.revoke(this, entry.token)
         refreshAll()
-    }
-
-    private fun copyStatus() {
-        val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("appbot-status", statusJsonText))
-        Toast.makeText(this, R.string.status_copied_toast, Toast.LENGTH_SHORT).show()
     }
 
     // --- Setup checklist: five gates Android puts between a sideloaded accessibility app and
