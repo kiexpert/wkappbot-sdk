@@ -151,6 +151,12 @@ restoring a snapshot does not create a remote or push content.
   repeated restore kept the same HEAD. Stock Git separately checked the bare repositories
   and the restored file bytes, with no remote configured. The emulator transported the
   synthetic checkpoint through the CI host; this success exercises the app recovery engine.
+- **Opt-in skill backup with the real picker.** The [Android DocumentsUI backup checkpoint](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48617326609/job/149405728657)
+  granted a synthetic Documents folder using the system picker, verified a new backup
+  after a changed commit and no extra file on a no-op, compared existing file hashes,
+  and confirmed that revoking access or switching backup off stopped further writes.
+  Keep local commits separate from external backup outcomes and write new snapshot
+  files rather than replacing the last known good one.
 
 ## iPhone and assistive devices
 
