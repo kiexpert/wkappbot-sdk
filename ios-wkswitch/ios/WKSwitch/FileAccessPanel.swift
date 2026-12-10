@@ -10,6 +10,8 @@ struct FileAccessPanel: View {
     @State private var reader: ScopedFileReader?
     @State private var folders: [URL] = []
     @State private var entries: [ScopedEntry] = []
+    @State private var folderFilter = ""
+    @FocusState private var filterFocused: Bool
     @State private var payload: FilePayload?
     @State private var generation = UUID()
     @State private var busy = false
@@ -52,7 +54,23 @@ struct FileAccessPanel: View {
                         Button("상위 폴더") { openFolder(Array(folders.dropLast())) }
                             .disabled(busy)
                     }
-                    ForEach(entries) { entry in
+                    TextField("이 폴더에서 이름 검색", text: $folderFilter)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .focused($filterFocused)
+                        .onSubmit { filterFocused = false }
+                        .accessibilityIdentifier("files-filter")
+                        .disabled(busy)
+                    if !folderFilter.isEmpty {
+                        Button("검색 지우기") { folderFilter = ""; filterFocused = false }
+                            .accessibilityIdentifier("files-clear-filter")
+                    }
+                    if !folderFilter.isEmpty && filteredEntries.isEmpty {
+                        Text("이 폴더에 일치하는 이름이 없어요.")
+                            .accessibilityIdentifier("files-no-matches")
+                    }
+                    ForEach(filteredEntries) { entry in
                         Button {
                             if entry.isDirectory { openFolder(folders + [entry.url]) }
                             else { openFile(entry.url) }
@@ -70,6 +88,10 @@ struct FileAccessPanel: View {
                 Section("파일 내용") {
                     Text(payload.name).accessibilityAddTraits(.isHeader)
                     Text(ByteCountFormatter.string(fromByteCount: Int64(payload.data.count), countStyle: .file))
+                    if let edited = payload.modifiedAt {
+                        Text("수정: \(edited.formatted(date: .abbreviated, time: .shortened))")
+                            .accessibilityIdentifier("files-modified")
+                    }
                     if let preview = payload.preview {
                         Text(preview).textSelection(.enabled)
                             .accessibilityIdentifier("files-preview")
@@ -107,6 +129,13 @@ struct FileAccessPanel: View {
         }
     }
 
+    // Search only the already-enumerated, bounded list for the current user-granted folder.
+    private var filteredEntries: [ScopedEntry] {
+        let query = String(folderFilter.prefix(128)).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return entries }
+        return entries.filter { $0.name.localizedStandardContains(query) }
+    }
+
     private var copyName: String {
         guard let name = payload?.name else { return "WKAppBot-copy" }
         let original = name as NSString
@@ -132,6 +161,7 @@ struct FileAccessPanel: View {
         reader = nil
         folders = []
         entries = []
+        folderFilter = ""
         payload = nil
         busy = false
         exporting = false
@@ -154,6 +184,7 @@ struct FileAccessPanel: View {
                 let (newEntries, truncated) = try await reader.list(folder)
                 guard generation == token else { return }
                 entries = newEntries
+                folderFilter = ""
                 folders = path
                 updateStatus(truncated ? "최대 500개 항목만 표시합니다." :
                     (newEntries.isEmpty ? "폴더가 비어 있어요." : "항목 \(newEntries.count)개를 찾았어요."))

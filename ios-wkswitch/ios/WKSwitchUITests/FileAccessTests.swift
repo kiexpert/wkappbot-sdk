@@ -32,6 +32,14 @@ final class FileAccessTests: XCTestCase {
         let nested = element("files-item-하위 폴더")
         XCTAssertTrue(nested.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertFalse(element("files-item-외부 링크").exists)
+        let filter = app.textFields["files-filter"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 10))
+        filter.tap()
+        filter.typeText("not-present\n")
+        XCTAssertTrue(element("files-no-matches").waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(nested.exists)
+        element("files-clear-filter").tap()
+        XCTAssertTrue(nested.waitForExistence(timeout: 10))
         let oversized = element("files-item-too-large.bin")
         XCTAssertTrue(oversized.exists)
         oversized.tap()
@@ -50,6 +58,7 @@ final class FileAccessTests: XCTestCase {
                       (preview.value as? String)?.contains("WKAppBot fixture text") == true)
         XCTAssertTrue(exporter.isHittable)
         XCTAssertEqual(exporter.label, "파일에 복사본 저장")
+        XCTAssertTrue(element("files-modified").exists)
 
         let revoke = element("files-revoke")
         for _ in 0..<3 where !revoke.isHittable { app.swipeDown() }
@@ -59,5 +68,7 @@ final class FileAccessTests: XCTestCase {
         XCTAssertFalse(sample.exists)
         XCTAssertFalse(exporter.exists)
         XCTAssertFalse(preview.exists)
+        XCTAssertFalse(element("files-filter").exists)
+        XCTAssertFalse(element("files-modified").exists)
     }
 }

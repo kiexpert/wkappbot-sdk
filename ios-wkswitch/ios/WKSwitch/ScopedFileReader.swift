@@ -5,6 +5,7 @@ struct FilePayload: Sendable {
     let name: String
     let type: UTType
     let data: Data
+    let modifiedAt: Date?
 
     var preview: String? {
         guard type.conforms(to: .text) || type == .json else { return nil }
@@ -120,7 +121,7 @@ actor ScopedFileReader {
             let target = try checked(target)
             return try coordinated(target) { coordinatedURL in
                 let file = try checked(coordinatedURL)
-                let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey])
+                let info = try file.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey, .contentModificationDateKey])
                 guard info.isRegularFile == true else { throw Failure.notAllowed }
                 if let size = info.fileSize, size > Self.maxBytes { throw Failure.oversized }
                 let handle = try FileHandle(forReadingFrom: file)
@@ -133,7 +134,7 @@ actor ScopedFileReader {
                 }
                 return FilePayload(name: target.lastPathComponent,
                                    type: info.contentType ?? UTType(filenameExtension: target.pathExtension) ?? .data,
-                                   data: data)
+                                   data: data, modifiedAt: info.contentModificationDate)
             }
         }
     }
