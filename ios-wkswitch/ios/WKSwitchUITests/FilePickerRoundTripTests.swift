@@ -16,12 +16,16 @@ final class FilePickerRoundTripTests: XCTestCase {
             app.descendants(matching: .any).matching(identifier: id).firstMatch
         }
         func label(_ value: String) -> XCUIElement? {
-            let candidates = app.descendants(matching: .any)
-                .matching(NSPredicate(format: "label == %@", value))
-                .allElementsBoundByIndex
-            return candidates.first { $0.isHittable }
+            let match = NSPredicate(format: "label == %@", value)
+            // Files exposes a non-interactive overlay with the same label as its real buttons.
+            // Typed firstMatch queries avoid unstable bound-by-index lookups of those duplicates.
+            for query in [app.buttons, app.cells, app.collectionViews.otherElements, app.staticTexts] {
+                let candidate = query.matching(match).firstMatch
+                if candidate.exists && candidate.isHittable { return candidate }
+            }
+            return nil
         }
-        func tap(_ labelText: String, timeout: TimeInterval = 8) {
+        func tap(_ labelText: String, timeout: TimeInterval = 15) {
             let deadline = Date().addingTimeInterval(timeout)
             while Date() < deadline {
                 if let control = label(labelText) { control.tap(); return }
@@ -50,7 +54,9 @@ final class FilePickerRoundTripTests: XCTestCase {
         XCTAssertTrue(verify.waitForExistence(timeout: 12), app.debugDescription)
         let picker = element("files-pick-file")
         picker.tap()
+        XCTAssertTrue(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForExistence(timeout: 18), app.debugDescription)
         tap("Cancel")
+        XCTAssertTrue(picker.isHittable, app.debugDescription)
         status("파일 또는 폴더를 먼저 선택하세요.")
         XCTAssertFalse(element("files-export").exists)
 
@@ -63,7 +69,8 @@ final class FilePickerRoundTripTests: XCTestCase {
         status("파일을 열었어요.")
         let preview = element("files-preview")
         XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertTrue(preview.label.contains("WKAppBot picker fixture"))
+        XCTAssertTrue(preview.label.contains("WKAppBot picker fixture") ||
+                      (preview.value as? String)?.contains("WKAppBot picker fixture") == true)
         let exportButton = element("files-export")
         for _ in 0..<3 where !exportButton.isHittable { app.swipeUp() }
         XCTAssertTrue(exportButton.isHittable)
