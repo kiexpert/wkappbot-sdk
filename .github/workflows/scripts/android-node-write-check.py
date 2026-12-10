@@ -1,6 +1,7 @@
 """Exercise only synthetic editors on a GitHub-hosted emulator."""
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.request
@@ -66,4 +67,20 @@ expect("INVALID_TARGET", {"args": ["a11y", "type", "legacy"]}, "wkappbot_cli")
 expect("VERIFIED", {"args": ["a11y", "type", "again via CLI", "QA unique editor",
                              base["packageName"], str(base["windowId"])]}, "wkappbot_cli")
 assert find("QA unique editor")[0]["text"] == "again via CLI"
-print("PASS: guarded MCP and CLI writes verify readback, reject ambiguity, and never choose another destination")
+expect("VERIFIED", dict(base, text=""))
+assert find("QA unique editor")[0]["text"] == ""
+# Move to a different Activity in the same APK and ensure the old target cannot write.
+subprocess.run(["adb", "shell", "am", "start", "-W", "-n", sys.argv[2]],
+               check=True, capture_output=True, text=True, timeout=20)
+for _ in range(12):
+    try:
+        next_matches = find("ime-fixture-field")
+        if len(next_matches) == 1 and next_matches[0]["windowId"] != base["windowId"]:
+            break
+    except (KeyError, ValueError):
+        pass
+    time.sleep(1)
+else:
+    raise AssertionError("Second fixture window did not take over")
+expect("STALE_WINDOW", base)
+print("PASS: guarded MCP/CLI writes, exact readback, ambiguity rejection and real fixture window switch")

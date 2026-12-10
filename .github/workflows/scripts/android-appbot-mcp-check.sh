@@ -944,7 +944,7 @@ fi
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 # Exercise guarded writes only inside a synthetic debug Activity.
 adb shell am start -W -n $PKG/$NS.DebugNodeWriteFixtureActivity
-MCP_FIXTURE_TOKEN="$TOKEN" python3 .github/workflows/scripts/android-node-write-check.py "$URL"
+MCP_FIXTURE_TOKEN="$TOKEN" python3 .github/workflows/scripts/android-node-write-check.py "$URL" "$PKG/$NS.DebugImeFixtureActivity"
 adb shell ime enable $PKG/$NS.AppBotImeService
 adb shell ime set $PKG/$NS.AppBotImeService
 adb shell am start -n $PKG/$NS.DebugImeFixtureActivity
