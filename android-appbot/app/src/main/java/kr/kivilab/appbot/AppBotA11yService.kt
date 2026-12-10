@@ -17,6 +17,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import org.json.JSONArray
 import org.json.JSONObject
 
+internal const val NO_ACTIVE_A11Y_WINDOW = "No active accessibility window. Open the target app on the device and try again."
+
 /**
  * Exposes the foreground window as a JSON tree and performs actions on it.
  * Every action is focusless: it works on AccessibilityNodeInfo, never on coordinates first.
@@ -178,10 +180,10 @@ class AppBotA11yService : AccessibilityService() {
         return out
     }
 
-    /** Find nodes whose text, description or view id contains the query. */
-    fun findByText(query: String, limit: Int = 20): JSONArray {
+    /** Find matching nodes, or return null if there is no active window to search. */
+    fun findByText(query: String, limit: Int = 20): JSONArray? {
+        val root = rootInActiveWindow ?: return null
         val out = JSONArray()
-        val root = rootInActiveWindow ?: return out
         for (n in matchNodes(root, query, limit)) {
             out.put(JSONObject().put("text", n.text?.toString() ?: "").put("desc", n.contentDescription?.toString() ?: "")
                 .put("id", n.viewIdResourceName ?: "").put("clickable", n.isClickable))
