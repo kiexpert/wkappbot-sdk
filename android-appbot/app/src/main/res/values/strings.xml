@@ -145,9 +145,9 @@
     <string name="checklist_item6_label">6단계: 다른 앱 위에 표시 허용</string>
     <string name="checklist_item6_hint">업데이트 뒤 앱이 알림 없이 스스로 다시 열리려면 필요합니다.</string>
     <string name="checklist_item6_button">표시 허용 설정 열기</string>
-    <string name="home_status_connected">AI와 연결되어 있어요</string>
-    <string name="home_status_waiting">AI 연결을 기다리는 중이에요</string>
-    <string name="home_status_no_ai">아직 연결된 AI가 없어요</string>
+    <string name="home_status_connected">AI와 연결됐어요</string>
+    <string name="home_status_waiting">AI 연결 대기 중</string>
+    <string name="home_status_no_ai">사용할 AI 도구에서 WKAppBot을 추가해 주세요.</string>
     <string name="home_needs_title">아래 설정이 필요해요</string>
     <string name="home_all_set">필요한 설정이 모두 끝났어요</string>
     <string name="home_advanced_open">고급 설정 열기</string>
