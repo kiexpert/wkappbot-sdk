@@ -9,7 +9,7 @@ struct Mapping { uint8_t a; uint8_t b; };
 constexpr Mapping defaults{0x1e, 0x1f}; // USB HID keyboard usages for 1 and 2.
 inline bool isDigit(uint8_t usage) { return usage >= 0x1e && usage <= 0x27; }
 inline bool decode(const uint8_t* data, size_t size, Mapping& out) {
-    if (size != wireSize || data[0] != version || !isDigit(data[1]) ||
+    if (!data || size != wireSize || data[0] != version || !isDigit(data[1]) ||
         !isDigit(data[2]) || data[1] == data[2]) return false;
     out = {data[1], data[2]};
     return true;
@@ -25,10 +25,14 @@ struct Button {
     bool seen = false, raw = false, stable = false, armed = false;
     uint32_t changedAt = 0;
     bool poll(bool pressed, uint32_t now, bool canEmit) {
-        if (!seen || !canEmit) {
+        if (!canEmit) {
+            seen = false;
+            return false;
+        }
+        if (!seen) {
             seen = true;
             raw = stable = pressed;
-            armed = canEmit && !pressed;
+            armed = false;
             changedAt = now;
             return false;
         }

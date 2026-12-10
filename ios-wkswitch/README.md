@@ -23,4 +23,4 @@
 
 ## 검증
 
-`c++ -std=c++11 tests/switch_logic.cpp -o /tmp/wkswitch && /tmp/wkswitch`로 디바운스, 재연결 억제, 프로토콜 검사를 실행합니다. GitHub Actions는 Swift 모델 테스트와 서명 없는 iPhone 시뮬레이터 앱 빌드 및 보드 펌웨어 컴파일을 수행합니다. 실제 Bluetooth/HID, 플래시 재부팅 유지, VoiceOver 탐색, Switch Control 동작은 Feather 보드와 실제 iPhone에서 별도로 검증해야 합니다.
+`c++ -std=c++11 tests/switch_logic.cpp -o /tmp/wkswitch && /tmp/wkswitch`로 디바운스, 재연결 억제, 프로토콜 검사를 실행합니다. CI는 가능한 3바이트 설정 프레임 전체와 가짜 BLE/플래시로 실제 펌웨어의 입력·저장 경로(1만 회 입력, 재연결, 설정 거부 및 저장 고장)를 검사합니다. 또한 Swift 모델 테스트, iPhone 시뮬레이터 빌드·실행, Feather 펌웨어 컴파일을 수행합니다. Linux에서 Feather 바이너리 패키징에는 [Adafruit nrfutil](https://github.com/adafruit/Adafruit_nRF52_nrfutil)이 필요합니다. 실제 Bluetooth/HID, 플래시 재부팅 유지, VoiceOver 탐색, Switch Control 동작은 Feather 보드와 실제 iPhone에서 별도로 검증해야 합니다.
