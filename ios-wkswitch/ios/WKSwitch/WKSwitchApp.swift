@@ -16,6 +16,7 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
     #if DEBUG && targetEnvironment(simulator)
     let qa = QADevice.fromEnvironment()
     @Published private(set) var qaFound = false
+    private var qaWriteAttempts = 0
     #endif
     private var target: CBPeripheral?
     private var readChar: CBCharacteristic?
@@ -159,13 +160,24 @@ final class SwitchLink: NSObject, ObservableObject, CBCentralManagerDelegate, CB
         #if DEBUG && targetEnvironment(simulator)
         if let qa {
             beginSave(mapping)
+            qaWriteAttempts += 1
+            let outcome = qa.writeOutcome(attempt: qaWriteAttempts)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                if qa.mode == .disconnect {
-                    self.cancel("연결이 끊겼어요. 다시 찾아 연결하세요.")
-                } else if qa.mode == .normal && !qa.write(mapping.data) {
-                    self.cancel("저장하지 못했어요.")
-                } else {
+                switch outcome {
+                case .reject:
                     self.readQA(qa)
+                case .dropBeforeWrite:
+                    self.cancel("연결이 끊겼어요. 다시 찾아 연결하세요.")
+                case .acknowledge, .dropAfterWrite:
+                    guard qa.write(mapping.data) else {
+                        self.cancel("저장하지 못했어요.")
+                        return
+                    }
+                    if outcome == .dropAfterWrite {
+                        self.cancel("연결이 끊겼어요. 다시 찾아 연결하세요.")
+                    } else {
+                        self.readQA(qa)
+                    }
                 }
             }
             return

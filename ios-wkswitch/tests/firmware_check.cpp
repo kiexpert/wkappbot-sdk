@@ -105,8 +105,32 @@ int main() {
     polls(18);
     keys({0x27,0});
 
+    // Combine a failed save, a dropped connection, boot lookup, and held controls:
+    // after reconnect only a fresh press can use the last committed mapping.
+    active[pinConfig]=true;
+    InternalFS.renameOK=false;
+    onConfigWrite(0,&request,other,3);
+    expectConfig(updated);
+    Bluefruit.handle=BLE_CONN_HANDLE_INVALID;
+    active[pinB]=true;
+    polls(8);
+    setup();
+    expectConfig(updated);
+    InternalFS.renameOK=true;
+    Bluefruit.handle=0;
+    active[pinConfig]=false;
+    polls(20);
+    keys({});
+    active[pinA]=active[pinB]=false;
+    polls(8);
+    active[pinB]=true;
+    polls(18);
+    keys({0x20,0});
+    active[pinB]=false;
+    polls(8);
+
     InternalFS.files[path]={1,0x22,0x22};
     setup();
     expectConfig(initial);
-    std::puts("10000 debounced pulses, reconnect/overlap/retry, write guards, flash fault/restore checks passed");
+    std::puts("10000 debounced pulses, reconnect/overlap/retry, write guards, flash fault/restore and compound recovery checks passed");
 }

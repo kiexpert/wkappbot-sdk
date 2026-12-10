@@ -120,6 +120,53 @@ final class SettingsFlowTests: XCTestCase {
         XCTAssertFalse(save.isEnabled)
     }
 
+    func testCompoundWriteFaultsReconcileAndPersistAcrossRelaunch() {
+        let id = UUID().uuidString
+        launch("compound", id: id)
+        connect()
+
+        pick("A", "3")
+        save.tap()
+        status("설정이 바뀌지 않았어요.")
+        XCTAssertFalse(save.isEnabled)
+
+        pick("A", "3")
+        save.tap()
+        status("연결이 끊겼어요.")
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertFalse(app.staticTexts["장치에 저장됐어요."].exists)
+
+        connect()
+        pick("A", "1")
+        XCTAssertFalse(save.isEnabled, "The write dropped before commit must not change the device")
+
+        pick("A", "5")
+        pick("B", "6")
+        save.tap()
+        status("연결이 끊겼어요.")
+        XCTAssertFalse(save.isEnabled)
+        XCTAssertFalse(app.staticTexts["장치에 저장됐어요."].exists)
+
+        connect()
+        pick("A", "5")
+        pick("B", "6")
+        XCTAssertFalse(save.isEnabled, "Retry must reconcile the committed value without claiming the lost acknowledgement")
+        pick("A", "7")
+        pick("B", "8")
+        save.tap()
+        status("장치에 저장됐어요.")
+
+        app.terminate()
+        launch("normal", id: id)
+        connect()
+        pick("A", "7")
+        pick("B", "8")
+        XCTAssertFalse(save.isEnabled)
+        pick("A", "8")
+        status("서로 다른 숫자를 선택하세요.")
+        XCTAssertFalse(save.isEnabled)
+    }
+
     func testBluetoothOffAndNoDevice() {
         launch("offline")
         status("Bluetooth를 켜고")

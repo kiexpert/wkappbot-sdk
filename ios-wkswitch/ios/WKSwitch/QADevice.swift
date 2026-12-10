@@ -3,7 +3,16 @@ import Foundation
 
 // There is no CoreBluetooth manager or network in fixture mode. Never compiled into device/release builds.
 struct QADevice {
-    enum Mode: String { case normal, reject, disconnect, corrupt, offline, noDevice }
+    enum Mode: String { case normal, reject, disconnect, corrupt, offline, noDevice, compound
+    }
+    enum WriteOutcome: Equatable { case acknowledge, reject, dropBeforeWrite, dropAfterWrite }
+    func writeOutcome(attempt: Int) -> WriteOutcome {
+        switch (mode, attempt) {
+        case (.reject, _), (.compound, 1): return .reject
+        case (.disconnect, _), (.compound, 2): return .dropBeforeWrite
+        case (.compound, 3): return .dropAfterWrite
+        default: return .acknowledge
+        } }
     let mode: Mode
     let file: URL
 
