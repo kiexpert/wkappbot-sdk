@@ -83,6 +83,12 @@ final class FilePickerRoundTripTests: XCTestCase {
         XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
         XCTAssertTrue(preview.label.contains("WKAppBot picker fixture") ||
                       (preview.value as? String)?.contains("WKAppBot picker fixture") == true)
+        // Known digest independently calculated from the 49-byte UTF-8 + CRLF fixture.
+        let digest = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "files-sha256",
+            "SHA-256: 6c85592251d3ef307a9fed22c01f0bf9e25fe230557e16a40930cc375f47889e"
+        )).firstMatch
+        XCTAssertTrue(digest.waitForExistence(timeout: 10), app.debugDescription)
         let exportButton = element("files-export")
         for _ in 0..<3 where !exportButton.isHittable { app.swipeUp() }
         XCTAssertTrue(exportButton.isHittable)
@@ -110,5 +116,6 @@ final class FilePickerRoundTripTests: XCTestCase {
         element("files-revoke").tap()
         status("선택한 파일 접근을 해제했어요.")
         XCTAssertFalse(element("files-preview").exists)
+        XCTAssertFalse(element("files-sha256").exists)
     }
 }

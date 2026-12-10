@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import UniformTypeIdentifiers
 
@@ -6,6 +7,7 @@ struct FilePayload: Sendable {
     let type: UTType
     let data: Data
     let modifiedAt: Date?
+    let sha256: String
 
     var preview: String? {
         guard type.conforms(to: .text) || type == .json else { return nil }
@@ -132,9 +134,11 @@ actor ScopedFileReader {
                     data.append(block)
                     if data.count > Self.maxBytes { throw Failure.oversized }
                 }
+                // Hash the exact bounded bytes already read. No second open or extra access.
+                let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
                 return FilePayload(name: target.lastPathComponent,
                                    type: info.contentType ?? UTType(filenameExtension: target.pathExtension) ?? .data,
-                                   data: data, modifiedAt: info.contentModificationDate)
+                                   data: data, modifiedAt: info.contentModificationDate, sha256: digest)
             }
         }
     }

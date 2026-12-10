@@ -101,6 +101,10 @@ struct FileAccessPanel: View {
                     Button("파일에 복사본 저장") { exporting = true }
                         .accessibilityHint("파일 앱을 열어 복사본의 위치를 선택합니다.")
                         .accessibilityIdentifier("files-export")
+                    Text("SHA-256: \(payload.sha256)")
+                        .font(.footnote.monospaced())
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("files-sha256")
                 }
             }
         }
