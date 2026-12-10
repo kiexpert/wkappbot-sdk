@@ -1,0 +1,67 @@
+name: Android built-in Git pilot
+on:
+  pull_request:
+    paths:
+      - android-git-proof/**
+      - .github/workflows/android-git-proof.yml
+
+permissions:
+  contents: read
+
+jobs:
+  bionic-proof:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      NDK_VERSION: 28.2.13676358
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install pinned Android NDK if needed
+        run: |
+          if [[ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION"
+          fi
+      - name: Build and validate ARM64 and x86-64 Bionic binaries
+        run: |
+          set -euo pipefail
+          toolchain="$ANDROID_HOME/ndk/$NDK_VERSION/build/cmake/android.toolchain.cmake"
+          for abi in arm64-v8a x86_64; do
+            cmake -S android-git-proof -B "out-git/$abi" -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="$toolchain" -DANDROID_ABI="$abi" \
+              -DANDROID_PLATFORM=android-26 -DCMAKE_BUILD_TYPE=Release
+            cmake --build "out-git/$abi" -j 2
+            readelf -l "out-git/$abi/wk_git_proof" | grep -F '/system/bin/linker64'
+            if [[ "$abi" == arm64-v8a ]]; then
+              readelf -h "out-git/$abi/wk_git_proof" | grep -F AArch64
+            else
+              readelf -h "out-git/$abi/wk_git_proof" | grep -F 'X86-64'
+            fi
+            if readelf -d "out-git/$abi/wk_git_proof" | grep -E 'NEEDED.*(libgit2|ssl|crypto|libssh)'; then
+              echo 'Unexpected Git or protocol dependency' >&2; exit 1
+            fi
+          done
+      - name: Prepare synthetic test repository (runner only)
+        run: |
+          set -euo pipefail
+          git init -q --object-format=sha1 --initial-branch=main out-git/fixture
+          printf 'before\n' > out-git/fixture/tracked.txt
+          git -C out-git/fixture -c core.autocrlf=false add tracked.txt
+          git -C out-git/fixture -c core.hooksPath=/dev/null -c commit.gpgsign=false \
+            -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Synthetic test commit'
+          printf 'after\n' > out-git/fixture/tracked.txt
+          printf 'new\n' > out-git/fixture/untracked.txt
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify repository reads on Android 34
+        uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          emulator-boot-timeout: 420
+          script: bash android-git-proof/android-smoke.sh
