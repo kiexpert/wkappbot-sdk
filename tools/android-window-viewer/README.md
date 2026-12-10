@@ -15,6 +15,10 @@
   화면과 버튼 정보는 PC에 파일로 저장하지 않습니다.
 - `python -m unittest -v`로 로컬 모의 MCP 서버 검증을 실행합니다.
 
+브라우저로 쓰려면 `python browser_viewer.py --endpoint http://127.0.0.1:8765/mcp`을
+실행하세요. PC의 루프백 주소에만 열리며, 휴대폰 연결 토큰은 브라우저로 전달되지
+않습니다. 별도 탭 또는 브라우저의 새 창으로 사용할 수 있습니다.
+
 지금은 **저속 미리보기와 접근성 버튼 조작**입니다. Windows Phone Link처럼
 동영상을 부드럽게 보여주는 다음 단계는 캡처 때마다 사용자가 고른
 [Android 앱 공유 세션](https://developer.android.com/media/grow/media-projection)을

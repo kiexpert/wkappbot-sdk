@@ -1,0 +1,36 @@
+name: Android Window Browser Viewer
+on:
+  pull_request:
+    paths:
+      - tools/android-window-viewer/**
+      - .github/workflows/android-window-viewer.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-browser:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: tools/android-window-viewer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify HTTP and window-selection contracts
+        run: python -m unittest -v
+      - name: Install the browser test driver
+        run: python -m pip install playwright==1.62.0
+      - name: Exercise the viewer in the Windows runner's Chrome
+        shell: pwsh
+        run: |
+          $chrome = @(
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+            "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $chrome) { throw 'Preinstalled Google Chrome not found' }
+          $env:WK_VIEWER_TEST_CHROMIUM = $chrome
+          python browser_smoke.py --run
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
