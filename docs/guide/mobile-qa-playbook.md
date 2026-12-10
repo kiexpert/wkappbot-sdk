@@ -108,7 +108,8 @@ restoring a snapshot does not create a remote or push content.
   artifact and its metadata matched. Preserve separate labels for the APK version,
   bundled or installed runtime, and native core release.
   The same gate verified independent [Settings build 443](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48614315680)
-  and [accessibility-search build 447](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48617338632)
+  [accessibility-search build 447](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48617338632),
+  and [default-display video rotation build 450](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48624949887)
   releases. Finish the signed-file and public-byte verification for one slice before
   merging the next Android slice, so a replacement asset cannot hide the evidence.
 - **Show the runtime that answered.** The
