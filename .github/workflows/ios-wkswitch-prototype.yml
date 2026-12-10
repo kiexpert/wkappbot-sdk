@@ -1,0 +1,56 @@
+name: WKSwitch prototype
+
+on:
+  pull_request:
+    paths: ["ios-wkswitch/**", ".github/workflows/ios-wkswitch-prototype.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-wkswitch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test switch and protocol logic
+        run: |
+          c++ -std=c++11 -Wall -Wextra -Werror -pedantic ios-wkswitch/tests/switch_logic.cpp -o /tmp/wkswitch-check
+          /tmp/wkswitch-check
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.2.2"
+      - name: Compile Feather nRF52840 firmware
+        run: |
+          index=https://adafruit.github.io/arduino-board-index/package_adafruit_index.json
+          arduino-cli core update-index --additional-urls "$index"
+          arduino-cli core install adafruit:nrf52@1.7.0 --additional-urls "$index"
+          arduino-cli compile --fqbn adafruit:nrf52:feather52840 --output-dir "$RUNNER_TEMP/wkswitch-firmware" ios-wkswitch/firmware/WKSwitch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wkswitch-feather-firmware
+          path: ${{ runner.temp }}/wkswitch-firmware
+          retention-days: 7
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test Swift mapping and build unsigned simulator app
+        run: |
+          swiftc ios-wkswitch/ios/WKSwitch/Mapping.swift ios-wkswitch/tests/MappingCheck.swift -o /tmp/wkswitch-mapping
+          /tmp/wkswitch-mapping
+          command -v xcodegen >/dev/null || brew install xcodegen
+          cd ios-wkswitch/ios
+          xcodegen generate
+          xcodebuild -project WKSwitch.xcodeproj -scheme WKSwitch -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/wkswitch-ios" CODE_SIGNING_ALLOWED=NO build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wkswitch-ios-simulator
+          path: ${{ runner.temp }}/wkswitch-ios/Build/Products/Debug-iphonesimulator/WKSwitch.app
+          retention-days: 7

@@ -1,0 +1,26 @@
+# WKSwitch: iPhone용 외부 스위치 시제품
+
+스위치 두 개를 iPhone에 **Bluetooth HID 키보드**로 연결합니다. 조작은 보드와 iPhone의 스위치 제어가 맡고, SwiftUI 앱은 번호 키를 바꿀 때만 씁니다. 인터넷, 서버, 화면 읽기, 계정이 필요 없습니다. 실제 iPhone에서 이 보드의 스위치를 등록할 수 있는지는 아직 검증하지 않았습니다.
+
+## 준비
+
+- Adafruit Feather nRF52840 Express, 순간 누름 스위치 3개. D5 = A, D6 = B, D9 = 설정. 각 핀은 스위치로 GND에 연결합니다. 내부 풀업을 쓰므로 외부 전압을 넣지 마세요. A/B는 큰 외부 스위치로 연결하고, 설정 버튼은 보드 쪽에 둡니다.
+- Arduino CLI에 Adafruit 보드 인덱스(https://adafruit.github.io/arduino-board-index/package_adafruit_index.json)를 추가한 다음 `adafruit:nrf52@1.7.0` 설치. `arduino-cli compile --fqbn adafruit:nrf52:feather52840 firmware/WKSwitch`로 컴파일합니다. USB 포트를 직접 확인해서 원하는 보드에만 업로드하세요.
+- 설정 앱: macOS의 Xcode와 XcodeGen을 사용합니다. `cd ios && xcodegen generate && open WKSwitch.xcodeproj`. 실기 설치에만 본인 개발 팀 서명이 필요합니다. 앱 없이 기본 키 1/2를 사용할 수 있습니다.
+
+## iPhone 첫 연결
+
+1. iPhone **설정 → Bluetooth**에서 `WKSwitch`를 페어링합니다.
+2. **설정 → 손쉬운 사용 → 스위치 제어 → 스위치 → 새로운 스위치 추가 → 외장**에서 A/B를 눌러 각각 **다음 항목으로 이동**, **항목 선택**에 등록합니다. 수동 스캔을 선택해 테스트하세요. 메뉴 번역은 iOS 버전에 따라 조금 다를 수 있습니다. [Apple 설정 안내](https://support.apple.com/en-gb/guide/iphone/iph400b2f114/27/ios/27)
+3. 번호 키를 바꾸려면 앱에서 장치를 연결하고 다른 숫자 두 개를 선택합니다. 보드의 D9 설정 버튼을 누른 채 **장치에 저장**을 누릅니다. 장치에서 새 값을 읽은 뒤에만 앱이 성공을 표시합니다. 번호 키를 바꿨다면 iPhone의 외장 스위치 등록도 바꿔 주세요.
+4. 스위치 제어가 꺼져 있으면 키보드가 일반 숫자를 입력할 수 있습니다. 민감한 화면에서 시험하지 말고, 설정을 끝낼 때까지는 빈 메모나 테스트 화면을 사용하세요. 처음 켜기 전에 스위치 제어를 끌 수 있는 별도 방법을 마련하세요(예: 손쉬운 사용 단축키).
+
+## 프로토콜과 제한
+
+- 설정 서비스 `B535690F-4EBD-49B3-A3E5-813B81011100`: 끝 네 자리 `1101`은 저장 상태 읽기, `1102`는 응답이 있는 쓰기. 3바이트 `[버전 1, A의 HID 키 코드, B의 HID 키 코드]`. 지원 범위는 숫자 1..9, 0에 대응하는 `0x1e...0x27`, 중복 금지.
+- 설정은 암호화된 페어링 연결과 물리적 설정 버튼이 모두 필요하며, 성공한 값은 장치 플래시에 보관합니다. BLE Just Works는 상대 신원에 대한 MITM 방어를 제공하지 않으므로 페어링은 신뢰하는 공간에서만 하세요. 이 버전은 데모용이며 제품 수준의 페어링 제한 기능은 포함하지 않습니다.
+- 입력은 한 번 눌렀을 때 한 번 전송하고, 재연결 시 이미 눌린 버튼은 보내지 않습니다. 설정 버튼을 누르는 동안 입력을 억제합니다. 연속 입력/길게 누르기 설정, 배터리 최적화, 접근성 사용자 실기 평가는 후속입니다.
+
+## 검증
+
+`c++ -std=c++11 tests/switch_logic.cpp -o /tmp/wkswitch && /tmp/wkswitch`로 디바운스, 재연결 억제, 프로토콜 검사를 실행합니다. GitHub Actions는 Swift 모델 테스트와 서명 없는 iPhone 시뮬레이터 앱 빌드 및 보드 펌웨어 컴파일을 수행합니다. 실제 Bluetooth/HID, 플래시 재부팅 유지, VoiceOver 탐색, Switch Control 동작은 Feather 보드와 실제 iPhone에서 별도로 검증해야 합니다.
