@@ -316,6 +316,7 @@ tap_home_switch "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
+mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
 CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$URL")"
@@ -980,7 +981,6 @@ if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
 fi
 
 # --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
-mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 adb shell ime enable $PKG/$NS.AppBotImeService
 adb shell ime set $PKG/$NS.AppBotImeService
 adb shell am start -n $PKG/$NS.DebugImeFixtureActivity
