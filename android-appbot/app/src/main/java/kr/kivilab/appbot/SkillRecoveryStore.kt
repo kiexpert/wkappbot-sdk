@@ -52,18 +52,30 @@ internal class SkillRecoveryStore(private val context: Context) {
     }
 
     /** Never overwrite an older good snapshot; use a new provider document and verify its bytes. */
-    fun exportNew(id: String, treeUri: Uri): Uri {
+    fun exportNew(id: String, treeUri: Uri, expectedHead: String? = null, beforeWrite: () -> Unit = {}): Uri {
         require(treeUri.scheme == "content" && DocumentsContract.isTreeUri(treeUri))
         val saved = load(id) ?: throw IOException("Save a local edit first")
+        check(expectedHead == null || saved.head == expectedHead) { "Local revision changed before backup" }
         val bytes = encode(saved.edit)
         val parent = DocumentsContract.buildDocumentUriUsingTree(treeUri, DocumentsContract.getTreeDocumentId(treeUri))
+        beforeWrite()
         val target = DocumentsContract.createDocument(context.contentResolver, parent, "application/json",
             "WKAppBot-skill-${id.replace('/', '-')}-${UUID.randomUUID()}.json")
             ?: throw IOException("Document provider could not create the backup")
-        context.contentResolver.openOutputStream(target, "w")?.use { it.write(bytes) }
-            ?: throw IOException("Document provider could not write the backup")
-        if (!readDocument(target).contentEquals(bytes)) throw IOException("Backup read-back did not match")
-        return target
+        try {
+            beforeWrite()
+            context.contentResolver.openOutputStream(target, "w")?.use { it.write(bytes) }
+                ?: throw IOException("Document provider could not write the backup")
+            if (!readDocument(target).contentEquals(bytes)) throw IOException("Backup read-back did not match")
+            return target
+        } catch (error: Exception) {
+            // Only the newly created document is eligible for cleanup; never replace old snapshots.
+            runCatching {
+                beforeWrite()
+                DocumentsContract.deleteDocument(context.contentResolver, target)
+            }
+            throw error
+        }
     }
 
     private fun readDocument(uri: Uri): ByteArray = context.contentResolver.openInputStream(uri)?.use {

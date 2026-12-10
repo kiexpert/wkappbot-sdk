@@ -3,6 +3,7 @@ package kr.kivilab.appbot
 import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
+import android.provider.DocumentsContract
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -15,6 +16,8 @@ class DebugSkillRecoveryActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val buttons = mutableListOf<Button>()
     private lateinit var store: SkillRecoveryStore
+    private lateinit var autoBackup: DebugSkillAutoBackup
+    private lateinit var backupStatus: TextView
     private lateinit var skillId: EditText
     private lateinit var base: EditText
     private lateinit var edited: EditText
@@ -27,6 +30,7 @@ class DebugSkillRecoveryActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = SkillRecoveryStore(this)
+        autoBackup = DebugSkillAutoBackup(this)
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 24, 24, 24) }
         fun field(label: String, initial: String, lines: Int) = EditText(this).apply {
             hint = label
@@ -65,11 +69,27 @@ class DebugSkillRecoveryActivity : Activity() {
                 val previous = store.load(id)?.edit
                 val edit = SkillRecoveryStore.Edit(id, previous?.base ?: SkillRecoveryStore.parseFields(original),
                     SkillRecoveryStore.parseFields(update))
-                store.save(edit, expected)
-            }) { newHead ->
+                val revision = store.save(edit, expected)
+                revision to autoBackup.afterCommit(store, id, expected, revision)
+            }) { (newHead, backup) ->
                 head = newHead
                 pending = null
-                status.text = "Local revision ${newHead.take(12)}"
+                status.text = "Local revision ${newHead.take(12)}" + backupNote(backup)
+                showBackupState()
+            }
+        }
+        backupStatus = TextView(this)
+        body.addView(backupStatus)
+        button("Choose Documents folder and enable auto-backup") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                .putExtra(DocumentsContract.EXTRA_INITIAL_URI, SafStore.pickerHint("documents")), ENABLE_AUTO_BACKUP)
+        }
+        button("Turn off auto-backup") {
+            work({ autoBackup.disable() }) {
+                status.text = "Auto-backup turned off. Existing snapshots were kept."
+                showBackupState()
             }
         }
         button("Choose backup folder and export") {
@@ -83,7 +103,8 @@ class DebugSkillRecoveryActivity : Activity() {
         button("Choose backup file and preview restore") {
             pending = null
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("application/json")
-                .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), IMPORT)
+                .addCategory(Intent.CATEGORY_OPENABLE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                .putExtra(DocumentsContract.EXTRA_INITIAL_URI, SafStore.pickerHint("documents")), IMPORT)
         }
         button("Apply conflict-free preview") {
             val selected = pending
@@ -93,25 +114,50 @@ class DebugSkillRecoveryActivity : Activity() {
                 status.text = "Choose a conflict-free preview for this skill first"
                 return@button
             }
-            work({ store.apply(selected) }) { revision ->
+            work({
+                val revision = store.apply(selected)
+                revision to autoBackup.afterCommit(store, selected.edit.id, selected.expectedHead, revision)
+            }) { (revision, backup) ->
                 loadedId = selected.edit.id
                 head = revision
                 pending = null
                 base.setText(SkillRecoveryStore.fieldsText(selected.edit.base))
                 edited.setText(SkillRecoveryStore.fieldsText(selected.edit.fields))
-                status.text = "Restored local revision ${revision.take(12)}"
+                status.text = "Restored local revision ${revision.take(12)}" + backupNote(backup)
+                showBackupState()
             }
         }
         body.addView(status)
         setContentView(ScrollView(this).apply { addView(body) })
+        showBackupState()
+    }
+
+    private fun showBackupState() {
+        backupStatus.text = when (autoBackup.state()) {
+            DebugSkillAutoBackup.State.OFF -> "Auto-backup off. Opt in to save each new local revision to a folder you choose."
+            DebugSkillAutoBackup.State.ON -> "Auto-backup on. New local revisions create new snapshots in the chosen folder."
+            DebugSkillAutoBackup.State.NO_GRANT -> "Auto-backup paused. Folder access was removed; turn it off before choosing again."
+        }
+    }
+
+    private fun backupNote(outcome: DebugSkillAutoBackup.Result) = when (outcome) {
+        DebugSkillAutoBackup.Result.NO_WRITE -> ""
+        DebugSkillAutoBackup.Result.VERIFIED -> ". Automatic backup created and verified."
+        DebugSkillAutoBackup.Result.NO_GRANT -> ". Local revision saved; no backup: folder access was removed."
+        DebugSkillAutoBackup.Result.FAILED -> ". Local revision saved; automatic backup could not be verified."
     }
 
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
         if (result != RESULT_OK) return
-        val uri = data?.data ?: return
+        val incoming = data ?: return
+        val uri = incoming.data ?: return
         val id = skillId.text.toString().trim()
         when (request) {
+            ENABLE_AUTO_BACKUP -> work({ autoBackup.enable(uri, incoming.flags) }) {
+                status.text = "Auto-backup enabled. No snapshot has been written yet."
+                showBackupState()
+            }
             EXPORT -> if (id == loadedId) work({ store.exportNew(id, uri) }) {
                 status.text = "Backup created and verified"
             }
@@ -160,5 +206,6 @@ class DebugSkillRecoveryActivity : Activity() {
     companion object {
         private const val EXPORT = 710
         private const val IMPORT = 711
+        private const val ENABLE_AUTO_BACKUP = 712
     }
 }

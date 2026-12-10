@@ -33,3 +33,25 @@ adb uninstall "$pkg"
 install_apks
 adb shell -T "run-as $pkg sh -c 'mkdir -p cache && cat > cache/skill-recovery-fixture.json'" < "$tmp/fixture.json"
 phase restore 'PASS: restored skill after actual debug APK reinstall'
+
+# Real DocumentsUI round trip: the shell creates an empty fixture folder, but never copies
+# checkpoint contents out or back in. Shared Documents survives the actual uninstall below.
+fixture=/sdcard/Documents/WKAppBot-Recovery-Fixture
+adb shell mkdir -p "$fixture"
+phase saf-backup 'PASS: real Documents picker, opt-in changed commits and revoked grant'
+store_hashes() {
+  adb shell "find '$fixture' -type f | sort | xargs sha256sum" | tr -d '\r'
+}
+before="$(store_hashes)"
+test "$(printf '%s\n' "$before" | grep -c 'WKAppBot-skill-')" -eq 2
+first="$(adb shell "grep -l 'saf first checkpoint' '$fixture'/*.json" | tr -d '\r')"
+first="${first##*/}"
+[[ "$first" =~ ^WKAppBot-skill-[A-Za-z0-9-]+\.json$ ]]
+adb uninstall "$pkg.test"
+adb uninstall "$pkg"
+install_apks
+out="$(adb shell am instrument -w -r -e phase saf-restore -e snapshot "$first" "$pkg.test/kr.kivilab.appbot.SkillRecoveryInstrumentation" | tr -d '\r')"
+printf '%s\n' "$out"
+grep -Fxq 'INSTRUMENTATION_CODE: -1' <<< "$out"
+grep -Fq 'PASS: real Documents file picker, preview, and explicit Apply after reinstall' <<< "$out"
+[[ "$(store_hashes)" == "$before" ]] || { echo 'Restore changed existing verified snapshots'; exit 1; }

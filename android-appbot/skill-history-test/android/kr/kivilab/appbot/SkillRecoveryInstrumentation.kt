@@ -9,10 +9,12 @@ import java.io.File
 /** CI fixture only. The shell driver uninstalls/reinstalls a disposable debug app between phases. */
 class SkillRecoveryInstrumentation : Instrumentation() {
     private var phase: String? = null
+    private var snapshot: String? = null
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         phase = arguments?.getString("phase")
+        snapshot = arguments?.getString("snapshot")
         start()
     }
 
@@ -55,8 +57,14 @@ class SkillRecoveryInstrumentation : Instrumentation() {
                 check(runCatching { fields("""{"steps":[],"steps":[]}""") }.isFailure)
                 check(runCatching { store.preview("fixture/other", updatedCatalog, saved) }.isFailure)
                 report.putString("stream", "\nPASS: restored skill after actual debug APK reinstall; verified merge, conflict preservation and no duplicate commit\n")
+            } else if (phase == "saf-backup") {
+                SkillSafPickerProof(this).backup()
+                report.putString("stream", "\nPASS: real Documents picker, opt-in changed commits and revoked grant\n")
+            } else if (phase == "saf-restore") {
+                SkillSafPickerProof(this).restore(checkNotNull(snapshot))
+                report.putString("stream", "\nPASS: real Documents file picker, preview, and explicit Apply after reinstall\n")
             } else {
-                error("Specify seed or restore phase")
+                error("Specify seed, restore, saf-backup or saf-restore phase")
             }
             finish(Activity.RESULT_OK, report)
         } catch (e: Throwable) {
