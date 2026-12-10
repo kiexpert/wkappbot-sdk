@@ -36,14 +36,17 @@ final class SettingsFlowTests: XCTestCase {
         let row = app.buttons.matching(NSPredicate(format: "identifier == %@ OR label BEGINSWITH %@", identifier, title)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        let option = app.staticTexts[digit].firstMatch
-        XCTAssertTrue(option.waitForExistence(timeout: 10))
+        // SwiftUI can expose a picker option as a Button/Cell rather than a StaticText.
+        let menu = app.navigationBars[title]
+        let number = NSPredicate(format: "label == %@ OR identifier == %@", digit, digit)
+        let option = app.descendants(matching: .any).matching(number).firstMatch
+        XCTAssertTrue(option.waitForExistence(timeout: 10), "Missing digit \\(digit): \\(app.debugDescription)")
         option.tap()
-        // SwiftUI navigation-link pickers can keep the option list open after selecting.
-        if app.navigationBars[title].exists {
-            app.navigationBars[title].buttons.firstMatch.tap()
+        if !save.isHittable {
+            let back = menu.exists ? menu.buttons.firstMatch : app.navigationBars.buttons.firstMatch
+            if back.exists && back.isHittable { back.tap() }
         }
-        XCTAssertTrue(save.waitForExistence(timeout: 10))
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "Picker did not return to settings")
     }
 
     func testSaveReadbackAndRelaunch() {
