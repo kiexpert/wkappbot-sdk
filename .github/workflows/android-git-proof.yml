@@ -5,6 +5,7 @@ on:
   pull_request:
     paths:
       - android-git-proof/**
+      - android-appbot/app/src/main/java/kr/kivilab/appbot/EmbeddedGitPilot.kt
       - .github/workflows/android-git-proof.yml
 
 permissions:
@@ -54,6 +55,23 @@ jobs:
             -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'Synthetic test commit'
           printf 'after\n' > out-git/fixture/tracked.txt
           printf 'new\n' > out-git/fixture/untracked.txt
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Build opt-in debug APK and its MCP instrumentation
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          for abi in arm64-v8a x86_64; do
+            install -Dm755 "out-git/$abi/libwk_git_android.so" "$RUNNER_TEMP/git-libs/$abi/libwk_git_android.so"
+          done
+          cd android-appbot
+          gradle assembleDebug assembleDebugAndroidTest --no-daemon \
+            "-PwkGitPilotLibDir=$RUNNER_TEMP/git-libs" -PwkGitPilotProof=true
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -66,4 +84,4 @@ jobs:
           arch: x86_64
           target: google_apis
           emulator-boot-timeout: 420
-          script: bash android-git-proof/android-smoke.sh
+          script: bash android-git-proof/android-smoke.sh && if [ "$GITHUB_EVENT_NAME" = pull_request ]; then bash android-git-proof/app-smoke.sh; fi
