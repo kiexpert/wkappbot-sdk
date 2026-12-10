@@ -1,0 +1,134 @@
+# WKAppBot mobile QA playbook: verified recipes
+
+Evidence checkpoint: 2026-12-10. These are reproducible successes, not release notes. Each
+recipe names the environment that actually ran it. A debug APK, synthetic fixture, or
+simulator run describes that candidate only. For a new change, use the linked workflow as
+a starting point and verify the new commit separately.
+
+## Android accessibility and exact targeting
+
+- **Read-only discovery.** Drive a stock Android 34 emulator through the public MCP entry
+  point. Search once for a known label and once for a deliberately absent label, so a demo
+  proves both positive and empty results without tapping a control. The
+  [public emulator demo](https://kiexpert.github.io/wkappbot-sdk/review/wkappbot-emulator-demo.html)
+  shows this with Android Settings and can be replayed without a test handset.
+- **Make absence explicit.** The
+  [window discovery checks](https://github.com/kiexpert/wkappbot-sdk/pull/783) exercise a
+  real empty result separately from an unavailable active accessibility window.
+  Bound traversal, and label a clipped search as such instead of calling it a complete
+  miss. Keep these cases distinct in fixtures.
+- **Write only to the selected node.** Keep the exact package, window, and editable node
+  identity as one contract, use the node's set-text action, and read back the same node.
+  The [Android 34 fixture](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48523805641/job/149074010056)
+  checked exact input, clearing a hintless field, and deliberate stale-window and
+  ambiguity cases. For a blank, hintless field, a null readback can represent empty text
+  after the target identity is revalidated.
+- **Synthetic ad button.** The
+  [primary-display fixture](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48601984266/job/149352544122)
+  measures from the fixture's own button-visible timestamp to the action, not from
+  activity launch or UI-dump time. With the automation enabled, the event-window route
+  pressed the fixture in **196 ms** on the Android 34 emulator's primary display. Use a
+  package- and window-bound node action and keep a synthetic fixture separate from the
+  real video app.
+- **One video automation setting.** The
+  [combined-toggle test](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48548334652)
+  exercised the shared setting and ten rotation-policy cases. Keep the rotation
+  recovery tied to an identified player control, recent ad activity, and unchanged
+  physical orientation; fixtures cover distinguishing manual rotation and other apps.
+
+## Android window layout and rendering
+
+- **Freeform window on a secondary display.** Set up the emulator display, launch the
+  WKAppBot activity in freeform mode, then confirm the activity's actual display ID,
+  surface, and windowing mode in WindowManager, not just the launch response. The
+  [freeform run](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48600450036/job/149345756249)
+  proved this for the WKAppBot activity and checked that opening the tunnel and checking
+  for updates left its focus unchanged. The
+  [screenshot artifact](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48600450036/artifacts/16432440296)
+  shows the candidate on the emulator.
+- **Native Inspector sample.** Start in the Android app before porting the format to
+  the CLI. In the [native UI fixture](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48601619751/job/149349514944),
+  the Save target and the permission-description keep term survived requested UTF-8
+  budgets of 1,200 and 4,000 bytes. Actual outputs were **1,093** and **3,692** bytes.
+  Count bytes rather than characters, prioritize the target and its neighbors, keep
+  explicit keep terms, and put long preview output in its own bounded scroll region.
+  Treat semantic HTML as structure and measured node bounds as geometry; screenshot
+  pixels are the source for visual fidelity.
+- **Browser viewer contract.** The
+  [Windows browser fixture](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48588099056/job/149300106804)
+  selected an exact window, decoded the corresponding PNG, acted only on an explicit
+  control, and cleared a protected frame. Keep accessibility nodes as a separate
+  semantic layer from image pixels. That fixture exercises the browser contract
+  independently of a live phone.
+
+## Android runtime, installs, and mobile CLI
+
+- **Signed release evidence.** For the
+  [build 420 Android APK](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48563268398),
+  run upgrade-install plus in-app Settings and authenticated MCP checks on the exact
+  signed APK. Fetch the published manifest and APK again and match the downloaded
+  SHA-256 to the tested artifact, not just the filename. The published build 420
+  artifact and its metadata matched. Preserve separate labels for the APK version,
+  bundled or installed runtime, and native core release.
+- **Show the runtime that answered.** The
+  [Settings QA](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48581374381)
+  cross-checked Settings, core status, and the guarded CLI version, without needing the
+  diagnostic buttons. The [downloaded-runtime checks](https://github.com/kiexpert/wkappbot-sdk/pull/789)
+  exercise signed-manifest verification and use runtime identity rather than a display
+  alias. Keep current runtime version as the source for the UI string.
+- **Preserve the owner update decision.** The
+  [installer checkpoint](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48591486900/job/149313959176)
+  demonstrated an authenticated request reaching Android's system installer on a
+  synthetic signed upgrade. Passive accessibility located the installer confirmation
+  node and the installed version was unchanged at that checkpoint. Verify package,
+  signer, build ordering, and published hash before handing off to the system; the
+  checkpoint is not an installation receipt.
+- **Guarded command path.** The
+  [local Android runner](https://github.com/kiexpert/wkappbot-sdk/pull/791) verified
+  Android sh/Toybox, creation and reuse of the app-private working directory, and the
+  pinned command gate. Use a canary to prove allowed commands reach the intended
+  executor and blocked or unverifiable commands do not dispatch. Android sh is not a
+  claim of Bash, PowerShell, or a global package manager.
+- **Embedded Git.** The
+  [Bionic proof](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48600902880/job/149346695483)
+  cross-built pinned libgit2 for ARM64 and x86_64, then executed **x86_64** on Android
+  34. It detected a modified tracked file and an untracked file, read HEAD, and
+  produced the expected unstaged diff without a system Git binary. Hash every fixture
+  file before and after, including the index and other repository metadata, to prove
+  the reads leave bytes unchanged. Keep native build proof separate from the APK/MCP
+  entry point and use typed read verbs rather than redirecting a general shell.
+- **Skills lookup.** The
+  [catalog regression suite](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48500352484)
+  covered 956 public skills and 30 cases. Use exact `app/skill` to disambiguate equal
+  names; include title/tag matches for discovery and retain the last good public
+  index for reads. Exercise a real catalog as well as small deterministic fixtures.
+
+## iPhone and assistive devices
+
+- **Device-first interaction.** The [iPhone prototype](https://github.com/kiexpert/wkappbot-sdk/pull/784)
+  built the BLE HID firmware and the iOS settings app, and installed
+  and launched the latter on a simulator. Use two physical switch actions for next
+  and select, keep the app for configuring mappings, and let the operating system's
+  accessibility controls handle navigation. The behavior model exercised 10,000
+  inputs, simultaneous presses, reconnection, debounce, and clock rollover. These
+  are firmware/model and simulator checks, not a physical BLE pairing test.
+- **Real Files UI in simulator.** The
+  [nine iOS UI tests](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48579315681/job/149268339671)
+  exercised file selection, cancel, copy, revocation, and folder lookup in the native
+  simulator UI. Use a deterministic fixture, wait for the native export action,
+  and hash both the original and saved copy. File and folder scope comes from the
+  user's picker selection. Simulator Files evidence applies to the simulator and
+  test provider.
+
+## Running mobile QA from a phone
+
+1. Isolate a candidate in GitHub Actions. Read the exact SHA, run, job, and attempt;
+   a passing check from another attempt is not evidence for the current candidate.
+2. Use a disposable fixture and the same in-app or MCP path a user would exercise.
+   State success at the boundary actually checked: host model, cross-build,
+   emulator/device execution, browser fixture, or exact signed release.
+3. Capture the smallest artifact that proves it: a pass marker with inputs and
+   observed output, the app's screenshot, or a hash against the signed release.
+4. Add a new recipe only when it has reproducible evidence. Include the test path
+   and environment; omit credentials, private screen content, and release claims
+   for drafts.
