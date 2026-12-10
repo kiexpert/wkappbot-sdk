@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var tokens by mutableStateOf<List<ClientSessions.TokenEntry>>(emptyList())
     private var sessions by mutableStateOf<List<SessionUi>>(emptyList())
     private var eyeOverlayRunning by mutableStateOf(false)
+    private var youtubeRotationEnabled by mutableStateOf(false)
     private var skipAdEnabled by mutableStateOf(false)
     private var skipAdPressCount by mutableStateOf(0)
     private var restrictedSettingsAllowed by mutableStateOf(false)
@@ -165,6 +166,11 @@ class MainActivity : ComponentActivity() {
                             onAddToken = ::addToken,
                             onRevokeToken = ::revokeToken,
                             sessions = sessions,
+                            youtubeRotationEnabled = youtubeRotationEnabled,
+                            onYoutubeRotationToggle = { enabled ->
+                                YoutubeRotationRecovery.setEnabled(this@MainActivity, enabled)
+                                youtubeRotationEnabled = enabled
+                            },
                             skipAdEnabled = skipAdEnabled,
                             skipAdPressCount = skipAdPressCount,
                             onSkipAdToggle = ::onSkipAdToggle,
@@ -285,6 +291,7 @@ class MainActivity : ComponentActivity() {
         chatGptPairingSeconds = ChatGptOAuth.pairingSecondsLeft()
         if (chatGptPairingSeconds <= 0) chatGptPairingCode = null
         eyeOverlayRunning = EyeOverlayService.isShowing
+        youtubeRotationEnabled = YoutubeRotationRecovery.isEnabled(this)
         skipAdEnabled = YoutubeSkipAd.isEnabled(this)
         skipAdPressCount = YoutubeSkipAd.pressCount(this)
         sessions = ClientSessions.liveSessions().map {

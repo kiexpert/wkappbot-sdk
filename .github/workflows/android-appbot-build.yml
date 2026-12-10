@@ -141,6 +141,9 @@ jobs:
           [ -n "$KS" ] || { echo "::error::Missing persistent signing key"; exit 1; }
           printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
+      - name: Test Android automation policy
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Build debug APK
         env:
           ANDROID_RELEASE_KEYSTORE_PATH: ${{ github.ref == 'refs/heads/main' && format('{0}/release.keystore', runner.temp) || '' }}
