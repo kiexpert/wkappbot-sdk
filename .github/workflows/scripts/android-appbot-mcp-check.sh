@@ -708,22 +708,47 @@ sleep 1
 # lastPressedAtEpochMs, set directly by the fixture Activity and the press handler) -- a plain
 # curl poll has none of uiautomator dump's device-side I/O cost, and the elapsed is computed from
 # the app's own clock, not from when this script happened to observe it.
-adb shell am start -n $PKG/$NS.DebugSkipAdFixtureActivity
-SKIP_AD_PRESSED_AT_MS=""
-for i in $(seq 1 50); do
-  SKIP_AD_HEALTH_POLL="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null || true)"
-  SKIP_AD_PRESSED_AT_MS="$(printf '%s' "$SKIP_AD_HEALTH_POLL" | python3 -c 'import json,sys
+skip_ad_health_times() {
+  curl -fsS -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '
+import json, sys
 try:
-    h = json.load(sys.stdin)
-    v = h.get("skipAd", {}).get("lastPressedAtEpochMs")
-    print(v if v is not None else "")
-except Exception:
-    print("")' 2>/dev/null || true)"
-  [ -n "$SKIP_AD_PRESSED_AT_MS" ] && break
+    ad = json.load(sys.stdin)["skipAd"]
+    def timestamp(key):
+        v = ad.get(key)
+        return v if type(v) is int and v > 0 else 0
+    print(timestamp("fixtureShownAtEpochMs"), timestamp("lastPressedAtEpochMs"))
+except (ValueError, KeyError, TypeError, AttributeError):
+    sys.exit(1)
+'
+}
+SKIP_AD_BASE="$(skip_ad_health_times)" || { echo "FAIL: /health did not report skip-ad state before the fixture launch"; exit 1; }
+read -r SKIP_AD_PREV_SHOWN_MS SKIP_AD_PREV_PRESS_MS <<< "$SKIP_AD_BASE"
+# am start without -W returns before onCreate. An old press is already possible in fixture mode.
+# Require the new shown time and its later press in the same /health response.
+adb shell am start -W -n "$PKG/$NS.DebugSkipAdFixtureActivity"
+SKIP_AD_SHOWN_AT_MS=0
+SKIP_AD_PRESSED_AT_MS=0
+SKIP_AD_MATCHED=0
+for i in $(seq 1 50); do
+  if SKIP_AD_TIMES="$(skip_ad_health_times)"; then
+    read -r SKIP_AD_SHOWN_AT_MS SKIP_AD_PRESSED_AT_MS <<< "$SKIP_AD_TIMES"
+    if (( SKIP_AD_SHOWN_AT_MS > SKIP_AD_PREV_SHOWN_MS &&
+          SKIP_AD_PRESSED_AT_MS > SKIP_AD_PREV_PRESS_MS &&
+          SKIP_AD_PRESSED_AT_MS >= SKIP_AD_SHOWN_AT_MS )); then
+      SKIP_AD_MATCHED=1
+      break
+    fi
+  fi
   sleep 0.1
 done
-[ -n "$SKIP_AD_PRESSED_AT_MS" ] || { echo "FAIL: skip-ad fixture button was never pressed (lastPressedAtEpochMs stayed null)"; echo "$SKIP_AD_HEALTH_POLL"; exit 1; }
-SKIP_AD_SHOWN_AT_MS="$(printf '%s' "$SKIP_AD_HEALTH_POLL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
+if (( ! SKIP_AD_MATCHED )); then
+  if (( SKIP_AD_SHOWN_AT_MS <= SKIP_AD_PREV_SHOWN_MS )); then
+    echo "FAIL: skip-ad fixture never reported a new shown timestamp (before=$SKIP_AD_PREV_SHOWN_MS, observed=$SKIP_AD_SHOWN_AT_MS)"
+  else
+    echo "FAIL: newly shown skip-ad fixture had no matching press (shown=$SKIP_AD_SHOWN_AT_MS, observed=$SKIP_AD_PRESSED_AT_MS, previous=$SKIP_AD_PREV_PRESS_MS)"
+  fi
+  exit 1
+fi
 SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))
 echo "skip-ad fixture: pressed, button-visible-to-pressed elapsed ${SKIP_AD_ELAPSED_MS}ms"
 [ "$SKIP_AD_ELAPSED_MS" -lt 1000 ] || { echo "FAIL: skip-ad press took ${SKIP_AD_ELAPSED_MS}ms after the button appeared, want <1000ms"; exit 1; }
