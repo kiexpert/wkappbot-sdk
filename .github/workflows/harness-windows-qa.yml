@@ -1896,3 +1896,5 @@ jobs:
             -f parent="$PARENT" -f harness_ref="$HARNESS_REF" -f break_guard="$BREAK_GUARD" -f fake_net_fail="$FAKE_NEXT"
           echo "RESPAWNED, NETWORK: $LEG_ID -> fresh run 'leg=$LEG_ID respawn=$next parent=$PARENT' ($NET_WHY)"
           { echo "### $LEG_ID: respawned, network"; echo "$NET_WHY"; echo "fresh run: leg=$LEG_ID respawn=$next parent=$PARENT"; } >> "$GITHUB_STEP_SUMMARY"
+
+# probe 2026-12-10: harsh test of wkappbot-code 1.0.19 (kih main bc966cef9); comment only, starts the windows and macos legs
