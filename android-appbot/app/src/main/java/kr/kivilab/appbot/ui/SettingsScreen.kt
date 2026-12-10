@@ -1,6 +1,5 @@
 package kr.kivilab.appbot.ui
 
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -89,9 +88,6 @@ fun SettingsScreen(
     updateErrorText: String?,
     onInstallUpdate: () -> Unit,
     onRecheckUpdate: () -> Unit,
-    statusJsonText: String,
-    onCheckStatus: () -> Unit,
-    onCopyStatus: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -134,9 +130,6 @@ fun SettingsScreen(
                     onInstall = onInstallUpdate,
                     onRecheck = onRecheckUpdate,
                 )
-            }
-            item {
-                StatusCard(statusJsonText, onCheckStatus, onCopyStatus)
             }
         }
     }
@@ -371,72 +364,56 @@ private fun UpdateCard(
     }
 }
 
-@Composable
-private fun StatusCard(statusJsonText: String, onCheckStatus: () -> Unit, onCopyStatus: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.status_title), style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCheckStatus, modifier = Modifier.testTag("status_check_button")) {
-                    Text(stringResource(R.string.status_check_button))
-                }
-                Button(onClick = onCopyStatus, modifier = Modifier.testTag("status_copy_button")) {
-                    Text(stringResource(R.string.status_copy_button))
-                }
-            }
-            SelectionContainer { Text(statusJsonText, style = MaterialTheme.typography.bodySmall) }
-        }
-    }
-}
-
-/** Host API and core versions with a check-now button: the core updates by a signed package, never by reinstalling the APK. */
+/** Show the live guarded version without a developer action; keep the signed-update control. */
 @Composable
 private fun CoreCard() {
-    val ctx = LocalContext.current
-    var text by remember { mutableStateOf("Core: loading") }
-    var guardedVersion by remember { mutableStateOf<String?>(null) }
-    var readingVersion by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current.applicationContext
+    var version by remember(ctx) { mutableStateOf<String?>(null) }
+    var loading by remember(ctx) { mutableStateOf(true) }
+    var checking by remember(ctx) { mutableStateOf(false) }
+    var updateOutcome by remember(ctx) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { text = coreLine(ctx) }
+    LaunchedEffect(ctx) {
+        version = withContext(Dispatchers.IO) { CoreCommandGate.readVersion(ctx) }
+        loading = false
+    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Core update", style = MaterialTheme.typography.titleMedium)
-            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("core_versions_text"))
-            Button(
-                onClick = {
-                    text = "Core: checking"
-                    Thread {
-                        CoreHost.checkNow(ctx.applicationContext, null, null)
-                        text = coreLine(ctx)
-                    }.start()
+            Text(stringResource(R.string.settings_core_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                when {
+                    loading -> stringResource(R.string.settings_core_loading)
+                    version != null -> stringResource(R.string.settings_core_running, version.orEmpty())
+                    else -> stringResource(R.string.settings_core_unavailable)
                 },
-                modifier = Modifier.testTag("core_check_button"),
-            ) { Text("Check core now") }
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("core_versions_text"),
+            )
             Button(
-                enabled = !readingVersion,
-                modifier = Modifier.testTag("guarded_core_version_button"),
+                enabled = !loading && !checking,
                 onClick = {
-                    readingVersion = true
+                    checking = true
+                    updateOutcome = null
                     scope.launch {
                         try {
-                            val version = withContext(Dispatchers.IO) {
-                                CoreCommandGate.readVersion(ctx.applicationContext)
+                            val (outcome, activeVersion) = withContext(Dispatchers.IO) {
+                                val result = CoreHost.checkNow(ctx, null, null)
+                                result.optString("outcome") to CoreCommandGate.readVersion(ctx)
                             }
-                            guardedVersion = version?.let { "하네스 허용 · 코어 $it" }
-                                ?: "하네스 확인이 실패했거나 코어 버전을 읽을 수 없어요."
-                        } finally { readingVersion = false }
+                            version = activeVersion
+                            updateOutcome = outcome
+                        } finally { checking = false }
                     }
-                }
-            ) { Text("하네스로 코어 버전 읽기") }
-            guardedVersion?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("guarded_core_version_result"))
+                },
+                modifier = Modifier.testTag("core_check_button"),
+            ) { Text(stringResource(R.string.settings_core_check_button)) }
+            val updateMessage = if (checking) R.string.settings_core_checking else when (updateOutcome) {
+                "switched" -> R.string.settings_core_updated
+                "uptodate" -> R.string.settings_core_no_update
+                null -> null
+                else -> R.string.settings_core_update_unavailable
             }
+            updateMessage?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
         }
     }
-}
-
-private fun coreLine(ctx: Context): String {
-    val s = CoreHost.status(ctx)
-    val last = s.optJSONObject("lastCheck")?.optString("outcome") ?: "never"
-    return "Host API " + s.optInt("hostApi") + ", core " + s.optString("coreVersion") + " (" + s.optString("coreOrigin") + "), last check: " + last
 }
