@@ -112,3 +112,17 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+if (System.getenv("WK_ANDROID_CORE_GUARD_PROOF") == "1") {
+    // Instrumentation only: neither this source nor the hook enters the app APK.
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.GuardedCoreInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(
+        rootProject.projectDir.resolve("../android-local-runner/shared")
+    )
+    android.sourceSets.getByName("androidTest").java.srcDir(
+        rootProject.projectDir.resolve("../android-local-runner/core-proof")
+    )
+    android.sourceSets.getByName("androidTest").assets.srcDir(
+        rootProject.projectDir.resolve("../android-local-runner/build/generated/harness-assets")
+    )
+}

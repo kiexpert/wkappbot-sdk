@@ -23,3 +23,4 @@ val prepareHarness by tasks.registering(Exec::class) {
 }
 android.sourceSets.getByName("main").assets.srcDir(guardAssets)
 tasks.named("preBuild") { dependsOn(prepareHarness) }
+android.sourceSets.getByName("main").java.srcDir("shared")

@@ -8,15 +8,13 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import org.json.JSONObject;
+import kr.kivilab.appbot.guard.LiteShellGate;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.util.UUID;
 import java.util.Map;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -114,7 +112,8 @@ public final class RunnerActivity extends Activity {
         if (first && !dir.mkdir() && !dir.isDirectory()) {
             throw new IOException("작업 폴더를 만들지 못했습니다.");
         }
-        String denial = preflight(source, dir);
+        String denial = LiteShellGate.evaluate(getCacheDir(),
+                () -> getAssets().open("wkharness-lite.sh"), source, dir);
         if (denial != null) return "하네스 차단 · 명령 미실행\n" + denial;
         // A refusal probe must never execute its canary, even if a broken hook allows it.
         if (probeOnly) return "하네스 검사 실패 · 차단 예상 명령 미실행";
@@ -143,69 +142,6 @@ public final class RunnerActivity extends Activity {
             if (process.isAlive()) process.destroyForcibly();
             reader.interrupt();
         }
-    }
-
-    /** Evaluate this exact command before launching it; absence of a usable hook is not permission. */
-    private String preflight(String command, File cwd) throws Exception {
-        File root = Files.createTempDirectory(getCacheDir().toPath(), "guard-").toFile();
-        File tools = new File(root, "tools");
-        File script = new File(tools, "wkharness-lite.sh");
-        try {
-            if (!tools.mkdir()) throw new IOException("하네스 작업 폴더 준비 실패");
-            // Interpreted data from the signed APK. No executable download or chmod.
-            try (InputStream asset = getAssets().open("wkharness-lite.sh")) {
-                Files.copy(asset, script.toPath());
-            }
-            JSONObject request = new JSONObject()
-                    .put("session_id", UUID.randomUUID().toString())
-                    .put("hook_event_name", "PreToolUse")
-                    .put("tool_name", "Bash")
-                    .put("cwd", cwd.getAbsolutePath())
-                    .put("tool_input", new JSONObject().put("command", command));
-            ProcessBuilder pb = new ProcessBuilder(TOYBOX, "timeout", "-k", "1", "3",
-                    SHELL, script.getAbsolutePath(), "pre").directory(cwd)
-                    .redirectErrorStream(true);
-            Map<String, String> env = pb.environment();
-            env.clear();
-            env.put("PATH", "/system/bin");
-            env.put("HOME", cwd.getAbsolutePath());
-            env.put("WKHARNESS_LITE_DIR", root.getAbsolutePath());
-            Process process = pb.start();
-            FutureTask<String> collect = new FutureTask<>(() -> capture(process.getInputStream()));
-            Thread reader = new Thread(collect, "local-guard-output");
-            reader.setDaemon(true);
-            reader.start();
-            try {
-                try (java.io.OutputStream input = process.getOutputStream()) {
-                    input.write(request.toString().replace("\\/", "/").getBytes(StandardCharsets.UTF_8));
-                }
-                if (!process.waitFor(5, TimeUnit.SECONDS)) return "하네스 응답 시간 초과";
-                String output = collect.get(1, TimeUnit.SECONDS).trim();
-                int exit = process.exitValue();
-                if (exit == 2) return output.isEmpty() ? "하네스에서 거절했어요." : output;
-                if (exit != 0 || !output.isEmpty()) return "하네스 판정 오류 (종료 코드 " + exit + ")";
-                return null;
-            } finally {
-                if (process.isAlive()) process.destroyForcibly();
-                reader.interrupt();
-            }
-        } finally {
-            script.delete();
-            tools.delete();
-            // Hook state lives only under the one-use directory; it cannot become a persistent bypass.
-            deleteTree(new File(root, ".tmp"));
-            root.delete();
-        }
-    }
-
-    private static void deleteTree(File path) {
-        if (Files.isSymbolicLink(path.toPath())) {
-            path.delete();
-            return;
-        }
-        File[] children = path.listFiles();
-        if (children != null) for (File child : children) deleteTree(child);
-        path.delete();
     }
 
     private static String capture(InputStream stream) throws IOException {
