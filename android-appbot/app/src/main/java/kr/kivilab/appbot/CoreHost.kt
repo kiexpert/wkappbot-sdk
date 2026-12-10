@@ -25,7 +25,7 @@ object CoreHost {
     private val loadLock = Any()
     private val checkLock = Any()
 
-    /** The active runtime, loading the installed core, else the APK-bundled one, on first use; null when neither loads. */
+    /** The active runtime; on first use prefer the newest usable core. */
     private fun runtime(ctx: Context): CoreRuntime? {
         val now = active
         if (now != null) return now
@@ -33,16 +33,15 @@ object CoreHost {
     }
 
     private fun loadFirst(ctx: Context): CoreRuntime? {
-        for (b in listOfNotNull(CoreStore.installed(ctx), CoreStore.bundled(ctx))) {
-            if (b.minHostApi > HOST_API_VERSION) continue
-            val rt = CoreRuntime(b, HostApi(ctx.applicationContext))
-            if (rt.load() == "") {
-                active = rt
-                return rt
+        val rt = firstUsableCore(CoreStore.installed(ctx), CoreStore.bundled(ctx), { it.version }) { bundle ->
+            if (bundle.minHostApi > HOST_API_VERSION) null
+            else CoreRuntime(bundle, HostApi(ctx.applicationContext)).let { candidate ->
+                if (candidate.load() == "") candidate
+                else { candidate.retire(); null }
             }
-            rt.retire()
         }
-        return null
+        active = rt
+        return rt
     }
 
     /** Non-blocking: the manifest/script fetch and signature check in [checkNow] are network I/O,
@@ -78,18 +77,6 @@ object CoreHost {
         }
     }
 
-    /** True when version a is strictly newer than b, comparing dot-separated numbers. */
-    private fun isNewer(a: String, b: String): Boolean {
-        val x = a.split('.').map { it.toIntOrNull() ?: 0 }
-        val y = b.split('.').map { it.toIntOrNull() ?: 0 }
-        for (i in 0 until maxOf(x.size, y.size)) {
-            val p = x.getOrElse(i) { 0 }
-            val q = y.getOrElse(i) { 0 }
-            if (p != q) return p > q
-        }
-        return false
-    }
-
     private fun result(outcome: String, version: String?, reason: String): JSONObject {
         val r = JSONObject().put("outcome", outcome).put("version", version ?: JSONObject.NULL).put("reason", reason)
         lastCheck = r
@@ -118,7 +105,7 @@ object CoreHost {
             val m = JSONObject(manifestText)
             val ver = m.optString("version")
             val minApi = m.optInt("minHostApi", 1)
-            if (!isNewer(ver, current)) return result("uptodate", ver, "running core $current is not older than $ver")
+            if (!isNewerCoreVersion(ver, current)) return result("uptodate", ver, "running core $current is not older than $ver")
             if (minApi > HOST_API_VERSION) {
                 return result("skipped", ver, "needs host API $minApi, this APK has $HOST_API_VERSION: update the APK")
             }
