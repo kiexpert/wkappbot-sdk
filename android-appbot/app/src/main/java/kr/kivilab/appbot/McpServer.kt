@@ -433,11 +433,24 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list")
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
+        val intType = { min: Int, max: Int -> JSONObject().put("type", "integer").put("minimum", min).put("maximum", max) }
+        val inventory = tool("a11y_windows", "List Android-exposed app and keyboard windows across displays, with exact IDs, type, bounds and focus. No text, screenshots, or actions.")
+        val windowTree = tool("a11y_window_tree", "Read the structure and editor capabilities of one exact visible window from a11y_windows. No text, keyboard suggestions, screenshots, or actions.",
+            JSONObject().put("packageName", JSONObject().put("type", "string"))
+                .put("displayId", intType(0, Int.MAX_VALUE)).put("windowId", intType(0, Int.MAX_VALUE))
+                .put("maxNodes", intType(1, 600)).put("maxDepth", intType(0, 24))
+        ).also { it.getJSONObject("inputSchema")
+            .put("required", JSONArray(listOf("packageName", "displayId", "windowId")))
+            .put("additionalProperties", false) }
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
+            for (i in arr.length() - 1 downTo 0) {
+                if (arr.optJSONObject(i)?.optString("name") in windowInventoryTools) arr.remove(i)
+            }
+            arr.put(inventory).put(windowTree)
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
@@ -446,7 +459,7 @@ class McpServer : Service() {
                 .forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             return arr
         } }
-        return JSONArray()
+        return JSONArray().put(inventory).put(windowTree)
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -486,7 +499,22 @@ class McpServer : Service() {
         return textResult(out, out.contains("\"ok\":false"))
     }
 
+    private val windowInventoryTools = setOf("a11y_windows", "a11y_window_tree")
+
+    private fun windowInventoryResult(): JSONObject {
+        val inventory = WindowInventory.read()
+        return textResult(inventory.toString(), inventory.has("error"))
+    }
+
     private fun callTool(name: String, a: JSONObject): JSONObject {
+        if (name == "a11y_windows") {
+            if (a.length() != 0) return textResult("a11y_windows takes no arguments", true)
+            return windowInventoryResult()
+        }
+        if (name == "a11y_window_tree") {
+            val tree = WindowInventory.tree(a)
+            return textResult(tree.toString(), tree.has("error"))
+        }
         val coreArgs = if (name == "wkappbot_cli") {
             val raw = a.opt("args")
             val argv = argvOf(raw)
@@ -505,6 +533,7 @@ class McpServer : Service() {
         if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli") {
             val argv = argvOf(a.opt("args"))
+            if (argv == listOf("a11y", "windows")) return windowInventoryResult()
             if (argv == listOf("version") || argv == listOf("--version")) {
                 val version = CoreCommandGate.readVersion(applicationContext)
                     ?: return textResult("Unable to read the guarded core version.", true)

@@ -2,10 +2,12 @@ package kr.kivilab.appbot.kakaofixture
 
 import android.app.Activity
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
@@ -17,6 +19,24 @@ import android.widget.TextView
 class FixtureActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getStringExtra("screen") == "exact-tree") {
+            setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(EditText(context).apply {
+                    setText("SYNTHETIC_EDITOR_VALUE")
+                    contentDescription = "SYNTHETIC_EDITOR_DESCRIPTION"
+                })
+                addView(EditText(context).apply {
+                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    setText("SYNTHETIC_PASSWORD_VALUE")
+                })
+                addView(TextView(context).apply {
+                    text = "SYNTHETIC_HIDDEN_VALUE"
+                    visibility = View.GONE
+                })
+            })
+            return
+        }
         val chat = intent.getStringExtra("screen") == "chat"
         val list = ListView(this)
         list.adapter = object : BaseAdapter() {
