@@ -136,8 +136,18 @@ status, headers, _ = mcp()
 check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
-check("authenticated tools/list", status == 200 and
-      len(json.loads(body)["result"]["tools"]) == 30)
+# OAuth must retain the same legacy capabilities and include the editor-status diagnostic.
+# The paired bearer smoke separately asserts the exact emitted tool inventory.
+expected_tools = set("""
+    a11y_click a11y_find a11y_scroll a11y_tree a11y_type
+    browser_click browser_eval browser_need_human browser_open browser_screenshot browser_type
+    core_check core_status global_action ime_key ime_status ime_type
+    kakao_files kakao_open kakao_read kakao_rooms open_portal perm_request perm_status
+    saf_grant saf_list saf_read saf_revoke saf_stat saf_write wkappbot_cli
+""".split())
+tool_names = [tool["name"] for tool in json.loads(body)["result"]["tools"]] if status == 200 else []
+check("authenticated tools/list",
+      expected_tools.issubset(tool_names) and len(tool_names) == len(set(tool_names)))
 status, _, body = mcp(access, "initialize", {
     "protocolVersion": "2025-11-25",
     "clientInfo": {"name": "chatgpt-ci", "version": "1"},

@@ -37,7 +37,7 @@ class McpServer : Service() {
         val GLOBAL_ACTIONS = listOf("back", "home", "recents", "notifications", "quick_settings", "power_dialog", "lock_screen")
 
         val TOOLS = listOf(
-            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key",
+            "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key", AccessibilityImeStatus.NAME,
             "browser_open", "browser_eval", "browser_screenshot", "browser_type", "browser_click", "browser_need_human"
         )
 
@@ -433,10 +433,11 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == AccessibilityImeStatus.NAME)
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
-                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
+                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME))
+        val imeStatusTool = tool(AccessibilityImeStatus.NAME, AccessibilityImeStatus.DESCRIPTION)
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
@@ -444,6 +445,7 @@ class McpServer : Service() {
             // Host-owned read-only tools the signed core does not know yet.
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
                 .forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            if (AccessibilityImeStatus.NAME !in have) arr.put(imeStatusTool)
             return arr
         } }
         return JSONArray()
@@ -466,6 +468,7 @@ class McpServer : Service() {
             .put(tool("open_portal", "Open the official ChatGPT Plugins or OpenAI Platform Apps registration page", JSONObject()
                 .put("url", JSONObject().put("type", "string")
                     .put("enum", JSONArray(listOf("https://chatgpt.com/plugins", "https://platform.openai.com/apps", "https://platform.openai.com/plugins"))))))
+            .put(imeStatusTool)
             .put(tool("ime_type", "Type text via AppBot IME (requires IME to be active keyboard)", JSONObject()
                 .put("text", JSONObject().put("type", "string"))
                 .put("compose", JSONObject().put("type", "boolean").put("default", false))))
@@ -477,6 +480,8 @@ class McpServer : Service() {
             .also { arr -> BrowserTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> KakaoTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
     }
+
+    private fun imeStatusResult() = textResult(AccessibilityImeStatus.snapshot(applicationContext).toString(), false)
 
     /** ime_type / ime_key: independent of the a11y service; they need AppBot to be the selected keyboard. */
     private fun imeCall(name: String, a: JSONObject): JSONObject {
@@ -499,12 +504,15 @@ class McpServer : Service() {
             if (shell == null) JSONObject(a.toString()).put("args", JSONArray(argv)) else a
         } else a
 
+        if (name == AccessibilityImeStatus.NAME) return imeStatusResult()
+
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         KakaoTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli") {
             val argv = argvOf(a.opt("args"))
+            if (argv == listOf("ime", "status")) return imeStatusResult()
             if (argv == listOf("version") || argv == listOf("--version")) {
                 val version = CoreCommandGate.readVersion(applicationContext)
                     ?: return textResult("Unable to read the guarded core version.", true)
