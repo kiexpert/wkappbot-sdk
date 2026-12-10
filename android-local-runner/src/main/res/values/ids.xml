@@ -1,0 +1,6 @@
+<resources>
+    <item type="id" name="runner_script" />
+    <item type="id" name="runner_run" />
+    <item type="id" name="runner_smoke" />
+    <item type="id" name="runner_output" />
+</resources>
