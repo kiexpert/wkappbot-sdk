@@ -7,6 +7,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application android:networkSecurityConfig="@xml/network_security_config">
+        <activity
+            android:name=".DebugSkillRecoveryActivity"
+            android:exported="false"
+            android:label="Local Skill Recovery Lab" />
         <!-- CI-only fixture for the YouTube Skip-ad presser; see DebugSkipAdFixtureActivity's own
              doc comment. Never present in a release build (debug source set only). -->
         <activity
