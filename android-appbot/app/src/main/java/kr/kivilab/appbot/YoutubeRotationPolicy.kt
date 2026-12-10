@@ -40,7 +40,7 @@ internal class YoutubeRotationPolicy {
 
     /** Returns the prior orientation only if a unique, direction-specific player control is ready. */
     fun observe(now: Long, window: Int?, landscape: Boolean, pose: Int?, ad: Boolean,
-                enterReady: Boolean, exitReady: Boolean): Boolean? {
+                enterReady: Boolean, exitReady: Boolean, directAd: Boolean = ad): Boolean? {
         if (window == null || pose == null || now < blockedUntil) {
             reset()
             return null
@@ -57,7 +57,8 @@ internal class YoutubeRotationPolicy {
             // Require consecutive, closely spaced ad evidence while the player still matches
             // the baseline. An isolated marker or an already-rotated window cannot arm this.
             if (lastAd == null || now - lastAd > MAX_SAMPLE_GAP_MS) confirmedAdSince = null
-            if (before?.landscape == landscape && confirmedAdSince == null) confirmedAdSince = now
+            if (!directAd) confirmedAdSince = null
+            if (directAd && before?.landscape == landscape && confirmedAdSince == null) confirmedAdSince = now
             adAt = now
         } else {
             // Only the first nearby sample losing a confirmed ad marker opens the short
