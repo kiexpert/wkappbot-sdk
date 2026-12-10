@@ -158,8 +158,10 @@ internal class YoutubeRotationRecovery(private val service: AppBotA11yService) {
             policy.reset()
             return
         }
-        val enter = controls.enter.singleOrNull()
-        val exit = controls.exit.singleOrNull()
+        // Conflicting directional controls are ambiguous even if each occurs only once.
+        val uniqueControl = controls.enter.size + controls.exit.size == 1
+        val enter = if (uniqueControl) controls.enter.singleOrNull() else null
+        val exit = if (uniqueControl) controls.exit.singleOrNull() else null
         val restore = policy.observe(now, root.windowId, size.x > size.y, stablePose, controls.ad,
             enterReady = enter != null, exitReady = exit != null) ?: return
         val node = if (restore) enter else exit
