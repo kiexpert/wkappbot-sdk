@@ -129,3 +129,13 @@ if (System.getenv("WK_ANDROID_CORE_GUARD_PROOF") == "1") {
     android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.GuardedCoreInstrumentation"
     android.sourceSets.getByName("androidTest").java.srcDir(guardProject.resolve("core-proof"))
 }
+
+// Optional local/CI-only pilot libraries are packaged into the debug variant, never release.
+providers.gradleProperty("wkGitPilotLibDir").orNull?.let { directory ->
+    android.sourceSets.getByName("debug").jniLibs.srcDir(file(directory))
+}
+
+if (providers.gradleProperty("wkGitPilotProof").orNull == "true") {
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.EmbeddedGitInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/app-test"))
+}

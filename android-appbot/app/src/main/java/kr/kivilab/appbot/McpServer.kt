@@ -510,6 +510,10 @@ class McpServer : Service() {
                     ?: return textResult("Unable to read the guarded core version.", true)
                 return textResult("appbot-android ${DeviceChecks.appVersionName(this)}; core $version", false)
             }
+            if (DeviceChecks.isDebugBuild(applicationContext) && argv.firstOrNull() == "git") {
+                val reply = EmbeddedGitPilot.call(applicationContext, argv)
+                return textResult(reply.toString(), !reply.optBoolean("ok"))
+            }
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
                 "browser" -> return BrowserTools.cli(applicationContext, argv).let { textResult(it, it.contains("\"ok\":false")) }
