@@ -437,9 +437,17 @@ class McpServer : Service() {
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
+        fun guardedTypeTool() = tool("a11y_type", "Set text on one exact editable node after inspecting packageName and windowId", JSONObject()
+            .put("text", JSONObject().put("type", "string"))
+            .put("target", JSONObject().put("type", "string"))
+            .put("packageName", JSONObject().put("type", "string"))
+            .put("windowId", JSONObject().put("type", "integer")))
+            .apply { getJSONObject("inputSchema").put("required", JSONArray(listOf("text", "target", "packageName", "windowId"))) }
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
+            val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
+            if (guardIndex == null) arr.put(guardedTypeTool()) else arr.put(guardIndex, guardedTypeTool())
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             // Host-owned read-only tools the signed core does not know yet.
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
@@ -447,7 +455,7 @@ class McpServer : Service() {
             return arr
         } }
         return JSONArray()
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
@@ -456,9 +464,7 @@ class McpServer : Service() {
                 .put("query", JSONObject().put("type", "string"))))
             .put(tool("a11y_click", "Click the first clickable node matching text", JSONObject()
                 .put("query", JSONObject().put("type", "string"))))
-            .put(tool("a11y_type", "Set text on an editable node", JSONObject()
-                .put("text", JSONObject().put("type", "string"))
-                .put("target", JSONObject().put("type", "string"))))
+            .put(guardedTypeTool())
             .put(tool("a11y_scroll", "Scroll the first scrollable node", JSONObject()
                 .put("forward", JSONObject().put("type", "boolean"))))
             .put(tool("global_action", "System action: back, home, recents, notifications, quick_settings, power_dialog, lock_screen", JSONObject()
@@ -487,6 +493,15 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
+        // Signed and bundled cores cannot bypass the host-owned direct write guard.
+        if (name == "a11y_type") return guardedNodeWrite(a)
+        if (name == "wkappbot_cli") {
+            val argv = argvOf(a.opt("args"))
+            if (argv.getOrNull(0).equals("a11y", ignoreCase = true) &&
+                argv.getOrNull(1).equals("type", ignoreCase = true)) {
+                return guardedNodeWrite(NodeTextWrite.cli(argv))
+            }
+        }
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         KakaoTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
@@ -519,7 +534,6 @@ class McpServer : Service() {
                 val q = a.optString("query")
                 return boolResult(svc.clickByText(q), "no clickable match for: $q")
             }
-            "a11y_type" -> return boolResult(svc.setText(a.optString("text"), a.optString("target").ifEmpty { null }), "no editable match")
             "a11y_scroll" -> return boolResult(svc.scroll(a.optBoolean("forward", true)), "no scrollable node")
             "global_action" -> return globalActionResult(svc, a.optString("name"))
             "open_portal" -> return boolResult(svc.openPortal(a.optString("url")), "invalid url")
@@ -664,7 +678,7 @@ class McpServer : Service() {
         val head = argv.getOrNull(0)?.lowercase()
         when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "click" -> return boolResult(svc.clickByText(rest), "no clickable match for: $rest")
-            "a11y" to "type" -> return boolResult(svc.setText(argv.getOrNull(2).orEmpty(), argv.getOrNull(3)), "no editable match")
+            "a11y" to "type" -> return guardedNodeWrite(NodeTextWrite.cli(argv))
             "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
             "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
             "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
@@ -697,6 +711,11 @@ class McpServer : Service() {
                 else "unsupported command: ${argv.joinToString(" ")}. Supported: $CLI_VERBS", true)
         }
         return textResult(ok.toString(), false)
+    }
+
+    private fun guardedNodeWrite(a: JSONObject): JSONObject {
+        val result = performNodeTextWrite(AppBotA11yService.instance, a)
+        return textResult(result.json(), !result.ok)
     }
 
     private fun textResult(text: String, isError: Boolean) = JSONObject()

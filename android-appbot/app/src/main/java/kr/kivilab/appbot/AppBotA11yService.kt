@@ -119,6 +119,8 @@ class AppBotA11yService : AccessibilityService() {
         if (remaining[0] <= 0) return JSONObject().put("truncated", true)
         remaining[0]--
         val o = JSONObject()
+        o.put("packageName", node.packageName?.toString() ?: "")
+        o.put("windowId", node.windowId)
         o.put("class", node.className?.toString() ?: "")
         o.put("text", node.text?.toString() ?: "")
         o.put("desc", node.contentDescription?.toString() ?: "")
@@ -184,7 +186,9 @@ class AppBotA11yService : AccessibilityService() {
         val root = rootInActiveWindow ?: return out
         for (n in matchNodes(root, query, limit)) {
             out.put(JSONObject().put("text", n.text?.toString() ?: "").put("desc", n.contentDescription?.toString() ?: "")
-                .put("id", n.viewIdResourceName ?: "").put("clickable", n.isClickable))
+                .put("id", n.viewIdResourceName ?: "").put("clickable", n.isClickable)
+                .put("editable", n.isEditable).put("packageName", n.packageName?.toString() ?: "")
+                .put("windowId", n.windowId))
         }
         return out
     }
@@ -227,24 +231,56 @@ class AppBotA11yService : AccessibilityService() {
         return if (dispatchGesture(gesture, null, null)) "gesture" else null
     }
 
-    /** Set text on the first editable node, optionally scoped by a text/description/id match. */
-    fun setText(text: String, targetQuery: String?): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val node = if (targetQuery.isNullOrBlank()) findFirstEditable(root)
-        else matchNodes(root, targetQuery, 1) { it.isEditable }.firstOrNull()
-        node ?: return false
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-        }
-        return node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-    }
+    /** Never retarget, focus, inject keys, or retry after an unconfirmed write. */
+    @Synchronized
+    internal fun writeNodeText(request: NodeTextWrite): NodeWriteCode {
+        fun inScope(n: AccessibilityNodeInfo?) =
+            n?.packageName?.toString() == request.packageName && n?.windowId == request.windowId
+        fun matches(n: AccessibilityNodeInfo) =
+            inScope(n) && n.isEditable &&
+                (n.viewIdResourceName == request.target || n.contentDescription?.toString() == request.target)
+        fun eligible(n: AccessibilityNodeInfo) =
+            n.isEnabled && n.isVisibleToUser && !n.isPassword &&
+                n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
 
-    private fun findFirstEditable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (n.isEditable) return n
-        for (i in 0 until n.childCount) {
-            n.getChild(i)?.let { c -> findFirstEditable(c)?.let { return it } }
+        val root = rootInActiveWindow ?: return NodeWriteCode.STALE_WINDOW
+        if (!inScope(root)) return NodeWriteCode.STALE_WINDOW
+        val candidates = ArrayList<AccessibilityNodeInfo>(2)
+        var remaining = 2000
+        var complete = true
+        fun walk(n: AccessibilityNodeInfo?, depth: Int) {
+            if (candidates.size >= 2) return
+            if (n == null || remaining-- <= 0 || depth > 32) {
+                complete = false
+                return
+            }
+            if (matches(n)) candidates.add(n)
+            for (i in 0 until n.childCount) {
+                if (candidates.size >= 2 || remaining <= 0) {
+                    if (remaining <= 0) complete = false
+                    break
+                }
+                walk(n.getChild(i), depth + 1)
+            }
         }
-        return null
+        walk(root, 0)
+        if (candidates.size > 1) return NodeWriteCode.AMBIGUOUS_TARGET
+        if (!complete) return NodeWriteCode.INCOMPLETE_TREE
+        val node = candidates.singleOrNull() ?: return NodeWriteCode.TARGET_NOT_FOUND
+        if (!node.refresh() || !matches(node)) return NodeWriteCode.STALE_TARGET
+        if (!eligible(node)) return NodeWriteCode.UNSUPPORTED_TARGET
+        val currentRoot = rootInActiveWindow
+        if (!inScope(currentRoot) || currentRoot != root) return NodeWriteCode.STALE_WINDOW
+
+        val args = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, request.text)
+        }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return NodeWriteCode.WRITE_REJECTED
+        if (!inScope(rootInActiveWindow) || !node.refresh() || !inScope(node) ||
+            (if (node.isShowingHintText) "" else node.text?.toString()) != request.text) {
+            return NodeWriteCode.WRITE_UNVERIFIED
+        }
+        return NodeWriteCode.VERIFIED
     }
 
     /** Scroll the first scrollable node forward or backward. */

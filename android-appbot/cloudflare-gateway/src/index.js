@@ -1,6 +1,6 @@
 
 import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-vault.js";
-import { summarizePortalTree } from "./portal-summary.js";
+import { summarizePortalTree, portalAddressTarget } from "./portal-summary.js";
 import { skillsHttp, interceptMcpSkill } from "./skills.js";
 import { handleSeatToken, seatGate } from "./seat.js";
 import { relayHandle, relayMetadata, relayPhoneToken, revokeGrant, isRelayClient, isClaudeCallback } from "./relay-oauth.js";
@@ -550,10 +550,9 @@ export default {
               // A wrong focused app must never receive a URL or account data.
               const tree=await call("tools/call",{name:"a11y_tree",arguments:{}});
               if (tree?.isError) throw Error("Accessibility tree unavailable");
-              const screen=summarizePortalTree(tree?.content?.find(c=>c.type==="text")?.text);
-              if (!screen.ok || !screen.packages?.some(p=>p==="com.android.chrome" || p==="com.sec.android.app.sbrowser"))
-                return Response.json({ok:false,reason:"browser_not_foreground"},{status:409});
-              toolName="a11y_type";toolArgs={text:payload.url};
+              const scope=portalAddressTarget(tree?.content?.find(c=>c.type==="text")?.text);
+              if (!scope) return Response.json({ok:false,reason:"scoped_address_bar_unavailable"},{status:409});
+              toolName="a11y_type";toolArgs={text:payload.url,...scope};
             } else {
               return new Response("Disallowed portal action",{status:400});
             }
@@ -561,7 +560,12 @@ export default {
               return Response.json({ok:false,reason:"tool_unavailable"},{status:503});
             const executed=await call("tools/call",{name:toolName,arguments:toolArgs});
             const completed=!executed?.isError &&
-              executed?.content?.some(c=>c.type==="text" && c.text?.trim()==="true");
+              executed?.content?.some(c=>{
+                if(c.type!=="text")return false;
+                if(toolName!=="a11y_type")return c.text?.trim()==="true";
+                try { const reply=JSON.parse(c.text); return reply?.ok===true && reply?.code==="VERIFIED"; }
+                catch { return false; }
+              });
             let screen;
             if (completed) {
               await new Promise(resolve=>setTimeout(resolve,400));
