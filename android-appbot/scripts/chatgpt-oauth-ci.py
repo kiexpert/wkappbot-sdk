@@ -136,8 +136,10 @@ status, headers, _ = mcp()
 check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
-check("authenticated tools/list", status == 200 and
-      len(json.loads(body)["result"]["tools"]) == 30)
+expected_tools = os.getenv("APPBOT_EXPECTED_MCP_TOOLS")
+check("authenticated tools/list", status == 200 and (
+    sorted(t["name"] for t in json.loads(body)["result"]["tools"]) == expected_tools.split(",")
+    if expected_tools else len(json.loads(body)["result"]["tools"]) == 30))
 status, _, body = mcp(access, "initialize", {
     "protocolVersion": "2025-11-25",
     "clientInfo": {"name": "chatgpt-ci", "version": "1"},

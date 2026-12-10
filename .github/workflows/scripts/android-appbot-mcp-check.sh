@@ -357,7 +357,9 @@ print("PASS: all 30 MCP tools advertise required security annotations")
 # Fresh install must post exactly ONE notification (the foreground-service one).
 NOTIF_DUMP="$(adb shell dumpsys notification --noredact | grep -E 'NotificationRecord.*pkg=kr.kivilab.appbot' || true)"
 echo "$NOTIF_DUMP"
-NOTIF_N="$(printf '%s' "$NOTIF_DUMP" | grep -c 'NotificationRecord' || true)"
+# dumpsys can repeat the same active notification in its history/ranking sections.
+# Count distinct notification identities, not duplicated textual records.
+NOTIF_N="$(printf '%s\n' "$NOTIF_DUMP" | sed -n 's/.* key=\([^ :]*\): Notification.*/\1/p' | sort -u | wc -l | tr -d ' ')"
 [ "$NOTIF_N" = "1" ] || { echo "FAIL: expected exactly 1 AppBot notification after fresh install, got $NOTIF_N"; exit 1; }
 echo "PASS: exactly one AppBot notification after fresh install"
 # The persistent notification is a status line: connected/waiting title, no Stop action.
@@ -495,7 +497,7 @@ for item in root.iter("node"):
         break
 ')"
 [ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
-APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
+APPBOT_EXPECTED_MCP_TOOLS="$NAMES" APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
 unset PAIRING_CODE
 tap_by_resid_required "settings_back_button"
 echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
