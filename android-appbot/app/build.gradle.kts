@@ -129,3 +129,8 @@ if (System.getenv("WK_ANDROID_CORE_GUARD_PROOF") == "1") {
     android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.GuardedCoreInstrumentation"
     android.sourceSets.getByName("androidTest").java.srcDir(guardProject.resolve("core-proof"))
 }
+
+if (providers.gradleProperty("wkSkillRecoveryProof").orNull == "true") {
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.SkillRecoveryInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("skill-history-test/android"))
+}
