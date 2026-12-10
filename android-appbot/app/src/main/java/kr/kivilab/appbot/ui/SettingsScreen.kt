@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.CoreHost
+import kr.kivilab.appbot.CoreCommandGate
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.UpdateManager
 
@@ -389,6 +394,9 @@ private fun StatusCard(statusJsonText: String, onCheckStatus: () -> Unit, onCopy
 private fun CoreCard() {
     val ctx = LocalContext.current
     var text by remember { mutableStateOf("Core: loading") }
+    var guardedVersion by remember { mutableStateOf<String?>(null) }
+    var readingVersion by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { text = coreLine(ctx) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -404,6 +412,25 @@ private fun CoreCard() {
                 },
                 modifier = Modifier.testTag("core_check_button"),
             ) { Text("Check core now") }
+            Button(
+                enabled = !readingVersion,
+                modifier = Modifier.testTag("guarded_core_version_button"),
+                onClick = {
+                    readingVersion = true
+                    scope.launch {
+                        try {
+                            val version = withContext(Dispatchers.IO) {
+                                CoreCommandGate.readVersion(ctx.applicationContext)
+                            }
+                            guardedVersion = version?.let { "하네스 허용 · 코어 $it" }
+                                ?: "하네스 확인이 실패했거나 코어 버전을 읽을 수 없어요."
+                        } finally { readingVersion = false }
+                    }
+                }
+            ) { Text("하네스로 코어 버전 읽기") }
+            guardedVersion?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("guarded_core_version_result"))
+            }
         }
     }
 }

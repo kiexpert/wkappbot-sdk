@@ -112,3 +112,20 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+val guardProject = rootProject.projectDir.resolve("../android-local-runner")
+val packagedGuard = layout.buildDirectory.dir("generated/public-harness-assets")
+val preparePublicGuard by tasks.registering(Exec::class) {
+    val prepareScript = guardProject.resolve("prepare-harness.py")
+    inputs.file(prepareScript)
+    outputs.file(packagedGuard.map { it.file("wkharness-lite.sh") })
+    commandLine("python3", prepareScript, packagedGuard.get().asFile)
+}
+android.sourceSets.getByName("main").java.srcDir(guardProject.resolve("shared"))
+android.sourceSets.getByName("main").assets.srcDir(packagedGuard)
+tasks.named("preBuild") { dependsOn(preparePublicGuard) }
+
+if (System.getenv("WK_ANDROID_CORE_GUARD_PROOF") == "1") {
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.GuardedCoreInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(guardProject.resolve("core-proof"))
+}
