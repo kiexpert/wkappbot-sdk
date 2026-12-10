@@ -311,3 +311,12 @@ the keystore bytes or its password. Once set, every build on `main` also produce
 a Play Store signing key and this app is **not** published to the Play Store; it only lets a
 reinstall or upgrade of the sideloaded APK keep the same app identity instead of re-triggering
 every first-install warning.
+
+
+### Read-only DeX and secondary-display discovery
+
+The authenticated `a11y_windows` MCP tool (or guarded existing `wkappbot_cli`
+with `["a11y","windows"]`) returns only Android-exposed application window
+identity, display number, bounds, and focus flags. It does not read text,
+capture pixels, move focus, click, or request additional device permissions.
+The default Android display is 0; a monitor may have another ID.

@@ -327,8 +327,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "30" ] || { echo "FAIL: expected 30 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "31" ] || { echo "FAIL: expected 31 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,a11y_windows,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -337,18 +337,18 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","kakao_rooms","kakao_read","kakao_files","saf_stat"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_windows","kakao_rooms","kakao_read","kakao_files","saf_stat"))
     if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 30 MCP tools advertise required security annotations")
+print("PASS: all advertised MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
 NOTIF_DUMP="$(adb shell dumpsys notification --noredact | grep -E 'NotificationRecord.*pkg=kr.kivilab.appbot' || true)"
 echo "$NOTIF_DUMP"
-NOTIF_N="$(printf '%s' "$NOTIF_DUMP" | grep -c 'NotificationRecord' || true)"
+NOTIF_N="$(printf '%s\n' "$NOTIF_DUMP" | sed -n 's/.* key=\([^ :]*\): Notification.*/\1/p' | sort -u | wc -l | tr -d ' ')"
 [ "$NOTIF_N" = "1" ] || { echo "FAIL: expected exactly 1 AppBot notification after fresh install, got $NOTIF_N"; exit 1; }
 echo "PASS: exactly one AppBot notification after fresh install"
 # The persistent notification is a status line: connected/waiting title, no Stop action.
@@ -357,6 +357,45 @@ echo "$NOTIF_REC" | grep -E "android.title|android.text|android.bigText|actions=
 echo "$NOTIF_REC" | grep -Eq "android.title=.*AppBot (waiting|connected)" || { echo "FAIL: notification title is not 'AppBot waiting|connected'"; exit 1; }
 if echo "$NOTIF_REC" | grep -q '"Stop"'; then echo "FAIL: the persistent notification still has a Stop action"; exit 1; fi
 echo "PASS: persistent notification is a status line (title AppBot waiting|connected, no Stop action)"
+
+# The read-only release pilot uses a real overlay display, without any capture permission.
+PLIST_APK="$(find fixture -maxdepth 1 -name '*.apk' -type f -print -quit)"
+[ -s "$PLIST_APK" ]
+adb install -r "$PLIST_APK" >/dev/null
+adb shell settings put global overlay_display_devices "1280x800/240"
+sleep 2
+PLIST_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
+import re,sys
+ids=sorted(set(int(i) for i in re.findall(r"mDisplayId=(\d+)",sys.stdin.read()))-{0})
+print(ids[-1] if ids else "")
+')"
+[ -n "$PLIST_DISPLAY" ] || { echo "FAIL: no secondary display for read-only inventory"; exit 1; }
+adb shell am start -W --display "$PLIST_DISPLAY" -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen rooms >/dev/null
+inventory_validate() {
+  python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["allDisplaysSupported"] is True,d
+w=d["windows"]
+assert any(x["packageName"]=="com.kakao.talk" and x["displayId"]==int(sys.argv[1]) for x in w),w
+assert any(x["packageName"]=="kr.kivilab.appbot.debug" and x["displayId"]==0 for x in w),w
+assert all(set(x)=={"packageName","displayId","windowId","active","focused","bounds"} for x in w),w
+print("PASS: read-only window inventory distinguished fixture monitor from primary and contained no screen content")
+' "$PLIST_DISPLAY"
+}
+PILOT=""
+for i in $(seq 1 10); do
+  if mcp_tool a11y_windows '{}' | inventory_validate; then PILOT=1; break; fi
+  sleep 1
+done
+[ -n "$PILOT" ]
+mcp_tool wkappbot_cli '{"args":["a11y","windows"]}' | inventory_validate
+echo "PASS: guarded existing MCP CLI also enumerated both Android displays"
+adb shell pm uninstall com.kakao.talk >/dev/null
+adb shell settings delete global overlay_display_devices
+adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
+sleep 2
+
 adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
 sleep 2
 adb shell screencap -p /sdcard/notif-shade.png >/dev/null 2>&1 && adb pull /sdcard/notif-shade.png notif-shade.png >/dev/null 2>&1 || true
@@ -442,7 +481,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, 30 tools with token, /health ok and token-free"
+echo "PASS: 401 without token, 31 tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
@@ -463,7 +502,7 @@ for item in root.iter("node"):
         break
 ')"
 [ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
-APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
+APPBOT_EXPECTED_MCP_TOOLS="$NAMES" APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
 unset PAIRING_CODE
 tap_by_resid_required "settings_back_button"
 echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
