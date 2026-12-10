@@ -88,6 +88,8 @@ fun SettingsScreen(
     updateErrorText: String?,
     onInstallUpdate: () -> Unit,
     onRecheckUpdate: () -> Unit,
+    mcpInstallEnabled: Boolean,
+    onMcpInstallChanged: (Boolean) -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -129,6 +131,8 @@ fun SettingsScreen(
                     errorText = updateErrorText,
                     onInstall = onInstallUpdate,
                     onRecheck = onRecheckUpdate,
+                    mcpInstallEnabled = mcpInstallEnabled,
+                    onMcpInstallChanged = onMcpInstallChanged,
                 )
             }
         }
@@ -306,6 +310,8 @@ private fun UpdateCard(
     errorText: String?,
     onInstall: () -> Unit,
     onRecheck: () -> Unit,
+    mcpInstallEnabled: Boolean,
+    onMcpInstallChanged: (Boolean) -> Unit,
 ) {
     val isNewer = latestVersionCode != null && latestVersionCode > installedVersionCode
     val busy = installPhase !in setOf(UpdateManager.InstallPhase.IDLE, UpdateManager.InstallPhase.ERROR, UpdateManager.InstallPhase.DONE, UpdateManager.InstallPhase.AWAITING_PERMISSION)
@@ -337,6 +343,12 @@ private fun UpdateCard(
             phaseText?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_update_phase_text"))
             }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text("MCP 업데이트 요청 허용", modifier = Modifier.weight(1f))
+                Switch(checked = mcpInstallEnabled, onCheckedChange = onMcpInstallChanged,
+                    modifier = Modifier.testTag("settings_mcp_update_switch"))
+            }
+            Text("서명된 앱 업데이트만 준비하며, 설치는 휴대폰에서 확인합니다.", style = MaterialTheme.typography.bodySmall)
             if (installPhase == UpdateManager.InstallPhase.DOWNLOADING) {
                 LinearProgressIndicator(
                     progress = { downloadPercent / 100f },

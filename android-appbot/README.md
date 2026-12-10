@@ -311,3 +311,20 @@ the keystore bytes or its password. Once set, every build on `main` also produce
 a Play Store signing key and this app is **not** published to the Play Store; it only lets a
 reinstall or upgrade of the sideloaded APK keep the same app identity instead of re-triggering
 every first-install warning.
+
+
+### Owner-approved APK updates over MCP
+
+- \`apk_update_status\` reads installed and discovered version codes and update state.
+- \`apk_update_check\` refreshes official release metadata without installing.
+- \`apk_update_request\` needs the exact published \`versionCode\` and lowercase \`sha256\`, an
+  authenticated MCP session, and the off-by-default Settings opt-in. The host accepts
+  no caller-supplied download URL. It rechecks the release and matches installed
+  package and signer before staging the APK. Enable device notification and
+  install-unknown-app permissions through Android as needed.
+- Background requests post a notification that opens Android’s own confirmation.
+  They never synthesize an install tap. The debug emulator test uses an actual
+  N+1 APK, confirms Android is asking, reads the accessibility tree only, and
+  cancels without changing the installed build. How to relay a separately
+  approved accessibility action, if Android exposes it, must be verified
+  independently; there is no general-purpose consent override.

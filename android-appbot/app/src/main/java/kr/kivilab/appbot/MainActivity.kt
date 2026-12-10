@@ -75,6 +75,7 @@ class MainActivity : ComponentActivity() {
     private var updateLastError by mutableStateOf<String?>(null)
     private var updateInstallPhase by mutableStateOf(UpdateManager.InstallPhase.IDLE)
     private var updateDownloadPercent by mutableStateOf(0)
+    private var mcpInstallEnabled by mutableStateOf(false)
     private var tokens by mutableStateOf<List<ClientSessions.TokenEntry>>(emptyList())
     private var sessions by mutableStateOf<List<SessionUi>>(emptyList())
     private var eyeOverlayRunning by mutableStateOf(false)
@@ -173,6 +174,11 @@ class MainActivity : ComponentActivity() {
                             updateErrorText = updateLastError,
                             onInstallUpdate = ::onInstallUpdate,
                             onRecheckUpdate = ::onRecheckUpdate,
+                            mcpInstallEnabled = mcpInstallEnabled,
+                            onMcpInstallChanged = { enabled ->
+                                UpdateManager.setMcpInstallEnabled(this@MainActivity, enabled)
+                                refreshAll()
+                            },
                         )
                     }
                 }
@@ -212,7 +218,10 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         val hasDebugUpdateOverride = intent.hasExtra("debug_update_base_url")
         applyDebugIntentOverrides(intent)
-        if (hasDebugUpdateOverride) UpdateManager.checkNow(this)
+        if (hasDebugUpdateOverride && DeviceChecks.isDebugBuild(this)) {
+            if (intent.getBooleanExtra("debug_update_metadata_only", false)) UpdateManager.checkMetadata(this)
+            else UpdateManager.checkNow(this)
+        }
         refreshAll()
     }
 
@@ -298,6 +307,7 @@ class MainActivity : ComponentActivity() {
         updateLatestVersionCode = if (update.isNull("latestVersionCode")) null else update.optLong("latestVersionCode")
         updateLastError = if (update.isNull("lastError")) null else update.optString("lastError")
         updateInstallPhase = UpdateManager.installPhase
+        mcpInstallEnabled = UpdateManager.mcpInstallEnabled(this)
         updateDownloadPercent = UpdateManager.downloadPercent
     }
 

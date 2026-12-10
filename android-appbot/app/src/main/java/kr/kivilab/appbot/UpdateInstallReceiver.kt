@@ -1,5 +1,6 @@
 package kr.kivilab.appbot
 
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,22 +14,42 @@ import android.content.pm.PackageInstaller
  */
 class UpdateInstallReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == UpdateManager.ACTION_DISMISS_UPDATE) {
+            val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+            if (sessionId >= 0) runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
+            UpdateManager.recordError(context, "owner_dismissed_install_notification")
+            UpdateManager.markInstallResult(success = false)
+            UpdateManager.clearOpenAfterUpdate(context)
+            return
+        }
         when (val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirmIntent = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
                 if (confirmIntent == null) {
                     UpdateManager.recordError(context, "install confirmation intent was missing")
+                    UpdateManager.markInstallResult(success = false)
+                    UpdateManager.clearOpenAfterUpdate(context)
                     return
                 }
                 confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 try {
-                    context.startActivity(confirmIntent)
+                    if (intent.getBooleanExtra(UpdateManager.EXTRA_MCP_UPDATE, false)) {
+                        val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                        check(sessionId >= 0 && UpdateManager.notifyMcpConfirmation(context, confirmIntent, sessionId)) {
+                            "owner confirmation notification unavailable"
+                        }
+                    } else context.startActivity(confirmIntent)
                 } catch (e: Exception) {
-                    UpdateManager.recordError(context, "could not launch install confirmation: ${e.message}")
+                    UpdateManager.recordError(context, "could not offer install confirmation: ${e.message}")
+                    UpdateManager.markInstallResult(success = false)
+                    UpdateManager.clearOpenAfterUpdate(context)
+                    val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+                    if (sessionId >= 0) runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
                 }
             }
             PackageInstaller.STATUS_SUCCESS -> {
+                context.getSystemService(NotificationManager::class.java).cancel(UpdateManager.UPDATE_NOTICE_ID)
                 UpdateManager.recordError(context, null)
                 UpdateManager.markInstallResult(success = true)
                 // The app process may be replaced before this callback arrives.
@@ -36,6 +57,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 AppReplacedReceiver.reopenAfterOwnerUpdate(context)
             }
             else -> {
+                context.getSystemService(NotificationManager::class.java).cancel(UpdateManager.UPDATE_NOTICE_ID)
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 UpdateManager.recordError(context, "install failed: status=$status message=$msg")
                 UpdateManager.markInstallResult(success = false)

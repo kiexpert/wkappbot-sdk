@@ -188,6 +188,23 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # PR-only fixture, built with the same disposable debug key as this job's debug APK.
+      # Never build or upload a future version signed with the production signing key.
+      - name: Build the next debug APK for the update prompt proof
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          export ANDROID_VERSION_CODE=$((GITHUB_RUN_NUMBER + 1))
+          gradle :app:assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: android-appbot-update-proof-apk
+          path: android-appbot/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 3
+
   # Secrets can't be read directly in a job-level `if:`, so a cheap first job resolves it once
   # into a plain boolean output that the gated jobs below can condition on.
   check-release-secret:
@@ -684,6 +701,12 @@ jobs:
         with:
           name: kakao-fixture-apk
           path: fixture
+
+      - uses: actions/download-artifact@v4
+        if: github.event_name == 'pull_request'
+        with:
+          name: android-appbot-update-proof-apk
+          path: apk-update-proof
 
       - name: Enable KVM
         run: |
