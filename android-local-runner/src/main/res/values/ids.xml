@@ -3,4 +3,5 @@
     <item type="id" name="runner_run" />
     <item type="id" name="runner_smoke" />
     <item type="id" name="runner_output" />
+    <item type="id" name="runner_guard_probe" />
 </resources>

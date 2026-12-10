@@ -19,4 +19,11 @@ Only a button in the on-device UI triggers execution. Use only commands you trus
   use. Do not execute binaries fetched into writable app storage or provision tooling silently.
   Signed companion install/updates require Android's own confirmation.
 
+The build pins wkappbot-code 1.0.19 and verifies both the npm archive and the embedded
+hook digest. Android calls the real shell PreToolUse hook before a command and refuses
+if no clean verdict is received. This first stage is the Bash/sh risk-floor arm only,
+not the full JavaScript/PowerShell harness or a boundary against untrusted scripts.
+The Android WKAppBot QuickJS core is still in its separate host process; no fake core
+command or new cross-app/remote bridge is provided by this prototype.
+
 Draft only. Not part of the production WKAppBot build and not released.
