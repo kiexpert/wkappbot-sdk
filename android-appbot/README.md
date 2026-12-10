@@ -311,3 +311,20 @@ the keystore bytes or its password. Once set, every build on `main` also produce
 a Play Store signing key and this app is **not** published to the Play Store; it only lets a
 reinstall or upgrade of the sideloaded APK keep the same app identity instead of re-triggering
 every first-install warning.
+
+
+### Read and control only the selected visible Android window
+
+`a11y_windows` lists application windows Android exposes, including split-screen and
+secondary displays where available. Pass the exact `packageName`, `displayId`, and
+`windowId` to `a11y_window_tree`; `a11y_window_click` additionally requires a unique
+`viewId` exposed as an enabled clickable node. Refresh the list when a window changes.
+The active app is never used as a fallback, and Android system consent screens are not
+targetable through these tools.
+
+On Android 14 or later, `a11y_window_screenshot` uses Android's per-window capture API.
+The phone owner must enable **MCP 창 캡처 허용** in app settings (off by default). Only
+the exact identified application window is requested. Protected/sensitive windows are
+refused; the app never falls back to capturing the whole display. Minimized or hidden
+apps with no exposed window cannot be read or captured. Physical Samsung DeX still
+needs a hardware verification separate from Android emulator multi-display coverage.

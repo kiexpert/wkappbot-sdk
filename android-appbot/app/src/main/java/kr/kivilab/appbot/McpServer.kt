@@ -438,6 +438,11 @@ class McpServer : Service() {
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find"))
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
+            // These exact-window tools are implemented by Android, not by the signed JS registry.
+            for (i in arr.length() - 1 downTo 0) {
+                if (arr.optJSONObject(i)?.optString("name").orEmpty() in VisibleWindows.names) arr.remove(i)
+            }
+            VisibleWindows.tools().forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
@@ -447,6 +452,7 @@ class McpServer : Service() {
             return arr
         } }
         return JSONArray()
+            .also { arr -> VisibleWindows.tools().forEach { arr.put(it) } }
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -487,6 +493,7 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
+        if (name in VisibleWindows.names) return VisibleWindows.call(applicationContext, name, a)
         val coreArgs = if (name == "wkappbot_cli") {
             val raw = a.opt("args")
             val argv = argvOf(raw)
