@@ -21,9 +21,12 @@ snapshot() {
 }
 before="$(snapshot)"
 [[ "$before" == *"fixture/.git/index"* ]]
-out="$(adb shell am instrument -w "$test_pkg/kr.kivilab.appbot.EmbeddedGitInstrumentation")"
+out="$(adb shell am instrument -w -r "$test_pkg/kr.kivilab.appbot.EmbeddedGitInstrumentation")"
 printf '%s\n' "$out"
 grep -Fq 'PASS: authenticated WKAppBot git status/log/diff used JNI' <<< "$out"
-grep -Fq 'INSTRUMENTATION_CODE: -1' <<< "$out"
+grep -Eq '^INSTRUMENTATION_CODE: -1[[:space:]]*
+[[ "$(snapshot)" == "$before" ]]
+echo 'PASS: app-private fixture remained byte-identical after all MCP Git calls'
+ <<< "$out"
 [[ "$(snapshot)" == "$before" ]]
 echo 'PASS: app-private fixture remained byte-identical after all MCP Git calls'
