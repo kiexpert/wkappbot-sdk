@@ -111,7 +111,7 @@ print(ids[-1] if ids else "")
   adb shell am start --display "$display" -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen window-proof >/dev/null
   # Recreate the activity to reset the Settings/Inspector scroll state and the previous report.
   # Don't stop the package: its accessibility service needs to remain connected.
-  adb shell am start -W --activity-clear-task --activity-new-task --display 0 -n "$pkg/kr.kivilab.appbot.MainActivity" >/dev/null
+  adb shell am start -W -f 0x10008000 --display 0 -n "$pkg/kr.kivilab.appbot.MainActivity" >/dev/null
   sleep 2
   find_inspect home_settings_button up
   find_inspect window_inspect_lab_open up
