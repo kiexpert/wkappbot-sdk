@@ -18,6 +18,7 @@ FetchContent_Declare(libgit2
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
 FetchContent_MakeAvailable(libgit2)
 add_executable(wk_git_proof proof.c)
+target_include_directories(wk_git_proof SYSTEM PRIVATE "${libgit2_SOURCE_DIR}/include")
 target_link_libraries(wk_git_proof PRIVATE libgit2package)
 target_compile_features(wk_git_proof PRIVATE c_std_99)
 target_compile_options(wk_git_proof PRIVATE -Wall -Wextra -Werror)
