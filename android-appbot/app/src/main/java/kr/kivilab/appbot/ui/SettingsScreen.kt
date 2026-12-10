@@ -126,7 +126,7 @@ fun SettingsScreen(
                     Row(Modifier.fillMaxWidth().padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("유튜브 광고 화면 방향 복구", style = MaterialTheme.typography.bodyLarge)
+                            Text("동영상 광고 화면 방향 복구", style = MaterialTheme.typography.bodyLarge)
                             Text("광고 표시와 회전이 함께 감지된 경우만 복구합니다. 광고를 건너뛰지는 않습니다.",
                                 style = MaterialTheme.typography.bodySmall)
                         }
