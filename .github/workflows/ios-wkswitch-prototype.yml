@@ -68,6 +68,17 @@ jobs:
           fi
           xcrun simctl bootstatus "$device" -b
           app="$RUNNER_TEMP/wkswitch-ios/Build/Products/Debug-iphonesimulator/WKSwitch.app"
+          # Fail early if Xcode dropped a local Files-provider key from the installed QA build.
+          python3 - "$app/Info.plist" <<'PY'
+          import plistlib
+          import sys
+          with open(sys.argv[1], "rb") as fp:
+              info = plistlib.load(fp)
+          for key in ("UIFileSharingEnabled", "LSSupportsOpeningDocumentsInPlace"):
+              if info.get(key) is not True:
+                  raise SystemExit(f"Debug simulator Files fixture flag missing: {key}")
+          print("PASS: built Debug simulator plist declares both Files provider flags")
+          PY
           xcrun simctl install "$device" "$app"
           xcrun simctl launch "$device" kr.kivilab.wkswitch.prototype
           sleep 3

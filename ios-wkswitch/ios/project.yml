@@ -17,8 +17,8 @@ targets:
         SWIFT_VERSION: "5.0"
       configs:
         Debug:
-          "INFOPLIST_KEY_UIFileSharingEnabled[sdk=iphonesimulator*]": YES
-          "INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace[sdk=iphonesimulator*]": YES
+          # Explicit source keys for the simulator QA fixture; physical and Release builds use the generated plist.
+          "INFOPLIST_FILE[sdk=iphonesimulator*]": WKSwitch-QA-Simulator.plist
     scheme:
       gatherCoverageData: false
       testTargets: [WKSwitchUITests]
