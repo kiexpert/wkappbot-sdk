@@ -19,7 +19,28 @@ instead of rerunning an unchanged job. Remove a plan if there is no supported ro
 | Inspector for a real secondary window | Select a real secondary-display fixture from the Android app, verify its target, bounds, and byte budgets, then port the same checks to CLI output. |
 | Browser view for a real Android window | Over an owner-approved session, render pixels for the selected window and keep semantic controls separate. Verify exact targeting, deliberate control activation, and that capture stops and clears after revocation. |
 | Embedded Git through the Android app | The signed candidate should use its in-app native library for the guarded read verbs, verify identical repository bytes before and after, and reject caller paths, URLs, and unsupported verbs. Record x86_64 emulator and ARM64 device checks separately. |
+| Restore local skill edits after reinstall | Commit a synthetic skill edit without a remote; prove retained data on upgrade and restore from a user-selected snapshot after uninstall. Repeat restore and assert no duplicate commits, no lost local changes, and no remote write. |
 | iPhone assistive-switch and Files device proof | Test pairing, wake/reconnect, and next/select with the settings app closed on a real iPhone. Verify Files access and revocation on the chosen provider separately. |
+
+### Local skill recovery design (planned)
+
+The [public Android skill gateway](../../android-appbot/cloudflare-gateway/src/skills.js)
+serves catalog reads. Local editing, commits, backup, and restore are a separate planned
+path. An edit without a configured repository belongs in an app-private working
+repository with no remote; do not use a disposable cache. Use a stable skill ID and
+retain the original version along with each local edit.
+
+For an in-place upgrade, reuse the existing local history. For a full uninstall and
+reinstall, offer an opt-in repository snapshot in a user-selected Documents folder
+via the [Android system file picker](https://developer.android.com/training/data-storage/shared/documents-files).
+Restore after the owner selects the folder again. Preserve old snapshots until a new
+one has been written and verified; include no tokens or unrelated application data.
+
+Restore the snapshot into staging, then do a three-way merge of the original base,
+the user's edits, and the current skill. Keep local changes to distinct fields and
+preserve both versions when the same field conflicts; never silently overwrite a
+user edit. A restore of the same snapshot is a no-op. Keep this route local:
+restoring a snapshot does not create a remote or push content.
 
 ## Android accessibility and exact targeting
 
