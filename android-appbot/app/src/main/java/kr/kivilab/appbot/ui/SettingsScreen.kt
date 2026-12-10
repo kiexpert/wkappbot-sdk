@@ -120,20 +120,14 @@ fun SettingsScreen(
                 items(sessions) { SessionCard(it) }
             }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
-            item { SkipAdCard(skipAdEnabled, skipAdPressCount, onSkipAdToggle) }
             item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Row(Modifier.fillMaxWidth().padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("동영상 광고 화면 방향 복구", style = MaterialTheme.typography.bodyLarge)
-                            Text("광고 표시와 회전이 함께 감지된 경우만 복구합니다. 광고를 건너뛰지는 않습니다.",
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = youtubeRotationEnabled, onCheckedChange = onYoutubeRotationToggle,
-                            modifier = Modifier.testTag("settings_youtube_rotation_switch"))
-                    }
-                }
+                VideoAdCard(
+                    skipEnabled = skipAdEnabled,
+                    skipPressCount = skipAdPressCount,
+                    onSkipToggle = onSkipAdToggle,
+                    rotationEnabled = youtubeRotationEnabled,
+                    onRotationToggle = onYoutubeRotationToggle,
+                )
             }
             item {
                 UpdateCard(
@@ -292,25 +286,42 @@ private fun SessionCard(session: SessionUi) {
 }
 
 @Composable
-private fun SkipAdCard(enabled: Boolean, pressCount: Int, onToggle: (Boolean) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.settings_skip_ad_label), style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    stringResource(R.string.settings_skip_ad_press_count, pressCount),
-                    style = MaterialTheme.typography.bodySmall,
+private fun VideoAdCard(
+    skipEnabled: Boolean,
+    skipPressCount: Int,
+    onSkipToggle: (Boolean) -> Unit,
+    rotationEnabled: Boolean,
+    onRotationToggle: (Boolean) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("settings_video_ad_card")) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.settings_skip_ad_label), style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        stringResource(R.string.settings_skip_ad_press_count, skipPressCount),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Switch(
+                    checked = skipEnabled,
+                    onCheckedChange = onSkipToggle,
+                    modifier = Modifier.testTag("settings_skip_ad_switch"),
                 )
             }
-            Switch(
-                checked = enabled,
-                onCheckedChange = onToggle,
-                modifier = Modifier.testTag("settings_skip_ad_switch"),
-            )
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("동영상 광고 화면 방향 복구", style = MaterialTheme.typography.bodyLarge)
+                    Text("광고 표시와 회전이 함께 감지된 경우만 복구합니다. 광고를 건너뛰지는 않습니다.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(
+                    checked = rotationEnabled,
+                    onCheckedChange = onRotationToggle,
+                    modifier = Modifier.testTag("settings_youtube_rotation_switch"),
+                )
+            }
         }
     }
 }
