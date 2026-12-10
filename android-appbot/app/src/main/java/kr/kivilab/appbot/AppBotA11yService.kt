@@ -276,11 +276,14 @@ class AppBotA11yService : AccessibilityService() {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, request.text)
         }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return NodeWriteCode.WRITE_REJECTED
-        if (!inScope(rootInActiveWindow) || !node.refresh() || !inScope(node) ||
-            (if (node.isShowingHintText) "" else node.text?.toString()) != request.text) {
+        // Android TextView exposes the hint (or null, if there is no hint) for an empty field.
+        // Interpret this only after refreshing the exact same, still-eligible editable node.
+        if (!node.refresh() || !matches(node) || !eligible(node) ||
+            rootInActiveWindow != root) {
             return NodeWriteCode.WRITE_UNVERIFIED
         }
-        return NodeWriteCode.VERIFIED
+        val readback = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
+        return if (readback == request.text) NodeWriteCode.VERIFIED else NodeWriteCode.WRITE_UNVERIFIED
     }
 
     /** Scroll the first scrollable node forward or backward. */
