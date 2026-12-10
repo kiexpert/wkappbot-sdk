@@ -88,14 +88,20 @@ struct FileAccessPanel: View {
             .fileExporter(isPresented: $exporting,
                           document: payload.map { FileCopy(data: $0.data) },
                           contentType: payload?.type ?? .data,
-                          defaultFilename: payload?.name ?? "WKAppBot-copy") { result in
+                          defaultFilename: copyName) { result in
                 switch result {
                 case .success: updateStatus("복사본을 저장했어요.")
                 case .failure: updateStatus("복사본을 저장하지 못했어요.")
                 }
             }
-            .onDisappear { clear("") }
         }
+    }
+
+    private var copyName: String {
+        guard let name = payload?.name else { return "WKAppBot-copy" }
+        let original = name as NSString
+        let stem = original.deletingPathExtension
+        return original.pathExtension.isEmpty ? name + "-copy" : stem + "-copy." + original.pathExtension
     }
 
     private func choose(_ kind: Selection) {
