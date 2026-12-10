@@ -151,9 +151,9 @@ jobs:
           assert len(paths) == 1, paths
           suite = ET.parse(paths[0]).getroot()
           cases = suite.findall("testcase")
-          assert len(cases) == 10, len(cases)
+          assert len(cases) == 16, len(cases)
           assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
-          print("PASS: 10 YouTube rotation policy cases; manual, stale and unrelated rotation stay untouched")
+          print("PASS: 16 YouTube rotation policy cases, including confirmed ad-end transitions")
           PY
 
       - name: Build debug APK
