@@ -90,7 +90,12 @@ final class FilePickerRoundTripTests: XCTestCase {
 
         // Prefer the fixture folder explicitly. If Files restored that folder, source is already visible.
         browseToFixtureFolder()
-        tap(control("Save"), "Save")
+        // iOS may label the final export of the temporary copy “Move”.
+        // The independent oracle below still requires both original and saved copy.
+        let finishExport = navigation.buttons.matching(
+            NSPredicate(format: "label IN %@", ["Save", "Move"])
+        ).firstMatch
+        tap(finishExport, "Save or Move the exported copy")
         for _ in 0..<3 where !verify.isHittable { app.swipeDown() }
         status("복사본을 저장했어요.")
         XCTAssertTrue(verify.isHittable)
