@@ -48,6 +48,9 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".OwnerGitEnrollmentActivity" android:exported="false"
+            android:label="Owner Git setup" />
+
         <!-- Hop to the system folder picker for the saf_grant tool; the debug variant exports it
              so the emulator test can start it from adb when the background start is refused. -->
         <activity

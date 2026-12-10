@@ -4,6 +4,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Explicit build-time opt-in. Never inferred from debug or emulator instrumentation.
+val ownerGitRelease = providers.gradleProperty("wkOwnerGitRelease").orNull == "true"
+val ownerGitReleaseLibDir = providers.gradleProperty("wkOwnerGitReleaseLibDir").orNull
+if (ownerGitRelease) {
+    check(!ownerGitReleaseLibDir.isNullOrBlank()) { "Owner Git requires independently verified release JNI binaries" }
+    check(System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull()?.let { it > 0 } == true) {
+        "Use the established official monotonic APK versionCode"
+    }
+}
+
 android {
     namespace = "kr.kivilab.appbot"
     compileSdk = 34
@@ -17,6 +27,7 @@ android {
         // a plain local build with no env var set still works, just always versionCode 1.
         versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
+        buildConfigField("boolean", "OWNER_GIT_RELEASE", "false")
     }
 
     // Release signing: present only when CI decodes ANDROID_RELEASE_KEYSTORE into this path
@@ -57,6 +68,7 @@ android {
             }
         }
         release {
+            buildConfigField("boolean", "OWNER_GIT_RELEASE", ownerGitRelease.toString())
             isMinifyEnabled = false
             if (releaseKeystorePath != null) {
                 signingConfig = signingConfigs.getByName("release")
@@ -75,6 +87,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // The bundled cloudflared binary (jniLibs/<abi>/libcloudflared.so, see
@@ -129,4 +142,8 @@ tasks.named("preBuild") { dependsOn(preparePublicGuard) }
 if (System.getenv("WK_ANDROID_CORE_GUARD_PROOF") == "1") {
     android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.GuardedCoreInstrumentation"
     android.sourceSets.getByName("androidTest").java.srcDir(guardProject.resolve("core-proof"))
+}
+
+if (ownerGitRelease) {
+    android.sourceSets.getByName("release").jniLibs.srcDir(file(checkNotNull(ownerGitReleaseLibDir)))
 }

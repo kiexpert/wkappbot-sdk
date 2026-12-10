@@ -137,8 +137,18 @@ fun SettingsScreen(
                     onRecheck = onRecheckUpdate,
                 )
             }
+            item { OwnerGitSetupLink() }
         }
     }
+}
+
+@Composable
+private fun OwnerGitSetupLink() {
+    if (!kr.kivilab.appbot.BuildConfig.OWNER_GIT_RELEASE) return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    Button(onClick = {
+        ctx.startActivity(android.content.Intent(ctx, kr.kivilab.appbot.OwnerGitEnrollmentActivity::class.java))
+    }) { Text("Owner Git setup") }
 }
 
 @Composable

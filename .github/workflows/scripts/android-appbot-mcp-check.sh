@@ -328,8 +328,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "32" ] || { echo "FAIL: expected 32 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,a11y_window_tree,a11y_windows,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "33" ] || { echo "FAIL: expected 33 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,a11y_window_tree,a11y_windows,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_status,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -338,12 +338,14 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","kakao_rooms","kakao_read","kakao_files","saf_stat"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat"))
+    if tool["name"] == "ime_status":
+        assert not a["destructiveHint"] and not a["openWorldHint"], a
     if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 30 MCP tools advertise required security annotations")
+print("PASS: all 33 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -550,7 +552,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, 30 tools with token, /health ok and token-free"
+echo "PASS: 401 without token, 31 tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
@@ -1095,6 +1097,43 @@ CLEANUP_EYE_SHOWING="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null | p
 if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
   tap_home_switch "home_eye_overlay_switch" || true
 fi
+
+# Accessibility editor metadata works without switching away from the stock keyboard.
+STOCK_IME="$(adb shell settings get secure default_input_method | tr -d '\r')"
+[ -n "$STOCK_IME" ] && [ "$STOCK_IME" != "null" ] && [ "$STOCK_IME" != "$PKG/$NS.AppBotImeService" ] || {
+  echo "FAIL: expected a normal platform keyboard before accessibility metadata proof"; exit 1;
+}
+adb shell am start -n $PKG/$NS.DebugImeFixtureActivity
+sleep 2
+tap_if_present "IME will type here" || { echo "FAIL: IME fixture field not found"; exit 1; }
+ime_status_expect() {
+  local state="$1" out=""
+  for _ in $(seq 1 8); do
+    out="$(mcp_tool ime_status '{}')"
+    if STATE="$state" PKG="$PKG" STATUS="$out" python3 -c '
+import json,os
+d=json.loads(os.environ["STATUS"])
+want={"state":os.environ["STATE"],"accessibilityImeApiSupported":True,"targetBound":False,"writeSupported":False}
+if want["state"]=="foreground_editor": want["editorPackage"]=os.environ["PKG"]
+assert d==want, d
+' 2>/dev/null; then
+      printf '%s' "$out"
+      return
+    fi
+    sleep 1
+  done
+  echo "FAIL: accessibility IME did not report $state; last sanitized result: $out" >&2
+  return 1
+}
+IME_STATUS="$(ime_status_expect foreground_editor)"
+IME_CLI_STATUS="$(mcp_tool wkappbot_cli '{"args":["ime","status"]}')"
+A="$IME_STATUS" B="$IME_CLI_STATUS" python3 -c 'import json,os; assert json.loads(os.environ["A"])==json.loads(os.environ["B"])'
+tap_if_present "Protected fixture" || { echo "FAIL: protected IME fixture field not found"; exit 1; }
+ime_status_expect protected >/dev/null
+[ "$(adb shell settings get secure default_input_method | tr -d '\r')" = "$STOCK_IME" ] || {
+  echo "FAIL: metadata probe changed the selected keyboard"; exit 1;
+}
+echo "PASS: authorized MCP and guarded ime status see editor metadata with the unchanged stock keyboard and redact protected fields"
 
 # --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
 adb shell ime enable $PKG/$NS.AppBotImeService
