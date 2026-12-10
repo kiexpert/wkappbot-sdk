@@ -94,7 +94,22 @@ jobs:
           $outFile = "$file.self-test.txt"
           $outDir = Split-Path -Parent $outFile
           if ($outDir) { New-Item -ItemType Directory -Force -Path $outDir | Out-Null }
-          if ($file.EndsWith('.ps1')) {
+          # These files require APK arguments or an Android emulator. Their full
+          # executions stay in android-appbot-build and android-local-runner.
+          $androidSyntaxOnly = @(
+            '.github/workflows/scripts/android-appbot-signed-core-check.sh',
+            'android-local-runner/core-proof-qa.sh',
+            'android-local-runner/emulator-qa.sh'
+          )
+          $path = $file.Replace('\', '/')
+          if ($androidSyntaxOnly -ccontains $path) {
+            if (-not $bash) { throw 'bash not found on runner' }
+            $lines = @('Scope: Windows syntax only; Android workflow performs emulator QA.')
+            $lines += & bash -n $file 2>&1
+          } elseif ($path -ceq 'android-local-runner/prepare-harness.py') {
+            $lines = @('Scope: Windows syntax only; Android workflow verifies the pinned hook.')
+            $lines += & python -c "import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])" $file 2>&1
+          } elseif ($file.EndsWith('.ps1')) {
             $lines = & pwsh -NoProfile -ExecutionPolicy Bypass -File $file 2>&1
           } elseif ($file.EndsWith('.py')) {
             $lines = & python $file 2>&1

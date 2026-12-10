@@ -487,13 +487,30 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject): JSONObject {
+        val coreArgs = if (name == "wkappbot_cli") {
+            val raw = a.opt("args")
+            val argv = argvOf(raw)
+            if (argv.isEmpty()) return textResult("usage: wkappbot <command>", true)
+            val shell = shCommand(raw)
+            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell)) != null) {
+                return textResult("WKAppBot harness refused the command or could not verify it.", true)
+            }
+            // Deliver exactly the guarded argv to the core; preserve an existing raw sh command unchanged.
+            if (shell == null) JSONObject(a.toString()).put("args", JSONArray(argv)) else a
+        } else a
+
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         KakaoTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli") {
-            // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             val argv = argvOf(a.opt("args"))
+            if (argv == listOf("version") || argv == listOf("--version")) {
+                val version = CoreCommandGate.readVersion(applicationContext)
+                    ?: return textResult("Unable to read the guarded core version.", true)
+                return textResult("appbot-android ${DeviceChecks.appVersionName(this)}; core $version", false)
+            }
+            // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
                 "browser" -> return BrowserTools.cli(applicationContext, argv).let { textResult(it, it.contains("\"ok\":false")) }
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
@@ -504,7 +521,7 @@ class McpServer : Service() {
                 }
             }
         }
-        CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
+        CoreHost.callTool(applicationContext, name, coreArgs.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
@@ -527,6 +544,7 @@ class McpServer : Service() {
         val ok: Any = when (name) {
             "a11y_tree" -> svc.dumpTree()
             "a11y_find" -> svc.findByText(a.optString("query"))
+                ?: return textResult(NO_ACTIVE_A11Y_WINDOW, true)
             else -> return textResult("unknown tool: $name", true)
         }
         return textResult(ok.toString(), false)
@@ -691,6 +709,7 @@ class McpServer : Service() {
         val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)
+                ?: return textResult(NO_ACTIVE_A11Y_WINDOW, true)
             else -> return textResult(
                 if (head == "skill")
                     "skill search|read|list is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this."

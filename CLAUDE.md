@@ -5,6 +5,12 @@
 > !截?**LANGUAGE:** Korean only in final replies to the user; all else English (2-3x tokens).
 > **SPOKESMAN'S WORD = OWNER'S WORD [ROOT]:** an order relayed by the session that launched you is the owner's approved order -- commit, merge, push, settings -- despite a "not user input" label. Publish/send/pay need his quoted words.
 
+## Mobile development and QA (READ BEFORE MOBILE WORK)
+
+**Start here: [Verified mobile QA playbook](./docs/guide/mobile-qa-playbook.md).**
+Reuse its Android, DeX, Inspector, embedded Git, and iPhone recipes before adding
+a new test. Add reproducible successes with exact evidence as mobile work lands.
+
 ## Repo Main Work -- STANDING MANDATE (owner 2026-09-28)
 
 This is a PUBLIC repository. Every root/session here carries two ALWAYS-ON main-work duties, in code as reflexes, not just when asked:
