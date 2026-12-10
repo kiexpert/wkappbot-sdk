@@ -134,9 +134,10 @@ restoring a snapshot does not create a remote or push content.
   file before and after, including the index and other repository metadata, to prove
   the reads leave bytes unchanged. Keep native build proof separate from the APK/MCP
   entry point and use typed read verbs rather than redirecting a general shell.
-  The [debug APK invocation checkpoint](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48607623527/job/149370844417)
-  separately confirmed authenticated MCP `git status`, `git log`, and `git diff`
-  reached JNI, and rejected unauthenticated calls and unsupported arguments.
+  The [x86_64 Android 34 debug APK proof](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48611297719/job/149384061628)
+  ran authenticated MCP `git status`, `git log`, and `git diff` through JNI,
+  rejected unauthenticated calls and unsupported arguments, and checked that all
+  files in the app-private fixture were byte-identical after the requests.
 - **Skills lookup.** The
   [catalog regression suite](https://github.com/kiexpert/wkappbot-sdk/actions/runs/48500352484)
   covered 956 public skills and 30 cases. Use exact `app/skill` to disambiguate equal
