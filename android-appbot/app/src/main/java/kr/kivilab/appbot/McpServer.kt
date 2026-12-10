@@ -527,6 +527,7 @@ class McpServer : Service() {
         val ok: Any = when (name) {
             "a11y_tree" -> svc.dumpTree()
             "a11y_find" -> svc.findByText(a.optString("query"))
+                ?: return textResult(NO_ACTIVE_A11Y_WINDOW, true)
             else -> return textResult("unknown tool: $name", true)
         }
         return textResult(ok.toString(), false)
@@ -691,6 +692,7 @@ class McpServer : Service() {
         val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)
+                ?: return textResult(NO_ACTIVE_A11Y_WINDOW, true)
             else -> return textResult(
                 if (head == "skill")
                     "skill search|read|list is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this."
