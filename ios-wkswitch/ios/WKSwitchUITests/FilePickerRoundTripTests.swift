@@ -15,36 +15,51 @@ final class FilePickerRoundTripTests: XCTestCase {
         func element(_ id: String) -> XCUIElement {
             app.descendants(matching: .any).matching(identifier: id).firstMatch
         }
-        func label(_ value: String) -> XCUIElement? {
-            let match = NSPredicate(format: "label == %@", value)
-            // Files exposes a non-interactive overlay with the same label as its real buttons.
-            // Typed firstMatch queries avoid unstable bound-by-index lookups of those duplicates.
-            for query in [app.buttons, app.cells, app.collectionViews.otherElements, app.staticTexts] {
-                let candidate = query.matching(match).firstMatch
-                if candidate.exists && candidate.isHittable { return candidate }
-            }
-            return nil
+        let navigation = app.navigationBars["FullDocumentManagerViewControllerNavigationBar"]
+        let fileView = app.collectionViews["File View"]
+        func control(_ name: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
         }
-        func tap(_ labelText: String, timeout: TimeInterval = 15) {
-            let deadline = Date().addingTimeInterval(timeout)
-            while Date() < deadline {
-                if let control = label(labelText) { control.tap(); return }
-                RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-            }
-            XCTFail("Missing native Files control: \(labelText)\n\(app.debugDescription)")
+        func item(_ name: String) -> XCUIElement {
+            // Native Files puts the visible name on a noninteractive child. Tap the actual
+            // collection cell (for example "WKAppBot QA, Folder"), never its text label.
+            fileView.cells.matching(NSPredicate(
+                format: "identifier == %@ OR identifier BEGINSWITH %@ OR label == %@ OR label BEGINSWITH %@",
+                name, name + ", ", name, name + ", "
+            )).firstMatch
+        }
+        func tap(_ target: XCUIElement, _ name: String, timeout: TimeInterval = 15) {
+            XCTAssertTrue(target.waitForExistence(timeout: timeout), "Missing native Files control: \(name)\n\(app.debugDescription)")
+            let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: target)
+            XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: timeout), .completed, "Not tappable: \(name)\n\(app.debugDescription)")
+            target.tap()
         }
         func status(_ value: String) {
             let expected = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", value)).firstMatch
             XCTAssertTrue(expected.waitForExistence(timeout: 10), app.debugDescription)
         }
+        func sourceFile() -> XCUIElement {
+            // Files can hide its extension; both forms must map to an actual collection cell.
+            let name = "wk-qa-source"
+            return fileView.cells.matching(NSPredicate(
+                format: "identifier IN %@ OR label IN %@ OR identifier BEGINSWITH %@ OR identifier BEGINSWITH %@ OR label BEGINSWITH %@ OR label BEGINSWITH %@",
+                [name, name + ".txt"], [name, name + ".txt"],
+                name + ", ", name + ".txt, ", name + ", ", name + ".txt, "
+            )).firstMatch
+        }
         func browseToFixtureFolder() {
-            if label("WKAppBot QA") != nil { tap("WKAppBot QA"); return }
-            if label("WKAppBot") != nil { tap("WKAppBot"); tap("WKAppBot QA"); return }
-            if label("On My iPhone") == nil, label("Browse") != nil { tap("Browse") }
-            if label("On My iPhone") == nil, label("Locations") != nil { tap("Locations") }
-            if label("On My iPhone") != nil { tap("On My iPhone") }
-            if label("WKAppBot") != nil { tap("WKAppBot") }
-            if label("WKAppBot QA") != nil { tap("WKAppBot QA") }
+            XCTAssertTrue(navigation.waitForExistence(timeout: 18), app.debugDescription)
+            if sourceFile().exists || navigation.staticTexts["WKAppBot QA"].exists { return }
+            let folder = item("WKAppBot QA")
+            if !folder.exists && !item("WKAppBot").exists {
+                let local = navigation.buttons["On My iPhone"].exists
+                    ? navigation.buttons["On My iPhone"] : control("On My iPhone")
+                if !local.exists && control("Browse").exists { tap(control("Browse"), "Browse") }
+                if !local.exists && control("Locations").exists { tap(control("Locations"), "Locations") }
+                tap(local, "On My iPhone")
+            }
+            if !folder.exists { tap(item("WKAppBot"), "WKAppBot app folder") }
+            tap(folder, "WKAppBot QA fixture folder")
         }
 
         let files = element("files-open")
@@ -54,18 +69,15 @@ final class FilePickerRoundTripTests: XCTestCase {
         XCTAssertTrue(verify.waitForExistence(timeout: 12), app.debugDescription)
         let picker = element("files-pick-file")
         picker.tap()
-        XCTAssertTrue(app.navigationBars["FullDocumentManagerViewControllerNavigationBar"].waitForExistence(timeout: 18), app.debugDescription)
-        tap("Cancel")
+        XCTAssertTrue(navigation.waitForExistence(timeout: 18), app.debugDescription)
+        tap(navigation.buttons["Cancel"], "Cancel")
         XCTAssertTrue(picker.isHittable, app.debugDescription)
         status("파일 또는 폴더를 먼저 선택하세요.")
         XCTAssertFalse(element("files-export").exists)
 
         picker.tap()
-        if label("wk-qa-source") == nil && label("wk-qa-source.txt") == nil {
-            browseToFixtureFolder()
-        }
-        if label("wk-qa-source.txt") != nil { tap("wk-qa-source.txt") }
-        else { tap("wk-qa-source") }
+        browseToFixtureFolder()
+        tap(sourceFile(), "wk-qa-source.txt")
         status("파일을 열었어요.")
         let preview = element("files-preview")
         XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
@@ -77,10 +89,8 @@ final class FilePickerRoundTripTests: XCTestCase {
         exportButton.tap()
 
         // Prefer the fixture folder explicitly. If Files restored that folder, source is already visible.
-        if label("wk-qa-source.txt") == nil && label("wk-qa-source") == nil {
-            browseToFixtureFolder()
-        }
-        tap("Save")
+        browseToFixtureFolder()
+        tap(control("Save"), "Save")
         for _ in 0..<3 where !verify.isHittable { app.swipeDown() }
         status("복사본을 저장했어요.")
         XCTAssertTrue(verify.isHittable)
