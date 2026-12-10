@@ -105,7 +105,13 @@ print(ids[-1] if ids else "")
   adb shell am start --display "$display" -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen window-proof >/dev/null
   adb shell am start -W --display 0 -n "$pkg/kr.kivilab.appbot.MainActivity" >/dev/null
   sleep 2
-  find_inspect window_inspect_load_windows down
+  # Re-enter Settings so the previous long HTML sample isn't left in the viewport.
+  snapshot
+  coords="$(location_for settings_back_button)"
+  if [[ -n "$coords" ]]; then adb shell input tap $coords; fi
+  find_inspect home_settings_button up
+  find_inspect window_inspect_lab_open up
+  find_inspect window_inspect_load_windows up
   find_inspect window_inspect_window_com.kakao.talk up
   find_inspect window_inspect_target up
   adb shell input text "WKAppBot%swindow%sfixture%sready"
