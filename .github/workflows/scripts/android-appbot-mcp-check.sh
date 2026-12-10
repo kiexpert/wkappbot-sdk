@@ -1076,11 +1076,23 @@ fi
 # Real second-display fixture, separated from the currently active/focused window.
 # Secure and normal variants carry identical fixture text; secure screenshots must be refused.
 adb shell am force-stop com.kakao.talk
-adb shell am start -n "$PKG/$NS.MainActivity" >/dev/null
+adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
 dismiss_anr_and_relaunch
-tap_by_resid_required "home_settings_button"
-sleep 1
-tap_by_resid_required "settings_window_capture_switch"
+WINDOW_CAPTURE_READY=""
+for i in $(seq 1 8); do
+  rm -f ui.xml
+  adb shell rm -f /sdcard/ui.xml >/dev/null || true
+  if tap_by_resid "settings_window_capture_switch"; then WINDOW_CAPTURE_READY=1; break; fi
+  if tap_by_resid "home_settings_button"; then sleep 1; continue; fi
+  # The preceding SAF scenario may leave DocumentsUI's modal attached to the app task.
+  if grep -Eq 'package="com\.(google\.)?android\.documentsui"' ui.xml 2>/dev/null; then
+    adb shell input keyevent KEYCODE_BACK
+  else
+    adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+  fi
+  sleep 1
+done
+[ -n "$WINDOW_CAPTURE_READY" ] || { echo "FAIL: Settings did not expose the owner capture switch"; exit 1; }
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global enable_freeform_support 1
 adb shell settings put global overlay_display_devices "1920x1080/320"
