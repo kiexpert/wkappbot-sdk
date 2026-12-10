@@ -3,6 +3,7 @@ package kr.kivilab.appbot
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -33,6 +34,15 @@ class DebugSkipAdFixtureActivity : Activity() {
                 addView(button)
             }
         )
-        YoutubeSkipAd.markFixtureShown(this)
+        val delayMs = intent.getIntExtra("reveal_delay_ms", 0).coerceIn(0, 15_000)
+        if (delayMs == 0) {
+            YoutubeSkipAd.markFixtureShown(this)
+        } else {
+            button.visibility = View.INVISIBLE
+            button.postDelayed({
+                YoutubeSkipAd.markFixtureShown(this)
+                button.visibility = View.VISIBLE
+            }, delayMs.toLong())
+        }
     }
 }

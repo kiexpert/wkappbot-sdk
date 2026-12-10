@@ -529,7 +529,7 @@ echo "PASS: McpServer is still running -- the tap passed through the overlay, it
 # tap against a window it cannot see.
 
 # YouTube Skip-ad presser (first automation, step 7 of the howto): debug-fixture mode makes
-# AppBotA11yService treat ANY foreground window in this debug app as an eligible target, so the
+# AppBotA11yService treat only this debug app as an additional eligible package, so the
 # press mechanic is proven without a real YouTube install. Elapsed time is measured from the
 # fixture's own launch to the button's text actually changing to "Skipped", not just from toggling
 # the feature on -- the "within one second" proof the owner asked for.
@@ -605,6 +605,48 @@ assert h['skipAd']['enabled'] is True, h['skipAd']
 assert h['skipAd']['pressCount'] >= 1, h['skipAd']
 print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 "
+
+# Same observable click on a display other than the globally focused one. The previous timestamp
+# is captured before launch so an accidental primary-display press cannot pass the new timing check.
+adb shell settings put global development_settings_enabled 1
+adb shell settings put global enable_freeform_support 1
+adb shell settings put global overlay_display_devices "1280x800/240"
+sleep 2
+SKIP_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
+import re,sys
+print(max((int(x) for x in re.findall(r"mDisplayId=(\d+)", sys.stdin.read())), default=0))
+')"
+[ "$SKIP_DISPLAY" -gt 0 ]
+adb shell am force-stop com.android.settings
+adb shell am start -W -f 0x18008000 --display "$SKIP_DISPLAY" --windowingMode 5 \
+  -n "$PKG/$NS.DebugSkipAdFixtureActivity" --ei reveal_delay_ms 10000
+FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
+  /Window #[0-9]+ Window/ { fixture = ($0 ~ /DebugSkipAdFixtureActivity/) }
+  fixture && (/mDisplayId|mHasSurface/) { print }
+')"
+printf 'Skip fixture expected display %s\n%s\n' "$SKIP_DISPLAY" "$FIXTURE_WM"
+printf '%s' "$FIXTURE_WM" | grep -Eq "mDisplayId=${SKIP_DISPLAY}([[:space:]]|$)"
+printf '%s' "$FIXTURE_WM" | grep -q 'mHasSurface=true'
+adb shell am start -W --display 0 -a android.settings.SETTINGS >/dev/null
+WINDOW_DUMP="$(adb shell dumpsys window)"
+grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
+SECONDARY_PRESSED=""
+for i in $(seq 1 100); do
+  if curl -fsS http://127.0.0.1:8765/health | python3 -c '
+import json,sys
+s=json.load(sys.stdin)["skipAd"]
+old=int(sys.argv[1])
+shown=s.get("fixtureShownAtEpochMs") or 0
+pressed=s.get("lastPressedAtEpochMs") or 0
+sys.exit(0 if old < shown <= pressed and pressed-shown < 1000 else 1)
+' "$SKIP_AD_PRESSED_AT_MS"; then SECONDARY_PRESSED=1; break; fi
+  sleep 0.2
+done
+[ -n "$SECONDARY_PRESSED" ] || { echo "FAIL: no new Skip Ad action on secondary display"; exit 1; }
+WINDOW_DUMP="$(adb shell dumpsys window)"
+grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
+echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused"
+adb shell settings delete global overlay_display_devices
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 1
 dismiss_anr_and_relaunch
