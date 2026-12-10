@@ -145,5 +145,12 @@ if (System.getenv("WK_ANDROID_CORE_GUARD_PROOF") == "1") {
 }
 
 if (ownerGitRelease) {
-    android.sourceSets.getByName("release").jniLibs.srcDir(file(checkNotNull(ownerGitReleaseLibDir)))
+    val gitLibs = file(checkNotNull(ownerGitReleaseLibDir))
+    val gitNotices = file("${gitLibs.absolutePath}-notices")
+    check(listOf("SOURCE.txt", "libgit2-COPYING", "libgit2-AUTHORS", "mbedtls-LICENSE",
+        "everest-NOTICE.md", "p256-m-NOTICE.md").all { gitNotices.resolve("native-git/$it").isFile }) {
+        "Owner Git release requires the pinned native third-party notices and corresponding source pointers"
+    }
+    android.sourceSets.getByName("release").jniLibs.srcDir(gitLibs)
+    android.sourceSets.getByName("release").assets.srcDir(gitNotices)
 }

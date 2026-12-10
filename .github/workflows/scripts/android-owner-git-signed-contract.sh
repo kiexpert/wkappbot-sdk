@@ -19,6 +19,14 @@ grep -q 'OwnerGitEnrollmentActivity' <<< "$decoded"
 ! grep -Eq 'DebugSkipAdFixtureActivity|DebugImeFixtureActivity|GitLabLauncherActivity' <<< "$decoded"
 dir="$(mktemp -d)"
 trap 'rm -rf "$dir"' EXIT
+for name in SOURCE.txt libgit2-COPYING libgit2-AUTHORS mbedtls-LICENSE everest-NOTICE.md p256-m-NOTICE.md; do
+    unzip -p "$apk" "assets/native-git/$name" > "$dir/$name"
+    [[ -s "$dir/$name" ]]
+done
+grep -Fq '49e408b3208bc3093757a1c2db938d3590f3f412' "$dir/SOURCE.txt"
+grep -Fq 'mbedtls-3.6.8.tar.bz2' "$dir/SOURCE.txt"
+grep -Fq 'LINKING EXCEPTION' "$dir/libgit2-COPYING"
+grep -Fq 'Apache License' "$dir/mbedtls-LICENSE"
 for abi in arm64-v8a x86_64; do
     so="$dir/$abi.so"
     unzip -p "$apk" "lib/$abi/libwk_git_android.so" > "$so"
