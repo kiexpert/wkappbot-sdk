@@ -719,6 +719,15 @@ jobs:
           done
           echo "::error::system-images;android-34;google_apis;x86_64 hit Premature EOF on all 3 tries (sdkmanager network failure, not a code failure)"
           exit 1
+      - name: Prepare the browser driver for the emulator integration proof
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          chrome="$(command -v google-chrome || command -v google-chrome-stable)"
+          test -x "$chrome"
+          python3 -m pip install playwright==1.62.0
+          echo "WK_VIEWER_TEST_CHROMIUM=$chrome" >> "$GITHUB_ENV"
+          echo "WK_BROWSER_ANDROID_E2E=1" >> "$GITHUB_ENV"
       - name: Run emulator and check MCP
         uses: reactivecircus/android-emulator-runner@v2
         with:

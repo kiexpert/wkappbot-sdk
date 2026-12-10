@@ -463,7 +463,7 @@ for item in root.iter("node"):
         break
 ')"
 [ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
-APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
+APPBOT_EXPECTED_MCP_TOOLS="$NAMES" APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
 unset PAIRING_CODE
 tap_by_resid_required "settings_back_button"
 echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
@@ -1129,6 +1129,10 @@ CLICK_ARGS="$(printf '%s' "$TARGET" | python3 -c 'import json,sys; a=json.load(s
 mcp_tool a11y_window_click "$CLICK_ARGS" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True,d'
 mcp_tool a11y_window_tree "$(window_target)" | grep -q 'WKAppBot window fixture changed'
 echo "PASS: non-focused fixture read and exact node action without switching focus"
+if [ "${WK_BROWSER_ANDROID_E2E:-}" = "1" ]; then
+  WK_VIEWER_TARGET="$(window_target)" WKAPPBOT_MCP_TOKEN="$TOKEN" \
+    python3 tools/android-window-viewer/browser_android_smoke.py --run normal
+fi
 BAD="$(printf '%s' "$CLICK_ARGS" | python3 -c 'import json,sys; a=json.load(sys.stdin); a["displayId"]=0; print(json.dumps(a,separators=(",",":")))')"
 mcp_tool a11y_window_click "$BAD" | grep -q 'target_not_exposed'
 shot_request() {
@@ -1162,6 +1166,10 @@ assert r["isError"] is True and all(x["type"]!="image" for x in r["content"]),r
 assert json.loads(r["content"][0]["text"])["error"]=="android_protected_window",r
 print("PASS: Android SECURE window refused without returning pixels")
 '
+if [ "${WK_BROWSER_ANDROID_E2E:-}" = "1" ]; then
+  WK_VIEWER_TARGET="$SECURE_TARGET" WKAPPBOT_MCP_TOKEN="$TOKEN" \
+    python3 tools/android-window-viewer/browser_android_smoke.py --run secure
+fi
 adb shell pm uninstall com.kakao.talk >/dev/null || true
 adb shell settings delete global overlay_display_devices
 adb shell am start --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
