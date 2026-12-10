@@ -15,6 +15,9 @@ struct FileAccessPanel: View {
     @State private var busy = false
     @State private var status = "파일 또는 폴더를 먼저 선택하세요."
     @State private var exporting = false
+    #if DEBUG && targetEnvironment(simulator)
+    @State private var roundTripReady = false
+    #endif
 
     var body: some View {
         Form {
@@ -30,7 +33,12 @@ struct FileAccessPanel: View {
                         .accessibilityIdentifier("files-revoke")
                 }
                 #if DEBUG && targetEnvironment(simulator)
-                if QADevice.fromEnvironment() != nil {
+                if roundTripReady {
+                    Button("테스트 저장 파일 검증") { verifyRoundTripFixture() }
+                        .accessibilityIdentifier("files-roundtrip-verify")
+                }
+                if QADevice.fromEnvironment() != nil &&
+                    ProcessInfo.processInfo.environment["WKAPPBOT_QA_REAL_FILES"] != "1" {
                     Button("테스트 폴더 열기") { openFixture() }
                         .accessibilityIdentifier("files-fixture")
                 }
@@ -75,6 +83,9 @@ struct FileAccessPanel: View {
             }
         }
         .navigationTitle("WKAppBot 파일")
+        #if DEBUG && targetEnvironment(simulator)
+        .task { prepareRoundTripFixture() }
+        #endif
         .fileImporter(isPresented: $picking,
                       allowedContentTypes: selection == .folder ? [.folder] : [.item]) { result in
             do {
@@ -174,6 +185,34 @@ struct FileAccessPanel: View {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    private var roundTripFolder: URL {
+        URL.documentsDirectory.appendingPathComponent("WKAppBot QA", isDirectory: true)
+    }
+
+    private var roundTripBytes: Data { Data("WKAppBot picker fixture\r\n한글과 파일 복사\n".utf8) }
+
+    private func prepareRoundTripFixture() {
+        guard ProcessInfo.processInfo.environment["WKAPPBOT_QA_REAL_FILES"] == "1",
+              !roundTripReady else { return }
+        do {
+            try FileManager.default.createDirectory(at: roundTripFolder, withIntermediateDirectories: true)
+            let exported = roundTripFolder.appendingPathComponent("wk-qa-source-copy.txt")
+            if FileManager.default.fileExists(atPath: exported.path) {
+                try FileManager.default.removeItem(at: exported)
+            }
+            try roundTripBytes.write(to: roundTripFolder.appendingPathComponent("wk-qa-source.txt"), options: .atomic)
+            roundTripReady = true
+        } catch { updateStatus("시스템 파일 테스트 준비에 실패했어요.") }
+    }
+
+    private func verifyRoundTripFixture() {
+        let original = try? Data(contentsOf: roundTripFolder.appendingPathComponent("wk-qa-source.txt"))
+        let copy = try? Data(contentsOf: roundTripFolder.appendingPathComponent("wk-qa-source-copy.txt"))
+        updateStatus(original == roundTripBytes && copy == original
+            ? "원본과 복사본의 바이트가 일치해요."
+            : "시스템 저장 검증 실패: 원본 또는 복사본이 다르거나 없어요.")
+    }
+
     private func openFixture() {
         clear("")
         guard let qa = QADevice.fromEnvironment() else { return }
