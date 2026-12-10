@@ -90,6 +90,7 @@ internal class YoutubeRotationRecovery(private val service: AppBotA11yService) {
 
     private data class Controls(
         var ad: Boolean = false,
+        var directAd: Boolean = false,
         val enter: MutableList<AccessibilityNodeInfo> = mutableListOf(),
         val exit: MutableList<AccessibilityNodeInfo> = mutableListOf()
     )
@@ -105,9 +106,10 @@ internal class YoutubeRotationRecovery(private val service: AppBotA11yService) {
                 val ownId = view.startsWith("$PKG:id/")
                 val labels = listOfNotNull(node.contentDescription?.toString(), node.text?.toString())
                     .map { it.trim().lowercase() }
-                if ((ownId && normalized in setOf("skip_ad_button", "skip_ads_button", "ad_badge", "ad_progress",
-                        "player_ad_progress", "ad_countdown_text")) ||
-                    labels.any { it in setOf("skip ad", "skip ads", "광고 건너뛰기") }) out.ad = true
+                val directAd = ownId && normalized in setOf("skip_ad_button", "skip_ads_button", "ad_badge", "ad_progress",
+                    "player_ad_progress", "ad_countdown_text")
+                if (directAd) out.directAd = true
+                if (directAd || labels.any { it in setOf("skip ad", "skip ads", "광고 건너뛰기") }) out.ad = true
                 when (direction(node)) {
                     true -> out.enter.add(node)
                     false -> out.exit.add(node)
@@ -163,7 +165,7 @@ internal class YoutubeRotationRecovery(private val service: AppBotA11yService) {
         val enter = if (uniqueControl) controls.enter.singleOrNull() else null
         val exit = if (uniqueControl) controls.exit.singleOrNull() else null
         val restore = policy.observe(now, root.windowId, size.x > size.y, stablePose, controls.ad,
-            enterReady = enter != null, exitReady = exit != null) ?: return
+            enterReady = enter != null, exitReady = exit != null, directAd = controls.directAd) ?: return
         val node = if (restore) enter else exit
         val active = service.rootInActiveWindow
         if (active?.windowId != root.windowId || active?.packageName?.toString() != PKG ||
