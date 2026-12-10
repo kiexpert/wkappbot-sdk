@@ -84,6 +84,57 @@ INSPECT
   large="$(report_inspect 4000)"
   (( large > small ))
   echo "PASS: native app Inspector UI retained exact target and keep terms at both UTF-8 budgets ($small, $large)"
+
+  # Next, install the real secondary-window fixture in this disposable debug emulator.
+  # The signed APK path never grants accessibility or runs this block.
+  local fixture display old_service
+  fixture="$(find android-appbot/kakao-fixture/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+  [[ -s "$fixture" ]]
+  old_service="$(adb shell settings get secure enabled_accessibility_services | tr -d '\r')"
+  adb install "$fixture" >/dev/null
+  adb shell settings put secure enabled_accessibility_services "$pkg/kr.kivilab.appbot.AppBotA11yService"
+  adb shell settings put secure accessibility_enabled 1
+  adb shell settings put global overlay_display_devices "1024x768/240"
+  sleep 3
+  display="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
+import re,sys
+ids=sorted(set(int(x) for x in re.findall(r"mDisplayId=(\d+)",sys.stdin.read()))-{0})
+print(ids[-1] if ids else "")
+')"
+  [[ -n "$display" ]]
+  adb shell am start --display "$display" -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen window-proof >/dev/null
+  adb shell am start -W --display 0 -n "$pkg/kr.kivilab.appbot.MainActivity" >/dev/null
+  sleep 2
+  find_inspect window_inspect_load_windows down
+  find_inspect window_inspect_window_com.kakao.talk up
+  find_inspect window_inspect_target up
+  adb shell input text "WKAppBot%swindow%sfixture%sready"
+  adb shell input keyevent KEYCODE_BACK
+  find_inspect window_inspect_run up
+  local seen=""
+  for _ in {1..9}; do
+    snapshot
+    if python3 - "$ui" <<'LIVEINSPECT'
+import sys, xml.etree.ElementTree as ET
+rows={n.get("resource-id","").split(":id/")[-1]: n.get("text","") for n in ET.parse(sys.argv[1]).iter("node")}
+assert "선택한 실제 창" in rows.get("window_inspect_source","")
+html=rows.get("window_inspect_html","")
+assert 'data-id="android:id/button1"' in html and 'data-rel="target"' in html and "data-bounds=" in html
+assert "WKAppBot window fixture ready" in html
+LIVEINSPECT
+    then seen=1; break; fi
+    adb shell input swipe "$((width/2))" "$((height*3/4))" "$((width/2))" "$((height/3))" 250
+  done
+  [[ "$seen" = 1 ]] || { echo "FAIL: app Inspector did not render its actual selected secondary window"; return 1; }
+  echo "PASS: native app Inspector inspected the actual secondary-display window with the correct target and bounds"
+  adb shell pm uninstall com.kakao.talk >/dev/null
+  adb shell settings delete global overlay_display_devices
+  if [[ "$old_service" = "null" || -z "$old_service" ]]; then
+    adb shell settings delete secure enabled_accessibility_services
+    adb shell settings put secure accessibility_enabled 0
+  else
+    adb shell settings put secure enabled_accessibility_services "$old_service"
+  fi
 }
 settings_opened=0
 for attempt in {1..12}; do

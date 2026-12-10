@@ -123,7 +123,7 @@ internal fun WindowInspectLab() {
                             finally { busy = false }
                         }
                     }
-                }, enabled = !busy) { Text("실제 창 찾기") }
+                }, enabled = !busy, modifier = Modifier.testTag("window_inspect_load_windows")) { Text("실제 창 찾기") }
             }
             if (candidates.isNotEmpty()) Column(Modifier.heightIn(max = 140.dp).verticalScroll(rememberScrollState())) {
                 candidates.forEach { item ->
@@ -133,10 +133,10 @@ internal fun WindowInspectLab() {
                     TextButton(onClick = {
                         picked = JSONObject().put("packageName",pkg).put("displayId",display).put("windowId",window)
                         target = ""; report = null; screenshot = null; status = "$pkg / 화면 $display / 창 $window"
-                    }, enabled = !busy) { Text("$pkg / $display:$window") }
+                    }, enabled = !busy, modifier = Modifier.testTag("window_inspect_window_" + pkg)) { Text("$pkg / $display:$window") }
                 }
             }
-            OutlinedTextField(target, { target = it.take(240) }, enabled = !busy, singleLine = true, label = { Text("타깃") })
+            OutlinedTextField(target, { target = it.take(240) }, enabled = !busy, singleLine = true, label = { Text("타깃") }, modifier = Modifier.testTag("window_inspect_target"))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("뷰 ID로 찾기 ")
                 Switch(byId, { byId = it }, enabled = !busy)
