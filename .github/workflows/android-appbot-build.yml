@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - "android-appbot/**"
+      - "android-git-proof/**"
+      - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
@@ -16,6 +18,8 @@ on:
     branches: [main]
     paths:
       - "android-appbot/**"
+      - "android-git-proof/**"
+      - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
@@ -151,9 +155,9 @@ jobs:
           assert len(paths) == 1, paths
           suite = ET.parse(paths[0]).getroot()
           cases = suite.findall("testcase")
-          assert len(cases) == 10, len(cases)
+          assert len(cases) == 16, len(cases)
           assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
-          print("PASS: 10 YouTube rotation policy cases; manual, stale and unrelated rotation stay untouched")
+          print("PASS: 16 YouTube rotation policy cases, including confirmed ad-end transitions")
           PY
 
       - name: Build debug APK
@@ -526,6 +530,28 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Verify narrow Git workflow against authenticated local HTTPS only
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/owner-git-host"
+          cmake -S ../android-git-proof -B "$proof" -DWK_GIT_NATIVE_HTTPS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$proof" --target wk_git_owner -j 4
+          cc -shared -o "$proof/owner-qa.so" -Wl,--whole-archive "$proof/libwk_git_owner.a" \
+            -Wl,--no-whole-archive "$proof/_deps/libgit2-build/libgit2.a" -lssl -lcrypto -lpthread
+          openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=IP:127.0.0.1 -keyout "$proof/test-key.pem" -out "$proof/test-cert.pem" 2>/dev/null
+          python3 ../android-git-proof/owner-host-qa.py "$proof/owner-qa.so" \
+            ../android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
+
+      - name: Build fixture-free owner Git native libraries
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+          fi
+          bash ../android-git-proof/build-owner-android.sh "$ndk" "$RUNNER_TEMP/owner-git-jni"
+
       - name: Decode the release keystore (GitHub masks secrets.* automatically; nothing extra to mask)
         run: echo "${{ secrets.ANDROID_RELEASE_KEYSTORE }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
@@ -536,7 +562,18 @@ jobs:
           # Strictly increasing across every release, per the owner's auto-update spec -- see
           # app/build.gradle.kts, which falls back to 1 when this isn't set (plain local builds).
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-        run: gradle assembleRelease --no-daemon
+        run: >-
+          gradle :app:assembleRelease --no-daemon
+          -PwkOwnerGitRelease=true
+          -PwkOwnerGitReleaseLibDir="${{ runner.temp }}/owner-git-jni"
+
+      - name: Audit exact signed APK identity and fixture-free Git payload
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          bash ../.github/workflows/scripts/android-owner-git-signed-contract.sh \
+            app/build/outputs/apk/release/app-release.apk \
+            "$ANDROID_HOME/build-tools/34.0.0" "$ANDROID_VERSION_CODE"
 
       - uses: actions/upload-artifact@v4
         with:

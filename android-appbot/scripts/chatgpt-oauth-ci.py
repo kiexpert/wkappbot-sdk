@@ -136,11 +136,18 @@ status, headers, _ = mcp()
 check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
+expected_tools = set("""
+    a11y_click a11y_find a11y_scroll a11y_tree a11y_type a11y_window_tree a11y_windows
+    browser_click browser_eval browser_need_human browser_open browser_screenshot browser_type
+    core_check core_status global_action ime_key ime_status ime_type
+    kakao_files kakao_open kakao_read kakao_rooms open_portal perm_request perm_status
+    saf_grant saf_list saf_read saf_revoke saf_stat saf_write wkappbot_cli
+""".split())
 advertised = json.loads(body)["result"]["tools"] if status == 200 else []
 by_name = {tool["name"]: tool for tool in advertised}
-check("authenticated tools/list", status == 200 and len(advertised) == 32 and len(by_name) == 32 and
+check("authenticated tools/list", status == 200 and len(advertised) == 33 and set(by_name) == expected_tools and
       all(by_name.get(n, {}).get("annotations", {}).get("readOnlyHint") is True
-          for n in ("a11y_windows", "a11y_window_tree")) and
+          for n in ("a11y_windows", "a11y_window_tree", "ime_status")) and
       set(by_name["a11y_window_tree"]["inputSchema"]["required"]) == {"packageName", "displayId", "windowId"})
 status, _, body = mcp(access, "initialize", {
     "protocolVersion": "2025-11-25",
