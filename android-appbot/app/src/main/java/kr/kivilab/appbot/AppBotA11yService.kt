@@ -117,16 +117,17 @@ class AppBotA11yService : AccessibilityService() {
             (0 until all.size()).flatMap { all.valueAt(it) }
         } else windows
 
-    /** Display id of the first window of [pkg], or null when no window of it is visible to the service. */
-    fun displayOfPackage(pkg: String): Int? {
+    /** All displays with an Android-exposed application window for [pkg]. */
+    fun displaysOfPackage(pkg: String): Set<Int> {
+        fun matches(w: android.view.accessibility.AccessibilityWindowInfo): Boolean =
+            w.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
+                w.root?.let { it.windowId == w.id && it.packageName?.toString() == pkg } == true
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             val all = windowsOnAllDisplays
-            for (i in 0 until all.size()) {
-                if (all.valueAt(i).any { it.root?.packageName?.toString() == pkg }) return all.keyAt(i)
-            }
-            return null
+            return (0 until all.size()).filter { i -> all.valueAt(i).any(::matches) }
+                .mapTo(linkedSetOf()) { i -> all.keyAt(i) }
         }
-        return if (windows.any { it.root?.packageName?.toString() == pkg }) 0 else null
+        return if (windows.any(::matches)) setOf(0) else emptySet()
     }
 
     fun dumpTree(maxDepth: Int = 32): JSONObject {
