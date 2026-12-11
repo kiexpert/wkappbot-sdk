@@ -45,8 +45,12 @@ jobs:
           Write-Host "CASE eye-down rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
           if ($r.out -notmatch '\[launcher\] eye unavailable: .+, core spawned') { Write-Host "CASE eye-down-reason-line FAIL"; $fail++ } else { Write-Host "CASE eye-down-reason-line PASS" }
           if ($r.out -notmatch '\[PIPE\] route=core') { Write-Host "CASE eye-down-route-core FAIL"; $fail++ } else { Write-Host "CASE eye-down-route-core PASS" }
-          # 2. let the auto-spawned eye come up, then an eye-first hit with no new core process
-          Start-Sleep -Seconds 15
+          # 2. start the eye daemon (`wkappbot eye` with no subcommand IS the daemon), wait for its pipe, then an eye-first hit
+          $eyeOut = "$env:RUNNER_TEMP\eye.out.txt"; $eyeErr = "$env:RUNNER_TEMP\eye.err.txt"
+          Start-Process -FilePath $w -ArgumentList 'eye' -WindowStyle Hidden -RedirectStandardOutput $eyeOut -RedirectStandardError $eyeErr
+          for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Seconds 1; if ([System.IO.Directory]::GetFiles('\\.\pipe\') -match 'WKAppBotCmdPipe') { Write-Host "eye pipe up after $i s"; break } }
+          Write-Host "pipes: $([System.IO.Directory]::GetFiles('\\.\pipe\') -match 'WKAppBot|wkappbot' -join ', ')"
+          Write-Host "eye stdout: $((Get-Content $eyeOut -ErrorAction SilentlyContinue | Select-Object -First 15) -join ' | ')"; Write-Host "eye stderr: $((Get-Content $eyeErr -ErrorAction SilentlyContinue | Select-Object -First 15) -join ' | ')"
           $before = Eye; Write-Host "eye before: $before"
           $r = Run @('skill','list')
           Write-Host "CASE eye-hit rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
