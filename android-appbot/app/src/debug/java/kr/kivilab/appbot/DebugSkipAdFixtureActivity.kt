@@ -25,7 +25,8 @@ class DebugSkipAdFixtureActivity : Activity() {
             setPadding(48, 48, 48, 48)
             setBackgroundColor(Color.DKGRAY)
             isClickable = true
-            setOnClickListener { text = "Skipped" }
+            // A delayed fixture (the unfocused-window proof) closes itself once pressed, so it cannot linger as a freeform window.
+            setOnClickListener { text = "Skipped"; if (intent.getLongExtra("delay_ms", 0L) > 0) postDelayed({ finish() }, 500) }
         }
         val container = LinearLayout(this).apply { setBackgroundColor(Color.BLACK) }
         setContentView(container)
