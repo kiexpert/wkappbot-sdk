@@ -1,0 +1,70 @@
+name: launcher-eye-qa-1211b
+# Windows proof for the launcher's eye-first road: route trace, the "[launcher] eye unavailable: <reason>, core spawned" line,
+# a write command that goes through the eye, and the eye pid / version across a core swap. Builds the launcher from this
+# checkout and pairs it with the public release core.
+on:
+  push:
+    branches: ['feat/launcher-eye-*']
+    paths:
+      - 'csharp/src/WKAppBot.Launcher/**'
+      - '.github/workflows/launcher-eye-qa-1211b.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WKAPPBOT_PIPE_TRACE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build the launcher from this checkout and fetch the release core
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin
+          gh release download --repo kiexpert/wkappbot-sdk --pattern wkappbot-core.exe.xz --dir bin --clobber
+          & "C:\Program Files\Git\usr\bin\xz.exe" -d -f bin\wkappbot-core.exe.xz
+          Get-ChildItem bin\wkappbot*.exe | Select-Object Name,Length | Format-Table | Out-String | Write-Host
+      - name: Eye-first QA cases
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $w = "$PWD\bin\wkappbot.exe"
+          function Run([string[]]$a) { $o = & $w @a 2>&1 | Out-String; [pscustomobject]@{ out = $o.Trim(); rc = $LASTEXITCODE } }
+          function Eye { Get-Process -Name wkappbot-core -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" } }
+          $fail = 0
+          Write-Host "CASE version: $((Run @('version')).out)"
+          # 1. eye down -> core + reason line
+          Get-Process -Name wkappbot-core -ErrorAction SilentlyContinue | Stop-Process -Force
+          $r = Run @('skill','list')
+          Write-Host "CASE eye-down rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
+          if ($r.out -notmatch '\[launcher\] eye unavailable: .+, core spawned') { Write-Host "CASE eye-down-reason-line FAIL"; $fail++ } else { Write-Host "CASE eye-down-reason-line PASS" }
+          if ($r.out -notmatch '\[PIPE\] route=core') { Write-Host "CASE eye-down-route-core FAIL"; $fail++ } else { Write-Host "CASE eye-down-route-core PASS" }
+          # 2. let the auto-spawned eye come up, then an eye-first hit with no new core process
+          Start-Sleep -Seconds 15
+          $before = Eye; Write-Host "eye before: $before"
+          $r = Run @('skill','list')
+          Write-Host "CASE eye-hit rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
+          $after = Eye
+          if ($r.out -match '\[PIPE\] route=eye') { Write-Host "CASE eye-hit-route-eye PASS" } else { Write-Host "CASE eye-hit-route-eye FAIL (eye not running on this runner? eye procs: $after)"; $fail++ }
+          if ("$before" -eq "$after") { Write-Host "CASE eye-hit-no-new-core-pid PASS" } else { Write-Host "CASE eye-hit-no-new-core-pid FAIL before=[$before] after=[$after]"; $fail++ }
+          # 3. a write through the eye (suggest) -> eye route, or a printed reason
+          $r = Run @('suggest','launcher eye-first qa probe: ignore')
+          Write-Host "CASE suggest rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
+          # 4. reinstall: a newer core file next to the old one, then eye hotswap; the eye pid must change, version stays
+          $v1 = (Run @('version')).out; $p1 = Eye
+          Copy-Item bin\wkappbot-core.exe bin\wkappbot-core.new.exe -Force
+          (Get-Item bin\wkappbot-core.new.exe).LastWriteTime = (Get-Date).AddMinutes(1)
+          $r = Run @('eye','hotswap'); Write-Host "CASE hotswap rc=$($r.rc): $($r.out)"
+          Start-Sleep -Seconds 20
+          $p2 = Eye; $v2 = (Run @('version')).out
+          Write-Host "eye pid/path before: [$p1]"; Write-Host "eye pid/path after:  [$p2]"; Write-Host "version before: $v1"; Write-Host "version after:  $v2"
+          if ($p1 -and $p2 -and "$p1" -ne "$p2") { Write-Host "CASE hotswap-pid-changed PASS" } else { Write-Host "CASE hotswap-pid-changed FAIL"; $fail++ }
+          if ($v1 -eq $v2) { Write-Host "CASE hotswap-version-match PASS" } else { Write-Host "CASE hotswap-version-match FAIL"; $fail++ }
+          Write-Host "FAILS=$fail"
+          exit $fail

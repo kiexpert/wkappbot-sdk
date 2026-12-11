@@ -26,9 +26,22 @@ internal static class EyeCmdPipeClient
     ///   Use for fast commands (file edit/read/grep) where Eye stall -> Core is safer than waiting.
     ///   Returns false so caller runs Core; pipe is closed (Eye gets BrokenPipe and skips command).
     /// </summary>
-    public static bool TryDelegate(string[] args, out int exitCode, int timeoutMs = 0, int timeoutExitCode = 2, int firstOutputTimeoutMs = 0)
+    /// <summary>Why the last TryDelegate returned false (null after a delegated call). Printed by the launcher as one
+    /// "[launcher] eye unavailable: reason, core spawned" line.</summary>
+    internal static string? LastFallbackReason;
+
+    /// <summary>An Eye write that failed because its image is stale/tainted (AV or access denied) is re-run by Core.</summary>
+    internal static bool IsAccessDeniedText(string text) =>
+        text.Contains("UnauthorizedAccessException", StringComparison.OrdinalIgnoreCase)
+        || text.Contains("Access to the path", StringComparison.OrdinalIgnoreCase)
+        || text.Contains("Access is denied", StringComparison.OrdinalIgnoreCase)
+        || text.Contains("blocked by", StringComparison.OrdinalIgnoreCase) && text.Contains("virus", StringComparison.OrdinalIgnoreCase);
+
+    public static bool TryDelegate(string[] args, out int exitCode, int timeoutMs = 0, int timeoutExitCode = 2, int firstOutputTimeoutMs = 0, bool coreRetryOnAccessDenied = false)
     {
         exitCode = 0;
+        LastFallbackReason = null;
+        var heldLines = coreRetryOnAccessDenied ? new List<string>() : null; // write commands: held until the exit code is known
         bool connected = false;
         var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut);
         // Eye pipe sends UTF-8 text. We decode it to Unicode strings via StreamReader,
@@ -96,6 +109,7 @@ internal static class EyeCmdPipeClient
                 if (!firstReadTask.Wait(firstOutputTimeoutMs))
                 {
                     try { pipe.Close(); } catch { }
+                    LastFallbackReason = $"no first output within {firstOutputTimeoutMs} ms";
                     return false; // no LAUNCH JSON -> Core fallback
                 }
                 peekedLine = firstReadTask.Result;
@@ -107,6 +121,7 @@ internal static class EyeCmdPipeClient
                     // LAUNCH JSON came but [CMD] didn't -> Eye stuck after dispatch
                     try { pipe.Close(); } catch { }
                     Console.Error.WriteLine("[PIPE] no [CMD] within timeout -- falling back to Core");
+                    LastFallbackReason = $"no [CMD] within {firstOutputTimeoutMs} ms";
                     return false;
                 }
                 peekedLine2 = secondReadTask.Result;
@@ -147,7 +162,8 @@ internal static class EyeCmdPipeClient
                         gotEndMarker = true;
                         break;
                     }
-                    writeLine(line);
+                    if (heldLines != null && !line.StartsWith("{\"_\":\"LAUNCH\"") && !line.StartsWith("{\"_\": \"LAUNCH\"")) heldLines.Add(line);
+                    else writeLine(line);
                     // LAUNCH JSON is a sentinel header -- don't count as real output
                     if (!line.StartsWith("{\"_\":\"LAUNCH\"") && !line.StartsWith("{\"_\": \"LAUNCH\""))
                         outputLines++;
@@ -171,6 +187,7 @@ internal static class EyeCmdPipeClient
                 if (outputLines == 0) // only LAUNCH JSON or truly empty
                 {
                     Console.Error.WriteLine("[PIPE] incomplete -- no output after LAUNCH, falling back to Core");
+                    LastFallbackReason = "pipe closed with no output after LAUNCH";
                     return false; // Launcher will re-run via Core
                 }
                 else // partial real output was already written
@@ -180,10 +197,21 @@ internal static class EyeCmdPipeClient
                 }
             }
 
+            if (heldLines != null)
+            {
+                // Write command: a failed write whose text says access denied / AV block comes from a stale Eye image -> Core re-runs it.
+                if (exitCode != 0 && IsAccessDeniedText(string.Join("\n", heldLines)))
+                {
+                    LastFallbackReason = "eye write was access-denied or AV-blocked";
+                    return false;
+                }
+                foreach (var held in heldLines) writeLine(held);
+            }
             return true;
         }
         catch
         {
+            if (!connected) LastFallbackReason = "eye pipe not running (connect failed within 300 ms)";
             return connected; // false = Eye not running; true = connected but read failed
         }
         finally
