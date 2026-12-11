@@ -51,7 +51,7 @@ on:
       version: { description: "the version the tgz carries", type: string, default: '' }
       fake_net_fail: { description: "1 = fake a dead network on the first attempt, all = on every attempt (proof hooks)", type: string, default: '0' }
       skip_install: { description: "1 = skip npm i + wkappbot-code install (RED proof of the AI-CLI CASE step)", type: string, default: '0' }
-      kih_ref: { description: "a wkappbot-kih branch or sha: check it out, npm pack wkappbot-code from it and install that tgz (empty = the registry; ignored when tgz_artifact is set)", type: string, default: '' }
+      kih_ref: { description: "a wkappbot-kih branch or sha: check it out, npm pack wkappbot-code from it and install that tgz (empty = the registry; ignored when tgz_artifact is set)", type: string, default: 'claude/kih-doctor-path-1211a' }
   push:
     branches: [main, 'qa/respawn-a-*', 'qa/respawn-b-*', 'qa/pystub-*', 'qa/aicli-*']
     paths:
@@ -107,6 +107,7 @@ jobs:
       run:
         shell: bash
     env:
+      KIH_REF: ${{ inputs.kih_ref || (github.ref_name == 'qa/aicli-kihref-1211a' && 'claude/kih-doctor-path-1211a' || '') }}
       FAKE_NET_FAIL: ${{ ((inputs.fake_net_fail == 'all') || (startsWith(github.ref_name, 'qa/respawn-b-') && matrix.leg == 'linux-x64') || (((inputs.fake_net_fail == '1') || (startsWith(github.ref_name, 'qa/respawn-a-') && matrix.leg == 'linux-x64')) && (inputs.respawn == '' || inputs.respawn == '0'))) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
@@ -178,22 +179,22 @@ jobs:
           github-token: ${{ github.token }}
 
       - name: kih_ref -> check out wkappbot-kih at that ref (a kih fix is judged before it is merged or published)
-        if: inputs.kih_ref != '' && inputs.tgz_artifact == '' && env.NET_DOWN != '1'
+        if: env.KIH_REF != '' && inputs.tgz_artifact == '' && env.NET_DOWN != '1'
         uses: actions/checkout@v4
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.kih_ref }}
+          ref: ${{ env.KIH_REF }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
           fetch-depth: 1
       - name: kih_ref -> npm pack wkappbot-code from that ref
-        if: inputs.kih_ref != '' && inputs.tgz_artifact == '' && env.NET_DOWN != '1'
+        if: env.KIH_REF != '' && inputs.tgz_artifact == '' && env.NET_DOWN != '1'
         run: |
           set -eu
           mkdir -p "$RUNNER_TEMP/kihpack"
           (cd kih/wkappbot-code && npm pack --pack-destination "$RUNNER_TEMP/kihpack")
           ls -la "$RUNNER_TEMP/kihpack"
-          echo "packed wkappbot-code from wkappbot-kih ref ${{ inputs.kih_ref }} at $(git -C kih rev-parse --short HEAD)"
+          echo "packed wkappbot-code from wkappbot-kih ref ${{ env.KIH_REF }} at $(git -C kih rev-parse --short HEAD)"
 
       - name: npm i -g wkappbot-code (packed tgz before publish, else the registry)
         id: npmi
