@@ -258,8 +258,14 @@ wake_and_unlock
 # Accepting consent opens the first missing permission's exact screen once (accessibility details), unasked.
 TOP0="$(wait_for_settings_focus)" || { echo "FAIL: first launch did not open the first missing permission screen -- $TOP0"; exit 1; }
 echo "dumpsys window focus line after consent: $TOP0"
-adb shell uiautomator dump /sdcard/first-ui.xml >/dev/null 2>&1 || true
-adb shell cat /sdcard/first-ui.xml 2>/dev/null | grep -q 'WKAppBot\|AppBot' || { echo "FAIL: the first-launch screen is not AppBot's own accessibility screen"; exit 1; }
+# The Settings screen can still be drawing when the focus line first names it: read it again for up to 8 s before failing.
+FIRST_UI_OK=""
+for _ in $(seq 1 8); do
+  adb shell uiautomator dump /sdcard/first-ui.xml >/dev/null 2>&1 || true
+  if adb shell cat /sdcard/first-ui.xml 2>/dev/null | grep -q 'WKAppBot\|AppBot'; then FIRST_UI_OK=1; break; fi
+  sleep 1
+done
+[ -n "$FIRST_UI_OK" ] || { echo "FAIL: the first-launch screen is not AppBot's own accessibility screen"; exit 1; }
 echo "PASS: first launch opened AppBot's accessibility screen once, with 0 extra taps"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
