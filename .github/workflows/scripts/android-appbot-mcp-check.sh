@@ -258,8 +258,14 @@ wake_and_unlock
 # Accepting consent opens the first missing permission's exact screen once (accessibility details), unasked.
 TOP0="$(wait_for_settings_focus)" || { echo "FAIL: first launch did not open the first missing permission screen -- $TOP0"; exit 1; }
 echo "dumpsys window focus line after consent: $TOP0"
-adb shell uiautomator dump /sdcard/first-ui.xml >/dev/null 2>&1 || true
-adb shell cat /sdcard/first-ui.xml 2>/dev/null | grep -q 'WKAppBot\|AppBot' || { echo "FAIL: the first-launch screen is not AppBot's own accessibility screen"; exit 1; }
+# The Settings screen can still be drawing when the focus line first names it: read it again for up to 8 s before failing.
+FIRST_UI_OK=""
+for _ in $(seq 1 8); do
+  adb shell uiautomator dump /sdcard/first-ui.xml >/dev/null 2>&1 || true
+  if adb shell cat /sdcard/first-ui.xml 2>/dev/null | grep -q 'WKAppBot\|AppBot'; then FIRST_UI_OK=1; break; fi
+  sleep 1
+done
+[ -n "$FIRST_UI_OK" ] || { echo "FAIL: the first-launch screen is not AppBot's own accessibility screen"; exit 1; }
 echo "PASS: first launch opened AppBot's accessibility screen once, with 0 extra taps"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
@@ -1653,6 +1659,23 @@ import json,sys
 t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
 for n in ("a11y_snapshot","a11y_tap","a11y_long_press","a11y_swipe","a11y_wait","a11y_scroll_to","a11y_screenshot","ime_action"): assert n in t, n
 assert t["a11y_snapshot"]["annotations"]["readOnlyHint"] is True and t["a11y_tap"]["annotations"]["destructiveHint"] is True' "tools/list lacks the new tools or their annotations"
+# window / display targets (PC parity): every verb takes package, windowId or displayId, never only the focused window
+DT="$(mcp_tool a11y_snapshot "{\"displayId\":0,\"package\":\"$SET_PKG\"}")"
+printf '%s' "$DT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings" and isinstance(d["windowId"],int), d' "snapshot by displayId+package did not read Settings"
+DD="$(mcp_tool a11y_snapshot '{"displayId":0}')"
+printf '%s' "$DD" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings", d' "snapshot by displayId alone did not read the topmost app window"
+DX="$(mcp_tool a11y_snapshot '{"displayId":99}')"
+printf '%s' "$DX" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_window", d' "a display that does not exist was not refused"
+DTREE="$(mcp_tool a11y_tree "{\"displayId\":0,\"package\":\"$SET_PKG\"}")"
+printf '%s' "$DTREE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert "tree" in json.dumps(d) or "children" in json.dumps(d) or d.get("ok"), d' "a11y_tree by displayId did not answer a tree"
+DW="$(mcp_tool a11y_snapshot "{\"windowId\":$(printf '%s' "$DT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])'),\"displayId\":99}")"
+printf '%s' "$DW" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_window", d' "a windowId on the wrong display was not refused"
+TL2="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' "$URL")"
+printf '%s' "$TL2" | llm_check '
+import json,sys
+t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
+for n in ("a11y_tree","a11y_find","a11y_click","a11y_type","a11y_scroll","a11y_snapshot","a11y_tap","a11y_swipe","a11y_wait","a11y_scroll_to"):
+    assert "displayId" in t[n]["inputSchema"]["properties"], n' "a verb does not advertise displayId"
 adb shell input keyevent KEYCODE_HOME; sleep 1
 echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, swipe answer, stale ref and off-screen refusals"
 

@@ -42,6 +42,7 @@ object A11yLlmTools {
     private fun target() = JSONObject()
         .put("package", s("Package of the window to use; default: the topmost application window that is not AppBot's own"))
         .put("windowId", i("Exact accessibility window id (from a snapshot); wins over package"))
+        .put("displayId", i("Display to look on (0 = phone screen, others = DeX/external); with package, the window of that package on that display"))
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("a11y_snapshot", "Read one window as a compact tree: one line per labelled or actionable node, \"<ref> <Class> \\\"text\\\" desc=... id=... flags [l,t,r,b]\". Refs address nodes in a11y_click / a11y_type / a11y_tap / a11y_scroll. Flags: c click, L longclick, e editable, s scrollable, chk=1/0, sel, foc, dis, pw (password text is never returned).",
@@ -117,20 +118,29 @@ object A11yLlmTools {
 
     // ---- windows ---------------------------------------------------------------------------------------------------
 
-    /** The window to act on: exact id, else package, else the topmost application window that is not AppBot's own. */
-    private fun resolveRoot(svc: AppBotA11yService, pkg: String?, windowId: Int?): AccessibilityNodeInfo? {
+    /**
+     * The window to act on: exact id, else package (on [displayId] when given), else the topmost application window
+     * that is not AppBot's own, on [displayId] when given or on any display. Never just the focused window, so an
+     * unfocused DeX / split / freeform window is reachable.
+     */
+    private fun resolveRoot(svc: AppBotA11yService, pkg: String?, windowId: Int?, displayId: Int? = null): AccessibilityNodeInfo? {
         if (windowId != null) {
-            for (w in svc.allWindows()) if (w.id == windowId) return w.root
+            for (w in svc.allWindows()) if (w.id == windowId) return if (displayId == null || svc.displayOf(w) == displayId) w.root else null
             return null
         }
-        if (pkg != null) return svc.rootOfPackage(pkg)
-        val apps = svc.windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }
+        val pool = if (displayId != null) svc.windowsOfDisplay(displayId) else svc.allWindows()
+        if (pkg != null) {
+            if (displayId == null) return svc.rootOfPackage(pkg)
+            for (w in pool) { val r = w.root ?: continue; if (r.packageName?.toString() == pkg) return r }
+            return null
+        }
+        val apps = pool.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }
         for (w in apps) {
             val r = w.root ?: continue
             if (r.packageName?.toString() != svc.packageName) return r
         }
         for (w in apps) w.root?.let { return it }
-        return svc.rootInActiveWindow
+        return if (displayId == null) svc.rootInActiveWindow else null
     }
 
     // ---- tree walk -------------------------------------------------------------------------------------------------
@@ -340,10 +350,10 @@ object A11yLlmTools {
     private fun sig(line: String) = line.substringAfter(' ').substringBeforeLast(" [")
 
     /** Waits for the screen to settle and reports the change: a diff on the same window, the new compact tree otherwise. */
-    private fun after(svc: AppBotA11yService, pkg: String?, windowId: Int?, was: Before?, how: String): JSONObject {
+    private fun after(svc: AppBotA11yService, pkg: String?, windowId: Int?, displayId: Int?, was: Before?, how: String): JSONObject {
         val waited = settle()
         val out = JSONObject().put("ok", true).put("performed", how).put("settledMs", waited)
-        var root = resolveRoot(svc, pkg, windowId)
+        var root = resolveRoot(svc, pkg, windowId, displayId)
         if (root == null) return out.put("screen", JSONObject.NULL).put("note", "no readable window after the action")
         var now = snapshotLines(root, 400)
         // A transition can start after the event lull settle() saw: while the screen still equals the "before"
@@ -353,7 +363,7 @@ object A11yLlmTools {
             while (was.pkg == now.pkg && was.windowId == now.windowId && now.lines.map { sig(it) } == was.lines.map { sig(it) } &&
                 SystemClock.uptimeMillis() - t1 < 1500) {
                 Thread.sleep(150)
-                val r2 = resolveRoot(svc, pkg, windowId) ?: break
+                val r2 = resolveRoot(svc, pkg, windowId, displayId) ?: break
                 root = r2; now = snapshotLines(r2, 400)
             }
         }
@@ -380,7 +390,7 @@ object A11yLlmTools {
     private fun needService(): AppBotA11yService? = AppBotA11yService.instance
 
     private fun snapshot(svc: AppBotA11yService, a: JSONObject, defaultCompact: Boolean): JSONObject {
-        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"))
+        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId"))
             ?: return err("no_window", "No readable window for that package or windowId. Open the target app and try again.")
         val max = (argInt(a, "maxNodes") ?: 400).coerceIn(1, 1500)
         val compact = if (a.has("compact")) a.optBoolean("compact", defaultCompact) else defaultCompact
@@ -396,7 +406,7 @@ object A11yLlmTools {
     }
 
     private fun refNode(svc: AppBotA11yService, a: JSONObject, ref: String): Pair<AccessibilityNodeInfo, AccessibilityNodeInfo>? {
-        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId")) ?: return null
+        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId")) ?: return null
         val n = nodeAt(root, ref) ?: return null
         return root to n
     }
@@ -404,8 +414,8 @@ object A11yLlmTools {
     private fun staleRef(ref: String) = err("stale_ref", "Ref $ref no longer names a node in that window: read a fresh a11y_snapshot and use its refs.")
 
     private fun click(svc: AppBotA11yService, a: JSONObject): JSONObject {
-        val pkg = argStr(a, "package"); val win = argInt(a, "windowId")
-        val root = resolveRoot(svc, pkg, win) ?: return err("no_window", "No readable window for that package or windowId.")
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
         val ref = argStr(a, "ref")
         val hit: AccessibilityNodeInfo
         if (ref != null) {
@@ -419,11 +429,11 @@ object A11yLlmTools {
         }
         val was = before(root)
         val how = press(svc, root, hit) ?: return err("click_failed", "The node, its ancestors, its clickable container and a tap at its centre all failed.")
-        return after(svc, pkg, win, was, how)
+        return after(svc, pkg, win, disp, was, how)
     }
 
     private fun gestureAt(svc: AppBotA11yService, a: JSONObject, long: Boolean): JSONObject {
-        val pkg = argStr(a, "package"); val win = argInt(a, "windowId")
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
         val ref = argStr(a, "ref")
         val x: Int; val y: Int
         var node: AccessibilityNodeInfo? = null
@@ -437,7 +447,7 @@ object A11yLlmTools {
             y = argInt(a, "y") ?: return err("invalid_arguments", "Give ref, or x and y.")
         }
         if (!inDisplay(svc, x, y)) return err("out_of_display", "($x,$y) is outside the display.")
-        val was = before(resolveRoot(svc, pkg, win))
+        val was = before(resolveRoot(svc, pkg, win, disp))
         val how: String = if (long && node != null && node.isLongClickable && node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) "node"
         else {
             if (!gesturesEnabled(svc)) return gesturesDisabledError()
@@ -445,11 +455,11 @@ object A11yLlmTools {
             if (!ok) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
             "gesture"
         }
-        return after(svc, pkg, win, was, how)
+        return after(svc, pkg, win, disp, was, how)
     }
 
     private fun swipe(svc: AppBotA11yService, a: JSONObject): JSONObject {
-        val pkg = argStr(a, "package"); val win = argInt(a, "windowId")
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
         val dur = (argInt(a, "durationMs") ?: 300).coerceIn(50, 3000).toLong()
         val m = svc.resources.displayMetrics
         var x1 = argInt(a, "x1"); var y1 = argInt(a, "y1"); var x2 = argInt(a, "x2"); var y2 = argInt(a, "y2")
@@ -473,17 +483,17 @@ object A11yLlmTools {
         }
         if (x1 == null || y1 == null || x2 == null || y2 == null) return err("invalid_arguments", "Give x1,y1,x2,y2 or a direction.")
         if (!inDisplay(svc, x1, y1) || !inDisplay(svc, x2, y2)) return err("out_of_display", "The swipe leaves the display.")
-        val was = before(resolveRoot(svc, pkg, win))
+        val was = before(resolveRoot(svc, pkg, win, disp))
         val path = Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }
         if (!gesturesEnabled(svc)) return gesturesDisabledError()
         if (!runGesture(svc, path, dur)) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
-        return after(svc, pkg, win, was, "gesture")
+        return after(svc, pkg, win, disp, was, "gesture")
     }
 
     private fun typeInto(svc: AppBotA11yService, a: JSONObject): JSONObject {
-        val pkg = argStr(a, "package"); val win = argInt(a, "windowId")
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
         val text = a.optString("text", "")
-        val root = resolveRoot(svc, pkg, win) ?: return err("no_window", "No readable window for that package or windowId.")
+        val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
         val ref = argStr(a, "ref")
         val node: AccessibilityNodeInfo = if (ref != null) {
             nodeAt(root, ref) ?: return staleRef(ref)
@@ -515,12 +525,12 @@ object A11yLlmTools {
             }
         }
         val done: String = how ?: return err("type_failed", "ACTION_SET_TEXT, focus then SET_TEXT, and the AppBot keyboard all failed.")
-        return after(svc, pkg, win, was, done)
+        return after(svc, pkg, win, disp, was, done)
     }
 
     private fun scrollNode(svc: AppBotA11yService, a: JSONObject): JSONObject {
-        val pkg = argStr(a, "package"); val win = argInt(a, "windowId")
-        val root = resolveRoot(svc, pkg, win) ?: return err("no_window", "No readable window for that package or windowId.")
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
         val ref = argStr(a, "ref")
         val node: AccessibilityNodeInfo = if (ref != null) nodeAt(root, ref) ?: return staleRef(ref) else firstScrollable(root)
             ?: return err("no_scrollable", "No scrollable node in that window.")
@@ -528,7 +538,7 @@ object A11yLlmTools {
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         val was = before(root)
         if (!node.performAction(action)) return err("scroll_failed", "The container did not scroll (already at the end?).")
-        return after(svc, pkg, win, was, "scroll")
+        return after(svc, pkg, win, disp, was, "scroll")
     }
 
     private fun firstScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -541,10 +551,10 @@ object A11yLlmTools {
         val q = argStr(a, "text") ?: return err("invalid_arguments", "Give text.")
         val gone = a.optBoolean("gone", false)
         val timeout = (argInt(a, "timeoutMs") ?: 5000).coerceIn(100, 20000).toLong()
-        val pkg = argStr(a, "package"); val win = argInt(a, "windowId")
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
         val t0 = SystemClock.uptimeMillis()
         while (true) {
-            val root = resolveRoot(svc, pkg, win)
+            val root = resolveRoot(svc, pkg, win, disp)
             val present = root != null && findMatches(root, q, false, 1).isNotEmpty()
             if (present != gone) {
                 return JSONObject().put("ok", true).put("found", true).put("gone", gone).put("waitedMs", SystemClock.uptimeMillis() - t0)
@@ -559,11 +569,11 @@ object A11yLlmTools {
 
     private fun scrollTo(svc: AppBotA11yService, a: JSONObject): JSONObject {
         val q = argStr(a, "text") ?: return err("invalid_arguments", "Give text.")
-        val pkg = argStr(a, "package"); val win = argInt(a, "windowId")
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
         val max = (argInt(a, "maxScrolls") ?: 12).coerceIn(1, 30)
         var scrolls = 0
         while (true) {
-            val root = resolveRoot(svc, pkg, win) ?: return err("no_window", "No readable window for that package or windowId.")
+            val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
             val hit = findMatches(root, q, false, 1).firstOrNull()
             if (hit != null) {
                 return JSONObject().put("ok", true).put("found", true).put("ref", hit.first).put("scrolls", scrolls)
@@ -591,8 +601,8 @@ object A11yLlmTools {
 
     private fun imeAction(svc: AppBotA11yService, a: JSONObject): JSONObject {
         if (Build.VERSION.SDK_INT < 30) return err("unsupported", "ACTION_IME_ENTER needs Android 11.")
-        val pkg = argStr(a, "package"); val win = argInt(a, "windowId")
-        val root = resolveRoot(svc, pkg, win)
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        val root = resolveRoot(svc, pkg, win, disp)
         val focus = svc.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
             ?: return err("no_focused_input", "No input has focus: tap or a11y_type into one first.")
@@ -600,7 +610,7 @@ object A11yLlmTools {
         if (!focus.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)) {
             return err("ime_action_failed", "The focused input did not accept ACTION_IME_ENTER.")
         }
-        return after(svc, pkg, win, was, "ime_enter")
+        return after(svc, pkg, win, disp, was, "ime_enter")
     }
 
     // ---- screenshot ------------------------------------------------------------------------------------------------
@@ -682,11 +692,11 @@ object A11yLlmTools {
     @Suppress("UNUSED_PARAMETER")
     fun call(ctx: android.content.Context, name: String, a: JSONObject): String? {
         val handled = name in NAMES || when (name) {
-            "a11y_tree" -> hasAny(a, "package", "windowId", "compact")
-            "a11y_find" -> hasAny(a, "package", "windowId", "exact", "nth")
-            "a11y_click" -> hasAny(a, "ref", "nth", "exact", "package", "windowId")
-            "a11y_type" -> hasAny(a, "ref", "package", "windowId")
-            "a11y_scroll" -> hasAny(a, "ref", "package", "windowId")
+            "a11y_tree" -> hasAny(a, "package", "windowId", "displayId", "compact")
+            "a11y_find" -> hasAny(a, "package", "windowId", "displayId", "exact", "nth")
+            "a11y_click" -> hasAny(a, "ref", "nth", "exact", "package", "windowId", "displayId")
+            "a11y_type" -> hasAny(a, "ref", "package", "windowId", "displayId")
+            "a11y_scroll" -> hasAny(a, "ref", "package", "windowId", "displayId")
             else -> false
         }
         if (!handled) return null
@@ -713,7 +723,7 @@ object A11yLlmTools {
     }
 
     private fun find(svc: AppBotA11yService, a: JSONObject): JSONObject {
-        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"))
+        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId"))
             ?: return err("no_window", "No readable window for that package or windowId.")
         val q = a.optString("query", "")
         val list = findMatches(root, q, a.optBoolean("exact", false), 50)

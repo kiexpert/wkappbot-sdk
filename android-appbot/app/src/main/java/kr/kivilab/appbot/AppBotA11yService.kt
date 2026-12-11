@@ -111,6 +111,31 @@ class AppBotA11yService : AccessibilityService() {
         return null
     }
 
+    /**
+     * The window the no-target verbs act on: the active window, else the topmost readable application window of any
+     * display (on DeX the focus can sit on a window this service cannot call active, or on another display), so a
+     * verb without a target still reaches something instead of failing with "no active window".
+     */
+    fun activeOrTopRoot(): AccessibilityNodeInfo? {
+        rootInActiveWindow?.let { return it }
+        return allWindows().filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedByDescending { it.layer }.firstNotNullOfOrNull { it.root }
+    }
+
+    /** Windows of one display (API 30+); on older Android only display 0 exists. */
+    fun windowsOfDisplay(displayId: Int): List<android.view.accessibility.AccessibilityWindowInfo> =
+        if (android.os.Build.VERSION.SDK_INT >= 30) windowsOnAllDisplays.get(displayId)?.toList().orEmpty()
+        else if (displayId == 0) windows else emptyList()
+
+    /** Display id that [w] belongs to (API 30+), else 0. */
+    fun displayOf(w: android.view.accessibility.AccessibilityWindowInfo): Int {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val all = windowsOnAllDisplays
+            for (i in 0 until all.size()) if (all.valueAt(i).any { it.id == w.id }) return all.keyAt(i)
+        }
+        return 0
+    }
+
     /** Windows of every display the service can see (API 30+), else the default display's. */
     fun allWindows(): List<android.view.accessibility.AccessibilityWindowInfo> =
         if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -123,7 +148,7 @@ class AppBotA11yService : AccessibilityService() {
         WindowInventory.kakaoWindows(this)
 
     fun dumpTree(maxDepth: Int = 32): JSONObject {
-        val root = rootInActiveWindow ?: return JSONObject().put("error", "no active window")
+        val root = activeOrTopRoot() ?: return JSONObject().put("error", "no active window")
         val remaining = intArrayOf(2000)
         val output = nodeToJson(root, 0, maxDepth.coerceIn(1, 32), remaining)
         output.put("treeNodeBudget", 2000)
@@ -197,7 +222,7 @@ class AppBotA11yService : AccessibilityService() {
 
     /** Find matching nodes, or return null if there is no active window to search. */
     fun findByText(query: String, limit: Int = 20): JSONArray? {
-        val root = rootInActiveWindow ?: return null
+        val root = activeOrTopRoot() ?: return null
         val out = JSONArray()
         for (n in matchNodes(root, query, limit)) {
             out.put(JSONObject().put("text", n.text?.toString() ?: "").put("desc", n.contentDescription?.toString() ?: "")
@@ -208,7 +233,7 @@ class AppBotA11yService : AccessibilityService() {
 
     /** Click the first clickable node (or its clickable ancestor) matching the text, description or id. */
     fun clickByText(query: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeOrTopRoot() ?: return false
         val hit = matchNodes(root, query, 1).firstOrNull() ?: return false
         var n: AccessibilityNodeInfo? = hit
         while (n != null && !n.isClickable) n = n.parent
@@ -290,7 +315,7 @@ class AppBotA11yService : AccessibilityService() {
 
     /** Set text on the first editable node, optionally scoped by a text/description/id match. */
     fun setText(text: String, targetQuery: String?): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeOrTopRoot() ?: return false
         val node = if (targetQuery.isNullOrBlank()) findFirstEditable(root)
         else matchNodes(root, targetQuery, 1) { it.isEditable }.firstOrNull()
         node ?: return false
@@ -310,7 +335,7 @@ class AppBotA11yService : AccessibilityService() {
 
     /** Scroll the first scrollable node forward or backward. */
     fun scroll(forward: Boolean): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeOrTopRoot() ?: return false
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         val node = findFirstScrollable(root) ?: return false
         return node.performAction(action)
