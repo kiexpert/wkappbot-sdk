@@ -328,8 +328,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "33" ] || { echo "FAIL: expected 33 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,a11y_window_tree,a11y_windows,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_status,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "41" ] || { echo "FAIL: expected 41 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_long_press,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -338,10 +338,10 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot"))
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
-    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke"):
+    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
@@ -349,7 +349,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 33 MCP tools advertise required security annotations")
+print("PASS: all 41 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -1563,6 +1563,79 @@ core_expect "core B is still the running core after every refusal" "$(mcp_tool c
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
 kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
+
+# --- LLM-shaped a11y tools (owner order 2026-12-11): open Settings, read the compact tree, click a row by ref, wait for the
+# new screen, scroll to a row, and prove a real gesture (canPerformGestures). Same reads and actions a ChatGPT MCP client makes.
+llm_check() { python3 -c "$1" || { echo "FAIL: a11y LLM tools: $2"; exit 1; }; }
+SET_PKG=com.android.settings
+adb shell input keyevent KEYCODE_HOME; sleep 1
+adb shell am start -a android.settings.SETTINGS >/dev/null
+W1="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":20000}")"
+echo "a11y_wait (Settings home) -> $W1"
+printf '%s' "$W1" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "Settings home never appeared"
+SNAP="$(mcp_tool a11y_snapshot "{\"package\":\"$SET_PKG\"}")"
+echo "a11y_snapshot -> $(printf '%s' "$SNAP" | head -c 700)"
+ROW_REF="$(printf '%s' "$SNAP" | python3 -c '
+import json,re,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["package"]=="com.android.settings", d
+L=d["lines"]
+assert len(L)>=3 and all(re.match(r"^0(\.[0-9]+)* [A-Za-z]", l) for l in L), L[:5]
+hit=[l for l in L if "Network" in l]
+assert hit, L
+print(hit[0].split(" ",1)[0])')" || { echo "FAIL: a11y LLM tools: compact snapshot shape or the Network row"; exit 1; }
+echo "Network row ref: $ROW_REF"
+# no argument: the topmost application window (Settings, not AppBot) is read
+DEF="$(mcp_tool a11y_snapshot '{}')"
+printf '%s' "$DEF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings", d.get("package")' "default window is not the topmost app"
+# stale ref is refused, never a different node
+STALE="$(mcp_tool a11y_click "{\"ref\":\"0.99.99\",\"package\":\"$SET_PKG\"}")"
+printf '%s' "$STALE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="stale_ref", d' "a stale ref was not refused"
+CLK="$(mcp_tool a11y_click "{\"ref\":\"$ROW_REF\",\"package\":\"$SET_PKG\"}")"
+echo "a11y_click by ref -> $(printf '%s' "$CLK" | head -c 500)"
+printf '%s' "$CLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["performed"] in ("node","ancestor","bounds","gesture") and d["changed"], d' "click by ref did not change the screen"
+W2="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"gone\":true,\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
+printf '%s' "$W2" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"] and d["gone"], d' "Settings home did not go away after the click"
+W3="$(mcp_tool a11y_wait "{\"text\":\"Airplane\",\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
+echo "a11y_wait (new screen) -> $W3"
+printf '%s' "$W3" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "the Network screen never appeared"
+adb shell input keyevent KEYCODE_BACK
+W4="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
+printf '%s' "$W4" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "back did not return to Settings home"
+SCR="$(mcp_tool a11y_scroll_to "{\"text\":\"About\",\"package\":\"$SET_PKG\",\"maxScrolls\":25}")"
+echo "a11y_scroll_to -> $SCR"
+printf '%s' "$SCR" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["found"] and re.match(r"^0(\.[0-9]+)*$", d["ref"]), d' "scroll_to did not find the About row"
+# a real gesture: swipe the list back to the top and see the first row again
+SW="$(mcp_tool a11y_swipe "{\"direction\":\"down\",\"package\":\"$SET_PKG\",\"durationMs\":250}")"
+echo "a11y_swipe -> $(printf '%s' "$SW" | head -c 400)"
+printf '%s' "$SW" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["performed"]=="gesture", d' "swipe was not performed as a gesture (canPerformGestures)"
+SW2="$(mcp_tool a11y_swipe "{\"direction\":\"down\",\"package\":\"$SET_PKG\",\"durationMs\":250}")"
+W5="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":10000}")"
+printf '%s' "$W5" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "the swipe did not scroll the list back up"
+# a tap by x,y goes through a gesture too; off-screen is refused
+OFF="$(mcp_tool a11y_tap '{"x":99999,"y":5}')"
+printf '%s' "$OFF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="out_of_display", d' "an off-screen tap was not refused"
+# ime_action with no focused input answers a structured refusal (or performs), never crashes
+IMEA="$(mcp_tool ime_action '{}')"
+printf '%s' "$IMEA" | llm_check 'import json,sys; d=json.load(sys.stdin); assert "ok" in d, d' "ime_action answer is not structured JSON"
+# a screenshot comes back as MCP image content: a PNG, long edge at most 1280
+SHOT="$(bcall a11y_screenshot '{"maxEdge":640}')"
+printf '%s' "$SHOT" | llm_check '
+import json,sys,base64,struct
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mimeType"]=="image/png", r["content"][0]
+raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
+w,h=struct.unpack(">II", raw[16:24]); assert 0<w<=640 and 0<h<=640 and max(w,h)>=300, (w,h)
+print("a11y_screenshot ->", w, "x", h, len(raw), "bytes")' "a11y_screenshot did not return a PNG image within the edge limit"
+# the new tools are advertised with the security annotations
+TL="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' "$URL")"
+printf '%s' "$TL" | llm_check '
+import json,sys
+t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
+for n in ("a11y_snapshot","a11y_tap","a11y_long_press","a11y_swipe","a11y_wait","a11y_scroll_to","a11y_screenshot","ime_action"): assert n in t, n
+assert t["a11y_snapshot"]["annotations"]["readOnlyHint"] is True and t["a11y_tap"]["annotations"]["destructiveHint"] is True' "tools/list lacks the new tools or their annotations"
+adb shell input keyevent KEYCODE_HOME; sleep 1
+echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, gesture swipe, stale ref and off-screen refusals"
 
 # --- Post-update self-relaunch proof: no notification, MainActivity comes to the front by itself. ---
 # Leg A: overlay granted (direct start from AppReplacedReceiver). Leg B: overlay denied, a11y still on
