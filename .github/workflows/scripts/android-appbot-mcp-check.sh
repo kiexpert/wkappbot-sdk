@@ -1334,6 +1334,34 @@ kk_layout() {
     active && (/Window #[0-9]+ Window/ || /mDisplayId|mHasSurface|isOnScreen|isVisible|mViewVisibility|mWindowingMode|Frames:/) { print }
   '
 }
+# Both dumps are per-display. The first mCurrentFocus line can belong to an
+# unrelated display with no focus; neither that line nor null-to-null is proof.
+kk_front_focus() {
+  local wm input
+  wm="$(adb shell dumpsys window displays | tr -d '\r' | awk '
+    /^[[:space:]]*Display: mDisplayId=/ { primary = ($0 ~ /mDisplayId=0([[:space:]]|$)/) }
+    primary && /^[[:space:]]*mCurrentFocus=/ { sub(/^[[:space:]]*mCurrentFocus=/,""); print }
+  ')"
+  input="$(adb shell dumpsys input | tr -d '\r' | awk '
+    /^[[:space:]]*FocusedWindows:/ { section=1; next }
+    section && !/^[[:space:]]*displayId=/ { section=0 }
+    section && /^[[:space:]]*displayId=0, name=/ { sub(/^[[:space:]]*displayId=0, name=/,""); print }
+  ')"
+  printf 'Display 0 focus: WindowManager=%s; InputDispatcher=%s\n' "${wm:-missing}" "${input:-missing}" >&2
+  printf '%s\n%s\n' "$wm" "$input" | python3 -c '
+import re,sys
+lines=sys.stdin.read().splitlines()
+if len(lines)!=2:
+    sys.exit(1)
+wm=re.fullmatch(r"Window\{([0-9a-fA-F]+) u\d+ (com\.android\.settings/[A-Za-z0-9_.$]+)\}",lines[0])
+# Android 14 InputMonitor uses WindowState.getName(): the identity hash
+# followed by the window tag, not just the activity name.
+quote=chr(39)
+if not wm or lines[1]!=quote+" ".join(wm.groups())+quote:
+    sys.exit(1)
+print(lines[0])
+'
+}
 KK_BG=""
 KK_WM_VISIBLE=""
 KK_LAYOUT=""
@@ -1372,14 +1400,14 @@ matches=[w for w in rows if w["displayId"]==0 and w["packageName"]=="com.kakao.t
 if len(matches)==1:
     print(json.dumps({k:matches[0][k] for k in ("packageName","displayId","windowId")}))
 ' || true)"
-  KK_FOCUS="$(adb shell dumpsys window | grep 'mCurrentFocus=' | head -1 || true)"
-  if [ -n "$KK_WM_VISIBLE" ] && [ -n "$KK_BG" ] && printf '%s' "$KK_FOCUS" | grep -q 'com.android.settings'; then break; fi
+  KK_FOCUS="$(kk_front_focus || true)"
+  if [ -n "$KK_WM_VISIBLE" ] && [ -n "$KK_BG" ] && [ -n "$KK_FOCUS" ]; then break; fi
   KK_BG=""
   sleep 1
 done
 if [ -z "$KK_BG" ]; then
   printf 'WindowManager focus: %s\n%s\nAppBot exposure: %s\n' "$KK_FOCUS" "$KK_LAYOUT" "$KK_INVENTORY"
-  if [ -z "$KK_WM_VISIBLE" ] || ! printf '%s' "$KK_FOCUS" | grep -q 'com.android.settings'; then
+  if [ -z "$KK_WM_VISIBLE" ] || ! [ -n "$KK_FOCUS" ]; then
     echo "FAIL: fixture layout is not proven (Settings freeform focused and Kakao visible)"
   else
     echo "FAIL: fixture layout proven; AppBot did not expose one readable unfocused Kakao window"
@@ -1392,13 +1420,14 @@ x,scope=json.load(sys.stdin),json.loads(sys.argv[1])
 assert x.get("structureOnly") is True and not x["focused"],x
 assert x.get("nodeCount",0)>1 and all(x.get(k)==v for k,v in scope.items()),x
 ' "$KK_BG"
+[ "$KK_FOCUS" = "$(kk_front_focus || true)" ] || { echo "FAIL: pinned tree changed Android focus"; exit 1; }
 mcp_tool kakao_rooms "$KK_BG" | python3 -c '
 import json,sys
 x,scope=json.load(sys.stdin),json.loads(sys.argv[1])
 assert x.get("ok") is True and all(x.get(k)==v for k,v in scope.items()),x
 assert any(row.get("title")=="Fixture room 1" for row in x["rooms"]),x
 ' "$KK_BG"
-KK_FOCUS_AFTER="$(adb shell dumpsys window | grep 'mCurrentFocus=' | head -1 || true)"
+KK_FOCUS_AFTER="$(kk_front_focus || true)"
 [ "$KK_FOCUS" = "$KK_FOCUS_AFTER" ] || { echo "FAIL: pinned read changed Android focus"; exit 1; }
 echo "PASS: visible, unfocused Kakao fixture read without changing the foreground app"
 
@@ -1406,12 +1435,17 @@ adb shell am force-stop com.android.settings
 adb shell am start -W --display 0 --windowingMode 1 -a android.settings.SETTINGS >/dev/null
 KK_COVERED=""
 for _ in $(seq 1 12); do
-  KK_PROFILE="$(adb shell dumpsys window windows | tr -d '\r' | awk '
-    /Window #[0-9]+ Window/ { active = ($0 ~ /com\.android\.settings/) }
-    active && /mWindowingMode=fullscreen/ { print }
+  KK_PROFILE="$(kk_layout | awk '
+    /Window #[0-9]+ Window/ { settings=($0 ~ /com\.android\.settings/); kakao=($0 ~ /com\.kakao\.talk/); primary=0; fullscreen=0; surface=0 }
+    /mDisplayId=0([[:space:]]|$)/ { primary=1 }
+    /mWindowingMode=fullscreen/ { fullscreen=1 }
+    /mHasSurface=true/ { surface=1 }
+    /isVisible=true/ && primary && surface && settings && fullscreen { front=1 }
+    /isVisible=true/ && primary && surface && kakao { rear=1 }
+    END { if (front && !rear) print "covered" }
   ')"
-  KK_CURRENT="$(adb shell dumpsys window | grep 'mCurrentFocus=' | head -1 || true)"
-  if [ -z "$KK_PROFILE" ] || ! printf '%s' "$KK_CURRENT" | grep -q 'com.android.settings'; then
+  KK_CURRENT="$(kk_front_focus || true)"
+  if [ -z "$KK_PROFILE" ] || ! [ -n "$KK_CURRENT" ]; then
     sleep 1
     continue
   fi
@@ -1430,6 +1464,7 @@ import json,sys
 x=json.load(sys.stdin)
 assert x.get("error") in ("window_not_available","window_changed") and "rooms" not in x,x
 '
+[ "$KK_CURRENT" = "$(kk_front_focus || true)" ] || { echo "FAIL: covered pinned read changed Android focus"; exit 1; }
 echo "PASS: covered Kakao fixture does not return stale or other-window messages"
 adb shell pm uninstall com.kakao.talk >/dev/null || true
 adb shell input keyevent KEYCODE_HOME || true
