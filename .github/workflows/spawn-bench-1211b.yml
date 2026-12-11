@@ -1,0 +1,26 @@
+name: spawn-bench-1211b
+# One-off: per-spawn wall and CPU of the core (cold / warm), git.exe, rg.exe and an eye-answered launcher call on windows-latest.
+on:
+  push:
+    branches: ['feat/launcher-eye-*']
+    paths: ['scripts/qa/spawn-bench.ps1', '.github/workflows/spawn-bench-1211b.yml']
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Release launcher + core, ripgrep
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          gh release download --repo kiexpert/wkappbot-sdk --pattern wkappbot.exe --pattern wkappbot-core.exe.xz --dir bin --clobber
+          bash -c 'xz -d -f bin/wkappbot-core.exe.xz'
+          choco install ripgrep -y --no-progress | Out-Null
+      - name: Bench
+        shell: pwsh
+        run: pwsh -File scripts/qa/spawn-bench.ps1 | Tee-Object -FilePath bench.txt
