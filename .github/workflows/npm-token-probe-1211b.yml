@@ -1,0 +1,33 @@
+name: npm-token-probe-1211b
+# One-off diagnosis of "no token reaches the target repo" (npm-find-target.sh): prints, per token slot, only HTTP status
+# codes, the GraphQL rate-limit numbers and whether the target hash matched. Never prints a token value or a repo name.
+on:
+  push:
+    branches: ['qa/npm-token-probe-*']
+    paths: ['.github/workflows/npm-token-probe-1211b.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TARGET_HASH: 23ade98d428c8527
+      T1: ${{ secrets.GH_LICENSE_TOKEN }}
+      T2: ${{ secrets.WKAPPBOT_PAT }}
+      T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+    steps:
+      - name: Status codes per token slot
+        run: |
+          set +e
+          i=0
+          for slot in T1 T2 T3; do
+            eval "t=\${$slot}"
+            if [ -z "$t" ]; then echo "$slot: EMPTY (secret not set)"; continue; fi
+            u=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $t" https://api.github.com/user)
+            rl=$(curl -s -H "Authorization: Bearer $t" https://api.github.com/rate_limit | jq -c '{core:.resources.core.remaining,graphql:.resources.graphql.remaining,graphql_reset:.resources.graphql.reset}' 2>/dev/null)
+            out=$(GH_TOKEN="$t" gh repo list kiexpert --visibility private --limit 300 --json nameWithOwner -q '.[].nameWithOwner' 2>"$RUNNER_TEMP/err.$slot"); rc=$?
+            n=$(printf '%s\n' "$out" | grep -c .)
+            hit=no; for r in $out; do [ "$(printf %s "$r" | sha256sum | cut -c1-16)" = "$TARGET_HASH" ] && hit=yes; done
+            echo "$slot: /user HTTP $u; rate $rl; gh repo list rc=$rc private_repos=$n target_match=$hit; err: $(grep -oE 'HTTP [0-9]+|rate limit|Bad credentials|SAML|Resource not accessible|timeout' "$RUNNER_TEMP/err.$slot" | sort -u | tr '\n' ' ')"
+          done
