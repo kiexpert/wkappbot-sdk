@@ -117,17 +117,22 @@ class AppBotA11yService : AccessibilityService() {
             (0 until all.size()).flatMap { all.valueAt(it) }
         } else windows
 
-    /** All displays with an Android-exposed application window for [pkg]. */
-    fun displaysOfPackage(pkg: String): Set<Int> {
-        fun matches(w: android.view.accessibility.AccessibilityWindowInfo): Boolean =
-            w.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION &&
-                w.root?.let { it.windowId == w.id && it.packageName?.toString() == pkg } == true
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            val all = windowsOnAllDisplays
-            return (0 until all.size()).filter { i -> all.valueAt(i).any(::matches) }
-                .mapTo(linkedSetOf()) { i -> all.keyAt(i) }
+    /** Only exposed, visible Kakao application roots. No activation, gestures, or fallback. */
+    internal fun kakaoWindows(): List<KakaoWindow<AccessibilityNodeInfo>> {
+        val found = mutableListOf<KakaoWindow<AccessibilityNodeInfo>>()
+        fun append(displayId: Int, windows: List<android.view.accessibility.AccessibilityWindowInfo>) {
+            for (window in windows) {
+                if (window.id < 0 || window.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                val root = window.root ?: continue
+                if (root.windowId != window.id || root.packageName?.toString() != KakaoTools.PKG || !root.isVisibleToUser) continue
+                found.add(KakaoWindow(KakaoWindowKey(displayId, window.id), root))
+            }
         }
-        return if (windows.any(::matches)) setOf(0) else emptySet()
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val displays = windowsOnAllDisplays
+            for (i in 0 until displays.size()) append(displays.keyAt(i), displays.valueAt(i))
+        } else append(0, windows)
+        return found
     }
 
     fun dumpTree(maxDepth: Int = 32): JSONObject {

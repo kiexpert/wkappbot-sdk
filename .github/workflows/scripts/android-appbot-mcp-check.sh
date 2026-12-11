@@ -345,6 +345,10 @@ for tool in tools:
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
+    if tool["name"] in ("kakao_rooms","kakao_read"):
+        props=tool["inputSchema"]["properties"]
+        assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
+        assert props["packageName"]["type"] == "string",props
 print("PASS: all 33 MCP tools advertise required security annotations")
 '
 
@@ -1244,6 +1248,20 @@ printf '%s' "$KK_ROOMS" | grep -q '"ok":true' || { echo "FAIL: kakao_rooms did n
 printf '%s' "$KK_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_rooms is missing the first room"; exit 1; }
 printf '%s' "$KK_ROOMS" | grep -q 'last message 1' || { echo "FAIL: kakao_rooms is missing the last-message text"; exit 1; }
 echo "PASS: kakao_rooms reads the chat list rows (title, last message, time)"
+KK_SCOPE="$(printf '%s' "$KK_ROOMS" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["displayId"]==0 and d["windowId"]>=0 and d["packageName"]=="com.kakao.talk",d
+print(json.dumps({k:d[k] for k in ("packageName","displayId","windowId")}))')"
+mcp_tool kakao_rooms "$KK_SCOPE" | python3 -c '
+import json,sys
+d=json.load(sys.stdin); wanted=json.loads(sys.argv[1])
+assert d["ok"] and d["count"]>0 and all(d[k]==wanted[k] for k in wanted),d
+' "$KK_SCOPE"
+KK_WRONG_DISPLAY="$(printf '%s' "$KK_SCOPE" | python3 -c 'import json,sys; d=json.load(sys.stdin);d["displayId"]=31337;print(json.dumps(d))')"
+mcp_tool kakao_rooms "$KK_WRONG_DISPLAY" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("error")=="window_not_available" and "rooms" not in d,d'
+mcp_tool kakao_read '{"displayId":0,"pages":1}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("error")=="invalid_window" and "messages" not in d,d'
+echo "PASS: authenticated Kakao reads honor display/window pairs and refuse invalid or wrong-display requests"
 adb shell am start -S -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen chat >/dev/null
 sleep 4
 KK_READ="$(mcp_tool kakao_read '{"pages":2}')"
@@ -1265,7 +1283,21 @@ KK_OPEN="$(mcp_tool kakao_open '{"fallback":false}')"
 echo "KAKAO-OFFSCREEN kakao_open fallback=false -> $KK_OPEN"
 if printf '%s' "$KK_OPEN" | grep -q '"ok":true'; then
   sleep 3
-  KK_OFF_ROOMS="$(mcp_tool kakao_rooms '{"limit":2}')"
+  KK_OFF_SCOPE="$(printf '%s' "$KK_OPEN" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["offscreen"] and d["displayId"]>0 and d["windowId"]>=0,d
+scope={k:d[k] for k in ("packageName","displayId","windowId")}; scope["limit"]=2
+print(json.dumps(scope))')"
+  KK_OFF_FOCUS_BEFORE="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
+  KK_OFF_ROOMS="$(mcp_tool kakao_rooms "$KK_OFF_SCOPE")"
+  KK_OFF_FOCUS_AFTER="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
+  [ "$KK_OFF_FOCUS_BEFORE" = "$KK_OFF_FOCUS_AFTER" ] || { echo "FAIL: exact off-screen Kakao read moved primary focus"; exit 1; }
+  printf '%s' "$KK_OFF_ROOMS" | python3 -c '
+import json,sys
+d=json.load(sys.stdin); wanted=json.loads(sys.argv[1])
+assert all(d[k]==wanted[k] for k in ("packageName","displayId","windowId")),d
+' "$KK_OFF_SCOPE"
   echo "kakao_rooms on the off-screen display -> $KK_OFF_ROOMS" | cut -c1-300
   printf '%s' "$KK_OFF_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_open reported an off-screen window but kakao_rooms cannot read it"; exit 1; }
   echo "PASS: KakaoTalk stand-in opened on an off-screen virtual display and read through the Accessibility service"
