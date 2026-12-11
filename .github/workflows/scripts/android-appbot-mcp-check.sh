@@ -774,48 +774,6 @@ assert h['skipAd']['enabled'] is True, h['skipAd']
 assert h['skipAd']['pressCount'] >= 1, h['skipAd']
 print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 "
-# Unfocused-window proof (DeX / split / freeform): the skip button appears in a window that does NOT
-# hold focus. Another app's freeform window (Settings) is launched after the fixture and takes
-# focus; the old code read rootInActiveWindow and never saw the button.
-adb shell settings put global development_settings_enabled 1
-adb shell settings put global enable_freeform_support 1
-adb shell settings put global sysui_dev_settings_force_resizable_activities_enabled 1 2>/dev/null || true
-SKIP_AD_BASE="$(skip_ad_health_times)" || { echo "FAIL: /health did not report skip-ad state before the unfocused-window proof"; exit 1; }
-read -r SKIP_AD_PREV_SHOWN_MS SKIP_AD_PREV_PRESS_MS <<< "$SKIP_AD_BASE"
-adb shell am start -W --display 0 --windowingMode 5 -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 6000
-sleep 1
-adb shell am start -W --display 0 --windowingMode 5 -a android.settings.SETTINGS >/dev/null
-sleep 1
-UNFOCUSED_FOCUS="$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep 'mCurrentFocus' | head -n 3)"
-echo "focus while the skip button is pending: $UNFOCUSED_FOCUS"
-if grep -q 'DebugSkipAdFixtureActivity' <<< "$UNFOCUSED_FOCUS"; then
-  echo "FAIL: the fixture window still has focus, so this does not prove the unfocused-window path"; exit 1
-fi
-SKIP_AD_MATCHED=0
-for i in $(seq 1 100); do
-  if SKIP_AD_TIMES="$(skip_ad_health_times)"; then
-    read -r SKIP_AD_SHOWN_AT_MS SKIP_AD_PRESSED_AT_MS <<< "$SKIP_AD_TIMES"
-    if (( SKIP_AD_SHOWN_AT_MS > SKIP_AD_PREV_SHOWN_MS &&
-          SKIP_AD_PRESSED_AT_MS > SKIP_AD_PREV_PRESS_MS &&
-          SKIP_AD_PRESSED_AT_MS >= SKIP_AD_SHOWN_AT_MS )); then
-      SKIP_AD_MATCHED=1; break
-    fi
-  fi
-  sleep 0.2
-done
-(( SKIP_AD_MATCHED )) || { echo "FAIL: skip button in an unfocused window was not pressed (shown=$SKIP_AD_SHOWN_AT_MS pressed=$SKIP_AD_PRESSED_AT_MS)"; exit 1; }
-echo "PASS: skip button pressed in an unfocused freeform window ($((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))ms after it appeared; the fixture was not focused while the button was pending: $UNFOCUSED_FOCUS)"
-# The delayed fixture finishes itself after the press; stop Settings so later UI steps see MainActivity alone.
-sleep 2
-adb shell am force-stop com.android.settings
-sleep 1
-
-adb shell am start -n $PKG/$NS.MainActivity
-sleep 1
-dismiss_anr_and_relaunch
-tap_by_resid "consent_continue_button" || true
-sleep 1
-
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
 tap_by_resid_required "home_settings_button"
@@ -1650,3 +1608,51 @@ relaunch_leg "overlay-denied-a11y-on" 25
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="refuse_direct_start" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_debug.xml'"
 relaunch_leg "direct-start-refused-a11y-finishes" 25 refused-then-a11y
 adb shell "run-as $PKG rm -f shared_prefs/appbot_debug.xml" || true
+
+# Last on purpose: the proof leaves freeform windows behind, so no other UI step may follow it.
+adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null
+for i in $(seq 1 30); do
+  curl -fsS -m 2 http://127.0.0.1:8765/health 2>/dev/null | grep -q '"accessibilityServiceBound":true' && break
+  sleep 1
+done
+# Unfocused-window proof (DeX / split / freeform): the skip button appears in a window that does NOT
+# hold focus. Another app's freeform window (Settings) is launched after the fixture and takes
+# focus; the old code read rootInActiveWindow and never saw the button.
+adb shell settings put global development_settings_enabled 1
+adb shell settings put global enable_freeform_support 1
+adb shell settings put global sysui_dev_settings_force_resizable_activities_enabled 1 2>/dev/null || true
+SKIP_AD_BASE="$(skip_ad_health_times)" || { echo "FAIL: /health did not report skip-ad state before the unfocused-window proof"; exit 1; }
+read -r SKIP_AD_PREV_SHOWN_MS SKIP_AD_PREV_PRESS_MS <<< "$SKIP_AD_BASE"
+adb shell am start -W --display 0 --windowingMode 5 -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 6000
+sleep 1
+adb shell am start -W --display 0 --windowingMode 5 -a android.settings.SETTINGS >/dev/null
+sleep 1
+UNFOCUSED_FOCUS="$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep 'mCurrentFocus' | head -n 3)"
+echo "focus while the skip button is pending: $UNFOCUSED_FOCUS"
+if grep -q 'DebugSkipAdFixtureActivity' <<< "$UNFOCUSED_FOCUS"; then
+  echo "FAIL: the fixture window still has focus, so this does not prove the unfocused-window path"; exit 1
+fi
+SKIP_AD_MATCHED=0
+for i in $(seq 1 100); do
+  if SKIP_AD_TIMES="$(skip_ad_health_times)"; then
+    read -r SKIP_AD_SHOWN_AT_MS SKIP_AD_PRESSED_AT_MS <<< "$SKIP_AD_TIMES"
+    if (( SKIP_AD_SHOWN_AT_MS > SKIP_AD_PREV_SHOWN_MS &&
+          SKIP_AD_PRESSED_AT_MS > SKIP_AD_PREV_PRESS_MS &&
+          SKIP_AD_PRESSED_AT_MS >= SKIP_AD_SHOWN_AT_MS )); then
+      SKIP_AD_MATCHED=1; break
+    fi
+  fi
+  sleep 0.2
+done
+(( SKIP_AD_MATCHED )) || { echo "FAIL: skip button in an unfocused window was not pressed (shown=$SKIP_AD_SHOWN_AT_MS pressed=$SKIP_AD_PRESSED_AT_MS)"; exit 1; }
+echo "PASS: skip button pressed in an unfocused freeform window ($((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))ms after it appeared; the fixture was not focused while the button was pending: $UNFOCUSED_FOCUS)"
+# The delayed fixture finishes itself after the press; stop Settings so later UI steps see MainActivity alone.
+sleep 2
+adb shell am force-stop com.android.settings
+sleep 1
+
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 1
+dismiss_anr_and_relaunch
+tap_by_resid "consent_continue_button" || true
+sleep 1
