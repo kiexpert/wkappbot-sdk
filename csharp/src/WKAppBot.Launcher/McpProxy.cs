@@ -140,6 +140,7 @@ partial class Program
         var exeName = System.IO.Path.GetFileName(exePath);
         var newExePath = System.IO.Path.Combine(exeDir, System.IO.Path.GetFileNameWithoutExtension(exeName) + ".new.exe");
 
+        var _newStaged = 0; // 1 = wkappbot-core.new.exe was written/renamed in: promote it (checked, with a .bak) before the swap
         // FSW for core-path replacement/change detection (500ms debounce, same as Eye)
         System.Threading.Timer? _fswDebounce = null;
         var fsw = new FileSystemWatcher(exeDir)
@@ -152,7 +153,6 @@ partial class Program
         fsw.Created += OnFswEvent;
         fsw.Changed += OnFswEvent;
         fsw.Renamed += OnFswEvent;
-        var _newStaged = 0; // 1 = wkappbot-core.new.exe was written/renamed in: promote it (checked, with a .bak) before the swap
         void OnFswEvent(object? _, FileSystemEventArgs e)
         {
             var fn = e.Name ?? "";
