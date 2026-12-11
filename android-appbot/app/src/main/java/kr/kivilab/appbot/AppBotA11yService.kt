@@ -220,10 +220,26 @@ class AppBotA11yService : AccessibilityService() {
      * node whose bounds contain the match's centre (an overlay container that owns the touch).
      * Returns how it was pressed ("node" | "ancestor" | "bounds") or null.
      */
+    /**
+     * Root of [pkg]'s window for the skip search: the active window when it is that package, else the first
+     * APPLICATION window of that package on any display. Only application windows are read: fetching the root
+     * of the keyboard or system windows on every event disturbed typing in the emulator proof.
+     */
+    private fun skipAdRootOf(pkg: String): AccessibilityNodeInfo? {
+        val active = rootInActiveWindow
+        if (active?.packageName?.toString() == pkg) return active
+        for (w in allWindows()) {
+            if (w.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val r = w.root ?: continue
+            if (r.packageName?.toString() == pkg) return r
+        }
+        return null
+    }
+
     fun clickSkipAd(pkg: String? = null): String? {
         // Start from the window of the event's package, not the focused one: on DeX / split / freeform
         // the active window is often another app while YouTube plays unfocused.
-        val root = (pkg?.let { rootOfPackage(it) } ?: rootInActiveWindow) ?: return null
+        val root = (pkg?.let { skipAdRootOf(it) } ?: rootInActiveWindow) ?: return null
         val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
             .firstOrNull() ?: return null
         android.util.Log.i("AppBotSkip", "skip candidate in ${root.packageName} text=${hit.text} desc=${hit.contentDescription} id=${hit.viewIdResourceName} active=${rootInActiveWindow?.packageName}")
