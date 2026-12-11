@@ -178,7 +178,13 @@ CORE_SRV_PID=$!
 sleep 2
 
 CORE_STATUS_A="$(mcp_tool core_status '{}')"
-core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" '"coreVersion":"1.0.0".*"coreOrigin":"bundled"'
+CORE_A_VER="$(printf '%s' "$CORE_STATUS_A" | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
+# The bundled core's version is stamped from the git history (1.0.N, android-core-version.sh), so it moves: the channel versions of this
+# test are relative to it. B..F = A+1..A+5; the stamp must never be the old fixed 1.0.0.
+[ "$CORE_A_VER" != "1.0.0" ] || { echo "FAIL: the bundled core still reports the unstamped version 1.0.0"; exit 1; }
+core_ver() { python3 -c 'import sys; v=sys.argv[1].split("."); print(".".join(v[:-1]+[str(int(v[-1])+int(sys.argv[2]))]))' "$CORE_A_VER" "$1"; }
+V_B="$(core_ver 1)"; V_C="$(core_ver 2)"; V_D="$(core_ver 3)"; V_E="$(core_ver 4)"; V_F="$(core_ver 5)"
+core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" "\"coreVersion\":\"$CORE_A_VER\".*\"coreOrigin\":\"bundled\""
 printf '%s' "$CORE_STATUS_A" | grep -q '"hostApi":1' || { echo "FAIL: host API version is not 1: $CORE_STATUS_A"; exit 1; }
 
 # Core B: core A plus one tool that answers without any host call.
@@ -189,32 +195,33 @@ CORE_VERSION = "1.0.1";
 TOOLS.push({ name: "core_b_marker", description: "Core B marker tool", props: {} });
 HANDLERS.core_b_marker = function () { return reply("core B answers", false); };
 JS
-core_publish 1.0.1 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+sed -i "s/^CORE_VERSION = \"1.0.1\";/CORE_VERSION = \"$V_B\";/" "$CORE_B_JS"
+core_publish "$V_B" 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 CORE_SWITCH="$(core_check)"
-core_expect "core B is signed, verified and switched to with no reinstall" "$CORE_SWITCH" '"outcome":"switched","version":"1.0.1"'
+core_expect "core B is signed, verified and switched to with no reinstall" "$CORE_SWITCH" "\"outcome\":\"switched\",\"version\":\"$V_B\""
 OUT_B="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY" "$URL")"
 printf '%s' "$OUT_B" | grep -q 'core_b_marker' || { echo "FAIL: tools/list does not show the B-only tool"; exit 1; }
 echo "PASS: tools/list shows the B-only tool core_b_marker"
 core_expect "the B-only tool answers from the new core" "$(mcp_tool core_b_marker '{}')" 'core B answers'
-core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1".*"coreOrigin":"installed"'
+core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" "\"coreVersion\":\"$V_B\".*\"coreOrigin\":\"installed\""
 
 # C: signed properly, then altered after signing -> sha256 mismatch.
-core_publish 1.0.2 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
-echo "// tampered after signing" >> "$CORE_SRV_DIR/core-1.0.2.js"
+core_publish "$V_C" 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+echo "// tampered after signing" >> "$CORE_SRV_DIR/core-$V_C.js"
 core_expect "a corrupt core C is refused" "$(core_check)" '"outcome":"refused".*sha256 mismatch'
 # unknown signature: a valid script signed by a key nobody trusts.
-core_publish 1.0.3 1 "$CORE_B_JS" "$CORE_KEYS/other.pem"
+core_publish "$V_D" 1 "$CORE_B_JS" "$CORE_KEYS/other.pem"
 core_expect "a bundle signed by an unknown key is refused" "$(core_check)" '"outcome":"refused".*signature does not match a trusted key'
 # a properly signed core whose own selftest fails is refused before it is switched to.
 CORE_BAD_JS="$CORE_SRV_DIR/bad-src.js"
 cp "$CORE_B_JS" "$CORE_BAD_JS"
 echo 'core.selftest = function () { return "broken on purpose"; };' >> "$CORE_BAD_JS"
-core_publish 1.0.4 1 "$CORE_BAD_JS" "$CORE_KEYS/good.pem"
+core_publish "$V_E" 1 "$CORE_BAD_JS" "$CORE_KEYS/good.pem"
 core_expect "a signed core that fails its selftest is refused" "$(core_check)" '"outcome":"refused".*selftest said: broken on purpose'
 # a core that needs a newer host API is skipped.
-core_publish 1.0.5 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+core_publish "$V_F" 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 core_expect "a core needing a newer host API is skipped and asks for an APK update" "$(core_check)" '"outcome":"skipped".*update the APK'
-core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1"'
+core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" "\"coreVersion\":\"$V_B\""
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
 kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"

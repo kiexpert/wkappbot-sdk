@@ -120,6 +120,11 @@ jobs:
         working-directory: android-appbot
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (1.0.N from the git history; one source for the APK and the signed channel manifest)
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-core-version.sh
 
       - uses: actions/download-artifact@v4
         with:
@@ -166,6 +171,14 @@ jobs:
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: ${{ github.run_number }}
         run: gradle assembleDebug --no-daemon
+      - name: The APK carries the stamped core version, never 1.0.0
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eu
+          apk="$(ls android-appbot/app/build/outputs/apk/debug/*.apk | head -1)"
+          got="$(unzip -p "$apk" assets/core/manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+          echo "APK bundled core version: $got (stamped: $CORE_VERSION)"
+          [ "$got" != "1.0.0" ] && [ "$got" = "$CORE_VERSION" ] || { echo "::error::the APK manifest says $got, the stamp is $CORE_VERSION"; exit 1; }
 
       - name: Verify distributable debug APK uses persistent signing certificate
         if: github.ref == 'refs/heads/main'
@@ -470,6 +483,10 @@ jobs:
       CK: ${{ secrets.CORE_SIGNING_PRIVATE_KEY }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (1.0.N from the git history; one source for the APK and the signed channel manifest)
+        run: bash .github/workflows/scripts/android-core-version.sh
       - name: Sign, verify, and prove a tampered message is refused
         run: |
           set -eu
@@ -495,6 +512,10 @@ jobs:
           mkdir -p signed-core
           cp $A/core.js "signed-core/core-$ver.js"
           printf '{"version":"%s","minHostApi":%s,"sha256":"%s","signature":"%s"}' "$ver" "$min" "$sha" "$(base64 -w0 < "$RUNNER_TEMP/sig.der")" > signed-core/manifest.json
+          # the signed channel manifest and the APK's bundled manifest are stamped from the same run: they must agree, and never be 1.0.0
+          chan="$(python3 -c "import json;print(json.load(open('signed-core/manifest.json'))['version'])")"
+          [ "$chan" != "1.0.0" ] && [ "$chan" = "$CORE_VERSION" ] && [ "$chan" = "$ver" ] || { echo "::error::signed channel version $chan, stamp $CORE_VERSION, bundled $ver"; exit 1; }
+          echo "SIGNED-CORE PROOF: channel manifest version $chan equals the stamped bundled version"
       - uses: actions/upload-artifact@v4
         with:
           name: signed-core
@@ -515,6 +536,11 @@ jobs:
         working-directory: android-appbot
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (1.0.N from the git history; one source for the APK and the signed channel manifest)
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-core-version.sh
 
       - uses: actions/download-artifact@v4
         with:
@@ -604,6 +630,11 @@ jobs:
         working-directory: android-appbot
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (1.0.N from the git history; one source for the APK and the signed channel manifest)
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-core-version.sh
 
       - uses: actions/download-artifact@v4
         with:
