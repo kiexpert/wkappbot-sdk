@@ -195,7 +195,14 @@ jobs:
           [ -f scripts/make-core-pkgs.mjs ] || { echo "package declares core packages but scripts/make-core-pkgs.mjs is missing: nothing shipped"; exit 1; }
           command -v xz >/dev/null || sudo apt-get install -y xz-utils >/dev/null
           out="$RUNNER_TEMP/core-src"; rm -rf "$out"; mkdir -p "$out"
-          node scripts/make-core-pkgs.mjs "$out" --core-version "$CV"
+          # make-core-pkgs reads SHA256SUMS and the core assets from releases/latest; a new SDK release landing between those reads
+          # gives "sha256 mismatch" (run 48814038710, v7.13.20-sdk published mid-run). Retry the whole build up to 3 times.
+          for i in 1 2 3; do
+            rm -rf "$out"; mkdir -p "$out"
+            if node scripts/make-core-pkgs.mjs "$out" --core-version "$CV"; then break; fi
+            [ "$i" = 3 ] && { echo "make-core-pkgs failed 3 times"; exit 1; }
+            echo "make-core-pkgs failed (try $i): retrying in 60 s"; sleep 60
+          done
           mkdir -p "$RUNNER_TEMP/tgzout/core" "$RUNNER_TEMP/core-scan"
           for plat in linux-x64 darwin-arm64 darwin-x64 win32-x64; do
             d="$out/wkappbot-core-$plat"
