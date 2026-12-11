@@ -336,9 +336,20 @@ object A11yLlmTools {
     private fun after(svc: AppBotA11yService, pkg: String?, windowId: Int?, was: Before?, how: String): JSONObject {
         val waited = settle()
         val out = JSONObject().put("ok", true).put("performed", how).put("settledMs", waited)
-        val root = resolveRoot(svc, pkg, windowId)
+        var root = resolveRoot(svc, pkg, windowId)
         if (root == null) return out.put("screen", JSONObject.NULL).put("note", "no readable window after the action")
-        val now = snapshotLines(root, 400)
+        var now = snapshotLines(root, 400)
+        // A transition can start after the event lull settle() saw: while the screen still equals the "before"
+        // read, look again for up to 1.5 s before reporting changed:false.
+        if (was != null) {
+            val t1 = SystemClock.uptimeMillis()
+            while (was.pkg == now.pkg && was.windowId == now.windowId && now.lines.map { sig(it) } == was.lines.map { sig(it) } &&
+                SystemClock.uptimeMillis() - t1 < 1500) {
+                Thread.sleep(150)
+                val r2 = resolveRoot(svc, pkg, windowId) ?: break
+                root = r2; now = snapshotLines(r2, 400)
+            }
+        }
         out.put("screen", JSONObject().put("package", now.pkg).put("windowId", now.windowId))
         val sameWindow = was != null && was.pkg == now.pkg && was.windowId == now.windowId
         if (sameWindow) {
