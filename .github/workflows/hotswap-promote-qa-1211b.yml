@@ -47,7 +47,7 @@ jobs:
           # (c) corrupt .new.exe: no swap, one WARN, old core stays alive
           $corePid0 = Cores
           [IO.File]::WriteAllBytes("$bin\wkappbot-core.new.exe", (1..200000 | ForEach-Object { 7 }) -as [byte[]])
-          Start-Sleep -Seconds 4
+          for ($i = 0; $i -lt 20 -and (Count 'WARN .*not a valid exe') -lt 1; $i++) { Start-Sleep -Seconds 1 }
           $warn = Count 'WARN .*not a valid exe'
           if ($warn -ge 1 -and (Test-Path "$bin\wkappbot-core.exe") -and -not (Test-Path "$bin\wkappbot-core.exe.bak") -and (Cores) -eq $corePid0) { Write-Host "CASE corrupt-new-exe-no-swap PASS (warn lines: $warn)" } else { Write-Host "CASE corrupt-new-exe-no-swap FAIL warn=$warn bak=$(Test-Path "$bin\wkappbot-core.exe.bak") pids=$(Cores) was=$corePid0"; $fail++ }
           Remove-Item "$bin\wkappbot-core.new.exe" -Force -ErrorAction SilentlyContinue
