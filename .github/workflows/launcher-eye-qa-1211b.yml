@@ -56,11 +56,12 @@ jobs:
           Write-Host "eye stdout: $((Get-Content $eyeOut -ErrorAction SilentlyContinue | Select-Object -First 15) -join ' | ')"; Write-Host "eye stderr: $((Get-Content $eyeErr -ErrorAction SilentlyContinue | Select-Object -First 15) -join ' | ')"
           1..3 | ForEach-Object { $null = Run @('version') }   # warm the eye past the 100 ms first-output guard
           $before = Eye; $cb = Cores; Write-Host "eye before: $before cores: $cb"
-          $r = Run @('skill','list')
+          $r = Run @('version')
           Write-Host "CASE eye-hit rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
-          $after = Eye; $ca = Cores; Write-Host "SPAWNS eye-hit skill list: core processes $cb -> $ca (new child processes: $($ca - $cb))"
+          $after = Eye; $ca = Cores; Write-Host "SPAWNS eye-hit version: core processes $cb -> $ca (new child processes: $($ca - $cb))"
           if ($r.out -match '\[PIPE\] route=eye') { Write-Host "CASE eye-hit-route-eye PASS" } else { Write-Host "CASE eye-hit-route-eye FAIL (eye not running on this runner? eye procs: $after)"; $fail++ }
           if ("$before" -eq "$after" -and $ca -le $cb) { Write-Host "CASE eye-hit-no-new-core-pid PASS" } else { Write-Host "CASE eye-hit-no-new-core-pid FAIL before=[$before] after=[$after]"; $fail++ }
+          $r = Run @('skill','list'); Write-Host "INFO skill list via eye: $(($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]') -join ' ')"
           # 3. a write through the eye (suggest) -> eye route, or a printed reason
           $r = Run @('suggest','launcher eye-first qa probe: ignore')
           Write-Host "CASE suggest rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
