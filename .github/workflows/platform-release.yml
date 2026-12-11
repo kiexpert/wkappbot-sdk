@@ -428,6 +428,16 @@ jobs:
               "${CORE_VERSION:-$ver}" "${CORE_SHA:0:9}" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > notes.md
           fi
           pre=$(case "$TAG" in *-pre*|*-rc*|*-beta*) echo --prerelease ;; *) echo --latest ;; esac)
+          # A push run builds the pinned default core (CORE_REF above) and must never take "latest" away from a NEWER release:
+          # run 48802850836 re-published v7.13.2-sdk after v7.13.17-sdk and marked it latest, so releases/latest served core 7.13.2
+          # and the npm gate refused (G2: release core 7.13.2 < kih bin core 7.13.17). Mark latest only when this tag is the highest -sdk version.
+          if [ "$pre" = --latest ]; then
+            top=$(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-sdk$' | sed -e 's/^v//' -e 's/-sdk$//' | sort -V | tail -1)
+            if [ -n "$top" ] && [ "$(printf '%s\n%s\n' "$top" "$ver" | sort -V | tail -1)" != "$ver" ]; then
+              echo "::notice::$TAG is older than the newest release v$top-sdk: published without --latest"
+              pre=--latest=false
+            fi
+          fi
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "WKAppBot $TAG" --notes-file notes.md "${target[@]}" $pre
           gh release upload "$TAG" dist/* --clobber
