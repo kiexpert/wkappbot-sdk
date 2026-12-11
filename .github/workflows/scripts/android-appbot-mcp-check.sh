@@ -1247,14 +1247,32 @@ echo "PASS: kakao_rooms refuses with a stated reason when KakaoTalk has no windo
 KFIX="$(ls fixture/*.apk 2>/dev/null | head -n 1)"
 [ -n "$KFIX" ] || { echo "FAIL: the KakaoTalk stand-in APK is missing"; exit 1; }
 adb install -r "$KFIX" >/dev/null
-adb shell am start -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen rooms >/dev/null
-sleep 4
+# Exercise the real guarded CLI through authenticated MCP, not adb-start of the target.
+mcp_tool wkappbot_cli '{"args":["app","launch","invalid.wkappbot.missingfixture"]}' | python3 -c '
+import json,sys
+x=json.load(sys.stdin)
+assert x.get("ok") is False and x.get("error")=="not_launchable" and x.get("foregroundVerified") is False,x
+'
+KK_LAUNCH="$(mcp_tool wkappbot_cli '{"args":["app","launch","com.kakao.talk"]}')"
+printf '%s\n' "$KK_LAUNCH" | python3 -c '
+import json,sys
+x=json.load(sys.stdin)
+assert x.get("ok") is True and x.get("package")=="com.kakao.talk" and x.get("foregroundVerified") is True,x
+assert x.get("displayId")==0 and x.get("windowId",-1)>=0,x
+'
 KK_ROOMS="$(mcp_tool kakao_rooms '{"limit":5}')"
 echo "kakao_rooms -> $KK_ROOMS" | cut -c1-400
 printf '%s' "$KK_ROOMS" | grep -q '"ok":true' || { echo "FAIL: kakao_rooms did not read the chat list"; exit 1; }
 printf '%s' "$KK_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_rooms is missing the first room"; exit 1; }
 printf '%s' "$KK_ROOMS" | grep -q 'last message 1' || { echo "FAIL: kakao_rooms is missing the last-message text"; exit 1; }
 echo "PASS: kakao_rooms reads the chat list rows (title, last message, time)"
+printf '%s\n' "$KK_ROOMS" | python3 -c '
+import json,sys
+x,started=json.load(sys.stdin),json.loads(sys.argv[1])
+assert x["packageName"]==started["package"] and all(x[k]==started[k] for k in ("windowId","displayId")),x
+' "$KK_LAUNCH"
+echo "PASS: guarded app launch opened and verified the exact Kakao fixture subsequently read by MCP"
+
 KK_SCOPE="$(printf '%s' "$KK_ROOMS" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)

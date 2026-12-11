@@ -530,6 +530,12 @@ class McpServer : Service() {
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
+            // App launch changes Android state and must use the Android host that can verify
+            // the resulting window. The JS core can return a terminal "unsupported" response.
+            if (argv.take(2) == listOf("app", "launch")) {
+                if (argv.size != 3) return textResult("usage: app launch <package-or-label>", true)
+                return appLaunchCliResult(argv[2])
+            }
             if (argv.take(2) == listOf("git", "actions")) {
                 val reply = PublicSdkActions.call(argv)
                 return textResult(reply.toString(), !reply.optBoolean("ok"))
