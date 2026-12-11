@@ -1,0 +1,36 @@
+name: core-capability-probe-1211b
+# One-off measurement: does the SDK release core have rg/git built in, how is it linked, what does a child spawn cost.
+on:
+  push:
+    branches: ['qa/core-probe-*']
+    paths: ['.github/workflows/core-capability-probe-1211b.yml', 'scripts/qa/core-capability-probe.sh']
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, leg: win-x64 }
+          - { os: ubuntu-latest, leg: linux-x64 }
+          - { os: macos-latest, leg: osx-arm64 }
+          - { os: macos-15-intel, leg: osx-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: ripgrep for the stock side of the comparison
+        run: |
+          case "$RUNNER_OS" in
+            Windows) choco install ripgrep -y --no-progress >/dev/null 2>&1 || true; echo "C:\ProgramData\chocolatey\bin" >> "$GITHUB_PATH" ;;
+            macOS) brew install ripgrep >/dev/null 2>&1 || true ;;
+            Linux) command -v rg >/dev/null || sudo apt-get install -y ripgrep >/dev/null 2>&1 || true ;;
+          esac
+      - name: Probe
+        run: bash scripts/qa/core-capability-probe.sh "${{ matrix.leg }}" 2>&1 | tee probe.log
