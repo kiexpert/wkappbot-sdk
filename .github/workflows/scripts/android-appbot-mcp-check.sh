@@ -675,7 +675,7 @@ echo "PASS: McpServer is still running -- the tap passed through the overlay, it
 # YouTube Skip-ad presser (first automation, step 7 of the howto): debug-fixture mode makes
 # AppBotA11yService treat ANY foreground window in this debug app as an eligible target, so the
 # press mechanic is proven without a real YouTube install. Elapsed time is measured from the
-# fixture's own launch to the button's text actually changing to "Skipped", not just from toggling
+# fixture's own launch to the button's text actually changing to "Done", not just from toggling
 # the feature on -- the "within one second" proof the owner asked for.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true
 sleep 1
