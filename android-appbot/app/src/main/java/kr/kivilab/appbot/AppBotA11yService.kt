@@ -226,6 +226,7 @@ class AppBotA11yService : AccessibilityService() {
         val root = (pkg?.let { rootOfPackage(it) } ?: rootInActiveWindow) ?: return null
         val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
             .firstOrNull() ?: return null
+        android.util.Log.i("AppBotSkip", "skip candidate in ${root.packageName} text=${hit.text} desc=${hit.contentDescription} id=${hit.viewIdResourceName} active=${rootInActiveWindow?.packageName}")
         if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"
         var n: AccessibilityNodeInfo? = hit.parent
         while (n != null) {

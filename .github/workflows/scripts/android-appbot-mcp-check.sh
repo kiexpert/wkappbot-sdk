@@ -108,6 +108,9 @@ PY
 tap_by_resid_required() {
   tap_by_resid "$1" && return 0
   echo "FAIL: resource-id not found in UI: $1" >&2
+  echo "--- diag: focus + app log ---" >&2
+  adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 >&2 || true
+  adb logcat -d -t 400 2>/dev/null | grep -E "AppBotSkip|kr\.kivilab|AndroidRuntime|FATAL|ActivityManager.*(kivilab|Process)" | tail -40 >&2 || true
   echo "--- ui.xml ---" >&2
   cat ui.xml >&2 2>/dev/null
   exit 1
