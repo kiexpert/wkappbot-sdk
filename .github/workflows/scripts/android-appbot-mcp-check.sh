@@ -1652,6 +1652,23 @@ img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mime
 raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
 w,h=struct.unpack(">II", raw[16:24]); assert 0<w<=640 and 0<h<=640 and max(w,h)>=300, (w,h)
 print("a11y_screenshot ->", w, "x", h, len(raw), "bytes")' "a11y_screenshot did not return a PNG image within the edge limit"
+# a screenshot of one window (cropped to its bounds) and of a named display; a missing display or window is refused
+SSNAP="$(mcp_tool a11y_snapshot "{\"package\":\"$SET_PKG\"}")"
+SWIN="$(printf '%s' "$SSNAP" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])')"
+png_size='
+import json,sys,base64,struct
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mimeType"]=="image/png", r["content"][0]
+raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
+w,h=struct.unpack(">II", raw[16:24]); print(w,h)'
+FULLSZ="$(bcall a11y_screenshot '{"maxEdge":1280,"displayId":0}' | python3 -c "$png_size")" || { echo "FAIL: a11y_screenshot displayId 0"; exit 1; }
+WINSZ="$(bcall a11y_screenshot "{\"maxEdge\":1280,\"windowId\":$SWIN}" | python3 -c "$png_size")" || { echo "FAIL: a11y_screenshot windowId"; exit 1; }
+echo "a11y_screenshot display 0 = $FULLSZ, Settings window = $WINSZ"
+[ "$FULLSZ" != "$WINSZ" ] || { echo "FAIL: a window screenshot was not cropped to the window's bounds"; exit 1; }
+BADD="$(bcall a11y_screenshot '{"displayId":99}')"
+printf '%s' "$BADD" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_display" in r["content"][0]["text"], r' "a missing display was not refused"
+BADW="$(bcall a11y_screenshot '{"windowId":2147483000}')"
+printf '%s' "$BADW" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_window" in r["content"][0]["text"], r' "a missing window was not refused"
 # the new tools are advertised with the security annotations
 TL="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' "$URL")"
 printf '%s' "$TL" | llm_check '
