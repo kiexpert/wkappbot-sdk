@@ -774,6 +774,12 @@ assert h['skipAd']['enabled'] is True, h['skipAd']
 assert h['skipAd']['pressCount'] >= 1, h['skipAd']
 print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 "
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 1
+dismiss_anr_and_relaunch
+tap_by_resid "consent_continue_button" || true
+sleep 1
+
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
 tap_by_resid_required "home_settings_button"
@@ -1651,8 +1657,3 @@ sleep 2
 adb shell am force-stop com.android.settings
 sleep 1
 
-adb shell am start -n $PKG/$NS.MainActivity
-sleep 1
-dismiss_anr_and_relaunch
-tap_by_resid "consent_continue_button" || true
-sleep 1
