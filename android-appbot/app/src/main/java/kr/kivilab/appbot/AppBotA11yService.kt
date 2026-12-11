@@ -118,22 +118,8 @@ class AppBotA11yService : AccessibilityService() {
         } else windows
 
     /** Only exposed, visible Kakao application roots. No activation, gestures, or fallback. */
-    internal fun kakaoWindows(): List<KakaoWindow<AccessibilityNodeInfo>> {
-        val found = mutableListOf<KakaoWindow<AccessibilityNodeInfo>>()
-        fun append(displayId: Int, windows: List<android.view.accessibility.AccessibilityWindowInfo>) {
-            for (window in windows) {
-                if (window.id < 0 || window.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue
-                val root = window.root ?: continue
-                if (root.windowId != window.id || root.packageName?.toString() != KakaoTools.PKG || !root.isVisibleToUser) continue
-                found.add(KakaoWindow(KakaoWindowKey(displayId, window.id), root))
-            }
-        }
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            val displays = windowsOnAllDisplays
-            for (i in 0 until displays.size()) append(displays.keyAt(i), displays.valueAt(i))
-        } else append(0, windows)
-        return found
-    }
+    internal fun kakaoWindows(): List<KakaoWindow<AccessibilityNodeInfo>> =
+        WindowInventory.kakaoWindows(this)
 
     fun dumpTree(maxDepth: Int = 32): JSONObject {
         val root = rootInActiveWindow ?: return JSONObject().put("error", "no active window")

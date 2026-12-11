@@ -398,6 +398,13 @@ w=d["windows"]
 assert any(x["packageName"]=="com.kakao.talk" and x["displayId"]==int(sys.argv[1]) for x in w),d
 assert all(set(x)=={"packageName","displayId","windowId","type","active","focused","accessibilityFocused","layer","bounds","treeAvailable"} for x in w),d
 assert all(x["type"] in ("application","ime") for x in w),d
+assert [r["displayId"] for r in d["displaySummary"]]==d["displayIds"],d
+for r in d["displaySummary"]:
+    outcomes=r["applicationOutcomes"]
+    assert set(outcomes)<=set("readable invalid_window root_missing root_id_mismatch package_missing system_application root_not_visible root_sensitive own_application".split()),r
+    total=sum(outcomes.values())
+    assert total<=r["osApplicationWindows"] and (d["truncated"] or total==r["osApplicationWindows"]),r
+    assert outcomes.get("readable",0)==sum(x["type"]=="application" and x["displayId"]==r["displayId"] and x["treeAvailable"] for x in w),r
 ' "$1"
 }
 PILOT_PROOF_DISPLAY="$PLIST_DISPLAY"
@@ -1318,10 +1325,45 @@ fi
 # another app. Use only the synthetic Kakao APK already in this emulator.
 adb shell am force-stop com.kakao.talk
 adb shell am start -W --display 0 --windowingMode 1 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen rooms >/dev/null
-adb shell am start -W --display 0 --windowingMode 5 -a android.settings.SETTINGS >/dev/null
+adb shell am force-stop com.android.settings
+adb shell settings put global sysui_dev_settings_force_resizable_activities_enabled 1
+adb shell am start -W --display 0 --windowingMode 5 -a android.settings.SETTINGS
+kk_layout() {
+  adb shell dumpsys window windows | tr -d '\r' | awk '
+    /Window #[0-9]+ Window/ { active = ($0 ~ /com\.kakao\.talk.*FixtureActivity|com\.android\.settings/) }
+    active && (/Window #[0-9]+ Window/ || /mDisplayId|mHasSurface|isOnScreen|isVisible|mViewVisibility|mWindowingMode|Frames:/) { print }
+  '
+}
 KK_BG=""
+KK_WM_VISIBLE=""
+KK_LAYOUT=""
+KK_INVENTORY=""
 for _ in $(seq 1 12); do
-  KK_BG="$(mcp_tool a11y_windows '{}' | python3 -c '
+  KK_LAYOUT="$(kk_layout)"
+  KK_WM_VISIBLE="$(printf '%s\n' "$KK_LAYOUT" | python3 -c '
+import re,sys
+blocks=re.split(r"(?=^\s*Window #\d+ Window)",sys.stdin.read(),flags=re.M)
+def frame(package, mode):
+    for b in blocks:
+        head=b.lstrip().splitlines()[0] if b.strip() else ""
+        if package not in head or not re.search(r"mDisplayId=0(?:\s|$)",b):
+            continue
+        if f"mWindowingMode={mode}" not in b or "mHasSurface=true" not in b or "isVisible=true" not in b:
+            continue
+        m=re.search(r"Frames:.*? frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",b)
+        if m:
+            return tuple(map(int,m.groups()))
+rear=frame("com.kakao.talk", "fullscreen")
+front=frame("com.android.settings", "freeform")
+if rear and front:
+    l,t,r,b=rear
+    a,c,d,e=front
+    overlap=max(0,min(r,d)-max(l,a))*max(0,min(b,e)-max(t,c))
+    if 0 < overlap < (r-l)*(b-t):
+        print("yes")
+')"
+  KK_INVENTORY="$(mcp_tool a11y_windows '{}')"
+  KK_BG="$(printf '%s' "$KK_INVENTORY" | python3 -c '
 import json,sys
 rows=json.load(sys.stdin)["windows"]
 # The inventory may intentionally omit system apps. OS focus is asserted
@@ -1331,11 +1373,25 @@ if len(matches)==1:
     print(json.dumps({k:matches[0][k] for k in ("packageName","displayId","windowId")}))
 ' || true)"
   KK_FOCUS="$(adb shell dumpsys window | grep 'mCurrentFocus=' | head -1 || true)"
-  if [ -n "$KK_BG" ] && printf '%s' "$KK_FOCUS" | grep -q 'com.android.settings'; then break; fi
+  if [ -n "$KK_WM_VISIBLE" ] && [ -n "$KK_BG" ] && printf '%s' "$KK_FOCUS" | grep -q 'com.android.settings'; then break; fi
   KK_BG=""
   sleep 1
 done
-[ -n "$KK_BG" ] || { echo "FAIL: emulator did not provide the non-focused visible Kakao fixture"; exit 1; }
+if [ -z "$KK_BG" ]; then
+  printf 'WindowManager focus: %s\n%s\nAppBot exposure: %s\n' "$KK_FOCUS" "$KK_LAYOUT" "$KK_INVENTORY"
+  if [ -z "$KK_WM_VISIBLE" ] || ! printf '%s' "$KK_FOCUS" | grep -q 'com.android.settings'; then
+    echo "FAIL: fixture layout is not proven (Settings freeform focused and Kakao visible)"
+  else
+    echo "FAIL: fixture layout proven; AppBot did not expose one readable unfocused Kakao window"
+  fi
+  exit 1
+fi
+mcp_tool a11y_window_tree "$KK_BG" | python3 -c '
+import json,sys
+x,scope=json.load(sys.stdin),json.loads(sys.argv[1])
+assert x.get("structureOnly") is True and not x["focused"],x
+assert x.get("nodeCount",0)>1 and all(x.get(k)==v for k,v in scope.items()),x
+' "$KK_BG"
 mcp_tool kakao_rooms "$KK_BG" | python3 -c '
 import json,sys
 x,scope=json.load(sys.stdin),json.loads(sys.argv[1])
