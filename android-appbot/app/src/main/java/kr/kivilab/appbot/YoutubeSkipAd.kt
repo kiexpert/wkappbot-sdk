@@ -73,9 +73,9 @@ object YoutubeSkipAd {
         packageName == YOUTUBE_PACKAGE || debugFixtureMode(ctx)
 
     /** Scans the active window for a clickable "skip ad" node and clicks it. True if one was pressed. */
-    fun maybeSkip(ctx: Context, service: AppBotA11yService): Boolean {
+    fun maybeSkip(ctx: Context, service: AppBotA11yService, pkg: String? = null): Boolean {
         if (!isEnabled(ctx)) return false
-        val pressed = service.clickSkipAd() != null
+        val pressed = service.clickSkipAd(pkg) != null
         if (pressed) recordPress(ctx)
         return pressed
     }
