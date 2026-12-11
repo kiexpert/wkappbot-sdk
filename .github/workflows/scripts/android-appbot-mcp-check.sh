@@ -1661,12 +1661,24 @@ r=json.load(sys.stdin)["result"]; assert not r["isError"], r
 img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mimeType"]=="image/png", r["content"][0]
 raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
 w,h=struct.unpack(">II", raw[16:24]); print(w,h)'
-FULLSZ="$(bcall a11y_screenshot '{"maxEdge":1280,"displayId":0}' | python3 -c "$png_size")" || { echo "FAIL: a11y_screenshot displayId 0"; exit 1; }
-WINSZ="$(bcall a11y_screenshot "{\"maxEdge\":1280,\"windowId\":$SWIN}" | python3 -c "$png_size")" || { echo "FAIL: a11y_screenshot windowId"; exit 1; }
+# Android allows about one screenshot per 333 ms: retry a too_frequent answer
+shot_size() {
+  for _ in 1 2 3 4 5 6; do
+    sleep 1
+    out="$(bcall a11y_screenshot "$1")"
+    if sz="$(printf '%s' "$out" | python3 -c "$png_size" 2>/dev/null)"; then printf '%s' "$sz"; return 0; fi
+  done
+  echo "last answer: $(printf '%s' "$out" | head -c 300)" >&2
+  return 1
+}
+FULLSZ="$(shot_size '{"maxEdge":1280,"displayId":0}')" || { echo "FAIL: a11y_screenshot displayId 0"; exit 1; }
+WINSZ="$(shot_size "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a11y_screenshot windowId"; exit 1; }
 echo "a11y_screenshot display 0 = $FULLSZ, Settings window = $WINSZ"
 [ "$FULLSZ" != "$WINSZ" ] || { echo "FAIL: a window screenshot was not cropped to the window's bounds"; exit 1; }
+sleep 1
 BADD="$(bcall a11y_screenshot '{"displayId":99}')"
 printf '%s' "$BADD" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_display" in r["content"][0]["text"], r' "a missing display was not refused"
+sleep 1
 BADW="$(bcall a11y_screenshot '{"windowId":2147483000}')"
 printf '%s' "$BADW" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_window" in r["content"][0]["text"], r' "a missing window was not refused"
 # the new tools are advertised with the security annotations
