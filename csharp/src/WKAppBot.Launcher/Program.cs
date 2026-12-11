@@ -1323,8 +1323,15 @@ partial class Program
             var curTime = System.IO.File.Exists(curExe) ? System.IO.File.GetLastWriteTimeUtc(curExe) : System.DateTime.MinValue;
             if (newTime > curTime)
             {
-                Console.Error.WriteLine("[LAUNCHER] wkappbot-core.new.exe staged -- using directly");
-                return newExe;
+                // Run the staged core only when it is a complete exe: a truncated or still-written file made every command fail
+                // ("Failed to run core") and each retry spawned another core (QA run 48785956851: 3 -> 7 core processes).
+                var bad = AppBotPipe.CheckExe(newExe);
+                if (bad == null)
+                {
+                    Console.Error.WriteLine("[LAUNCHER] wkappbot-core.new.exe staged -- using directly");
+                    return newExe;
+                }
+                if (bad != "busy") Console.Error.WriteLine($"[LAUNCHER] WARN wkappbot-core.new.exe is not a valid exe ({bad}) -- keeping wkappbot-core.exe");
             }
         }
         return curExe;
