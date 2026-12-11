@@ -223,7 +223,7 @@ class AppBotA11yService : AccessibilityService() {
     fun clickSkipAd(pkg: String? = null): String? {
         // Start from the window of the event's package, not the focused one: on DeX / split / freeform
         // the active window is often another app while YouTube plays unfocused.
-        val root = (pkg?.let { rootOfPackage(it) } ?: rootInActiveWindow) ?: return null
+        val root = rootInActiveWindow ?: return null
         val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
             .firstOrNull() ?: return null
         if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"
