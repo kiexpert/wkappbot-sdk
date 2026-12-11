@@ -450,7 +450,8 @@ class McpServer : Service() {
         val imeStatusTool = tool(AccessibilityImeStatus.NAME, AccessibilityImeStatus.DESCRIPTION)
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             for (i in arr.length() - 1 downTo 0) {
-                if (arr.optJSONObject(i)?.optString("name") in windowInventoryTools) arr.remove(i)
+                val name = arr.optJSONObject(i)?.optString("name")
+                if (name in windowInventoryTools || name in KakaoTools.NAMES) arr.remove(i)
             }
             arr.put(inventory).put(windowTree)
             // The core supplies its own list; the in-app browser lives in the host, so append it.

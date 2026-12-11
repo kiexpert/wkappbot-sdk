@@ -349,3 +349,12 @@ names, descriptions, editor contents, keyboard suggestions, and pixels are
 never read into this response; Android's public window enumeration does not
 supply an authoritative secure-content classification. The preexisting
 `a11y_tree` active-window response is unchanged.
+
+For KakaoTalk on another display or beside a different app, use
+`kakao_open {"fallback":false}` or find the visible KakaoTalk window in
+`a11y_windows`. Pass its `displayId` and `windowId` to `kakao_rooms` or
+`kakao_read` (optional `packageName`, if present, must be `com.kakao.talk`).
+An unavailable, ambiguous or replaced pinned window is not substituted with
+another window. Unpinned reads use the foreground KakaoTalk window, or the
+one exposed KakaoTalk window if it is unique. `pages>0` uses the existing
+accessibility scroll action only within the originally selected window.
