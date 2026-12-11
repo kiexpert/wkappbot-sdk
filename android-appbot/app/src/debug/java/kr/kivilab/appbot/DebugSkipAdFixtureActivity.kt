@@ -25,18 +25,14 @@ class DebugSkipAdFixtureActivity : Activity() {
             setPadding(48, 48, 48, 48)
             setBackgroundColor(Color.DKGRAY)
             isClickable = true
-            // A delayed fixture (the unfocused-window proof) closes itself once pressed, so it cannot linger as a freeform window.
-            setOnClickListener { text = "Skipped"; if (intent.getLongExtra("delay_ms", 0L) > 0) postDelayed({ finish() }, 500) }
+            setOnClickListener { text = "Skipped" }
         }
-        val container = LinearLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        setContentView(container)
-        // delay_ms: show the button late, so a test can first move focus to another window and prove
-        // the press still lands in this unfocused one (DeX / split / freeform).
-        val delay = intent.getLongExtra("delay_ms", 0L)
-        val show = Runnable {
-            container.addView(button)
-            YoutubeSkipAd.markFixtureShown(this)
-        }
-        if (delay > 0) container.postDelayed(show, delay) else show.run()
+        setContentView(
+            LinearLayout(this).apply {
+                setBackgroundColor(Color.BLACK)
+                addView(button)
+            }
+        )
+        YoutubeSkipAd.markFixtureShown(this)
     }
 }
