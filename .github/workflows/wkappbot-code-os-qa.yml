@@ -210,8 +210,8 @@ jobs:
             esac
             core="$(ls "$RUNNER_TEMP"/tgz/core/wkappbot-core-"$plat"-*.tgz 2>/dev/null | head -1 || true)"
             if [ -n "$core" ]; then echo "installing the PACKED core too: $(basename "$core")"; fi
-          elif [ -n "${{ inputs.kih_ref }}" ]; then
-            src="$(ls "$RUNNER_TEMP"/kihpack/*.tgz | head -1)"; echo "installing wkappbot-code PACKED from wkappbot-kih ref ${{ inputs.kih_ref }}: $(basename "$src")"
+          elif [ -n "$KIH_REF" ]; then
+            src="$(ls "$RUNNER_TEMP"/kihpack/*.tgz | head -1)"; echo "installing wkappbot-code PACKED from wkappbot-kih ref ${{ env.KIH_REF }}: $(basename "$src")"
           fi
           npm i -g "$src" $core 2>&1 | tee "$RUNNER_TEMP/npm-install.log"; rc=${PIPESTATUS[0]}
           echo "npm install rc=$rc"; [ "$rc" = 0 ] || exit "$rc"
