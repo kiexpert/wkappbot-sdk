@@ -470,7 +470,7 @@ NARROW_TARGET="$(printf '%s' "$PILOT_TARGET" | python3 -c 'import json,sys; x=js
 mcp_tool a11y_window_tree "$NARROW_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["nodeCount"]==1 and x["truncated"],x'
 WRONG_DISPLAY="$(printf '%s' "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); x.update(displayId=0 if x["displayId"] else 31337);print(json.dumps(x))')"
 mcp_tool a11y_window_tree "$WRONG_DISPLAY" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
-mcp_tool a11y_window_tree '{"packageName":"com.kakao.talk","displayId":0}' | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="invalid_target",x'
+mcp_tool a11y_window_tree '{"packageName":"com.kakao.talk","displayId":0}' | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="invalid_target",x; assert "windowId" in x["message"] and "displayId" not in x["message"].split(":")[1],x'
 adb shell pm uninstall com.kakao.talk >/dev/null
 mcp_tool a11y_window_tree "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
 echo "PASS: exact MCP trees disclose truncation and fail closed for a missing, wrong-display, or stale target"

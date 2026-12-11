@@ -19,6 +19,7 @@ internal object WindowInventory {
         var edges: Int = 0, var truncated: Boolean = false, var filtered: Boolean = false)
 
     private fun error(code: String) = JSONObject().put("error", code)
+    private fun error(code: String, message: String) = JSONObject().put("error", code).put("message", message)
     private fun rect(r: Rect) = JSONArray(listOf(r.left, r.top, r.right, r.bottom))
     private fun sensitive(node: AccessibilityNodeInfo): Boolean = node.isPassword ||
         (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)
@@ -145,9 +146,13 @@ internal object WindowInventory {
         if ((a.keys().asSequence().toSet() - setOf("packageName", "displayId", "windowId", "maxDepth", "maxNodes")).isNotEmpty())
             return error("invalid_arguments")
         val pkg = (a.opt("packageName") as? String)?.takeIf { it.isNotBlank() && it.length <= 250 }
-            ?: return error("invalid_target")
-        val display = (a.opt("displayId") as? Int)?.takeIf { it >= 0 } ?: return error("invalid_target")
-        val window = (a.opt("windowId") as? Int)?.takeIf { it >= 0 } ?: return error("invalid_target")
+        val display = (a.opt("displayId") as? Int)?.takeIf { it >= 0 }
+        val window = (a.opt("windowId") as? Int)?.takeIf { it >= 0 }
+        val missing = listOfNotNull("packageName".takeIf { pkg == null }, "displayId".takeIf { display == null },
+            "windowId".takeIf { window == null })
+        if (missing.isNotEmpty())
+            return error("invalid_target", "missing or invalid required fields: ${missing.joinToString(", ")} (take all three from a11y_windows)")
+        if (pkg == null || display == null || window == null) return error("invalid_target")
         val maxDepth = (if (a.has("maxDepth")) a.opt("maxDepth") as? Int else 12)
             ?.takeIf { it in 0..MAX_DEPTH } ?: return error("invalid_limits")
         val maxNodes = (if (a.has("maxNodes")) a.opt("maxNodes") as? Int else 200)
