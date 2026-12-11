@@ -371,6 +371,7 @@ Added for MCP clients such as ChatGPT. They work on any window of any app (not o
 | `a11y_tap`, `a11y_long_press`, `a11y_swipe` | Real gestures (`canPerformGestures` is now on) at a node (`ref`), at x,y, or by direction. Refused outside the display. |
 | `a11y_wait` | Wait until a text appears, or with `gone:true` disappears. |
 | `a11y_scroll_to` | Scroll a container until a text is visible, return its ref. |
+| `a11y_screenshot` | The whole screen as a PNG MCP image (long edge at most 1280 px) so a client can confirm visually what an action did. Android 11+ (`takeScreenshot`; an older device gets a clear `unsupported` error); Android blanks secure windows. Uses the `canTakeScreenshot` service capability. |
 | `ime_action` | `ACTION_IME_ENTER` on the focused input (search / send / done). |
 | `a11y_tree`, `a11y_find`, `a11y_scroll` + `package` / `windowId` / `ref` | The same reads and scrolls on a chosen window or container. |
 

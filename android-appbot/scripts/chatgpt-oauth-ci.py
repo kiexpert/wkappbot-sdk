@@ -142,11 +142,11 @@ expected_tools = set("""
     core_check core_status global_action ime_key ime_status ime_type
     kakao_files kakao_open kakao_read kakao_rooms open_portal perm_request perm_status
     saf_grant saf_list saf_read saf_revoke saf_stat saf_write wkappbot_cli
-    a11y_snapshot a11y_tap a11y_long_press a11y_swipe a11y_wait a11y_scroll_to ime_action
+    a11y_snapshot a11y_tap a11y_long_press a11y_swipe a11y_wait a11y_scroll_to a11y_screenshot ime_action
 """.split())
 advertised = json.loads(body)["result"]["tools"] if status == 200 else []
 by_name = {tool["name"]: tool for tool in advertised}
-check("authenticated tools/list", status == 200 and len(advertised) == 40 and set(by_name) == expected_tools and
+check("authenticated tools/list", status == 200 and len(advertised) == 41 and set(by_name) == expected_tools and
       all(by_name.get(n, {}).get("annotations", {}).get("readOnlyHint") is True
           for n in ("a11y_windows", "a11y_window_tree", "ime_status")) and
       set(by_name["a11y_window_tree"]["inputSchema"]["required"]) == {"packageName", "displayId", "windowId"})

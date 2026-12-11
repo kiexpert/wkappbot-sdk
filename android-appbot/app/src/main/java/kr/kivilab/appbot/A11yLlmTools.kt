@@ -2,6 +2,7 @@ package kr.kivilab.appbot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
@@ -11,6 +12,8 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.Executors
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -58,11 +61,13 @@ object A11yLlmTools {
         Triple("a11y_scroll_to", "Scroll a container (ref, default: the first scrollable) until a node with the text is visible; returns its ref.",
             target().put("text", s("Case-insensitive substring of text, content description or view id"))
                 .put("container", s("Ref of the scrollable container")).put("maxScrolls", i("default 12, max 30"))),
+        Triple("a11y_screenshot", "Screenshot of the whole screen as a PNG image (long edge at most 1280 px) so a client can confirm visually what an action did. Android 11+; Android blanks secure windows. Needs the screenshot capability of the accessibility service.",
+            JSONObject().put("maxEdge", i("Long edge in pixels, 64..1280, default 1280"))),
         Triple("ime_action", "Press the focused input's IME action (search / send / done) with ACTION_IME_ENTER (Android 11+). Returns the settled screen change.", JSONObject())
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
     val DESTRUCTIVE: Set<String> = setOf("a11y_tap", "a11y_long_press", "a11y_swipe", "a11y_scroll_to", "ime_action")
-    val READ_ONLY: Set<String> = setOf("a11y_snapshot", "a11y_wait")
+    val READ_ONLY: Set<String> = setOf("a11y_snapshot", "a11y_wait", "a11y_screenshot")
 
     /** New optional arguments added to the core's own tools (schema only; the core still answers calls that lack them). */
     private val EXTENDED_PROPS: Map<String, JSONObject> = mapOf(
@@ -570,6 +575,77 @@ object A11yLlmTools {
             return err("ime_action_failed", "The focused input did not accept ACTION_IME_ENTER.")
         }
         return after(svc, pkg, win, was, "ime_enter")
+    }
+
+    // ---- screenshot ------------------------------------------------------------------------------------------------
+
+    private fun toolResult(text: String, isError: Boolean, image: ByteArray? = null): JSONObject {
+        val content = JSONArray().put(JSONObject().put("type", "text").put("text", text))
+        if (image != null) {
+            content.put(JSONObject().put("type", "image").put("data", android.util.Base64.encodeToString(image, android.util.Base64.NO_WRAP))
+                .put("mimeType", "image/png"))
+        }
+        return JSONObject().put("content", content).put("isError", isError)
+    }
+
+    /** The whole MCP tool result for a11y_screenshot: a text part with the size and an image part (PNG, long edge <= maxEdge). */
+    fun screenshotResult(a: JSONObject): JSONObject {
+        fun fail(code: String, msg: String) = toolResult(err(code, msg).toString(), true)
+        if (Build.VERSION.SDK_INT < 30) {
+            return fail("unsupported", "a11y_screenshot needs Android 11 (API 30) or newer; this device runs API ${Build.VERSION.SDK_INT}.")
+        }
+        val svc = needService() ?: return fail("accessibility_unavailable", "The AppBot accessibility service is not running.")
+        val maxEdge = (argInt(a, "maxEdge") ?: 1280).coerceIn(64, 1280)
+        return try { shoot(svc, maxEdge) } catch (e: Exception) { fail("internal_error", e.javaClass.simpleName + ": " + (e.message ?: "")) }
+    }
+
+    @android.annotation.TargetApi(30)
+    private fun shoot(svc: AppBotA11yService, maxEdge: Int): JSONObject {
+        val latch = CountDownLatch(1)
+        val png = arrayOfNulls<ByteArray>(1)
+        val size = IntArray(2)
+        val failure = intArrayOf(0)
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            svc.takeScreenshot(android.view.Display.DEFAULT_DISPLAY, executor, object : AccessibilityService.TakeScreenshotCallback {
+                override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                    try {
+                        val hb = result.hardwareBuffer
+                        val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
+                        val soft = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                        hw?.recycle()
+                        hb.close()
+                        if (soft != null) {
+                            val longEdge = maxOf(soft.width, soft.height)
+                            val scale = if (longEdge > maxEdge) maxEdge.toFloat() / longEdge else 1f
+                            val nw = maxOf(1, (soft.width * scale).toInt()); val nh = maxOf(1, (soft.height * scale).toInt())
+                            val out = if (nw != soft.width || nh != soft.height) Bitmap.createScaledBitmap(soft, nw, nh, true) else soft
+                            val bos = ByteArrayOutputStream()
+                            out.compress(Bitmap.CompressFormat.PNG, 100, bos)
+                            png[0] = bos.toByteArray(); size[0] = out.width; size[1] = out.height
+                            if (out !== soft) out.recycle()
+                            soft.recycle()
+                        } else failure[0] = -1
+                    } catch (_: Exception) { failure[0] = -1 }
+                    latch.countDown()
+                }
+                override fun onFailure(errorCode: Int) { failure[0] = errorCode; latch.countDown() }
+            })
+            if (!latch.await(6, TimeUnit.SECONDS)) return toolResult(err("timeout", "Android did not return a screenshot within 6 s.").toString(), true)
+        } finally {
+            executor.shutdown()
+        }
+        val bytes = png[0]
+        if (bytes == null) {
+            val why = when (failure[0]) {
+                2 -> "no_screenshot_access" to "The accessibility service has no screenshot capability: re-enable the AppBot accessibility service after updating the APK."
+                3 -> "too_frequent" to "Android allows one screenshot about every 333 ms: retry shortly."
+                5, 6 -> "secure_window" to "The window blocks screenshots (secure content)."
+                else -> "screenshot_failed" to "Android refused the screenshot (code ${failure[0]})."
+            }
+            return toolResult(err(why.first, why.second).toString(), true)
+        }
+        return toolResult(JSONObject().put("ok", true).put("width", size[0]).put("height", size[1]).put("bytes", bytes.size).toString(), false, bytes)
     }
 
     // ---- dispatch --------------------------------------------------------------------------------------------------
