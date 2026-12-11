@@ -28,7 +28,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path bin | Out-Null
           dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin
           gh release download --repo kiexpert/wkappbot-sdk --pattern wkappbot-core.exe.xz --dir bin --clobber
-          & "C:\Program Files\Git\usr\bin\xz.exe" -d -f bin\wkappbot-core.exe.xz
+          bash -c 'xz -d -f bin/wkappbot-core.exe.xz'
           Get-ChildItem bin\wkappbot*.exe | Select-Object Name,Length | Format-Table | Out-String | Write-Host
       - name: Eye-first QA cases
         shell: pwsh
