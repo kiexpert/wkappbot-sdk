@@ -436,7 +436,14 @@ assert int(sys.argv[1]) not in r["displayIds"],r
   adb shell am force-stop com.kakao.talk
   adb shell am start -W --display 0 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen exact-tree
   PILOT_PROOF_DISPLAY=0
-  mcp_tool a11y_windows '{}' | inventory_validate "$PILOT_PROOF_DISPLAY"
+  # The fixture was just cold-started: its window reaches the accessibility service a moment after `am start -W`
+  # returns, so wait for it instead of asserting on the first read (PR 827/830 runs failed here with windows: []).
+  PRIMARY_VISIBLE=""
+  for _ in $(seq 1 15); do
+    if mcp_tool a11y_windows '{}' | inventory_validate "$PILOT_PROOF_DISPLAY" 2>/dev/null; then PRIMARY_VISIBLE=1; break; fi
+    sleep 1
+  done
+  [ -n "$PRIMARY_VISIBLE" ] || mcp_tool a11y_windows '{}' | inventory_validate "$PILOT_PROOF_DISPLAY"
 fi
 mcp_tool wkappbot_cli '{"args":["a11y","windows"]}' | inventory_validate "$PILOT_PROOF_DISPLAY"
 echo "PASS: guarded existing MCP CLI also inventoried the known Android fixture on display $PILOT_PROOF_DISPLAY"
