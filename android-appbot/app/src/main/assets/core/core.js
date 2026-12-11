@@ -158,3 +158,5 @@ var core = {
     return "ok";
   }
 };
+
+// core change marker: version proof only (1211b), not for merge
