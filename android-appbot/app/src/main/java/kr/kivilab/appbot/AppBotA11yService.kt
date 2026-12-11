@@ -59,7 +59,7 @@ class AppBotA11yService : AccessibilityService() {
         // button must be pressed the moment it appears, not whenever an AI next happens to call
         // a11y_tree.
         if (YoutubeSkipAd.targetPackageMatches(this, event?.packageName?.toString())) {
-            YoutubeSkipAd.maybeSkip(this, this, event?.packageName?.toString())
+            YoutubeSkipAd.maybeSkip(this, this)
         }
     }
 
@@ -220,21 +220,10 @@ class AppBotA11yService : AccessibilityService() {
      * node whose bounds contain the match's centre (an overlay container that owns the touch).
      * Returns how it was pressed ("node" | "ancestor" | "bounds") or null.
      */
-    fun clickSkipAd(pkg: String? = null): String? {
-        // Start from the window of the event's package, not the focused one: on DeX / split / freeform
-        // the active window is often another app while YouTube plays unfocused.
-        // A package can own several windows (split / freeform / another display), so try every one.
-        val roots = LinkedHashSet<AccessibilityNodeInfo>()
-        rootInActiveWindow?.let { if (pkg == null || it.packageName?.toString() == pkg) roots.add(it) }
-        if (pkg != null) for (w in allWindows()) w.root?.takeIf { it.packageName?.toString() == pkg }?.let { roots.add(it) }
-        var root: AccessibilityNodeInfo? = null
-        var found: AccessibilityNodeInfo? = null
-        for (r in roots) {
-            val h = matchNodes(r, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }.firstOrNull()
-            if (h != null) { root = r; found = h; break }
-        }
-        if (root == null || found == null) return null
-        val hit: AccessibilityNodeInfo = found
+    fun clickSkipAd(): String? {
+        val root = rootInActiveWindow ?: return null
+        val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
+            .firstOrNull() ?: return null
         if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"
         var n: AccessibilityNodeInfo? = hit.parent
         while (n != null) {
@@ -248,32 +237,10 @@ class AppBotA11yService : AccessibilityService() {
         }.firstOrNull()
         if (owner?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return "bounds"
         if (r.isEmpty) return null
-        // Never synthesize a tap on AppBot's own screens: in debug fixture mode its own package is a
-        // target, and Settings text like "광고 건너뛰기와 ..." would be tapped for real.
-        if (hit.packageName?.toString() == packageName) return null
         // Last resort: tap the node's centre with a gesture (needs canPerformGestures).
         val path = android.graphics.Path().apply { moveTo(cx.toFloat(), cy.toFloat()) }
-        val builder = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50))
-        // Tap on the display that actually holds the ad (DeX monitor), not the default one.
-        if (android.os.Build.VERSION.SDK_INT >= 30) displayIdOfRoot(root)?.let { builder.setDisplayId(it) }
-        return if (dispatchGesture(builder.build(), null, null)) "gesture" else null
-    }
-
-    /** Display id whose window list contains a window with this root's package and bounds, or null. */
-    private fun displayIdOfRoot(root: AccessibilityNodeInfo): Int? {
-        if (android.os.Build.VERSION.SDK_INT < 30) return null
-        val all = windowsOnAllDisplays
-        val rb = android.graphics.Rect(); root.getBoundsInScreen(rb)
-        for (i in 0 until all.size()) {
-            for (w in all.valueAt(i)) {
-                val wr = w.root ?: continue
-                if (wr.packageName == root.packageName) {
-                    val b = android.graphics.Rect(); wr.getBoundsInScreen(b)
-                    if (b == rb) return all.keyAt(i)
-                }
-            }
-        }
-        return null
+        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50)).build()
+        return if (dispatchGesture(gesture, null, null)) "gesture" else null
     }
 
     /** Set text on the first editable node, optionally scoped by a text/description/id match. */
