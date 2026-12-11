@@ -805,8 +805,13 @@ for i in $(seq 1 100); do
 done
 (( SKIP_AD_MATCHED )) || { echo "FAIL: skip button in an unfocused window was not pressed (shown=$SKIP_AD_SHOWN_AT_MS pressed=$SKIP_AD_PRESSED_AT_MS)"; exit 1; }
 echo "PASS: skip button pressed in an unfocused freeform window ($((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))ms after it appeared; the fixture was not focused while the button was pending: $UNFOCUSED_FOCUS)"
-adb shell am start --display 0 --windowingMode 1 -a android.settings.SETTINGS >/dev/null || true
-adb shell input keyevent KEYCODE_HOME
+# Tear the two freeform windows down so later UI steps see MainActivity alone: stop Settings, then
+# BACK closes the fixture window that inherits focus.
+adb shell am force-stop com.android.settings
+sleep 1
+adb shell input keyevent KEYCODE_BACK
+sleep 1
+adb shell settings put global enable_freeform_support 0
 
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 1
