@@ -108,6 +108,9 @@ PY
 tap_by_resid_required() {
   tap_by_resid "$1" && return 0
   echo "FAIL: resource-id not found in UI: $1" >&2
+  echo "--- diag: focus + app log ---" >&2
+  adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 >&2 || true
+  adb logcat -d -t 400 2>/dev/null | grep -E "AppBotSkip|kr\.kivilab|AndroidRuntime|FATAL|ActivityManager.*(kivilab|Process)" | tail -40 >&2 || true
   echo "--- ui.xml ---" >&2
   cat ui.xml >&2 2>/dev/null
   exit 1
@@ -682,7 +685,7 @@ echo "PASS: McpServer is still running -- the tap passed through the overlay, it
 # YouTube Skip-ad presser (first automation, step 7 of the howto): debug-fixture mode makes
 # AppBotA11yService treat ANY foreground window in this debug app as an eligible target, so the
 # press mechanic is proven without a real YouTube install. Elapsed time is measured from the
-# fixture's own launch to the button's text actually changing to "Skipped", not just from toggling
+# fixture's own launch to the button's text actually changing to "Done", not just from toggling
 # the feature on -- the "within one second" proof the owner asked for.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true
 sleep 1
@@ -810,7 +813,12 @@ tokens = json.loads(html.unescape(m.group(1))) if m else []
 matches = [t['token'] for t in tokens if t['name'] == 'proof-second']
 print(matches[0] if matches else '', end='')
 ")"
-[ -n "$TOKEN2" ] || { echo "FAIL: second named token (proof-second) not found after adding it"; exit 1; }
+[ -n "$TOKEN2" ] || {
+  echo "FAIL: second named token (proof-second) not found after adding it"
+  adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 || true
+  adb logcat -d 2>/dev/null | grep -E "AppBotSkip|AndroidRuntime|FATAL|am_kill|am_proc_died|am_crash|ANR in" | tail -40 || true
+  exit 1
+}
 echo "second named token added: proof-second"
 
 INIT_BODY='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"proof-client","version":"1.0"}}}'
@@ -1570,6 +1578,48 @@ core_expect "core B is still the running core after every refusal" "$(mcp_tool c
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
 kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
+
+# Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.
+adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null
+for i in $(seq 1 30); do
+  curl -fsS -m 2 http://127.0.0.1:8765/health 2>/dev/null | grep -q '"accessibilityServiceBound":true' && break
+  sleep 1
+done
+# Unfocused-window proof (DeX / split / freeform): the skip button appears in a window that does NOT
+# hold focus. Another app's freeform window (Settings) is launched after the fixture and takes
+# focus; the old code read rootInActiveWindow and never saw the button.
+adb shell settings put global development_settings_enabled 1
+adb shell settings put global enable_freeform_support 1
+adb shell settings put global sysui_dev_settings_force_resizable_activities_enabled 1 2>/dev/null || true
+SKIP_AD_BASE="$(skip_ad_health_times)" || { echo "FAIL: /health did not report skip-ad state before the unfocused-window proof"; exit 1; }
+read -r SKIP_AD_PREV_SHOWN_MS SKIP_AD_PREV_PRESS_MS <<< "$SKIP_AD_BASE"
+adb shell am start -W --display 0 --windowingMode 5 -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 6000
+sleep 1
+adb shell am start -W --display 0 --windowingMode 5 -a android.settings.SETTINGS >/dev/null
+sleep 1
+UNFOCUSED_FOCUS="$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep 'mCurrentFocus' | head -n 3)"
+echo "focus while the skip button is pending: $UNFOCUSED_FOCUS"
+if grep -q 'DebugSkipAdFixtureActivity' <<< "$UNFOCUSED_FOCUS"; then
+  echo "FAIL: the fixture window still has focus, so this does not prove the unfocused-window path"; exit 1
+fi
+SKIP_AD_MATCHED=0
+for i in $(seq 1 100); do
+  if SKIP_AD_TIMES="$(skip_ad_health_times)"; then
+    read -r SKIP_AD_SHOWN_AT_MS SKIP_AD_PRESSED_AT_MS <<< "$SKIP_AD_TIMES"
+    if (( SKIP_AD_SHOWN_AT_MS > SKIP_AD_PREV_SHOWN_MS &&
+          SKIP_AD_PRESSED_AT_MS > SKIP_AD_PREV_PRESS_MS &&
+          SKIP_AD_PRESSED_AT_MS >= SKIP_AD_SHOWN_AT_MS )); then
+      SKIP_AD_MATCHED=1; break
+    fi
+  fi
+  sleep 0.2
+done
+(( SKIP_AD_MATCHED )) || { echo "FAIL: skip button in an unfocused window was not pressed (shown=$SKIP_AD_SHOWN_AT_MS pressed=$SKIP_AD_PRESSED_AT_MS)"; exit 1; }
+echo "PASS: skip button pressed in an unfocused freeform window ($((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))ms after it appeared; the fixture was not focused while the button was pending: $UNFOCUSED_FOCUS)"
+# The delayed fixture finishes itself after the press; stop Settings so later UI steps see MainActivity alone.
+sleep 2
+adb shell am force-stop com.android.settings
+sleep 1
 
 # --- Post-update self-relaunch proof: no notification, MainActivity comes to the front by itself. ---
 # Leg A: overlay granted (direct start from AppReplacedReceiver). Leg B: overlay denied, a11y still on
