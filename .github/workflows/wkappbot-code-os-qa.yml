@@ -41,6 +41,7 @@ on:
       tgz_run_id: { type: string, default: '' }
       fake_net_fail: { type: string, default: '0' }
       skip_install: { type: string, default: '0' }
+      kih_ref: { description: "a wkappbot-kih branch or sha: packed ONCE on a python runner, every leg installs that tgz (empty = the registry; ignored when tgz_artifact is set)", type: string, default: '' }
   workflow_dispatch:
     inputs:
       leg: { description: "run only this leg (empty = all)", type: string, default: '' }
@@ -51,6 +52,7 @@ on:
       version: { description: "the version the tgz carries", type: string, default: '' }
       fake_net_fail: { description: "1 = fake a dead network on the first attempt, all = on every attempt (proof hooks)", type: string, default: '0' }
       skip_install: { description: "1 = skip npm i + wkappbot-code install (RED proof of the AI-CLI CASE step)", type: string, default: '0' }
+      kih_ref: { description: "a wkappbot-kih branch or sha: packed ONCE on a python runner, every leg installs that tgz (empty = the registry; ignored when tgz_artifact is set)", type: string, default: '' }
   push:
     branches: [main, 'qa/respawn-a-*', 'qa/respawn-b-*', 'qa/pystub-*', 'qa/aicli-*']
     paths:
@@ -91,8 +93,41 @@ jobs:
           if [ -n "$LEG" ]; then m="$(printf '%s' "$all" | jq -c --arg l "$LEG" '[.[] | select(.leg == $l)]')"; [ "$m" != "[]" ] || { echo "unknown leg: $LEG"; exit 1; }; fi
           echo "matrix={\"include\":$m}" >> "$GITHUB_OUTPUT"
 
+  # Pack a kih ref ONCE on a runner that has python (prepack bakes the harness with python3 by design), so the
+  # no-python Windows leg only INSTALLS the tgz and ensurePython has to acquire a python itself.
+  kihpack:
+    if: ${{ (inputs.kih_ref != '' || github.ref_name == 'qa/aicli-nopy-pack-1211b') && inputs.tgz_artifact == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      KIH_REF: ${{ inputs.kih_ref || 'claude/kih-doctor-path-1211a' }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ env.KIH_REF }}
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          path: kih
+          fetch-depth: 1
+      - name: npm pack wkappbot-code from that ref
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/kihpack"
+          (cd kih/wkappbot-code && npm pack --pack-destination "$RUNNER_TEMP/kihpack")
+          ls -la "$RUNNER_TEMP/kihpack"
+          echo "packed wkappbot-code from the kih ref at $(git -C kih rev-parse --short HEAD)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kihpack-tgz
+          path: ${{ runner.temp }}/kihpack/*.tgz
+          if-no-files-found: error
+
   qa:
-    needs: plan
+    needs: [plan, kihpack]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.kihpack.result == 'success' || needs.kihpack.result == 'skipped') }}
     permissions:
       contents: read
       actions: write   # a leg on a bad network dispatches a fresh run of itself (GITHUB_TOKEN may start workflow_dispatch)
@@ -106,6 +141,7 @@ jobs:
       run:
         shell: bash
     env:
+      KIH_PACKED: ${{ needs.kihpack.result == 'success' && '1' || '0' }}
       FAKE_NET_FAIL: ${{ ((inputs.fake_net_fail == 'all') || (startsWith(github.ref_name, 'qa/respawn-b-') && matrix.leg == 'linux-x64') || (((inputs.fake_net_fail == '1') || (startsWith(github.ref_name, 'qa/respawn-a-') && matrix.leg == 'linux-x64')) && (inputs.respawn == '' || inputs.respawn == '0'))) && '1' || '0' }}
     steps:
       - uses: actions/checkout@v4
@@ -176,6 +212,12 @@ jobs:
           run-id: ${{ inputs.tgz_run_id }}
           github-token: ${{ github.token }}
 
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4  (a kih ref packed once on the python job)
+        if: env.KIH_PACKED == '1' && env.NET_DOWN != '1'
+        with:
+          name: kihpack-tgz
+          path: ${{ runner.temp }}/kihpack
+
       - name: npm i -g wkappbot-code (packed tgz before publish, else the registry)
         id: npmi
         if: env.NET_DOWN != '1' && inputs.skip_install != '1' && !contains(github.event.head_commit.message, '[skip-install]')
@@ -191,6 +233,8 @@ jobs:
             esac
             core="$(ls "$RUNNER_TEMP"/tgz/core/wkappbot-core-"$plat"-*.tgz 2>/dev/null | head -1 || true)"
             if [ -n "$core" ]; then echo "installing the PACKED core too: $(basename "$core")"; fi
+          elif [ "$KIH_PACKED" = 1 ]; then
+            src="$(ls "$RUNNER_TEMP"/kihpack/*.tgz | head -1)"; echo "installing the kih-ref tgz packed once on the python job: $(basename "$src")"
           fi
           npm i -g "$src" $core 2>&1 | tee "$RUNNER_TEMP/npm-install.log"; rc=${PIPESTATUS[0]}
           echo "npm install rc=$rc"; [ "$rc" = 0 ] || exit "$rc"
@@ -214,6 +258,19 @@ jobs:
           fi
           wkappbot-code install $EXTRA 2>&1 | tee "$RUNNER_TEMP/install.log"; rc=${PIPESTATUS[0]}
           echo "install rc=$rc"; exit $rc
+
+      - name: win-x64-nopy must have acquired its own python (OK python 3.x, winget or the embeddable zip)
+        if: matrix.mode == 'nopy' && env.NET_DOWN != '1' && steps.inst.outcome == 'success'
+        run: |
+          set +e
+          line="$(cat "$RUNNER_TEMP/npm-install.log" "$RUNNER_TEMP/install.log" "$RUNNER_TEMP/first-run.log" "$HOME/.wkappbot-code/postinstall.log" 2>/dev/null | grep -m1 -E 'OK python 3\.')"
+          echo "python acquire line: ${line:-none}"
+          if [ -z "$line" ]; then
+            echo "CASE nopy-python-acquire FAIL no 'OK python 3.' line in the install logs:"
+            cat "$RUNNER_TEMP/install.log" "$HOME/.wkappbot-code/postinstall.log" 2>/dev/null | grep -iE 'python|winget|embed' | head -10
+            exit 1
+          fi
+          printf '%s\n' "$line" | grep -iqE 'winget|embed|\.wk-harness' && echo "CASE nopy-python-acquire PASS via: $line" || echo "CASE nopy-python-acquire PASS (road not named on the line): $line"
 
       - name: Was the install failure the network? (5xx / unreachable downloads respawn the leg)
         if: failure() && env.NET_DOWN != '1' && (steps.npmi.outcome == 'failure' || steps.inst.outcome == 'failure')
