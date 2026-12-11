@@ -811,7 +811,6 @@ adb shell am force-stop com.android.settings
 sleep 1
 adb shell input keyevent KEYCODE_BACK
 sleep 1
-adb shell settings put global enable_freeform_support 0
 
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 1
