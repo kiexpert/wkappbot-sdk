@@ -529,6 +529,10 @@ class McpServer : Service() {
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
+            if (argv.take(2) == listOf("git", "actions")) {
+                val reply = PublicSdkActions.call(argv)
+                return textResult(reply.toString(), !reply.optBoolean("ok"))
+            }
             if (argv.firstOrNull() == "git" &&
                 argv.getOrNull(1) in setOf("branch-create", "file-write", "file-edit", "commit", "push")) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth) {
