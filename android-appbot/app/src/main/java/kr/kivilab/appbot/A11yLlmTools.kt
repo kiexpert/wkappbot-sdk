@@ -273,6 +273,13 @@ object A11yLlmTools {
 
     // ---- gestures --------------------------------------------------------------------------------------------------
 
+    /** False while a11y_config.xml keeps canPerformGestures="false" (the shipped default): coordinate gestures are unavailable then. */
+    private fun gesturesEnabled(svc: AccessibilityService): Boolean =
+        (svc.serviceInfo?.capabilities ?: 0) and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES != 0
+
+    private fun gesturesDisabledError() = err("gestures_disabled",
+        "Coordinate gestures are switched off in this build (canPerformGestures=false). Use a11y_click with a ref, or a11y_scroll.")
+
     private fun runGesture(svc: AccessibilityService, path: Path, durationMs: Long): Boolean {
         val done = AtomicBoolean(false)
         val latch = CountDownLatch(1)
@@ -433,6 +440,7 @@ object A11yLlmTools {
         val was = before(resolveRoot(svc, pkg, win))
         val how: String = if (long && node != null && node.isLongClickable && node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) "node"
         else {
+            if (!gesturesEnabled(svc)) return gesturesDisabledError()
             val ok = if (long) runGesture(svc, Path().apply { moveTo(x.toFloat(), y.toFloat()) }, 700) else tapAt(svc, x.toFloat(), y.toFloat())
             if (!ok) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
             "gesture"
@@ -467,6 +475,7 @@ object A11yLlmTools {
         if (!inDisplay(svc, x1, y1) || !inDisplay(svc, x2, y2)) return err("out_of_display", "The swipe leaves the display.")
         val was = before(resolveRoot(svc, pkg, win))
         val path = Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }
+        if (!gesturesEnabled(svc)) return gesturesDisabledError()
         if (!runGesture(svc, path, dur)) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
         return after(svc, pkg, win, was, "gesture")
     }

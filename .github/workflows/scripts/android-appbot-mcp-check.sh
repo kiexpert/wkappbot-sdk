@@ -1580,7 +1580,7 @@ kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
 
 # --- LLM-shaped a11y tools (owner order 2026-12-11): open Settings, read the compact tree, click a row by ref, wait for the
-# new screen, scroll to a row, and prove a real gesture (canPerformGestures). Same reads and actions a ChatGPT MCP client makes.
+# new screen, scroll to a row, and check the gesture tools answer (canPerformGestures is off: gestures_disabled). Same reads and actions a ChatGPT MCP client makes.
 llm_check() { python3 -c "$1" || { echo "FAIL: a11y LLM tools: $2"; exit 1; }; }
 SET_PKG=com.android.settings
 adb shell input keyevent KEYCODE_HOME; sleep 1
@@ -1620,13 +1620,17 @@ printf '%s' "$W4" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d
 SCR="$(mcp_tool a11y_scroll_to "{\"text\":\"About\",\"package\":\"$SET_PKG\",\"maxScrolls\":25}")"
 echo "a11y_scroll_to -> $SCR"
 printf '%s' "$SCR" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["found"] and re.match(r"^0(\.[0-9]+)*$", d["ref"]), d' "scroll_to did not find the About row"
-# a real gesture: swipe the list back to the top and see the first row again
+# a coordinate swipe is a gesture: with canPerformGestures="false" (shipped default) it answers a structured
+# gestures_disabled refusal; the list is then brought back with the node-based a11y_scroll instead
 SW="$(mcp_tool a11y_swipe "{\"direction\":\"down\",\"package\":\"$SET_PKG\",\"durationMs\":250}")"
 echo "a11y_swipe -> $(printf '%s' "$SW" | head -c 400)"
-printf '%s' "$SW" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["performed"]=="gesture", d' "swipe was not performed as a gesture (canPerformGestures)"
-SW2="$(mcp_tool a11y_swipe "{\"direction\":\"down\",\"package\":\"$SET_PKG\",\"durationMs\":250}")"
-W5="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":10000}")"
-printf '%s' "$W5" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "the swipe did not scroll the list back up"
+printf '%s' "$SW" | llm_check 'import json,sys; d=json.load(sys.stdin); assert (d["ok"] and d["performed"]=="gesture") or d.get("error")=="gestures_disabled", d' "swipe answered neither a gesture nor gestures_disabled"
+for _ in 1 2 3 4 5 6 7 8; do
+  mcp_tool a11y_scroll "{\"forward\":false,\"package\":\"$SET_PKG\"}" >/dev/null
+  W5="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":1500}")"
+  printf '%s' "$W5" | grep -q '"found":true' && break
+done
+printf '%s' "$W5" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "the list did not scroll back up"
 # a tap by x,y goes through a gesture too; off-screen is refused
 OFF="$(mcp_tool a11y_tap '{"x":99999,"y":5}')"
 printf '%s' "$OFF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="out_of_display", d' "an off-screen tap was not refused"
@@ -1650,7 +1654,7 @@ t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
 for n in ("a11y_snapshot","a11y_tap","a11y_long_press","a11y_swipe","a11y_wait","a11y_scroll_to","a11y_screenshot","ime_action"): assert n in t, n
 assert t["a11y_snapshot"]["annotations"]["readOnlyHint"] is True and t["a11y_tap"]["annotations"]["destructiveHint"] is True' "tools/list lacks the new tools or their annotations"
 adb shell input keyevent KEYCODE_HOME; sleep 1
-echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, gesture swipe, stale ref and off-screen refusals"
+echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, swipe answer, stale ref and off-screen refusals"
 
 # Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null

@@ -368,7 +368,7 @@ Added for MCP clients such as ChatGPT. They work on any window of any app (not o
 | `a11y_snapshot` | One window as a compact tree: one line per labelled or actionable node, `<ref> <Class> "text" desc=... id=... flags [l,t,r,b]`. Flags: `c` click, `L` longclick, `e` editable, `s` scrollable, `chk=1/0`, `sel`, `foc`, `dis`, `pw`. `compact:false` gives nested JSON with refs and only non-default state fields. Password text is never returned. |
 | `a11y_click` + `ref` / `nth` / `exact` / `package` / `windowId` | Click exactly the node the client read (ref), or the nth match, with one click ladder: the node, its clickable ancestor, the smallest clickable container holding its centre, then a real tap. |
 | `a11y_type` + `ref` | `ACTION_SET_TEXT`, else focus then `SET_TEXT`, else the AppBot keyboard. Never into a password field. |
-| `a11y_tap`, `a11y_long_press`, `a11y_swipe` | Real gestures (`canPerformGestures` is now on) at a node (`ref`), at x,y, or by direction. Refused outside the display. |
+| `a11y_tap`, `a11y_long_press`, `a11y_swipe` | Gestures at a node (`ref`), at x,y, or by direction. Refused outside the display. `canPerformGestures` is currently off in this build, so a coordinate gesture answers `gestures_disabled` (a long press on a node still works through the node action); use `a11y_click` with a `ref`. |
 | `a11y_wait` | Wait until a text appears, or with `gone:true` disappears. |
 | `a11y_scroll_to` | Scroll a container until a text is visible, return its ref. |
 | `a11y_screenshot` | The whole screen as a PNG MCP image (long edge at most 1280 px) so a client can confirm visually what an action did. Android 11+ (`takeScreenshot`; an older device gets a clear `unsupported` error); Android blanks secure windows. Uses the `canTakeScreenshot` service capability. |
@@ -377,4 +377,4 @@ Added for MCP clients such as ChatGPT. They work on any window of any app (not o
 
 A ref is the child-index path from the window root (`0.3.1`). It names a position in the tree the client just read: an action on a ref that no longer exists answers `stale_ref`, never a different node. Every action waits for the screen to settle (about 300 ms without an accessibility event, at most 2 s) and returns the change: an added/removed diff on the same window, the new compact tree when the window changed.
 
-`canPerformGestures` is a service capability: after updating the APK, Android may ask for the accessibility service to be turned off and on again before gestures work.
+`canPerformGestures` is a service capability that is off for now (its effect on the emulator proof is unproven); once enabled, after updating the APK, Android may ask for the accessibility service to be turned off and on again before gestures work.
