@@ -1,0 +1,157 @@
+name: Android standalone Node/npm QA
+on:
+  push:
+    branches: [dot/qa-android-node]
+    paths: [.github/workflows/android-node-standalone-qa.yml]
+permissions:
+  contents: read
+jobs:
+  node-npm-api34:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare pinned inputs
+        run: |
+          mkdir -p "$RUNNER_TEMP/node-qa"
+          curl -fLsS --retry 3 https://nodejs.org/dist/v22.24.0/node-v22.24.0.tar.xz -o "$RUNNER_TEMP/node-qa/node-v22.24.0.tar.xz"
+          sdkmanager 'ndk;27.2.12479018' 'platform-tools' 'emulator' 'system-images;android-34;default;x86_64'
+      - name: Cross-build exact Node source for Android x86_64 API 26
+        run: |
+          cd "$RUNNER_TEMP/node-qa"
+          cat > build.sh <<'BUILD_SCRIPT'
+          #!/usr/bin/env bash
+          # Reproducible compile probe. No APK, external publishing, or device mutation.
+          set -euo pipefail
+          archive="$(realpath "${1:?path to official node-v22.24.0.tar.xz}")"
+          ndk="$(realpath "${2:?path to NDK r27.2.12479018}")"
+          out="$(realpath -m "${3:?empty or previously used output directory}")"
+          abi="${4:-x86_64}"
+          api="${ANDROID_API:-26}"
+          case "$abi" in
+            x86_64) triple=x86_64-linux-android; machine='X86-64' ;;
+            arm64) triple=aarch64-linux-android; machine='AArch64' ;;
+            *) echo 'Choose x86_64 or arm64' >&2; exit 2 ;;
+          esac
+          [[ "$api" =~ ^[0-9]+$ ]] && (( api >= 26 ))
+          grep -Eq '^Pkg.Revision[[:space:]]*=[[:space:]]*27\.2\.12479018$' "$ndk/source.properties"
+          test -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/${triple}${api}-clang++"
+          echo "96126a642227a60dc2c2b30d8ded771141da9e126903618e6ce2a6ac6d452102  $archive" | sha256sum -c -
+
+          mkdir -p "$out"
+          exec 9>"$out/build.lock"
+          flock -n 9
+          state="node-v22.24.0 $ndk $abi $api"
+          if [[ -e "$out/source-key" ]]; then
+            test "$(cat "$out/source-key")" = "$state"
+          else
+            test ! -e "$out/node-v22.24.0"
+            tar -xJf "$archive" -C "$out"
+            printf '%s\n' "$state" >"$out/source-key"
+          fi
+          cd "$out/node-v22.24.0"
+          if [[ ! -f "$out/configure-passed" ]]; then
+            ./android-configure "$ndk" "$api" "$abi"
+            test -s out/Makefile
+            touch "$out/configure-passed"
+          fi
+
+          # Upstream configure otherwise points the generator binaries at the target
+          # NDK. These run during the build and must use the native host compiler.
+          make -j"${JOBS:-4}" CC.host="$(command -v gcc)" CXX.host="$(command -v g++)" LINK.host="$(command -v g++)"
+          candidate=out/Release/node
+          test -x "$candidate"
+          headers="$(readelf -hW "$candidate")"
+          segments="$(readelf -lW "$candidate")"
+          grep -q "$machine" <<<"$headers"
+          grep -q 'interpreter: /system/bin/linker64]' <<<"$segments"
+          sha256sum "$candidate"
+          echo "Verified ELF headers only; run offline-android-smoke.sh on a disposable emulator before claiming execution."
+          BUILD_SCRIPT
+          bash build.sh node-v22.24.0.tar.xz "$ANDROID_HOME/ndk/27.2.12479018" build x86_64 > compile.log 2>&1 || { tail -100 compile.log; exit 1; }
+          tail -4 compile.log
+      - name: Exercise Node and npm on disposable Android API 34
+        run: |
+          cd "$RUNNER_TEMP/node-qa"
+          cat > smoke.sh <<'SMOKE_SCRIPT'
+          #!/usr/bin/env bash
+          # This tests the exact Bionic executable on a disposable local Android VM.
+          # It does not test APK integration, SAF, app UID isolation, or a physical phone.
+          set -euo pipefail
+          : "${ADB:?set ADB to the SDK platform-tools/adb binary}"
+          serial="${1:?pass a disposable local emulator serial}"
+          node="${2:?pass the candidate Android Node executable}"
+          npm="${3:?pass the verified npm directory}"
+          [[ "$serial" =~ ^emulator-[0-9]+$ ]]
+          test -x "$node" && test -f "$npm/bin/npm-cli.js"
+          readelf -lW "$node" | grep -q 'interpreter: /system/bin/linker64]'
+          readelf -hW "$node" | grep -Eq 'Machine:.*(X86-64|AArch64)'
+          adb() { "$ADB" -s "$serial" "$@"; }
+          test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          if [[ "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = x86_64 ]]; then
+            readelf -hW "$node" | grep -q 'X86-64'
+          else
+            test "$(adb shell getprop ro.product.cpu.abi | tr -d '\r')" = arm64-v8a
+            readelf -hW "$node" | grep -q 'AArch64'
+          fi
+
+          qadir="$(mktemp -d)"
+          remote=''
+          cleanup() {
+            if [[ "$remote" =~ ^/data/local/tmp/wk-node-smoke\.[[:alnum:]]+$ ]]; then
+              adb shell rm -rf "$remote" >/dev/null 2>&1 || true
+            fi
+            rm -rf -- "$qadir"
+          }
+          trap cleanup EXIT
+          remote="$(adb shell mktemp -d /data/local/tmp/wk-node-smoke.XXXXXXXX | tr -d '\r')"
+          [[ "$remote" =~ ^/data/local/tmp/wk-node-smoke\.[[:alnum:]]+$ ]]
+          mkdir -p "$qadir/pkg/package"
+          cat >"$qadir/pkg/package/package.json" <<'EOF'
+          {"name":"wk-node-fixture","version":"1.0.0","main":"index.js","scripts":{"postinstall":"node -e \"require('fs').writeFileSync('must-not-run','yes')\""}}
+          EOF
+          printf 'module.exports = 42;\n' >"$qadir/pkg/package/index.js"
+          printf '{"name":"wk-android-smoke","version":"1.0.0","private":true}\n' >"$qadir/package.json"
+          tar -C "$qadir/pkg" -czf "$qadir/fixture.tgz" package
+          adb push "$node" "$remote/node"
+          adb push "$npm" "$remote/npm"
+          adb push "$qadir/fixture.tgz" "$remote/fixture.tgz"
+          adb push "$qadir/package.json" "$remote/package.json"
+          adb shell sh -s -- "$remote" <<'ANDROID'
+          set -eu
+          cd "$1"
+          chmod 700 ./node
+          mkdir -p home cache alpha beta
+          export HOME="$1/home" PATH="$1:/system/bin"
+          test "$(./node --version)" = v22.24.0
+          test "$(./node ./npm/bin/npm-cli.js --version)" = 10.9.9
+          cp package.json alpha/package.json
+          cp package.json beta/package.json
+          cd alpha
+          ../node ../npm/bin/npm-cli.js --cache "$1/cache" --offline --ignore-scripts --no-audit --no-fund install ../fixture.tgz
+          test "$(../node -p "require('wk-node-fixture')")" = 42
+          test -f package-lock.json
+          test ! -e node_modules/wk-node-fixture/must-not-run
+          test ! -e ../beta/node_modules
+          test ! -e ../npm/package-lock.json
+          printf 'PASS: Android Node 22.24.0 and npm 10.9.9 offline install (emulator shell only)\n'
+          ANDROID
+          SMOKE_SCRIPT
+          test -e /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          echo no | avdmanager create avd -f -n wk-node-qa -k 'system-images;android-34;default;x86_64'
+          export ADB="$ANDROID_HOME/platform-tools/adb"
+          "$ANDROID_HOME/emulator/emulator" -avd wk-node-qa -port 5560 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          emu=$!
+          trap 'kill "$emu" 2>/dev/null || true' EXIT
+          timeout 100 "$ADB" -s emulator-5560 wait-for-device
+          ready=''
+          for n in {1..100}; do
+            if [[ "$(timeout 5 "$ADB" -s emulator-5560 shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then ready=1; break; fi
+            sleep 3
+          done
+          if [[ "$ready" != 1 ]]; then tail -100 emulator.log; exit 1; fi
+          bash smoke.sh emulator-5560 "$PWD/build/node-v22.24.0/out/Release/node" "$PWD/build/node-v22.24.0/deps/npm"
