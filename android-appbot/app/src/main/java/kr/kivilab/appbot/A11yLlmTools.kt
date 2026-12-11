@@ -552,9 +552,15 @@ object A11yLlmTools {
             if (scrolls >= max) return JSONObject().put("ok", false).put("found", false).put("scrolls", scrolls)
                 .put("error", "not_found").put("message", "\"$q\" was not visible after $scrolls scrolls.")
             val cref = argStr(a, "container")
-            val container = if (cref != null) nodeAt(root, cref) ?: return staleRef(cref) else firstScrollable(root)
-                ?: return err("no_scrollable", "No scrollable node in that window.")
-            if (!container.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)) {
+            val moved = if (cref != null) (nodeAt(root, cref) ?: return staleRef(cref)).performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            else {
+                // A window can hold several scrollable nodes (a toolbar scroller, then the list): try each, outermost first.
+                val all = ArrayList<AccessibilityNodeInfo>()
+                walk(root, 2500) { _, n -> if (n.isScrollable && n.isVisibleToUser) all.add(n); true }
+                if (all.isEmpty()) return err("no_scrollable", "No scrollable node in that window.")
+                all.any { it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }
+            }
+            if (!moved) {
                 return JSONObject().put("ok", false).put("found", false).put("scrolls", scrolls)
                     .put("error", "end_of_list").put("message", "Reached the end of the container without finding \"$q\".")
             }
