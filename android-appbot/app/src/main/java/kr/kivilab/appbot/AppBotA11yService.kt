@@ -248,6 +248,9 @@ class AppBotA11yService : AccessibilityService() {
         }.firstOrNull()
         if (owner?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return "bounds"
         if (r.isEmpty) return null
+        // Never synthesize a tap on AppBot's own screens: in debug fixture mode its own package is a
+        // target, and Settings text like "광고 건너뛰기와 ..." would be tapped for real.
+        if (hit.packageName?.toString() == packageName) return null
         // Last resort: tap the node's centre with a gesture (needs canPerformGestures).
         val path = android.graphics.Path().apply { moveTo(cx.toFloat(), cy.toFloat()) }
         val builder = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50))
