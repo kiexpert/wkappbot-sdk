@@ -61,7 +61,7 @@ internal static partial class AppBotPipe
     }
 
     /// <summary>null = looks like a complete PE exe; "busy" = a writer still has it open; otherwise the reason it is rejected.</summary>
-    private static string? CheckExe(string path)
+    internal static string? CheckExe(string path)
     {
         try
         {
