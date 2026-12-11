@@ -59,7 +59,7 @@ class AppBotA11yService : AccessibilityService() {
         // button must be pressed the moment it appears, not whenever an AI next happens to call
         // a11y_tree.
         if (YoutubeSkipAd.targetPackageMatches(this, event?.packageName?.toString())) {
-            YoutubeSkipAd.maybeSkip(this, this)
+            YoutubeSkipAd.maybeSkip(this, this, event?.packageName?.toString())
         }
     }
 
@@ -220,10 +220,29 @@ class AppBotA11yService : AccessibilityService() {
      * node whose bounds contain the match's centre (an overlay container that owns the touch).
      * Returns how it was pressed ("node" | "ancestor" | "bounds") or null.
      */
-    fun clickSkipAd(): String? {
-        val root = rootInActiveWindow ?: return null
+    /**
+     * Root of [pkg]'s window for the skip search: the active window when it is that package, else the first
+     * APPLICATION window of that package on any display. Only application windows are read: fetching the root
+     * of the keyboard or system windows on every event disturbed typing in the emulator proof.
+     */
+    private fun skipAdRootOf(pkg: String): AccessibilityNodeInfo? {
+        val active = rootInActiveWindow
+        if (active?.packageName?.toString() == pkg) return active
+        for (w in allWindows()) {
+            if (w.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val r = w.root ?: continue
+            if (r.packageName?.toString() == pkg) return r
+        }
+        return null
+    }
+
+    fun clickSkipAd(pkg: String? = null): String? {
+        // Start from the window of the event's package, not the focused one: on DeX / split / freeform
+        // the active window is often another app while YouTube plays unfocused.
+        val root = (pkg?.let { skipAdRootOf(it) } ?: rootInActiveWindow) ?: return null
         val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
             .firstOrNull() ?: return null
+        android.util.Log.i("AppBotSkip", "skip candidate in ${root.packageName} text=${hit.text} desc=${hit.contentDescription} id=${hit.viewIdResourceName} active=${rootInActiveWindow?.packageName}")
         if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"
         var n: AccessibilityNodeInfo? = hit.parent
         while (n != null) {
@@ -237,10 +256,32 @@ class AppBotA11yService : AccessibilityService() {
         }.firstOrNull()
         if (owner?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return "bounds"
         if (r.isEmpty) return null
+        // Never synthesize a tap on AppBot's own screens: in debug fixture mode its own package is a
+        // target, and Settings text like "광고 건너뛰기와 ..." would be tapped for real.
+        if (hit.packageName?.toString() == packageName) return null
         // Last resort: tap the node's centre with a gesture (needs canPerformGestures).
         val path = android.graphics.Path().apply { moveTo(cx.toFloat(), cy.toFloat()) }
-        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50)).build()
-        return if (dispatchGesture(gesture, null, null)) "gesture" else null
+        val builder = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50))
+        // Tap on the display that actually holds the ad (DeX monitor), not the default one.
+        if (android.os.Build.VERSION.SDK_INT >= 30) displayIdOfRoot(root)?.let { builder.setDisplayId(it) }
+        return if (dispatchGesture(builder.build(), null, null)) "gesture" else null
+    }
+
+    /** Display id whose window list contains a window with this root's package and bounds, or null. */
+    private fun displayIdOfRoot(root: AccessibilityNodeInfo): Int? {
+        if (android.os.Build.VERSION.SDK_INT < 30) return null
+        val all = windowsOnAllDisplays
+        val rb = android.graphics.Rect(); root.getBoundsInScreen(rb)
+        for (i in 0 until all.size()) {
+            for (w in all.valueAt(i)) {
+                val wr = w.root ?: continue
+                if (wr.packageName == root.packageName) {
+                    val b = android.graphics.Rect(); wr.getBoundsInScreen(b)
+                    if (b == rb) return all.keyAt(i)
+                }
+            }
+        }
+        return null
     }
 
     /** Set text on the first editable node, optionally scoped by a text/description/id match. */
