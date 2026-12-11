@@ -67,16 +67,12 @@ object KakaoTools {
             val id = vdisplay?.display?.displayId ?: throw IllegalStateException("virtual display has no id")
             val opts = ActivityOptions.makeBasic().setLaunchDisplayId(id)
             ctx.startActivity(launch, opts.toBundle())
-            val svc = AppBotA11yService.instance
-            var seen: Int? = null
-            for (i in 0 until 12) {
-                Thread.sleep(500)
-                seen = svc?.displayOfPackage(PKG)
-                if (seen != null) break
+            val seen = awaitKakaoDisplay(id, 12, { Thread.sleep(500) }) {
+                AppBotA11yService.instance?.displaysOfPackage(PKG).orEmpty()
             }
-            if (seen != null && seen == id) return JSONObject().put("ok", true).put("offscreen", true).put("displayId", id).toString()
-            refused = if (seen == null) "launch accepted for display $id but the Accessibility service sees no $PKG window on any display"
-            else "launch accepted for display $id but the $PKG window is on display $seen"
+            if (id in seen) return JSONObject().put("ok", true).put("offscreen", true).put("displayId", id).toString()
+            refused = if (seen.isEmpty()) "launch accepted for display $id but the Accessibility service sees no $PKG window on any display"
+            else "launch accepted for display $id but $PKG is only exposed on displays ${seen.sorted()}"
         } catch (e: Exception) {
             refused = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(1500)
         }
