@@ -151,12 +151,17 @@ partial class Program
         // Trigger on: core exe replaced at original path (Eye rename-swap or external overwrite)
         fsw.Created += OnFswEvent;
         fsw.Changed += OnFswEvent;
+        fsw.Renamed += OnFswEvent;
+        var _newStaged = 0; // 1 = wkappbot-core.new.exe was written/renamed in: promote it (checked, with a .bak) before the swap
         void OnFswEvent(object? _, FileSystemEventArgs e)
         {
             var fn = e.Name ?? "";
             // Detect: core exe was replaced at original path (Eye did rename-swap, or external tool replaced it)
             bool isCoreReplaced = string.Equals(System.IO.Path.GetFullPath(e.FullPath), System.IO.Path.GetFullPath(core), StringComparison.OrdinalIgnoreCase);
-            if (!isCoreReplaced) return;
+            // ...or an installer staged wkappbot-core.new.exe next to it
+            bool isNewStaged = string.Equals(System.IO.Path.GetFullPath(e.FullPath), System.IO.Path.GetFullPath(newExePath), StringComparison.OrdinalIgnoreCase);
+            if (!isCoreReplaced && !isNewStaged) return;
+            if (isNewStaged) System.Threading.Interlocked.Exchange(ref _newStaged, 1);
             // Debounce: 500ms after last event
             _fswDebounce?.Dispose();
             _fswDebounce = new System.Threading.Timer(_ =>
@@ -169,6 +174,11 @@ partial class Program
                         Console.Error.WriteLine("[HOT-SWAP] admin endpoint active -- deferring normal core swap");
                         return;
                     }
+                }
+                if (System.Threading.Interlocked.Exchange(ref _newStaged, 0) == 1 && System.IO.File.Exists(newExePath))
+                {
+                    // Staged by an installer: promote it only when it is a complete exe (corrupt or still being written: no swap, old Core stays).
+                    if (AppBotPipe.PromoteNewExeIfPending(core)) Console.Error.WriteLine("[HOT-SWAP] wkappbot-core.new.exe promoted (old kept as .bak)");
                 }
                 var currentSwapStamp = System.IO.File.Exists(core) ? System.IO.File.GetLastWriteTimeUtc(core).Ticks.ToString() : string.Empty;
                 if (currentSwapStamp.Length == 0)
