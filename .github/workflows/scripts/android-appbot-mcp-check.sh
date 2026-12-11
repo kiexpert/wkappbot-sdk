@@ -806,7 +806,12 @@ tokens = json.loads(html.unescape(m.group(1))) if m else []
 matches = [t['token'] for t in tokens if t['name'] == 'proof-second']
 print(matches[0] if matches else '', end='')
 ")"
-[ -n "$TOKEN2" ] || { echo "FAIL: second named token (proof-second) not found after adding it"; exit 1; }
+[ -n "$TOKEN2" ] || {
+  echo "FAIL: second named token (proof-second) not found after adding it"
+  adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 || true
+  adb logcat -d 2>/dev/null | grep -E "AppBotSkip|AndroidRuntime|FATAL|am_kill|am_proc_died|am_crash|ANR in" | tail -40 || true
+  exit 1
+}
 echo "second named token added: proof-second"
 
 INIT_BODY='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"proof-client","version":"1.0"}}}'
