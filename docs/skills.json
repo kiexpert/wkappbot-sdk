@@ -6914,28 +6914,6 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Haiku%20Reflection%20Ref%20(T3)%3A%20recent%20dated%20incidents&label=daily"
   },
   {
-    "id": "haiku-root-first-line",
-    "title": "Haiku ROOT first-line imperatives (8 short rules)",
-    "desc": "The 8 short rules a small-model ROOT or sector must open with. Each step is under 300 chars so the reader never truncates it. Heal and tune with reflection-heal.",
-    "tags": [
-      "haiku",
-      "reflex",
-      "root",
-      "sector",
-      "first-line",
-      "하이쿠",
-      "반사신경",
-      "첫줄",
-      "토큰주머니"
-    ],
-    "repo": "kiexpert/wkappbot-sdk",
-    "command": "wkappbot skill run haiku-root-first-line",
-    "status": "public",
-    "sourcePath": "skills/wkappbot-workflow/haiku-root-first-line.skill.json",
-    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-workflow/haiku-root-first-line.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Haiku%20ROOT%20first-line%20imperatives%20(8%20short%20rules)&label=daily"
-  },
-  {
     "id": "haiku-sandbox-problem-solving",
     "title": "Haiku Sandbox Problem Solving Pattern",
     "desc": "T1 core. Sonnet architects, Haiku prototypes in safe sandbox, wkcodex applies to production. Never let Haiku touch original source directly.",
