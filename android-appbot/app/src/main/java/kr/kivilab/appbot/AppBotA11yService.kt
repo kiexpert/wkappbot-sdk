@@ -220,32 +220,12 @@ class AppBotA11yService : AccessibilityService() {
      * node whose bounds contain the match's centre (an overlay container that owns the touch).
      * Returns how it was pressed ("node" | "ancestor" | "bounds") or null.
      */
-    private var lastWindowScanMs = 0L
-    private val SKIP_SCAN_MIN_MS = 150L
-
     fun clickSkipAd(pkg: String? = null): String? {
         // Start from the window of the event's package, not the focused one: on DeX / split / freeform
         // the active window is often another app while YouTube plays unfocused.
-        // A package can own several windows (split / freeform / another display), so try every one.
-        val roots = LinkedHashSet<AccessibilityNodeInfo>()
-        val active = rootInActiveWindow
-        active?.let { if (pkg == null || it.packageName?.toString() == pkg) roots.add(it) }
-        // Fetching every window's root is heavy Binder work and this runs on each accessibility event, so
-        // only look beyond the active window when it belongs to ANOTHER app (the unfocused-window case),
-        // and at most every SKIP_SCAN_MIN_MS.
-        val now = android.os.SystemClock.uptimeMillis()
-        if (pkg != null && active?.packageName?.toString() != pkg && now - lastWindowScanMs >= SKIP_SCAN_MIN_MS) {
-            lastWindowScanMs = now
-            for (w in allWindows()) w.root?.takeIf { it.packageName?.toString() == pkg }?.let { roots.add(it) }
-        }
-        var root: AccessibilityNodeInfo? = null
-        var found: AccessibilityNodeInfo? = null
-        for (r in roots) {
-            val h = matchNodes(r, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }.firstOrNull()
-            if (h != null) { root = r; found = h; break }
-        }
-        if (root == null || found == null) return null
-        val hit: AccessibilityNodeInfo = found
+        val root = (pkg?.let { rootOfPackage(it) } ?: rootInActiveWindow) ?: return null
+        val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
+            .firstOrNull() ?: return null
         if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"
         var n: AccessibilityNodeInfo? = hit.parent
         while (n != null) {
