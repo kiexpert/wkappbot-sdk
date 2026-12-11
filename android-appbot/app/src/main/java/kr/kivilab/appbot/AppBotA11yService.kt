@@ -53,6 +53,7 @@ class AppBotA11yService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        A11yLlmTools.noteEvent()
         youtubeRotation.onEvent(event)
         // Tree is read on demand by the MCP server; no event caching here.
         // Skip-ad is the one thing driven by the event stream itself, not polled on demand: the

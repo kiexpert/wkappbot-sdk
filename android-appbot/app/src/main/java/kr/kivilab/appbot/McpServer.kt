@@ -461,6 +461,8 @@ class McpServer : Service() {
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
                 .forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             if (AccessibilityImeStatus.NAME !in have) arr.put(imeStatusTool)
+            A11yLlmTools.extendSchemas(arr)
+            A11yLlmTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) }
             return arr
         } }
         return JSONArray().put(inventory).put(windowTree)
@@ -494,6 +496,18 @@ class McpServer : Service() {
             .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> BrowserTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> KakaoTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> A11yLlmTools.extendSchemas(arr) }
+            .also { arr -> A11yLlmTools.TOOLS.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) } }
+    }
+
+    /** Annotations for the LLM-oriented a11y tools: read-only for snapshot/wait, destructive for every action. */
+    private fun llmTool(t: JSONObject): JSONObject {
+        val name = t.optString("name")
+        t.getJSONObject("annotations")
+            .put("readOnlyHint", name in A11yLlmTools.READ_ONLY)
+            .put("destructiveHint", name in A11yLlmTools.DESTRUCTIVE)
+            .put("openWorldHint", name !in A11yLlmTools.READ_ONLY)
+        return t
     }
 
     private fun imeStatusResult() = textResult(AccessibilityImeStatus.snapshot(applicationContext).toString(), false)
@@ -560,6 +574,7 @@ class McpServer : Service() {
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         KakaoTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        A11yLlmTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli") {
             val argv = argvOf(a.opt("args"))
