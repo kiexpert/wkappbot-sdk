@@ -100,7 +100,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      KIH_REF: ${{ inputs.kih_ref || 'claude/kih-doctor-path-1211a' }}
+      KIH_REF: ${{ inputs.kih_ref || 'fc31ac12996c67067a18aa1e0d7619c613fe5f63' }}
     steps:
       - uses: actions/setup-node@v4
         with:
