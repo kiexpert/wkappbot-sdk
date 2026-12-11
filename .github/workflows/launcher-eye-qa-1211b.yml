@@ -36,7 +36,10 @@ jobs:
           $ErrorActionPreference = 'Continue'
           $w = "$PWD\bin\wkappbot.exe"
           function Run([string[]]$a) { $o = & $w @a 2>&1 | Out-String; [pscustomobject]@{ out = $o.Trim(); rc = $LASTEXITCODE } }
-          function Eye { Get-Process -Name wkappbot-core -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id) $($_.Path)" } }
+          # the eye is the core process started with the bare `eye` verb (no tick/hotswap/..): pid + command line
+          function Eye { Get-CimInstance Win32_Process -Filter "Name='wkappbot-core.exe'" | Where-Object { $_.CommandLine -match '\seye\s*("|$)' } | ForEach-Object { "$($_.ProcessId)" } }
+          function Ver([string]$t) { if ($t -match 'wkappbot v[0-9][0-9.]*') { $Matches[0] } else { 'none' } }
+          function Cores { (Get-Process -Name wkappbot-core -ErrorAction SilentlyContinue | Measure-Object).Count }
           $fail = 0
           Write-Host "CASE version: $((Run @('version')).out)"
           # 1. eye down -> core + reason line
@@ -51,23 +54,24 @@ jobs:
           for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Seconds 1; if ([System.IO.Directory]::GetFiles('\\.\pipe\') -match 'WKAppBotCmdPipe') { Write-Host "eye pipe up after $i s"; break } }
           Write-Host "pipes: $([System.IO.Directory]::GetFiles('\\.\pipe\') -match 'WKAppBot|wkappbot' -join ', ')"
           Write-Host "eye stdout: $((Get-Content $eyeOut -ErrorAction SilentlyContinue | Select-Object -First 15) -join ' | ')"; Write-Host "eye stderr: $((Get-Content $eyeErr -ErrorAction SilentlyContinue | Select-Object -First 15) -join ' | ')"
-          $before = Eye; Write-Host "eye before: $before"
+          1..3 | ForEach-Object { $null = Run @('version') }   # warm the eye past the 100 ms first-output guard
+          $before = Eye; $cb = Cores; Write-Host "eye before: $before cores: $cb"
           $r = Run @('skill','list')
           Write-Host "CASE eye-hit rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
-          $after = Eye
+          $after = Eye; $ca = Cores; Write-Host "SPAWNS eye-hit skill list: core processes $cb -> $ca (new child processes: $($ca - $cb))"
           if ($r.out -match '\[PIPE\] route=eye') { Write-Host "CASE eye-hit-route-eye PASS" } else { Write-Host "CASE eye-hit-route-eye FAIL (eye not running on this runner? eye procs: $after)"; $fail++ }
-          if ("$before" -eq "$after") { Write-Host "CASE eye-hit-no-new-core-pid PASS" } else { Write-Host "CASE eye-hit-no-new-core-pid FAIL before=[$before] after=[$after]"; $fail++ }
+          if ("$before" -eq "$after" -and $ca -le $cb) { Write-Host "CASE eye-hit-no-new-core-pid PASS" } else { Write-Host "CASE eye-hit-no-new-core-pid FAIL before=[$before] after=[$after]"; $fail++ }
           # 3. a write through the eye (suggest) -> eye route, or a printed reason
           $r = Run @('suggest','launcher eye-first qa probe: ignore')
           Write-Host "CASE suggest rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
           # 4. reinstall: a newer core file next to the old one, then eye hotswap; the eye pid must change, version stays
-          $v1 = (Run @('version')).out; $p1 = Eye
+          $v1 = Ver (Run @('version')).out; $p1 = Eye; $c1 = Cores
           Copy-Item bin\wkappbot-core.exe bin\wkappbot-core.new.exe -Force
           (Get-Item bin\wkappbot-core.new.exe).LastWriteTime = (Get-Date).AddMinutes(1)
           $r = Run @('eye','hotswap'); Write-Host "CASE hotswap rc=$($r.rc): $($r.out)"
           Start-Sleep -Seconds 20
-          $p2 = Eye; $v2 = (Run @('version')).out
-          Write-Host "eye pid/path before: [$p1]"; Write-Host "eye pid/path after:  [$p2]"; Write-Host "version before: $v1"; Write-Host "version after:  $v2"
+          $p2 = Eye; $v2 = Ver (Run @('version')).out; $c2 = Cores
+          Write-Host "eye pid/path before: [$p1]"; Write-Host "eye pid/path after:  [$p2]"; Write-Host "version before: $v1"; Write-Host "version after:  $v2"; Write-Host "core process count before/after: $c1 / $c2 (a spawn storm shows here)"
           if ($p1 -and $p2 -and "$p1" -ne "$p2") { Write-Host "CASE hotswap-pid-changed PASS" } else { Write-Host "CASE hotswap-pid-changed FAIL"; $fail++ }
           if ($v1 -eq $v2) { Write-Host "CASE hotswap-version-match PASS" } else { Write-Host "CASE hotswap-version-match FAIL"; $fail++ }
           Write-Host "FAILS=$fail"
