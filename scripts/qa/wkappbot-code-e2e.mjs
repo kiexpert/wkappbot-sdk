@@ -86,13 +86,13 @@ git("-c", "user.email=qa", "-c", "user.name=qa", "commit", "-qm", "init");
 
 // stdin closed (`opencode run` reads piped stdin and waits for EOF); PWD names the project (OpenCode reads it).
 const env = { ...process.env, PWD: PROJ };
-async function run(plan) {
+async function run(plan, budgetMs = 240000) {
   const b64 = Buffer.from(JSON.stringify(plan)).toString("base64");
   const t0 = Date.now();
   const r = await new Promise((resolve) => {
     const ch = spawn(IS_WIN ? "opencode.cmd" : "opencode", ["run", "--print-logs", "-m", "mock/m", "RUN:" + b64], { cwd: PROJ, env, shell: IS_WIN, stdio: ["ignore", "pipe", "pipe"] });
     let out = ""; ch.stdout.on("data", (d) => (out += d)); ch.stderr.on("data", (d) => (out += d));
-    const kill = setTimeout(() => { try { ch.kill("SIGKILL"); } catch {} }, 240000);
+    const kill = setTimeout(() => { try { ch.kill("SIGKILL"); } catch {} }, budgetMs);
     ch.on("close", (code) => { clearTimeout(kill); resolve({ code, out: out.replace(/\x1b\[[0-9;]*m/g, "") }); });
     ch.on("error", (e) => { clearTimeout(kill); resolve({ code: -1, out: String(e) }); });
   });
@@ -117,6 +117,14 @@ const cases = [
   ["write after a skill search creates the file", [search("write a project file"), { name: "write", arguments: { filePath: B, content: "written by the e2e" } }], () => fs.existsSync(B) && fs.readFileSync(B, "utf8").includes("written by the e2e")],
   ["edit after a skill search changes the file", [search("edit a project file"), { name: "edit", arguments: { filePath: A, oldString: "hi", newString: "edited by the e2e" } }], () => fs.readFileSync(A, "utf8").includes("edited by the e2e")],
 ];
+// OpenCode's FIRST start on a fresh HOME is slow (it initialises its store and loads providers: 70-105 s on the Linux/macOS/Windows runners,
+// more than the 240 s case budget on macos-15-intel: run 48787418742, "echo-hello runs [240238ms] rc=null"). Start it once with a generous budget and
+// log the measured cold start; every case below then runs with the normal budget. No case is skipped or loosened.
+{
+  const w = await run([bash("echo warm")], 900000);
+  console.log("COLD START opencode first run: " + w.ms + " ms, rc=" + w.code + " on " + process.platform + "/" + process.arch);
+  ok("opencode cold start completes (warm-up) [" + w.ms + "ms]", w.code === 0 && !w.loadErr, "rc=" + w.code + " :: " + w.out.split("\n").filter((l) => l.trim() && !/level=/.test(l)).slice(-4).join(" | "));
+}
 for (const [name, plan, check] of cases) {
   const r = await run(plan);
   ok("plugin loads (" + name + ")", !r.loadErr, (r.out.match(/.*(failed to load plugin|Plugin export).*/) || [""])[0]);
