@@ -68,10 +68,18 @@ object A11yLlmTools {
                 .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows); its display is used"))),
         Triple("a11y_inspect", "Render one window as an HTML page that looks like the screen (or the same pruned JSON): each kept node is an absolutely positioned element with its facts in data-* attributes (data-name, data-aid, data-role, data-state, data-grap = phone:<package>/<ref>, data-win, data-display). keep steers which nodes survive the byte budget; the lowest-scored subtrees go first, each leaving one marker comment.",
             target().also { t -> A11yInspect.PROPS.keys().forEach { k -> if (!t.has(k)) t.put(k, A11yInspect.PROPS.get(k)) } }),
+        Triple("a11y_select", "Select text in an input: all=true, or start and end (character offsets). The input is the node ref, else the focused input, else the first visible one. Refuses a password field.",
+            target().put("ref", s("Node ref of the input")).put("all", b("select the whole text")).put("start", i("Selection start")).put("end", i("Selection end"))),
+        Triple("a11y_copy", "Copy the current selection of an input to the clipboard (ACTION_COPY). Select first with a11y_select. Refuses a password field.",
+            target().put("ref", s("Node ref of the input"))),
+        Triple("a11y_cut", "Cut the current selection of an input to the clipboard (ACTION_CUT). Refuses a password field.",
+            target().put("ref", s("Node ref of the input"))),
+        Triple("a11y_paste", "Paste the clipboard into an input at its cursor (ACTION_PASTE). Refuses a password field.",
+            target().put("ref", s("Node ref of the input"))),
         Triple("ime_action", "Press the focused input's IME action (search / send / done) with ACTION_IME_ENTER (Android 11+). Returns the settled screen change.", JSONObject())
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
-    val DESTRUCTIVE: Set<String> = setOf("a11y_tap", "a11y_long_press", "a11y_swipe", "a11y_scroll_to", "ime_action")
+    val DESTRUCTIVE: Set<String> = setOf("a11y_tap", "a11y_long_press", "a11y_swipe", "a11y_scroll_to", "ime_action", "a11y_copy", "a11y_cut", "a11y_paste")
     val READ_ONLY: Set<String> = setOf("a11y_snapshot", "a11y_wait", "a11y_screenshot", "a11y_inspect")
 
     /** New optional arguments added to the core's own tools (schema only; the core still answers calls that lack them). */
@@ -532,6 +540,58 @@ object A11yLlmTools {
         return after(svc, pkg, win, disp, was, done)
     }
 
+    /** The input a clipboard or selection verb acts on: the ref, else the focused input, else the first visible editable. */
+    private fun inputNode(root: AccessibilityNodeInfo, a: JSONObject): Pair<AccessibilityNodeInfo?, JSONObject?> {
+        val ref = argStr(a, "ref")
+        val node: AccessibilityNodeInfo = if (ref != null) {
+            nodeAt(root, ref) ?: return null to staleRef(ref)
+        } else {
+            var found: AccessibilityNodeInfo? = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.takeIf { it.isEditable }
+            if (found == null) walk(root, 2500) { _, n -> if (found == null && n.isEditable && n.isVisibleToUser) found = n; found == null }
+            found ?: return null to err("no_editable", "No focused or visible editable node.")
+        }
+        if (node.isPassword) return null to err("password_refused", "That is a password field; AppBot does not select, copy, cut or paste in it.")
+        if (!node.isEditable) return null to err("not_editable", "That node is not an input.")
+        return node to null
+    }
+
+    private fun selectText(svc: AppBotA11yService, a: JSONObject): JSONObject {
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
+        val (node, error) = inputNode(root, a)
+        if (node == null) return error!!
+        val len = node.text?.length ?: 0
+        val start: Int; val end: Int
+        if (a.optBoolean("all", false)) { start = 0; end = len }
+        else {
+            start = argInt(a, "start") ?: return err("invalid_arguments", "Give all=true, or start and end.")
+            end = argInt(a, "end") ?: return err("invalid_arguments", "Give all=true, or start and end.")
+            if (start < 0 || end < start || end > len) return err("out_of_range", "start..end must lie inside 0..$len.")
+        }
+        val was = before(root)
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val args = Bundle().apply {
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
+            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, end)
+        }
+        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)) return err("select_failed", "The input refused ACTION_SET_SELECTION.")
+        node.refresh()
+        return after(svc, pkg, win, disp, was, "select").put("selection", JSONArray(listOf(node.textSelectionStart, node.textSelectionEnd))).put("length", len)
+    }
+
+    private fun clipboardAction(svc: AppBotA11yService, a: JSONObject, action: Int, how: String): JSONObject {
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
+        val (node, error) = inputNode(root, a)
+        if (node == null) return error!!
+        if (action != AccessibilityNodeInfo.ACTION_PASTE && node.textSelectionStart == node.textSelectionEnd)
+            return err("no_selection", "Nothing is selected: call a11y_select first.")
+        val was = before(root)
+        node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        if (!node.performAction(action)) return err("${how}_failed", "The input refused ACTION_${how.uppercase()}.")
+        return after(svc, pkg, win, disp, was, how)
+    }
+
     private fun scrollNode(svc: AppBotA11yService, a: JSONObject): JSONObject {
         val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
         val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
@@ -733,6 +793,10 @@ object A11yLlmTools {
             when (name) {
                 "a11y_snapshot" -> snapshot(svc, a, true)
                 "a11y_inspect" -> A11yInspect.run(svc, a)
+                "a11y_select" -> selectText(svc, a)
+                "a11y_copy" -> clipboardAction(svc, a, AccessibilityNodeInfo.ACTION_COPY, "copy")
+                "a11y_cut" -> clipboardAction(svc, a, AccessibilityNodeInfo.ACTION_CUT, "cut")
+                "a11y_paste" -> clipboardAction(svc, a, AccessibilityNodeInfo.ACTION_PASTE, "paste")
                 "a11y_tree" -> snapshot(svc, a, a.optBoolean("compact", false))
                 "a11y_find" -> find(svc, a)
                 "a11y_click" -> click(svc, a)
