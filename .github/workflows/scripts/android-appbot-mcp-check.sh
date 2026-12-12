@@ -1004,6 +1004,38 @@ MISSING="$(as_token2 session_read '{"client":"unknown","file":"no-such-session.j
 mcp_tool session_read "$OWN_FIRST" | grep -q '"ok":true' || { echo "FAIL: the owner can no longer read its own session file"; exit 1; }
 echo "PASS: session_list and session_read are scoped to the authenticated caller (a foreign file reads as not_found)"
 
+# MCP session ids are issued by the phone's server only (Dot spec wksig#76 7652807976, same rules as the Worker gateway).
+msess() { # msess <token> <session-id-or-empty> <json body> -> "<http code> <body>"; id header omitted when empty
+  local hdr=(); [ -n "$2" ] && hdr=(-H "Mcp-Session-Id: $2")
+  curl -s -o /tmp/msess-body -w '%{http_code}' -X POST -H "Authorization: Bearer $1" -H 'Content-Type: application/json' "${hdr[@]}" --data "$3" "$URL" | tr -d '\n'
+  printf ' %s' "$(cat /tmp/msess-body)"
+}
+INIT_BODY2='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"session-proof","version":"1"}}}'
+curl -s -D /tmp/msess-hdr -o /dev/null -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$INIT_BODY2" "$URL"
+SID1="$(tr -d '\r' < /tmp/msess-hdr | sed -n 's/^[Mm]cp-[Ss]ession-[Ii]d: //p')"
+printf '%s' "$SID1" | grep -Eq '^[0-9a-f]{32}$' || { echo "FAIL: initialize did not mint a 32-hex Mcp-Session-Id (got '$SID1')"; exit 1; }
+# a client-supplied id on initialize is ignored: the server mints its own
+curl -s -D /tmp/msess-hdr -o /dev/null -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Mcp-Session-Id: 00000000000000000000000000000000' --data "$INIT_BODY2" "$URL"
+SID2="$(tr -d '\r' < /tmp/msess-hdr | sed -n 's/^[Mm]cp-[Ss]ession-[Ii]d: //p')"
+[ -n "$SID2" ] && [ "$SID2" != "00000000000000000000000000000000" ] && [ "$SID2" != "$SID1" ] || { echo "FAIL: initialize honoured a client-supplied session id ('$SID2')"; exit 1; }
+LIST_BODY='{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+OKR="$(msess "$TOKEN" "$SID1" "$LIST_BODY")"
+[ "${OKR%% *}" = "200" ] || { echo "FAIL: a minted session id was refused: $OKR"; exit 1; }
+NOBODY="$(msess "$TOKEN" "" "$LIST_BODY")"
+[ "${NOBODY%% *}" = "200" ] || { echo "FAIL: the legacy no-header request was refused: $NOBODY"; exit 1; }
+# forged, malformed and cross-caller ids: ONE indistinguishable not-found answer, and the tool never runs (a harness test-block would answer differently)
+BLOCK_BODY='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"speak","arguments":{"text":"must not run","__harness_test_block":true}}}'
+FORGED="$(msess "$TOKEN" "ffffffffffffffffffffffffffffffff" "$BLOCK_BODY")"
+MALFORMED="$(msess "$TOKEN" "../../x" "$BLOCK_BODY")"
+CROSS="$(msess "$TOKEN2" "$SID1" "$BLOCK_BODY")"
+for r in "$FORGED" "$MALFORMED" "$CROSS"; do
+  [ "${r%% *}" = "404" ] || { echo "FAIL: a rejected session id did not answer 404: $r"; exit 1; }
+done
+[ "$FORGED" = "$MALFORMED" ] && [ "$FORGED" = "$CROSS" ] || { echo "FAIL: rejected ids are distinguishable: [$FORGED] [$MALFORMED] [$CROSS]"; exit 1; }
+printf '%s' "$FORGED" | grep -q '"code":-32001' || { echo "FAIL: not-found body lacks -32001: $FORGED"; exit 1; }
+printf '%s' "$FORGED" | grep -q 'harness' && { echo "FAIL: a forged id reached the harness gate"; exit 1; }
+echo "PASS: MCP session ids are server-minted at initialize, a client id on initialize is ignored, forged/malformed/cross-caller ids all get the same 404 before the harness, no header stays legacy"
+
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
 SWIPE_FROM=500; SWIPE_TO=2100; REVERSED=""; PREV_SUM=""

@@ -219,6 +219,10 @@ object DeviceBridge {
                 val outputHeaders = JSONObject()
                 for (name in listOf("content-type", "location", "www-authenticate", "cache-control"))
                     conn.getHeaderField(name)?.let { outputHeaders.put(name, it) }
+                if (status == 200 && method == "POST" && path == "/mcp" && headers.has("authorization")) {
+                    conn.getHeaderField("mcp-session-id")?.takeIf { McpSessionIds.isIssuedIdShape(it) }
+                        ?.let { outputHeaders.put("mcp-session-id", it) }
+                }
                 reply.put("status", status).put("headers", outputHeaders)
                      .put("body", result.toString("UTF-8"))
             } finally { conn.disconnect() }

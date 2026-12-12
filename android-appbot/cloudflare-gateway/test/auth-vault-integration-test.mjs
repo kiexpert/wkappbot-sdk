@@ -95,3 +95,37 @@ const k1 = await read(), k2 = await read();
 assert.equal(k1, k2, "Vault master key must not rotate across requests");
 assert.match(k1, /^[a-f0-9]{64}$/);
 console.log("PASS: real gateway encrypted token capture, managed-only cron rotation and durable DO master key");
+
+// One synthetic socket: header fidelity on the real DeviceConnection relay, no live requests.
+const fixtureMcpId = "a".repeat(32);
+let responseStatus = 200;
+let responseSession = fixtureMcpId;
+let forwarded;
+const socket = {
+  readyState: 1,
+  send(raw) {
+    forwarded = JSON.parse(raw);
+    const reply = JSON.stringify({
+      type: "http_response", id: forwarded.id, status: responseStatus, body: "{}",
+      headers: { "content-type": "application/json", "mcp-session-id": responseSession, "set-cookie": "fixture" },
+    });
+    queueMicrotask(() => relayDo.webSocketMessage(socket, reply));
+  },
+};
+const relayDo = new DeviceConnection({ getWebSockets: () => [socket] }, {});
+const exchange = (path, headers = { authorization: "Bearer fixture" }) =>
+  relayDo.fetch(new Request("https://device.internal/forward", {
+    method: "POST", body: JSON.stringify({ path, method: "POST", headers, body: "{}" }),
+  }));
+const firstMcp = await exchange("/mcp", { authorization: "Bearer fixture", "mcp-session-id": fixtureMcpId });
+assert.equal(forwarded.headers["mcp-session-id"], fixtureMcpId);
+assert.equal(firstMcp.headers.get("mcp-session-id"), fixtureMcpId);
+assert.equal(firstMcp.headers.get("set-cookie"), null);
+assert.equal((await exchange("/token")).headers.get("mcp-session-id"), null);
+assert.equal((await exchange("/mcp", {})).headers.get("mcp-session-id"), null);
+responseStatus = 401;
+assert.equal((await exchange("/mcp")).headers.get("mcp-session-id"), null);
+responseStatus = 200;
+responseSession = "malformed";
+assert.equal((await exchange("/mcp")).headers.get("mcp-session-id"), null);
+console.log("PASS: Device Bridge forwards only a valid authenticated MCP response session header");
