@@ -34,7 +34,7 @@ internal enum class NodeWriteCode(val description: String) {
     ACCESSIBILITY_DISABLED("Enable WKAppBot in Settings > Accessibility."),
     STALE_WINDOW("The inspected app or window is no longer active. Inspect again."),
     TARGET_NOT_FOUND("No editable node has that exact resource ID or content description."),
-    AMBIGUOUS_TARGET("More than one editable node has that exact identity. No write attempted."),
+    AMBIGUOUS_TARGET("More than one editable node has that exact identity. No write attempted. Pass `ref` of the intended input from a11y_snapshot."),
     INCOMPLETE_TREE("The search could not rule out another match. No write attempted."),
     UNSUPPORTED_TARGET("The node is hidden, disabled, sensitive, or does not support direct text writes."),
     STALE_TARGET("The editable node changed before the write. Inspect again."),

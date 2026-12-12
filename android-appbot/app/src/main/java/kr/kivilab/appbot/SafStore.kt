@@ -18,6 +18,22 @@ import org.json.JSONObject
  * picker (SafGrantActivity), the grant survives restarts, and it can be revoked here. Every
  * function returns a JSON string and never throws, so an MCP caller always gets a readable answer.
  */
+/** Pure UTF-8 chunk arithmetic for SafStore.read (unit-tested without a device). */
+object Utf8Chunk {
+    class Cut(val bytes: ByteArray, val skipLead: Int, val length: Int, val more: Boolean)
+    private fun isCont(b: Byte) = (b.toInt() and 0xC0) == 0x80
+    /** [buf] holds [got] bytes read from a start offset; take at most [want] bytes, never splitting a character at either end. */
+    fun cut(buf: ByteArray, got: Int, want: Int, startsAtOffset: Long): Cut {
+        var lead = 0
+        if (startsAtOffset > 0) while (lead < got && lead < 3 && isCont(buf[lead])) lead++
+        var end = minOf(got, lead + want)
+        val more = got > end
+        if (more) while (end > lead && isCont(buf[end]) ) end-- // buf[end] is the first byte NOT taken: back up until it starts a character
+        if (more && end > lead && isCont(buf[end])) end = lead
+        return Cut(buf, lead, end - lead, more)
+    }
+}
+
 object SafStore {
     private const val PREFS = "saf_grants"
     private const val MAX_READ_BYTES = 256 * 1024
@@ -139,16 +155,35 @@ object SafStore {
     }
     }
 
-    /** Read a text file (UTF-8, first 256 KiB) at path. */
-    fun read(ctx: Context, label: String, path: String): String { return try {
+    /**
+     * Read a text file (UTF-8) at path, one chunk of at most [MAX_READ_BYTES] bytes starting at byte [offset] (default 0).
+     * A chunk never ends or starts inside a multi-byte character: the end is trimmed back to a character boundary and a start that lands
+     * inside one skips forward, so `nextOffset` always continues exactly where the text ended and the chunks join into the whole file.
+     * Answers size (when the provider knows it), offset (actual start), nextOffset, truncated (more bytes follow) and text.
+     */
+    fun read(ctx: Context, label: String, path: String, offset: Long = 0, length: Int = MAX_READ_BYTES): String { return try {
         val tree = liveTree(ctx, label) ?: return noGrant(label)
         val doc = resolve(ctx, tree, path) ?: return fail("not found: $path")
         if (isDir(doc)) return fail("is a folder: $path")
         val uri = DocumentsContract.buildDocumentUriUsingTree(tree, doc.id)
-        val bytes = ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return fail("cannot open: $path")
-        val cut = bytes.size > MAX_READ_BYTES
-        JSONObject().put("ok", true).put("path", path).put("size", bytes.size).put("truncated", cut)
-            .put("text", String(bytes, 0, minOf(bytes.size, MAX_READ_BYTES), Charsets.UTF_8)).toString()
+        val want = length.coerceIn(4, MAX_READ_BYTES) // at least one whole UTF-8 character (4 bytes), so every page makes progress
+        val from = offset.coerceAtLeast(0)
+        val chunk = ctx.contentResolver.openInputStream(uri)?.use { ins ->
+            var skipped = 0L
+            while (skipped < from) {
+                val n = ins.skip(from - skipped)
+                if (n > 0) skipped += n else if (ins.read() < 0) break else skipped++
+            }
+            val buf = ByteArray(want + 4) // up to 3 extra bytes to finish a character, one to see whether more follows
+            var got = 0
+            while (got < buf.size) { val n = ins.read(buf, got, buf.size - got); if (n < 0) break; got += n }
+            Utf8Chunk.cut(buf, got, want, startsAtOffset = from)
+        } ?: return fail("cannot open: $path")
+        val start = from + chunk.skipLead
+        val next = start + chunk.length
+        JSONObject().put("ok", true).put("path", path).put("offset", start).put("nextOffset", next).put("truncated", chunk.more)
+            .also { if (doc.size >= 0) it.put("size", doc.size) }
+            .put("text", String(chunk.bytes, chunk.skipLead, chunk.length, Charsets.UTF_8)).toString()
     } catch (e: Exception) {
         fail("read failed: ${e.message}")
     }

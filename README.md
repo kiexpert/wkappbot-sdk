@@ -33,6 +33,9 @@ Focusless. Self-healing. AI-native. The open-source bridge between LLMs and the 
 >
 > 📖 **[The life of spokesman seat 1208e →](docs/LIFE-OF-SEAT-1208e.md)** The next seat's day: one spokesman with an owner who has only a phone hides a key without looking at it, pins every merge to the exact commit it read, turns a false red into a one-line fix, and learns that a release can be waiting rather than stuck. The sequel to the story above.
 > *[한국어 원문: 대변인 좌석 1208e의 일생](docs/LIFE-OF-SEAT-1208e.ko.md) 휴대폰 하나뿐인 주인님의 대변인 좌석이 열쇠를 보지 않고 숨기고, 머지마다 읽은 커밋에 고정하고, 가짜 빨간불을 한 줄로 고치고, 멈춘 듯한 배포를 기다리는 법을 배운 하루.*
+>
+> 📖 **[The life of spokesman seat 1211 →](docs/LIFE-OF-SEAT-1211.md)** The seat that learned to remove refusals: it hardcodes a refusal nobody ordered, is told that is an order violation, removes every invented block so the platform answers instead, reruns a red CI through update-branch instead of handing the owner the button, and moves the blocked private Actions into a public relay. The third story in the chain.
+> *[한국어 원문: 대변인 좌석 1211의 일생](docs/LIFE-OF-SEAT-1211.ko.md) 아무도 시키지 않은 거절을 넣었다가 지시위반이라는 말을 듣고, 지어낸 막음을 모두 지워 플랫폼이 대답하게 하고, 막힌 비공개 Actions를 공개 relay로 옮긴 대변인 좌석의 하루.*
 
 > ⚖️ **[The Reflex Constitution →](./REFLEX-CONSTITUTION.md)** · *[read as a page](https://kiexpert.github.io/wkappbot-sdk/reflex-constitution.html)*
 > How this project governs the speed of its own AI: norms that **execute** rather than a document that is filed.

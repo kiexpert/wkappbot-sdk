@@ -195,7 +195,14 @@ jobs:
           [ -f scripts/make-core-pkgs.mjs ] || { echo "package declares core packages but scripts/make-core-pkgs.mjs is missing: nothing shipped"; exit 1; }
           command -v xz >/dev/null || sudo apt-get install -y xz-utils >/dev/null
           out="$RUNNER_TEMP/core-src"; rm -rf "$out"; mkdir -p "$out"
-          node scripts/make-core-pkgs.mjs "$out" --core-version "$CV"
+          # make-core-pkgs reads SHA256SUMS and the core assets from releases/latest; a new SDK release landing between those reads
+          # gives "sha256 mismatch" (run 48814038710, v7.13.20-sdk published mid-run). Retry the whole build up to 3 times.
+          for i in 1 2 3; do
+            rm -rf "$out"; mkdir -p "$out"
+            if node scripts/make-core-pkgs.mjs "$out" --core-version "$CV"; then break; fi
+            [ "$i" = 3 ] && { echo "make-core-pkgs failed 3 times"; exit 1; }
+            echo "make-core-pkgs failed (try $i): retrying in 60 s"; sleep 60
+          done
           mkdir -p "$RUNNER_TEMP/tgzout/core" "$RUNNER_TEMP/core-scan"
           for plat in linux-x64 darwin-arm64 darwin-x64 win32-x64; do
             d="$out/wkappbot-core-$plat"
@@ -338,7 +345,15 @@ jobs:
           # failure, or any failure publishing the CLI tgz itself below, still fails hard -- see
           # scripts/npm-core-publish-tolerant.sh and its --selftest for the exact, tested boundary.
           bash scripts/npm-core-publish-tolerant.sh "$(dirname "$TGZ")/core"
-          npm publish "$TGZ" --access public --provenance
+          # sigstore's transparency log answers 500 now and then (run 48773316929: TLOG_CREATE_ENTRY_ERROR): retry ONLY that error, 3 tries, and never after the version is already on the registry
+          for i in 1 2 3; do
+            out="$(npm publish "$TGZ" --access public --provenance 2>&1)" && { echo "$out"; break; }
+            rc=$?; echo "$out"
+            if npm view "$PKG@$VER" version --prefer-online >/dev/null 2>&1; then echo "$PKG@$VER is on the registry despite the error"; break; fi
+            printf '%s' "$out" | grep -qE 'TLOG_CREATE_ENTRY_ERROR|unexpected result from transparency log' || exit "$rc"
+            [ "$i" = 3 ] && exit "$rc"
+            sleep 60
+          done
           # The registry can take minutes to serve a fresh version (run 42584249295: still E404 after 2 min), so wait
           # up to 10 min for it to appear, then verify the install exactly as before (a real failure still fails here).
           for i in $(seq 1 30); do npm view "$PKG@$VER" version --prefer-online && break; sleep 20; done

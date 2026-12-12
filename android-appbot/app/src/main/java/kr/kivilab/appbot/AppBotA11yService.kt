@@ -1,6 +1,7 @@
 package kr.kivilab.appbot
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_HOME
 import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN
@@ -11,11 +12,14 @@ import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_RECENTS
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import org.json.JSONArray
 import org.json.JSONObject
+
+internal const val NO_ACTIVE_A11Y_WINDOW = "No active accessibility window. Open the target app on the device and try again."
 
 /**
  * Exposes the foreground window as a JSON tree and performs actions on it.
@@ -29,25 +33,46 @@ class AppBotA11yService : AccessibilityService() {
             private set
     }
 
+    private val youtubeRotation by lazy { YoutubeRotationRecovery(this) }
+
+    internal fun updateYoutubeRotationRecovery() { youtubeRotation.configure() }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            // Accessibility InputMethod runs alongside the user's selected keyboard.
+            runCatching {
+                val info = serviceInfo
+                info.flags = info.flags or AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
+                serviceInfo = info
+            }
+        }
         AppReplacedReceiver.finishRelaunchFromA11y(applicationContext)
         instance = this
+        updateYoutubeRotationRecovery()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        A11yLlmTools.noteEvent()
+        youtubeRotation.onEvent(event)
         // Tree is read on demand by the MCP server; no event caching here.
         // Skip-ad is the one thing driven by the event stream itself, not polled on demand: the
         // button must be pressed the moment it appears, not whenever an AI next happens to call
         // a11y_tree.
         if (YoutubeSkipAd.targetPackageMatches(this, event?.packageName?.toString())) {
-            YoutubeSkipAd.maybeSkip(this, this)
+            YoutubeSkipAd.maybeSkip(this, this, event?.packageName?.toString())
         }
     }
 
     override fun onInterrupt() {}
 
+    override fun onDestroy() {
+        youtubeRotation.stop()
+        super.onDestroy()
+    }
+
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        youtubeRotation.stop()
         instance = null
         return super.onUnbind(intent)
     }
@@ -86,6 +111,31 @@ class AppBotA11yService : AccessibilityService() {
         return null
     }
 
+    /**
+     * The window the no-target verbs act on: the active window, else the topmost readable application window of any
+     * display (on DeX the focus can sit on a window this service cannot call active, or on another display), so a
+     * verb without a target still reaches something instead of failing with "no active window".
+     */
+    fun activeOrTopRoot(): AccessibilityNodeInfo? {
+        rootInActiveWindow?.let { return it }
+        return allWindows().filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedByDescending { it.layer }.firstNotNullOfOrNull { it.root }
+    }
+
+    /** Windows of one display (API 30+); on older Android only display 0 exists. */
+    fun windowsOfDisplay(displayId: Int): List<android.view.accessibility.AccessibilityWindowInfo> =
+        if (android.os.Build.VERSION.SDK_INT >= 30) windowsOnAllDisplays.get(displayId)?.toList().orEmpty()
+        else if (displayId == 0) windows else emptyList()
+
+    /** Display id that [w] belongs to (API 30+), else 0. */
+    fun displayOf(w: android.view.accessibility.AccessibilityWindowInfo): Int {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val all = windowsOnAllDisplays
+            for (i in 0 until all.size()) if (all.valueAt(i).any { it.id == w.id }) return all.keyAt(i)
+        }
+        return 0
+    }
+
     /** Windows of every display the service can see (API 30+), else the default display's. */
     fun allWindows(): List<android.view.accessibility.AccessibilityWindowInfo> =
         if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -93,20 +143,12 @@ class AppBotA11yService : AccessibilityService() {
             (0 until all.size()).flatMap { all.valueAt(it) }
         } else windows
 
-    /** Display id of the first window of [pkg], or null when no window of it is visible to the service. */
-    fun displayOfPackage(pkg: String): Int? {
-        if (android.os.Build.VERSION.SDK_INT >= 30) {
-            val all = windowsOnAllDisplays
-            for (i in 0 until all.size()) {
-                if (all.valueAt(i).any { it.root?.packageName?.toString() == pkg }) return all.keyAt(i)
-            }
-            return null
-        }
-        return if (windows.any { it.root?.packageName?.toString() == pkg }) 0 else null
-    }
+    /** Only exposed, visible Kakao application roots. No activation, gestures, or fallback. */
+    internal fun kakaoWindows(): List<KakaoWindow<AccessibilityNodeInfo>> =
+        WindowInventory.kakaoWindows(this)
 
     fun dumpTree(maxDepth: Int = 32): JSONObject {
-        val root = rootInActiveWindow ?: return JSONObject().put("error", "no active window")
+        val root = activeOrTopRoot() ?: return JSONObject().put("error", "no active window")
         val remaining = intArrayOf(2000)
         val output = nodeToJson(root, 0, maxDepth.coerceIn(1, 32), remaining)
         output.put("treeNodeBudget", 2000)
@@ -180,10 +222,10 @@ class AppBotA11yService : AccessibilityService() {
         return out
     }
 
-    /** Find nodes whose text, description or view id contains the query. */
-    fun findByText(query: String, limit: Int = 20): JSONArray {
+    /** Find matching nodes, or return null if there is no active window to search. */
+    fun findByText(query: String, limit: Int = 20): JSONArray? {
+        val root = activeOrTopRoot() ?: return null
         val out = JSONArray()
-        val root = rootInActiveWindow ?: return out
         for (n in matchNodes(root, query, limit)) {
             out.put(JSONObject().put("text", n.text?.toString() ?: "").put("desc", n.contentDescription?.toString() ?: "")
                 .put("id", n.viewIdResourceName ?: "").put("clickable", n.isClickable)
@@ -195,7 +237,7 @@ class AppBotA11yService : AccessibilityService() {
 
     /** Click the first clickable node (or its clickable ancestor) matching the text, description or id. */
     fun clickByText(query: String): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeOrTopRoot() ?: return false
         val hit = matchNodes(root, query, 1).firstOrNull() ?: return false
         var n: AccessibilityNodeInfo? = hit
         while (n != null && !n.isClickable) n = n.parent
@@ -208,8 +250,26 @@ class AppBotA11yService : AccessibilityService() {
      * node whose bounds contain the match's centre (an overlay container that owns the touch).
      * Returns how it was pressed ("node" | "ancestor" | "bounds") or null.
      */
-    fun clickSkipAd(): String? {
-        val root = rootInActiveWindow ?: return null
+    /**
+     * Root of [pkg]'s window for the skip search: the active window when it is that package, else the first
+     * APPLICATION window of that package on any display. Only application windows are read: fetching the root
+     * of the keyboard or system windows on every event disturbed typing in the emulator proof.
+     */
+    private fun skipAdRootOf(pkg: String): AccessibilityNodeInfo? {
+        val active = rootInActiveWindow
+        if (active?.packageName?.toString() == pkg) return active
+        for (w in allWindows()) {
+            if (w.type != android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            val r = w.root ?: continue
+            if (r.packageName?.toString() == pkg) return r
+        }
+        return null
+    }
+
+    fun clickSkipAd(pkg: String? = null): String? {
+        // Start from the window of the event's package, not the focused one: on DeX / split / freeform
+        // the active window is often another app while YouTube plays unfocused.
+        val root = (pkg?.let { skipAdRootOf(it) } ?: rootInActiveWindow) ?: return null
         val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
             .firstOrNull() ?: return null
         if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"
@@ -225,10 +285,36 @@ class AppBotA11yService : AccessibilityService() {
         }.firstOrNull()
         if (owner?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return "bounds"
         if (r.isEmpty) return null
+        // Never synthesize a tap on AppBot's own screens: in debug fixture mode its own package is a
+        // target, and Settings text like "광고 건너뛰기와 ..." would be tapped for real.
+        if (hit.packageName?.toString() == packageName) return null
+        // DEAD UNTIL ENABLED: a11y_config.xml keeps canPerformGestures="false". PR 830's first CI runs with the
+        // flag true lost the Kakao fixture window in the emulator job, but a later run with the flag false hit the
+        // same step too (an intermittent wait problem, fixed in PR 841), so the flag's effect is UNPROVEN either way.
+        // Enabling it needs its own PR that measures it over several runs.
         // Last resort: tap the node's centre with a gesture (needs canPerformGestures).
         val path = android.graphics.Path().apply { moveTo(cx.toFloat(), cy.toFloat()) }
-        val gesture = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50)).build()
-        return if (dispatchGesture(gesture, null, null)) "gesture" else null
+        val builder = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50))
+        // Tap on the display that actually holds the ad (DeX monitor), not the default one.
+        if (android.os.Build.VERSION.SDK_INT >= 30) displayIdOfRoot(root)?.let { builder.setDisplayId(it) }
+        return if (dispatchGesture(builder.build(), null, null)) "gesture" else null
+    }
+
+    /** Display id whose window list contains a window with this root's package and bounds, or null. */
+    private fun displayIdOfRoot(root: AccessibilityNodeInfo): Int? {
+        if (android.os.Build.VERSION.SDK_INT < 30) return null
+        val all = windowsOnAllDisplays
+        val rb = android.graphics.Rect(); root.getBoundsInScreen(rb)
+        for (i in 0 until all.size()) {
+            for (w in all.valueAt(i)) {
+                val wr = w.root ?: continue
+                if (wr.packageName == root.packageName) {
+                    val b = android.graphics.Rect(); wr.getBoundsInScreen(b)
+                    if (b == rb) return all.keyAt(i)
+                }
+            }
+        }
+        return null
     }
 
     /** Never retarget, focus, inject keys, or retry after an unconfirmed write. */
@@ -243,7 +329,7 @@ class AppBotA11yService : AccessibilityService() {
             n.isEnabled && n.isVisibleToUser && !n.isPassword &&
                 n.actionList.any { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT }
 
-        val root = rootInActiveWindow ?: return NodeWriteCode.STALE_WINDOW
+        val root = activeOrTopRoot() ?: return NodeWriteCode.STALE_WINDOW
         if (!inScope(root)) return NodeWriteCode.STALE_WINDOW
         val candidates = ArrayList<AccessibilityNodeInfo>(2)
         var remaining = 2000
@@ -269,7 +355,7 @@ class AppBotA11yService : AccessibilityService() {
         val node = candidates.singleOrNull() ?: return NodeWriteCode.TARGET_NOT_FOUND
         if (!node.refresh() || !matches(node)) return NodeWriteCode.STALE_TARGET
         if (!eligible(node)) return NodeWriteCode.UNSUPPORTED_TARGET
-        val currentRoot = rootInActiveWindow
+        val currentRoot = activeOrTopRoot()
         if (!inScope(currentRoot) || currentRoot != root) return NodeWriteCode.STALE_WINDOW
 
         val args = Bundle().apply {
@@ -279,7 +365,7 @@ class AppBotA11yService : AccessibilityService() {
         // Android TextView exposes the hint (or null, if there is no hint) for an empty field.
         // Interpret this only after refreshing the exact same, still-eligible editable node.
         if (!node.refresh() || !matches(node) || !eligible(node) ||
-            rootInActiveWindow != root) {
+            activeOrTopRoot() != root) {
             return NodeWriteCode.WRITE_UNVERIFIED
         }
         val readback = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
@@ -288,7 +374,7 @@ class AppBotA11yService : AccessibilityService() {
 
     /** Scroll the first scrollable node forward or backward. */
     fun scroll(forward: Boolean): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = activeOrTopRoot() ?: return false
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         val node = findFirstScrollable(root) ?: return false
         return node.performAction(action)
