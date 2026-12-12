@@ -30,6 +30,8 @@ android {
         // <desktop base 7.13>.<patch>.<CI run number>, e.g. 7.13.178.574. A local build with the unstamped manifest keeps 1.0.0.
         versionName = (groovy.json.JsonSlurper().parse(file("src/main/assets/core/manifest.json")) as Map<*, *>)["version"].toString()
         buildConfigField("boolean", "OWNER_GIT_RELEASE", "false")
+        // false everywhere except the `play` build type below (Google Play distribution, see ../PLAY.md).
+        buildConfigField("boolean", "PLAY", "false")
     }
 
     // Release signing: present only when CI decodes ANDROID_RELEASE_KEYSTORE into this path
@@ -78,6 +80,17 @@ android {
         }
     }
 
+    // The Google Play build: a build TYPE (not a flavor, so every debug/release task name and output path the CI relies on stays as is). Same code as
+    // release, with BuildConfig.PLAY=true and src/play/: no MANAGE_EXTERNAL_STORAGE / REQUEST_INSTALL_PACKAGES, no core OTA and no APK self-update
+    // (updates come via Play only), a prominent accessibility disclosure first, Play Billing, one explicit action per request. Unsigned here:
+    // Play app signing and the upload key belong to the owner.
+    buildTypes.create("play") {
+        initWith(buildTypes.getByName("release"))
+        matchingFallbacks += "release"
+        buildConfigField("boolean", "PLAY", "true")
+        signingConfig = null
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -103,6 +116,8 @@ android {
 }
 
 dependencies {
+    // Play Billing: only the play build type links it (the direct build verifies a signed license key instead).
+    "playImplementation"("com.android.billingclient:billing:7.0.0")
     testImplementation("junit:junit:4.13.2")
     // A real org.json for the JVM unit tests (the Android jar only has throwing stubs).
     testImplementation("org.json:json:20240303")
