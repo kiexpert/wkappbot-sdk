@@ -534,9 +534,11 @@ class McpServer : Service() {
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             for (i in arr.length() - 1 downTo 0) {
                 val name = arr.optJSONObject(i)?.optString("name")
-                if (name in windowInventoryTools || name in KakaoTools.NAMES) arr.remove(i)
+                // Exact-window click/capture are implemented by Android, not by the signed JS registry.
+                if (name in windowInventoryTools || name in KakaoTools.NAMES || name in VisibleWindows.names) arr.remove(i)
             }
             arr.put(inventory).put(windowTree)
+            VisibleWindows.tools().forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
@@ -553,6 +555,7 @@ class McpServer : Service() {
             return AiNotificationTools.addTools(arr)
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
+            .also { arr -> VisibleWindows.tools().forEach { arr.put(it) } }
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -617,6 +620,7 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String): JSONObject {
+        if (name in VisibleWindows.names) return VisibleWindows.call(applicationContext, name, a)
         if (name == "a11y_windows") {
             if (a.length() != 0) return textResult("a11y_windows takes no arguments", true)
             return windowInventoryResult()

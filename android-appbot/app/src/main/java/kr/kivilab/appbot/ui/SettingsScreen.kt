@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.UpdateManager
+import kr.kivilab.appbot.VisibleWindows
 
 /** One named bearer token (step 7: identity) -- never the raw value kept any longer than shown. */
 data class TokenUi(val token: String, val name: String)
@@ -113,6 +114,7 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item { ConnectionInfoCard(endpoint, eventsEndpoint) }
+            if (android.os.Build.VERSION.SDK_INT >= 34) item { WindowCaptureCard() }
             item { CoreCard() }
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
             item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
@@ -465,6 +467,26 @@ private fun CoreCard() {
                 else -> R.string.settings_core_update_unavailable
             }
             updateMessage?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+@Composable
+private fun WindowCaptureCard() {
+    val ctx = LocalContext.current.applicationContext
+    var enabled by remember { mutableStateOf(VisibleWindows.captureEnabled(ctx)) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("MCP 창 캡처 허용")
+                Switch(checked = enabled, onCheckedChange = {
+                    VisibleWindows.setCaptureEnabled(ctx, it)
+                    enabled = it
+                }, modifier = Modifier.testTag("settings_window_capture_switch"))
+            }
+            Text("Android가 허용한 앱 창만 캡처합니다. 보호 화면이나 비밀번호 입력칸이 감지되면 거부합니다.",
+                style = MaterialTheme.typography.bodySmall)
         }
     }
 }
