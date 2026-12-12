@@ -1,3 +1,4 @@
+import { SessionStore, SESSION_MAX_AGE_MS, SESSION_MAX_BYTES } from "./bell-session.js";
 import { ChannelCore, CHANNEL_RE, PEER_RE, IDLE_MS, windowAllow } from "./core.js";
 import { Owner } from "./bell.js";
 import { bellFetch } from "./bell-http.js";
@@ -88,7 +89,10 @@ export class OwnerBell {
     const c = this.core;
     let r;
     switch (a.op) {
-      case "create": r = await c.createPairing(a.label, now); break;
+      case "create": r = await c.createPairing(a.label, now, a.secretHash, a.scopes); break;
+      // MCP session files (bell-session.js): "slog" appends rows, "slist"/"sread" read them. The scope is decided HERE from the stored pairing, never from the caller.
+      case "slog": r = { status: 200, body: await this.sessionLog(a, now) }; break;
+      case "slist": case "sread": r = await this.sessionRead(a); break;
       case "auth": r = { ok: await c.authenticate(a.pairingId, a.secret) }; break;
       case "revoke": r = await c.revoke(a.pairingId, now); this.hub.closeAll(a.pairingId); break;
       case "target": r = await c.registerTarget(a.id, a.kind, a.ref); break;
@@ -103,6 +107,22 @@ export class OwnerBell {
       default: r = { status: 400, body: { error: "bad_op" } };
     }
     return Response.json(r);
+  }
+  get sessions() { return (this._sessions ||= new SessionStore(this.ctx.storage)); }
+  async sessionLog(a, now) {
+    try {
+      const label = await this.core.labelOf(a.me.pairingId); let last = null;
+      for (const e of a.events || []) last = await this.sessions.record({ me: a.me, label, header: a.header, ...e }, now);
+      return { sessionId: last?.sessionId ?? null };
+    } catch { return { sessionId: null }; } // a recording problem never fails the MCP call
+  }
+  // admin: sees every session of this owner; a pairing with the sessions.read scope: the same; any other pairing: only its own.
+  async sessionRead(a) {
+    let filter = {};
+    if (!a.admin) { const scopes = await this.core.scopesOf(a.me.pairingId); if (!scopes.includes("sessions.read")) filter = { pairingId: a.me.pairingId }; }
+    if (a.op === "slist") return { status: 200, body: { retention: { days: SESSION_MAX_AGE_MS / 86400000, maxBytes: SESSION_MAX_BYTES }, sessions: await this.sessions.list(filter) } };
+    const t = await this.sessions.read(a.id, filter);
+    return t === null ? { status: 404, body: { error: "not_found" } } : { status: 200, body: { jsonl: t } };
   }
   async alarm() { await this.core.alarm(Date.now()); }
 }

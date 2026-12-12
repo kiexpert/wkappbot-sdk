@@ -6,6 +6,15 @@ const ADMIN = process.env.BELL_ADMIN_KEY || "";
 let n = 0;
 const ok = (name, extra = "") => { n++; console.log(`PASS ${name} ${extra}`.trim()); };
 const h = t => ({ authorization: "Bearer " + t, "content-type": "application/json" });
+// A fresh deploy needs a moment before the Worker version that holds a just-uploaded secret serves: poll the first admin call until it stops answering 401.
+{
+  const waits = [1, 2, 4, 8, 15]; let waited = 0;
+  for (let i = 0; ; i++) {
+    const r = await fetch(BASE + "/v1/admin/revoke", { method: "POST", headers: { "x-bell-admin": ADMIN, "content-type": "application/json" }, body: JSON.stringify({ ownerId: "0".repeat(16), pairingId: "none" }) }); // creates nothing: 401 = key not live yet, 404 = live
+    if (r.status !== 401 || i >= waits.length) { console.log(`PASS the admin key is live on the Worker (first answer ${r.status} after ${waited} s of waiting)`); break; }
+    await new Promise(r2 => setTimeout(r2, waits[i] * 1000)); waited += waits[i];
+  }
+}
 const mk = async (label, ownerId) => { const r = await fetch(BASE + "/v1/admin/pairings", { method: "POST", headers: { "x-bell-admin": ADMIN, "content-type": "application/json" }, body: JSON.stringify({ label, ownerId }) }); assert.equal(r.status, 201, "create pairing " + r.status); return r.json(); };
 const mcp = async (token, name, args) => {
   const r = await fetch(BASE + "/mcp", { method: "POST", headers: h(token), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) });
