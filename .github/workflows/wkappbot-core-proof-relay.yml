@@ -3,8 +3,8 @@ name: WKAppBot core proof relay
 # Triggers: manual dispatch (core_ref), a push to this file, and a 15-minute poll that picks ONE open same-repo
 # WKAppBot PR head that has no sdk-relay status yet. Results go back as commit statuses on the WKAppBot head
 # (context sdk-relay/windows and sdk-relay/emulator), so the PR page shows green or red without WKAppBot Actions.
-# Guards: WKAPPBOT_CORE_PAT appears only in checkout and in the pick/report steps, never in a step that runs core code;
-# checkouts do not persist credentials; core output goes to files or is filtered to PASS/FAIL/RESULT lines; uploads
+# Guards: WKAPPBOT_CORE_PAT appears only in the clone steps and in the pick/report steps, never in a step that runs core code;
+# the private core is fetched with plain git (token via masked env header, never written to disk); core output goes to files or is filtered to PASS/FAIL/RESULT lines; uploads
 # are the sanitized test pages and PNGs only; fork heads are never picked.
 on:
   push:
@@ -71,12 +71,38 @@ jobs:
       group: relay-windows-${{ needs.pick.outputs.sha }}
       cancel-in-progress: true
     steps:
-      - name: Check out the private core at the picked sha (token never echoed)
-        uses: actions/checkout@v4
-        with: { repository: kiexpert/WKAppBot, ref: '${{ needs.pick.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: head, fetch-depth: 0, persist-credentials: false }
+      - name: Check out the private core at the picked sha
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CLONE_REF: ${{ needs.pick.outputs.sha }}
+        run: |
+          # plain git fetch (no checkout action: it runs `git submodule foreach` and fails on a gitlink without .gitmodules)
+          # the token goes in through GIT_CONFIG_* env, is masked, and is never written to .git/config
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin "$CLONE_REF" || { echo "CLONE head: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD 2>/dev/null || { echo "CLONE head: checkout failed"; exit 1; }
+          echo "CLONE head: $(git rev-parse --short=12 HEAD)"
       - name: Check out the private core main (size / help baseline)
-        uses: actions/checkout@v4
-        with: { repository: kiexpert/WKAppBot, ref: main, token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: base, fetch-depth: 0, persist-credentials: false }
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CLONE_REF: main
+        run: |
+          # plain git fetch (no checkout action: it runs `git submodule foreach` and fails on a gitlink without .gitmodules)
+          # the token goes in through GIT_CONFIG_* env, is masked, and is never written to .git/config
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q base && cd base
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin "$CLONE_REF" || { echo "CLONE base: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD 2>/dev/null || { echo "CLONE base: checkout failed"; exit 1; }
+          echo "CLONE base: $(git rev-parse --short=12 HEAD)"
       - name: Check out this SDK (launcher source)
         uses: actions/checkout@v4
         with: { path: sdk, persist-credentials: false }
@@ -170,9 +196,22 @@ jobs:
       group: relay-emulator-${{ needs.pick.outputs.sha }}
       cancel-in-progress: true
     steps:
-      - name: Check out the private core at the picked sha (token never echoed)
-        uses: actions/checkout@v4
-        with: { repository: kiexpert/WKAppBot, ref: '${{ needs.pick.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: core, persist-credentials: false }
+      - name: Check out the private core at the picked sha
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CLONE_REF: ${{ needs.pick.outputs.sha }}
+        run: |
+          # plain git fetch (no checkout action: it runs `git submodule foreach` and fails on a gitlink without .gitmodules)
+          # the token goes in through GIT_CONFIG_* env, is masked, and is never written to .git/config
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q core && cd core
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin "$CLONE_REF" || { echo "CLONE core: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD 2>/dev/null || { echo "CLONE core: checkout failed"; exit 1; }
+          echo "CLONE core: $(git rev-parse --short=12 HEAD)"
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
       - name: Public AppBot debug APK (pinned sha256)
@@ -193,7 +232,7 @@ jobs:
         run: |
           if dotnet build tools/phone-probe/phone-probe.csproj -c Release > ../probe-build.log 2>&1; then echo "BUILD probe: PASS"; else echo "BUILD probe: FAIL"; exit 1; fi
       - name: Emulator + AppBot + probe (lines filtered to PASS/FAIL/RESULT)
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
         with:
           api-level: 34
           target: google_apis
