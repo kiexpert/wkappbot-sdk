@@ -1,0 +1,94 @@
+package kr.kivilab.appbot
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/**
+ * speak: the desktop `speak` verb on the phone. Reads text aloud through Android's TextToSpeech engine (no permission).
+ * The answer never echoes the text. A phone without a usable engine answers a structured no_engine instead of hanging.
+ */
+object SpeakTool {
+    private const val MAX_CHARS = 4000
+
+    val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
+        Triple("speak", "Speak text aloud with the phone's text-to-speech engine (max $MAX_CHARS characters). wait=true (default) returns when the speech has finished. stop=true silences what is being spoken.",
+            JSONObject()
+                .put("text", JSONObject().put("type", "string").put("description", "What to say"))
+                .put("language", JSONObject().put("type", "string").put("description", "BCP-47 tag such as ko-KR or en-US; default the phone's language"))
+                .put("rate", JSONObject().put("type", "number").put("description", "Speech rate 0.5..2.0, default 1.0"))
+                .put("wait", JSONObject().put("type", "boolean").put("description", "Return after the speech finished (default true)"))
+                .put("stop", JSONObject().put("type", "boolean").put("description", "Stop speaking now instead of speaking"))),
+    )
+    val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
+
+    private val main = Handler(Looper.getMainLooper())
+    private val lock = Any()
+    @Volatile private var tts: TextToSpeech? = null
+    private val done = ConcurrentHashMap<String, CountDownLatch>()
+    private val failed = ConcurrentHashMap<String, Boolean>()
+
+    private fun err(code: String, msg: String) = JSONObject().put("ok", false).put("error", code).put("message", msg)
+
+    /** A ready engine, created once on the main thread; null when none starts within 6 s. */
+    private fun engine(ctx: Context): TextToSpeech? {
+        tts?.let { return it }
+        synchronized(lock) {
+            tts?.let { return it }
+            val ready = CountDownLatch(1)
+            val ok = BooleanArray(1)
+            var created: TextToSpeech? = null
+            main.post {
+                created = TextToSpeech(ctx.applicationContext) { status -> ok[0] = status == TextToSpeech.SUCCESS; ready.countDown() }
+            }
+            if (!ready.await(6, TimeUnit.SECONDS) || !ok[0]) { created?.shutdown(); return null }
+            val e = created ?: return null
+            e.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) { utteranceId?.let { done[it]?.countDown() } }
+                @Deprecated("deprecated in API 21") override fun onError(utteranceId: String?) { if (utteranceId != null) { failed[utteranceId] = true; done[utteranceId]?.countDown() } }
+            })
+            tts = e
+            return e
+        }
+    }
+
+    fun call(ctx: Context, name: String, a: JSONObject): String? {
+        if (name != "speak") return null
+        return try { run(ctx, a).toString() } catch (e: Exception) { err("internal_error", e.javaClass.simpleName + ": " + (e.message ?: "")).toString() }
+    }
+
+    private fun run(ctx: Context, a: JSONObject): JSONObject {
+        if (a.optBoolean("stop", false)) { tts?.stop(); return JSONObject().put("ok", true).put("stopped", true) }
+        val text = a.optString("text", "")
+        if (text.isBlank()) return err("invalid_arguments", "Give text.")
+        if (text.length > MAX_CHARS) return err("text_too_long", "At most $MAX_CHARS characters; got ${text.length}.")
+        val rate = if (a.has("rate")) a.optDouble("rate", 1.0).coerceIn(0.5, 2.0) else 1.0
+        val e = engine(ctx) ?: return err("no_engine", "No text-to-speech engine started on this phone (install or enable one in Settings > System > Languages > Text-to-speech).")
+        val lang = a.optString("language", "").takeIf { it.isNotBlank() }
+        if (lang != null) {
+            val r = e.setLanguage(Locale.forLanguageTag(lang))
+            if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) return err("language_unavailable", "The engine has no voice for $lang.")
+        }
+        e.setSpeechRate(rate.toFloat())
+        val id = "appbot-" + System.nanoTime()
+        val latch = CountDownLatch(1)
+        done[id] = latch
+        val t0 = System.currentTimeMillis()
+        try {
+            if (e.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) return err("speak_failed", "The engine refused the text.")
+            if (!a.optBoolean("wait", true)) return JSONObject().put("ok", true).put("queued", true).put("characters", text.length)
+            val limit = minOf(90_000L, 10_000L + text.length * 120L)
+            val finished = latch.await(limit, TimeUnit.MILLISECONDS)
+            if (failed.remove(id) == true) return err("speak_failed", "The engine reported an error while speaking.")
+            return JSONObject().put("ok", true).put("spoken", finished).put("characters", text.length).put("waitedMs", System.currentTimeMillis() - t0)
+        } finally { done.remove(id) }
+    }
+}

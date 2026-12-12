@@ -392,3 +392,8 @@ A ref is the child-index path from the window root (`0.3.1`). It names a positio
 ## Clipboard and selection (node actions)
 
 `a11y_select` (all, or start and end), `a11y_copy`, `a11y_cut` and `a11y_paste` act on an input through accessibility node actions (`ACTION_SET_SELECTION`, `ACTION_COPY`, `ACTION_CUT`, `ACTION_PASTE`): the node `ref`, else the focused input, else the first visible one, in the window named by `package`, `windowId` or `displayId`. AppBot adds no refusal of its own: each tool reports what Android did (`ok`, or the node's own `copy_failed`/`cut_failed`/`paste_failed`/`select_failed`). Copy and cut answer `copiedText`, the node's text at the selection offsets (the text `a11y_snapshot` shows), plus `lengthBefore`/`lengthAfter`. The one real limit: Android 10+ lets only the foreground app or the default keyboard read the clipboard, so no tool returns clipboard content.
+`a11y_select` (all, or start and end), `a11y_copy`, `a11y_cut` and `a11y_paste` act on an input through accessibility node actions (`ACTION_SET_SELECTION`, `ACTION_COPY`, `ACTION_CUT`, `ACTION_PASTE`): the node `ref`, else the focused input, else the first visible one, in the window named by `package`, `windowId` or `displayId`. A password field is refused. Android 10+ lets only the foreground app or the default keyboard read the clipboard, so no tool returns clipboard text.
+
+## speak
+
+`speak {text, language?, rate?, wait?, stop?}` reads text aloud through the phone's text-to-speech engine (no permission; at most 4000 characters). With `wait` (default) it returns when the speech has finished; `stop` silences it. The answer carries the character count, never the text. A phone without a usable engine answers `no_engine`.
