@@ -1,0 +1,94 @@
+// Session recording for the Cloudflare MCP (wksig /mcp and /bell/mcp): the same Claude-transcript rows as the AppBot app, built by the shared
+// session-log.js, appended in pages to the owner's Durable Object storage, one session per pairing per MCP session id.
+// The server logs what it sees: tool names, arguments and results. The bell's ciphertext `message.d` stays ciphertext (the server never decrypts);
+// any token or secret becomes a sha256 prefix. Retention is capped: SESSION_MAX_AGE_MS (7 days) and SESSION_MAX_BYTES (20 MB per owner),
+// oldest page dropped first.
+import { initRow, toolUseRow, toolResultRow, textRow, bodyText } from "./session-log.js";
+
+export const SESSION_MAX_AGE_MS = 7 * 24 * 3600_000;
+export const SESSION_MAX_BYTES = 20 * 1024 * 1024;
+export const PAGE_BYTES = 32 * 1024;
+export const SESSION_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+const pad6 = n => String(n).padStart(6, "0");
+const enc = new TextEncoder();
+const bytesOf = s => enc.encode(s).length;
+
+export class SessionStore {
+  constructor(storage, { version = "0.1.0", maxAgeMs = SESSION_MAX_AGE_MS, maxBytes = SESSION_MAX_BYTES, pageBytes = PAGE_BYTES, uuid = () => crypto.randomUUID() } = {}) {
+    this.s = storage; this.version = version; this.maxAgeMs = maxAgeMs; this.maxBytes = maxBytes; this.pageBytes = pageBytes; this.uuid = uuid;
+  }
+  // The MCP session id: the Mcp-Session-Id header when sane, else the id minted at initialize for this pairing (kept until the next initialize).
+  async sessionId(pairingId, header, mint) {
+    if (header && SESSION_ID_RE.test(header)) return header;
+    const key = "sc:" + pairingId;
+    if (mint) { const id = this.uuid(); await this.s.put(key, id); return id; }
+    return (await this.s.get(key)) || (await this.sessionId(pairingId, null, true));
+  }
+  ctx(me, label, clientInfo, sessionId, parentUuid, now) {
+    return { callerKey: "caller", caller: { name: clientInfo?.name ?? null, version: clientInfo?.version ?? null, label, pairingId: me.pairingId },
+      cwd: `wksig://${me.ownerId}/${label}`, version: this.version, sessionId, parentUuid, timestamp: new Date(now).toISOString(), uuid: this.uuid() };
+  }
+  // kind: init | use | result | text. Never throws into the caller.
+  async record({ me, label, header, kind, protocolVersion, clientInfo, id, name, args, result, role, text }, now) {
+    const sessionId = await this.sessionId(me.pairingId, header, kind === "init" && !header);
+    const mkey = `sm:${me.pairingId}:${sessionId}`;
+    const meta = (await this.s.get(mkey)) || { pid: me.pairingId, sid: sessionId, label, caller: null, firstAt: now, lastAt: now, lastUuid: null, rows: 0, bytes: 0, pages: 0 };
+    const info = clientInfo || meta.clientInfo || null;
+    const c = () => this.ctx(me, label, info, sessionId, meta.lastUuid, now);
+    const rows = [];
+    const push = r => { rows.push(r); meta.lastUuid = r.uuid; };
+    if (kind === "init") push(initRow(c(), protocolVersion, clientInfo));
+    else if (kind === "use") { push(toolUseRow(c(), id, name, args)); const b = bodyText(args); if (b) push(textRow(c(), "assistant", b)); }
+    else if (kind === "result") push(toolResultRow(c(), id, result));
+    else if (kind === "text") push(textRow(c(), role === "assistant" ? "assistant" : "user", text));
+    else return null;
+    if (clientInfo) meta.clientInfo = { name: clientInfo.name ?? null, version: clientInfo.version ?? null };
+    meta.caller = { name: info?.name ?? null, version: info?.version ?? null, label, pairingId: me.pairingId };
+    const text2 = rows.map(r => JSON.stringify(r)).join("\n") + "\n", size = bytesOf(text2);
+    // append to the current page, or open a new one when it is full
+    let page = meta.pages ? meta.pages - 1 : 0; let cur = meta.pages ? ((await this.s.get(`sp:${me.pairingId}:${sessionId}:${pad6(page)}`)) || "") : "";
+    if (cur && bytesOf(cur) + size > this.pageBytes) { page++; cur = ""; }
+    const first = !cur;
+    await this.s.put(`sp:${me.pairingId}:${sessionId}:${pad6(page)}`, cur + text2);
+    meta.pages = Math.max(meta.pages, page + 1); meta.rows += rows.length; meta.bytes += size; meta.lastAt = now;
+    await this.s.put(mkey, meta);
+    if (first) { const idx = (await this.s.get("sidx")) || []; idx.push({ pid: me.pairingId, sid: sessionId, page, at: now }); await this.s.put("sidx", idx); }
+    await this.gc(now);
+    return { sessionId, rows: rows.length };
+  }
+  // Drops pages older than maxAge, then the oldest pages until the owner's total is under maxBytes.
+  async gc(now) {
+    let idx = (await this.s.get("sidx")) || []; if (!idx.length) return { dropped: 0 };
+    const sizes = new Map(); let total = 0;
+    for (const e of idx) { const t = (await this.s.get(`sp:${e.pid}:${e.sid}:${pad6(e.page)}`)) || ""; const b = bytesOf(t); sizes.set(e, b); total += b; }
+    let dropped = 0;
+    idx.sort((a, b) => a.at - b.at);
+    const keep = [];
+    for (const e of idx) {
+      const tooOld = now - e.at > this.maxAgeMs, tooBig = total > this.maxBytes;
+      if (tooOld || tooBig) { await this.s.delete(`sp:${e.pid}:${e.sid}:${pad6(e.page)}`); total -= sizes.get(e); dropped++; await this.dropMeta(e); } else keep.push(e);
+    }
+    if (dropped) await this.s.put("sidx", keep);
+    return { dropped, bytes: total };
+  }
+  async dropMeta(e) {
+    const mkey = `sm:${e.pid}:${e.sid}`, m = await this.s.get(mkey); if (!m) return;
+    const left = (await this.s.list({ prefix: `sp:${e.pid}:${e.sid}:` })).size;
+    if (!left) await this.s.delete(mkey);
+  }
+  async list(filter) {
+    const out = [];
+    for (const [, m] of await this.s.list({ prefix: "sm:" })) {
+      if (filter.pairingId && m.pid !== filter.pairingId) continue;
+      out.push({ id: `${m.pid}~${m.sid}`, sessionId: m.sid, pairingId: m.pid, label: m.label, caller: m.caller, firstAt: m.firstAt, lastAt: m.lastAt, rows: m.rows, bytes: m.bytes });
+    }
+    return out.sort((a, b) => b.lastAt - a.lastAt);
+  }
+  // The whole session as JSONL (oldest page first). `id` is `<pairingId>~<sessionId>`.
+  async read(id, filter) {
+    const m = /^([0-9a-f]{32})~([A-Za-z0-9._:-]{1,128})$/.exec(id || ""); if (!m) return null;
+    if (filter.pairingId && m[1] !== filter.pairingId) return null;
+    const pages = [...(await this.s.list({ prefix: `sp:${m[1]}:${m[2]}:` })).entries()].sort(([a], [b]) => (a < b ? -1 : 1));
+    return pages.length ? pages.map(([, t]) => t).join("") : null;
+  }
+}
