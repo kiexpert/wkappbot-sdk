@@ -112,7 +112,7 @@ HANDLERS.wkappbot_cli = function (args) {
     // exact identity (6 words) = the strict write; `a11y type <text> [target]` = the undirected path (types the unique match, asks for a ref when several match)
     if (argv.length === 6 && /^\d+$/.test(argv[5])) return fromHost("a11y.type", { text: argv[2], target: argv[3], packageName: argv[4], windowId: Number(argv[5]) });
     if (argv.length === 3 || argv.length === 4) return fromHost("a11y.type", argv.length === 4 ? { text: argv[2], target: argv[3] } : { text: argv[2] });
-    return fromHost("a11y.type", {});
+    return reply("usage: a11y type <text> [target] | a11y type <text> <exact-target> <package-name> <window-id>", true);
   }
   if (a0 === "a11y" && a1 === "scroll") return fromHost("a11y.scroll", { forward: (argv[2] || "").toLowerCase() !== "back" });
   if (a0 === "global" && argv[1] !== undefined) return fromHost("a11y.global", { name: argv[1] });

@@ -505,6 +505,8 @@ object A11yLlmTools {
 
     private fun typeInto(svc: AppBotA11yService, a: JSONObject): JSONObject {
         val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        // Only an explicit "text" (even "") writes; an absent key must never clear the field (NODE-WRITE.md).
+        if (!a.has("text")) return err("missing_text", "a11y_type needs a \"text\" argument; send \"text\":\"\" to clear a field on purpose.")
         val text = a.optString("text", "")
         val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
         val ref = argStr(a, "ref")

@@ -99,6 +99,15 @@ expect_readback("QA unique editor", "legacy typed")
 expect("VERIFIED", {"args": ["a11y", "type", "again via CLI", "QA unique editor",
                              base["packageName"], str(base["windowId"])]}, "wkappbot_cli")
 expect_readback("QA unique editor", "again via CLI")
+# a bare / short / malformed CLI type is a usage error and must leave the field untouched (never an empty write)
+for bad in (["a11y", "type"], ["a11y", "type", "x", "QA unique editor", base["packageName"]],
+            ["a11y", "type", "x", "QA unique editor", base["packageName"], "not-a-number"]):
+    bare = call("wkappbot_cli", {"args": bad})
+    assert bare["isError"] is True, bare
+    expect_readback("QA unique editor", "again via CLI")
+bare_tool = call("a11y_type", {})
+assert bare_tool["isError"] is True, bare_tool
+expect_readback("QA unique editor", "again via CLI")
 expect("VERIFIED", dict(base, text=""))
 expect_readback("QA unique editor", "")
 # Move to a different Activity in the same APK and ensure the old target cannot write.
