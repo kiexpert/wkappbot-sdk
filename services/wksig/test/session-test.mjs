@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker, { OwnerBell } from "../src/index.js";
 import { seal } from "../src/bell-envelope.js";
+import { decide } from "../src/harness-core.js";
 import { SessionStore } from "../src/bell-session.js";
 import { replay, ROW_KEYS, argsSha256, sha256Sync, canonical } from "../src/session-log.js";
 
@@ -93,6 +94,21 @@ await test("gc reads only the index: storage gets per record stay flat at a full
   assert.ok(st.gets <= 6, "gets per record " + st.gets); assert.ok(st.lists <= 2, "lists " + st.lists);
 });
 
+await test("a storage failure can never bypass a block: the guard runs first, the put throws, the test-block call is still refused", async () => {
+  const w = await admin({ label: "claude" }), d = await admin({ ownerId: w.ownerId, label: "dot" });
+  const bell = owners.get(w.ownerId); const realPut = bell.ctx.storage.put.bind(bell.ctx.storage);
+  bell.ctx.storage.put = async (k, v) => { if (String(k).startsWith("s")) throw new Error("storage down"); return realPut(k, v); };
+  try {
+    const r = await (await rpc(w.token, "tools/call", { name: "notify_send", arguments: { recipientId: d.pairingId, text: "AAAA", requestId: "z1", __harness_test_block: true } })).json();
+    assert.equal(r.result.isError, true); assert.match(r.result.content[0].text, /harness-core test rule/);
+    assert.equal((await (await call("/v1/inbox", { headers: H(d.token) })).json()).items.length, 0);
+  } finally { bell.ctx.storage.put = realPut; }
+});
+
+await test("harness-core stub matches the shared harness-stub-fixture (the Kotlin port replays the same file)", () => {
+  const fx = JSON.parse(fs.readFileSync(new URL("../../../docs/guide/harness-stub-fixture.json", import.meta.url)));
+  for (const c of fx.cases) assert.deepEqual(decide({ tool: c.tool, args: c.args, caller: {}, recentRows: [] }), c.expect, c.tool);
+});
 const a1 = await admin({ label: "claude" }), a2 = await admin({ ownerId: undefined, label: "claude" }); // two different owners
 const dot = await admin({ ownerId: a1.ownerId, label: "dot" });
 const boss = await admin({ ownerId: a1.ownerId, label: "boss", scopes: ["sessions.read"] });

@@ -1,5 +1,5 @@
 import { decide } from "./harness-core.js";
-import { SessionStore, SESSION_MAX_AGE_MS, SESSION_MAX_BYTES } from "./bell-session.js";
+import { SessionStore, SESSION_MAX_AGE_MS, SESSION_MAX_BYTES, SESSION_ID_RE } from "./bell-session.js";
 import { ChannelCore, CHANNEL_RE, PEER_RE, IDLE_MS, windowAllow } from "./core.js";
 import { Owner } from "./bell.js";
 import { bellFetch } from "./bell-http.js";
@@ -121,14 +121,18 @@ export class OwnerBell {
   // The harness gate: judge the call BEFORE it runs, recording the tool_use row and the verdict row. A recording failure never blocks (fail open);
   // only harness-core's own "block" verdict does.
   async gate(a, now) {
-    let sessionId = null, d = { verdict: "allow", text: "", skill: null };
+    let d = { verdict: "allow", text: "", skill: null }, sessionId = null, label = "", recentRows = [];
+    // 1. read the context best effort, then JUDGE FIRST in its own try: a storage failure can never skip the guard
     try {
-      const label = await this.core.labelOf(a.me.pairingId);
+      label = await this.core.labelOf(a.me.pairingId);
+      const sid = a.header && SESSION_ID_RE.test(a.header) ? a.header : await this.sessions.s.get("sc:" + a.me.pairingId);
+      if (sid) recentRows = await this.sessions.recent(a.me.pairingId, sid);
+    } catch { /* the guard still runs, with no history */ }
+    try { d = decide({ tool: a.tool, args: a.args, caller: { ownerId: a.me.ownerId ?? null, pairingId: a.me.pairingId, label }, recentRows }) || d; } catch { /* a guard crash fails open */ }
+    // 2. record the tool_use row and any verdict, best effort: a recording failure never changes the verdict
+    try {
       const first = await this.sessions.record({ me: a.me, label, header: a.header, kind: "use", id: a.id, name: a.tool, args: a.args, claudeSessionId: a.claudeSessionId, claudeToolUseId: a.claudeToolUseId }, now);
       sessionId = first?.sessionId ?? null;
-      const recentRows = sessionId ? await this.sessions.recent(a.me.pairingId, sessionId) : [];
-      const caller = { ownerId: a.me.ownerId ?? null, pairingId: a.me.pairingId, label };
-      try { d = decide({ tool: a.tool, args: a.args, caller, recentRows }) || d; } catch { /* a guard crash never blocks */ }
       if (d.verdict !== "allow") await this.sessions.record({ me: a.me, label, header: a.header, kind: "verdict", id: a.id, verdict: d.verdict, text: d.text, skill: d.skill }, now);
     } catch { /* recording only */ }
     return { sessionId, verdict: d.verdict, text: d.text, skill: d.skill };

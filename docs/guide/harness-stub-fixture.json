@@ -1,0 +1,10 @@
+{
+  "about": "Cases for the STUB harness-core, replayed by services/wksig/test/session-test.mjs (JS) and HarnessCoreTest (Kotlin): decide({tool,args}) must give exactly `expect`. Replaced by the kih harness-verdict fixture when the extracted module lands.",
+  "cases": [
+    { "tool": "notify_send", "args": { "recipientId": "x", "text": "y" }, "expect": { "verdict": "allow", "text": "", "skill": null } },
+    { "tool": "a11y_tree", "args": {}, "expect": { "verdict": "allow", "text": "", "skill": null } },
+    { "tool": "a11y_click", "args": { "__harness_test_block": true }, "expect": { "verdict": "block", "text": "harness-core test rule: this call is blocked.", "skill": "harness-test" } },
+    { "tool": "notify_send", "args": { "__harness_test_block": true }, "expect": { "verdict": "block", "text": "harness-core test rule: this call is blocked.", "skill": "harness-test" } },
+    { "tool": "notify_send", "args": { "__harness_test_block": false }, "expect": { "verdict": "allow", "text": "", "skill": null } }
+  ]
+}
