@@ -29,7 +29,8 @@ object A11yInspect {
 
     private const val MAX_NODES = 2500
     private const val SHARED_CSS = "body{margin:0;background:#fff;font:11px sans-serif}[data-grap]{position:fixed;box-sizing:border-box;overflow:hidden}" +
-        "[data-name]::after{content:attr(data-name);color:#222}.win{background:#fafafa}.btn{background:#e3eaff;border:1px solid #6b86e0;border-radius:4px}" +
+        "[data-name]::after{content:attr(data-name);display:block;padding:1px 3px;color:#222;text-align:left;white-space:nowrap;overflow:hidden}" +
+        "[data-name-src=res]::after{color:#999;font-size:9px}button{font:inherit;text-align:left;padding:0;margin:0}.win{background:#fafafa}.btn{background:#e3eaff;border:1px solid #6b86e0;border-radius:4px}" +
         ".input{background:#fff;border:1px solid #333}.img{background:#ddd}.list{border:1px dashed #999}.li{border-bottom:1px solid #ddd}" +
         ".nav{background:#eee}.select{border:1px solid #333}.disabled{opacity:.5}.focused{outline:2px solid #e60}.selected{background:#ffe9a8}"
 
