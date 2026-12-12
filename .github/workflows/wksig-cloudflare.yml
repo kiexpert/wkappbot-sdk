@@ -4,10 +4,37 @@ on:
   push:
     branches: [main]
     paths: ['services/wksig/**', '.github/workflows/wksig-cloudflare.yml']
+  pull_request:
+    paths: ['services/wksig/**', '.github/workflows/wksig-cloudflare.yml']
 permissions:
   contents: read
+concurrency:
+  group: wksig-cloudflare-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Selftest (relay and bell, offline)
+        run: |
+          node --experimental-default-type=module services/wksig/test/wksig-test.mjs
+          node --experimental-default-type=module services/wksig/test/bell-test.mjs
+      - name: Bell under wrangler dev (two pairings, two owners, MCP wrappers, revoke)
+        working-directory: services/wksig
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 dev --local --port 8788 --var BELL_ADMIN_KEY:selftest-admin-key > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8788/health >/dev/null 2>&1 && break; sleep 1; done
+          BELL_URL=http://127.0.0.1:8788 BELL_ADMIN_KEY=selftest-admin-key node test/bell-live-smoke.mjs
   deploy:
+    needs: test
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -20,17 +47,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Selftest
-        run: |
-          node --experimental-default-type=module services/wksig/test/wksig-test.mjs
-          node --experimental-default-type=module services/wksig/test/bell-test.mjs
-      - name: Bell under wrangler dev (two pairings, two owners, MCP wrappers, revoke)
-        working-directory: services/wksig
-        run: |
-          set -euo pipefail
-          npx --yes wrangler@4 dev --local --port 8788 --var BELL_ADMIN_KEY:selftest-admin-key > "$RUNNER_TEMP/wrangler.log" 2>&1 &
-          for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8788/health >/dev/null 2>&1 && break; sleep 1; done
-          BELL_URL=http://127.0.0.1:8788 BELL_ADMIN_KEY=selftest-admin-key node test/bell-live-smoke.mjs
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
@@ -38,6 +54,14 @@ jobs:
           account=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -er '.result | if length == 1 then .[0].id else error("Set account ID explicitly") end')
           echo "::add-mask::$account"
           echo "CLOUDFLARE_ACCOUNT_ID=$account" >> "$GITHUB_ENV"
+      - name: Derive the bell admin key from the Cloudflare secret (no new secret to set; the value is never printed)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY == ''
+        run: |
+          set -eu
+          k=$(printf 'wksig-bell-admin-v1' | openssl dgst -sha256 -hmac "$CLOUDFLARE_API_TOKEN" -r | cut -d' ' -f1)
+          echo "::add-mask::$k"
+          echo "BELL_ADMIN_KEY=$k" >> "$GITHUB_ENV"
+          echo "bell admin key derived, sha256 prefix $(printf %s "$k" | sha256sum | cut -c1-8)"
       - name: Deploy Worker wksig (same account as wkappbot-mcp)
         if: env.CLOUDFLARE_API_TOKEN != ''
         working-directory: services/wksig

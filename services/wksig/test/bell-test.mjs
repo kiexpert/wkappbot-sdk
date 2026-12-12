@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { Owner, ACK_DEADLINE_MS, LEASE_MS, RETENTION_MS, MAX_PENDING } from "../src/bell.js";
 import worker, { OwnerBell } from "../src/index.js";
 import { TOOLS } from "../src/bell-http.js";
+import { deriveAdminKey, fingerprint } from "../tools/bell-admin.mjs";
+import { execSync } from "node:child_process";
 
 class FakeStorage {
   constructor() { this.m = new Map(); this.alarm = null; }
@@ -215,5 +217,13 @@ await test("HTTP and MCP: /v1 and the notify_* wrappers are one-to-one, errors c
   assert.equal(err.status, 400); assert.ok(!(await err.text()).includes("plain text secret"));
   const health = await (await call("/health")).json(); assert.deepEqual(health, { wksig: true });
   const rl = await call("/v1/recipients", { headers: h(a.token) }); assert.equal(rl.status, 200);
+});
+await test("the admin key derives from the Cloudflare secret: same value as the workflow's openssl line, 64 hex, no value printed", async () => {
+  const fake = "cf-token-for-the-test-only";
+  const viaOpenssl = execSync(`printf 'wksig-bell-admin-v1' | openssl dgst -sha256 -hmac "${fake}" -r | cut -d' ' -f1`).toString().trim();
+  assert.equal(deriveAdminKey(fake), viaOpenssl);
+  assert.match(deriveAdminKey(fake), /^[0-9a-f]{64}$/);
+  assert.notEqual(deriveAdminKey(fake), deriveAdminKey(fake + "x"));
+  assert.equal(fingerprint(deriveAdminKey(fake)).length, 8);
 });
 console.log(`RESULT ${count}/${count} bell-test`);
