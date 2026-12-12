@@ -3,6 +3,12 @@
 # Requires the existing debug kakao fixture; it does not install apps, touch controls or test real YouTube.
 # Authored by Dot (wksig PR 76), applied here.
 set -euo pipefail
+# Guard for the generic cross-repo Script Self-Test harness, which runs every changed *.sh standalone on a plain runner: this script needs the
+# emulator job's adb, so it no-ops successfully where there is none (same guard as android-appbot-core-check.sh).
+if ! command -v adb >/dev/null 2>&1; then
+  echo "SKIP: no adb on PATH -- this script only runs inside the android-appbot-build.yml emulator-mcp job"
+  exit 0
+fi
 APPBOT_PKG="${APPBOT_PKG:-kr.kivilab.appbot.debug}"
 APPBOT_ACTIVITY="$APPBOT_PKG/kr.kivilab.appbot.MainActivity"
 FIXTURE_PKG=com.kakao.talk
