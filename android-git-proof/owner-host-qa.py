@@ -57,7 +57,9 @@ with tempfile.TemporaryDirectory(prefix="wk-native-owner-test-") as work, subpro
         expect(6, 2, b"proof.txt", b"missing", b"must not mutate")
         expect(0, 2, b"proof.txt", b"initial", b"updated")
         expect(0, 1, b"uncommitted.txt", b"must stay out of commit\n")
-        oid = expect(0, 3, b"proof.txt", b"Native AppBot commit").decode()
+        message = b"Native AppBot commit\n\n" + b"Detailed context for the change. " * 15
+        oid = expect(0, 3, b"proof.txt", message).decode()
+        assert git("show", "-s", "--format=%B", oid, repo=path) == message.decode().strip()
         expect(7, 3, b"proof.txt", b"Duplicate")
         expect(0, 4)
         assert git("rev-parse", "refs/heads/appbot-test/proof") == oid
