@@ -402,6 +402,8 @@ accessibility scroll action only within the originally selected window.
 ### Act on or capture only the selected visible Android window
 
 Take the exact `packageName`, `displayId`, and `windowId` from `a11y_windows` (see above).
+Both `a11y_window_click` and `a11y_window_screenshot` take the `viewId`/window from `a11y_snapshot` (its JSON `id` is the full resource name), since `a11y_window_tree` is structure only. No package is blocklisted (owner order 2026-12-12).
+
 `a11y_window_click` additionally requires a unique `viewId` exposed as an enabled
 clickable node (the tree from `a11y_window_tree` shows which nodes are clickable).
 Refresh the list when a window changes. The active app is never used as a fallback, and

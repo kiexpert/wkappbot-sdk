@@ -80,12 +80,6 @@ internal object VisibleWindows {
         }
     }
 
-    private fun allowedPackage(pkg: String) = pkg !in setOf(
-        "android", "com.android.systemui", "com.android.settings", "com.android.vending",
-        "com.samsung.android.packageinstaller", "com.samsung.android.permissioncontroller"
-    ) && !pkg.endsWith(".packageinstaller") && !pkg.endsWith(".permissioncontroller") &&
-        !pkg.endsWith(".credentialmanager")
-
     private fun all(svc: AppBotA11yService): List<Target> {
         val output = ArrayList<Target>()
         fun append(display: Int, list: List<AccessibilityWindowInfo>) {
@@ -94,7 +88,7 @@ internal object VisibleWindows {
                 if (item.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
                 val root = item.root ?: continue
                 val pkg = root.packageName?.toString() ?: continue
-                if (!allowedPackage(pkg) || root.windowId != item.id || !root.isVisibleToUser) continue
+                if (!applicationPackageAllowed(pkg) || root.windowId != item.id || !root.isVisibleToUser) continue
                 output.add(Target(Key(pkg, display, item.id), item, root))
             }
         }
