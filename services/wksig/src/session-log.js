@@ -48,7 +48,11 @@ export function redact(v, key = "") {
 
 const base = (ctx, type) => ({ type, uuid: ctx.uuid, parentUuid: ctx.parentUuid ?? null, sessionId: ctx.sessionId, timestamp: ctx.timestamp, cwd: ctx.cwd, version: ctx.version, [ctx.callerKey]: ctx.caller });
 export const initRow = (ctx, protocolVersion, clientInfo) => ({ ...base(ctx, "system"), subtype: "init", protocolVersion, clientInfo: clientInfo ? redact(clientInfo) : null });
-export const toolUseRow = (ctx, id, name, input) => ({ ...base(ctx, "assistant"), message: { role: "assistant", content: [{ type: "tool_use", id: String(id), name, input: redact(input ?? {}) }] } });
+// Canonical JSON: object keys sorted at every depth, no whitespace. argsSha256 is the SHA-256 of it, computed BEFORE redaction, so the kih matcher can
+// compare a call with the Claude VM transcript without seeing a secret. claudeToolUseId is the tool_use id the Claude client sent (MCP request _meta), when it did.
+export const canonical = v => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x));
+export const argsSha256 = args => sha256Sync(canonical(args ?? {}));
+export const toolUseRow = (ctx, id, name, input, claudeToolUseId) => ({ ...base(ctx, "assistant"), message: { role: "assistant", content: [{ type: "tool_use", id: String(id), name, input: redact(input ?? {}), argsSha256: argsSha256(input), ...(claudeToolUseId ? { claudeToolUseId: String(claudeToolUseId) } : {}) }] } });
 export function toolResultRow(ctx, id, result) {
   const texts = (Array.isArray(result?.content) ? result.content : []).map(b => b?.text).filter(t => typeof t === "string" && t.length);
   const text = texts.length ? texts.join("\n") : JSON.stringify(result ?? {});
@@ -65,7 +69,7 @@ export function replay(script, { callerKey, caller, cwd, version, sessionId, ts,
   const push = r => { rows.push(r); parent = r.uuid; };
   for (const s of script) {
     if (s.op === "init") push(initRow(next(), s.protocolVersion, s.clientInfo));
-    else if (s.op === "toolUse") { push(toolUseRow(next(), s.id, s.name, s.args)); const b = bodyText(s.args); if (b) push(textRow(next(), "assistant", b)); }
+    else if (s.op === "toolUse") { push(toolUseRow(next(), s.id, s.name, s.args, s.claudeToolUseId)); const b = bodyText(s.args); if (b) push(textRow(next(), "assistant", b)); }
     else if (s.op === "toolResult") push(toolResultRow(next(), s.id, s.result));
     else if (s.op === "text") push(textRow(next(), s.role, s.text));
   }

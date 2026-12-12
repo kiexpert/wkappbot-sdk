@@ -29,21 +29,24 @@ export class SessionStore {
       cwd: `wksig://${me.ownerId}/${label}`, version: this.version, sessionId, parentUuid, timestamp: new Date(now).toISOString(), uuid: this.uuid() };
   }
   // kind: init | use | result | text. Never throws into the caller.
-  async record({ me, label, header, kind, protocolVersion, clientInfo, id, name, args, result, role, text }, now) {
+  async record({ me, label, header, kind, protocolVersion, clientInfo, id, name, args, result, role, text, claudeSessionId, claudeToolUseId }, now) {
     const sessionId = await this.sessionId(me.pairingId, header, kind === "init" && !header);
     const mkey = `sm:${me.pairingId}:${sessionId}`;
     const meta = (await this.s.get(mkey)) || { pid: me.pairingId, sid: sessionId, label, caller: null, firstAt: now, lastAt: now, lastUuid: null, rows: 0, bytes: 0, pages: 0 };
     const info = clientInfo || meta.clientInfo || null;
-    const c = () => this.ctx(me, label, info, sessionId, meta.lastUuid, now);
+    // the Claude client's own session id (initialize clientInfo._meta.claudeSessionId, or per call _meta): kept for the whole session and put in every row's caller
+    const cs = claudeSessionId || clientInfo?._meta?.claudeSessionId || meta.claudeSessionId || null;
+    if (cs && SESSION_ID_RE.test(String(cs))) meta.claudeSessionId = String(cs);
+    const c = () => { const x = this.ctx(me, label, info, sessionId, meta.lastUuid, now); if (meta.claudeSessionId) x.caller.claudeSessionId = meta.claudeSessionId; return x; };
     const rows = [];
     const push = r => { rows.push(r); meta.lastUuid = r.uuid; };
     if (kind === "init") push(initRow(c(), protocolVersion, clientInfo));
-    else if (kind === "use") { push(toolUseRow(c(), id, name, args)); const b = bodyText(args); if (b) push(textRow(c(), "assistant", b)); }
+    else if (kind === "use") { push(toolUseRow(c(), id, name, args, claudeToolUseId)); const b = bodyText(args); if (b) push(textRow(c(), "assistant", b)); }
     else if (kind === "result") push(toolResultRow(c(), id, result));
     else if (kind === "text") push(textRow(c(), role === "assistant" ? "assistant" : "user", text));
     else return null;
     if (clientInfo) meta.clientInfo = { name: clientInfo.name ?? null, version: clientInfo.version ?? null };
-    meta.caller = { name: info?.name ?? null, version: info?.version ?? null, label, pairingId: me.pairingId };
+    meta.caller = { name: info?.name ?? null, version: info?.version ?? null, label, pairingId: me.pairingId, ...(meta.claudeSessionId ? { claudeSessionId: meta.claudeSessionId } : {}) };
     const text2 = rows.map(r => JSON.stringify(r)).join("\n") + "\n", size = bytesOf(text2);
     // append to the current page, or open a new one when it is full
     let page = meta.pages ? meta.pages - 1 : 0; let cur = meta.pages ? ((await this.s.get(`sp:${me.pairingId}:${sessionId}:${pad6(page)}`)) || "") : "";

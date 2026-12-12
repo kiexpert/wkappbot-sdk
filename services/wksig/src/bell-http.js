@@ -43,7 +43,7 @@ async function mcp(request, env, me) {
   const rpc = (result, extra = {}) => json({ jsonrpc: "2.0", id, result }, 200, extra);
   switch (msg?.method) {
     case "initialize": {
-      const sid = await slog([{ kind: "init", protocolVersion: msg.params?.protocolVersion ?? null, clientInfo: msg.params?.clientInfo ?? null }]);
+      const sid = await slog([{ kind: "init", protocolVersion: msg.params?.protocolVersion ?? null, clientInfo: msg.params?.clientInfo ?? null, claudeSessionId: msg.params?._meta?.claudeSessionId }]);
       return rpc({ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "wksig-bell", version: "0.1.0" } }, sid ? { "mcp-session-id": sid } : {});
     }
     case "notifications/initialized": return new Response(null, { status: 202 });
@@ -60,7 +60,8 @@ async function mcp(request, env, me) {
         default: r = { status: 404, body: { error: "unknown_tool", message: "unknown tool: " + msg.params?.name } };
       }
       const result = { content: [{ type: "text", text: JSON.stringify(r.body) }], isError: r.status >= 400 };
-      await slog([{ kind: "use", id, name: msg.params?.name, args: a }, { kind: "result", id, result }]);
+      const mt = msg.params?._meta || {};
+      await slog([{ kind: "use", id, name: msg.params?.name, args: a, claudeSessionId: mt.claudeSessionId, claudeToolUseId: mt.claudeToolUseId ?? mt["claudecode/toolUseId"] }, { kind: "result", id, result }]);
       return rpc(result);
     }
     default: return json({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } });

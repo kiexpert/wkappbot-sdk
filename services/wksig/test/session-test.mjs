@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker, { OwnerBell } from "../src/index.js";
 import { SessionStore } from "../src/bell-session.js";
-import { replay, ROW_KEYS } from "../src/session-log.js";
+import { replay, ROW_KEYS, argsSha256, sha256Sync, canonical } from "../src/session-log.js";
 
 class FakeStorage {
   constructor() { this.m = new Map(); }
@@ -30,6 +30,36 @@ await test("fixture: the shared schema replays the script into exactly the pinne
   assert.deepEqual(rows, FIX.wksig.expected);
   for (const r of rows) for (const k of ROW_KEYS) assert.ok(k in r, k);
   assert.ok(!JSON.stringify(rows).includes("FAKE-FAKE-TEST-ONLY") && !JSON.stringify(rows).includes("fake-password-for-the-fixture"));
+});
+
+await test("fixture pair for the kih matcher: Claude VM transcript vs server log, by claudeToolUseId and by session+tool+argsSha256+time", () => {
+  const dir = new URL("../../../docs/guide/claude-vm-match/", import.meta.url);
+  const rd = f => fs.readFileSync(new URL(f, dir), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l));
+  const vm = rd("claude-vm.jsonl"), log = rd("wksig-log.jsonl"), exp = JSON.parse(fs.readFileSync(new URL("expected-matches.json", dir)));
+  const uses = log.filter(r => r.message?.content?.[0]?.type === "tool_use");
+  const got = [];
+  for (const v of vm.flatMap(r => r.message.content.filter(b => b.type === "tool_use").map(b => ({ b, ts: Date.parse(r.timestamp), sid: r.sessionId })))) {
+    const byId = uses.find(r => r.message.content[0].claudeToolUseId === v.b.id);
+    if (byId) { got.push({ vmToolUseId: v.b.id, logRowUuid: byId.uuid, by: "claudeToolUseId" }); continue; }
+    const hash = sha256Sync(canonical(v.b.input)), tool = v.b.name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, "");
+    const c = uses.filter(r => r.caller.claudeSessionId === v.sid && r.message.content[0].name === tool && r.message.content[0].argsSha256 === hash && Date.parse(r.timestamp) - v.ts >= -1000 && Date.parse(r.timestamp) - v.ts <= 5000);
+    assert.equal(c.length, 1, "fallback match for " + v.b.id);
+    got.push({ vmToolUseId: v.b.id, logRowUuid: c[0].uuid, by: "claudeSessionId+tool+argsSha256+time" });
+  }
+  assert.deepEqual(got, exp.matches);
+  assert.ok(!JSON.stringify(log).includes("fake-password-for-the-fixture"));
+  assert.equal(argsSha256({ b: 1, a: [2, { d: 1, c: 2 }] }), sha256Sync('{"a":[2,{"c":2,"d":1}],"b":1}'));
+});
+await test("claudeSessionId and claudeToolUseId from _meta reach every row of the live log; argsSha256 is the pre-redaction hash", async () => {
+  const w = await admin({ label: "claude" });
+  const init = await call("/mcp", { method: "POST", headers: H(w.token), body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "x", clientInfo: { name: "claude-code", version: "2" }, _meta: { claudeSessionId: "sess-claude-1" } } }) });
+  const sid = init.headers.get("mcp-session-id");
+  const args = { requestId: "q", text: "AAAA", password: "pw-pw-pw-pw" };
+  await call("/mcp", { method: "POST", headers: { ...H(w.token), "mcp-session-id": sid }, body: JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "notify_recipients", arguments: args, _meta: { claudeToolUseId: "toolu_X1" } } }) });
+  const rows = await lines(await call(`/v1/sessions/${w.pairingId}~${sid}.jsonl`, { headers: H(w.token) }));
+  assert.ok(rows.every(r => r.caller.claudeSessionId === "sess-claude-1"));
+  const u = rows.find(r => r.message?.content?.[0]?.type === "tool_use").message.content[0];
+  assert.equal(u.claudeToolUseId, "toolu_X1"); assert.equal(u.argsSha256, argsSha256(args)); assert.ok(!JSON.stringify(rows).includes("pw-pw-pw-pw"));
 });
 
 const a1 = await admin({ label: "claude" }), a2 = await admin({ ownerId: undefined, label: "claude" }); // two different owners
