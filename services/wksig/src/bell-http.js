@@ -92,6 +92,10 @@ export async function bellFetch(request, env) {
     const body = await request.json().catch(() => null);
     return out(await ownerCall(env, me.ownerId, "send", { me, body }));
   }
+  if (path === "/v1/stream" && method === "GET") { // SSE hints for the caller's own pairing; the subscription is chosen by the auth result, never by the URL
+    const stub = env.OWNER.get(env.OWNER.idFromName(me.ownerId));
+    return stub.fetch(new Request("https://owner.internal/stream", { headers: { "x-bell-pairing": me.pairingId }, signal: request.signal }));
+  }
   if (path === "/v1/inbox" && method === "GET") {
     const wake = url.searchParams.has("wake") ? url.searchParams.get("wake") : undefined;
     return out(await ownerCall(env, me.ownerId, "inbox", { me, q: { cursor: Number(url.searchParams.get("cursor")) || 0, limit: Number(url.searchParams.get("limit")) || 16, wake } }));

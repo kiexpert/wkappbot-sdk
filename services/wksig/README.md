@@ -21,8 +21,8 @@ REST `/v1` is the contract; the MCP `notify_*` tools at `POST /mcp` map one to o
 always come from the token. Bodies are opaque AES-GCM ciphertext (`message.d`, base64url charset, at most 16 384 characters).
 The first `GET /v1/inbox` registers the session as a live recipient; every call renews a 45 s presence lease (`ready`, else
 `paired_offline`). 202 is returned only after the event, its route state and the alarm are stored; ACK deadline 2 min + 15 s then one
-human fallback; 24 h retention; 30/min per sender and 60/min per recipient (429 with `retryAfter`). Admin (`x-bell-admin`):
+human fallback; 24 h retention; 30/min per sender and 60/min per recipient (429 with `retryAfter`). SSE hints: `GET /v1/stream` (same Bearer, never a token in the URL; `text/event-stream`, `no-store`): `event: bell` / `data: {"v":1,"type":"inbox_hint","eventId":"..."}` plus `: keepalive` every 25 s; hints only, the receiver reads `/v1/inbox` from its own cursor on connect, reconnect and every hint; at most 4 streams per pairing and 20 connects per minute (429 with `Retry-After`). Admin (`x-bell-admin`):
 `POST /v1/admin/pairings`, `POST /v1/admin/revoke`. Secrets: `BELL_ADMIN_KEY` is an independent random key (SDK secret, created by the deploy workflow when missing, then pushed to the Worker with `wrangler secret put`); it is not derived from the Cloudflare credential, so a deploy-key rotation never breaks registrations. Optional `BELL_WAKE_PAT` (PR-comment wake only). Wake targets are registered by the owner (`POST /v1/admin/targets`); a caller can only select a registered id.
 
-Tests: `node --experimental-default-type=module test/bell-test.mjs` (offline, 13, including the envelope test vector), `BELL_URL=... BELL_ADMIN_KEY=... node test/bell-live-smoke.mjs`
-(wrangler dev or deployed, 25 steps).
+Tests: `node --experimental-default-type=module test/bell-test.mjs` (offline, 15, including the envelope test vector and SSE), `BELL_URL=... BELL_ADMIN_KEY=... node test/bell-live-smoke.mjs`
+(wrangler dev or deployed, 28 steps).

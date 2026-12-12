@@ -1,6 +1,7 @@
 import { ChannelCore, CHANNEL_RE, PEER_RE, IDLE_MS, windowAllow } from "./core.js";
 import { Owner } from "./bell.js";
 import { bellFetch } from "./bell-http.js";
+import { StreamHub, STREAM_HEADERS, KEEPALIVE_MS } from "./bell-stream.js";
 
 const IP_CONNECT_LIMIT = { limit: 30, windowMs: 60_000 };
 
@@ -65,8 +66,23 @@ export class OwnerBell {
       },
     };
     this.core = new Owner(ctx.storage, { adapters, setAlarm: ms => ctx.storage.setAlarm(ms) });
+    this.hub = new StreamHub();
+    this.ticker = null;
+  }
+  // GET /v1/stream (already authenticated by the Worker): one SSE response per subscription, inbox hints only.
+  stream(request) {
+    const pid = request.headers.get("x-bell-pairing") || "";
+    const { readable, writable } = new TransformStream();
+    const w = writable.getWriter(), enc = new TextEncoder();
+    const sink = { write: str => w.write(enc.encode(str)), close: () => w.close() };
+    const sub = this.hub.subscribe(pid, sink);
+    if (!sub.ok) return new Response(JSON.stringify({ error: "rate_limited", retryAfter: sub.retryAfter }), { status: 429, headers: { "content-type": "application/json", "retry-after": String(sub.retryAfter) } });
+    request.signal?.addEventListener("abort", () => { sub.unsubscribe(); w.close().catch(() => {}); });
+    if (!this.ticker) { this.ticker = setInterval(() => { this.hub.keepalive(); if (!this.hub.total()) { clearInterval(this.ticker); this.ticker = null; } }, KEEPALIVE_MS); this.ticker?.unref?.(); }
+    return new Response(readable, { headers: STREAM_HEADERS });
   }
   async fetch(request) {
+    if (new URL(request.url).pathname === "/stream") return this.stream(request);
     const a = await request.json();
     const now = Date.now();
     const c = this.core;
@@ -74,10 +90,13 @@ export class OwnerBell {
     switch (a.op) {
       case "create": r = await c.createPairing(a.label, now); break;
       case "auth": r = { ok: await c.authenticate(a.pairingId, a.secret) }; break;
-      case "revoke": r = await c.revoke(a.pairingId, now); break;
+      case "revoke": r = await c.revoke(a.pairingId, now); this.hub.closeAll(a.pairingId); break;
       case "target": r = await c.registerTarget(a.id, a.kind, a.ref); break;
       case "recipients": r = await c.recipients(a.me, now); break;
-      case "send": r = await c.send(a.me, a.body, now); break;
+      case "send":
+        r = await c.send(a.me, a.body, now);
+        if (r.status === 202 && !r.body.duplicate && a.body?.to?.pairingId) this.hub.publish(a.body.to.pairingId, r.body.eventId); // a hint, never the body
+        break;
       case "inbox": r = await c.inbox(a.me, a.q || {}, now); break;
       case "ack": r = await c.ack(a.me, a.eventId, now); break;
       case "event": r = await c.getEvent(a.me, a.eventId, now); break;

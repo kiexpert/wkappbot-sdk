@@ -63,6 +63,23 @@ const m = await mcp(A.token, "notify_send", { recipientId: B.pairingId, text: aw
 const mi = await mcp(B.token, "notify_receive", { cursor: 1 }); assert.equal(mi.body.items.length, 1); ok("MCP notify_receive with a cursor");
 assert.equal((await mcp(B.token, "notify_ack", { eventId: m.body.eventId })).body.state, "acked"); ok("MCP notify_ack");
 assert.equal((await mcp(A.token, "notify_status", { eventId: m.body.eventId })).body.state, "acked"); ok("MCP notify_status");
+// SSE hints: B's stream gets exactly one inbox_hint with the eventId; the other owner's stream gets nothing
+const openStream = async (token) => {
+  const ac = new AbortController(); const r = await fetch(BASE + "/v1/stream", { headers: h(token), signal: ac.signal });
+  assert.equal(r.status, 200); assert.equal(r.headers.get("content-type"), "text/event-stream");
+  const rd = r.body.getReader(), dec = new TextDecoder(); let buf = ""; let pend = null;
+  const pump = () => (pend ||= rd.read().then(x => { pend = null; if (x.value) buf += dec.decode(x.value); return x; }, () => { pend = null; return { done: true }; }));
+  return { ac, waitFor: async (re, ms = 3000) => { const end = Date.now() + ms; while (Date.now() < end && !re.test(buf)) await Promise.race([pump(), new Promise(r2 => setTimeout(r2, 50))]); return buf; }, take: () => { const o = buf; buf = ""; return o; } };
+};
+assert.equal((await fetch(BASE + "/v1/stream?token=" + encodeURIComponent(B.token))).status, 401); ok("a token in the URL is not accepted for the stream");
+const sB = await openStream(B.token), sC = await openStream(C.token);
+await sB.waitFor(/: connected/); sB.take(); await sC.waitFor(/: connected/); sC.take();
+const t2 = performance.now();
+const hinted = await (await fetch(BASE + "/v1/events", { method: "POST", headers: h(A.token), body: JSON.stringify(ev(B.pairingId, "live-sse", await CTn())) })).json();
+const frame = await sB.waitFor(/inbox_hint/);
+assert.equal(frame, `event: bell\ndata: ${JSON.stringify({ v: 1, type: "inbox_hint", eventId: hinted.eventId })}\n\n`); ok("SSE: B gets exactly one inbox_hint with the eventId", `send-to-hint ${Math.round(performance.now() - t2)} ms`);
+await new Promise(r2 => setTimeout(r2, 300)); assert.equal(sC.take(), ""); ok("SSE: another owner's stream sees nothing");
+sB.ac.abort(); sC.ac.abort();
 // revoke
 const rv = await fetch(BASE + "/v1/admin/revoke", { method: "POST", headers: { "x-bell-admin": ADMIN, "content-type": "application/json" }, body: JSON.stringify({ ownerId: B.ownerId, pairingId: B.pairingId }) }); assert.equal(rv.status, 200);
 assert.equal((await fetch(BASE + "/v1/inbox", { headers: h(B.token) })).status, 401); ok("a revoked pairing's token stops working");

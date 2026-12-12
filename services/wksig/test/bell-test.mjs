@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { Owner, ACK_DEADLINE_MS, LEASE_MS, RETENTION_MS, MAX_PENDING } from "../src/bell.js";
 import worker, { OwnerBell } from "../src/index.js";
 import { TOOLS } from "../src/bell-http.js";
+import { StreamHub, hintFrame, KEEPALIVE_FRAME, CONNECT_LIMIT, MAX_STREAMS_PER_PAIRING, STREAM_HEADERS } from "../src/bell-stream.js";
 import { seal, open, keyId, hexOf, b64uEncode, b64uDecode, aad, parseEnvelope } from "../src/bell-envelope.js";
 
 class FakeStorage {
@@ -237,5 +238,71 @@ await test("envelope v1: the published test vector decrypts, a misrouted event o
   const bytes = b64uDecode(d); bytes[bytes.length - 1] ^= 1;
   await assert.rejects(open({ key, d: b64uEncode(bytes), toId, fromId, kind: "task.completed" }));    // one flipped bit in the tag
   assert.equal(new TextDecoder().decode(aad(toId, fromId, "task.completed")), "wksig-bell/1|to=" + toId + "|from=" + fromId + "|kind=task.completed");
+});
+await test("SSE hub: hints only, exact frame, no cross-exposure, keepalive, dead sinks dropped, connect and stream limits, revoke closes", async () => {
+  const hub = new StreamHub(), got = { A: [], B: [] };
+  const sink = who => ({ write: str => { got[who].push(str); }, close: () => { got[who].push("CLOSED"); } });
+  const a1 = hub.subscribe("A".repeat(32), sink("A"), T0), b1 = hub.subscribe("B".repeat(32), sink("B"), T0);
+  assert.ok(a1.ok && b1.ok);
+  assert.equal(hub.publish("A".repeat(32), "e".repeat(24)), 1);
+  assert.deepEqual(got.A, [": connected\n\n", hintFrame("e".repeat(24))]);
+  assert.equal(hintFrame("abc"), 'event: bell\ndata: {"v":1,"type":"inbox_hint","eventId":"abc"}\n\n');
+  assert.deepEqual(got.B, [": connected\n\n"]);                                    // B sees nothing of A's event
+  assert.equal(hub.publish("C".repeat(32), "x"), 0);
+  hub.keepalive(); assert.equal(got.A.at(-1), KEEPALIVE_FRAME); assert.equal(got.B.at(-1), KEEPALIVE_FRAME);
+  assert.ok(!JSON.stringify(got).includes("seq") && !JSON.stringify(got).includes("count")); // no body, key, count or cursor in any frame
+  const dead = { write: () => { throw new Error("gone"); }, close() {} };
+  hub.subscribe("A".repeat(32), dead, T0 + 1); // the first write (": connected") throws: dropped at once
+  assert.equal(hub.count("A".repeat(32)), 1);
+  for (let i = 1; i < MAX_STREAMS_PER_PAIRING; i++) assert.ok(hub.subscribe("A".repeat(32), sink("A"), T0 + 2).ok);
+  const over = hub.subscribe("A".repeat(32), sink("A"), T0 + 3);
+  assert.deepEqual([over.ok, over.retryAfter], [false, 5]);                            // too many streams: 429 with Retry-After
+  const hub2 = new StreamHub(); let last;
+  for (let i = 0; i <= CONNECT_LIMIT.limit; i++) { last = hub2.subscribe("D".repeat(32), sink("B"), T0); last.ok && last.unsubscribe(); }
+  assert.equal(last.ok, false); assert.ok(last.retryAfter >= 1);                       // connect rate limit
+  hub.closeAll("B".repeat(32)); assert.equal(got.B.at(-1), "CLOSED"); assert.equal(hub.count("B".repeat(32)), 0);
+});
+await test("SSE over HTTP: auth from the Bearer only, event-stream headers, a hint per new event, no duplicate hint on a retry, reconnect corrects through the inbox, no cross-exposure", async () => {
+  const st = new FakeStorage(); const bell = new OwnerBell({ storage: st }, {});
+  const env = { BELL_ADMIN_KEY: "k", OWNER: { idFromName: n => n, get: () => ({ fetch: (u, init) => bell.fetch(new Request(u, init)) }) } };
+  const call = (path, init = {}) => worker.fetch(new Request("https://x" + path, init), env);
+  const mk = async (label, ownerId) => call("/v1/admin/pairings", { method: "POST", headers: { "x-bell-admin": "k" }, body: JSON.stringify({ label, ownerId }) }).then(r => r.json());
+  const A = await mk("A"), B = await mk("B", A.ownerId), C = await mk("C", A.ownerId);
+  const h = t => ({ authorization: "Bearer " + t });
+  assert.equal((await call("/v1/stream?token=" + encodeURIComponent(B.token))).status, 401);     // a token in the URL is not accepted
+  const reader = async (token, ac) => {
+    const r = await call("/v1/stream", { headers: h(token), signal: ac.signal });
+    assert.equal(r.status, 200); assert.equal(r.headers.get("content-type"), "text/event-stream"); assert.equal(r.headers.get("cache-control"), "no-store");
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = "", pending = null;
+    return { read: async (ms = 250) => { // one outstanding read at a time, so no chunk is ever dropped
+      const end = Date.now() + ms;
+      while (Date.now() < end) {
+        pending ||= rd.read().then(x => { pending = null; if (x.value) buf += dec.decode(x.value); return x; }, () => { pending = null; return { done: true }; });
+        await Promise.race([pending, new Promise(r2 => setTimeout(r2, 40))]);
+      }
+      const out = buf; buf = ""; return out;
+    } };
+  };
+  const acB = new AbortController(), acC = new AbortController();
+  const sb = await reader(B.token, acB), sc = await reader(C.token, acC);
+  assert.match(await sb.read(), /: connected/); await sc.read();
+  const body = eventD => ({ version: 1, requestId: "sse1", to: { pairingId: B.pairingId }, kind: "task.completed", message: { d: eventD } });
+  const d1 = await CT(1);
+  const sent = await (await call("/v1/events", { method: "POST", headers: h(A.token), body: JSON.stringify(body(d1)) })).json();
+  assert.equal(await sb.read(), hintFrame(sent.eventId));                       // B's stream: exactly one hint, eventId only
+  assert.equal(await sc.read(), "");                                             // C's stream: nothing of B's event
+  await call("/v1/events", { method: "POST", headers: h(A.token), body: JSON.stringify(body(d1)) }); // a retry of the same requestId
+  assert.equal(await sb.read(), "");                                             // no second hint for a duplicate
+  acB.abort();                                                                    // B disconnects; the event waits in the inbox, nothing is lost
+  const d2 = await CT(2);
+  const second = await (await call("/v1/events", { method: "POST", headers: h(A.token), body: JSON.stringify({ ...body(d2), requestId: "sse2" }) })).json();
+  const acB2 = new AbortController(); const sb2 = await reader(B.token, acB2);
+  assert.equal(await sb2.read(), ": connected\n\n");                           // a reconnect replays nothing: the receiver reads the inbox from its own cursor
+  const inbox = await (await call("/v1/inbox?cursor=0", { headers: h(B.token) })).json();
+  assert.deepEqual(inbox.items.map(i => i.eventId), [sent.eventId, second.eventId]);
+  assert.equal((await call(`/v1/events/${second.eventId}/ack`, { method: "POST", headers: h(B.token) })).status, 200); // ACK after the receiver stored it
+  await call("/v1/admin/revoke", { method: "POST", headers: { "x-bell-admin": "k" }, body: JSON.stringify({ ownerId: A.ownerId, pairingId: B.pairingId }) });
+  acB2.abort(); acC.abort();
+  assert.equal((await call("/v1/stream", { headers: h(B.token) })).status, 401);  // a revoked pairing cannot subscribe
 });
 console.log(`RESULT ${count}/${count} bell-test`);
