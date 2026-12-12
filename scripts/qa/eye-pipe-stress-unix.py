@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Hard stress test of the portable eye socket (macOS / Linux): the core CLI client and a raw wire client.
+usage: eye-pipe-stress-unix.py <wkappbot-binary> <os-label> [--seq N]
+Prints TABLE / CASE name PASS|RED / RESULT n/N lines only (no paths, no daemon stderr, no env values)."""
+import base64, glob, hashlib, json, os, signal, socket, subprocess, sys, tempfile, threading, time
+
+BIN = os.path.abspath(sys.argv[1]); LABEL = sys.argv[2]
+SEQ = int(sys.argv[sys.argv.index('--seq') + 1]) if '--seq' in sys.argv else 500
+WORK = tempfile.mkdtemp(prefix='pipe-stress-')
+HQ = os.path.join(WORK, 'hq'); os.makedirs(HQ)
+ENV = dict(os.environ, WKAPPBOT_HQ_DIR=HQ); ENV.pop('WKAPPBOT_EYE_DAEMON', None)
+tot = ok = 0
+
+def chk(name, cond, detail=''):
+    global tot, ok
+    tot += 1; ok += bool(cond)
+    print(f"CASE {name} {'PASS' if cond else 'RED'} {detail}", flush=True)
+
+def pct(v, p):
+    if not v: return float('nan')
+    s = sorted(v); return round(s[min(len(s) - 1, max(0, int(-(-p * len(s) // 1)) - 1))], 1)
+
+def row(label, v): return f"| {label} | {pct(v,.5)} | {pct(v,.95)} | {pct(v,.99)} | {pct(v,1.0)} |"
+
+def norm(text):
+    return '\n'.join(l for l in text.splitlines() if not l.startswith(('[LOG]', '[ACT]'))).strip()
+
+def cli(args, direct=False, timeout=60):
+    env = dict(ENV); 
+    if direct: env['WKAPPBOT_EYE_PIPE'] = '0'
+    t = time.perf_counter()
+    try:
+        p = subprocess.run([BIN] + args, env=env, capture_output=True, timeout=timeout)
+        return p.returncode, p.stdout.decode('utf-8', 'replace'), (time.perf_counter() - t) * 1000
+    except subprocess.TimeoutExpired:
+        return -1, '', (time.perf_counter() - t) * 1000
+
+def sock_path():
+    g = glob.glob(os.path.join(tempfile.gettempdir(), 'wk-eye-*.sock')); return g[0] if g else None
+
+def wire(args, path, cwd=WORK, timeout=60):
+    """One request: JSON line, then read O<b64 stdout> / E<b64 stderr> / X<code> lines."""
+    req = json.dumps([f'__cwd:{cwd}', f'__env:WKAPPBOT_HQ_DIR={HQ}'] + args) + '\n'
+    t = time.perf_counter()
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(timeout)
+    try:
+        s.connect(path); s.sendall(req.encode()); buf = b''
+        while b'\nX' not in buf and not buf.startswith(b'X'):
+            c = s.recv(1 << 20)
+            if not c: break
+            buf += c
+        out = b''; code = None
+        for line in buf.decode().splitlines():
+            if line.startswith('O'): out += base64.b64decode(line[1:])
+            elif line.startswith('X'): code = int(line[1:])
+        return code, out, (time.perf_counter() - t) * 1000
+    except Exception as e:
+        return None, b'', (time.perf_counter() - t) * 1000
+    finally:
+        s.close()
+
+def start_eye():
+    subprocess.run([BIN, 'eye', 'start'], env=ENV, capture_output=True, timeout=60)
+    for _ in range(60):
+        if sock_path(): return True
+        time.sleep(0.5)
+    return False
+
+def stop_eye():
+    subprocess.run([BIN, 'eye', 'stop'], env=ENV, capture_output=True, timeout=30)
+    subprocess.run(['pkill', '-9', '-f', 'wkappbot.* eye'], capture_output=True)
+    for f in glob.glob(os.path.join(tempfile.gettempdir(), 'wk-eye-*.sock')):
+        try: os.unlink(f)
+        except OSError: pass
+    time.sleep(0.5)
+
+def served():
+    rc, out, _ = cli(['eye', 'status'])
+    import re; m = re.search(r'served=(\d+)', out); return int(m.group(1)) if m else -1
+
+def mkfile(name, text):
+    p = os.path.join(WORK, name)
+    with open(p, 'w', encoding='utf-8') as f: f.write(text)
+    return p
+
+ref_file = mkfile('ref.txt', 'STRESS-REF\nsecond line\n')
+rc, ref_out, ms = cli(['file', 'read', ref_file], direct=True)
+ref = norm(ref_out)
+chk('reference-direct-reply', rc == 0 and 'STRESS-REF' in ref, f'rc={rc} ms={int(ms)}')
+stop_eye(); chk('eye-starts', start_eye(), '')
+path = sock_path()
+if not path: print(f"RESULT {ok}/{tot} {LABEL}"); sys.exit(1)
+
+# 1. warm latency: raw wire calls vs direct CLI calls; CLI pipe path measured with the served counter
+code, out, _ = wire(['file', 'read', ref_file], path)
+chk('wire-protocol-works', code == 0 and 'STRESS-REF' in norm(out.decode('utf-8', 'replace')), f'code={code}')
+w = []; bad = 0
+for _ in range(SEQ):
+    c, o, m = wire(['file', 'read', ref_file], path); w.append(m)
+    if c != 0 or norm(o.decode('utf-8', 'replace')) != ref: bad += 1
+d = []; dbad = 0
+t0 = time.time()
+for _ in range(SEQ):
+    c, o, m = cli(['file', 'read', ref_file], direct=True); d.append(m)
+    if c != 0 or norm(o) != ref: dbad += 1
+print(f"STEP direct calls took {int(time.time()-t0)} s")
+before = served(); N = 50; cl = []; cbad = 0
+for _ in range(N):
+    c, o, m = cli(['file', 'read', ref_file]); cl.append(m)
+    if c != 0 or norm(o) != ref: cbad += 1
+hits = served() - before
+print(f"TABLE 1 warm latency, {SEQ} sequential calls each (ms)"); print('| path | p50 | p95 | p99 | max |'); print('|---|---|---|---|---|')
+print(row('eye wire client', w)); print(row('direct CLI (WKAPPBOT_EYE_PIPE=0)', d)); print(row(f'CLI with eye ({N} calls)', cl))
+print(f"pipe hit rate: wire {SEQ - bad}/{SEQ} answered correctly; CLI {hits}/{N} served by the eye")
+chk('warm-replies-identical', bad == 0 and dbad == 0 and cbad == 0, f'wire_bad={bad} direct_bad={dbad} cli_bad={cbad}')
+chk('warm-hit-rate', hits >= 0.95 * N, f'cli_hits={hits}/{N} (needs >= 95%)')
+
+# 2. concurrency: unique file per client, each reply must carry only its own marker
+for n in (8, 32):
+    files = [mkfile(f'c{n}-{i}.txt', f'STRESS-C{n}-{i}\n') for i in range(n)]
+    lat = []; lost = [0]; garbled = [0]; lock = threading.Lock()
+    def client(i):
+        for _ in range(100):
+            c, o, m = wire(['file', 'read', files[i]], path)
+            txt = o.decode('utf-8', 'replace')
+            with lock:
+                lat.append(m)
+                if c != 0 or not txt: lost[0] += 1
+                elif f'STRESS-C{n}-{i}' not in txt or any(f'STRESS-C{n}-{j}' in txt for j in range(n) if j != i): garbled[0] += 1
+    t0 = time.time(); th = [threading.Thread(target=client, args=(i,)) for i in range(n)]
+    [t.start() for t in th]; [t.join() for t in th]
+    print(f"STEP concurrency x{n} took {int(time.time()-t0)} s")
+    print(f"TABLE 2 concurrency {n} clients x 100 calls (ms)"); print('| clients | p50 | p95 | p99 | max |'); print('|---|---|---|---|---|'); print(row(str(n), lat))
+    chk(f'concurrency-{n}-no-lost-no-garbled', lost[0] == 0 and garbled[0] == 0, f'lost={lost[0]} garbled={garbled[0]}')
+
+# 3. cold start: eye absent, consecutive CLI calls until the eye serves one
+first = []; hit_try = []; cold_bad = 0
+for _ in range(10):
+    stop_eye(); hit = 'none'
+    for t in (1, 2, 3):
+        b = served() if sock_path() else 0
+        c, o, m = cli(['file', 'read', ref_file])
+        if t == 1: first.append(m)
+        if c != 0 or norm(o) != ref: cold_bad += 1
+        if sock_path() and hit == 'none' and served() > b: hit = f'try{t}'
+    hit_try.append(hit)
+print('TABLE 3 cold start, 10 trials (first call = eye absent)'); print('| metric | value |'); print('|---|---|')
+print(f"| time to first reply p50 / max ms | {pct(first,.5)} / {pct(first,1.0)} |")
+print('| served by the eye on | ' + ', '.join(f'{k} x{hit_try.count(k)}' for k in sorted(set(hit_try))) + ' |')
+chk('cold-replies-correct', cold_bad == 0, f'garbled/failed={cold_bad}')
+
+# 4. crash recovery: SIGKILL the eye while 4 CLI clients are mid-burst
+stop_eye(); start_eye()
+fails = [0]; flock = threading.Lock(); codes = []
+def burst():
+    for _ in range(40):
+        c, o, m = cli(['file', 'read', ref_file])
+        if c != 0 or norm(o) != ref:
+            with flock: fails[0] += 1; codes.append(c)
+th = [threading.Thread(target=burst) for _ in range(4)]; [t.start() for t in th]
+time.sleep(2.0)
+killed = subprocess.run(['pkill', '-9', '-f', 'wkappbot.* eye'], capture_output=True).returncode == 0
+[t.join() for t in th]
+chk('crash-burst-zero-failures', fails[0] == 0 and killed, f'failures={fails[0]} exit_codes={sorted(set(codes))} eye_killed={killed}')
+back = False; t0 = time.time()
+while time.time() - t0 < 60 and not back:
+    cli(['file', 'read', ref_file]); back = bool(sock_path()) and served() >= 0
+    if not back: time.sleep(2)
+if not back: start_eye(); back = False
+chk('crash-eye-comes-back', back, f'after {int(time.time()-t0)} s (no restart by the client)' if back else 'the client never restarted the eye')
+
+# 5. large payload and Korean text, byte-identical wire vs direct
+stop_eye(); start_eye(); path = sock_path()
+big = mkfile('big.txt', ''.join(f'line {i} ' + 'x' * 60 + ' 한글\n' for i in range(30000)))
+dc, do, _ = cli(['file', 'read', big], direct=True, timeout=120); wc, wo, _ = wire(['file', 'read', big], path, timeout=120)
+print(f"large reply: direct {len(do)} chars, wire {len(wo)} bytes")
+chk('large-reply-over-1MB', len(do.encode()) > 1 << 20 and len(wo) > 1 << 20, f'direct={len(do.encode())} wire={len(wo)}')
+chk('large-reply-identical', dc == 0 and wc == 0 and norm(do) == norm(wo.decode('utf-8', 'replace')), '')
+ko = mkfile('한글-경로-테스트.txt', '안녕하세요 대변인 좌석 1211\n거절을 지우는 법\n')
+kc, ko_d, _ = cli(['file', 'read', ko], direct=True); kw, ko_w, _ = wire(['file', 'read', ko], path)
+ko_wt = ko_w.decode('utf-8', 'replace')
+chk('korean-roundtrip-identical', kc == 0 and kw == 0 and norm(ko_d) == norm(ko_wt) and '안녕하세요 대변인 좌석 1211' in ko_wt and '거절을 지우는 법' in ko_wt, '')
+
+# 6. stale socket: (a) a leftover socket file with no server, (b) a server that accepts and never answers
+stop_eye(); p = os.path.join(tempfile.gettempdir(), os.path.basename(path or 'wk-eye-00000000.sock'))
+s = socket.socket(socket.AF_UNIX); s.bind(p); s.close()           # file stays, nobody listens
+b = []; bad = 0
+for _ in range(3):
+    c, o, m = cli(['file', 'read', ref_file], timeout=30); b.append(m)
+    if c != 0 or norm(o) != ref: bad += 1
+chk('stale-socket-no-listener', bad == 0 and max(b) < 10000, f'max={int(max(b))} ms (must be < 10000) failures={bad}')
+os.unlink(p)
+srv = socket.socket(socket.AF_UNIX); srv.bind(p); srv.listen(8); held = []
+def hold():
+    while True:
+        try: held.append(srv.accept()[0])
+        except OSError: return
+threading.Thread(target=hold, daemon=True).start()
+c, o, m = cli(['file', 'read', ref_file], timeout=60)
+print(f"TABLE 6 stale socket: leftover file max {int(max(b))} ms; server that never answers returned rc={c} after {int(m)} ms (bound waited 60000 ms)")
+chk('stale-socket-silent-server-no-hang', c != -1 and m < 30000, f'rc={c} after {int(m)} ms (must return < 30000; exit 3 is the documented silent-socket answer)')
+srv.close()
+try: os.unlink(p)
+except OSError: pass
+stop_eye()
+print(f"RESULT {ok}/{tot} {LABEL}")
+sys.exit(tot - ok)

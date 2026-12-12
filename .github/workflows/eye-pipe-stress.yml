@@ -1,6 +1,7 @@
 name: eye-pipe-stress
 # Hard stress test of the launcher's eye-first pipe (PR 857, EyeCmdPipeClient): warm latency vs direct, 8/32 parallel clients,
-# cold start, eye killed mid-burst, >1 MB and Korean replies, a stale pipe. Windows only: the launcher is a Windows exe.
+# cold start, eye killed mid-burst, >1 MB and Korean replies, a stale pipe. Windows = the launcher (a Windows exe). macOS and
+# Linux have no launcher: they test the core CLI's own eye socket client and a raw wire client, and need the private core.
 # Core under test: the public release core by default, or a private WKAppBot ref via core_ref (plain git, masked header).
 on:
   workflow_dispatch:
@@ -14,6 +15,7 @@ on:
       - .github/workflows/eye-pipe-stress.yml
       - scripts/qa/eye-pipe-stress.ps1
       - scripts/qa/eye-pipe-lib.ps1
+      - scripts/qa/eye-pipe-stress-unix.py
 permissions:
   contents: read
 concurrency:
@@ -71,3 +73,48 @@ jobs:
           $o = ./scripts/qa/eye-pipe-stress.ps1 -Launcher bin/wkappbot.exe *>&1 | ForEach-Object { "$_" }
           $o | Where-Object { $_ -match '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe |large reply|killed eye|BUILD)' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: ubuntu-latest, rid: linux-x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, path: sdk }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: Private core at core_ref (plain git, token masked, never persisted)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          REF_IN: ${{ inputs.core_ref }}
+        run: |
+          t0=$(date +%s)
+          ref="$REF_IN"; if [ -z "$ref" ] || [ "$ref" = release ]; then ref=main; fi
+          case "$ref" in (*[!0-9A-Za-z._/-]*) echo "bad core_ref"; exit 1;; esac
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 | tr -d '\n')
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin "$ref" || { echo "CLONE: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          echo "CLONE: $(git rev-parse --short=12 HEAD) in $(( $(date +%s) - t0 )) s"
+      - name: Publish the portable core
+        shell: bash
+        working-directory: head/csharp/src/WKAppBot.CLI.Linux
+        run: |
+          t0=$(date +%s)
+          if dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish > "$RUNNER_TEMP/publish.log" 2>&1; then rc=PASS; else rc=FAIL; fi
+          echo "BUILD ${{ matrix.rid }}: $rc (errors=$(grep -c ' error ' "$RUNNER_TEMP/publish.log" || true)) in $(( $(date +%s) - t0 )) s"
+          [ "$rc" = PASS ]
+      - name: Stress test (tables and CASE/RESULT lines only)
+        shell: bash
+        run: |
+          python3 sdk/scripts/qa/eye-pipe-stress-unix.py head/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot ${{ matrix.os }} > "$RUNNER_TEMP/stress.log" 2>&1 || rc=$?
+          grep -E '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe hit|large reply)' "$RUNNER_TEMP/stress.log" || true
+          exit "${rc:-0}"
