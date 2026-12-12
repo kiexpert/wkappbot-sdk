@@ -18,7 +18,11 @@ internal object AiNotificationTools {
         Triple(ACK, "Acknowledge receipt of one fetched message; does not mean the AI read or acted on it.", listOf("messageId")),
         Triple(STATUS, "Check delivery of a message sent by this identity.", listOf("messageId")),
     )
-    private val names = specs.map { it.first }.toSet()
+    // These aliases are Android app MCP surface only; the CLI and signed core keep their existing names.
+    private val aliases = mapOf("ai_send" to SEND, "ai_inbox" to RECEIVE)
+    private val names = specs.map { it.first }.toSet() + aliases.keys
+
+    internal fun canonicalTool(name: String): String = aliases[name] ?: name
 
     fun addTools(arr: JSONArray): JSONArray {
         for (i in arr.length() - 1 downTo 0) if (arr.optJSONObject(i)?.optString("name") in names) arr.remove(i)
@@ -26,11 +30,14 @@ internal object AiNotificationTools {
             val props = JSONObject()
             args.forEach { key -> props.put(key, JSONObject().put("type", "string")
                 .put("minLength", 1).put("maxLength", if (key == "text") AiMailbox.MAX_TEXT else 64)) }
-            arr.put(JSONObject().put("name", name).put("description", desc).put("inputSchema",
-                JSONObject().put("type", "object").put("properties", props)
-                    .put("required", JSONArray(args)).put("additionalProperties", false))
-                .put("annotations", JSONObject().put("readOnlyHint", name == LIST || name == STATUS)
-                    .put("destructiveHint", false).put("openWorldHint", name == SEND)))
+            val publishedNames = listOf(name) + aliases.filterValues { it == name }.keys
+            for (publishedName in publishedNames) {
+                arr.put(JSONObject().put("name", publishedName).put("description", desc).put("inputSchema",
+                    JSONObject().put("type", "object").put("properties", props)
+                        .put("required", JSONArray(args)).put("additionalProperties", false))
+                    .put("annotations", JSONObject().put("readOnlyHint", name == LIST || name == STATUS)
+                        .put("destructiveHint", false).put("openWorldHint", name == SEND)))
+            }
         }
         return arr
     }
@@ -57,8 +64,9 @@ internal object AiNotificationTools {
         return call(ctx, token, base, tool, args) ?: failure("invalid_arguments")
     }
 
-    fun call(ctx: Context, token: String, base: String?, name: String, args: JSONObject): JSONObject? {
-        if (name !in names) return null
+    fun call(ctx: Context, token: String, base: String?, toolName: String, args: JSONObject): JSONObject? {
+        if (toolName !in names) return null
+        val name = canonicalTool(toolName)
         if (withCaller(ctx, token, base) { true } != true) return failure("pairing_required")
         val keys = specs.first { it.first == name }.third
         if (args.length() != keys.size || keys.any { args.opt(it) !is String || args.getString(it).length !in
