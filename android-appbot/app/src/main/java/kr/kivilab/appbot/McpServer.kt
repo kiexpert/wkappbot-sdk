@@ -636,7 +636,9 @@ class McpServer : Service() {
                 return textResult("사용법: wkappbot git login (옵션이나 토큰 없음)", true)
             }
             val shell = shCommand(raw)
-            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell)) != null) {
+            // exec bash -c "<cmd>": the harness judges the command text itself, exactly like `sh <cmd>`
+            val execRun = ExecTool.parse(argv) as? ExecTool.Parsed.Run
+            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell ?: execRun?.command)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
             if (argv.take(2) == listOf("cdp", "open")) {
@@ -763,7 +765,7 @@ class McpServer : Service() {
     }
 
     private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
-        "youtube skip, browser open|eval|screenshot|type|click|human, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec <pkg-or-label>, skill search|read|list, help, version"
+        "youtube skip, browser open|eval|screenshot|type|click|human, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec bash -c <command>, exec <pkg-or-label>, skill search|read|list, help, version"
 
     /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
      *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
@@ -866,6 +868,15 @@ class McpServer : Service() {
             return textResult(out, !ok)
         }
         val argv = argvOf(raw)
+        when (val ex = ExecTool.parse(argv)) {
+            is ExecTool.Parsed.Run -> {
+                val out = ExecTool.run(this, ex.command)
+                val ok = try { JSONObject(out).optBoolean("ok", false) } catch (_: Exception) { false }
+                return textResult(out, !ok)
+            }
+            is ExecTool.Parsed.Refuse -> return textResult(ex.message, true)
+            null -> {}
+        }
         val rest = argv.drop(2).joinToString(" ")
         val head = argv.getOrNull(0)?.lowercase()
         when (head to argv.getOrNull(1)?.lowercase()) {

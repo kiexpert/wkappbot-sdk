@@ -1418,6 +1418,27 @@ PERM_OUT="$(mcp_tool perm_status '{}')"
 printf '%s' "$PERM_OUT" | grep -q '"notifications"' || { echo "FAIL: perm_status lacks notifications: $PERM_OUT"; exit 1; }
 echo "PASS: perm_status lists runtime permissions"
 
+# exec bash -c: a real shell on the phone (toybox sh behind a bash function), every command line judged by the harness first.
+EXEC_OK="$(mcp_tool wkappbot_cli '{"args":["exec","bash","-c","echo exec-proof-$((6*7)); bash -c \"echo nested-bash\"; pwd"]}')"
+echo "exec -> $(printf '%s' "$EXEC_OK" | head -c 400)"
+printf '%s' "$EXEC_OK" | python3 -c '
+import json, sys
+r = json.load(sys.stdin)["result"]
+assert r["isError"] is False, r
+d = json.loads(r["content"][0]["text"])
+assert d["ok"] is True and d["exitCode"] == 0, d
+assert "exec-proof-42" in d["stdout"] and "nested-bash" in d["stdout"], d
+assert d["workDir"], d
+' || { echo "FAIL: exec bash -c did not run"; exit 1; }
+EXEC_DENY="$(mcp_tool wkappbot_cli '{"args":["exec","bash","-c","git commit --no-verify -m diagnostic; touch /data/local/tmp/exec-should-not-run"]}')"
+printf '%s' "$EXEC_DENY" | grep -q 'harness refused' || { echo "FAIL: the harness did not refuse a no-verify commit through exec: $EXEC_DENY"; exit 1; }
+[ "$(adb shell "[ -e /data/local/tmp/exec-should-not-run ] && echo ran || echo clean" | tr -d '\r')" = clean ] || { echo "FAIL: a refused exec command ran"; exit 1; }
+EXEC_SCRIPT="$(mcp_tool wkappbot_cli '{"args":["exec","bash","/sdcard/Documents/x.sh"]}')"
+printf '%s' "$EXEC_SCRIPT" | grep -q 'script file is refused' || { echo "FAIL: exec of a script file was not refused: $EXEC_SCRIPT"; exit 1; }
+EXEC_PY="$(mcp_tool wkappbot_cli '{"args":["exec","python","-c","print(1)"]}')"
+printf '%s' "$EXEC_PY" | grep -q 'not installed on the phone yet' || { echo "FAIL: exec python was not answered unsupported: $EXEC_PY"; exit 1; }
+echo "PASS: exec bash -c runs on the phone, a harness-refused command never starts, script files and python are refused"
+
 # --- Owner order 2026-12-09: read-only KakaoTalk tools proven on a stand-in app that carries com.kakao.talk (never the real app) ---
 SAF_ST="$(mcp_tool saf_stat '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 echo "saf_stat -> $SAF_ST"
