@@ -199,6 +199,18 @@ class MainActivity : ComponentActivity() {
         startTicking()
     }
 
+    // Android 10+ also reports focus changes between visible split-screen / DeX activities.
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        if (!isTopResumedActivity) BrowserController.appLostFocus(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Android 8/9 lack top-resumed callbacks. Don't release just for a window/IME popup.
+        if (android.os.Build.VERSION.SDK_INT < 29) BrowserController.appLostFocus(this)
+    }
+
     override fun onPause() {
         super.onPause()
         ticking = false
