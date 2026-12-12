@@ -19,7 +19,6 @@ jobs:
       matrix:
         include:
           - { variant: sdk-main, sdkref: main }
-          - { variant: sdk-fix, sdkref: fix/eye-pipe-silent-server-1211b }
           - { variant: wk-268, sdkref: '' }
     name: fault-delay (${{ matrix.variant }})
     runs-on: windows-latest
@@ -31,7 +30,7 @@ jobs:
         if: ${{ matrix.sdkref != '' }}
         uses: actions/checkout@v4
         with: { ref: '${{ matrix.sdkref }}', path: sdk, persist-credentials: false }
-      - name: The core PR 268 head (plain git, token masked, never persisted)
+      - name: The core PR 268 head (e8581121, carries the latest PR 267) (plain git, token masked, never persisted)
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
@@ -40,7 +39,7 @@ jobs:
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
-          git fetch -q origin 37e8f99b47305b0ee977f86924af03a2a7b76eeb && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git fetch -q origin e85811214c913ef66cee7ae14175cd78155ea0f8 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
       - name: Build the core and the launcher variant
         shell: pwsh
         run: |
