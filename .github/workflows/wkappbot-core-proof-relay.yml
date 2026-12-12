@@ -1,0 +1,245 @@
+name: WKAppBot core proof relay
+# The private core repo only fires triggers; the heavy proofs run here (public repo, free minutes).
+# Triggers: manual dispatch (core_ref), a push to this file, and a 15-minute poll that picks ONE open same-repo
+# WKAppBot PR head that has no sdk-relay status yet. Results go back as commit statuses on the WKAppBot head
+# (context sdk-relay/windows and sdk-relay/emulator), so the PR page shows green or red without WKAppBot Actions.
+# Guards: WKAPPBOT_CORE_PAT appears only in checkout and in the pick/report steps, never in a step that runs core code;
+# checkouts do not persist credentials; core output goes to files or is filtered to PASS/FAIL/RESULT lines; uploads
+# are the sanitized test pages and PNGs only; fork heads are never picked.
+on:
+  push:
+    paths: ['.github/workflows/wkappbot-core-proof-relay.yml']
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: 'WKAppBot ref (sha, branch) to prove'
+        default: '0527221576d233289613fa617e24d9afce44720d'
+  schedule:
+    - cron: '*/15 * * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  pick:
+    if: ${{ github.repository == 'kiexpert/wkappbot-sdk' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+    steps:
+      - name: Choose the WKAppBot head to prove and mark it pending
+        id: pick
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          EVENT: ${{ github.event_name }}
+          INPUT_REF: ${{ inputs.core_ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -u
+          core=kiexpert/WKAppBot
+          sha=""
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            case "$INPUT_REF" in (*[!0-9A-Za-z._/-]*|"") echo "bad core_ref"; exit 1;; esac
+            sha=$(gh api "repos/$core/commits/$INPUT_REF" --jq .sha 2>/dev/null || true)
+          elif [ "$EVENT" = "push" ]; then
+            sha=0527221576d233289613fa617e24d9afce44720d
+          else
+            # poll: open PRs whose head lives in the core repo itself (never a fork), first one with no sdk-relay status
+            for s in $(gh api "repos/$core/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$core"'") | .head.sha' 2>/dev/null || true); do
+              n=$(gh api "repos/$core/commits/$s/statuses?per_page=100" --jq '[.[] | select(.context | startswith("sdk-relay/"))] | length' 2>/dev/null || echo 1)
+              if [ "$n" = "0" ]; then sha=$s; break; fi
+            done
+          fi
+          case "$sha" in ([0-9a-f]*) [ "${#sha}" = 40 ] || sha="";; (*) sha="";; esac
+          if [ -z "$sha" ]; then echo "PICK: nothing to run"; echo "sha=" >> "$GITHUB_OUTPUT"; exit 0; fi
+          for c in windows emulator; do
+            if ! gh api -X POST "repos/$core/statuses/$sha" -f state=pending -f context="sdk-relay/$c" -f description="running" -f target_url="$RUN_URL" > /dev/null 2>&1; then
+              echo "PICK: cannot write a commit status on the core head (PAT needs the statuses scope); not running"; echo "sha=" >> "$GITHUB_OUTPUT"; exit 1
+            fi
+          done
+          echo "PICK: ${sha:0:12}"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  windows:
+    needs: pick
+    if: ${{ needs.pick.outputs.sha != '' }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    concurrency:
+      group: relay-windows-${{ needs.pick.outputs.sha }}
+      cancel-in-progress: true
+    steps:
+      - name: Check out the private core at the picked sha (token never echoed)
+        uses: actions/checkout@v4
+        with: { repository: kiexpert/WKAppBot, ref: '${{ needs.pick.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: head, fetch-depth: 0, persist-credentials: false }
+      - name: Check out the private core main (size / help baseline)
+        uses: actions/checkout@v4
+        with: { repository: kiexpert/WKAppBot, ref: main, token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: base, fetch-depth: 0, persist-credentials: false }
+      - name: Check out this SDK (launcher source)
+        uses: actions/checkout@v4
+        with: { path: sdk, persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build main and the picked core (single-file publish; output to files, one line each)
+        shell: pwsh
+        run: |
+          foreach ($t in @(@('base','out/base'), @('head','out/head'))) {
+            dotnet publish "$($t[0])/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o $t[1] *> "build-$($t[0]).log"
+            $rc = $LASTEXITCODE
+            $errs = @(Select-String -Path "build-$($t[0]).log" -Pattern ' error ' -SimpleMatch).Count
+            Write-Host ("BUILD {0}: {1} (errors={2})" -f $t[0].ToUpper(), $(if ($rc -eq 0) { 'PASS' } else { 'FAIL' }), $errs)
+            if ($rc -ne 0) { exit 1 }
+          }
+      - name: Size and cold start, main vs picked (same script as pr-core-qa; summary lines only)
+        shell: pwsh
+        run: |
+          ./head/.github/scripts/core-size-coldstart.ps1 -BaseDir out/base -HeadDir out/head *>&1 |
+            Where-Object { "$_" -match '^(PASS|FAIL|== |\||size|cold|main|head|base|bytes)' } | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Hot-swap QA cases 3-5 (eye logs filtered, pass/fail lines only)
+        shell: pwsh
+        run: |
+          ./head/.github/scripts/eye-hotswap-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/base/wkappbot-core.exe).Path *>&1 |
+            Where-Object { "$_" -match '^(PASS|FAIL|== )' } | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Warm core pool QA (E3; runs only when the checked-out ref has the script)
+        if: ${{ hashFiles('head/.github/scripts/warm-pool-qa.ps1') != '' }}
+        shell: pwsh
+        run: |
+          ./head/.github/scripts/warm-pool-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/base/wkappbot-core.exe).Path *>&1 |
+            Where-Object { "$_" -match '^(PASS|FAIL|WARM POOL|TIMING|hand-off)' } | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: In-process rg / git vs native (E4; runs only when the checked-out ref has the script)
+        if: ${{ hashFiles('head/.github/scripts/inproc-bench.ps1') != '' }}
+        shell: pwsh
+        run: |
+          choco install ripgrep -y --no-progress *> $null
+          ./head/.github/scripts/inproc-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Repo (Resolve-Path head).Path -Runs 20 *>&1 |
+            Where-Object { "$_" -match '^(\||runs per cell)' } | ForEach-Object { Write-Host $_ }
+      - name: Launcher timing, eye warm / cold / absent (SDK launcher from this checkout + the picked core)
+        if: ${{ hashFiles('head/.github/scripts/launcher-timing.ps1') != '' }}
+        shell: pwsh
+        run: |
+          dotnet publish sdk/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o out/launcher *> build-launcher.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
+          Write-Host 'BUILD launcher: PASS'
+          ./head/.github/scripts/launcher-timing.ps1 -Launcher (Resolve-Path out/launcher/wkappbot.exe).Path -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Runs 10 -Label after *>&1 |
+            Where-Object { "$_" -match '^(PASS|FAIL|RESULT|TIMING|\||==|eye|launcher|label)' } | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: CJK font for Edge (Korean glyphs must not be tofu)
+        shell: pwsh
+        run: |
+          $u = 'https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf'
+          Invoke-WebRequest $u -OutFile NotoSansCJKkr-Regular.otf
+          $dest = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts'; New-Item -ItemType Directory -Force $dest | Out-Null
+          Copy-Item NotoSansCJKkr-Regular.otf $dest -Force
+          New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts' -Name 'Noto Sans CJK KR (OpenType)' -Value (Join-Path $dest 'NotoSansCJKkr-Regular.otf') -PropertyType String -Force | Out-Null
+          Write-Host 'FONT: Noto Sans CJK KR installed for the current user'
+      - name: a11y inspect html on the real WinForms form (keep/budget/labels/computed style/font size, side-by-side png)
+        shell: pwsh
+        run: |
+          ./head/.github/scripts/a11y-inspect-html-qa.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Out html-qa *>&1 |
+            Where-Object { "$_" -match '^(PASS|FAIL|== |bytes:|label 7 computed style)' } | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: phone selftest (fake phone MCP, WPF render)
+        shell: pwsh
+        run: |
+          $o = & (Resolve-Path out/head/wkappbot-core.exe).Path phone selftest --out phone-selftest 2>&1 | Out-String
+          ($o -split "`n") | Where-Object { $_ -match '^(PASS|FAIL|PHONE)' } | ForEach-Object { Write-Host $_.TrimEnd() }
+          if ($LASTEXITCODE -ne 0 -or $o -notmatch 'PHONE SELFTEST (\d+)/\1') { exit 1 }
+      - name: Upload sanitized artifacts only (test-form pages and rendered pngs)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-proof
+          path: |
+            html-qa/*.html
+            html-qa/side-by-side.png
+            phone-selftest/*.png
+            phone-selftest/*.html
+          if-no-files-found: warn
+
+  emulator:
+    needs: pick
+    if: ${{ needs.pick.outputs.sha != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    concurrency:
+      group: relay-emulator-${{ needs.pick.outputs.sha }}
+      cancel-in-progress: true
+    steps:
+      - name: Check out the private core at the picked sha (token never echoed)
+        uses: actions/checkout@v4
+        with: { repository: kiexpert/WKAppBot, ref: '${{ needs.pick.outputs.sha }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: core, persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Public AppBot debug APK (pinned sha256)
+        run: |
+          mkdir -p core/apk
+          curl -fsSL -o core/apk/appbot-debug.apk https://github.com/kiexpert/wkappbot-sdk/releases/download/android-appbot-v0.1.0-debug/appbot-debug.apk
+          echo "5e6e23222ad183acdd1ae70e371b0f73fb2a57c0bd896d10d3a9fb0dddd8dfcd  core/apk/appbot-debug.apk" | sha256sum -c - >/dev/null && echo "APK sha256 OK"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: CJK font for the renderer
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk >/dev/null
+          test "$(fc-list :lang=ko | wc -l)" -gt 0 && echo "FONT: Korean fonts installed"
+      - name: Build the probe (output to a file)
+        working-directory: core
+        run: |
+          if dotnet build tools/phone-probe/phone-probe.csproj -c Release > ../probe-build.log 2>&1; then echo "BUILD probe: PASS"; else echo "BUILD probe: FAIL"; exit 1; fi
+      - name: Emulator + AppBot + probe (lines filtered to PASS/FAIL/RESULT)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          working-directory: core
+          script: |
+            bash -c 'APK=apk/appbot-debug.apk OUT=../phone-probe-out bash .github/scripts/phone-emulator-probe.sh 2>&1 | grep -E "^(PASS|FAIL|PHONE PROBE|\[phone-emu\])"; exit ${PIPESTATUS[0]}'
+      - name: Real phone.html checks (the 9 assertions, no tofu / labels on top / key labels / font ratio)
+        if: ${{ !cancelled() }}
+        run: |
+          chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
+          "$chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size=1080,2400 --screenshot="$PWD/phone-probe-out/phone.png" "file://$PWD/phone-probe-out/phone.html" >/dev/null 2>&1 || true
+          python3 core/.github/scripts/phone-html-probe.py "$chrome" "$PWD/phone-probe-out/phone.html" default
+          f=$(ls phone-probe-out/phone-keep-AI_*.html | head -1)
+          python3 core/.github/scripts/phone-html-probe.py "$chrome" "$PWD/$f" keep
+      - name: Upload sanitized artifacts (emulator screen + rendered tree of the PUBLIC AppBot app only)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-proof
+          path: |
+            phone-probe-out/emulator-screen.png
+            phone-probe-out/phone.png
+            phone-probe-out/phone.html
+          if-no-files-found: warn
+
+  report:
+    needs: [pick, windows, emulator]
+    if: ${{ always() && needs.pick.outputs.sha != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write the results back as commit statuses on the core head
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          SHA: ${{ needs.pick.outputs.sha }}
+          R_WINDOWS: ${{ needs.windows.result }}
+          R_EMULATOR: ${{ needs.emulator.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          for c in windows emulator; do
+            case "$c" in (windows) r="$R_WINDOWS";; (*) r="$R_EMULATOR";; esac
+            case "$r" in (success) st=success;; (failure) st=failure;; (*) st=error;; esac
+            gh api -X POST "repos/kiexpert/WKAppBot/statuses/$SHA" -f state="$st" -f context="sdk-relay/$c" -f description="$c: $r" -f target_url="$RUN_URL" > /dev/null \
+              && echo "STATUS sdk-relay/$c = $st (${SHA:0:12})" || echo "STATUS sdk-relay/$c write failed"
+          done
