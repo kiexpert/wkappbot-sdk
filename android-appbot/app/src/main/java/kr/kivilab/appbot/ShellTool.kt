@@ -32,12 +32,13 @@ object ShellTool {
         return String(buf, 0, total, Charsets.UTF_8) to truncated
     }
 
-    fun run(ctx: Context, cmd: String): String {
+    /** [prefix] is fixed host text run before [cmd] (the exec bash shim); only [cmd] is logged and was seen by the harness. */
+    fun run(ctx: Context, cmd: String, dir: java.io.File = ctx.filesDir, prefix: String = "", timeoutSec: Long = TIMEOUT_SEC): String {
         if (cmd.isBlank()) return JSONObject().put("ok", false).put("error", "usage: sh <command>").toString()
         Log.i("AppBotShell", "wkappbot_cli sh: $cmd")
         val process = try {
-            ProcessBuilder("/system/bin/sh", "-c", cmd)
-                .directory(ctx.filesDir)
+            ProcessBuilder("/system/bin/sh", "-c", prefix + cmd)
+                .directory(dir)
                 .redirectErrorStream(false)
                 .start()
         } catch (e: Exception) {
@@ -49,7 +50,7 @@ object ShellTool {
         val outThread = Thread { stdoutHolder[0] = readCapped(process.inputStream, CAP_BYTES) }
         val errThread = Thread { stderrHolder[0] = readCapped(process.errorStream, CAP_BYTES) }
         outThread.start(); errThread.start()
-        val finished = process.waitFor(TIMEOUT_SEC, TimeUnit.SECONDS)
+        val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
         if (!finished) process.destroyForcibly()
         outThread.join(2000); errThread.join(2000)
         val (stdout, outTrunc) = stdoutHolder[0]
