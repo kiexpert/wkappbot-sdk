@@ -28,7 +28,6 @@ object A11yInspect {
         .put("displayId", i("Display to look on"))
 
     private const val MAX_NODES = 2500
-    private const val MARKER_SIZE = 46
     private const val SHARED_CSS = "body{margin:0;background:#fff;font:11px sans-serif}[data-grap]{position:fixed;box-sizing:border-box;overflow:hidden}" +
         "[data-name]::after{content:attr(data-name);color:#222}.win{background:#fafafa}.btn{background:#e3eaff;border:1px solid #6b86e0;border-radius:4px}" +
         ".input{background:#fff;border:1px solid #333}.img{background:#ddd}.list{border:1px dashed #999}.li{border-bottom:1px solid #ddd}" +
@@ -48,7 +47,6 @@ object A11yInspect {
         var sub = 0
         var matched = false
         var hasMatch = false
-        var size = 0
         var dropped = false
         var droppedCount = 0
     }
@@ -239,13 +237,6 @@ object A11yInspect {
         score(root, terms)
         val cx = Ctx(pkg, rootInfo.windowId, displayId, terms.isNotEmpty(), 0)
 
-        // size of every subtree when fully rendered, at level 0
-        fun sizeOf(n: Node): Int {
-            val own = if (json) jsonNode(Node(n.ref, n.css, n.tag, n.role, n.cls, n.name, n.nameSrc, n.aid, n.help, n.state, n.rect, n.interactive).also { it.score = n.score }, cx, false).toString().length
-            else openHtml(n, cx, false).length + n.tag.length + 3
-            var t = own; for (ch in n.children) t += sizeOf(ch); n.size = t; return t
-        }
-        val total = sizeOf(root)
         val fullSize = page(root, cx, json).toByteArray().size
         val totalNodes = counter.n
         var dropped = 0
@@ -258,17 +249,21 @@ object A11yInspect {
             // lowest subtree score first; ties: deepest, then the later (lower on screen) node
             candidates.sortWith(compareBy<Node>({ it.sub }, { -it.depth }, { -it.index }))
             fun ancestorDropped(n: Node): Boolean { var p = n.parent; while (p != null) { if (p.dropped) return true; p = p.parent }; return false }
-            for (factor in listOf(0.95, 0.85, 0.7, 0.5, 0.0)) {
-                var est = total + 120 + SHARED_CSS.length
+            // Drop the first k candidates (lowest score first; a candidate under a dropped one is already gone) and measure
+            // the real output: the smallest k that fits the budget, found by bisection (output only shrinks as k grows).
+            fun apply(k: Int): Int {
                 for (c in candidates) c.dropped = false
-                for (c in candidates) {
-                    if (est <= budget * factor) break
-                    if (c.dropped || ancestorDropped(c)) continue
-                    c.dropped = true; est -= c.size - MARKER_SIZE
-                }
+                for (idx in 0 until k) { val c = candidates[idx]; if (!ancestorDropped(c)) c.dropped = true }
                 out = page(root, cx, json); bytes = out.toByteArray().size
-                if (bytes <= budget) break
+                return bytes
             }
+            var lo = 0; var hi = candidates.size
+            if (apply(hi) > budget) { /* even everything droppable gone does not fit: attributes go next */ }
+            else {
+                while (lo < hi) { val mid = (lo + hi) / 2; if (apply(mid) <= budget) hi = mid else lo = mid + 1 }
+                apply(lo)
+            }
+            if (bytes > budget) apply(candidates.size)
             dropped = candidates.filter { it.dropped && !ancestorDropped(it) }.sumOf { countAll(it) }
             // still too big with everything droppable gone: strip attributes, least important first
             var level = 0
