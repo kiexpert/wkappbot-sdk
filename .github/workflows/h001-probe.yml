@@ -46,9 +46,13 @@ jobs:
         run: |
           $line = (Get-Content tools/wkjs/corpus/intent-lock.jsonl)[151]
           $j = $line | ConvertFrom-Json
-          $ts = $null
-          $owners = @($j.owners)
-          if ($owners.Count -gt 0) { foreach ($p in $owners[0].PSObject.Properties) { if ($p.Value -is [datetime] -or "$($p.Value)" -match '\d{4}-\d{2}-\d{2}|/\d{4}') { $ts = $p; break } } }
-          $out = @($j.id, $PSVersionTable.PSVersion.ToString(), $(if ($ts) { $ts.Value.GetType().FullName } else { 'no-timestamp-field' }), $(if ($ts) { [string]$ts.Value } else { '' }), $owners.Count)
-          $out -join ', '
-          "PROBE fields: $($owners[0].PSObject.Properties.Name -join ' ')"
+          $o = $j.owners
+          "id=$($j.id) ps=$($PSVersionTable.PSVersion) ownersType=$($o.GetType().FullName) topLevelNames=$($j.PSObject.Properties.Name -join ',')"
+          $items = if ($o -is [System.Management.Automation.PSCustomObject]) { @($o.PSObject.Properties | ForEach-Object { $_.Value }) } else { @($o) }
+          "ownerCount=$($items.Count)"
+          $first = $items[0]
+          "firstType=$(if ($null -ne $first) { $first.GetType().FullName } else { 'null' })"
+          if ($first -is [System.Management.Automation.PSCustomObject]) {
+            "firstNames=$($first.PSObject.Properties.Name -join ',')"
+            foreach ($p in $first.PSObject.Properties) { if ($p.Value -is [datetime]) { "firstTimestamp name=$($p.Name) type=$($p.Value.GetType().FullName) string=$([string]$p.Value)"; break } }
+          } elseif ($first -is [datetime]) { "firstTimestamp type=$($first.GetType().FullName) string=$([string]$first)" } else { "firstValue string=$([string]$first)" }
