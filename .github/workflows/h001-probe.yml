@@ -38,8 +38,8 @@ jobs:
           "corpusLines=$($all.Count) h001LineIndex=$idx"
           $j = $all[$idx] | ConvertFrom-Json
           "id=$($j.id) ps=$($PSVersionTable.PSVersion) topLevelNames=$($j.PSObject.Properties.Name -join ',')"
-          $o = $null
-          foreach ($p in $j.PSObject.Properties) { if ($p.Name -match 'owner') { $o = $p.Value; "ownerProp=$($p.Name) type=$(if ($null -ne $o) { $o.GetType().FullName } else { 'null' })" } }
+          $o = $j.state.owners
+          "ownerProp=state.owners type=$(if ($null -ne $o) { $o.GetType().FullName } else { 'null' }) stateNames=$($j.state.PSObject.Properties.Name -join ',') recorded=$($j.recorded) expect=$($j.expect)"
           if ($null -eq $o) { "no owner-like property; nested names: " + (($j.PSObject.Properties | ForEach-Object { if ($_.Value -is [System.Management.Automation.PSCustomObject]) { $_.Name + '=' + ($_.Value.PSObject.Properties.Name -join '/') } }) -join ' ; '); exit 0 }
           $items = if ($o -is [System.Management.Automation.PSCustomObject]) { @($o.PSObject.Properties | ForEach-Object { $_.Value }) } else { @($o) }
           "ownerCount=$($items.Count)"
