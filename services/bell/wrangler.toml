@@ -1,0 +1,12 @@
+name = "wkappbot-bell"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "MAILBOX"
+class_name = "BellMailbox"
+
+[[migrations]]
+tag = "v1-bell"
+new_sqlite_classes = ["BellMailbox"]
