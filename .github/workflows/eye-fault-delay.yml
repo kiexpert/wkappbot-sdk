@@ -1,0 +1,63 @@
+name: eye-fault-delay
+# Owner order: latency stays minimal under security software (EDR / antivirus). WKAppBot PR 268's core (fault-delay injection) with three
+# launchers: the SDK launcher from main (RED: expect core spawns at 300/500 ms), the SDK launcher with the bounded slow-pipe wait (GREEN),
+# and WKAppBot's own launcher from the PR 268 head. Runs the core's eye-fault-delay-stress.ps1; Defender real-time scanning stays on.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/eye-fault-delay.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eye-fault-delay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  faultDelay:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: sdk-main, sdkref: main }
+          - { variant: sdk-fix, sdkref: fix/eye-pipe-silent-server-1211b }
+          - { variant: wk-268, sdkref: '' }
+    name: fault-delay (${{ matrix.variant }})
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: SDK launcher source
+        if: ${{ matrix.sdkref != '' }}
+        uses: actions/checkout@v4
+        with: { ref: '${{ matrix.sdkref }}', path: sdk, persist-credentials: false }
+      - name: The core PR 268 head (plain git, token masked, never persisted)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin 37e8f99b47305b0ee977f86924af03a2a7b76eeb && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+      - name: Build the core and the launcher variant
+        shell: pwsh
+        run: |
+          $t0 = Get-Date
+          dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o out *> build-core.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD core: FAIL'; exit 1 }
+          $proj = if ('${{ matrix.variant }}' -eq 'wk-268') { 'head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj' } else { 'sdk/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj' }
+          dotnet publish $proj --configuration Release -p:SkipDeployLauncher=true -o launcher *> build-launcher.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
+          Copy-Item out/wkappbot-core.exe launcher/wkappbot-core.exe -Force
+          Write-Host ("BUILD core + launcher ({0}): PASS in {1} s" -f '${{ matrix.variant }}', [int]((Get-Date) - $t0).TotalSeconds)
+      - name: eye-fault-delay-stress.ps1 (table and PASS/FAIL/RESULT lines only)
+        shell: pwsh
+        run: |
+          Write-Host "VARIANT ${{ matrix.variant }} (Defender real-time: $((Get-MpComputerStatus).RealTimeProtectionEnabled))"
+          $o = pwsh head/.github/scripts/eye-fault-delay-stress.ps1 -Launcher (Resolve-Path launcher/wkappbot.exe).Path -Core (Resolve-Path launcher/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|eye )' } | ForEach-Object { Write-Host $_ }
+          Write-Host "STRESS rc=$rc variant=${{ matrix.variant }}"
+          exit $rc
