@@ -55,3 +55,27 @@ export function summarizePortalTree(jsonText) {
   const klass=typeof root.class==="string" ? root.class.slice(0,90).replace(/[^\w.$]/g,"") : "";
   return {ok:true,rootClass:klass,nodes,maxDepthSeen,webViewNodes,textNodes,truncatedNodes,treeTruncated:root.treeTruncated===true,packages:[...packages],labels,controls};
 }
+
+// Do not send a URL to an arbitrary editable control (including page inputs).
+// Only the verified Chromium address-bar resource is currently supported here.
+export function portalAddressTarget(text) {
+  if (typeof text !== "string" || text.length > 500000) return null;
+  let root;
+  try { root = JSON.parse(text); } catch { return null; }
+  const packageName = "com.android.chrome";
+  const windowId = root?.windowId;
+  if (root?.packageName !== packageName || !Number.isSafeInteger(windowId) || windowId < 0) return null;
+  const target = packageName + ":id/url_bar";
+  const stack = [root];
+  let found = false, visited = 0;
+  while (stack.length) {
+    const n = stack.pop();
+    if (!n || typeof n !== "object" || n.truncated || ++visited > 2000) return null;
+    if (n.id === target && n.packageName === packageName && n.windowId === windowId && n.editable === true) {
+      if (found) return null;
+      found = true;
+    }
+    if (Array.isArray(n.children)) for (const c of n.children) stack.push(c);
+  }
+  return found ? { target, packageName, windowId } : null;
+}

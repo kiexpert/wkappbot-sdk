@@ -505,6 +505,8 @@ object A11yLlmTools {
 
     private fun typeInto(svc: AppBotA11yService, a: JSONObject): JSONObject {
         val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        // Only an explicit "text" (even "") writes; an absent key must never clear the field (NODE-WRITE.md).
+        if (!a.has("text")) return err("missing_text", "a11y_type needs a \"text\" argument; send \"text\":\"\" to clear a field on purpose.")
         val text = a.optString("text", "")
         val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
         val ref = argStr(a, "ref")
@@ -513,10 +515,15 @@ object A11yLlmTools {
         } else {
             val q = argStr(a, "target")
             var found: AccessibilityNodeInfo? = null
+            var second = false
             walk(root, 2500) { _, n ->
-                if (found == null && n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, false))) found = n
-                found == null
+                if (n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, false))) {
+                    if (found == null) found = n else second = true
+                }
+                !second
             }
+            // A named target that matches several inputs is a question, not a guess: ask for the exact node.
+            if (q != null && second) return err("ambiguous_target", "More than one visible input matches \"$q\"; nothing was typed. Pass `ref` of the intended input from a11y_snapshot.")
             found ?: return err("no_editable", "No visible editable node" + (if (q != null) " matching \"$q\"" else "") + ".")
         }
         if (!node.isEditable) return err("not_editable", "That node is not an input.")
@@ -792,7 +799,7 @@ object A11yLlmTools {
             "a11y_tree" -> hasAny(a, "package", "windowId", "displayId", "compact")
             "a11y_find" -> hasAny(a, "package", "windowId", "displayId", "exact", "nth")
             "a11y_click" -> hasAny(a, "ref", "nth", "exact", "package", "windowId", "displayId")
-            "a11y_type" -> hasAny(a, "ref", "package", "windowId", "displayId")
+            "a11y_type" -> true // an undirected call types into the unique match of the active window (several matches: asks for a ref); the exact-identity write is routed before this
             "a11y_scroll" -> hasAny(a, "ref", "package", "windowId", "displayId")
             else -> false
         }
