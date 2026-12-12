@@ -257,7 +257,7 @@ object A11yLlmTools {
         if (n.isSelected) o.put("selected", true)
         if (n.isFocused) o.put("focused", true)
         if (!n.isEnabled) o.put("enabled", false)
-        if (pw) o.put("password", true)
+        if (n.isPassword) o.put("password", true)
         val r = boundsOf(n)
         o.put("bounds", JSONArray(listOf(r.left, r.top, r.right, r.bottom)))
         if (depth < 40 && n.childCount > 0) {
