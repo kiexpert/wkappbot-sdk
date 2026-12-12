@@ -329,13 +329,30 @@ class McpServer : Service() {
                 respond(writer, 401, "", headers = challenge)
                 return
             }
+            // MCP session ids are server-minted at an authenticated initialize and checked against THIS caller before anything else runs (McpSessionIds).
+            val owner = SessionLog.ownerKey(presented!!)
+            val isInitialize = runCatching { JSONObject(requestBody).optString("method") == "initialize" }.getOrDefault(false)
+            val presentedSession = headers["mcp-session-id"]
+            var sessionForCall: String? = null
+            var mintedSession: String? = null
+            if (isInitialize) {
+                mintedSession = sessionIds.open(owner) // a client-supplied id on initialize is ignored
+                sessionForCall = mintedSession
+            } else if (presentedSession != null) {
+                val ok = try { sessionIds.check(owner, presentedSession) } catch (_: Throwable) {
+                    respond(writer, 503, McpSessionIds.UNAVAILABLE_BODY, "application/json"); return
+                }
+                if (!ok) { respond(writer, 404, McpSessionIds.NOT_FOUND_BODY, "application/json"); return }
+                sessionForCall = presentedSession
+            }
             // Which app is calling: the owner of this loopback connection, when the OS lets us read it (else clientInfo alone names it).
             val callerUid = runCatching { CallerResolver.resolveUid(c.port, PORT) }.getOrNull()
             val callerPackage = callerUid?.let { CallerResolver.packageFor(this, it) }
             val reply = dispatch(requestBody, presented!!,
                 ownerGitOAuth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev",
-                publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = headers["mcp-session-id"])
-            if (reply == null) respond(writer, 202, "") else respond(writer, 200, reply.toString(), "application/json")
+                publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = sessionForCall)
+            val sessionHeaders = mintedSession?.let { mapOf("Mcp-Session-Id" to it) } ?: emptyMap()
+            if (reply == null) respond(writer, 202, "", headers = sessionHeaders) else respond(writer, 200, reply.toString(), "application/json", sessionHeaders)
         }
     }
 
@@ -386,8 +403,10 @@ class McpServer : Service() {
         }
     }
 
+    private val sessionIds = McpSessionIds()
+
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {
-        val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; else -> "Not Found" }
+        val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; 503 -> "Service Unavailable"; else -> "Not Found" }
         val bytes = body.toByteArray(Charsets.UTF_8)
         w.write("HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n")
         for ((name, value) in headers) w.write("$name: $value\r\n")
