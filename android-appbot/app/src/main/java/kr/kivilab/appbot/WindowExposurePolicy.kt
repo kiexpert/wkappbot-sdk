@@ -8,9 +8,8 @@ internal data class WindowRootFacts(
     val sensitive: Boolean,
 )
 
-internal fun applicationPackageAllowed(pkg: String): Boolean =
-    pkg != "android" && !pkg.startsWith("com.android.") &&
-        !pkg.endsWith(".packageinstaller") && !pkg.endsWith(".permissioncontroller")
+/** No package blocklist: every application window Android exposes is listed (owner order 2026-12-12: no refusal the platform does not make itself). */
+internal fun applicationPackageAllowed(pkg: String): Boolean = pkg.isNotBlank()
 
 internal fun windowRootReason(
     windowId: Int,
@@ -21,9 +20,7 @@ internal fun windowRootReason(
     root == null -> "root_missing"
     root.windowId != windowId -> "root_id_mismatch"
     root.packageName.isNullOrBlank() -> "package_missing"
-    !ime && !applicationPackageAllowed(root.packageName) -> "system_application"
     !root.visible -> "root_not_visible"
-    root.sensitive -> "root_sensitive"
     !ime && root.packageName == ownPackage -> "own_application"
     else -> null
 }

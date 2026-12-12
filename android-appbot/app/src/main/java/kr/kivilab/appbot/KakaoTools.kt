@@ -138,8 +138,7 @@ object KakaoTools {
     private fun windowChanged() = refusal("window_changed", "the selected KakaoTalk window changed during the read; no other window was used")
 
     private fun belongsTo(windowId: Int, node: AccessibilityNodeInfo) =
-        node.windowId == windowId && node.packageName?.toString() == PKG && node.isVisibleToUser &&
-            !node.isPassword && (android.os.Build.VERSION.SDK_INT < 34 || !node.isAccessibilityDataSensitive)
+        node.windowId == windowId && node.packageName?.toString() == PKG && node.isVisibleToUser
 
     private fun texts(windowId: Int, n: AccessibilityNodeInfo, out: MutableList<Triple<String, String, Int>>, budget: IntArray) {
         if (budget[0]-- <= 0 || !belongsTo(windowId, n)) return

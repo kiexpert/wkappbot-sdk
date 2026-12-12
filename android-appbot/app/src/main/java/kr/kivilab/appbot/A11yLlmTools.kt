@@ -68,13 +68,13 @@ object A11yLlmTools {
                 .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows); its display is used"))),
         Triple("a11y_inspect", "Render one window as an HTML page that looks like the screen (or the same pruned JSON): each kept node is an absolutely positioned element with its facts in data-* attributes (data-name, data-aid, data-role, data-state, data-grap = phone:<package>/<ref>, data-win, data-display). keep steers which nodes survive the byte budget; the lowest-scored subtrees go first, each leaving one marker comment.",
             target().also { t -> A11yInspect.PROPS.keys().forEach { k -> if (!t.has(k)) t.put(k, A11yInspect.PROPS.get(k)) } }),
-        Triple("a11y_select", "Select text in an input: all=true, or start and end (character offsets). The input is the node ref, else the focused input, else the first visible one. Refuses a password field.",
+        Triple("a11y_select", "Select text in an input: all=true, or start and end (character offsets). The input is the node ref, else the focused input, else the first visible one.",
             target().put("ref", s("Node ref of the input")).put("all", b("select the whole text")).put("start", i("Selection start")).put("end", i("Selection end"))),
-        Triple("a11y_copy", "Copy the current selection of an input to the clipboard (ACTION_COPY). Select first with a11y_select. Refuses a password field.",
+        Triple("a11y_copy", "Copy the current selection of an input to the clipboard (ACTION_COPY). Select first with a11y_select.",
             target().put("ref", s("Node ref of the input"))),
-        Triple("a11y_cut", "Cut the current selection of an input to the clipboard (ACTION_CUT). Refuses a password field.",
+        Triple("a11y_cut", "Cut the current selection of an input to the clipboard (ACTION_CUT).",
             target().put("ref", s("Node ref of the input"))),
-        Triple("a11y_paste", "Paste the clipboard into an input at its cursor (ACTION_PASTE). Refuses a password field.",
+        Triple("a11y_paste", "Paste the clipboard into an input at its cursor (ACTION_PASTE).",
             target().put("ref", s("Node ref of the input"))),
         Triple("ime_action", "Press the focused input's IME action (search / send / done) with ACTION_IME_ENTER (Android 11+). Returns the settled screen change.", JSONObject())
     )
@@ -211,11 +211,11 @@ object A11yLlmTools {
 
     private fun boundsOf(n: AccessibilityNodeInfo): Rect = Rect().also { n.getBoundsInScreen(it) }
 
-    /** One line for a labelled or actionable, visible node; null for the rest. Never includes password text. */
+    /** One line for a labelled or actionable, visible node; null for the rest. Text is what Android exposes for the node. */
     private fun compactLine(ref: String, n: AccessibilityNodeInfo): String? {
         if (!n.isVisibleToUser) return null
         val pw = n.isPassword
-        val text = if (pw) "" else n.text?.toString().orEmpty().trim()
+        val text = n.text?.toString().orEmpty().trim()
         val desc = n.contentDescription?.toString().orEmpty().trim()
         val actionable = n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable || n.isCheckable
         if (text.isEmpty() && desc.isEmpty() && !actionable && !pw) return null
@@ -246,8 +246,7 @@ object A11yLlmTools {
     private fun jsonNode(ref: String, n: AccessibilityNodeInfo, depth: Int, left: IntArray): JSONObject {
         left[0]--
         val o = JSONObject().put("ref", ref).put("class", role(n))
-        val pw = n.isPassword
-        n.text?.toString()?.takeIf { it.isNotEmpty() && !pw }?.let { o.put("text", it) }
+        n.text?.toString()?.takeIf { it.isNotEmpty() }?.let { o.put("text", it) }
         n.contentDescription?.toString()?.takeIf { it.isNotEmpty() }?.let { o.put("desc", it) }
         n.viewIdResourceName?.takeIf { it.isNotEmpty() }?.let { o.put("id", it) }
         if (n.isClickable) o.put("clickable", true)
@@ -258,7 +257,7 @@ object A11yLlmTools {
         if (n.isSelected) o.put("selected", true)
         if (n.isFocused) o.put("focused", true)
         if (!n.isEnabled) o.put("enabled", false)
-        if (pw) o.put("password", true)
+        if (n.isPassword) o.put("password", true)
         val r = boundsOf(n)
         o.put("bounds", JSONArray(listOf(r.left, r.top, r.right, r.bottom)))
         if (depth < 40 && n.childCount > 0) {
@@ -287,7 +286,7 @@ object A11yLlmTools {
     private fun findMatches(root: AccessibilityNodeInfo, q: String, exact: Boolean, limit: Int): List<Pair<String, AccessibilityNodeInfo>> {
         val out = ArrayList<Pair<String, AccessibilityNodeInfo>>()
         walk(root, 2500) { ref, n ->
-            if (n.isVisibleToUser && !n.isPassword && matches(n, q, exact)) out.add(ref to n)
+            if (n.isVisibleToUser && matches(n, q, exact)) out.add(ref to n)
             out.size < limit
         }
         return out
@@ -518,7 +517,6 @@ object A11yLlmTools {
             }
             found ?: return err("no_editable", "No visible editable node" + (if (q != null) " matching \"$q\"" else "") + ".")
         }
-        if (node.isPassword) return err("password_refused", "That is a password field; AppBot does not type into it.")
         if (!node.isEditable) return err("not_editable", "That node is not an input.")
         val was = before(root)
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
@@ -550,7 +548,6 @@ object A11yLlmTools {
             if (found == null) walk(root, 2500) { _, n -> if (found == null && n.isEditable && n.isVisibleToUser) found = n; found == null }
             found ?: return null to err("no_editable", "No focused or visible editable node.")
         }
-        if (node.isPassword) return null to err("password_refused", "That is a password field; AppBot does not select, copy, cut or paste in it.")
         if (!node.isEditable) return null to err("not_editable", "That node is not an input.")
         return node to null
     }
@@ -587,13 +584,19 @@ object A11yLlmTools {
         if (node == null) return error!!
         if (action != AccessibilityNodeInfo.ACTION_PASTE && node.textSelectionStart == node.textSelectionEnd)
             return err("no_selection", "Nothing is selected: call a11y_select first.")
-        val lenBefore = node.text?.length ?: 0
+        val before = node.text?.toString().orEmpty()
+        val selStart = node.textSelectionStart; val selEnd = node.textSelectionEnd
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
-        if (!node.performAction(action)) return err("${how}_failed", "The input refused ACTION_${how.uppercase()}.")
+        // Whatever Android does with the action is what is reported: ok, or the node's own refusal (copy_failed, ...).
+        if (!node.performAction(action)) return err("${how}_failed", "Android refused ACTION_${how.uppercase()} on this node.")
         settle(quietMs = 150, capMs = 800)
         node.refresh()
-        // Lengths only: the answer never carries the copied, cut or pasted text.
-        return JSONObject().put("ok", true).put("performed", how).put("lengthBefore", lenBefore).put("lengthAfter", node.text?.length ?: 0)
+        val res = JSONObject().put("ok", true).put("performed", how).put("lengthBefore", before.length).put("lengthAfter", node.text?.length ?: 0)
+        // Copy and cut say what they took: the node's own text at the selection offsets (the text a11y_snapshot shows).
+        // Android 10+ stops a background service from reading the clipboard itself, so this is read from the node, not the clipboard.
+        if (action != AccessibilityNodeInfo.ACTION_PASTE && selStart in 0..selEnd && selEnd <= before.length)
+            res.put("copiedText", before.substring(selStart, selEnd))
+        return res
     }
 
     private fun scrollNode(svc: AppBotA11yService, a: JSONObject): JSONObject {

@@ -9,7 +9,7 @@ import android.widget.LinearLayout
 /**
  * Debug-only fixture for the clipboard / selection tools: two plain inputs (clip-a, clip-b) and a password
  * input (clip-pw), so CI can prove a11y_select, a11y_copy, a11y_cut and a11y_paste move text between fields
- * and refuse the password field. Never present in a release build.
+ * and report what Android does with a password input. Never present in a release build.
  */
 class DebugClipboardFixtureActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
