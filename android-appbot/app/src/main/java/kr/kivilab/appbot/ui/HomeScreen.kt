@@ -160,13 +160,15 @@ private fun StatusHeroCard(servicesReady: Boolean, ais: List<String>) {
     val onContainer = if (connected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
     val title = when (status) {
         HomeAiStatus.NeedsSetup -> R.string.home_status_needs_setup
-        HomeAiStatus.WaitingForAi -> R.string.home_status_ready
-        HomeAiStatus.Connected -> R.string.home_status_connected
+        HomeAiStatus.WaitingForAi, HomeAiStatus.Connected -> R.string.home_status_ready
     }
     val detail = when (status) {
         HomeAiStatus.NeedsSetup -> stringResource(R.string.home_status_setup_detail)
         HomeAiStatus.WaitingForAi -> stringResource(R.string.home_status_waiting)
-        HomeAiStatus.Connected -> names.joinToString(" · ")
+        HomeAiStatus.Connected -> {
+            val people = names.map { stringResource(R.string.home_status_ai_name, it) }.joinToString(", ")
+            stringResource(R.string.home_status_connected_detail, people)
+        }
     }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("home_status_card"),
