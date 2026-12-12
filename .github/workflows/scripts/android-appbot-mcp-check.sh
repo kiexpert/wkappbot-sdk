@@ -984,6 +984,26 @@ print(next(t["token"] for t in json.loads(tokens.text) if t["name"] == "proof-se
 [ "$(notify_smoke pairing-id)" = "$PAIRING_BEFORE" ] || { echo "FAIL: rotation changed AI recipient address"; exit 1; }
 echo "PASS: rotating a named credential rejects the old token and preserves the AI pairing address"
 
+# Session files are scoped to the authenticated caller: the second named token must neither list nor read the first token's files,
+# and a foreign file answers exactly like a missing one.
+as_token2() { curl -s -X POST -H "Authorization: Bearer $TOKEN2" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["content"][0]["text"])'; }
+OWN_LIST="$(mcp_tool session_list '{}')"
+printf '%s' "$OWN_LIST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and len(d["sessions"])>=1, d' || { echo "FAIL: the first token has no session file to protect"; exit 1; }
+OWN_FIRST="$(printf '%s' "$OWN_LIST" | python3 -c 'import json,sys; x=json.load(sys.stdin)["sessions"][0]; print(json.dumps({"client":x["client"],"file":x["file"],"maxBytes":4096}))')"
+OTHER_LIST="$(as_token2 session_list '{}')"
+OWN_FILES="$OWN_LIST" OTHER_FILES="$OTHER_LIST" python3 - <<'PYSCOPE'
+import json, os
+own = {(x["client"], x["file"]) for x in json.loads(os.environ["OWN_FILES"])["sessions"]}
+other = {(x["client"], x["file"]) for x in json.loads(os.environ["OTHER_FILES"])["sessions"]}
+assert own and not (own & other), ("second token lists the first token's session files", sorted(own & other))
+print("scope: first token sees %d file(s), second token sees none of them" % len(own))
+PYSCOPE
+FOREIGN="$(as_token2 session_read "$OWN_FIRST")"
+MISSING="$(as_token2 session_read '{"client":"unknown","file":"no-such-session.jsonl"}')"
+[ "$FOREIGN" = "$MISSING" ] && printf '%s' "$FOREIGN" | grep -q '"error":"not_found"' || { echo "FAIL: a foreign session file did not answer like a missing one: $FOREIGN"; exit 1; }
+mcp_tool session_read "$OWN_FIRST" | grep -q '"ok":true' || { echo "FAIL: the owner can no longer read its own session file"; exit 1; }
+echo "PASS: session_list and session_read are scoped to the authenticated caller (a foreign file reads as not_found)"
+
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
 SWIPE_FROM=500; SWIPE_TO=2100; REVERSED=""; PREV_SUM=""
