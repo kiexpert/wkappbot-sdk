@@ -133,15 +133,17 @@ dismiss_anr_and_relaunch
 # above for the accessibility wizard proof).
 tap_by_resid "consent_continue_button" || true
 sleep 1
-# step3Done (the real accessibility-enabled signal) is the wizard's one terminal gate for its own
-# "완료" screen -- not an AND across all 3 steps -- precisely so this adb shortcut (which
-# bypasses the step1/step2 UI flow entirely) still reaches it; see HomeScreen's own
-# AccessibilityWizardCard comment for why that's also correct on a real device, not just a
-# CI-only workaround.
-tap_scroll_required "home_a11y_wizard_done_button"
-sleep 1
-tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
-echo "PASS: accessibility wizard is gone once its own done button is tapped"
+# Accessibility is already enabled above. Confirm Home is loaded and there are no wizard nodes.
+scroll_home_top
+adb shell uiautomator dump /sdcard/appbot-wizard-enabled.xml >/dev/null
+adb shell cat /sdcard/appbot-wizard-enabled.xml > appbot-wizard-enabled.xml
+python3 - <<'PY_WIZARD'
+import xml.etree.ElementTree as ET
+tags = {n.get("resource-id") for n in ET.parse("appbot-wizard-enabled.xml").iter("node")}
+assert "home_advanced_toggle" in tags, "AppBot Home not visible"
+assert not any((tag or "").startswith("home_a11y_wizard_") for tag in tags), "Guide still visible after enable"
+PY_WIZARD
+echo "PASS: accessibility setup guide is gone once the service is enabled"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
 tap_home_switch "home_mcp_switch"
 sleep 5

@@ -71,8 +71,6 @@
     <string name="home_a11y_wizard_step2_label">2. 손쉬운 사용 켜기</string>
     <string name="home_a11y_wizard_step2_hint">목록에서 AppBot을 찾아 켜 주세요. 경고 문구가 떠도 정상이에요.</string>
     <string name="home_a11y_wizard_step2_button">2. 손쉬운 사용 켜기</string>
-    <string name="home_a11y_wizard_done_title">완료 ✓</string>
-    <string name="home_a11y_wizard_done_button">확인</string>
     <string name="home_a11y_wizard_advanced_note">어렵다면 PC에서 무선 디버깅(adb)으로 WRITE_SECURE_SETTINGS 권한을 한 번에 줄 수 있어요. 방법은 WKAppBot 문서에 있어요.</string>
 
     <!-- Settings screen: technical detail moved off Home (step 5 addendum). -->

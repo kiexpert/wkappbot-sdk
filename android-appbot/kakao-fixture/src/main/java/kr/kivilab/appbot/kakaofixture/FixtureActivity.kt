@@ -19,6 +19,10 @@ import android.widget.TextView
 class FixtureActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getStringExtra("screen") == "skip-ad-foreground") {
+            showSkipAdForeground()
+            return
+        }
         if (intent.getStringExtra("screen") == "exact-tree") {
             setContentView(LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -59,5 +63,23 @@ class FixtureActivity : Activity() {
         }
         if (chat) list.isStackFromBottom = true
         setContentView(list)
+    }
+
+    /** Synthetic same-display control in a different process/package from AppBot. */
+    private fun showSkipAdForeground() {
+        val run = intent.getStringExtra("run")?.takeIf { it.matches(Regex("[0-9a-f]{32}")) } ?: return
+        val root = LinearLayout(this)
+        setContentView(root)
+        root.postDelayed({
+            if (isFinishing || !hasWindowFocus()) return@postDelayed
+            val button = android.widget.Button(this).apply { text = "Skip Ad" }
+            val shownAt = android.os.SystemClock.elapsedRealtime()
+            button.setOnClickListener {
+                val elapsed = android.os.SystemClock.elapsedRealtime() - shownAt
+                root.removeView(button)
+                android.util.Log.i("AppBotSkipFixture", "clicked run=$run elapsedMs=$elapsed")
+            }
+            root.addView(button)
+        }, 1600)
     }
 }
