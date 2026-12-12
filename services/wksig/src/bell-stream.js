@@ -9,6 +9,7 @@ export const MAX_STREAMS_PER_PAIRING = 4;
 export const CONNECT_LIMIT = { limit: 20, windowMs: 60_000 };
 export const STREAM_HEADERS = { "content-type": "text/event-stream", "cache-control": "no-store" };
 export const hintFrame = eventId => `event: bell\ndata: ${JSON.stringify({ v: 1, type: "inbox_hint", eventId })}\n\n`;
+export const mailFrame = (address, seq) => `event: mail\ndata: ${JSON.stringify({ v: 1, type: "mail_hint", address, seq })}\n\n`;
 export const KEEPALIVE_FRAME = ": keepalive\n\n";
 export const CONNECTED_FRAME = ": connected\n\n";
 
@@ -37,6 +38,13 @@ export class StreamHub {
     for (const sink of [...set]) this._send(pairingId, sink, frame);
     return set.size;
   }
+  // The same frame to each listed pairing's own streams. Returns how many streams got it.
+  publishFrame(pairingIds, frame) {
+    let n = 0;
+    for (const pid of pairingIds) { const set = this.subs.get(pid); if (!set) continue; for (const sink of [...set]) { this._send(pid, sink, frame); n++; } }
+    return n;
+  }
+  subscribed() { return [...this.subs.keys()]; }
   keepalive() { for (const [pid, set] of this.subs) for (const sink of [...set]) this._send(pid, sink, KEEPALIVE_FRAME); }
   closeAll(pairingId) { const set = this.subs.get(pairingId); if (!set) return; this.subs.delete(pairingId); for (const sink of set) { try { Promise.resolve(sink.close()).catch(() => {}); } catch {} } }
   total() { let n = 0; for (const s of this.subs.values()) n += s.size; return n; }

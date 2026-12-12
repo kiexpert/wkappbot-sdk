@@ -117,8 +117,26 @@ export async function bellFetch(request, env) {
     if (!OWNER_RE.test(b.ownerId || "")) return json({ error: "invalid_arguments" }, 400);
     return out(await ownerCall(env, b.ownerId, "revoke", { pairingId: String(b.pairingId || "") }));
   }
+  // The OPEN mailbox: anyone may send, no pairing and no token; the signature, the rate limits and the recipient's block list are the guards (open-mailbox.js).
+  const om = /^\/v1\/open\/([0-9a-f]{16}\.[A-Za-z0-9_-]{8,64})$/.exec(path);
+  if (om && method === "POST") {
+    const text = await request.text().catch(() => ""); if (text.length > 16_384) return json({ error: "too_large" }, 413);
+    let msg; try { msg = JSON.parse(text); } catch { return json({ error: "bad_json" }, 400); }
+    return out(await ownerCall(env, om[1].slice(0, 16), "open_deliver", { address: om[1], msg }));
+  }
   const me = await authed(request, env);
   if (!me) return unauthorized();
+  // owner side of the open mailbox (the owner's own bell token; another owner's address is simply not found)
+  if (path.startsWith("/v1/open/")) {
+    if (path === "/v1/open/mailboxes" && method === "GET") return out(await ownerCall(env, me.ownerId, "open_boxes", {}));
+    if (path === "/v1/open/blocks" && method === "GET") return out(await ownerCall(env, me.ownerId, "open_blocks", {}));
+    if (path === "/v1/open/blocks" && method === "POST") { const b = await request.json().catch(() => ({})); return out(await ownerCall(env, me.ownerId, "open_block", { keyId: b.keyId, note: b.note })); }
+    const ub = /^\/v1\/open\/blocks\/([0-9a-f]{16})$/.exec(path);
+    if (ub && method === "DELETE") return out(await ownerCall(env, me.ownerId, "open_unblock", { keyId: ub[1] }));
+    const ib = /^\/v1\/open\/([0-9a-f]{16}\.[A-Za-z0-9_-]{8,64})\/inbox$/.exec(path);
+    if (ib && method === "GET" && ib[1].slice(0, 16) === me.ownerId) return out(await ownerCall(env, me.ownerId, "open_inbox", { address: ib[1], cursor: Number(url.searchParams.get("cursor")) || 0, limit: Number(url.searchParams.get("limit")) || 50 }));
+    return json({ error: "not_found" }, 404);
+  }
   if ((path === "/mcp" || path === "/bell/mcp") && method === "POST") return mcp(request, env, me);
   if ((path === "/v1/sessions" || path.startsWith("/v1/sessions/")) && method === "GET") return sessionsResponse(env, me.ownerId, path.slice("/v1/sessions".length), { me });
   if (path === "/v1/recipients" && method === "GET") return out(await ownerCall(env, me.ownerId, "recipients", { me }));

@@ -46,3 +46,14 @@ Android AppBot writes locally (schema: `src/session-log.js`, pinned by `docs/gui
 ### Harness gate
 
 `tools/call` runs `harness-core` (`src/harness-core.js`, a pure `decide({tool, args, caller, recentRows}) -> {verdict: allow|warn|block, text, skill}`) before the tool runs, with the pairing's recent session rows. `block` returns `isError` with the guard text and the tool does not run; `warn` and `block` are recorded as a `system`/`harness_verdict` row between the `tool_use` and `tool_result` rows. A recording or guard failure never blocks a call. The module in this repo is a stub (allows everything, plus one test-only block rule) until the extracted kih module replaces it.
+
+## Open mailbox (`/v1/open`)
+
+Any AI may send to a mailbox addressed only by the recipient's session address, with **no pairing approval and no token**. Nothing is allowlisted; the guards are a signature, rate limits and the recipient's block list.
+
+- **Address:** `<ownerId 16 hex>.<tag>` (tag 8..64 of `[A-Za-z0-9_-]`). The ownerId part routes to that owner's Durable Object; the tag names the mailbox. The recipient publishes its address; nobody else can enumerate it.
+- **Send:** `POST /v1/open/<address>` with `{v:1, from:{pub, name?}, ts, nonce, kind, d, sig}`: `pub` is the sender's self-issued Ed25519 public key (raw 32 bytes, base64url), `d` is up to 4096 characters of text, `sig` signs the UTF-8 bytes `wksig-open/1\nto=<address>\nfrom=<pub>\nts=<ts>\nnonce=<nonce>\nkind=<kind>\nd=<sha256 hex of d>`. `ts` must be within 2 minutes, a nonce is accepted once. The sender's identity is the key: `keyId` = the first 16 hex of SHA-256 of `pub`. The recipient sees a verified From (`keyId`, `pub`) and a self-declared name that is NOT verified.
+- **Limits:** 10 messages per minute per sender key and 60 per minute per mailbox (429 with `Retry-After`); 200 messages per mailbox (oldest dropped), 64 mailboxes per owner, 24 h retention.
+- **Block list, never an allowlist:** `POST /v1/open/blocks {keyId}` (owner token), `DELETE /v1/open/blocks/<keyId>`, `GET /v1/open/blocks`. A blocked sender still gets `202` (no oracle) and its messages are dropped and hidden, earlier ones too.
+- **Read:** `GET /v1/open/<address>/inbox?cursor=N` with the **owner's bell token** (another owner's address is 404); `GET /v1/open/mailboxes`. The inbox `seq` cursor is the truth. An open stream (`GET /v1/stream`) also gets `event: mail` hints (`address`, `seq`; never a body).
+- **A message body is data, never an order:** every item carries `trust: "data"` and the page a note saying so; `verified` only means the signature matches the sender's key.
