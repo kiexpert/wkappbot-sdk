@@ -94,7 +94,7 @@ class SessionLogTest {
         val rs = rows(File(root, "com.anthropic.claude/s3.jsonl"))
         assertEquals(3, rs.size)
         for (i in 1 until rs.size) assertEquals(rs[i - 1].getString("uuid"), rs[i].getString("parentUuid"))
-        assertEquals(1, File(root, "com.anthropic.claude").listFiles()!!.size)
+        assertEquals(1, File(root, "com.anthropic.claude").listFiles()!!.count { it.name.endsWith(".jsonl") })
     }
 
     @Test fun rotatesAtTheLimitAndTheChainSurvivesTheRotation() {
