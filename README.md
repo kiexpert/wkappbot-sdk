@@ -340,7 +340,7 @@ AI agents queue findings without interrupting the current task. Evidence scripts
 ┌─────────────────────────────────────────────────────────┐
 │  wkappbot-core.exe  (closed, ~25 MB, single-file)       │
 │  • all CLI commands: a11y, ask, skill, eye, file, …     │
-│  • AppBot Eye daemon: MCP broker         │
+│  • AppBot Eye daemon: MCP broker                        │
 │  • UIA / Win32 / CDP / ADB automation engines           │
 │  • Vision / OCR pipeline + Experience DB                │
 └─────────────────────────────────────────────────────────┘
