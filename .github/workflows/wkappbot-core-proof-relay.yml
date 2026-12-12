@@ -54,7 +54,7 @@ jobs:
           fi
           case "$sha" in ([0-9a-f]*) [ "${#sha}" = 40 ] || sha="";; (*) sha="";; esac
           if [ -z "$sha" ]; then echo "PICK: nothing to run"; echo "sha=" >> "$GITHUB_OUTPUT"; exit 0; fi
-          for c in windows emulator; do
+          for c in windows emulator macos; do
             if ! gh api -X POST "repos/$core/statuses/$sha" -f state=pending -f context="sdk-relay/$c" -f description="running" -f target_url="$RUN_URL" > /dev/null 2>&1; then
               echo "PICK: cannot write a commit status on the core head (PAT needs the statuses scope); not running"; echo "sha=" >> "$GITHUB_OUTPUT"; exit 1
             fi
@@ -281,8 +281,68 @@ jobs:
             phone-probe-out/phone.html
           if-no-files-found: warn
 
+  macos:
+    needs: pick
+    if: ${{ needs.pick.outputs.sha != '' }}
+    runs-on: macos-latest
+    timeout-minutes: 40
+    concurrency:
+      group: relay-macos-${{ needs.pick.outputs.sha }}
+      cancel-in-progress: true
+    outputs:
+      ran: ${{ steps.eh.outputs.ran }}
+    steps:
+      - name: Fetch the private core at the picked sha
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CLONE_REF: ${{ needs.pick.outputs.sha }}
+        run: |
+          t0=$(date +%s)
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 | tr -d '\n')
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin "$CLONE_REF" || { echo "CLONE head: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          echo "CLONE head: $(git rev-parse --short=12 HEAD) in $(( $(date +%s) - t0 )) s"
+      - name: Does this ref carry the macOS eye-headless check?
+        id: eh
+        shell: bash
+        run: |
+          if [ -f head/.github/scripts/eye-headless.py ] && [ -f head/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; echo "EYE-HEADLESS: present"
+          else echo "ran=false" >> "$GITHUB_OUTPUT"; echo "EYE-HEADLESS: not in this ref (macos job not applicable)"; fi
+      - uses: actions/setup-dotnet@v4
+        if: ${{ steps.eh.outputs.ran == 'true' }}
+        with: { dotnet-version: '8.0.x' }
+      - name: Publish the osx-arm64 core (output to a file)
+        if: ${{ steps.eh.outputs.ran == 'true' }}
+        shell: bash
+        working-directory: head/csharp/src/WKAppBot.CLI.Linux
+        run: |
+          t0=$(date +%s)
+          if dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish > "$RUNNER_TEMP/publish.log" 2>&1; then rc=PASS; else rc=FAIL; fi
+          echo "BUILD osx-arm64: $rc (errors=$(grep -c ' error ' "$RUNNER_TEMP/publish.log" || true)) in $(( $(date +%s) - t0 )) s"
+          [ "$rc" = PASS ] && ls -la publish/wkappbot | awk '{print "SIZE wkappbot bytes: " $5}'
+          [ "$rc" = PASS ]
+      - name: eye-headless on macOS (summary lines only)
+        if: ${{ steps.eh.outputs.ran == 'true' }}
+        shell: bash
+        working-directory: head
+        run: |
+          t0=$(date +%s)
+          export WKAPPBOT_HQ_DIR="$RUNNER_TEMP/hq"
+          mkdir -p "$WKAPPBOT_HQ_DIR/skills/wkappbot-workflow"
+          cp skills/wkappbot-workflow/on-load*.skill.json "$WKAPPBOT_HQ_DIR/skills/wkappbot-workflow/"
+          python3 .github/scripts/eye-headless.py csharp/src/WKAppBot.CLI.Linux/publish/wkappbot macos-latest > "$RUNNER_TEMP/eye-headless.log" 2>&1 || rc=$?
+          # only summary lines leave the runner: PASS/FAIL, RESULT, section headers, the table, call timings, the mcp attach line
+          grep -E '^[[:space:]]*(PASS|FAIL)|^RESULT|^== |^TABLE|^(skill|file|suggest|mcp|call) |^[[:space:]]*(direct|pipe|mcp) ' "$RUNNER_TEMP/eye-headless.log" || true
+          echo "EYE-HEADLESS: done in $(( $(date +%s) - t0 )) s (rc=${rc:-0})"
+          exit "${rc:-0}"
+
   report:
-    needs: [pick, windows, emulator]
+    needs: [pick, windows, emulator, macos]
     if: ${{ always() && needs.pick.outputs.sha != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -294,14 +354,17 @@ jobs:
           SHA: ${{ needs.pick.outputs.sha }}
           R_WINDOWS: ${{ needs.windows.result }}
           R_EMULATOR: ${{ needs.emulator.result }}
+          R_MACOS: ${{ needs.macos.result }}
+          RAN_MACOS: ${{ needs.macos.outputs.ran }}
           RAN_EMULATOR: ${{ needs.emulator.outputs.ran }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          for c in windows emulator; do
-            case "$c" in (windows) r="$R_WINDOWS";; (*) r="$R_EMULATOR";; esac
+          for c in windows emulator macos; do
+            case "$c" in (windows) r="$R_WINDOWS";; (emulator) r="$R_EMULATOR";; (*) r="$R_MACOS";; esac
             case "$r" in (success) st=success;; (failure) st=failure;; (*) st=error;; esac
             desc="$c: $r"
             if [ "$c" = emulator ] && [ "$r" = success ] && [ "$RAN_EMULATOR" != true ]; then desc="emulator: not applicable (no phone probe in this ref)"; fi
+            if [ "$c" = macos ] && [ "$r" = success ] && [ "$RAN_MACOS" != true ]; then desc="macos: not applicable (no eye-headless check in this ref)"; fi
             gh api -X POST "repos/kiexpert/WKAppBot/statuses/$SHA" -f state="$st" -f context="sdk-relay/$c" -f description="$desc" -f target_url="$RUN_URL" > /dev/null \
               && echo "STATUS sdk-relay/$c = $st (${SHA:0:12})" || echo "STATUS sdk-relay/$c write failed"
           done
