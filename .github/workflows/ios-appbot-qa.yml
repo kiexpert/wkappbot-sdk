@@ -32,7 +32,8 @@ jobs:
       - name: Parity table check (swiftc, no simulator)
         run: |
           source ios-appbot/scripts/timing.sh
-          timed "parity check" bash -c 'swiftc ios-appbot/AppBot/Parity.swift ios-appbot/tests/ParityCheck.swift -o "$RUNNER_TEMP/parity-check" 2>&1 | tail -5; "$RUNNER_TEMP/parity-check"'
+          cp ios-appbot/tests/ParityCheck.swift "$RUNNER_TEMP/main.swift"
+          timed "parity check" bash -c 'swiftc ios-appbot/AppBot/Parity.swift "$RUNNER_TEMP/main.swift" -o "$RUNNER_TEMP/parity-check" && "$RUNNER_TEMP/parity-check"'
       - name: Generate the project
         run: |
           source ios-appbot/scripts/timing.sh
