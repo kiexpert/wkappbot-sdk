@@ -150,7 +150,7 @@ jobs:
           [ -n "$KS" ] || { echo "::error::Missing persistent signing key"; exit 1; }
           printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
-      - name: Test Android automation policy
+      - name: Test Android automation policy and runtime selection
         run: |
           gradle testDebugUnitTest --no-daemon
           python3 - <<'PY'
