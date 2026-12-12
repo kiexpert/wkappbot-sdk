@@ -81,13 +81,13 @@ jobs:
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT)|route|fallback|launcher absent' } | ForEach-Object { Write-Host ('C ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
           Write-Host "C rc=$rc"
   warmpool261:
-    name: PR 261 hand-off bench on head 0655a21f (same launcher, hand-off disabled as the control)
+    name: PR 261 hand-off bench on head f6d0f09f (same launcher, hand-off disabled as the control)
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
-      - name: WKAppBot 261 head 0655a21f (plain git, token masked)
+      - name: WKAppBot 261 head f6d0f09f (plain git, token masked)
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
@@ -96,7 +96,7 @@ jobs:
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
-          git fetch -q origin 0655a21f32834058046048ead70bab1748b3005b && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git fetch -q origin f6d0f09f231a9b97dadab1310a8ff44649c1051f && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
       - name: Publish the core and the launcher from the same head
         shell: pwsh
         run: |
@@ -116,6 +116,25 @@ jobs:
           $rc = $LASTEXITCODE
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|TIMING|W[1-4])' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
           Write-Host "POOL2 rc=$rc"
+          exit 0
+      - name: Default pool check, eye started WITHOUT WKAPPBOT_WARM_POOL then with WKAPPBOT_WARM_POOL=0 (count of "__warm" core processes)
+        if: always()
+        shell: pwsh
+        run: |
+          $core = (Resolve-Path out/head/wkappbot-core.exe).Path
+          foreach ($mode in 'unset','zero') {
+            Remove-Item Env:WKAPPBOT_WARM_POOL -ErrorAction SilentlyContinue
+            if ($mode -eq 'zero') { $env:WKAPPBOT_WARM_POOL = '0' }
+            $p = Start-Process -FilePath $core -ArgumentList 'eye' -WindowStyle Hidden -PassThru
+            Start-Sleep -Seconds 8
+            $warm = @(Get-CimInstance Win32_Process -Filter "Name = 'wkappbot-core.exe'" | Where-Object { $_.CommandLine -match '__warm' })
+            Write-Host ("POOLDEFAULT mode={0} eye pid alive={1} warm cores={2}" -f $mode, (-not $p.HasExited), $warm.Count)
+            # stop only what this step started: the eye and the warm cores it spawned
+            foreach ($w in $warm) { Stop-Process -Id $w.ProcessId -Force -ErrorAction SilentlyContinue }
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }
+            Start-Sleep -Seconds 2
+          }
+          Remove-Item Env:WKAPPBOT_WARM_POOL -ErrorAction SilentlyContinue
           exit 0
       - name: warm-handoff-bench.ps1 -Calls 20 (table, PASS/FAIL, RESULT)
         shell: pwsh
