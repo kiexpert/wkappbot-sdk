@@ -1855,10 +1855,12 @@ printf '%s' "$SPK" | llm_check '
 import json,sys
 r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"])
 assert "hello from the phone" not in r["content"][0]["text"], "the answer echoes the text"
-if d["ok"]: assert d["spoken"] is True and d["characters"]==20, d
+if d["ok"]: assert d["spoken"] is True and d["characters"]==20 and d["maxCharacters"]>=20, d
 else: assert d["error"] in ("no_engine","language_unavailable","speak_failed"), d' "speak neither finished nor answered a structured engine error"
 mcp_tool speak '{"text":"   "}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="invalid_arguments", d' "blank text was not refused"
-mcp_tool speak "$(python3 -c 'import json; print(json.dumps({"text":"x"*4001}))')" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="text_too_long", d' "text over 4000 characters was not refused"
+# the limit is the engine's own (TextToSpeech.getMaxSpeechInputLength), reported as maxCharacters: one past it is refused
+SPK_MAX="$(printf '%s' "$SPK" | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d.get("maxCharacters", 4000))')"
+mcp_tool speak "$(python3 -c 'import json,sys; print(json.dumps({"text":"x"*(int(sys.argv[1])+1)}))' "$SPK_MAX")" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="text_too_long" and d["maxCharacters"]>0, d' "text one past the engine limit was not refused"
 mcp_tool speak '{"stop":true}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["stopped"] is True, d' "stop did not answer"
 echo "PASS: speak answers a finished speech or a structured engine error, refuses blank and oversize text, and stop works"
 

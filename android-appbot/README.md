@@ -396,4 +396,4 @@ A ref is the child-index path from the window root (`0.3.1`). It names a positio
 
 ## speak
 
-`speak {text, language?, rate?, wait?, stop?}` reads text aloud through the phone's text-to-speech engine (no permission; at most 4000 characters). With `wait` (default) it returns when the speech has finished; `stop` silences it. The answer carries the character count, never the text. A phone without a usable engine answers `no_engine`.
+`speak {text, language?, rate?, wait?, stop?}` reads text aloud through the phone's text-to-speech engine (no permission; at most the engine's own limit, reported as `maxCharacters`). With `wait` (default) it returns when the speech has finished; `stop` silences it. The answer carries the character count, never the text. A phone without a usable engine answers `no_engine`.

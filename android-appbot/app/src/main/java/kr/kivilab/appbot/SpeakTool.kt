@@ -16,10 +16,8 @@ import java.util.concurrent.TimeUnit
  * The answer never echoes the text. A phone without a usable engine answers a structured no_engine instead of hanging.
  */
 object SpeakTool {
-    private const val MAX_CHARS = 4000
-
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
-        Triple("speak", "Speak text aloud with the phone's text-to-speech engine (max $MAX_CHARS characters). wait=true (default) returns when the speech has finished. stop=true silences what is being spoken.",
+        Triple("speak", "Speak text aloud with the phone's text-to-speech engine (at most the engine's own limit, TextToSpeech.getMaxSpeechInputLength(); the answer reports it as maxCharacters). wait=true (default) returns when the speech has finished. stop=true silences what is being spoken.",
             JSONObject()
                 .put("text", JSONObject().put("type", "string").put("description", "What to say"))
                 .put("language", JSONObject().put("type", "string").put("description", "BCP-47 tag such as ko-KR or en-US; default the phone's language"))
@@ -69,7 +67,9 @@ object SpeakTool {
         if (a.optBoolean("stop", false)) { tts?.stop(); return JSONObject().put("ok", true).put("stopped", true) }
         val text = a.optString("text", "")
         if (text.isBlank()) return err("invalid_arguments", "Give text.")
-        if (text.length > MAX_CHARS) return err("text_too_long", "At most $MAX_CHARS characters; got ${text.length}.")
+        // The only length limit reported is the platform's own, read at run time.
+        val maxChars = TextToSpeech.getMaxSpeechInputLength()
+        if (text.length > maxChars) return err("text_too_long", "The text-to-speech engine takes at most $maxChars characters; got ${text.length}.").put("maxCharacters", maxChars)
         val rate = if (a.has("rate")) a.optDouble("rate", 1.0).coerceIn(0.5, 2.0) else 1.0
         val e = engine(ctx) ?: return err("no_engine", "No text-to-speech engine started on this phone (install or enable one in Settings > System > Languages > Text-to-speech).")
         val lang = a.optString("language", "").takeIf { it.isNotBlank() }
@@ -84,11 +84,11 @@ object SpeakTool {
         val t0 = System.currentTimeMillis()
         try {
             if (e.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) != TextToSpeech.SUCCESS) return err("speak_failed", "The engine refused the text.")
-            if (!a.optBoolean("wait", true)) return JSONObject().put("ok", true).put("queued", true).put("characters", text.length)
+            if (!a.optBoolean("wait", true)) return JSONObject().put("ok", true).put("queued", true).put("characters", text.length).put("maxCharacters", maxChars)
             val limit = minOf(90_000L, 10_000L + text.length * 120L)
             val finished = latch.await(limit, TimeUnit.MILLISECONDS)
             if (failed.remove(id) == true) return err("speak_failed", "The engine reported an error while speaking.")
-            return JSONObject().put("ok", true).put("spoken", finished).put("characters", text.length).put("waitedMs", System.currentTimeMillis() - t0)
+            return JSONObject().put("ok", true).put("spoken", finished).put("characters", text.length).put("maxCharacters", maxChars).put("waitedMs", System.currentTimeMillis() - t0)
         } finally { done.remove(id) }
     }
 }

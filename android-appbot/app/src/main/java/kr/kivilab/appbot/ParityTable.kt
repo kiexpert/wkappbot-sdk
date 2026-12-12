@@ -22,7 +22,7 @@ object ParityTable {
         row("skill", "partial", listOf("wkappbot_cli"),
             "skill search/read/list is answered by the public gateway (/skills/mcp); there is no on-phone skill authoring or edit, skills are authored in the repository."),
         row("speak", "full", listOf("speak"),
-            "Reads text aloud through the phone's text-to-speech engine (no permission, 4000 characters, optional language and rate); a phone with no engine answers no_engine."),
+            "Reads text aloud through the phone's text-to-speech engine (no permission, the engine's own length limit, optional language and rate); a phone with no engine answers no_engine."),
         row("screenshot", "full", listOf("a11y_screenshot", "browser_screenshot"),
             "a11y_screenshot captures any display or one window (Android 11+, secure windows come back blank); browser_screenshot captures the in-app browser."),
         row("clipboard", "partial", listOf("a11y_select", "a11y_copy", "a11y_cut", "a11y_paste"),
