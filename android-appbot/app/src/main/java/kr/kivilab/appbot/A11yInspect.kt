@@ -63,13 +63,12 @@ object A11yInspect {
         val rel = Rect(r.left - origin.left, r.top - origin.top, r.right - origin.left, r.bottom - origin.top)
         val cls = n.className?.toString().orEmpty()
         val simple = cls.substringAfterLast('.')
-        val text = if (n.isPassword) "" else n.text?.toString().orEmpty().trim()
+        val text = n.text?.toString().orEmpty().trim()
         val desc = n.contentDescription?.toString().orEmpty().trim()
         val viewId = n.viewIdResourceName.orEmpty()
         var name = text.ifEmpty { desc }
         var src = "a11y"
         if (name.isEmpty() && viewId.isNotEmpty()) { name = viewId.substringAfter('/'); src = "res" }
-        if (n.isPassword) name = "(password)"
         if (name.length > 80) name = name.take(80)
         val help = if (text.isNotEmpty() && desc.isNotEmpty() && desc != text) desc.take(80) else ""
         val state = ArrayList<String>()

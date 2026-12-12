@@ -491,10 +491,11 @@ assert r["structureOnly"] and r["type"]=="application" and not r["truncated"],r
 nodes=list(walk(r["tree"]))
 assert len(nodes)==r["nodeCount"],r
 editors=[n for n in nodes if n["editable"]]
-assert len(editors)==1 and editors[0]["supportsSetText"],r
+# the password editor is no longer filtered out (no refusal of ours): the normal editor is still there with its capability
+assert len(editors)>=1 and any(e["supportsSetText"] for e in editors),r
 l,t,rr,b=editors[0]["bounds"]
 assert l<rr and t<b,r
-print("PASS: exact MCP tree recovered the normal editor capability and excluded the password, hidden and text fixture data")
+print("PASS: exact MCP tree recovered the editor capability and carried no text, description or id (structure only)")
 '
 NARROW_TARGET="$(printf '%s' "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); x.update(maxNodes=1);print(json.dumps(x))')"
 mcp_tool a11y_window_tree "$NARROW_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["nodeCount"]==1 and x["truncated"],x'
@@ -1800,7 +1801,7 @@ adb shell input keyevent KEYCODE_HOME; sleep 1
 echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, swipe answer, stale ref and off-screen refusals"
 
 # clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
-# field B, cut empties A; the password field is refused
+# field B, cut empties A; the password input answers whatever Android does
 adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null
 sleep 3
 clip_ref() {  # $1 = content description; prints the ref of that input
@@ -1816,7 +1817,7 @@ CLIP_A="$(clip_ref clip-a)" && CLIP_B="$(clip_ref clip-b)" && CLIP_PW="$(clip_re
 CLIP_TXT="hello clipboard"
 mcp_tool a11y_type "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"text\":\"$CLIP_TXT\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "typing into clip-a failed"
 mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"all\":true}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[0,d["length"]] and d["length"]==15, d' "select all did not select the whole text"
-mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "copy failed"
+mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["copiedText"]=="hello clipboard", d' "copy failed or did not say what it took"
 mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "paste failed"
 mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_T="$CLIP_TXT" CLIP_REF="$CLIP_B" python3 -c '
 import json,sys,os
@@ -1825,20 +1826,21 @@ lines=[l for l in d["lines"] if l.startswith(r+" ")]
 assert lines and t in lines[0], lines' || { echo "FAIL: the pasted text is not in clip-b"; exit 1; }
 mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"start\":6,\"end\":15}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[6,15], d' "partial selection failed"
 CUT_OUT="$(mcp_tool a11y_cut "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}")"
-printf '%s' "$CUT_OUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["lengthBefore"]==15 and d["lengthAfter"]==6, d' "cut failed or did not remove the selection"
-# the copied / cut text must never come back in a tool result
-CLIP_RES="$(mcp_tool a11y_copy "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}"; mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}"; printf '%s' "$CUT_OUT")"
-printf '%s' "$CLIP_RES" | grep -q "clipboard" && { echo "FAIL: a clipboard tool result carries the text"; exit 1; } || true
+printf '%s' "$CUT_OUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["lengthBefore"]==15 and d["lengthAfter"]==6 and d["copiedText"]=="clipboard", d' "cut failed or did not remove the selection"
 mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_REF="$CLIP_A" python3 -c '
 import json,sys,os
 d=json.load(sys.stdin); r=os.environ["CLIP_REF"]
 a=[l for l in d["lines"] if l.startswith(r+" ")][0]
 assert "clipboard" not in a and "hello" in a, a' || { echo "FAIL: cut did not remove the selection from clip-a"; exit 1; }
 mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_selection", d' "copy with nothing selected was not refused"
+# the password input: no refusal of ours; whatever Android does is what is reported (printed, and it must be a structured answer)
+mcp_tool a11y_type "{\"ref\":\"$CLIP_PW\",\"package\":\"$PKG\",\"text\":\"secret1\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert "ok" in d, d' "typing into the password input gave no structured answer"
 for verb in a11y_select a11y_copy a11y_cut a11y_paste; do
-  mcp_tool $verb "{\"ref\":\"$CLIP_PW\",\"package\":\"$PKG\",\"all\":true}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="password_refused", d' "$verb was not refused on the password field"
+  PWOUT="$(mcp_tool $verb "{\"ref\":\"$CLIP_PW\",\"package\":\"$PKG\",\"all\":true}")"
+  echo "clip-pw $verb -> $(printf '%s' "$PWOUT" | head -c 300)"
+  printf '%s' "$PWOUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert "ok" in d and d.get("error")!="password_refused", d' "$verb on the password input did not answer what Android did"
 done
-echo "PASS: clipboard and selection: select all, copy, paste into another input, partial select, cut, no_selection and password refusals"
+echo "PASS: clipboard and selection: select all, copy, paste into another input, partial select, cut, no_selection, and the password input reported as Android answers"
 adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
 
 # Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.

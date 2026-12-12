@@ -21,8 +21,6 @@ internal object WindowInventory {
     private fun error(code: String) = JSONObject().put("error", code)
     private fun error(code: String, message: String) = JSONObject().put("error", code).put("message", message)
     private fun rect(r: Rect) = JSONArray(listOf(r.left, r.top, r.right, r.bottom))
-    private fun sensitive(node: AccessibilityNodeInfo): Boolean = node.isPassword ||
-        (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)
 
     internal fun displays(svc: AppBotA11yService): List<Pair<Int, List<AccessibilityWindowInfo>>> {
         if (Build.VERSION.SDK_INT < 30) return listOf(0 to svc.windows)
@@ -43,7 +41,7 @@ internal object WindowInventory {
         val pkg = root?.packageName?.toString()?.takeIf { it.isNotBlank() }
         val facts = raw?.let {
             val sameWindow = root != null
-            WindowRootFacts(it.windowId, pkg, sameWindow && it.isVisibleToUser, sameWindow && sensitive(it))
+            WindowRootFacts(it.windowId, pkg, sameWindow && it.isVisibleToUser, false)
         }
         val reason = windowRootReason(w.id, ime, facts, ownPackage)
         val exposed = ime || (pkg != null && applicationPackageAllowed(pkg))
@@ -105,7 +103,7 @@ internal object WindowInventory {
 
     private fun walk(node: AccessibilityNodeInfo, w: Window, depth: Int, state: Walk): JSONObject? {
         if (node.windowId != w.info.id || node.packageName?.toString() != w.pkg ||
-            !node.isVisibleToUser || sensitive(node)) {
+            !node.isVisibleToUser) {
             state.filtered = true
             return null
         }

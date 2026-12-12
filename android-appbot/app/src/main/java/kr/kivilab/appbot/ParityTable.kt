@@ -26,7 +26,7 @@ object ParityTable {
         row("screenshot", "full", listOf("a11y_screenshot", "browser_screenshot"),
             "a11y_screenshot captures any display or one window (Android 11+, secure windows come back blank); browser_screenshot captures the in-app browser."),
         row("clipboard", "partial", listOf("a11y_select", "a11y_copy", "a11y_cut", "a11y_paste"),
-            "Copy, cut, paste and select act on an input through accessibility node actions. Android 10+ lets only the foreground app or the default keyboard READ the clipboard, so there is no tool that returns clipboard text or sets it from outside an input."),
+            "Copy, cut, paste and select act on an input through accessibility node actions and report what Android does with them; copy and cut say the text they took (read from the node, as a11y_snapshot shows it). Android 10+ lets only the foreground app or the default keyboard read the clipboard, so there is no tool that returns clipboard content or sets it from outside an input."),
         row("notification", "partial", listOf("perm_status", "perm_request", "global_action"),
             "The notification permission can be checked and requested, and global_action opens the shade; reading other apps' notifications needs a NotificationListenerService the owner has not enabled."),
         row("app launch", "full", listOf("app_list", "app_launch"),
