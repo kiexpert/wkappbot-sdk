@@ -64,6 +64,10 @@ class HostApi(private val ctx: Context) : HostBridge {
 
     private fun a11y(op: String, a: JSONObject): String {
         if (op == "a11y.type") {
+            if (NodeTextWrite.parse(a) == null) {
+                val out = A11yLlmTools.call(ctx, "a11y_type", a) ?: return reply("a11y_type is unavailable", true)
+                return reply(out, out.contains("\"ok\":false"))
+            }
             val result = performNodeTextWrite(AppBotA11yService.instance, a)
             return reply(result.json(), !result.ok)
         }

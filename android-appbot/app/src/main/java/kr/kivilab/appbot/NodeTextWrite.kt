@@ -5,7 +5,7 @@ import org.json.JSONObject
 /** The same fail-closed write contract is used by the MCP tool, CLI and signed core host. */
 internal data class NodeTextWrite(val text: String, val target: String, val packageName: String, val windowId: Int) {
     companion object {
-        const val USAGE = "Provide text, exact target (resource ID or content description), packageName and windowId from a fresh accessibility inspection."
+        const val USAGE = "Provide text, exact target (resource ID or content description), packageName and windowId from a fresh accessibility inspection, or pass `ref` from a11y_snapshot."
         const val CLI_USAGE = "usage: a11y type <text> <exact-target> <package-name> <window-id>"
 
         fun parse(args: JSONObject): NodeTextWrite? {
@@ -35,7 +35,7 @@ internal enum class NodeWriteCode(val description: String) {
     STALE_WINDOW("The inspected app or window is no longer active. Inspect again."),
     TARGET_NOT_FOUND("No editable node has that exact resource ID or content description."),
     AMBIGUOUS_TARGET("More than one editable node has that exact identity. No write attempted. Pass `ref` of the intended input from a11y_snapshot."),
-    INCOMPLETE_TREE("The search could not rule out another match. No write attempted."),
+    INCOMPLETE_TREE("The search was cut short and found no match. No write attempted. Inspect again or pass `ref` from a11y_snapshot."),
     UNSUPPORTED_TARGET("The node is hidden, disabled, sensitive, or does not support direct text writes."),
     STALE_TARGET("The editable node changed before the write. Inspect again."),
     WRITE_REJECTED("Android did not accept the direct write."),

@@ -351,7 +351,8 @@ class AppBotA11yService : AccessibilityService() {
         }
         walk(root, 0)
         if (candidates.size > 1) return NodeWriteCode.AMBIGUOUS_TARGET
-        if (!complete) return NodeWriteCode.INCOMPLETE_TREE
+        // a unique match is typed even when the walk was cut short; the search only reports INCOMPLETE_TREE when it found nothing
+        if (!complete && candidates.isEmpty()) return NodeWriteCode.INCOMPLETE_TREE
         val node = candidates.singleOrNull() ?: return NodeWriteCode.TARGET_NOT_FOUND
         if (!node.refresh() || !matches(node)) return NodeWriteCode.STALE_TARGET
         if (!eligible(node)) return NodeWriteCode.UNSUPPORTED_TARGET

@@ -646,7 +646,7 @@ class McpServer : Service() {
             }
             if (argv.getOrNull(0).equals("a11y", ignoreCase = true) &&
                 argv.getOrNull(1).equals("type", ignoreCase = true)) {
-                return guardedNodeWrite(NodeTextWrite.cli(argv))
+                return cliTypeResult(argv)
             }
             if (argv.take(2) == listOf("cdp", "open")) {
                 val route = BrowserOpenRoute.parse(argv)
@@ -684,9 +684,9 @@ class McpServer : Service() {
         } else a
 
         if (name == AccessibilityImeStatus.NAME) return imeStatusResult()
-        // Direct node writes fail closed on the host. A call carrying a node `ref` (or `package`/`displayId`)
-        // is the snapshot-ref path handled by A11yLlmTools below, which stays untouched.
-        if (name == "a11y_type" && !a.has("ref") && !a.has("package") && !a.has("displayId")) return guardedNodeWrite(a)
+        // A call that names its exact node identity (text, target, packageName, windowId) takes the exact-identity write with readback. Every other
+        // a11y_type call (a ref, a package, a unique target) takes A11yLlmTools: a unique match types, several matches answer "pass ref from a11y_snapshot".
+        if (name == "a11y_type" && !a.has("ref") && NodeTextWrite.parse(a) != null) return guardedNodeWrite(a)
 
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
@@ -881,7 +881,7 @@ class McpServer : Service() {
         val head = argv.getOrNull(0)?.lowercase()
         when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "click" -> return boolResult(svc.clickByText(rest), "no clickable match for: $rest")
-            "a11y" to "type" -> return guardedNodeWrite(NodeTextWrite.cli(argv))
+            "a11y" to "type" -> return cliTypeResult(argv)
             "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
             "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
             "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
@@ -915,6 +915,17 @@ class McpServer : Service() {
                 else "unsupported command: ${argv.joinToString(" ")}. Supported: $CLI_VERBS", true)
         }
         return textResult(ok.toString(), false)
+    }
+
+    /** `a11y type <text> <target> <package> <windowId>` is the exact-identity write; `a11y type <text> [target]` types into the unique match (several: asks for a ref). */
+    private fun cliTypeResult(argv: List<String>): JSONObject {
+        val full = NodeTextWrite.cli(argv)
+        if (NodeTextWrite.parse(full) != null) return guardedNodeWrite(full)
+        if (argv.size !in 3..4) return textResult("${NodeTextWrite.CLI_USAGE}  (or: a11y type <text> [target])", true)
+        val a = JSONObject().put("text", argv[2])
+        argv.getOrNull(3)?.let { a.put("target", it) }
+        val out = A11yLlmTools.call(applicationContext, "a11y_type", a) ?: return textResult("a11y_type is unavailable", true)
+        return textResult(out, out.contains("\"ok\":false"))
     }
 
     private fun guardedNodeWrite(a: JSONObject): JSONObject {

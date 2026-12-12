@@ -61,9 +61,18 @@ def expect(code, args, tool="a11y_type"):
     assert result["isError"] == (code != "VERIFIED"), result
 
 
-expect("INVALID_TARGET", {"text": "do not write"})
-expect("INVALID_TARGET", dict(base, target=""))
-expect("INVALID_TARGET", {k: v for k, v in base.items() if k != "text"})
+
+
+def expect_ask_for_ref(args, tool="a11y_type"):
+    # several matches and no exact identity: the answer asks for a ref (never a silent guess, never a hard block)
+    result = call(tool, args)
+    payload = content(result)
+    assert payload.get("error") == "ambiguous_target" and "ref" in payload["message"], payload
+    assert result["isError"] is True, result
+    assert sorted(r["text"] for r in find("QA duplicate editor")) == ["seed duplicate A", "seed duplicate B"], "an ambiguous call wrote something"
+
+
+expect_ask_for_ref({"text": "do not write", "target": "QA duplicate editor"})
 expect("STALE_WINDOW", dict(base, packageName="fixture.invalid"))
 expect("STALE_WINDOW", dict(base, windowId=node["windowId"] + 1))
 expect("AMBIGUOUS_TARGET", dict(base, target="QA duplicate editor"))
@@ -76,7 +85,7 @@ assert find("QA ignoring editor")[0]["text"] == "seed ignoring"
 assert find("QA unique editor")[0]["text"] == "seed unique"
 expect("VERIFIED", base)
 expect_readback("QA unique editor", "fixture verified")
-expect("INVALID_TARGET", {"args": ["a11y", "type", "legacy"]}, "wkappbot_cli")
+expect_ask_for_ref({"args": ["a11y", "type", "legacy", "QA duplicate editor"]}, "wkappbot_cli")
 expect("VERIFIED", {"args": ["a11y", "type", "again via CLI", "QA unique editor",
                              base["packageName"], str(base["windowId"])]}, "wkappbot_cli")
 expect_readback("QA unique editor", "again via CLI")
