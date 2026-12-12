@@ -33,18 +33,27 @@ jobs:
           case "$BASE" in https://*) ;; *) echo "::error::base_url must be https"; exit 1;; esac
           curl -fsS --max-time 15 "$BASE/health" | jq -e '.gateway == true and .deviceOnline == true' >/dev/null || { echo "::error::the phone is not online on the gateway"; exit 1; }
           echo "device_online=true"
+      # The one-time code is read from the event file and masked in THE FIRST step that touches it, and it is never placed in an env: block
+      # (the runner prints a step's env block at the top of its log, before any ::add-mask:: inside the step could run).
+      - name: Mask and stage the one-time code
+        run: |
+          set -eu
+          code="$(jq -r '.inputs.pairing_code' "$GITHUB_EVENT_PATH")"
+          echo "::add-mask::$code"
+          umask 077
+          printf '%s' "$code" > "$RUNNER_TEMP/pair-code"
       - name: Pair a fresh client and run the suite
         env:
           APPBOT_BASE: ${{ inputs.base_url }}
-          APPBOT_PAIRING_CODE: ${{ inputs.pairing_code }}
           SKIP_AD_WAIT: ${{ inputs.skip_ad_wait }}
         run: |
           set -eu
-          echo "::add-mask::$APPBOT_PAIRING_CODE"
+          export APPBOT_PAIRING_CODE_FILE="$RUNNER_TEMP/pair-code"
           export APPBOT_TOKEN_FILE="$RUNNER_TEMP/phone-token"
           python3 android-appbot/scripts/phone-pair.py
+          rm -f "$APPBOT_PAIRING_CODE_FILE"
           tok="$(cat "$APPBOT_TOKEN_FILE")"; echo "::add-mask::$tok"
           APPBOT_URL="$APPBOT_BASE/mcp" APPBOT_TOKEN="$tok" bash android-appbot/scripts/phone-suite.sh
-      - name: Remove the token file
+      - name: Remove the code and the token files
         if: always()
-        run: rm -f "$RUNNER_TEMP/phone-token"
+        run: rm -f "$RUNNER_TEMP/phone-token" "$RUNNER_TEMP/pair-code"

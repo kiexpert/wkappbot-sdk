@@ -4,18 +4,20 @@ access token to a file that only the next step reads. Nothing is stored: the one
 used once here, and the token lives for this run only.
 
   APPBOT_BASE          the phone's public endpoint without /mcp (default https://wkappbot-mcp.kiexpert.workers.dev)
-  APPBOT_PAIRING_CODE  the ONE-TIME owner code the phone shows; the single human step of this road
+  APPBOT_PAIRING_CODE_FILE  a file holding the ONE-TIME owner code the phone shows (the single human step of this road); a file, not an env
+                       var, so the code never appears in a log's env block. APPBOT_PAIRING_CODE is accepted for a local run.
   APPBOT_TOKEN_FILE    where to write the access token (mode 0600)
 Exit 0 and a SKIP line when no code is given; non-zero with the failing step named when the road breaks.
 """
 import base64, hashlib, json, os, sys, urllib.error, urllib.parse, urllib.request
 
 BASE = os.environ.get("APPBOT_BASE", "https://wkappbot-mcp.kiexpert.workers.dev").rstrip("/")
-CODE = os.environ.get("APPBOT_PAIRING_CODE", "")
+CODE_FILE = os.environ.get("APPBOT_PAIRING_CODE_FILE", "")
+CODE = open(CODE_FILE).read().strip() if CODE_FILE and os.path.exists(CODE_FILE) else os.environ.get("APPBOT_PAIRING_CODE", "")
 OUT = os.environ.get("APPBOT_TOKEN_FILE", "")
 REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect"
 if not CODE:
-    print("SKIP: no APPBOT_PAIRING_CODE (read the one-time code off the phone's pairing screen)"); sys.exit(0)
+    print("SKIP: no pairing code (APPBOT_PAIRING_CODE_FILE; read the one-time code off the phone's pairing screen)"); sys.exit(0)
 if not OUT:
     print("FAIL: APPBOT_TOKEN_FILE is required"); sys.exit(2)
 
