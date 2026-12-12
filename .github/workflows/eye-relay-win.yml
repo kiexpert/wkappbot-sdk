@@ -31,31 +31,33 @@ jobs:
             d=${pair%%:*}; r=${pair#*:}
             git init -q $d && (cd $d && git remote add origin https://github.com/kiexpert/WKAppBot.git && git fetch -q origin "$r" && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE $d: $(git rev-parse --short=12 HEAD)")
           done
-      - name: Publish the two cores (same version string on purpose)
+      - name: Publish the 265 head once and copy it (the staged core has the SAME version string as the running one)
         shell: pwsh
         run: |
-          foreach ($d in 'head','base') {
-            dotnet publish "$d/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o "out/$d" *> "build-$d.log"
-            if ($LASTEXITCODE -ne 0) { Write-Host "BUILD ${d}: FAIL"; exit 1 }
-            Write-Host "BUILD ${d}: PASS"
-          }
-      - name: eye-hotswap-qa.ps1 with the PR script (PASS/FAIL/RESULT lines only)
-        shell: pwsh
-        run: |
-          $o = pwsh head/.github/scripts/eye-hotswap-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/base/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
-          $rc = $LASTEXITCODE
-          $o | Where-Object { $_ -match '^(PASS|FAIL|== HOTSWAP QA)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
-          Write-Host "HOTSWAP rc=$rc"
-          exit $rc
-      - name: RED reference, the same run with the script from main (before PR 265)
+          dotnet publish "head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o "out/head" *> "build-head.log"
+          if ($LASTEXITCODE -ne 0) { Write-Host "BUILD head: FAIL"; exit 1 }
+          Write-Host "BUILD head: PASS"
+          New-Item -ItemType Directory out/same | Out-Null
+          Copy-Item out/head/wkappbot-core.exe out/same/wkappbot-core.exe
+          Write-Host "COPY same: PASS"
+      - name: BEFORE, the script from main (outside the head tree) against the one published core
         if: always()
         shell: pwsh
         run: |
-          $o = pwsh base/.github/scripts/eye-hotswap-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/base/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
+          $o = pwsh base/.github/scripts/eye-hotswap-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/same/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
           $rc = $LASTEXITCODE
-          $o | Where-Object { $_ -match '^(PASS|FAIL|== HOTSWAP QA)' } | ForEach-Object { Write-Host ('RED-REF ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
-          Write-Host "RED-REF rc=$rc (the main script is expected to give 9/10)"
+          $o | Where-Object { $_ -match '^(PASS|FAIL|== HOTSWAP QA)' } | ForEach-Object { Write-Host ('BEFORE(main script) ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
+          Write-Host "BEFORE rc=$rc (expected 9/10, FAIL c3 version matches staged build)"
           exit 0
+      - name: AFTER, the script from the 265 head against the same published core
+        if: always()
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/eye-hotswap-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/same/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(PASS|FAIL|== HOTSWAP QA)' } | ForEach-Object { Write-Host ('AFTER(265 script) ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
+          Write-Host "AFTER rc=$rc (expected 10/10)"
+          exit $rc
   pulse271:
     name: PR 271 PulseStep test, RED check, 267+271 stress
     runs-on: windows-latest
