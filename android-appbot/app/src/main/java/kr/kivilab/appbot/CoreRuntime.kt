@@ -77,6 +77,18 @@ class CoreRuntime(val bundle: CoreBundle, private val host: HostApi) {
         }
     }
 
+    /** The output stage inside this core (core.budget): JSON {text,truncated,bytes,dropped,budgetVersion}, or null when this core has none (an older core: the host falls back). */
+    fun budget(inputJson: String): String? {
+        return try {
+            onThread {
+                host.pending = arrayOf(inputJson, "")
+                js?.evaluate("core.budget(host.arg(0))", "budget") as? String
+            }
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     fun retire() {
         try {
             exec.execute {
