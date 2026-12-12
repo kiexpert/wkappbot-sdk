@@ -568,7 +568,6 @@ object A11yLlmTools {
             end = argInt(a, "end") ?: return err("invalid_arguments", "Give all=true, or start and end.")
             if (start < 0 || end < start || end > len) return err("out_of_range", "start..end must lie inside 0..$len.")
         }
-        val was = before(root)
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, start)
@@ -576,7 +575,9 @@ object A11yLlmTools {
         }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, args)) return err("select_failed", "The input refused ACTION_SET_SELECTION.")
         node.refresh()
-        return after(svc, pkg, win, disp, was, "select").put("selection", JSONArray(listOf(node.textSelectionStart, node.textSelectionEnd))).put("length", len)
+        // Offsets only: the answer never carries the text, so a copied or cut string cannot leak through a screen diff.
+        settle(quietMs = 150, capMs = 800)
+        return JSONObject().put("ok", true).put("performed", "select").put("selection", JSONArray(listOf(node.textSelectionStart, node.textSelectionEnd))).put("length", len)
     }
 
     private fun clipboardAction(svc: AppBotA11yService, a: JSONObject, action: Int, how: String): JSONObject {
@@ -586,10 +587,13 @@ object A11yLlmTools {
         if (node == null) return error!!
         if (action != AccessibilityNodeInfo.ACTION_PASTE && node.textSelectionStart == node.textSelectionEnd)
             return err("no_selection", "Nothing is selected: call a11y_select first.")
-        val was = before(root)
+        val lenBefore = node.text?.length ?: 0
         node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         if (!node.performAction(action)) return err("${how}_failed", "The input refused ACTION_${how.uppercase()}.")
-        return after(svc, pkg, win, disp, was, how)
+        settle(quietMs = 150, capMs = 800)
+        node.refresh()
+        // Lengths only: the answer never carries the copied, cut or pasted text.
+        return JSONObject().put("ok", true).put("performed", how).put("lengthBefore", lenBefore).put("lengthAfter", node.text?.length ?: 0)
     }
 
     private fun scrollNode(svc: AppBotA11yService, a: JSONObject): JSONObject {

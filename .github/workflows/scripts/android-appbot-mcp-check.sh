@@ -1823,7 +1823,11 @@ d=json.load(sys.stdin); t=os.environ["CLIP_T"]
 lines=[l for l in d["lines"] if "desc=\"clip-b\"" in l]
 assert lines and t in lines[0], lines' || { echo "FAIL: the pasted text is not in clip-b"; exit 1; }
 mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"start\":6,\"end\":15}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[6,15], d' "partial selection failed"
-mcp_tool a11y_cut "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "cut failed"
+CUT_OUT="$(mcp_tool a11y_cut "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}")"
+printf '%s' "$CUT_OUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["lengthBefore"]==15 and d["lengthAfter"]==6, d' "cut failed or did not remove the selection"
+# the copied / cut text must never come back in a tool result
+CLIP_RES="$(mcp_tool a11y_copy "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}"; mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}"; printf '%s' "$CUT_OUT")"
+printf '%s' "$CLIP_RES" | grep -q "clipboard" && { echo "FAIL: a clipboard tool result carries the text"; exit 1; } || true
 mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
