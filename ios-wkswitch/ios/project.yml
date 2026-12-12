@@ -15,6 +15,10 @@ targets:
         INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Connect directly to WKAppBot to read and save its button settings."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         SWIFT_VERSION: "5.0"
+      configs:
+        Debug:
+          # Explicit source keys for the simulator QA fixture; physical and Release builds use the generated plist.
+          "INFOPLIST_FILE[sdk=iphonesimulator*]": WKSwitch-QA-Simulator.plist
     scheme:
       gatherCoverageData: false
       testTargets: [WKSwitchUITests]
