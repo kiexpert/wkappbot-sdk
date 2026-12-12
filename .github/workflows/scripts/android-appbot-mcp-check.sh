@@ -1270,7 +1270,8 @@ sleep 1
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
-tap_by_resid_required "home_settings_button"
+# The MCP update proof above leaves the app on Settings (the task is only brought to front): tap Home's Settings button only when Home is showing.
+tap_by_resid "home_settings_button" || true
 sleep 1
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
