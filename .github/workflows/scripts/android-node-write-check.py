@@ -7,6 +7,12 @@ import time
 import urllib.request
 
 
+if len(sys.argv) < 3 or "MCP_FIXTURE_TOKEN" not in os.environ:
+    # Script Self-Test runs every changed script with no arguments: this one needs the emulator's MCP URL, the fixture activity and a token.
+    print("SKIP: needs <mcp-url> <second-activity> and MCP_FIXTURE_TOKEN; the full run is in android-appbot-build (Emulator MCP check)")
+    sys.exit(0)
+
+
 def call(name, args):
     body = json.dumps({"jsonrpc": "2.0", "id": 31, "method": "tools/call",
                        "params": {"name": name, "arguments": args}}).encode()
