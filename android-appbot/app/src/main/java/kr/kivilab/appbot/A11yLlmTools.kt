@@ -797,7 +797,7 @@ object A11yLlmTools {
             "a11y_tree" -> hasAny(a, "package", "windowId", "displayId", "compact")
             "a11y_find" -> hasAny(a, "package", "windowId", "displayId", "exact", "nth")
             "a11y_click" -> hasAny(a, "ref", "nth", "exact", "package", "windowId", "displayId")
-            "a11y_type" -> hasAny(a, "ref", "package", "windowId", "displayId")
+            "a11y_type" -> true // an undirected call types into the unique match of the active window (several matches: asks for a ref); the exact-identity write is routed before this
             "a11y_scroll" -> hasAny(a, "ref", "package", "windowId", "displayId")
             else -> false
         }
