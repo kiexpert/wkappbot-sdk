@@ -71,9 +71,12 @@ if sys.argv[1:]:
 for token in (A, B):
     rpc(token, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                               "clientInfo": {"name": "disposable notification smoke", "version": "1"}})
-tools = {t["name"] for t in rpc(A, "tools/list")["tools"]}
+tools = {t["name"]: t for t in rpc(A, "tools/list")["tools"]}
 assert {"ai_recipients", "ai_notification_send", "ai_notification_receive",
-        "ai_notification_ack", "ai_notification_status"} <= tools
+        "ai_notification_ack", "ai_notification_status", "ai_send", "ai_inbox"} <= tools.keys()
+for alias, legacy in (("ai_send", "ai_notification_send"), ("ai_inbox", "ai_notification_receive")):
+    assert tools[alias]["inputSchema"] == tools[legacy]["inputSchema"]
+    assert tools[alias]["annotations"] == tools[legacy]["annotations"]
 # Receiver and sender fixtures must have fresh, exclusively assigned pairings.
 assert not tool(B, "ai_notification_receive")["messages"]
 peers = [p for p in tool(A, "ai_recipients")["recipients"] if p["canReceive"]]
@@ -81,16 +84,20 @@ assert len(peers) == 1, "Fixture must have exactly one receiver"
 assert via_cli(A, "list")["recipients"] == tool(A, "ai_recipients")["recipients"]
 args = {"recipientId": peers[0]["recipientId"], "text": "fixture notification",
         "requestId": str(uuid.uuid4())}
-sent = tool(A, "ai_notification_send", **args)
+sent = tool(A, "ai_send", **args)
 assert sent.get("state") == "queued", sent.get("error", "unexpected state")
 msg = sent["messageId"]
+assert tool(A, "ai_notification_send", **args) == sent, "Old and short send names must deduplicate together"
 assert via_cli(A, "send", args["recipientId"], args["text"], args["requestId"]) == sent
 assert pending(A, args["text"]) == 0
 assert pending(B, args["text"]) == 1
 assert not tool(A, "ai_notification_receive")["messages"], "Cross-recipient leak"
 assert tool(B, "ai_notification_status", messageId=msg)["error"] == "not_found"
 assert tool(B, "ai_notification_ack", messageId=msg)["error"] == "not_found"
-assert tool(B, "ai_notification_receive")["messages"][0]["text"] == args["text"]
+messages = tool(B, "ai_inbox")["messages"]
+assert len(messages) == 1 and messages[0]["text"] == args["text"]
+assert tool(B, "ai_notification_receive")["messages"] == messages
+assert not tool(A, "ai_inbox")["messages"], "Short inbox name must not leak recipient data"
 assert tool(A, "ai_notification_status", messageId=msg)["state"] == "queued"
 assert tool(B, "ai_notification_ack", messageId=msg)["state"] == "delivered"
 assert tool(A, "ai_notification_status", messageId=msg)["state"] == "delivered"
