@@ -39,13 +39,15 @@ def cli(args, direct=False, timeout=60):
 def sock_path():
     g = glob.glob(os.path.join(tempfile.gettempdir(), 'wk-eye-*.sock')); return g[0] if g else None
 
+SENT = threading.local()
 def wire(args, path, cwd=WORK, timeout=60):
     """One request: JSON line, then read O<b64 stdout> / E<b64 stderr> / X<code> lines."""
     req = json.dumps([f'__cwd:{cwd}', f'__env:WKAPPBOT_HQ_DIR={HQ}'] + args) + '\n'
     t = time.perf_counter()
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); s.settimeout(timeout)
     try:
-        s.connect(path); s.sendall(req.encode()); buf = b''
+        SENT.v = False
+        s.connect(path); s.sendall(req.encode()); SENT.v = True; buf = b''
         while b'\nX' not in buf and not buf.startswith(b'X'):
             c = s.recv(1 << 20)
             if not c: break
@@ -70,7 +72,7 @@ def start_eye():
 
 def stop_eye():
     subprocess.run([BIN, 'eye', 'stop'], env=ENV, capture_output=True, timeout=30)
-    subprocess.run(['pkill', '-9', '-f', 'wkappbot.* eye'], capture_output=True)
+    subprocess.run(['pkill', '-9', '-f', BIN + ' eye'], capture_output=True)
     for f in glob.glob(os.path.join(tempfile.gettempdir(), 'wk-eye-*.sock')):
         try: os.unlink(f)
         except OSError: pass
@@ -161,7 +163,7 @@ def burst():
             with flock: fails[0] += 1; codes.append(c)
 th = [threading.Thread(target=burst) for _ in range(4)]; [t.start() for t in th]
 time.sleep(2.0)
-killed = subprocess.run(['pkill', '-9', '-f', 'wkappbot.* eye'], capture_output=True).returncode == 0
+killed = subprocess.run(['pkill', '-9', '-f', BIN + ' eye'], capture_output=True).returncode == 0
 [t.join() for t in th]
 chk('crash-burst-zero-failures', fails[0] == 0 and killed, f'failures={fails[0]} exit_codes={sorted(set(codes))} eye_killed={killed}')
 # the portable eye has no supervisor, so "comes back" is out of scope; what must hold is that a client does not hang on the dead eye's leftover socket
@@ -202,6 +204,29 @@ chk('stale-socket-silent-server-no-hang', c != -1 and m < 30000, f'rc={c} after 
 srv.close()
 try: os.unlink(p)
 except OSError: pass
+# 7. eye stop during a 32-client burst: every request that was sent must get its complete reply; no daemon left after 6 s
+stop_eye(); start_eye(); path = sock_path()
+files7 = [mkfile(f's{i}.txt', f'STRESS-S{i}\n') for i in range(32)]
+cut = [0]; done_ok = [0]; refused = [0]; l7 = threading.Lock(); t_stop = [None]
+def burst7(i):
+    end = time.time() + 4
+    while time.time() < end:
+        c, o, m = wire(['file', 'read', files7[i]], path, timeout=20)
+        txt = o.decode('utf-8', 'replace')
+        with l7:
+            if c == 0 and re.search(rf'STRESS-S{i}(?!\d)', txt): done_ok[0] += 1
+            elif getattr(SENT, 'v', False): cut[0] += 1
+            else: refused[0] += 1
+            if c is None and not getattr(SENT, 'v', False) and t_stop[0] is not None: pass
+th = [threading.Thread(target=burst7, args=(i,)) for i in range(32)]; [t.start() for t in th]
+time.sleep(0.7); t_stop[0] = time.time()
+sp = subprocess.run([BIN, 'eye', 'stop'], env=ENV, capture_output=True, timeout=60)
+[t.join() for t in th]
+time.sleep(max(0, 6 - (time.time() - t_stop[0])))
+alive = subprocess.run(['pgrep', '-f', BIN + ' eye'], capture_output=True).returncode == 0
+print(f"TABLE 7 eye stop under load: {done_ok[0]} complete replies, {cut[0]} cut replies (sent, no complete answer), {refused[0]} refused after stop; daemon alive after 6 s: {alive}")
+chk('stop-under-load-no-cut-reply', cut[0] == 0 and done_ok[0] > 0, f'cut={cut[0]} complete={done_ok[0]} refused={refused[0]}')
+chk('stop-leaves-no-daemon', not alive, f'alive_after_6s={alive}')
 stop_eye()
 print(f"RESULT {ok}/{tot} {LABEL}")
 sys.exit(tot - ok)
