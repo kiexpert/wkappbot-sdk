@@ -55,15 +55,23 @@ export class Owner {
     const name = String(label || "").slice(0, 64);
     if (secretHash !== undefined && !/^[0-9a-f]{64}$/.test(secretHash || "")) return { error: "invalid_arguments", message: "secretHash must be 64 hex characters (SHA-256 of your secret)" };
     if (secretHash) {
-      for (const [, p] of await this.s.list({ prefix: "p:" })) {
-        if (p.revoked || p.label !== name) continue;
-        return constantEqual(p.tokenHash, secretHash) ? { pairingId: p.pairingId, secret: null, existing: true } : { error: "label_taken" };
-      }
+      // label -> live pairingId index (l:<label>), so a registration costs O(1) instead of scanning every p: record
+      await this.ensureLabelIndex();
+      const id = await this.s.get("l:" + name);
+      const p = id ? await this.s.get("p:" + id) : null;
+      if (p && !p.revoked && p.label === name) return constantEqual(p.tokenHash, secretHash) ? { pairingId: p.pairingId, secret: null, existing: true } : { error: "label_taken" };
     }
     const pairingId = hex(16), secret = secretHash ? null : b64u(32);
     const granted = (Array.isArray(scopes) ? scopes : []).filter(x => x === "sessions.read"); // the only scope: read every session of this owner
     await this.s.put("p:" + pairingId, { pairingId, label: name, tokenHash: secretHash || await sha256Hex(secret), createdAt: now, leaseUntil: 0, wake: null, revoked: false, seq: 0, scopes: granted });
+    await this.s.put("l:" + name, pairingId);
     return { pairingId, secret };
+  }
+  // One-time backfill for pairings created before the label index existed (flag key lidx).
+  async ensureLabelIndex() {
+    if (await this.s.get("lidx")) return;
+    for (const [, p] of await this.s.list({ prefix: "p:" })) if (!p.revoked && !(await this.s.get("l:" + p.label))) await this.s.put("l:" + p.label, p.pairingId);
+    await this.s.put("lidx", 1);
   }
   // Wake targets are registered by the owner (admin): {id, kind, ref}. A pairing's wake argument may only SELECT one of these ids;
   // the server never sends a request to an address that came from a caller.
@@ -87,6 +95,7 @@ export class Owner {
     const p = await this.pairing(pairingId);
     if (!p) return fail(404, "unknown_pairing");
     p.revoked = true; p.tokenHash = ""; await this.s.put("p:" + pairingId, p);
+    if ((await this.s.get("l:" + p.label)) === pairingId) await this.s.delete("l:" + p.label); // a revoked label is free again
     let cancelled = 0;
     for (const [k, e] of await this.s.list({ prefix: "e:" })) {
       if (TERMINAL.has(e.state) || (e.from !== pairingId && e.to !== pairingId)) continue;
