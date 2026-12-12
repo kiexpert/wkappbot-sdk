@@ -2009,7 +2009,10 @@ rows = [json.loads(l) for l in lines]
 v = [r for r in rows if r.get("subtype") == "harness_verdict" and r.get("toolUseId") == "4242"]
 assert len(v) == 1 and v[0]["verdict"] == "block" and v[0]["skill"] == "harness-test", v
 i = rows.index(v[0])
-assert rows[i-1]["type"] == "assistant" and any(b.get("name") == "speak" for b in rows[i-1]["message"]["content"] if b.get("type") == "tool_use"), rows[i-1]
+# the call's tool_use row, then (speak carries a body) its text row, then the verdict, then the result: the tool_use is the nearest tool_use block before the verdict
+prev = [r for r in rows[:i] if isinstance(r.get("message"), dict) and any(b.get("type") == "tool_use" for b in r["message"]["content"])][-1]
+assert any(b.get("name") == "speak" and b.get("id") == "4242" for b in prev["message"]["content"] if b.get("type") == "tool_use"), prev
+assert i - rows.index(prev) <= 2, ("tool_use too far before the verdict", rows.index(prev), i)
 assert rows[i+1]["type"] == "user" and rows[i+1]["message"]["content"][0]["is_error"] is True, rows[i+1]
 print("gate rows: tool_use -> harness_verdict(block) -> tool_result(is_error)")
 PYGATE
