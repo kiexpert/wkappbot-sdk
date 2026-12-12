@@ -116,6 +116,9 @@ object ClientSessions {
         if (initializeClientInfo != null) s.clientInfo = initializeClientInfo
     }
 
+    /** The clientInfo this token's last initialize carried (name, version), or null. */
+    fun clientInfoFor(token: String): JSONObject? = sessions[token]?.clientInfo
+
     fun recordToolCall(token: String) {
         sessions[token]?.let {
             it.toolCallCount += 1

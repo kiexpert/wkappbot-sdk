@@ -337,8 +337,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "55" ] || { echo "FAIL: expected 55 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "57" ] || { echo "FAIL: expected 57 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -1945,6 +1945,34 @@ SPK_MAX="$(printf '%s' "$SPK" | python3 -c 'import json,sys; d=json.loads(json.l
 mcp_tool speak "$(python3 -c 'import json,sys; print(json.dumps({"text":"x"*(int(sys.argv[1])+1)}))' "$SPK_MAX")" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="text_too_long" and d["maxCharacters"]>0, d' "text one past the engine limit was not refused"
 mcp_tool speak '{"stop":true}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["stopped"] is True, d' "stop did not answer"
 echo "PASS: speak answers a finished speech or a structured engine error, refuses blank and oversize text, and stop works"
+
+# Caller tracking and the session file (owner order): this very script is a caller. Its initialize carries a clientInfo name; every tools/call it made
+# was written to files/sessions/<package-or-client>/<sessionId>.jsonl in the Claude transcript shape. session_list / session_read are the read path.
+SES_LIST="$(mcp_tool session_list '{}')"
+echo "session_list -> $(printf '%s' "$SES_LIST" | head -c 400)"
+printf '%s' "$SES_LIST" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and len(d["sessions"])>=1, d' "session_list found no recorded caller session"
+SES_FIRST="$(printf '%s' "$SES_LIST" | python3 -c 'import json,sys; s=json.load(sys.stdin)["sessions"][0]; print(s["client"]+" "+s["file"])')"
+SES_CLIENT="${SES_FIRST%% *}"; SES_FILE="${SES_FIRST#* }"
+mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"maxBytes":262144}))' "$SES_CLIENT" "$SES_FILE")" > /tmp/session-page.json
+python3 - <<'PYSES'
+import json
+page = json.load(open("/tmp/session-page.json"))
+assert page["ok"] is True, page
+rows = [json.loads(l) for l in page["text"].splitlines() if l.strip()]
+assert len(rows) >= 3, len(rows)
+need = {"type", "uuid", "parentUuid", "sessionId", "timestamp", "cwd", "version", "appbotClient"}
+for r in rows: assert need <= set(r), (need - set(r), r.keys())
+assert rows[0]["parentUuid"] is None or rows[0]["type"] in ("system", "assistant", "user")
+for i in range(1, len(rows)): assert rows[i]["parentUuid"] == rows[i-1]["uuid"], ("parent chain broken at", i)
+uses = {b["id"] for r in rows if isinstance(r.get("message"), dict) for b in r["message"]["content"] if b.get("type") == "tool_use"}
+done = {b["tool_use_id"] for r in rows if isinstance(r.get("message"), dict) for b in r["message"]["content"] if b.get("type") == "tool_result"}
+assert uses & done, ("no matched tool_use/tool_result pair", sorted(uses)[:3], sorted(done)[:3])
+raw = page["text"]
+import re
+assert not re.search(r"[0-9a-f]{40,}", raw), "an unredacted long hex secret is in the session file"
+print("session file: %d rows, %d matched tool_use/tool_result pairs, client=%s" % (len(rows), len(uses & done), rows[0]["appbotClient"]))
+PYSES
+echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, redaction) and session_read pages it"
 
 # Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null

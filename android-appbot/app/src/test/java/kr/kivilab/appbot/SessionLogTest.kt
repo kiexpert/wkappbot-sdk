@@ -1,0 +1,143 @@
+package kr.kivilab.appbot
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+class SessionLogTest {
+    private lateinit var root: File
+    private var t = 1_800_000_000_000L
+    @Before fun setUp() { root = Files.createTempDirectory("sessions").toFile() }
+    private fun log(max: Long = 5L * 1024 * 1024) = SessionLog(root, "0.1.0", max) { t += 1000; t }
+    private val claudeA = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234)
+    private val gpt = Caller("openai-mcp", "9.0", "com.openai.chatgpt", 10567)
+    private fun rows(f: File) = f.readLines().filter { it.isNotBlank() }.map { JSONObject(it) }
+    private fun toolResult(text: String, err: Boolean = false) = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text))).put("isError", err)
+
+    @Test fun twoClientsWithDifferentIdentityAndUidMapToTwoSeparateFiles() {
+        val l = log()
+        l.recordInit(claudeA, "sess-a", "2025-11-25", JSONObject().put("name", "claude-ai").put("version", "1.2.3"))
+        l.recordToolUse(claudeA, "sess-a", "1", "a11y_tree", JSONObject())
+        l.recordToolUse(gpt, "sess-g", "1", "speak", JSONObject().put("text", "hello"))
+        val a = File(root, "com.anthropic.claude/sess-a.jsonl"); val g = File(root, "com.openai.chatgpt/sess-g.jsonl")
+        assertTrue(a.isFile && g.isFile)
+        assertEquals(2, rows(a).size); assertEquals(2, rows(g).size) // gpt: the tool_use row and the text row for its spoken text
+        assertEquals("com.anthropic.claude", rows(a)[0].getJSONObject("appbotClient").getString("package"))
+        assertEquals(10567, rows(g)[0].getJSONObject("appbotClient").getInt("uid"))
+        assertEquals("appbot://com.openai.chatgpt", rows(g)[0].getString("cwd"))
+        // when the OS hides the uid, the MCP client name alone names the folder
+        l.recordToolUse(Caller("gemini-cli", "0.9", null, null), "sess-x", "7", "a11y_tree", JSONObject())
+        assertTrue(File(root, "gemini-cli/sess-x.jsonl").isFile)
+    }
+
+    @Test fun rowsFollowClaudeTranscriptShapeAndRoundTrip() {
+        val l = log()
+        l.recordInit(claudeA, "s1", "2025-11-25", JSONObject().put("name", "claude-ai"))
+        l.recordToolUse(claudeA, "s1", "42", "a11y_find", JSONObject().put("query", "설정"))
+        l.recordToolResult(claudeA, "s1", "42", toolResult("{\"ok\":true,\"n\":3}"))
+        val rs = rows(File(root, "com.anthropic.claude/s1.jsonl"))
+        assertEquals(listOf("system", "assistant", "user"), rs.map { it.getString("type") })
+        assertEquals("init", rs[0].getString("subtype")); assertEquals("2025-11-25", rs[0].getString("protocolVersion"))
+        // the parentUuid chain: null for the first, then each row's parent is the previous row
+        assertTrue(rs[0].isNull("parentUuid"))
+        for (i in 1 until rs.size) assertEquals(rs[i - 1].getString("uuid"), rs[i].getString("parentUuid"))
+        // the tool_use / tool_result pair is matched by the JSON-RPC id
+        val use = rs[1].getJSONObject("message").getJSONArray("content").getJSONObject(0)
+        val res = rs[2].getJSONObject("message").getJSONArray("content").getJSONObject(0)
+        assertEquals("tool_use", use.getString("type")); assertEquals("42", use.getString("id")); assertEquals("a11y_find", use.getString("name"))
+        assertEquals("설정", use.getJSONObject("input").getString("query"))
+        assertEquals("tool_result", res.getString("type")); assertEquals("42", res.getString("tool_use_id")); assertFalse(res.getBoolean("is_error"))
+        assertEquals("{\"ok\":true,\"n\":3}", res.getJSONArray("content").getJSONObject(0).getString("text"))
+        assertEquals("assistant", rs[1].getJSONObject("message").getString("role")); assertEquals("user", rs[2].getJSONObject("message").getString("role"))
+        // the same keys a real Claude Code transcript row carries (fixture copied from the transcript format)
+        val fixture = javaClass.getResource("/claude-transcript-fixture.jsonl")!!.readText().lines().filter { it.isNotBlank() }.map { JSONObject(it) }
+        val needed = setOf("type", "uuid", "parentUuid", "sessionId", "timestamp", "cwd", "version", "message")
+        for (r in fixture) assertTrue(r.keySet().containsAll(needed))
+        for (r in rs.drop(1)) assertTrue("${r.keySet()}", r.keySet().containsAll(needed))
+        assertTrue(rs[1].has("appbotClient")); assertTrue(rs[1].getString("timestamp").matches(Regex("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z")))
+        // our pairs parse with the fixture's own pairing rule
+        fun pairs(rows: List<JSONObject>): Set<String> {
+            val uses = HashSet<String>(); val done = HashSet<String>()
+            for (r in rows) { val c = r.optJSONObject("message")?.optJSONArray("content") ?: continue
+                for (i in 0 until c.length()) { val b = c.optJSONObject(i) ?: continue
+                    if (b.optString("type") == "tool_use") uses.add(b.getString("id")); if (b.optString("type") == "tool_result") done.add(b.getString("tool_use_id")) } }
+            return uses.intersect(done)
+        }
+        assertEquals(setOf("toolu_01"), pairs(fixture)); assertEquals(setOf("42"), pairs(rs))
+    }
+
+    @Test fun secretsAreRedactedToAHashPrefixEverywhere() {
+        val l = log()
+        val token = "0123456789abcdef0123456789abcdef0123456789abcdef"
+        l.recordInit(claudeA, "s2", "2025-11-25", JSONObject().put("name", "x").put("authorization", "Bearer $token"))
+        l.recordToolUse(claudeA, "s2", "1", "wkappbot_cli", JSONObject().put("password", "hunter2").put("api_key", "k-123456").put("nested", JSONObject().put("token", "t0k3n")).put("text", "use Bearer abcdefghij1234567890 now"))
+        l.recordToolResult(claudeA, "s2", "1", toolResult("token is $token and header Bearer zzzzzzzzzzzzzzzz"))
+        val raw = File(root, "com.anthropic.claude/s2.jsonl").readText()
+        for (secret in listOf(token, "hunter2", "k-123456", "t0k3n", "abcdefghij1234567890", "zzzzzzzzzzzzzzzz")) assertFalse("leaked $secret", raw.contains(secret))
+        assertTrue(raw.contains("sha256:"))
+        val use = rows(File(root, "com.anthropic.claude/s2.jsonl"))[1].getJSONObject("message").getJSONArray("content").getJSONObject(0).getJSONObject("input")
+        assertEquals("sha256:" + SessionLog.sha("hunter2").take(12), use.getString("password"))
+        assertEquals("the same secret gives the same tag, so rows can be matched", "sha256:" + SessionLog.sha("t0k3n").take(12), use.getJSONObject("nested").getString("token"))
+    }
+
+    @Test fun aRestartKeepsAppendingAndTheChainContinues() {
+        log().apply { recordInit(claudeA, "s3", "2025-11-25", null); recordToolUse(claudeA, "s3", "1", "a11y_tree", JSONObject()) }
+        val l2 = log() // a new process: nothing cached
+        l2.recordToolResult(claudeA, "s3", "1", toolResult("ok"))
+        val rs = rows(File(root, "com.anthropic.claude/s3.jsonl"))
+        assertEquals(3, rs.size)
+        for (i in 1 until rs.size) assertEquals(rs[i - 1].getString("uuid"), rs[i].getString("parentUuid"))
+        assertEquals(1, File(root, "com.anthropic.claude").listFiles()!!.size)
+    }
+
+    @Test fun rotatesAtTheLimitAndTheChainSurvivesTheRotation() {
+        val l = log(max = 600)
+        for (i in 1..12) { l.recordToolUse(claudeA, "s4", "$i", "a11y_tree", JSONObject().put("pad", "x".repeat(80))); l.recordToolResult(claudeA, "s4", "$i", toolResult("r$i")) }
+        val dir = File(root, "com.anthropic.claude"); val names = dir.list()!!.sorted()
+        assertTrue("rotated files $names", names.size >= 3 && "s4.jsonl" in names && "s4.1.jsonl" in names)
+        val all = (names.filter { it != "s4.jsonl" }.sortedBy { it.removePrefix("s4.").removeSuffix(".jsonl").toInt() } + "s4.jsonl").flatMap { rows(File(dir, it)) }
+        assertEquals(24, all.size) // 12 tool_use rows (no body text key) + 12 tool_result rows
+        assertTrue(all[0].isNull("parentUuid"))
+        for (i in 1 until all.size) assertEquals("chain broken at row $i", all[i - 1].getString("uuid"), all[i].getString("parentUuid"))
+        assertTrue("an active file is always under the limit plus one row", File(dir, "s4.jsonl").length() < 600 + 700)
+    }
+
+    @Test fun procNetTcpMapsAPeerPortToItsUid() {
+        val text = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0100007F:2229 0100007F:C350 01 00000000:00000000 00:00000000 00000000 10234        0 123456 1 0000000000000000 100 0 0 10 0
+   1: 0100007F:C350 0100007F:2229 01 00000000:00000000 00:00000000 00000000 10555        0 123457 1 0000000000000000 100 0 0 10 0"""
+        // the server listens on 8745 (0x2229); the client's own end is local 0xC350 (50000) -> remote 8745
+        assertEquals(10555, CallerResolver.uidFromProcNet(text, 50000, 8745))
+        assertNull(CallerResolver.uidFromProcNet(text, 50001, 8745))
+        assertNull("an unreadable /proc leaves the caller to clientInfo", CallerResolver.resolveUid(50000, 8745) { null })
+        assertEquals(10555, CallerResolver.resolveUid(50000, 8745) { if (it.endsWith("tcp")) text else null })
+    }
+
+    @Test fun sessionToolsListAndPageOwnFilesOnly() {
+        val l = log()
+        for (i in 1..30) l.recordToolUse(claudeA, "s5", "$i", "a11y_find", JSONObject().put("query", "q$i"))
+        val listing = SessionTools.list(root).getJSONArray("sessions")
+        assertEquals("s5.jsonl", listing.getJSONObject(0).getString("file")); assertEquals("com.anthropic.claude", listing.getJSONObject(0).getString("client"))
+        val sb = StringBuilder(); var off = 0L
+        do {
+            val p = SessionTools.read(root, JSONObject().put("client", "com.anthropic.claude").put("file", "s5.jsonl").put("offset", off).put("maxBytes", 1024))
+            assertTrue(p.getBoolean("ok")); sb.append(p.getString("text")); off = p.getLong("nextOffset")
+            assertTrue("each page ends on a line boundary", p.getString("text").isEmpty() || p.getString("text").endsWith("\n"))
+        } while (!p.optBoolean("done"))
+        assertEquals(File(root, "com.anthropic.claude/s5.jsonl").readText(), sb.toString())
+        for (bad in listOf("../x", "..", "a/b", ".hidden", "")) assertEquals("invalid_arguments", SessionTools.read(root, JSONObject().put("client", bad).put("file", "s5.jsonl")).getString("error"))
+        assertEquals("invalid_arguments", SessionTools.read(root, JSONObject().put("client", "com.anthropic.claude").put("file", "../../etc/passwd")).getString("error"))
+        assertEquals("not_found", SessionTools.read(root, JSONObject().put("client", "com.anthropic.claude").put("file", "nope.jsonl")).getString("error"))
+    }
+
+    @Test fun derivedSessionIdIsStablePerTokenAndClientAndDistinctAcrossThem() {
+        val a = SessionLog.derivedSessionId("tok1", "claude"); assertEquals(a, SessionLog.derivedSessionId("tok1", "claude"))
+        assertNotEquals(a, SessionLog.derivedSessionId("tok2", "claude")); assertNotEquals(a, SessionLog.derivedSessionId("tok1", "gpt"))
+        assertTrue(a.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")))
+        assertFalse("the token itself is never in the id", a.contains("tok1"))
+    }
+}
