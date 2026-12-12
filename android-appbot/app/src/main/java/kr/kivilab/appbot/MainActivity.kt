@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
         }
         applyDebugIntentOverrides(intent)
         scheduleUpdateChecks()
+        GateClient.resume(this) // the app gate, when the owner turned it on earlier
         UpdateManager.checkNow(this)
         scheduleCoreUpdateChecks()
         // Delayed, not fired straight from onCreate: this check's own network timeout (CoreHost's
