@@ -1271,6 +1271,9 @@ adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
 # The MCP update proof above leaves the app on Settings (the task is only brought to front): tap Home's Settings button only when Home is showing.
+# The MCP update proof also leaves the notification shade open (its confirmation lives there; identical 17.8 KB dumps, swipes change nothing): collapse it first.
+adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+sleep 1
 tap_by_resid "home_settings_button" || { adb shell input keyevent KEYCODE_BACK; sleep 1; tap_by_resid "home_settings_button" || true; }
 sleep 1
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
