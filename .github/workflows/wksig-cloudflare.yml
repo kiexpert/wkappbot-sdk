@@ -85,8 +85,8 @@ jobs:
       - name: Deployed bell smoke (two pairings, send-to-ack both ways)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY != ''
         run: BELL_ADMIN_KEY="$BELL_ADMIN_KEY" node services/wksig/test/bell-live-smoke.mjs
-      - name: Live smoke test
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      - name: Live smoke test (the signaler; runs even when the bell smoke above failed)
+        if: ${{ always() && env.CLOUDFLARE_API_TOKEN != '' }}
         run: |
           set -euo pipefail
           curl --fail --retry 6 --retry-delay 5 --max-time 20 -sS https://wksig.kiexpert.workers.dev/health | jq -e '.wksig == true'

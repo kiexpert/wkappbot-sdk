@@ -88,7 +88,7 @@ export class OwnerBell {
     const c = this.core;
     let r;
     switch (a.op) {
-      case "create": r = await c.createPairing(a.label, now); break;
+      case "create": r = await c.createPairing(a.label, now, a.secretHash); break;
       case "auth": r = { ok: await c.authenticate(a.pairingId, a.secret) }; break;
       case "revoke": r = await c.revoke(a.pairingId, now); this.hub.closeAll(a.pairingId); break;
       case "target": r = await c.registerTarget(a.id, a.kind, a.ref); break;
