@@ -337,8 +337,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "49" ] || { echo "FAIL: expected 49 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "50" ] || { echo "FAIL: expected 50 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -372,7 +372,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 49 MCP tools advertise required security annotations")
+print("PASS: all 50 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -1842,6 +1842,27 @@ for verb in a11y_select a11y_copy a11y_cut a11y_paste; do
 done
 echo "PASS: clipboard and selection: select all, copy, paste into another input, partial select, cut, no_selection, and the password input reported as Android answers"
 adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
+
+# app_list / app_launch / intent are host tools the signed core does not know: they were advertised but answered "unknown tool"
+mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is not False, d; assert "com.android.settings" in json.dumps(d), "app_list lacks Settings"' "app_list did not answer a list of apps (unknown tool?)"
+mcp_tool app_launch '{"packageName":"no.such.package.zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="not_launchable", d' "app_launch of a missing package did not answer its own refusal"
+echo "PASS: app_list lists apps and app_launch answers its own result (host tools are reached past the core)"
+# speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
+# answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text
+SPK="$(curl -s -m 100 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello from the phone","wait":true}}}' "$URL")"
+echo "speak -> $(printf '%s' "$SPK" | head -c 400)"
+printf '%s' "$SPK" | llm_check '
+import json,sys
+r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"])
+assert "hello from the phone" not in r["content"][0]["text"], "the answer echoes the text"
+if d["ok"]: assert d["spoken"] is True and d["characters"]==20 and d["maxCharacters"]>=20, d
+else: assert d["error"] in ("no_engine","language_unavailable","speak_failed"), d' "speak neither finished nor answered a structured engine error"
+mcp_tool speak '{"text":"   "}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="invalid_arguments", d' "blank text was not refused"
+# the limit is the engine's own (TextToSpeech.getMaxSpeechInputLength), reported as maxCharacters: one past it is refused
+SPK_MAX="$(printf '%s' "$SPK" | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d.get("maxCharacters", 4000))')"
+mcp_tool speak "$(python3 -c 'import json,sys; print(json.dumps({"text":"x"*(int(sys.argv[1])+1)}))' "$SPK_MAX")" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="text_too_long" and d["maxCharacters"]>0, d' "text one past the engine limit was not refused"
+mcp_tool speak '{"stop":true}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["stopped"] is True, d' "stop did not answer"
+echo "PASS: speak answers a finished speech or a structured engine error, refuses blank and oversize text, and stop works"
 
 # Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null
