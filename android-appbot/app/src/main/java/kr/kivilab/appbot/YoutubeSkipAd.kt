@@ -35,8 +35,15 @@ object YoutubeSkipAd {
     // I/O round-trip, not AppBotA11yService's reaction speed. These two in-app timestamps are the
     // authoritative source instead, same reasoning as reading /health for the Eye overlay's own
     // proof rather than a UI dump that can't see a second WindowManager window.
+    data class FixtureProof(val displayId: Int, val shownAtEpochMs: Long, val clickedAtEpochMs: Long? = null)
+
     @Volatile
-    var fixtureShownAtEpochMs: Long? = null
+    var fixtureProof: FixtureProof? = null
+        private set
+    val fixtureShownAtEpochMs: Long? get() = fixtureProof?.shownAtEpochMs
+
+    @Volatile
+    var fixtureRoute: String? = null
         private set
 
     @Volatile
@@ -44,9 +51,24 @@ object YoutubeSkipAd {
         private set
 
     /** Debug builds only: DebugSkipAdFixtureActivity calls this the moment its button is shown. */
-    fun markFixtureShown(ctx: Context) {
-        if (!DeviceChecks.isDebugBuild(ctx)) return
-        fixtureShownAtEpochMs = System.currentTimeMillis()
+    fun markFixtureShown(ctx: Context, displayId: Int) {
+        if (!debugFixtureMode(ctx)) return
+        fixtureRoute = "awaiting_event"
+        fixtureProof = FixtureProof(displayId, System.currentTimeMillis())
+    }
+
+    fun markFixtureClicked(ctx: Context, displayId: Int) {
+        if (!debugFixtureMode(ctx)) return
+        val proof = fixtureProof ?: return
+        if (proof.displayId == displayId && proof.clickedAtEpochMs == null) {
+            fixtureProof = proof.copy(clickedAtEpochMs = System.currentTimeMillis())
+        }
+    }
+
+    internal fun noteFixtureRoute(ctx: Context, pkg: String, stage: String) {
+        if (pkg == ctx.packageName && debugFixtureMode(ctx) && fixtureProof?.clickedAtEpochMs == null) {
+            fixtureRoute = stage
+        }
     }
 
     private fun recordPress(ctx: Context) {

@@ -852,12 +852,17 @@ import json,sys
 s=json.load(sys.stdin)["skipAd"]
 old=int(sys.argv[1])
 shown=s.get("fixtureShownAtEpochMs") or 0
-pressed=s.get("lastPressedAtEpochMs") or 0
-sys.exit(0 if old < shown <= pressed and pressed-shown < 1000 else 1)
-' "$SKIP_AD_PRESSED_AT_MS"; then SECONDARY_PRESSED=1; break; fi
+clicked=s.get("fixtureClickedAtEpochMs") or 0
+display=int(sys.argv[2])
+sys.exit(0 if s.get("fixtureDisplayId") == display and old < shown <= clicked and clicked-shown < 1000 else 1)
+' "$SKIP_AD_PRESSED_AT_MS" "$SKIP_DISPLAY"; then SECONDARY_PRESSED=1; break; fi
   sleep 0.2
 done
-[ -n "$SECONDARY_PRESSED" ] || { echo "FAIL: no new Skip Ad action on secondary display"; false; }
+if [ -z "$SECONDARY_PRESSED" ]; then
+  echo "FAIL: no new Skip Ad fixture callback on secondary display $SKIP_DISPLAY within 1s"
+  curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["skipAd"]))' || true
+  false
+fi
 WINDOW_DUMP="$(adb shell dumpsys window)"
 grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
 echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused"

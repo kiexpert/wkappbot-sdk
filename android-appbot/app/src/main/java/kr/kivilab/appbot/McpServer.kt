@@ -86,7 +86,15 @@ class McpServer : Service() {
                     // comment on why CI reads these instead of polling uiautomator for the
                     // <1s latency proof.
                     .put("fixtureShownAtEpochMs", YoutubeSkipAd.fixtureShownAtEpochMs ?: JSONObject.NULL)
-                    .put("lastPressedAtEpochMs", YoutubeSkipAd.lastPressedAtEpochMs ?: JSONObject.NULL))
+                    .put("lastPressedAtEpochMs", YoutubeSkipAd.lastPressedAtEpochMs ?: JSONObject.NULL)
+                    .apply {
+                        if (DeviceChecks.isDebugBuild(ctx)) {
+                            val proof = YoutubeSkipAd.fixtureProof
+                            put("fixtureDisplayId", proof?.displayId ?: JSONObject.NULL)
+                            put("fixtureClickedAtEpochMs", proof?.clickedAtEpochMs ?: JSONObject.NULL)
+                            put("fixtureRoute", YoutubeSkipAd.fixtureRoute ?: JSONObject.NULL)
+                        }
+                    })
         }
 
         /**

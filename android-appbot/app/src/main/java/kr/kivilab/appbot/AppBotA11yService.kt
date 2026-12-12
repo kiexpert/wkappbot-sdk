@@ -245,7 +245,12 @@ class AppBotA11yService : AccessibilityService() {
 
     /** Automatic presses are bound to the window that actually emitted the event. */
     fun clickSkipAdForEvent(packageName: String, windowId: Int): Boolean {
-        if (windowId < 0 || !YoutubeSkipAd.targetPackageMatches(this, packageName)) return false
+        if (!YoutubeSkipAd.targetPackageMatches(this, packageName)) return false
+        fun stopped(stage: String): Boolean {
+            YoutubeSkipAd.noteFixtureRoute(this, packageName, stage)
+            return false
+        }
+        if (windowId < 0) return stopped("event_without_window")
         fun matches(node: AccessibilityNodeInfo) =
             node.windowId == windowId && node.packageName?.toString() == packageName
 
@@ -253,7 +258,7 @@ class AppBotA11yService : AccessibilityService() {
         val active = rootInActiveWindow?.takeIf(::matches)
         val root = active ?: allWindows()
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.id == windowId }
-            .singleOrNull()?.root?.takeIf(::matches) ?: return false
+            .singleOrNull()?.root?.takeIf(::matches) ?: return stopped("source_root_unavailable")
 
         // Bind the action to one accessible control. No screen-coordinate or containing-bounds
         // fallback: those can reach the wrong monitor or window after a focus change.
@@ -261,12 +266,16 @@ class AppBotA11yService : AccessibilityService() {
             matches(it) && it.isVisibleToUser && it.isEnabled &&
                 YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName)
         }
-        val hit = hits.singleOrNull() ?: return false
+        val hit = hits.singleOrNull() ?: return stopped(if (hits.isEmpty()) "no_visible_target" else "ambiguous_target")
         val control = if (hit.isClickable) hit else
-            hit.parent?.takeIf { matches(it) && it.isVisibleToUser && it.isEnabled && it.isClickable } ?: return false
+            hit.parent?.takeIf { matches(it) && it.isVisibleToUser && it.isEnabled && it.isClickable }
+                ?: return stopped("target_not_clickable")
         // Check again immediately before pressing; losing identity/visibility fails closed.
-        return control.refresh() && matches(control) && control.isVisibleToUser &&
-            control.isEnabled && control.isClickable && control.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        if (!control.refresh() || !matches(control) || !control.isVisibleToUser ||
+            !control.isEnabled || !control.isClickable) return stopped("target_changed")
+        if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
+        YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")
+        return true
     }
 
     /**
