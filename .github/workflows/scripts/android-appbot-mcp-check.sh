@@ -829,6 +829,8 @@ for attempt in 1 2 3; do
   if [ "$attempt" -gt 1 ]; then
     echo "second token not in the prefs yet; retrying the add (attempt $attempt)"
     tap_by_resid "settings_add_token_field" || true
+    adb shell input keyevent KEYCODE_MOVE_END
+    for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done   # clear anything typed before the tap failed
   fi
   adb shell input text "proof-second"
   tap_by_resid_required "settings_add_token_button"
