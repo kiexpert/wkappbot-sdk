@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker, { OwnerBell } from "../src/index.js";
+import { seal } from "../src/bell-envelope.js";
 import { SessionStore } from "../src/bell-session.js";
 import { replay, ROW_KEYS, argsSha256, sha256Sync, canonical } from "../src/session-log.js";
 
@@ -60,6 +61,36 @@ await test("claudeSessionId and claudeToolUseId from _meta reach every row of th
   assert.ok(rows.every(r => r.caller.claudeSessionId === "sess-claude-1"));
   const u = rows.find(r => r.message?.content?.[0]?.type === "tool_use").message.content[0];
   assert.equal(u.claudeToolUseId, "toolu_X1"); assert.equal(u.argsSha256, argsSha256(args)); assert.ok(!JSON.stringify(rows).includes("pw-pw-pw-pw"));
+});
+
+await test("harness gate: a block verdict stops the tool, is recorded as harness_verdict, and an allowed call runs; the guard sees the recent rows", async () => {
+  const w = await admin({ label: "claude" }), d = await admin({ ownerId: w.ownerId, label: "dot" });
+  const sid = (await rpc(w.token, "initialize", { protocolVersion: "x", clientInfo: { name: "c" } })).headers.get("mcp-session-id");
+  await rpc(d.token, "tools/call", { name: "notify_receive", arguments: {} });  // dot becomes a live recipient
+  const blocked = await (await rpc(w.token, "tools/call", { name: "notify_send", arguments: { recipientId: d.pairingId, text: "AAAA", requestId: "b1", __harness_test_block: true } }, sid)).json();
+  assert.equal(blocked.result.isError, true); assert.match(blocked.result.content[0].text, /harness-core test rule/);
+  const rows = await lines(await call(`/v1/sessions/${w.pairingId}~${sid}.jsonl`, { headers: H(w.token) }));
+  const v = rows.find(r => r.subtype === "harness_verdict");
+  assert.equal(v.verdict, "block"); assert.equal(v.skill, "harness-test"); assert.equal(v.toolUseId, "7");
+  assert.deepEqual(rows.map(r => r.type + ":" + (r.subtype || r.message?.content?.[0]?.type)), ["system:init", "assistant:tool_use", "assistant:text", "system:harness_verdict", "user:tool_result"]);
+  assert.equal(rows.at(-1).message.content[0].is_error, true);
+  // the blocked send created no event: dot's inbox is empty
+  assert.equal((await (await call("/v1/inbox", { headers: H(d.token) })).json()).items.length, 0);
+  const ok = await (await rpc(w.token, "tools/call", { name: "notify_send", arguments: { recipientId: d.pairingId, text: await seal({ key: Uint8Array.from({ length: 32 }, (_, i) => i), toId: d.pairingId, fromId: w.pairingId, kind: "message", text: "t", nonce: Uint8Array.from({ length: 12 }, (_, i) => i) }), requestId: "b2" } }, sid)).json();
+  assert.equal(ok.result.isError, false, JSON.stringify(ok));
+  assert.equal((await (await call("/v1/inbox", { headers: H(d.token) })).json()).items.length, 1);
+  const rows2 = await lines(await call(`/v1/sessions/${w.pairingId}~${sid}.jsonl`, { headers: H(w.token) }));
+  assert.equal(rows2.filter(r => r.subtype === "harness_verdict").length, 1); // an allow leaves no verdict row
+});
+await test("gc reads only the index: storage gets per record stay flat at a full cap", async () => {
+  class Counting extends FakeStorage { constructor() { super(); this.gets = 0; this.lists = 0; } async get(k) { this.gets++; return super.get(k); } async list(o) { this.lists++; return super.list(o); } }
+  const st = new Counting(); let n = 0; const s = new SessionStore(st, { pageBytes: 2000, maxBytes: 40_000, uuid: () => "u" + ++n });
+  const me = { ownerId: "0123456789abcdef", pairingId: "b".repeat(32) };
+  for (let i = 0; i < 300; i++) await s.record({ me, label: "x", kind: "text", role: "user", text: "row " + i + " " + "y".repeat(200) }, 1_800_000_000_000 + i);
+  const pages = (await st.list({ prefix: "sp:" })).size; assert.ok(pages >= 15, "pages " + pages);
+  st.gets = 0; st.lists = 0;
+  await s.record({ me, label: "x", kind: "text", role: "user", text: "one more" }, 1_800_000_000_000 + 999);
+  assert.ok(st.gets <= 6, "gets per record " + st.gets); assert.ok(st.lists <= 2, "lists " + st.lists);
 });
 
 const a1 = await admin({ label: "claude" }), a2 = await admin({ ownerId: undefined, label: "claude" }); // two different owners
