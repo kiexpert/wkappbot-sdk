@@ -1276,7 +1276,8 @@ sleep 1
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
 BUTTON_ENABLED_AFTER_CHECK=""
-for i in $(seq 1 6); do
+UPD_FROM=2100; UPD_TO=500; UPD_REVERSED=""; UPD_PREV=""
+for i in $(seq 1 12); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb pull /sdcard/ui.xml ui.xml >/dev/null
   BUTTON_ENABLED_AFTER_CHECK="$(python3 -c "
@@ -1287,7 +1288,11 @@ for n in ET.parse('ui.xml').iter('node'):
         break
 ")"
   [ -n "$BUTTON_ENABLED_AFTER_CHECK" ] && break
-  adb shell input swipe 540 2100 540 500 300
+  # The Settings list may already be scrolled past the card (kept position): when a swipe changes nothing, go the other way once.
+  UPD_SUM="$(md5sum ui.xml | cut -d' ' -f1)"
+  if [ -n "$UPD_PREV" ] && [ "$UPD_SUM" = "$UPD_PREV" ] && [ -z "$UPD_REVERSED" ]; then UPD_FROM=500; UPD_TO=2100; UPD_REVERSED=1; fi
+  UPD_PREV="$UPD_SUM"
+  adb shell input swipe 540 "$UPD_FROM" 540 "$UPD_TO" 300
   sleep 1
 done
 [ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; exit 1; }
