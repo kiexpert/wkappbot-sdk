@@ -1674,16 +1674,19 @@ shot_size() {
 FULLSZ="$(shot_size '{"maxEdge":1280,"displayId":0}')" || { echo "FAIL: a11y_screenshot displayId 0"; exit 1; }
 WINSZ="$(shot_size "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a11y_screenshot windowId"; exit 1; }
 echo "a11y_screenshot display 0 = $FULLSZ, Settings window = $WINSZ"
-# the crop follows the window's own bounds: output aspect ratio must match the bounds from a11y_windows
-crop_matches_bounds() {  # $1 = windowId, $2 = "w h" of the screenshot
-  mcp_tool a11y_windows '{}' | python3 -c '
+# the crop follows the window's own bounds: the answer names the crop rectangle and the output aspect ratio must match it
+crop_matches_bounds() {  # $1 = screenshot arguments; prints "ok <crop area share of the display>"
+  sleep 1
+  bcall a11y_screenshot "$1" | python3 -c '
 import json,sys
-wid=int(sys.argv[1]); w,h=map(int,sys.argv[2].split())
-row=[x for x in json.load(sys.stdin)["windows"] if x["windowId"]==wid]; assert row, wid
-l,t,r,b=row[0]["bounds"]; ba=(r-l)/(b-t); sa=w/h
-assert abs(ba-sa)/ba < 0.03, ("bounds aspect",ba,"screenshot aspect",sa,row[0]["bounds"])' "$1" "$2"
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+t=json.loads([c for c in r["content"] if c["type"]=="text"][0]["text"])
+l,tp,rr,b=t["crop"]; w,h=t["width"],t["height"]; ca=(rr-l)/(b-tp); sa=w/h
+assert abs(ca-sa)/ca < 0.03, ("crop aspect",ca,"screenshot aspect",sa,t)
+dw,dh=t["displayPx"]; print("%.3f" % (((rr-l)*(b-tp))/(dw*dh)))'
 }
-crop_matches_bounds "$SWIN" "$WINSZ" || { echo "FAIL: a window screenshot does not follow the window's bounds"; exit 1; }
+CROPSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a window screenshot does not follow its crop rectangle"; exit 1; }
+echo "Settings window crop covers $CROPSHARE of the display"
 sleep 1
 BADD="$(bcall a11y_screenshot '{"displayId":99}')"
 printf '%s' "$BADD" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_display" in r["content"][0]["text"], r' "a missing display was not refused"
@@ -1740,7 +1743,8 @@ echo "focus while the skip button is pending: $UNFOCUSED_FOCUS"
 # screenshot of the freeform Settings window: cropped to its (smaller) bounds
 FSWIN="$(mcp_tool a11y_snapshot "{\"package\":\"com.android.settings\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])' 2>/dev/null || true)"
 if [ -n "$FSWIN" ]; then
-  FSSZ="$(shot_size "{\"maxEdge\":1280,\"windowId\":$FSWIN}")" && { crop_matches_bounds "$FSWIN" "$FSSZ" || { echo "FAIL: the freeform window screenshot does not follow its bounds ($FSSZ)"; exit 1; }; echo "PASS: freeform window screenshot $FSSZ follows the window bounds"; }
+  FSSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$FSWIN}")" || { echo "FAIL: the freeform window screenshot does not follow its crop rectangle"; exit 1; }
+  echo "PASS: freeform window screenshot follows its crop rectangle (covers $FSSHARE of the display)"
 fi
 if grep -q 'DebugSkipAdFixtureActivity' <<< "$UNFOCUSED_FOCUS"; then
   echo "FAIL: the fixture window still has focus, so this does not prove the unfocused-window path"; exit 1

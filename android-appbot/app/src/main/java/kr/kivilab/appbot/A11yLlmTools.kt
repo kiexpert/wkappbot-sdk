@@ -653,6 +653,7 @@ object A11yLlmTools {
         val latch = CountDownLatch(1)
         val png = arrayOfNulls<ByteArray>(1)
         val size = IntArray(2)
+        val cropUsed = IntArray(6) // l,t,r,b of the crop (all 0 = none), then the full capture's width and height
         val failure = intArrayOf(0)
         val executor = Executors.newSingleThreadExecutor()
         try {
@@ -662,9 +663,11 @@ object A11yLlmTools {
                         val hb = result.hardwareBuffer
                         val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
                         val full = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                        if (full != null) { cropUsed[4] = full.width; cropUsed[5] = full.height }
                         val soft = if (full != null && crop != null) {
                             val l = crop.left.coerceIn(0, full.width - 1); val t = crop.top.coerceIn(0, full.height - 1)
                             val r = crop.right.coerceIn(l + 1, full.width); val b = crop.bottom.coerceIn(t + 1, full.height)
+                            cropUsed[0] = l; cropUsed[1] = t; cropUsed[2] = r; cropUsed[3] = b
                             Bitmap.createBitmap(full, l, t, r - l, b - t).also { if (it !== full) full.recycle() }
                         } else full
                         hw?.recycle()
@@ -699,7 +702,10 @@ object A11yLlmTools {
             }
             return toolResult(err(why.first, why.second).toString(), true)
         }
-        return toolResult(JSONObject().put("ok", true).put("width", size[0]).put("height", size[1]).put("bytes", bytes.size).toString(), false, bytes)
+        val res = JSONObject().put("ok", true).put("width", size[0]).put("height", size[1]).put("bytes", bytes.size)
+            .put("displayId", displayId).put("displayPx", JSONArray(listOf(cropUsed[4], cropUsed[5])))
+        if (crop != null) res.put("crop", JSONArray(listOf(cropUsed[0], cropUsed[1], cropUsed[2], cropUsed[3])))
+        return toolResult(res.toString(), false, bytes)
     }
 
     // ---- dispatch --------------------------------------------------------------------------------------------------
