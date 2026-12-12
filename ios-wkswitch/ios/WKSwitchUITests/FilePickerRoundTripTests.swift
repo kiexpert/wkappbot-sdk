@@ -28,10 +28,13 @@ final class FilePickerRoundTripTests: XCTestCase {
                 name, name + ", ", name, name + ", "
             )).firstMatch
         }
-        func tap(_ target: XCUIElement, _ name: String, timeout: TimeInterval = 15) {
+        func waitUntilTappable(_ target: XCUIElement, _ name: String, timeout: TimeInterval = 15) {
             XCTAssertTrue(target.waitForExistence(timeout: timeout), "Missing native Files control: \(name)\n\(app.debugDescription)")
             let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: target)
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: timeout), .completed, "Not tappable: \(name)\n\(app.debugDescription)")
+        }
+        func tap(_ target: XCUIElement, _ name: String, timeout: TimeInterval = 15) {
+            waitUntilTappable(target, name, timeout: timeout)
             target.tap()
         }
         func status(_ value: String) {
@@ -71,7 +74,8 @@ final class FilePickerRoundTripTests: XCTestCase {
         picker.tap()
         XCTAssertTrue(navigation.waitForExistence(timeout: 18), app.debugDescription)
         tap(navigation.buttons["Cancel"], "Cancel")
-        XCTAssertTrue(picker.isHittable, app.debugDescription)
+        // The cancel tap may return before the system picker finishes dismissing.
+        waitUntilTappable(picker, "File button after native picker dismissal")
         status("파일 또는 폴더를 먼저 선택하세요.")
         XCTAssertFalse(element("files-export").exists)
 
