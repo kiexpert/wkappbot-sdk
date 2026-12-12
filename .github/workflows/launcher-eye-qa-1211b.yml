@@ -65,15 +65,6 @@ jobs:
           # 3. a write through the eye (suggest) -> eye route, or a printed reason
           $r = Run @('suggest','launcher eye-first qa probe: ignore')
           Write-Host "CASE suggest rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
-          # 4. reinstall: a newer core file next to the old one, then eye hotswap; the eye pid must change, version stays
-          $v1 = Ver (Run @('version')).out; $p1 = Eye; $c1 = Cores
-          Copy-Item bin\wkappbot-core.exe bin\wkappbot-core.new.exe -Force
-          (Get-Item bin\wkappbot-core.new.exe).LastWriteTime = (Get-Date).AddMinutes(1)
-          $r = Run @('eye','hotswap'); Write-Host "CASE hotswap rc=$($r.rc): $($r.out)"
-          Start-Sleep -Seconds 20
-          $p2 = Eye; $v2 = Ver (Run @('version')).out; $c2 = Cores
-          Write-Host "eye pid/path before: [$p1]"; Write-Host "eye pid/path after:  [$p2]"; Write-Host "version before: $v1"; Write-Host "version after:  $v2"; Write-Host "core process count before/after: $c1 / $c2 (a spawn storm shows here)"
-          if ($p1 -and $p2 -and "$p1" -ne "$p2") { Write-Host "CASE hotswap-pid-changed PASS" } else { Write-Host "CASE hotswap-pid-changed FAIL"; $fail++ }
-          if ($v1 -eq $v2) { Write-Host "CASE hotswap-version-match PASS" } else { Write-Host "CASE hotswap-version-match FAIL"; $fail++ }
+          # core swap / eye pid across a hot-swap is proved by the relay hot-swap QA (eye-hotswap-qa.ps1), not here
           Write-Host "FAILS=$fail"
           exit $fail
