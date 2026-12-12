@@ -152,7 +152,7 @@ jobs:
       matrix:
         include:
           - { ref: main, label: before }
-          - { ref: cb79f8ed6b6bbe50c69a1adc73eab64894234d6a, label: after }
+          - { ref: 764d11b13f59eaab797a9163c9c51e6b5f0f96f9, label: after }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -167,7 +167,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
-          for pair in "head:cb79f8ed6b6bbe50c69a1adc73eab64894234d6a" "core:$UNDER_TEST"; do
+          for pair in "head:764d11b13f59eaab797a9163c9c51e6b5f0f96f9" "core:$UNDER_TEST"; do
             d=${pair%%:*}; r=${pair#*:}
             git init -q $d && (cd $d && git remote add origin https://github.com/kiexpert/WKAppBot.git && git fetch -q origin "$r" && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE $d: $(git rev-parse --short=12 HEAD)") || { echo "CLONE $d: failed"; exit 1; }
           done
