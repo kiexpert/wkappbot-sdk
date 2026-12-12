@@ -399,6 +399,23 @@ another window. Unpinned reads use the foreground KakaoTalk window, or the
 one exposed KakaoTalk window if it is unique. `pages>0` uses the existing
 accessibility scroll action only within the originally selected window.
 
+### Act on or capture only the selected visible Android window
+
+Take the exact `packageName`, `displayId`, and `windowId` from `a11y_windows` (see above).
+Both `a11y_window_click` and `a11y_window_screenshot` take the `viewId`/window from `a11y_snapshot` (its JSON `id` is the full resource name), since `a11y_window_tree` is structure only. No package is blocklisted (owner order 2026-12-12).
+
+`a11y_window_click` additionally requires a unique `viewId` exposed as an enabled
+clickable node (the tree from `a11y_window_tree` shows which nodes are clickable).
+Refresh the list when a window changes. The active app is never used as a fallback, and
+Android system consent screens are not targetable through these tools.
+
+On Android 14 or later, `a11y_window_screenshot` uses Android's per-window capture API.
+The phone owner must enable **MCP 창 캡처 허용** in app settings (off by default). Only
+the exact identified application window is requested. Protected/sensitive windows are
+refused; the app never falls back to capturing the whole display. Minimized or hidden
+apps with no exposed window cannot be read or captured. Physical Samsung DeX still
+needs a hardware verification separate from Android emulator multi-display coverage.
+
 ## LLM-shaped accessibility tools
 
 Addressing on the phone: Compose-style apps expose mostly bare `View` containers with labels on the clickable parents and almost no view ids (measured on one screen: about 30 % of nodes carry text, about 2 % carry an id), so address by label (`a11y_click "text"`) or by the `ref` that `a11y_snapshot` returns; id-based addressing rarely works.

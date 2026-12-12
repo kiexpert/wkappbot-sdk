@@ -7,6 +7,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.Button
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
@@ -21,6 +23,16 @@ class FixtureActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (intent.getStringExtra("screen") == "skip-ad-foreground") {
             showSkipAdForeground()
+            return
+        }
+        if (intent.getStringExtra("screen") == "window-proof") {
+            if (intent.getBooleanExtra("secure", false))
+                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            setContentView(Button(this).apply {
+                id = android.R.id.button1
+                text = "WKAppBot window fixture ready"
+                setOnClickListener { text = "WKAppBot window fixture changed" }
+            })
             return
         }
         if (intent.getStringExtra("screen") == "exact-tree") {

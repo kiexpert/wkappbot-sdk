@@ -146,7 +146,7 @@ check("unauthenticated challenge", status == 401 and "resource_metadata=" in nex
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
 expected_tools = set("""
-    a11y_click a11y_find a11y_scroll a11y_tree a11y_type a11y_window_tree a11y_windows
+    a11y_click a11y_find a11y_scroll a11y_tree a11y_type a11y_window_click a11y_window_screenshot a11y_window_tree a11y_windows
     browser_click browser_eval browser_need_human browser_open browser_screenshot browser_type
     core_check core_status global_action ime_key ime_status ime_type
     kakao_files kakao_open kakao_read kakao_rooms open_portal perm_request perm_status
@@ -158,10 +158,13 @@ expected_tools = set("""
 """.split())
 advertised = json.loads(body)["result"]["tools"] if status == 200 else []
 by_name = {tool["name"]: tool for tool in advertised}
-check("authenticated tools/list", status == 200 and len(advertised) == 58 and set(by_name) == expected_tools and
+check("authenticated tools/list", status == 200 and len(advertised) == 60 and set(by_name) == expected_tools and
       all(by_name.get(n, {}).get("annotations", {}).get("readOnlyHint") is True
-          for n in ("a11y_windows", "a11y_window_tree", "ime_status")) and
-      set(by_name["a11y_window_tree"]["inputSchema"]["required"]) == {"packageName", "displayId", "windowId"})
+          for n in ("a11y_windows", "a11y_window_tree", "a11y_window_screenshot", "ime_status")) and
+      set(by_name["a11y_window_tree"]["inputSchema"]["required"]) == {"packageName", "displayId", "windowId"} and
+      set(by_name["a11y_window_click"]["inputSchema"]["required"]) == {"packageName", "displayId", "windowId", "viewId"} and
+      # Schema parity with the same APK's bearer tool list (set by the emulator job).
+      (not os.getenv("APPBOT_EXPECTED_MCP_TOOLS") or sorted(by_name) == os.environ["APPBOT_EXPECTED_MCP_TOOLS"].split(",")))
 status, _, body = mcp(access, "initialize", {
     "protocolVersion": "2025-11-25",
     "clientInfo": {"name": "chatgpt-ci", "version": "1"},

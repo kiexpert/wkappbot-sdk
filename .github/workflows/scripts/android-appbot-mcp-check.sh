@@ -339,8 +339,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "58" ] || { echo "FAIL: expected 58 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "60" ] || { echo "FAIL: expected 60 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_click,a11y_window_screenshot,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -363,10 +363,10 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_recipients","ai_notification_status"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_window_screenshot","app_list","ai_recipients","ai_notification_status"))
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
-    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste"):
+    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste","a11y_window_click"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
@@ -640,7 +640,7 @@ for item in root.iter("node"):
         break
 ')"
 [ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
-APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
+APPBOT_EXPECTED_MCP_TOOLS="$NAMES" APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
 unset PAIRING_CODE
 tap_by_resid_required "settings_back_button"
 echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
@@ -1706,7 +1706,120 @@ assert x.get("error") in ("window_not_available","window_changed") and "rooms" n
 '
 [ "$KK_CURRENT" = "$(kk_front_focus || true)" ] || { echo "FAIL: covered pinned read changed Android focus"; exit 1; }
 echo "PASS: covered Kakao fixture does not return stale or other-window messages"
+# Real second-display fixture, separated from the currently active/focused window.
+# Secure and normal variants carry identical fixture text; secure screenshots must be refused.
+adb shell am force-stop com.kakao.talk
+adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+dismiss_anr_and_relaunch
+WINDOW_CAPTURE_READY=""
+for i in $(seq 1 8); do
+  rm -f ui.xml
+  adb shell rm -f /sdcard/ui.xml >/dev/null || true
+  if tap_by_resid "settings_window_capture_switch"; then WINDOW_CAPTURE_READY=1; break; fi
+  if tap_by_resid "home_settings_button"; then sleep 1; continue; fi
+  # The preceding SAF scenario may leave DocumentsUI's modal attached to the app task.
+  if grep -Eq 'package="com\.(google\.)?android\.documentsui"' ui.xml 2>/dev/null; then
+    adb shell input keyevent KEYCODE_BACK
+  else
+    adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+  fi
+  sleep 1
+done
+[ -n "$WINDOW_CAPTURE_READY" ] || { echo "FAIL: Settings did not expose the owner capture switch"; exit 1; }
+adb shell settings put global development_settings_enabled 1
+adb shell settings put global enable_freeform_support 1
+adb shell settings put global overlay_display_devices "1920x1080/320"
+sleep 3
+VISIBLE_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
+import re,sys
+ids=sorted(set(int(x) for x in re.findall(r"mDisplayId=(\d+)",sys.stdin.read()))-{0})
+print(ids[-1] if ids else "")
+')"
+[ -n "$VISIBLE_DISPLAY" ] || { echo "FAIL: no secondary display for window proof"; exit 1; }
+WACT="com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity"
+adb shell am start --display "$VISIBLE_DISPLAY" --windowingMode 5 -n "$WACT" --es screen window-proof >/dev/null
+adb shell am start --display "$VISIBLE_DISPLAY" --windowingMode 5 -n "$PKG/$NS.MainActivity" >/dev/null
+sleep 4
+# Size the two freeform tasks into separate side-by-side slots. Fail if either is missing.
+TASKS="$(adb shell dumpsys activity activities | tr -d '\r')"
+find_proof_task() {
+  printf '%s' "$TASKS" | python3 -c '
+import re,sys
+pkg=sys.argv[1]
+for l in sys.stdin:
+    m=re.search(r"Task\{[^}]*?#(\d+) [^}]*\bA=\d*:" + re.escape(pkg) + r"(?:[ }])",l)
+    if m:
+        print(m[1])
+        break
+' "$1"
+}
+FIX_TASK="$(find_proof_task com.kakao.talk)"
+BOT_TASK="$(find_proof_task "$PKG")"
+[ -n "$FIX_TASK" ] && [ -n "$BOT_TASK" ] && [ "$BOT_TASK" != "$FIX_TASK" ]
+adb shell am task resize "$FIX_TASK" 40 100 850 940
+adb shell am task resize "$BOT_TASK" 940 100 1800 940
+sleep 2
+window_target() {
+  mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+data=json.load(sys.stdin)
+found=[w for w in data["windows"] if w["packageName"]=="com.kakao.talk" and w["displayId"]==int(sys.argv[1]) and not w["focused"]]
+assert len(found)==1, data
+print(json.dumps({k:found[0][k] for k in ("packageName","displayId","windowId")},separators=(",",":")))
+' "$VISIBLE_DISPLAY"
+}
+TARGET="$(window_target)"
+# a11y_window_tree is structure-only on main (no text), so prove the exact button by its role and state.
+mcp_tool a11y_window_tree "$TARGET" | python3 -c '
+import json,sys
+x=json.load(sys.stdin)
+def nodes(n):
+    yield n
+    for c in n.get("children", []): yield from nodes(c)
+assert x.get("structureOnly") is True and any(n.get("clickable") and n.get("enabled") for n in nodes(x["tree"])),x
+'
+CLICK_ARGS="$(printf '%s' "$TARGET" | python3 -c 'import json,sys; a=json.load(sys.stdin); a["viewId"]="android:id/button1"; print(json.dumps(a,separators=(",",":")))')"
+mcp_tool a11y_window_click "$CLICK_ARGS" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True,d'
+# a11y_window_tree has no text, so read the new label from the same exact window with a11y_snapshot.
+SNAP_ARGS="$(window_target | python3 -c 'import json,sys; a=json.load(sys.stdin); print(json.dumps({"package":a["packageName"],"displayId":a["displayId"],"windowId":a["windowId"],"compact":False},separators=(",",":")))')"
+mcp_tool a11y_snapshot "$SNAP_ARGS" | grep -q 'WKAppBot window fixture changed'
+echo "PASS: non-focused fixture read and exact node action without switching focus"
+BAD="$(printf '%s' "$CLICK_ARGS" | python3 -c 'import json,sys; a=json.load(sys.stdin); a["displayId"]=0; print(json.dumps(a,separators=(",",":")))')"
+mcp_tool a11y_window_click "$BAD" | grep -q 'target_not_exposed'
+shot_request() {
+  curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    --data "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/call\",\"params\":{\"name\":\"a11y_window_screenshot\",\"arguments\":$1}}" "$URL"
+}
+shot_request "$(window_target)" | python3 -c '
+import base64,json,sys
+r=json.load(sys.stdin)["result"]
+assert r["isError"] is False,r
+im=r["content"][0]
+assert im["type"]=="image" and im["mimeType"]=="image/png"
+assert base64.b64decode(im["data"],validate=True).startswith(bytes.fromhex("89504e470d0a1a0a"))
+print("PASS: Android returned a PNG from the exact non-focused window")
+'
+adb shell am force-stop com.kakao.talk
+mcp_tool a11y_window_tree "$TARGET" | grep -q 'window_not_available'
+adb shell am start --display "$VISIBLE_DISPLAY" --windowingMode 5 -n "$WACT" --es screen window-proof --ez secure true >/dev/null
+sleep 2
+SECURE_TARGET="$(mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+a=[w for w in json.load(sys.stdin)["windows"] if w["packageName"]=="com.kakao.talk" and w["displayId"]==int(sys.argv[1])]
+assert len(a)==1, a
+print(json.dumps({k:a[0][k] for k in ("packageName","displayId","windowId")},separators=(",",":")))
+' "$VISIBLE_DISPLAY")"
+sleep 1
+shot_request "$SECURE_TARGET" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)["result"]
+assert r["isError"] is True and all(x["type"]!="image" for x in r["content"]),r
+assert json.loads(r["content"][0]["text"])["error"]=="android_protected_window",r
+print("PASS: Android SECURE window refused without returning pixels")
+'
 adb shell pm uninstall com.kakao.talk >/dev/null || true
+adb shell settings delete global overlay_display_devices
+adb shell am start --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
 adb shell input keyevent KEYCODE_HOME || true
 
 # --- Core proof: start on core A, publish B and switch with no reinstall, refuse a corrupt C, a bad signature, a failing selftest, a too-new host API ---
