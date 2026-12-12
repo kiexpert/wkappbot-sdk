@@ -1808,7 +1808,8 @@ clip_ref() {  # $1 = content description; prints the ref of that input
 import json,sys,re
 d=json.load(sys.stdin); assert d["ok"], d
 for l in d["lines"]:
-    if "desc=\"" + sys.argv[1] + "\"" in l: print(l.split(" ",1)[0]); break
+    # an empty EditText reports its hint as its text; once typed into it shows the text plus desc="..."
+    if ("\"" + sys.argv[1] + "\"") in l: print(l.split(" ",1)[0]); break
 else: sys.exit(1)' "$1"
 }
 CLIP_A="$(clip_ref clip-a)" && CLIP_B="$(clip_ref clip-b)" && CLIP_PW="$(clip_ref clip-pw)" || { echo "FAIL: the clipboard fixture inputs are not readable"; mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | head -c 1500; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3; exit 1; }
@@ -1817,10 +1818,10 @@ mcp_tool a11y_type "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"text\":\"$CLIP_T
 mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"all\":true}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[0,d["length"]] and d["length"]==15, d' "select all did not select the whole text"
 mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "copy failed"
 mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "paste failed"
-mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_T="$CLIP_TXT" python3 -c '
+mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_T="$CLIP_TXT" CLIP_REF="$CLIP_B" python3 -c '
 import json,sys,os
-d=json.load(sys.stdin); t=os.environ["CLIP_T"]
-lines=[l for l in d["lines"] if "desc=\"clip-b\"" in l]
+d=json.load(sys.stdin); t=os.environ["CLIP_T"]; r=os.environ["CLIP_REF"]
+lines=[l for l in d["lines"] if l.startswith(r+" ")]
 assert lines and t in lines[0], lines' || { echo "FAIL: the pasted text is not in clip-b"; exit 1; }
 mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"start\":6,\"end\":15}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[6,15], d' "partial selection failed"
 CUT_OUT="$(mcp_tool a11y_cut "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}")"
@@ -1828,10 +1829,10 @@ printf '%s' "$CUT_OUT" | llm_check 'import json,sys; d=json.load(sys.stdin); ass
 # the copied / cut text must never come back in a tool result
 CLIP_RES="$(mcp_tool a11y_copy "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}"; mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}"; printf '%s' "$CUT_OUT")"
 printf '%s' "$CLIP_RES" | grep -q "clipboard" && { echo "FAIL: a clipboard tool result carries the text"; exit 1; } || true
-mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | python3 -c '
-import json,sys
-d=json.load(sys.stdin)
-a=[l for l in d["lines"] if "desc=\"clip-a\"" in l][0]
+mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_REF="$CLIP_A" python3 -c '
+import json,sys,os
+d=json.load(sys.stdin); r=os.environ["CLIP_REF"]
+a=[l for l in d["lines"] if l.startswith(r+" ")][0]
 assert "clipboard" not in a and "hello" in a, a' || { echo "FAIL: cut did not remove the selection from clip-a"; exit 1; }
 mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_selection", d' "copy with nothing selected was not refused"
 for verb in a11y_select a11y_copy a11y_cut a11y_paste; do
