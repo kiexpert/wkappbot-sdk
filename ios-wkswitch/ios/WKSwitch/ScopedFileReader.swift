@@ -11,9 +11,7 @@ struct FilePayload: Sendable {
 
     var preview: String? {
         guard type.conforms(to: .text) || type == .json else { return nil }
-        guard String(data: data, encoding: .utf8) != nil else { return nil }
-        let prefix = data.prefix(8192)
-        return String(decoding: prefix, as: UTF8.self) + (prefix.count < data.count ? "\n…" : "")
+        return UTF8Preview.make(data, maxBytes: 8192)
     }
 }
 

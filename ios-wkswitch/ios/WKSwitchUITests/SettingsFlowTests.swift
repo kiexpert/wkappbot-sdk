@@ -49,6 +49,16 @@ final class SettingsFlowTests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 10), "Picker did not return to settings")
     }
 
+    func testColdLaunchKeepsSettingsInForeground() {
+        launch("normal")
+        XCTAssertEqual(app.state, .runningForeground)
+        let stabilityWindow = expectation(description: "Observe the app beyond the old three-second launch smoke")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { stabilityWindow.fulfill() }
+        wait(for: [stabilityWindow], timeout: 10)
+        XCTAssertEqual(app.state, .runningForeground, "WKAppBot exited after initial appearance")
+        XCTAssertTrue(scan.isHittable, "The settings UI no longer responds after launch")
+    }
+
     func testSaveReadbackAndRelaunch() {
         let id = UUID().uuidString
         launch("normal", id: id)

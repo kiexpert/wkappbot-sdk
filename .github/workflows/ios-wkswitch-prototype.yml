@@ -57,11 +57,14 @@ jobs:
           /tmp/wkswitch-mapping
           swiftc ios-wkswitch/ios/WKSwitch/BridgeMCPPreview.swift ios-wkswitch/tests/BridgeMCPPreviewCheck.swift -o /tmp/wkswitch-bridge-preview
           /tmp/wkswitch-bridge-preview
+          swiftc ios-wkswitch/ios/WKSwitch/UTF8Preview.swift ios-wkswitch/tests/UTF8PreviewCheck.swift -o /tmp/wkswitch-utf8-preview
+          /tmp/wkswitch-utf8-preview
           command -v xcodegen >/dev/null || brew install xcodegen
           cd ios-wkswitch/ios
+          xcodegen --version
           xcodegen generate
           xcodebuild -project WKSwitch.xcodeproj -scheme WKSwitch -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/wkswitch-ios" CODE_SIGNING_ALLOWED=NO build
-      - name: Launch WKAppBot in an iPhone simulator
+      - name: Boot the iPhone simulator and install WKAppBot
         run: |
           device="$(xcrun simctl list devices booted -j | python3 -c 'import json,sys; print(next((d["udid"] for runtime,ds in json.load(sys.stdin)["devices"].items() if "iOS-" in runtime for d in ds if d["name"].startswith("iPhone")), ""))')"
           if [ -z "$device" ]; then
@@ -82,10 +85,7 @@ jobs:
           print("PASS: built Debug simulator plist declares both Files provider flags")
           PY
           xcrun simctl install "$device" "$app"
-          xcrun simctl launch "$device" kr.kivilab.wkswitch.prototype
-          sleep 3
-          # Termination must succeed; simctl launch alone can also succeed for a crashing app.
-          xcrun simctl terminate "$device" kr.kivilab.wkswitch.prototype
+          # The XCTest below cold-launches the app and checks its own UI after a stability window.
           echo "WK_QA_SIM=$device" >> "$GITHUB_ENV"
       - name: Exercise settings on the iPhone simulator
         working-directory: ios-wkswitch/ios
