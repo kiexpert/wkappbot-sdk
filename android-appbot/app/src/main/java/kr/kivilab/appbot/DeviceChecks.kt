@@ -40,8 +40,8 @@ object DeviceChecks {
         (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     /** Needed for UpdateManager's PackageInstaller session to actually offer an install. */
-    // The Google Play build declares no REQUEST_INSTALL_PACKAGES, and canRequestPackageInstalls() throws SecurityException without it (found by the emulator-play proof).
-    fun canInstallUnknownApps(ctx: Context): Boolean = !Distribution.PLAY && runCatching { ctx.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
+    // The Google Play build declares no REQUEST_INSTALL_PACKAGES, and canRequestPackageInstalls() throws SecurityException without it (found by the emulator-play proof). The Play build never installs packages, so the "install unknown apps" gate counts as satisfied there and its settings screen is never opened.
+    fun canInstallUnknownApps(ctx: Context): Boolean = Distribution.PLAY || runCatching { ctx.packageManager.canRequestPackageInstalls() }.getOrDefault(false)
 
     /**
      * Android 13+'s Restricted Settings gate has no supported public API to query -- the
