@@ -45,13 +45,16 @@ want = sys.argv[1]
 sys.exit(0 if any((n.get("resource-id") or "") == want for n in ET.parse("ui.xml").iter("node")) else 1)
 PY
 }
-adb shell am start -n $PKG/$NS.MainActivity
+adb shell am start -W -n $PKG/$NS.MainActivity
 sleep 5
 dismiss_anr_and_relaunch
 for i in $(seq 1 20); do dump_has play_disclosure_title && break; sleep 2; done
 dump_has play_disclosure_title || {
   echo "FAIL: the disclosure screen is not shown first"
-  adb logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|kr.kivilab.appbot" | grep -v uiautomator | tail -60
+  echo "--- crash buffer"; adb logcat -b crash -d 2>/dev/null | tail -60
+  echo "--- main buffer, app lines"; adb logcat -d 2>/dev/null | grep -E "kr\.kivilab|FATAL|ActivityTaskManager: (START|Displayed)|ActivityManager: (Start proc|Process)" | tail -40
+  echo "--- package"; adb shell pm list packages | grep -i kivilab || true
+  echo "--- resumed"; adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -3
   exit 1
 }
 dump_has consent_continue_button && { echo "FAIL: the first-run consent came before the disclosure"; exit 1; }
