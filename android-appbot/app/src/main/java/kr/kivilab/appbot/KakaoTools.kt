@@ -26,11 +26,16 @@ object KakaoTools {
     const val PKG = "com.kakao.talk"
     private fun int(desc: String) = JSONObject().put("type", "integer").put("description", desc)
 
+    private fun windowArgs() = JSONObject()
+        .put("displayId", int("Exact Android display ID; required with windowId for a pinned read"))
+        .put("windowId", int("Exact Android accessibility window ID; required with displayId for a pinned read"))
+        .put("packageName", JSONObject().put("type", "string").put("description", "Optional explicit package; must be com.kakao.talk"))
+
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("kakao_rooms", "Read-only: the KakaoTalk chat list as the screen shows it (one entry per row with its texts); needs the chat list on screen",
-            JSONObject().put("limit", int("Max rows, default 50"))),
+            windowArgs().put("limit", int("Max rows, default 50"))),
         Triple("kakao_read", "Read-only: the messages of the chat open in KakaoTalk, top to bottom; pages (0-5) scrolls the chat back to gather older messages",
-            JSONObject().put("pages", int("Scroll-back pages to gather, default 0"))),
+            windowArgs().put("pages", int("Scroll-back pages to gather in that same window, default 0"))),
         Triple("kakao_files", "Read-only: files KakaoTalk saved that this app can see (granted Download folder, MediaStore under Android/media/com.kakao.talk); name, size, date",
             JSONObject().put("limit", int("Max files per source, default 100"))),
         Triple("kakao_open", "Open KakaoTalk on an off-screen virtual display so the phone screen is not touched; if Android refuses, the exact refusal is returned and, with fallback true (default), KakaoTalk is opened normally",
@@ -43,8 +48,8 @@ object KakaoTools {
     private var reader: ImageReader? = null
 
     fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
-        "kakao_rooms" -> rooms(a.optInt("limit", 50).coerceIn(1, 200))
-        "kakao_read" -> read(a.optInt("pages", 0).coerceIn(0, 5))
+        "kakao_rooms" -> withWindow(a) { rooms(it, a.optInt("limit", 50).coerceIn(1, 200)) }
+        "kakao_read" -> withWindow(a) { read(it, a.optInt("pages", 0).coerceIn(0, 5)) }
         "kakao_files" -> files(ctx, a.optInt("limit", 100).coerceIn(1, 500))
         "kakao_open" -> open(ctx, a.optBoolean("fallback", true))
         else -> null
@@ -67,16 +72,23 @@ object KakaoTools {
             val id = vdisplay?.display?.displayId ?: throw IllegalStateException("virtual display has no id")
             val opts = ActivityOptions.makeBasic().setLaunchDisplayId(id)
             ctx.startActivity(launch, opts.toBundle())
-            val svc = AppBotA11yService.instance
-            var seen: Int? = null
-            for (i in 0 until 12) {
-                Thread.sleep(500)
-                seen = svc?.displayOfPackage(PKG)
-                if (seen != null) break
+            var selected: KakaoWindow<AccessibilityNodeInfo>? = null
+            var last = emptyList<KakaoWindow<AccessibilityNodeInfo>>()
+            awaitKakaoDisplay(id, 12, { Thread.sleep(500) }) {
+                last = AppBotA11yService.instance?.kakaoWindows().orEmpty()
+                selected = last.singleOrNull { it.key.displayId == id }
+                // Presence alone is not sufficient if Android exposes two candidate roots.
+                last.map { it.key.displayId }.filter { it != id || selected != null }.toSet()
             }
-            if (seen != null && seen == id) return JSONObject().put("ok", true).put("offscreen", true).put("displayId", id).toString()
-            refused = if (seen == null) "launch accepted for display $id but the Accessibility service sees no $PKG window on any display"
-            else "launch accepted for display $id but the $PKG window is on display $seen"
+            selected?.let {
+                return JSONObject().put("ok", true).put("offscreen", true).putWindow(it.key).toString()
+            }
+            val seen = last.map { it.key.displayId }.distinct().sorted()
+            refused = when {
+                id in seen -> "launch accepted for display $id but multiple $PKG windows are exposed there; choose an exact window from a11y_windows"
+                seen.isEmpty() -> "launch accepted for display $id but the Accessibility service sees no $PKG window on any display"
+                else -> "launch accepted for display $id but $PKG is only exposed on displays $seen"
+            }
         } catch (e: Exception) {
             refused = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(1500)
         }
@@ -93,68 +105,100 @@ object KakaoTools {
     private fun refusal(error: String, detail: String) =
         JSONObject().put("ok", false).put("error", error).put("detail", detail).toString()
 
-    private fun rootOrRefusal(): Pair<AccessibilityNodeInfo?, String?> {
+    private fun JSONObject.putWindow(key: KakaoWindowKey): JSONObject =
+        put("packageName", PKG).put("displayId", key.displayId).put("windowId", key.windowId)
+
+    private fun exactWindow(key: KakaoWindowKey): KakaoWindow<AccessibilityNodeInfo>? =
+        selectKakaoWindow(AppBotA11yService.instance?.kakaoWindows().orEmpty(), key) { null }
+
+    private fun withWindow(a: JSONObject, block: (KakaoWindow<AccessibilityNodeInfo>) -> String): String {
+        val pinned = a.has("displayId") || a.has("windowId") || a.has("packageName")
+        val key = if (pinned) {
+            val display = a.opt("displayId") as? Int
+            val window = a.opt("windowId") as? Int
+            if ((a.has("packageName") && a.opt("packageName") != PKG) ||
+                display == null || display < 0 || window == null || window < 0) {
+                return refusal("invalid_window", "supply non-negative displayId and windowId from a11y_windows or kakao_open; packageName must be $PKG")
+            }
+            KakaoWindowKey(display, window)
+        } else null
         val svc = AppBotA11yService.instance
-            ?: return null to refusal("a11y_off", "Accessibility service is not enabled")
-        val root = svc.rootOfPackage(PKG)
-            ?: return null to refusal("no_window", "KakaoTalk has no window this service can read; open it first (app_launch com.kakao.talk)")
-        return root to null
+            ?: return refusal("a11y_off", "Accessibility service is not enabled")
+        val candidates = svc.kakaoWindows()
+        val selected = selectKakaoWindow(candidates, key) {
+            svc.rootInActiveWindow?.takeIf { it.packageName?.toString() == PKG }?.windowId
+        } ?: return when {
+            key != null -> refusal("window_not_available", "the exact $PKG window on display ${key.displayId} (window ${key.windowId}) is not exposed")
+            candidates.size > 1 -> refusal("ambiguous_window", "multiple KakaoTalk windows are exposed; choose displayId and windowId from a11y_windows")
+            else -> refusal("no_window", "KakaoTalk has no window this service can read")
+        }
+        return block(selected)
     }
 
-    private fun texts(n: AccessibilityNodeInfo, out: MutableList<Triple<String, String, Int>>, budget: IntArray) {
-        if (budget[0]-- <= 0) return
+    private fun windowChanged() = refusal("window_changed", "the selected KakaoTalk window changed during the read; no other window was used")
+
+    private fun belongsTo(windowId: Int, node: AccessibilityNodeInfo) =
+        node.windowId == windowId && node.packageName?.toString() == PKG && node.isVisibleToUser
+
+    private fun texts(windowId: Int, n: AccessibilityNodeInfo, out: MutableList<Triple<String, String, Int>>, budget: IntArray) {
+        if (budget[0]-- <= 0 || !belongsTo(windowId, n)) return
         val t = n.text?.toString().orEmpty().ifBlank { n.contentDescription?.toString().orEmpty() }
         if (t.isNotBlank()) {
             val r = android.graphics.Rect(); n.getBoundsInScreen(r)
             out.add(Triple(t, n.viewIdResourceName.orEmpty(), r.top))
         }
-        for (i in 0 until n.childCount) n.getChild(i)?.let { texts(it, out, budget) }
+        for (i in 0 until n.childCount) n.getChild(i)?.let { texts(windowId, it, out, budget) }
     }
 
-    private fun firstScrollable(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    private fun firstScrollable(windowId: Int, n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        if (!belongsTo(windowId, n)) return null
         if (n.isScrollable) return n
-        for (i in 0 until n.childCount) n.getChild(i)?.let { c -> firstScrollable(c)?.let { return it } }
+        for (i in 0 until n.childCount) n.getChild(i)?.let { c -> firstScrollable(windowId, c)?.let { return it } }
         return null
     }
 
-    private fun rooms(limit: Int): String {
-        val (root, refuse) = rootOrRefusal(); if (root == null) return refuse!!
-        val list = firstScrollable(root) ?: return refusal("no_list", "no scrollable chat list on the KakaoTalk screen; open the chat list tab")
+    private fun rooms(window: KakaoWindow<AccessibilityNodeInfo>, limit: Int): String {
+        val id = window.key.windowId
+        val list = firstScrollable(id, window.root) ?: return refusal("no_list", "no scrollable chat list on the KakaoTalk screen; open the chat list tab")
         val rows = JSONArray()
         for (i in 0 until list.childCount) {
             if (rows.length() >= limit) break
             val row = list.getChild(i) ?: continue
-            val parts = ArrayList<Triple<String, String, Int>>(); texts(row, parts, intArrayOf(40))
+            val parts = ArrayList<Triple<String, String, Int>>(); texts(id, row, parts, intArrayOf(40))
             if (parts.isEmpty()) continue
             rows.put(JSONObject().put("title", parts[0].first).put("texts", JSONArray(parts.map { it.first }))
                 .put("ids", JSONArray(parts.map { it.second })))
         }
-        return JSONObject().put("ok", true).put("rooms", rows).put("count", rows.length())
+        if (window.resolveAgain(::exactWindow) == null) return windowChanged()
+        return JSONObject().put("ok", true).putWindow(window.key).put("rooms", rows).put("count", rows.length())
             .put("note", "title is the first text of each row; the other texts keep screen order (last message, time, unread badge)").toString()
     }
 
-    private fun read(pages: Int): String {
-        val (root, refuse) = rootOrRefusal(); if (root == null) return refuse!!
+    private fun read(window: KakaoWindow<AccessibilityNodeInfo>, pages: Int): String {
+        val id = window.key.windowId
         val seen = LinkedHashSet<String>()
         val messages = ArrayList<JSONObject>()
         fun collect(r: AccessibilityNodeInfo, front: Boolean) {
-            val parts = ArrayList<Triple<String, String, Int>>(); texts(r, parts, intArrayOf(600))
+            val parts = ArrayList<Triple<String, String, Int>>(); texts(id, r, parts, intArrayOf(600))
             val fresh = parts.sortedBy { it.third }.filter { seen.add(it.first + "|" + it.third) }
             val objs = fresh.map { JSONObject().put("text", it.first).put("id", it.second) }
             if (front) messages.addAll(0, objs) else messages.addAll(objs)
         }
-        collect(root, false)
-        val list = firstScrollable(root)
+        collect(window.root, false)
         var scrolled = 0
-        if (list != null) repeat(pages) {
-            if (!list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) return@repeat
+        for (page in 0 until pages) {
+            val before = window.resolveAgain(::exactWindow) ?: return windowChanged()
+            val list = firstScrollable(id, before.root) ?: break
+            if (!list.refresh() || !belongsTo(id, list) ||
+                window.resolveAgain(::exactWindow) == null) return windowChanged()
+            if (!list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) break
             scrolled++
             Thread.sleep(400)
-            list.refresh()
-            val again = AppBotA11yService.instance?.rootOfPackage(PKG) ?: return@repeat
-            collect(again, true)
+            val again = window.resolveAgain(::exactWindow) ?: return windowChanged()
+            collect(again.root, true)
         }
-        return JSONObject().put("ok", true).put("messages", JSONArray(messages)).put("count", messages.size)
+        if (window.resolveAgain(::exactWindow) == null) return windowChanged()
+        return JSONObject().put("ok", true).putWindow(window.key).put("messages", JSONArray(messages)).put("count", messages.size)
             .put("scrolledBack", scrolled).toString()
     }
 

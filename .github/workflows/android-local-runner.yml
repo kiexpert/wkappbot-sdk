@@ -11,6 +11,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (1.0.N from the git history)
+        run: bash .github/workflows/scripts/android-core-version.sh
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

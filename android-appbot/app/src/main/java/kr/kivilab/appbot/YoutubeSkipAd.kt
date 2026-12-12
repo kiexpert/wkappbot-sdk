@@ -23,6 +23,7 @@ object YoutubeSkipAd {
 
     fun setEnabled(ctx: Context, enabled: Boolean) {
         prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).apply()
+        AppBotA11yService.instance?.updateYoutubeRotationRecovery()
     }
 
     fun pressCount(ctx: Context): Int = prefs(ctx).getInt(KEY_PRESS_COUNT, 0)
@@ -54,7 +55,7 @@ object YoutubeSkipAd {
     }
 
     /**
-     * Debug builds only: when set, [targetPackageMatches] also accepts this debug app's own package. Lets CI prove the press mechanic against a small fixture Activity inside
+     * Debug builds only: when set, [targetPackageMatches] also accepts this debug app's own package and the debug kakao fixture package (never any other). Lets CI prove the press mechanic against a small fixture Activity inside
      * this very (debug) app, since the real YouTube app isn't installed on the CI emulator image.
      * DeviceChecks.isDebugBuild gates this off entirely in a release build, same pattern as
      * UpdateManager's own debug base-url override.
@@ -68,7 +69,9 @@ object YoutubeSkipAd {
         DeviceChecks.isDebugBuild(ctx) && prefs(ctx).getBoolean(KEY_DEBUG_FIXTURE_MODE, false)
 
     fun targetPackageMatches(ctx: Context, packageName: String?): Boolean =
-        packageName == YOUTUBE_PACKAGE || (packageName == ctx.packageName && debugFixtureMode(ctx))
+        packageName == YOUTUBE_PACKAGE ||
+            // Debug fixture mode: this debug app and the debug kakao fixture APK (background Skip Ad QA) only, not any package.
+            (debugFixtureMode(ctx) && (packageName == ctx.packageName || packageName == KakaoTools.PKG))
 
     /** Scans the event's exact window for a clickable "skip ad" node and clicks it. True if one was pressed. */
     fun maybeSkip(ctx: Context, service: AppBotA11yService, packageName: String, windowId: Int): Boolean {

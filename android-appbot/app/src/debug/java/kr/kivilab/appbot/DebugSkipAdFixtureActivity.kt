@@ -3,7 +3,6 @@ package kr.kivilab.appbot
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
-import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 
@@ -26,23 +25,19 @@ class DebugSkipAdFixtureActivity : Activity() {
             setPadding(48, 48, 48, 48)
             setBackgroundColor(Color.DKGRAY)
             isClickable = true
-            setOnClickListener { text = "Skipped" }
+            // After the press the fixture closes itself: a lingering window labelled "Skipped" still matches the
+            // skip label and would be re-clicked from the other windows the service now searches.
+            setOnClickListener { text = "Done"; postDelayed({ finish() }, 300) }
         }
-        setContentView(
-            LinearLayout(this).apply {
-                setBackgroundColor(Color.BLACK)
-                addView(button)
-            }
-        )
-        val delayMs = intent.getIntExtra("reveal_delay_ms", 0).coerceIn(0, 15_000)
-        if (delayMs == 0) {
+        val container = LinearLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        setContentView(container)
+        // delay_ms: show the button late, so a test can first move focus to another window and prove
+        // the press still lands in this unfocused one (DeX / split / freeform).
+        val delay = intent.getLongExtra("delay_ms", 0L)
+        val show = Runnable {
+            container.addView(button)
             YoutubeSkipAd.markFixtureShown(this)
-        } else {
-            button.visibility = View.INVISIBLE
-            button.postDelayed({
-                YoutubeSkipAd.markFixtureShown(this)
-                button.visibility = View.VISIBLE
-            }, delayMs.toLong())
         }
+        if (delay > 0) container.postDelayed(show, delay) else show.run()
     }
 }
