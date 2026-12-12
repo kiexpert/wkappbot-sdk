@@ -15,17 +15,6 @@ internal static class EyeCmdPipeClient
     internal const string PipeName = "WKAppBotCmdPipe";
     internal const string EndMarker = "\x00END";
 
-    /// <summary>
-    /// Try to delegate args to the running Eye process.
-    /// Returns true + sets exitCode if delegation succeeded.
-    /// Returns false only if Eye is not running/busy (caller should fall through to RunCore).
-    ///
-    /// timeoutMs: if >0, close the pipe after this many ms (enforces Launcher-level timeout
-    /// even for Eye in-process commands that don't implement their own timeout).
-    /// firstOutputTimeoutMs: if >0, fall back to Core if Eye produces no output within this time.
-    ///   Use for fast commands (file edit/read/grep) where Eye stall -> Core is safer than waiting.
-    ///   Returns false so caller runs Core; pipe is closed (Eye gets BrokenPipe and skips command).
-    /// </summary>
     /// <summary>Why the last TryDelegate returned false (null after a delegated call). Printed by the launcher as one
     /// "[launcher] eye unavailable: reason, core spawned" line.</summary>
     internal static string? LastFallbackReason;
@@ -37,6 +26,17 @@ internal static class EyeCmdPipeClient
         || text.Contains("Access is denied", StringComparison.OrdinalIgnoreCase)
         || text.Contains("blocked by", StringComparison.OrdinalIgnoreCase) && text.Contains("virus", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Try to delegate args to the running Eye process.
+    /// Returns true + sets exitCode if delegation succeeded.
+    /// Returns false only if Eye is not running/busy (caller should fall through to RunCore).
+    ///
+    /// timeoutMs: if >0, close the pipe after this many ms (enforces Launcher-level timeout
+    /// even for Eye in-process commands that don't implement their own timeout).
+    /// firstOutputTimeoutMs: if >0, fall back to Core if Eye produces no output within this time.
+    ///   Use for fast commands (file edit/read/grep) where Eye stall -> Core is safer than waiting.
+    ///   Returns false so caller runs Core; pipe is closed (Eye gets BrokenPipe and skips command).
+    /// </summary>
     public static bool TryDelegate(string[] args, out int exitCode, int timeoutMs = 0, int timeoutExitCode = 2, int firstOutputTimeoutMs = 0, bool coreRetryOnAccessDenied = false)
     {
         exitCode = 0;
