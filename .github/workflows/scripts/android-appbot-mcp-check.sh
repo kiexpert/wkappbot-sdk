@@ -372,7 +372,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 55 MCP tools advertise required security annotations")
+print("PASS: all 57 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).

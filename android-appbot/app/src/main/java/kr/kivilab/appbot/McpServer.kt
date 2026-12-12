@@ -417,7 +417,13 @@ class McpServer : Service() {
         if (method != "initialize" && method != "tools/call") return null
         val params = req.optJSONObject("params") ?: JSONObject()
         val ci = (if (method == "initialize") params.optJSONObject("clientInfo") else null) ?: ClientSessions.clientInfoFor(token)
-        val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid)
+        // a Claude client may pass its own session id (initialize clientInfo._meta / params._meta) and the tool_use id of the call (params._meta)
+        val meta = params.optJSONObject("_meta")
+        val claudeSid = (meta?.optString("claudeSessionId") ?: ci?.optJSONObject("_meta")?.optString("claudeSessionId"))?.takeIf { it.isNotEmpty() && it.length <= 128 }
+            ?: ClientSessions.claudeSessionFor(token)
+        if (claudeSid != null && method == "initialize") ClientSessions.rememberClaudeSession(token, claudeSid)
+        val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid)
+        val claudeToolUseId = meta?.optString("claudeToolUseId")?.takeIf { it.isNotEmpty() } ?: meta?.optString("claudecode/toolUseId")?.takeIf { it.isNotEmpty() }
         val sid = header?.takeIf { it.isNotBlank() } ?: SessionLog.derivedSessionId(token, caller.name)
         val log = SessionLogs.get(applicationContext)
         val id = req.opt("id")?.toString()
@@ -426,7 +432,7 @@ class McpServer : Service() {
             else -> {
                 val name = params.optString("name")
                 if (name in SessionTools.NAMES || id == null) null // reading the log is not logged into the log
-                else SessionRec({ runCatching { log.recordToolUse(caller, sid, id, name, params.optJSONObject("arguments") ?: JSONObject()) } },
+                else SessionRec({ runCatching { log.recordToolUse(caller, sid, id, name, params.optJSONObject("arguments") ?: JSONObject(), claudeToolUseId) } },
                     { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } })
             }
         }

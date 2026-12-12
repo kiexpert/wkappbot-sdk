@@ -11,11 +11,11 @@ import java.util.TimeZone
 import java.util.UUID
 
 /** Who called: from the MCP initialize clientInfo, and (when the OS lets this app read it) the calling package from the socket's owning uid. */
-data class Caller(val name: String? = null, val version: String? = null, val pkg: String? = null, val uid: Int? = null) {
+data class Caller(val name: String? = null, val version: String? = null, val pkg: String? = null, val uid: Int? = null, val claudeSessionId: String? = null) {
     /** One folder per caller: the package when known, else the MCP client name. */
     val folder: String get() = sanitize(pkg ?: name ?: "unknown")
     fun json(): JSONObject = JSONObject().put("name", name ?: JSONObject.NULL).put("version", version ?: JSONObject.NULL)
-        .put("package", pkg ?: JSONObject.NULL).put("uid", uid ?: JSONObject.NULL)
+        .put("package", pkg ?: JSONObject.NULL).put("uid", uid ?: JSONObject.NULL).also { o -> claudeSessionId?.let { o.put("claudeSessionId", it) } }
     companion object { fun sanitize(s: String): String = s.replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifEmpty { "unknown" }.trimStart('.') .ifEmpty { "unknown" } }
 }
 
@@ -51,7 +51,8 @@ object CallerResolver {
  * a tool are invisible to it. At [maxBytes] the file is renamed to <sessionId>.<n>.jsonl and a new <sessionId>.jsonl continues the chain.
  */
 class SessionLog(private val root: File, private val appVersion: String, private val maxBytes: Long = 5L * 1024 * 1024,
-                 private val clock: () -> Long = { System.currentTimeMillis() }) {
+                 private val clock: () -> Long = { System.currentTimeMillis() },
+                 private val newUuid: () -> String = { UUID.randomUUID().toString() }) {
     private val lastUuid = HashMap<String, String?>()
 
     private fun iso(ms: Long): String = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }.format(Date(ms))
@@ -74,7 +75,7 @@ class SessionLog(private val root: File, private val appVersion: String, private
         }
         val parent = lastUuid[key] ?: lastLineUuid(file) ?: file.parentFile.listFiles()?.filter { it.name.startsWith(Caller.sanitize(sessionId) + ".") && it.name != file.name }
             ?.maxByOrNull { it.name }?.let { lastLineUuid(it) }
-        val uuid = UUID.randomUUID().toString()
+        val uuid = newUuid()
         val row = JSONObject().put("type", type).put("uuid", uuid).put("parentUuid", parent ?: JSONObject.NULL)
             .put("sessionId", sessionId).put("timestamp", iso(clock())).put("cwd", "appbot://" + (c.pkg ?: c.name ?: "unknown"))
             .put("version", appVersion).put("appbotClient", c.json())
@@ -89,8 +90,11 @@ class SessionLog(private val root: File, private val appVersion: String, private
             .put("clientInfo", clientInfo?.let { Redact.json(it) } ?: JSONObject.NULL))
 
     /** An incoming tools/call: an assistant row with a tool_use block (the caller is the one speaking). */
-    fun recordToolUse(c: Caller, sessionId: String, rpcId: String, name: String, args: JSONObject) {
-        write(c, sessionId, "assistant", "assistant", JSONArray().put(JSONObject().put("type", "tool_use").put("id", rpcId).put("name", name).put("input", Redact.json(args))))
+    fun recordToolUse(c: Caller, sessionId: String, rpcId: String, name: String, args: JSONObject, claudeToolUseId: String? = null) {
+        // argsSha256 = sha256 of the canonical JSON of the args BEFORE redaction (same as the Worker), so a matcher can compare without seeing a secret.
+        val block = JSONObject().put("type", "tool_use").put("id", rpcId).put("name", name).put("input", Redact.json(args)).put("argsSha256", sha(Canonical.json(args)))
+        claudeToolUseId?.takeIf { it.isNotEmpty() }?.let { block.put("claudeToolUseId", it) }
+        write(c, sessionId, "assistant", "assistant", JSONArray().put(block))
         bodyText(args)?.let { write(c, sessionId, "assistant", "assistant", JSONArray().put(JSONObject().put("type", "text").put("text", Redact.string(it)))) }
     }
 
@@ -102,6 +106,14 @@ class SessionLog(private val root: File, private val appVersion: String, private
             .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", Redact.string(text)))).put("is_error", result.optBoolean("isError", false))))
     }
 
+    fun recordText(c: Caller, sessionId: String, role: String, text: String) =
+        write(c, sessionId, role, role, JSONArray().put(JSONObject().put("type", "text").put("text", Redact.string(text))))
+
+    /** One harness-core guard decision, recorded next to the call it judged. */
+    fun recordVerdict(c: Caller, sessionId: String, rpcId: String, verdict: String, text: String, skill: String?) =
+        write(c, sessionId, "system", null, null, JSONObject().put("subtype", "harness_verdict").put("toolUseId", rpcId).put("verdict", verdict)
+            .put("text", Redact.string(text)).put("skill", skill ?: JSONObject.NULL))
+
     /** The notify body or prompt text of a call, when the tool carries one. */
     private fun bodyText(args: JSONObject): String? = listOf("text", "prompt", "body", "message").firstNotNullOfOrNull { k -> args.optString(k).takeIf { it.isNotEmpty() } }
 
@@ -110,6 +122,33 @@ class SessionLog(private val root: File, private val appVersion: String, private
         fun derivedSessionId(token: String, clientName: String?): String =
             UUID.nameUUIDFromBytes(("appbot-session|" + sha(token) + "|" + (clientName ?: "")).toByteArray()).toString()
         fun sha(s: String): String = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+    }
+}
+
+/** Canonical JSON, byte for byte the same as the Worker's JSON.stringify with sorted keys: no whitespace, UTF-8 text raw, control characters as \u00xx. */
+object Canonical {
+    fun json(v: Any?): String = StringBuilder().also { write(it, v) }.toString()
+    private fun write(sb: StringBuilder, v: Any?) {
+        when (v) {
+            null, JSONObject.NULL -> sb.append("null")
+            is JSONObject -> { sb.append('{'); v.keys().asSequence().toList().sorted().forEachIndexed { i, k -> if (i > 0) sb.append(','); str(sb, k); sb.append(':'); write(sb, v.get(k)) }; sb.append('}') }
+            is JSONArray -> { sb.append('['); for (i in 0 until v.length()) { if (i > 0) sb.append(','); write(sb, v.get(i)) }; sb.append(']') }
+            is String -> str(sb, v)
+            is Boolean, is Int, is Long -> sb.append(v.toString())
+            is Number -> sb.append(if (v.toDouble() % 1.0 == 0.0 && Math.abs(v.toDouble()) < 1e15) v.toLong().toString() else v.toString())
+            else -> str(sb, v.toString())
+        }
+    }
+    private fun str(sb: StringBuilder, s: String) {
+        sb.append('"')
+        for (ch in s) when {
+            ch == '"' -> sb.append("\\\"")
+            ch == '\\' -> sb.append("\\\\")
+            ch == '\b' -> sb.append("\\b"); ch == '\u000C' -> sb.append("\\f"); ch == '\n' -> sb.append("\\n"); ch == '\r' -> sb.append("\\r"); ch == '\t' -> sb.append("\\t")
+            ch < ' ' -> sb.append("\\u%04x".format(ch.code))
+            else -> sb.append(ch)
+        }
+        sb.append('"')
     }
 }
 

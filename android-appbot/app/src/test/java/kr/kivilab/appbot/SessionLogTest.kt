@@ -141,3 +141,39 @@ class SessionLogTest {
         assertFalse("the token itself is never in the id", a.contains("tok1"))
     }
 }
+
+/** The shared fixture pins this writer to the Worker's: replaying its script must give exactly its expected rows. */
+class SessionFixtureTest {
+    private val fix = JSONObject(java.io.File("../../docs/guide/session-jsonl-fixture.json").readText())
+
+    @Test fun replayingTheSharedScriptGivesExactlyTheExpectedRows() {
+        val inp = fix.getJSONObject("appbot").getJSONObject("inputs")
+        val ci = inp.getJSONObject("caller")
+        val caller = Caller(ci.getString("name"), ci.getString("version"), ci.getString("package"), ci.getInt("uid"), ci.optString("claudeSessionId").ifEmpty { null })
+        val sid = inp.getString("sessionId")
+        val root = Files.createTempDirectory("fx").toFile()
+        val t0 = java.time.Instant.parse(fix.getString("ts")).toEpochMilli()
+        var tick = -1L; var n = 0
+        val l = SessionLog(root, inp.getString("version"), 5L * 1024 * 1024, { t0 + (++tick) * 1000 }, { "00000000-0000-4000-8000-%012d".format(++n) })
+        val script = fix.getJSONArray("script")
+        for (i in 0 until script.length()) {
+            val s = script.getJSONObject(i)
+            when (s.getString("op")) {
+                "init" -> l.recordInit(caller, sid, s.getString("protocolVersion"), s.optJSONObject("clientInfo"))
+                "toolUse" -> l.recordToolUse(caller, sid, s.getString("id"), s.getString("name"), s.getJSONObject("args"), s.optString("claudeToolUseId").ifEmpty { null })
+                "toolResult" -> l.recordToolResult(caller, sid, s.getString("id"), s.getJSONObject("result"))
+                "text" -> l.recordText(caller, sid, s.getString("role"), s.getString("text"))
+                "verdict" -> l.recordVerdict(caller, sid, s.getString("id"), s.getString("verdict"), s.getString("text"), s.optString("skill").ifEmpty { null })
+            }
+        }
+        val got = File(root, caller.folder + "/" + sid + ".jsonl").readLines().filter { it.isNotBlank() }.map { JSONObject(it) }
+        val exp = fix.getJSONObject("appbot").getJSONArray("expected")
+        assertEquals(exp.length(), got.size)
+        for (i in got.indices) assertTrue("row $i\n got ${got[i]}\n exp ${exp.getJSONObject(i)}", got[i].similar(exp.getJSONObject(i)))
+    }
+
+    @Test fun canonicalJsonMatchesTheWorkerForSortingNestingAndUnicode() {
+        val o = JSONObject("""{"b":1,"a":[2,{"d":1,"c":"설정\n\"q\"/"}]}""")
+        assertEquals("""{"a":[2,{"c":"설정\n\"q\"/","d":1}],"b":1}""", Canonical.json(o))
+    }
+}

@@ -65,6 +65,13 @@
    "op": "text",
    "role": "user",
    "text": "decrypted on the phone: build 569 passed"
+  },
+  {
+   "op": "verdict",
+   "id": "2",
+   "verdict": "block",
+   "text": "guard: wkappbot_cli a11y find is blocked until skill x is read",
+   "skill": "x"
   }
  ],
  "ts": "2026-12-12T09:00:00.000Z",
@@ -288,6 +295,27 @@
       }
      ]
     }
+   },
+   {
+    "type": "system",
+    "uuid": "00000000-0000-4000-8000-000000000008",
+    "parentUuid": "00000000-0000-4000-8000-000000000007",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:07.000Z",
+    "cwd": "wksig://0123456789abcdef/claude",
+    "version": "0.1.0",
+    "caller": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "label": "claude",
+     "pairingId": "22222222222222222222222222222222",
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "subtype": "harness_verdict",
+    "toolUseId": "2",
+    "verdict": "block",
+    "text": "guard: wkappbot_cli a11y find is blocked until skill x is read",
+    "skill": "x"
    }
   ]
  },
@@ -511,6 +539,27 @@
       }
      ]
     }
+   },
+   {
+    "type": "system",
+    "uuid": "00000000-0000-4000-8000-000000000008",
+    "parentUuid": "00000000-0000-4000-8000-000000000007",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:07.000Z",
+    "cwd": "appbot://com.anthropic.claude",
+    "version": "0.1.0",
+    "appbotClient": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "package": "com.anthropic.claude",
+     "uid": 10234,
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "subtype": "harness_verdict",
+    "toolUseId": "2",
+    "verdict": "block",
+    "text": "guard: wkappbot_cli a11y find is blocked until skill x is read",
+    "skill": "x"
    }
   ]
  }
