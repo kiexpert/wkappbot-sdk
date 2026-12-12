@@ -762,7 +762,7 @@ partial class Program
                 return code; // unreachable
             }
             prof("Eye pipe: unavailable, falling back to Core");
-            Console.Error.WriteLine($"[launcher] eye unavailable: {EyeCmdPipeClient.LastFallbackReason ?? "unknown"}, core spawned");
+            Console.Error.WriteLine($"[launcher] eye unavailable: {EyeCmdPipeClient.LastFallbackReason ?? "unknown"}, core spawned (falling back to Core)");
             _pipeTraceRoute = "core";
 
             if (onlyEye)

@@ -37,13 +37,35 @@ internal static class EyeCmdPipeClient
     ///   Use for fast commands (file edit/read/grep) where Eye stall -> Core is safer than waiting.
     ///   Returns false so caller runs Core; pipe is closed (Eye gets BrokenPipe and skips command).
     /// </summary>
+    /// <summary>Closes the pipe without ever blocking the caller: a close that races a pending read can wait for that read, and
+    /// a silent server would then hold the launcher for as long as it likes (the first-output guard exists to prevent exactly that).</summary>
+    /// <summary>One shared wait budget for a pipe that exists but is slow (busy listener, slow first byte, EDR scanning the
+    /// connect): a new core process costs far more than a busy pipe under security software, so wait this long before spawning one.</summary>
+    internal const int SlowEyeBudgetMs = 1500;
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool WaitNamedPipeW(string name, uint timeoutMs);
+
+    /// <summary>True when the eye's pipe name exists (even if every instance is busy). False = no eye is listening: spawn at once.</summary>
+    private static bool PipeExists()
+    {
+        if (WaitNamedPipeW(@"\\.\pipe\" + PipeName, 1)) return true;
+        return Marshal.GetLastWin32Error() != 2; // 2 = ERROR_FILE_NOT_FOUND: no such pipe; 121 = all instances busy: it exists
+    }
+
+    private static void CloseBounded(Stream s)
+    {
+        var t = Task.Run(() => { try { s.Dispose(); } catch { } });
+        t.Wait(500);
+    }
+
     public static bool TryDelegate(string[] args, out int exitCode, int timeoutMs = 0, int timeoutExitCode = 2, int firstOutputTimeoutMs = 0, bool coreRetryOnAccessDenied = false)
     {
         exitCode = 0;
         LastFallbackReason = null;
         var heldLines = coreRetryOnAccessDenied ? new List<string>() : null; // write commands: held until the exit code is known
         bool connected = false;
-        var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut);
+        var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         // Eye pipe sends UTF-8 text. We decode it to Unicode strings via StreamReader,
         // then re-encode to terminal CP via WideCharToMultiByte (NativeAOT-safe, no managed code pages).
         // Encoding.GetEncoding(949) is NOT used -- NativeAOT trims code page support; silent UTF-8
@@ -56,7 +78,9 @@ internal static class EyeCmdPipeClient
             : line => { var b = Encoding.UTF8.GetBytes(line + "\r\n"); rawStdout.Write(b, 0, b.Length); rawStdout.Flush(); };
         try
         {
-            pipe.Connect(300); // 300ms: Eye either answers instantly or isn't running
+            if (!PipeExists()) { LastFallbackReason = "eye pipe does not exist (no eye is listening)"; return false; }
+            var budget = System.Diagnostics.Stopwatch.StartNew();
+            pipe.Connect(SlowEyeBudgetMs); // the pipe exists: wait for a busy or slow listener instead of spawning a cold core
             connected = true;
 
             var w = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
@@ -106,22 +130,22 @@ internal static class EyeCmdPipeClient
             if (firstOutputTimeoutMs > 0)
             {
                 var firstReadTask = Task.Run(() => r.ReadLine());
-                if (!firstReadTask.Wait(firstOutputTimeoutMs))
+                if (!firstReadTask.Wait(Math.Max(firstOutputTimeoutMs, SlowEyeBudgetMs - (int)budget.ElapsedMilliseconds)))
                 {
-                    try { pipe.Close(); } catch { }
-                    LastFallbackReason = $"no first output within {firstOutputTimeoutMs} ms";
+                    CloseBounded(pipe);
+                    LastFallbackReason = $"no first output within {SlowEyeBudgetMs} ms";
                     return false; // no LAUNCH JSON -> Core fallback
                 }
                 peekedLine = firstReadTask.Result;
 
                 // Second line ([CMD]) must also arrive within the same window
                 var secondReadTask = Task.Run(() => r.ReadLine());
-                if (!secondReadTask.Wait(firstOutputTimeoutMs))
+                if (!secondReadTask.Wait(Math.Max(firstOutputTimeoutMs, SlowEyeBudgetMs - (int)budget.ElapsedMilliseconds)))
                 {
                     // LAUNCH JSON came but [CMD] didn't -> Eye stuck after dispatch
-                    try { pipe.Close(); } catch { }
+                    CloseBounded(pipe);
                     Console.Error.WriteLine("[PIPE] no [CMD] within timeout -- falling back to Core");
-                    LastFallbackReason = $"no [CMD] within {firstOutputTimeoutMs} ms";
+                    LastFallbackReason = $"no [CMD] within {SlowEyeBudgetMs} ms";
                     return false;
                 }
                 peekedLine2 = secondReadTask.Result;
@@ -136,7 +160,7 @@ internal static class EyeCmdPipeClient
                 timeoutTimer = new Timer(_ =>
                 {
                     timedOut = true;
-                    try { pipe.Close(); } catch { }
+                    CloseBounded(pipe);
                 }, null, timeoutMs, Timeout.Infinite);
             }
 
@@ -211,12 +235,12 @@ internal static class EyeCmdPipeClient
         }
         catch
         {
-            if (!connected) LastFallbackReason = "eye pipe not running (connect failed within 300 ms)";
+            if (!connected) LastFallbackReason = $"eye pipe busy or slow (connect failed within {SlowEyeBudgetMs} ms)";
             return connected; // false = Eye not running; true = connected but read failed
         }
         finally
         {
-            try { pipe.Dispose(); } catch { }
+            CloseBounded(pipe);
         }
     }
 
