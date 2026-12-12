@@ -102,6 +102,7 @@ android {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // Android provides org.json in production.
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     // Pinned below 2.10.0: that version onward is compiled against SDK 35 and refuses to link
