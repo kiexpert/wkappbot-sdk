@@ -636,7 +636,9 @@ class McpServer : Service() {
                 return textResult("사용법: wkappbot git login (옵션이나 토큰 없음)", true)
             }
             val shell = shCommand(raw)
-            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell)) != null) {
+            // exec bash -c "<cmd>": the harness judges the command text itself, exactly like `sh <cmd>`
+            val execRun = ExecTool.parse(argv) as? ExecTool.Parsed.Run
+            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell ?: execRun?.command)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
             if (argv.take(2) == listOf("cdp", "open")) {
@@ -702,6 +704,8 @@ class McpServer : Service() {
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
                 "browser" -> return BrowserTools.cli(applicationContext, argv).let { textResult(it, it.contains("\"ok\":false")) }
+                // exec bash -c "<cmd>" (harness-gated above) and exec <package|label>: host-run, the core answers "unsupported command" for exec
+                "exec" -> return execCli(argv)
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
                     val svc = AppBotA11yService.instance
                         ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
@@ -763,7 +767,7 @@ class McpServer : Service() {
     }
 
     private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
-        "youtube skip, browser open|eval|screenshot|type|click|human, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec <pkg-or-label>, skill search|read|list, help, version"
+        "youtube skip, browser open|eval|screenshot|type|click|human, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec bash -c <command>, exec <pkg-or-label>, skill search|read|list, help, version"
 
     /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
      *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
@@ -856,6 +860,17 @@ class McpServer : Service() {
         if (target.isBlank()) return textResult("usage: app launch <package-or-label> (or: exec <package-or-label>)", true)
         val out = AppLaunchTools.call(applicationContext, "app_launch", appLaunchArg(target))!!
         return textResult(out, out.contains("\"ok\":false"))
+    }
+
+    /** `exec bash -c <cmd>` runs the (already harness-approved) command; `exec <package|label>` launches the app. */
+    private fun execCli(argv: List<String>): JSONObject = when (val ex = ExecTool.parse(argv)) {
+        is ExecTool.Parsed.Run -> {
+            val out = ExecTool.run(this, ex.command)
+            val ok = try { JSONObject(out).optBoolean("ok", false) } catch (_: Exception) { false }
+            textResult(out, !ok)
+        }
+        is ExecTool.Parsed.Refuse -> textResult(ex.message, true)
+        null -> appLaunchCliResult(argv.getOrNull(1).orEmpty())
     }
 
     /** wkappbot_cli: one tool, same argument shape as the Windows CLI; dispatches to the existing handlers. */
