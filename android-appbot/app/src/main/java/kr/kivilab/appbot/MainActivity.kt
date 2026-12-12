@@ -33,6 +33,7 @@ import kr.kivilab.appbot.ui.AiNotificationsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
 import kr.kivilab.appbot.ui.HomeScreen
+import kr.kivilab.appbot.ui.HomeSdkTabs
 import kr.kivilab.appbot.ui.SessionUi
 import kr.kivilab.appbot.ui.SettingsScreen
 import kr.kivilab.appbot.ui.TokenUi
@@ -115,7 +116,7 @@ class MainActivity : ComponentActivity() {
                         Screen.CONSENT -> ConsentScreen(
                             onContinue = ::acknowledgeConsent,
                         )
-                        Screen.HOME -> HomeScreen(
+                        Screen.HOME -> HomeSdkTabs(this@MainActivity) { HomeScreen(
                             a11yEnabled = a11yEnabled,
                             onA11yRowClick = { openAccessibilityDetailsSettings() },
                             a11yWizardRestrictedDone = restrictedSettingsAllowed,
@@ -132,7 +133,7 @@ class MainActivity : ComponentActivity() {
                             updateLastError = updateLastError,
                             onReviewConsent = { screen = Screen.CONSENT },
                             onOpenSettings = { screen = Screen.SETTINGS },
-                        )
+                        ) }
                         Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(onBack = { screen = Screen.SETTINGS })
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = { screen = Screen.HOME },
