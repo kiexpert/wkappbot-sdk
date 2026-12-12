@@ -181,7 +181,7 @@ sleep 2
 
 CORE_STATUS_A="$(mcp_tool core_status '{}')"
 CORE_A_VER="$(printf '%s' "$CORE_STATUS_A" | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
-# The bundled core's version is stamped from the git history (1.0.N, android-core-version.sh), so it moves: the channel versions of this
+# The bundled core's version is stamped by android-core-version.sh (desktop base.patch.run), so it moves: the channel versions of this
 # test are relative to it. B..F = A+1..A+5; the stamp must never be the old fixed 1.0.0.
 [ "$CORE_A_VER" != "1.0.0" ] || { echo "FAIL: the bundled core still reports the unstamped version 1.0.0"; exit 1; }
 core_ver() { python3 -c 'import sys; v=sys.argv[1].split("."); print(".".join(v[:-1]+[str(int(v[-1])+int(sys.argv[2]))]))' "$CORE_A_VER" "$1"; }
