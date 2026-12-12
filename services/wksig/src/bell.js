@@ -48,9 +48,20 @@ export class Owner {
   // setAlarm(ms) must be awaited before send returns 202.
   constructor(storage, { adapters = {}, setAlarm = async () => {} } = {}) { this.s = storage; this.ad = adapters; this.setAlarm = setAlarm; }
 
-  async createPairing(label, now) {
-    const pairingId = hex(16), secret = b64u(32);
-    await this.s.put("p:" + pairingId, { pairingId, label: String(label || "").slice(0, 64), tokenHash: await sha256Hex(secret), createdAt: now, leaseUntil: 0, wake: null, revoked: false, seq: 0 });
+  // Without secretHash the server makes the secret (returned once). With secretHash (SHA-256 hex of a secret the AI generated and keeps
+  // locally) no secret ever exists outside that AI: the pairing is registered from the public hash, and registering the same label
+  // with the same hash again returns the same pairing (idempotent); another hash under the same label is label_taken.
+  async createPairing(label, now, secretHash) {
+    const name = String(label || "").slice(0, 64);
+    if (secretHash !== undefined && !/^[0-9a-f]{64}$/.test(secretHash || "")) return { error: "invalid_arguments", message: "secretHash must be 64 hex characters (SHA-256 of your secret)" };
+    if (secretHash) {
+      for (const [, p] of await this.s.list({ prefix: "p:" })) {
+        if (p.revoked || p.label !== name) continue;
+        return constantEqual(p.tokenHash, secretHash) ? { pairingId: p.pairingId, secret: null, existing: true } : { error: "label_taken" };
+      }
+    }
+    const pairingId = hex(16), secret = secretHash ? null : b64u(32);
+    await this.s.put("p:" + pairingId, { pairingId, label: name, tokenHash: secretHash || await sha256Hex(secret), createdAt: now, leaseUntil: 0, wake: null, revoked: false, seq: 0 });
     return { pairingId, secret };
   }
   // Wake targets are registered by the owner (admin): {id, kind, ref}. A pairing's wake argument may only SELECT one of these ids;

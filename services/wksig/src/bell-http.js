@@ -69,7 +69,10 @@ export async function bellFetch(request, env) {
     if (!(await adminOk(request, env))) return unauthorized();
     const b = await request.json().catch(() => ({}));
     const ownerId = OWNER_RE.test(b.ownerId || "") ? b.ownerId : newOwnerId();
-    const r = await ownerCall(env, ownerId, "create", { label: b.label });
+    const r = await ownerCall(env, ownerId, "create", { label: b.label, secretHash: b.secretHash });
+    if (r.error) return json(r, r.error === "label_taken" ? 409 : 400);
+    // with a client-held secret nothing secret is returned: the AI forms its token as <ownerId>.<pairingId>.<its own secret>
+    if (r.secret === null) return json({ ownerId, pairingId: r.pairingId, label: String(b.label || ""), existing: !!r.existing, tokenFormat: "<ownerId>.<pairingId>.<your secret>" }, r.existing ? 200 : 201);
     return json({ ownerId, pairingId: r.pairingId, token: `${ownerId}.${r.pairingId}.${r.secret}`, label: String(b.label || "") }, 201);
   }
   if (path === "/v1/admin/targets" && method === "POST") { // register a wake target: {ownerId, id, kind: pr_comment|sse, ref: "owner/repo#number"}

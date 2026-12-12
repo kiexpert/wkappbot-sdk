@@ -305,4 +305,31 @@ await test("SSE over HTTP: auth from the Bearer only, event-stream headers, a hi
   acB2.abort(); acC.abort();
   assert.equal((await call("/v1/stream", { headers: h(B.token) })).status, 401);  // a revoked pairing cannot subscribe
 });
+await test("client-held secrets: a pairing registered from the SHA-256 of a secret the AI keeps; no secret is ever returned; idempotent; label_taken; bad hash refused", async () => {
+  const { createHash, randomBytes } = await import("node:crypto");
+  const st = new FakeStorage(); const owner = new Owner(st, {});
+  const secret = randomBytes(32).toString("base64url"), hash = createHash("sha256").update(secret).digest("hex");
+  const p = await owner.createPairing("dot", T0, hash);
+  assert.equal(p.secret, null); assert.match(p.pairingId, /^[0-9a-f]{32}$/);
+  assert.equal(await owner.authenticate(p.pairingId, secret), true);                // the AI's own secret opens it
+  assert.equal(await owner.authenticate(p.pairingId, secret + "x"), false);
+  assert.ok(!JSON.stringify([...st.m]).includes(secret));                             // the server never held the secret
+  const again = await owner.createPairing("dot", T0 + 1, hash);
+  assert.equal(again.pairingId, p.pairingId); assert.equal(again.existing, true);     // same label and hash: the same pairing
+  const other = createHash("sha256").update("another-secret-value-123456").digest("hex");
+  assert.equal((await owner.createPairing("dot", T0 + 2, other)).error, "label_taken");
+  assert.equal((await owner.createPairing("dot2", T0 + 3, "not-a-hash")).error, "invalid_arguments");
+  const q = await owner.createPairing("claude", T0 + 4);                              // the server-made secret still works
+  assert.ok(q.secret && await owner.authenticate(q.pairingId, q.secret));
+  // over HTTP: the admin answer carries no token for a client-held secret, and the client-built token works
+  const bell = new OwnerBell({ storage: new FakeStorage() }, {});
+  const env = { BELL_ADMIN_KEY: "k", OWNER: { idFromName: n => n, get: () => ({ fetch: (u, init) => bell.fetch(new Request(u, init)) }) } };
+  const call = (path, init = {}) => worker.fetch(new Request("https://x" + path, init), env);
+  const reg = await call("/v1/admin/pairings", { method: "POST", headers: { "x-bell-admin": "k" }, body: JSON.stringify({ ownerId: "0123456789abcdef", label: "dot", secretHash: hash }) });
+  assert.equal(reg.status, 201); const body = await reg.json();
+  assert.equal(body.token, undefined); assert.ok(!JSON.stringify(body).includes(secret)); assert.equal(body.tokenFormat, "<ownerId>.<pairingId>.<your secret>");
+  const token = `${body.ownerId}.${body.pairingId}.${secret}`;
+  assert.equal((await call("/v1/recipients", { headers: { authorization: "Bearer " + token } })).status, 200);
+  assert.equal((await call("/v1/admin/pairings", { method: "POST", headers: { "x-bell-admin": "k" }, body: JSON.stringify({ ownerId: "0123456789abcdef", label: "dot", secretHash: hash }) })).status, 200); // idempotent
+});
 console.log(`RESULT ${count}/${count} bell-test`);
