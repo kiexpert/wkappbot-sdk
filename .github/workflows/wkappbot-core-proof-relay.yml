@@ -131,21 +131,21 @@ jobs:
             Where-Object { "$_" -match '^(PASS|FAIL|== )' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: Warm core pool QA (E3; runs only when the checked-out ref has the script)
-        if: ${{ hashFiles('head/.github/scripts/warm-pool-qa.ps1') != '' }}
+        if: ${{ !cancelled() && hashFiles('head/.github/scripts/warm-pool-qa.ps1') != '' }}
         shell: pwsh
         run: |
           ./head/.github/scripts/warm-pool-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/base/wkappbot-core.exe).Path *>&1 |
             Where-Object { "$_" -match '^(PASS|FAIL|WARM POOL|TIMING|hand-off)' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: In-process rg / git vs native (E4; runs only when the checked-out ref has the script)
-        if: ${{ hashFiles('head/.github/scripts/inproc-bench.ps1') != '' }}
+        if: ${{ !cancelled() && hashFiles('head/.github/scripts/inproc-bench.ps1') != '' }}
         shell: pwsh
         run: |
           choco install ripgrep -y --no-progress *> $null
           ./head/.github/scripts/inproc-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Repo (Resolve-Path head).Path -Runs 20 *>&1 |
             Where-Object { "$_" -match '^(\||runs per cell)' } | ForEach-Object { Write-Host $_ }
       - name: Launcher timing, eye warm / cold / absent (SDK launcher from this checkout + the picked core)
-        if: ${{ hashFiles('head/.github/scripts/launcher-timing.ps1') != '' }}
+        if: ${{ !cancelled() && hashFiles('head/.github/scripts/launcher-timing.ps1') != '' }}
         shell: pwsh
         run: |
           dotnet publish sdk/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o out/launcher *> build-launcher.log
@@ -155,6 +155,7 @@ jobs:
             Where-Object { "$_" -match '^(PASS|FAIL|RESULT|TIMING|\||==|eye|launcher|label)' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: CJK font for Edge (Korean glyphs must not be tofu)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $u = 'https://github.com/notofonts/noto-cjk/raw/main/Sans/OTF/Korean/NotoSansCJKkr-Regular.otf'
@@ -164,12 +165,14 @@ jobs:
           New-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Fonts' -Name 'Noto Sans CJK KR (OpenType)' -Value (Join-Path $dest 'NotoSansCJKkr-Regular.otf') -PropertyType String -Force | Out-Null
           Write-Host 'FONT: Noto Sans CJK KR installed for the current user'
       - name: a11y inspect html on the real WinForms form (keep/budget/labels/computed style/font size, side-by-side png)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           ./head/.github/scripts/a11y-inspect-html-qa.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Out html-qa *>&1 |
             Where-Object { "$_" -match '^(PASS|FAIL|== |bytes:|label 7 computed style)' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - name: phone selftest (fake phone MCP, WPF render)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $o = & (Resolve-Path out/head/wkappbot-core.exe).Path phone selftest --out phone-selftest 2>&1 | Out-String
@@ -195,6 +198,8 @@ jobs:
     concurrency:
       group: relay-emulator-${{ needs.pick.outputs.sha }}
       cancel-in-progress: true
+    outputs:
+      ran: ${{ steps.probe.outputs.ran }}
     steps:
       - name: Check out the private core at the picked sha
         shell: bash
@@ -212,9 +217,17 @@ jobs:
           git fetch -q origin "$CLONE_REF" || { echo "CLONE core: fetch failed"; exit 1; }
           git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD 2>/dev/null || { echo "CLONE core: checkout failed"; exit 1; }
           echo "CLONE core: $(git rev-parse --short=12 HEAD)"
+      - name: Does this ref carry the phone emulator probe?
+        id: probe
+        shell: bash
+        run: |
+          if [ -f core/.github/scripts/phone-emulator-probe.sh ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; echo "PROBE: present"
+          else echo "ran=false" >> "$GITHUB_OUTPUT"; echo "PROBE: not in this ref (emulator job not applicable)"; fi
       - uses: actions/setup-dotnet@v4
+        if: ${{ steps.probe.outputs.ran == 'true' }}
         with: { dotnet-version: '8.0.x' }
       - name: Public AppBot debug APK (verified against the digest GitHub publishes for the release asset)
+        if: ${{ steps.probe.outputs.ran == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -223,19 +236,23 @@ jobs:
           curl -fsSL -o core/apk/appbot-debug.apk https://github.com/kiexpert/wkappbot-sdk/releases/download/android-appbot-v0.1.0-debug/appbot-debug.apk
           echo "$want  core/apk/appbot-debug.apk" | sha256sum -c - >/dev/null && echo "APK sha256 OK (${want:0:12})"
       - name: Enable KVM
+        if: ${{ steps.probe.outputs.ran == 'true' }}
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: CJK font for the renderer
+        if: ${{ steps.probe.outputs.ran == 'true' }}
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq fonts-noto-cjk >/dev/null
           test "$(fc-list :lang=ko | wc -l)" -gt 0 && echo "FONT: Korean fonts installed"
       - name: Build the probe (output to a file)
+        if: ${{ steps.probe.outputs.ran == 'true' }}
         working-directory: core
         run: |
           if dotnet build tools/phone-probe/phone-probe.csproj -c Release > ../probe-build.log 2>&1; then echo "BUILD probe: PASS"; else echo "BUILD probe: FAIL"; exit 1; fi
       - name: Emulator + AppBot + probe (lines filtered to PASS/FAIL/RESULT)
         uses: reactivecircus/android-emulator-runner@e89f39f1abbbd05b1113a29cf4db69e7540cae5a # v2.37.0
+        if: ${{ steps.probe.outputs.ran == 'true' }}
         with:
           api-level: 34
           target: google_apis
@@ -246,7 +263,7 @@ jobs:
           script: |
             bash -c 'APK=apk/appbot-debug.apk OUT=../phone-probe-out bash .github/scripts/phone-emulator-probe.sh 2>&1 | grep -E "^(PASS|FAIL|PHONE PROBE|\[phone-emu\])"; exit ${PIPESTATUS[0]}'
       - name: Real phone.html checks (the 9 assertions, no tofu / labels on top / key labels / font ratio)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.probe.outputs.ran == 'true' }}
         run: |
           chrome=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
           "$chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size=1080,2400 --screenshot="$PWD/phone-probe-out/phone.png" "file://$PWD/phone-probe-out/phone.html" >/dev/null 2>&1 || true
@@ -254,7 +271,7 @@ jobs:
           f=$(ls phone-probe-out/phone-keep-AI_*.html | head -1)
           python3 core/.github/scripts/phone-html-probe.py "$chrome" "$PWD/$f" keep
       - name: Upload sanitized artifacts (emulator screen + rendered tree of the PUBLIC AppBot app only)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.probe.outputs.ran == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: emulator-proof
@@ -277,11 +294,14 @@ jobs:
           SHA: ${{ needs.pick.outputs.sha }}
           R_WINDOWS: ${{ needs.windows.result }}
           R_EMULATOR: ${{ needs.emulator.result }}
+          RAN_EMULATOR: ${{ needs.emulator.outputs.ran }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           for c in windows emulator; do
             case "$c" in (windows) r="$R_WINDOWS";; (*) r="$R_EMULATOR";; esac
             case "$r" in (success) st=success;; (failure) st=failure;; (*) st=error;; esac
-            gh api -X POST "repos/kiexpert/WKAppBot/statuses/$SHA" -f state="$st" -f context="sdk-relay/$c" -f description="$c: $r" -f target_url="$RUN_URL" > /dev/null \
+            desc="$c: $r"
+            if [ "$c" = emulator ] && [ "$r" = success ] && [ "$RAN_EMULATOR" != true ]; then desc="emulator: not applicable (no phone probe in this ref)"; fi
+            gh api -X POST "repos/kiexpert/WKAppBot/statuses/$SHA" -f state="$st" -f context="sdk-relay/$c" -f description="$desc" -f target_url="$RUN_URL" > /dev/null \
               && echo "STATUS sdk-relay/$c = $st (${SHA:0:12})" || echo "STATUS sdk-relay/$c write failed"
           done
