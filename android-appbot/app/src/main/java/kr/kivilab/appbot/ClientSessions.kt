@@ -116,6 +116,14 @@ object ClientSessions {
         if (initializeClientInfo != null) s.clientInfo = initializeClientInfo
     }
 
+    /** The clientInfo this token's last initialize carried (name, version), or null. */
+    fun clientInfoFor(token: String): JSONObject? = sessions[token]?.clientInfo
+
+    /** The Claude client's own session id, sent once at initialize; later rows of the same token reuse it. */
+    private val claudeSessions = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun claudeSessionFor(token: String): String? = claudeSessions[token]
+    fun rememberClaudeSession(token: String, id: String) { claudeSessions[token] = id }
+
     fun recordToolCall(token: String) {
         sessions[token]?.let {
             it.toolCallCount += 1

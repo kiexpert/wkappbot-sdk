@@ -1,4 +1,4 @@
-import { decide } from "./harness-core.js";
+import { decide, HARNESS_CORE_VERSION } from "./harness-core.js";
 import { SessionStore, SESSION_MAX_AGE_MS, SESSION_MAX_BYTES, SESSION_ID_RE } from "./bell-session.js";
 import { ChannelCore, CHANNEL_RE, PEER_RE, IDLE_MS, windowAllow } from "./core.js";
 import { Owner } from "./bell.js";
@@ -141,7 +141,7 @@ export class OwnerBell {
     try {
       const first = await this.sessions.record({ me: a.me, label, header: a.header, kind: "use", id: a.id, name: a.tool, args: a.args, claudeSessionId: a.claudeSessionId, claudeToolUseId: a.claudeToolUseId }, now);
       sessionId = first?.sessionId ?? null;
-      if (d.verdict !== "allow") await this.sessions.record({ me: a.me, label, header: a.header, kind: "verdict", id: a.id, verdict: d.verdict, text: d.text, skill: d.skill }, now);
+      if (d.verdict !== "allow") await this.sessions.record({ me: a.me, label, header: a.header, kind: "verdict", id: a.id, verdict: d.verdict, text: d.text, skill: d.skill, verdictSource: "worker", coreVersion: HARNESS_CORE_VERSION }, now);
     } catch { /* recording only */ }
     return { sessionId, verdict: d.verdict, text: d.text, skill: d.skill };
   }

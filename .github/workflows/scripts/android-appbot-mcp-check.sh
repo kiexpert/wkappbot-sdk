@@ -339,8 +339,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "55" ] || { echo "FAIL: expected 55 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "58" ] || { echo "FAIL: expected 58 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -374,7 +374,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 55 MCP tools advertise required security annotations")
+print("PASS: all 58 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -853,11 +853,21 @@ for i in $(seq 1 7); do
   sleep 1
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
-adb shell input text "proof-second"
-tap_by_resid_required "settings_add_token_button"
-sleep 1
-PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
-TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
+# The token is written with commit() (synchronous), so a miss here means the UI taps did not take (the red run 48963651134 of PR 870: focus on MainActivity,
+# no crash, no token). The same run steps passed on main's run 48955524190. Type + tap is retried up to 3 times, each followed by a 6 s poll of the prefs.
+TOKEN2=""
+for attempt in 1 2 3; do
+  if [ "$attempt" -gt 1 ]; then
+    echo "second token not in the prefs yet; retrying the add (attempt $attempt)"
+    tap_by_resid "settings_add_token_field" || true
+    adb shell input keyevent KEYCODE_MOVE_END
+    for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done   # clear anything typed before the tap failed
+  fi
+  adb shell input text "proof-second"
+  tap_by_resid_required "settings_add_token_button"
+  for i in $(seq 1 6); do
+    PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
+    TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
 import sys, re, json, html
 xml = sys.stdin.read()
 m = re.search(r'name=\"named_tokens\">(.*?)</string>', xml, re.DOTALL)
@@ -865,8 +875,14 @@ tokens = json.loads(html.unescape(m.group(1))) if m else []
 matches = [t['token'] for t in tokens if t['name'] == 'proof-second']
 print(matches[0] if matches else '', end='')
 ")"
+    [ -n "$TOKEN2" ] && break
+    sleep 1
+  done
+  [ -n "$TOKEN2" ] && break
+done
 [ -n "$TOKEN2" ] || {
   echo "FAIL: second named token (proof-second) not found after adding it"
+  adb shell uiautomator dump /sdcard/ui-token.xml >/dev/null 2>&1; adb shell cat /sdcard/ui-token.xml 2>/dev/null | grep -o 'resource-id="[^"]*settings[^"]*"[^>]*text="[^"]*"' | head -10 || true
   adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 || true
   adb logcat -d 2>/dev/null | grep -E "AppBotSkip|AndroidRuntime|FATAL|am_kill|am_proc_died|am_crash|ANR in" | tail -40 || true
   exit 1
@@ -1976,6 +1992,62 @@ SPK_MAX="$(printf '%s' "$SPK" | python3 -c 'import json,sys; d=json.loads(json.l
 mcp_tool speak "$(python3 -c 'import json,sys; print(json.dumps({"text":"x"*(int(sys.argv[1])+1)}))' "$SPK_MAX")" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="text_too_long" and d["maxCharacters"]>0, d' "text one past the engine limit was not refused"
 mcp_tool speak '{"stop":true}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["stopped"] is True, d' "stop did not answer"
 echo "PASS: speak answers a finished speech or a structured engine error, refuses blank and oversize text, and stop works"
+
+# Caller tracking and the session file (owner order): this very script is a caller. Its initialize carries a clientInfo name; every tools/call it made
+# was written to files/sessions/<package-or-client>/<sessionId>.jsonl in the Claude transcript shape. session_list / session_read are the read path.
+SES_LIST="$(mcp_tool session_list '{}')"
+echo "session_list -> $(printf '%s' "$SES_LIST" | head -c 400)"
+printf '%s' "$SES_LIST" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and len(d["sessions"])>=1, d' "session_list found no recorded caller session"
+SES_FIRST="$(printf '%s' "$SES_LIST" | python3 -c 'import json,sys; d=json.load(sys.stdin)["sessions"]; print("sessions: "+", ".join("%s/%s=%dB" % (x["client"], x["file"][:8], x["bytes"]) for x in d), file=sys.stderr); c=[x for x in d if x["client"]=="unknown"] or d; s=max(c, key=lambda x: x["bytes"]); print(s["client"]+" "+s["file"])')"
+SES_CLIENT="${SES_FIRST%% *}"; SES_FILE="${SES_FIRST#* }"
+mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"maxBytes":262144}))' "$SES_CLIENT" "$SES_FILE")" > /tmp/session-page.json
+python3 - <<'PYSES'
+import json
+page = json.load(open("/tmp/session-page.json"))
+assert page["ok"] is True, page
+rows = [json.loads(l) for l in page["text"].splitlines() if l.strip()]
+assert len(rows) >= 3, len(rows)
+need = {"type", "uuid", "parentUuid", "sessionId", "timestamp", "cwd", "version", "appbotClient"}
+for r in rows: assert need <= set(r), (need - set(r), r.keys())
+assert rows[0]["parentUuid"] is None or rows[0]["type"] in ("system", "assistant", "user")
+for i in range(1, len(rows)): assert rows[i]["parentUuid"] == rows[i-1]["uuid"], ("parent chain broken at", i)
+uses = {b["id"] for r in rows if isinstance(r.get("message"), dict) for b in r["message"]["content"] if b.get("type") == "tool_use"}
+done = {b["tool_use_id"] for r in rows if isinstance(r.get("message"), dict) for b in r["message"]["content"] if b.get("type") == "tool_result"}
+assert uses & done, ("no matched tool_use/tool_result pair", sorted(uses)[:3], sorted(done)[:3])
+raw = page["text"]
+import re
+# argsSha256 is the (non-secret) sha256 of the canonical args, computed before redaction on purpose: it is the matcher's key, so it is a 64-hex run by design
+raw = re.sub(r'"argsSha256":"[0-9a-f]{64}"', '"argsSha256":"-"', raw)
+assert not re.search(r"[0-9a-f]{40,}", raw), "an unredacted long hex secret is in the session file"
+print("session file: %d rows, %d matched tool_use/tool_result pairs, client=%s" % (len(rows), len(uses & done), rows[0]["appbotClient"]))
+PYSES
+echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, redaction) and session_read pages it"
+
+# The harness gate (owner order): the phone's local MCP is the call site. harness-core judges every tools/call BEFORE it runs; a block answers
+# isError with the guard text, the tool does not run, and a harness_verdict row is written between the tool_use and tool_result rows.
+GATE="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4242,"method":"tools/call","params":{"name":"speak","arguments":{"text":"must not be spoken","__harness_test_block":true}}}' "$URL")"
+echo "gate -> $(printf '%s' "$GATE" | head -c 300)"
+printf '%s' "$GATE" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r' "a blocked call was not refused with the guard text"
+# the session file is bigger than one page (256 KB), so read its TAIL: from (size - 150000) on; the first, partial line is dropped
+SES_BYTES="$(mcp_tool session_list '{}' | python3 -c 'import json,sys; c,f=sys.argv[1:]; print(next(x["bytes"] for x in json.load(sys.stdin)["sessions"] if x["client"]==c and x["file"]==f))' "$SES_CLIENT" "$SES_FILE")"
+SES_OFFSET=$(( SES_BYTES > 150000 ? SES_BYTES - 150000 : 0 ))
+mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"offset":int(sys.argv[3]),"maxBytes":200000}))' "$SES_CLIENT" "$SES_FILE" "$SES_OFFSET")" > /tmp/session-page2.json
+SES_OFFSET="$SES_OFFSET" python3 - <<'PYGATE'
+import json, os
+lines = [l for l in json.load(open("/tmp/session-page2.json"))["text"].splitlines() if l.strip()]
+if int(os.environ["SES_OFFSET"]) > 0: lines = lines[1:]
+rows = [json.loads(l) for l in lines]
+v = [r for r in rows if r.get("subtype") == "harness_verdict" and r.get("toolUseId") == "4242"]
+assert len(v) == 1 and v[0]["verdict"] == "block" and v[0]["skill"] == "harness-test", v
+i = rows.index(v[0])
+# the call's tool_use row, then (speak carries a body) its text row, then the verdict, then the result: the tool_use is the nearest tool_use block before the verdict
+prev = [r for r in rows[:i] if isinstance(r.get("message"), dict) and any(b.get("type") == "tool_use" for b in r["message"]["content"])][-1]
+assert any(b.get("name") == "speak" and b.get("id") == "4242" for b in prev["message"]["content"] if b.get("type") == "tool_use"), prev
+assert i - rows.index(prev) <= 2, ("tool_use too far before the verdict", rows.index(prev), i)
+assert rows[i+1]["type"] == "user" and rows[i+1]["message"]["content"][0]["is_error"] is True, rows[i+1]
+print("gate rows: tool_use -> harness_verdict(block) -> tool_result(is_error)")
+PYGATE
+echo "PASS: harness gate refused a blocked call before it ran and wrote the verdict row"
 
 # Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null

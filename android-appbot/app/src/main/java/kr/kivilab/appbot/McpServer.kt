@@ -329,9 +329,12 @@ class McpServer : Service() {
                 respond(writer, 401, "", headers = challenge)
                 return
             }
+            // Which app is calling: the owner of this loopback connection, when the OS lets us read it (else clientInfo alone names it).
+            val callerUid = runCatching { CallerResolver.resolveUid(c.port, PORT) }.getOrNull()
+            val callerPackage = callerUid?.let { CallerResolver.packageFor(this, it) }
             val reply = dispatch(requestBody, presented!!,
                 ownerGitOAuth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev",
-                publicBase = publicBase)
+                publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = headers["mcp-session-id"])
             if (reply == null) respond(writer, 202, "") else respond(writer, 200, reply.toString(), "application/json")
         }
     }
@@ -396,7 +399,56 @@ class McpServer : Service() {
     /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller
      * for ClientSessions (step 7) -- never logged or echoed back, just used to key its session. */
     internal fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
-                          publicBase: String? = null): JSONObject? {
+                          publicBase: String? = null, callerUid: Int? = null, callerPackage: String? = null,
+                          sessionHeader: String? = null): JSONObject? {
+        // Record the conversation that passes through this app (the caller's turns that never reach a tool are invisible to it).
+        val parsed = runCatching { JSONObject(raw) }.getOrNull()
+        val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, sessionHeader) }
+        rec?.request()
+        // the harness gate: a block verdict answers here and the tool never runs
+        val reply = if (rec?.verdict?.blocks == true) result(parsed.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
+                    else dispatchCore(raw, token, ownerGitOAuth, publicBase)
+        rec?.reply(reply)
+        return reply
+    }
+
+    private class SessionRec(val request: () -> Unit, val reply: (JSONObject?) -> Unit, val verdict: HarnessVerdict = HarnessVerdict("allow"))
+
+    private fun sessionRecorder(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?): SessionRec? {
+        val method = req.optString("method")
+        if (method != "initialize" && method != "tools/call") return null
+        val params = req.optJSONObject("params") ?: JSONObject()
+        val ci = (if (method == "initialize") params.optJSONObject("clientInfo") else null) ?: ClientSessions.clientInfoFor(token)
+        // a Claude client may pass its own session id (initialize clientInfo._meta / params._meta) and the tool_use id of the call (params._meta)
+        val meta = params.optJSONObject("_meta")
+        val claudeSid = (meta?.optString("claudeSessionId") ?: ci?.optJSONObject("_meta")?.optString("claudeSessionId"))?.takeIf { it.isNotEmpty() && it.length <= 128 }
+            ?: ClientSessions.claudeSessionFor(token)
+        if (claudeSid != null && method == "initialize") ClientSessions.rememberClaudeSession(token, claudeSid)
+        val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid)
+        val claudeToolUseId = meta?.optString("claudeToolUseId")?.takeIf { it.isNotEmpty() } ?: meta?.optString("claudecode/toolUseId")?.takeIf { it.isNotEmpty() }
+        val sid = header?.takeIf { it.isNotBlank() } ?: SessionLog.derivedSessionId(token, caller.name)
+        val log = SessionLogs.get(applicationContext)
+        val id = req.opt("id")?.toString()
+        return when (method) {
+            "initialize" -> SessionRec({ runCatching { log.recordInit(caller, sid, params.optString("protocolVersion"), params.optJSONObject("clientInfo")) } }, {})
+            else -> {
+                val name = params.optString("name")
+                if (id == null) null
+                else {
+                    val args = params.optJSONObject("arguments") ?: JSONObject()
+                    // 1. JUDGE FIRST: the guard never depends on the recorder working
+                    val v = HarnessCore.decide(applicationContext, name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
+                    if (name in SessionTools.NAMES) SessionRec({}, {}, v) // reading the log is not logged into the log
+                    else SessionRec({
+                        runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
+                        if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
+                    }, { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
+                }
+            }
+        }
+    }
+
+    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?): JSONObject? {
         val req = try { JSONObject(raw) } catch (_: Exception) {
             return error(JSONObject.NULL, -32700, "parse error")
         }
@@ -485,6 +537,7 @@ class McpServer : Service() {
             // Host-owned app launch / intent tools: advertised next to the core's list so the parity table is true.
             AppLaunchTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            SessionTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             A11yLlmTools.extendSchemas(arr)
             A11yLlmTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) }
             return AiNotificationTools.addTools(arr)
@@ -519,6 +572,7 @@ class McpServer : Service() {
             .also { arr -> MediaTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> AppLaunchTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> SpeakTool.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
+            .also { arr -> SessionTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> BrowserTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> KakaoTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> A11yLlmTools.extendSchemas(arr) }
@@ -602,6 +656,7 @@ class McpServer : Service() {
         // app_list / app_launch / intent and speak are host tools the signed core does not know: they must answer before it does.
         AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         SpeakTool.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        SessionTools.call(SessionLogs.root(applicationContext), name, a)?.let { j -> return textResult(j.toString(), !j.optBoolean("ok")) }
         if (name == "a11y_screenshot") return A11yLlmTools.screenshotResult(a)
         A11yLlmTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }

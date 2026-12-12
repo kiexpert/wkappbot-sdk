@@ -225,5 +225,63 @@ core_publish "$V_F" 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 core_expect "a core needing a newer host API is skipped and asks for an APK update" "$(core_check)" '"outcome":"skipped".*update the APK'
 core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" "\"coreVersion\":\"$V_B\""
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
-kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
+# The harness gate rides the signed core (owner order): a core OTA with a NEW rule changes the verdict with no APK reinstall, and a core whose harness
+# throws makes the host fall back to the compiled stub, recorded as verdictSource=fallback.
+gate_call() { # gate_call ID TOOL ARGS -> raw tools/call reply
+  curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":$1,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}" "$URL"
+}
+verdict_row() { # verdict_row TOOLUSEID -> the harness_verdict row for that call, from the most recently written session file
+  local f first client file
+  first="$(mcp_tool session_list '{}' | python3 -c 'import json,sys; s=max(json.load(sys.stdin)["sessions"], key=lambda x: x["modifiedAt"]); print(s["client"]+" "+s["file"])')"
+  client="${first%% *}"; file="${first#* }"
+  mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"maxBytes":262144}))' "$client" "$file")" | python3 -c '
+import json,sys
+want=sys.argv[1]
+rows=[json.loads(l) for l in json.load(sys.stdin)["text"].splitlines() if l.strip()]
+v=[r for r in rows if r.get("subtype")=="harness_verdict" and r.get("toolUseId")==want]
+print(json.dumps(v[-1]) if v else "")' "$1"
+}
+V_G="$(core_ver 6)"; V_H="$(core_ver 7)"
+# core G: B plus a NEW harness rule that blocks speak. The same call that was allowed before is now refused, decided by the core, no APK reinstall.
+G_JS="$CORE_SRV_DIR/g-src.js"; cp "$CORE_B_JS" "$G_JS"
+cat >> "$G_JS" <<'JS'
+var __origDecide = harnessCore.decide;
+harnessCore.version = "core-g-rule";
+harnessCore.decide = function (i) {
+  if (i.tool === "speak") return { verdict: "block", text: "core G rule: speak is blocked", skill: "core-g" };
+  return __origDecide(i);
+};
+JS
+sed -i "s/^CORE_VERSION = .*/CORE_VERSION = \"$V_G\";/" "$G_JS"
+core_publish "$V_G" 1 "$G_JS" "$CORE_KEYS/good.pem"
+core_expect "core G (new harness rule) is signed, verified and switched to" "$(core_check)" "\"outcome\":\"switched\",\"version\":\"$V_G\""
+GATE_G="$(gate_call 5151 speak '{"text":"core G must refuse this"}')"
+printf '%s' "$GATE_G" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "core G rule" in r["content"][0]["text"], r' || { echo "FAIL: the new core rule did not refuse the call: $GATE_G"; exit 1; }
+VG="$(verdict_row 5151)"
+printf '%s' "$VG" | python3 -c 'import json,sys; v=json.loads(sys.stdin.read()); assert v["verdict"]=="block" and v["verdictSource"]=="core" and v["coreVersion"]==sys.argv[1] and v["skill"]=="core-g", v' "$V_G" || { echo "FAIL: verdict row after core G: $VG"; exit 1; }
+echo "PASS: a core OTA changed the gate without reinstalling the APK: refused with verdictSource=core coreVersion=$V_G"
+# core H: signed, loads, but its harness throws -> the host falls back to the compiled stub (which still blocks the test rule).
+H_JS="$CORE_SRV_DIR/h-src.js"; cp "$CORE_B_JS" "$H_JS"
+cat >> "$H_JS" <<'JS'
+core.harness = function () { throw new Error("harness broken on purpose"); };
+JS
+sed -i "s/^CORE_VERSION = .*/CORE_VERSION = \"$V_H\";/" "$H_JS"
+core_publish "$V_H" 1 "$H_JS" "$CORE_KEYS/good.pem"
+core_expect "core H (throwing harness) is switched to" "$(core_check)" "\"outcome\":\"switched\",\"version\":\"$V_H\""
+GATE_H="$(gate_call 5252 speak '{"text":"x","__harness_test_block":true}')"
+printf '%s' "$GATE_H" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r' || { echo "FAIL: the compiled fallback did not refuse: $GATE_H"; exit 1; }
+VH="$(verdict_row 5252)"
+printf '%s' "$VH" | python3 -c 'import json,sys; v=json.loads(sys.stdin.read()); assert v["verdict"]=="block" and v["verdictSource"]=="fallback" and "coreVersion" not in v, v' || { echo "FAIL: fallback verdict row: $VH"; exit 1; }
+echo "PASS: a core whose harness throws falls back to the compiled stub, recorded as verdictSource=fallback"
+# a warn is recorded and the call still runs (the ONE warn: repo or work files in a path Android may purge or replace).
+GATE_W="$(gate_call 5353 saf_write '{"path":"/data/user/0/kr.kivilab.appbot.debug/cache/tmp/proj/a.txt","text":"x"}')"
+VW="$(verdict_row 5353)"
+printf '%s' "$VW" | python3 -c 'import json,sys; v=json.loads(sys.stdin.read()); assert v["verdict"]=="warn" and v["skill"]=="storage-purgeable-path", v' || { echo "FAIL: warn verdict row: $VW ($GATE_W)"; exit 1; }
+printf '%s' "$GATE_W" | grep -q "harness-core test rule" && { echo "FAIL: a warn blocked the call"; exit 1; }
+echo "PASS: a purgeable-path write is warned, recorded, and not blocked"
+# storage: session files live under filesDir/sessions; nothing session-shaped is in cacheDir.
+adb shell run-as $PKG ls files/sessions | grep -q . || { echo "FAIL: no files/sessions"; exit 1; }
+[ -z "$(adb shell run-as $PKG find cache -name '*.jsonl' 2>/dev/null | tr -d '\r')" ] || { echo "FAIL: a jsonl session file is in cacheDir"; exit 1; }
+echo "PASS: session files are under filesDir/sessions and none is in cacheDir"
+kill "$CORE_SRV_PID" 2>/dev/null || true
