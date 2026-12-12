@@ -372,3 +372,13 @@ class DistributionTest {
         assertTrue(Distribution.beginAction()); assertFalse(Distribution.beginAction()); Distribution.endAction(); assertTrue(Distribution.beginAction()); Distribution.endAction()
     }
 }
+
+class BudgetCoreEmbedTest {
+    /** ONE source: the budget block inside the signed core must be exactly services/wksig/src/budget-core.js (run scripts/sync-harness-core.py after editing). */
+    @Test fun coreJsEmbedsTheWorkersBudgetSourceExactly() {
+        val src = java.io.File("../../services/wksig/src/budget-core.js").readText().replace(Regex("(?m)^export "), "").trimEnd('\n')
+        val core = java.io.File("src/main/assets/core/core.js").readText()
+        val block = core.substringAfter("var budgetCore = (function () {\n").substringBefore("\nreturn { budget: budget, version: BUDGET_CORE_VERSION };")
+        assertEquals(src, block)
+    }
+}
