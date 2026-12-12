@@ -60,7 +60,7 @@ export function toolResultRow(ctx, id, result) {
 }
 export const textRow = (ctx, role, text) => ({ ...base(ctx, role), message: { role, content: [{ type: "text", text: redactString(String(text)) }] } });
 // One guard decision (harness-core) recorded next to the call it judged.
-export const verdictRow = (ctx, id, verdict, text, skill) => ({ ...base(ctx, "system"), subtype: "harness_verdict", toolUseId: String(id), verdict, text: redactString(String(text ?? "")), skill: skill ?? null });
+export const verdictRow = (ctx, id, verdict, text, skill, verdictSource, coreVersion) => ({ ...base(ctx, "system"), subtype: "harness_verdict", toolUseId: String(id), verdict, text: redactString(String(text ?? "")), skill: skill ?? null, ...(verdictSource ? { verdictSource } : {}), ...(coreVersion ? { coreVersion } : {}) });
 // A body or prompt carried in a call's arguments is also written as a text block (the ciphertext of a bell message stays ciphertext).
 export const bodyText = args => { for (const k of ["text", "prompt", "body", "message"]) if (typeof args?.[k] === "string" && args[k]) return args[k]; return null; };
 
@@ -73,7 +73,7 @@ export function replay(script, { callerKey, caller, cwd, version, sessionId, ts,
     if (s.op === "init") push(initRow(next(), s.protocolVersion, s.clientInfo));
     else if (s.op === "toolUse") { push(toolUseRow(next(), s.id, s.name, s.args, s.claudeToolUseId)); const b = bodyText(s.args); if (b) push(textRow(next(), "assistant", b)); }
     else if (s.op === "toolResult") push(toolResultRow(next(), s.id, s.result));
-    else if (s.op === "verdict") push(verdictRow(next(), s.id, s.verdict, s.text, s.skill));
+    else if (s.op === "verdict") push(verdictRow(next(), s.id, s.verdict, s.text, s.skill, s.verdictSource, s.coreVersion));
     else if (s.op === "text") push(textRow(next(), s.role, s.text));
   }
   return rows;

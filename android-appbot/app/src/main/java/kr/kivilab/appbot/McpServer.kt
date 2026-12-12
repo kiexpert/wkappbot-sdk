@@ -437,11 +437,11 @@ class McpServer : Service() {
                 else {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
                     // 1. JUDGE FIRST: the guard never depends on the recorder working
-                    val v = HarnessCore.decide(name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
+                    val v = HarnessCore.decide(applicationContext, name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
                     if (name in SessionTools.NAMES) SessionRec({}, {}, v) // reading the log is not logged into the log
                     else SessionRec({
                         runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
-                        if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill) }
+                        if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
                     }, { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
                 }
             }

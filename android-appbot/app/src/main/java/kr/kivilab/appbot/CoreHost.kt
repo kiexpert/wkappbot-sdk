@@ -56,6 +56,12 @@ object CoreHost {
 
     fun callTool(ctx: Context, name: String, argsJson: String): String? = runtime(ctx)?.callTool(name, argsJson)
 
+    /** The active core's harness verdict JSON and that core's version, or null when no core decides. */
+    fun harness(ctx: Context, inputJson: String): Pair<String, String>? {
+        val rt = runtime(ctx) ?: return null
+        return rt.harness(inputJson)?.let { it to rt.bundle.version }
+    }
+
     fun status(ctx: Context): JSONObject {
         val b = runtime(ctx)?.bundle
         return JSONObject()

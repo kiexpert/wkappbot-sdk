@@ -116,9 +116,10 @@ class SessionLog(private val root: File, private val appVersion: String, private
         write(c, sessionId, role, role, JSONArray().put(JSONObject().put("type", "text").put("text", Redact.string(text))))
 
     /** One harness-core guard decision, recorded next to the call it judged. */
-    fun recordVerdict(c: Caller, sessionId: String, rpcId: String, verdict: String, text: String, skill: String?) =
+    fun recordVerdict(c: Caller, sessionId: String, rpcId: String, verdict: String, text: String, skill: String?, verdictSource: String? = null, coreVersion: String? = null) =
         write(c, sessionId, "system", null, null, JSONObject().put("subtype", "harness_verdict").put("toolUseId", rpcId).put("verdict", verdict)
-            .put("text", Redact.string(text)).put("skill", skill ?: JSONObject.NULL))
+            .put("text", Redact.string(text)).put("skill", skill ?: JSONObject.NULL)
+            .also { o -> verdictSource?.let { o.put("verdictSource", it) }; coreVersion?.let { o.put("coreVersion", it) } })
 
     /** The notify body or prompt text of a call, when the tool carries one. */
     private fun bodyText(args: JSONObject): String? = listOf("text", "prompt", "body", "message").firstNotNullOfOrNull { k -> args.optString(k).takeIf { it.isNotEmpty() } }

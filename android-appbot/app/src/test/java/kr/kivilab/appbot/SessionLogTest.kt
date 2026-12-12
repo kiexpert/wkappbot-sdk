@@ -163,7 +163,7 @@ class SessionFixtureTest {
                 "toolUse" -> l.recordToolUse(caller, sid, s.getString("id"), s.getString("name"), s.getJSONObject("args"), s.optString("claudeToolUseId").ifEmpty { null })
                 "toolResult" -> l.recordToolResult(caller, sid, s.getString("id"), s.getJSONObject("result"))
                 "text" -> l.recordText(caller, sid, s.getString("role"), s.getString("text"))
-                "verdict" -> l.recordVerdict(caller, sid, s.getString("id"), s.getString("verdict"), s.getString("text"), s.optString("skill").ifEmpty { null })
+                "verdict" -> l.recordVerdict(caller, sid, s.getString("id"), s.getString("verdict"), s.getString("text"), s.optString("skill").ifEmpty { null }, s.optString("verdictSource").ifEmpty { null }, s.optString("coreVersion").ifEmpty { null })
             }
         }
         val got = File(root, caller.folder + "/" + sid + ".jsonl").readLines().filter { it.isNotBlank() }.map { JSONObject(it) }
@@ -179,11 +179,19 @@ class SessionFixtureTest {
 }
 
 class HarnessCoreTest {
+    /** ONE source: the harness block inside the signed core must be exactly services/wksig/src/harness-core.js (run scripts/sync-harness-core.py after editing). */
+    @Test fun coreJsEmbedsTheWorkersHarnessSourceExactly() {
+        val src = java.io.File("../../services/wksig/src/harness-core.js").readText().replace(Regex("(?m)^export "), "").trimEnd('\n')
+        val core = java.io.File("src/main/assets/core/core.js").readText()
+        val block = core.substringAfter("var harnessCore = (function () {\n").substringBefore("\nreturn { decide: decide, version: HARNESS_CORE_VERSION };")
+        assertEquals(src, block)
+    }
+
     @Test fun stubMatchesTheSharedHarnessFixture() {
         val cases = JSONObject(java.io.File("../../docs/guide/harness-stub-fixture.json").readText()).getJSONArray("cases")
         for (i in 0 until cases.length()) {
             val c = cases.getJSONObject(i); val e = c.getJSONObject("expect")
-            val v = HarnessCore.decide(c.getString("tool"), c.getJSONObject("args"), Caller("t"), emptyList())
+            val v = HarnessCore.fallback(c.getString("tool"), c.getJSONObject("args"))
             assertEquals("case $i", e.getString("verdict"), v.verdict)
             assertEquals("case $i", e.getString("text"), v.text)
             assertEquals("case $i", if (e.isNull("skill")) null else e.getString("skill"), v.skill)
