@@ -679,12 +679,20 @@ class McpServer : Service() {
             if (argv.take(2) == listOf("cdp", "open")) {
                 val route = BrowserOpenRoute.parse(argv)
                 if (route == null || raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String }) {
-                    return textResult("사용법: wkappbot cdp open <http(s) URL> [--tab 0..9 | --new-tab [0..9]] (typed argv)", true)
+                    return textResult("사용법: wkappbot cdp open <http(s) or data:text/html URL> [--tab 0..9 | --new-tab [0..9]] (typed argv)", true)
                 }
                 return runCatching {
                     val result = BrowserController.openCdp(applicationContext, route)
                     textResult(result.toString(), result.has("error"))
                 }.getOrElse { textResult(it.message ?: "브라우저를 열지 못했어요.", true) }
+            }
+            if (argv.firstOrNull() == "cdp" && argv.getOrNull(1) in CdpAdapter.VERBS) {
+                val parsed = CdpAdapter.parse(argv)
+                if (parsed == null || raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String }) {
+                    return textResult(CdpAdapter.USAGE + " (typed argv)", true)
+                }
+                val result = CdpAdapter.run(applicationContext, parsed)
+                return textResult(result.toString(), !result.optBoolean("ok"))
             }
             // App launch changes Android state and must use the Android host that can verify
             // the resulting window. The JS core can return a terminal "unsupported" response.

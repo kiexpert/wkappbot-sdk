@@ -1544,6 +1544,38 @@ EXEC_PY="$(mcp_tool wkappbot_cli '{"args":["exec","python","-c","print(1)"]}')"
 printf '%s' "$EXEC_PY" | grep -q 'not installed on the phone yet' || { echo "FAIL: exec python was not answered unsupported: $EXEC_PY"; exit 1; }
 echo "PASS: exec bash -c runs on the phone, a harness-refused command never starts, script files and python are refused"
 
+# --- CDP seam (owner-approved 2026-12-12): the core's `wkappbot cdp <verb>` resolves to the built-in WebView, data:text/html pages only ---
+CDP_URL='data:text/html,%3Ctitle%3Eseam%3C/title%3E%3Cbutton%20id=b%20onclick=%22document.title=%27clicked%27%22%3Ego%3C/button%3E%3Cinput%20id=i%3E'
+cdp() { mcp_tool wkappbot_cli "$(python3 -c 'import json,sys; print(json.dumps({"args":["cdp"]+sys.argv[1:]}))' "$@")"; }
+cdp_field() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); print(d.get(sys.argv[1]))' "$1"; }
+CDP_OPEN="$(cdp open "$CDP_URL" --tab 2)"
+echo "cdp open data page -> $CDP_OPEN"
+CDP_TITLE=""
+for i in $(seq 1 15); do
+  CDP_TITLE="$(cdp eval document.title --tab 2 | cdp_field result)"
+  [ "$CDP_TITLE" = "seam" ] && break
+  sleep 1
+done
+[ "$CDP_TITLE" = "seam" ] || { echo "FAIL: cdp eval document.title on slot 2 was '$CDP_TITLE', expected seam"; exit 1; }
+cdp click '#b' --tab 2 | cdp_field result | grep -qx clicked || { echo "FAIL: cdp click did not click"; exit 1; }
+[ "$(cdp eval document.title --tab 2 | cdp_field result)" = "clicked" ] || { echo "FAIL: cdp click readback"; exit 1; }
+cdp type '#i' hello seam --tab 2 | cdp_field result | grep -qx typed || { echo "FAIL: cdp type did not type"; exit 1; }
+[ "$(cdp eval "document.getElementById('i').value" --tab 2 | cdp_field result)" = "hello seam" ] || { echo "FAIL: cdp type readback"; exit 1; }
+cdp screenshot --tab 2 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and len(d["pngBase64"]) > 200, str(d)[:200]'
+cdp ports | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["ok"] is True and d["network"] is False, d
+by={p["port"]:p for p in d["ports"]}
+assert by[9222]["slot"] == 2 and by[9222]["dataPage"] is True and by[9222]["tabId"] == "web-2", d
+assert by[9221]["slot"] == 1, d
+print("cdp ports -> " + json.dumps(d["ports"]))'
+[ "$(cdp eval document.title --port 9222 | cdp_field result)" = "clicked" ] || { echo "FAIL: --port 9222 does not address slot 2"; exit 1; }
+# A page that is not data:text/html (the SDK tab on slot 1) is out of reach, and a malformed verb is a usage error.
+cdp eval 1+1 --tab 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "data:text/html" in d["error"], d'
+cdp eval 1+1 --tab 10 | grep -q 'usage: cdp' || { echo "FAIL: --tab 10 was not a usage error"; exit 1; }
+echo "PASS: cdp seam: open/eval/click/type/screenshot on a data page, cdp:<port> mapping, non-data pages refused"
+
 # --- Owner order 2026-12-09: read-only KakaoTalk tools proven on a stand-in app that carries com.kakao.talk (never the real app) ---
 SAF_ST="$(mcp_tool saf_stat '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 echo "saf_stat -> $SAF_ST"
