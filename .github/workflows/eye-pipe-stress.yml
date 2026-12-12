@@ -117,4 +117,8 @@ jobs:
         run: |
           python3 sdk/scripts/qa/eye-pipe-stress-unix.py head/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot ${{ matrix.os }} > "$RUNNER_TEMP/stress.log" 2>&1 || rc=$?
           grep -E '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe hit|large reply)' "$RUNNER_TEMP/stress.log" || true
+          if ! grep -q '^RESULT ' "$RUNNER_TEMP/stress.log"; then
+            echo "HARNESS CRASH (no RESULT line); script traceback tail, paths stripped:"
+            grep -E 'Error|Exception|line [0-9]+, in' "$RUNNER_TEMP/stress.log" | tail -6 | sed -E 's#/[^ "]*/##g' | cut -c1-200
+          fi
           exit "${rc:-0}"
