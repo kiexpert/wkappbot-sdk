@@ -29,7 +29,7 @@ object SessionPull {
     const val MAX_SESSIONS = 100
     private val ID = Regex("^[0-9a-f]{32}~[A-Za-z0-9._:-]{1,128}$")
 
-    fun pull(root: File, baseUrl: String, token: String, http: Http = URL_HTTP): JSONObject {
+    fun pull(root: File, baseUrl: String, token: String, callerKey: String?, http: Http = URL_HTTP): JSONObject {
         val base = baseUrl.trim().trimEnd('/')
         if (!base.startsWith("https://") || token.isBlank()) return JSONObject().put("ok", false).put("error", "invalid_arguments").put("message", "baseUrl must be https:// and token is required")
         val list = http.get("$base/v1/sessions", token)
@@ -41,12 +41,16 @@ object SessionPull {
             val id = s.optString("id")
             if (!ID.matches(id)) { errors.put("bad id"); continue }
             val label = Caller.sanitize("wksig-" + s.optString("label", "unknown"))
-            val sid = Caller.sanitize(id.substringAfter('~'))
+            var sid = Caller.sanitize(id.substringAfter('~'))
             val r = runCatching { http.get("$base/v1/sessions/$id.jsonl", token) }.getOrNull()
             if (r == null || r.first != 200) { errors.put("fetch " + sid + " status " + (r?.first ?: -1)); continue }
             if (r.second.length > MAX_FILE_BYTES) { errors.put("too large $sid"); continue }
             if (!validJsonl(r.second)) { errors.put("not jsonl $sid"); continue }
             val dir = File(root, label).also { it.mkdirs() }
+            // a session file another caller already pulled stays theirs: this caller gets its own copy
+            val owner = File(dir, "$sid.owner")
+            if (callerKey != null && owner.exists() && owner.readText().trim() != callerKey) sid = "$sid-$callerKey"
+            if (callerKey != null) File(dir, "$sid.owner").also { if (!it.exists()) it.writeText(callerKey) }
             val tmp = File(dir, "$sid.jsonl.tmp"); tmp.writeText(r.second)
             if (!tmp.renameTo(File(dir, "$sid.jsonl"))) { File(dir, "$sid.jsonl").delete(); tmp.renameTo(File(dir, "$sid.jsonl")) }
             pulled++; bytes += r.second.length

@@ -434,7 +434,7 @@ class McpServer : Service() {
         val claudeSid = (meta?.optString("claudeSessionId") ?: ci?.optJSONObject("_meta")?.optString("claudeSessionId"))?.takeIf { it.isNotEmpty() && it.length <= 128 }
             ?: ClientSessions.claudeSessionFor(token)
         if (claudeSid != null && method == "initialize") ClientSessions.rememberClaudeSession(token, claudeSid)
-        val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid)
+        val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid, SessionLog.ownerKey(token))
         val claudeToolUseId = meta?.optString("claudeToolUseId")?.takeIf { it.isNotEmpty() } ?: meta?.optString("claudecode/toolUseId")?.takeIf { it.isNotEmpty() }
         val sid = header?.takeIf { it.isNotBlank() } ?: SessionLog.derivedSessionId(token, caller.name)
         val log = SessionLogs.get(applicationContext)
@@ -501,7 +501,7 @@ class McpServer : Service() {
                     AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv)
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
-                    else callTool(name, args, ownerGitOAuth)
+                    else callTool(name, args, ownerGitOAuth, SessionLog.ownerKey(token))
                 lastToolCallError = if (r.optBoolean("isError", false)) {
                     r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
                 } else null
@@ -616,7 +616,7 @@ class McpServer : Service() {
         return textResult(inventory.toString(), inventory.has("error"))
     }
 
-    private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean): JSONObject {
+    private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String): JSONObject {
         if (name == "a11y_windows") {
             if (a.length() != 0) return textResult("a11y_windows takes no arguments", true)
             return windowInventoryResult()
@@ -666,7 +666,7 @@ class McpServer : Service() {
         // app_list / app_launch / intent and speak are host tools the signed core does not know: they must answer before it does.
         AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         SpeakTool.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
-        SessionTools.call(SessionLogs.root(applicationContext), name, a)?.let { j ->
+        SessionTools.call(SessionLogs.root(applicationContext), name, a, callerKey)?.let { j ->
             // session_pull gate:true also starts the app gate with the same pairing (scope gate.answer); gate:false stops it and clears the stored token
             if (name == "session_pull" && a.has("gate")) j.put("gate", if (a.optBoolean("gate")) GateClient.start(applicationContext, a.optString("baseUrl"), a.optString("token")) else GateClient.stop(applicationContext))
             return textResult(j.toString(), !j.optBoolean("ok"))

@@ -8,13 +8,16 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
+private val KEY_A = SessionLog.ownerKey("token-a")
+private val KEY_G = SessionLog.ownerKey("token-g")
+
 class SessionLogTest {
     private lateinit var root: File
     private var t = 1_800_000_000_000L
     @Before fun setUp() { root = Files.createTempDirectory("sessions").toFile() }
     private fun log(max: Long = 5L * 1024 * 1024) = SessionLog(root, "0.1.0", max, clock = { t += 1000; t })
-    private val claudeA = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234)
-    private val gpt = Caller("openai-mcp", "9.0", "com.openai.chatgpt", 10567)
+    private val claudeA = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234, null, KEY_A)
+    private val gpt = Caller("openai-mcp", "9.0", "com.openai.chatgpt", 10567, null, KEY_G)
     private fun rows(f: File) = f.readLines().filter { it.isNotBlank() }.map { JSONObject(it) }
     private fun toolResult(text: String, err: Boolean = false) = JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text))).put("isError", err)
 
@@ -91,13 +94,13 @@ class SessionLogTest {
         val rs = rows(File(root, "com.anthropic.claude/s3.jsonl"))
         assertEquals(3, rs.size)
         for (i in 1 until rs.size) assertEquals(rs[i - 1].getString("uuid"), rs[i].getString("parentUuid"))
-        assertEquals(1, File(root, "com.anthropic.claude").listFiles()!!.size)
+        assertEquals(1, File(root, "com.anthropic.claude").listFiles()!!.count { it.name.endsWith(".jsonl") })
     }
 
     @Test fun rotatesAtTheLimitAndTheChainSurvivesTheRotation() {
         val l = log(max = 600)
         for (i in 1..12) { l.recordToolUse(claudeA, "s4", "$i", "a11y_tree", JSONObject().put("pad", "x".repeat(80))); l.recordToolResult(claudeA, "s4", "$i", toolResult("r$i")) }
-        val dir = File(root, "com.anthropic.claude"); val names = dir.list()!!.sorted()
+        val dir = File(root, "com.anthropic.claude"); val names = dir.list()!!.filter { it.endsWith(".jsonl") }.sorted()
         assertTrue("rotated files $names", names.size >= 3 && "s4.jsonl" in names && "s4.1.jsonl" in names)
         val all = (names.filter { it != "s4.jsonl" }.sortedBy { it.removePrefix("s4.").removeSuffix(".jsonl").toInt() } + "s4.jsonl").flatMap { rows(File(dir, it)) }
         assertEquals(24, all.size) // 12 tool_use rows (no body text key) + 12 tool_result rows
@@ -120,18 +123,18 @@ class SessionLogTest {
     @Test fun sessionToolsListAndPageOwnFilesOnly() {
         val l = log()
         for (i in 1..30) l.recordToolUse(claudeA, "s5", "$i", "a11y_find", JSONObject().put("query", "q$i"))
-        val listing = SessionTools.list(root).getJSONArray("sessions")
+        val listing = SessionTools.list(root, KEY_A).getJSONArray("sessions")
         assertEquals("s5.jsonl", listing.getJSONObject(0).getString("file")); assertEquals("com.anthropic.claude", listing.getJSONObject(0).getString("client"))
         val sb = StringBuilder(); var off = 0L
         do {
-            val p = SessionTools.read(root, JSONObject().put("client", "com.anthropic.claude").put("file", "s5.jsonl").put("offset", off).put("maxBytes", 1024))
+            val p = SessionTools.read(root, callerKey = KEY_A, args = JSONObject().put("client", "com.anthropic.claude").put("file", "s5.jsonl").put("offset", off).put("maxBytes", 1024))
             assertTrue(p.getBoolean("ok")); sb.append(p.getString("text")); off = p.getLong("nextOffset")
             assertTrue("each page ends on a line boundary", p.getString("text").isEmpty() || p.getString("text").endsWith("\n"))
         } while (!p.optBoolean("done"))
         assertEquals(File(root, "com.anthropic.claude/s5.jsonl").readText(), sb.toString())
-        for (bad in listOf("../x", "..", "a/b", ".hidden", "")) assertEquals("invalid_arguments", SessionTools.read(root, JSONObject().put("client", bad).put("file", "s5.jsonl")).getString("error"))
-        assertEquals("invalid_arguments", SessionTools.read(root, JSONObject().put("client", "com.anthropic.claude").put("file", "../../etc/passwd")).getString("error"))
-        assertEquals("not_found", SessionTools.read(root, JSONObject().put("client", "com.anthropic.claude").put("file", "nope.jsonl")).getString("error"))
+        for (bad in listOf("../x", "..", "a/b", ".hidden", "")) assertEquals("invalid_arguments", SessionTools.read(root, callerKey = KEY_A, args = JSONObject().put("client", bad).put("file", "s5.jsonl")).getString("error"))
+        assertEquals("invalid_arguments", SessionTools.read(root, callerKey = KEY_A, args = JSONObject().put("client", "com.anthropic.claude").put("file", "../../etc/passwd")).getString("error"))
+        assertEquals("not_found", SessionTools.read(root, callerKey = KEY_A, args = JSONObject().put("client", "com.anthropic.claude").put("file", "nope.jsonl")).getString("error"))
     }
 
     @Test fun derivedSessionIdIsStablePerTokenAndClientAndDistinctAcrossThem() {
@@ -139,6 +142,71 @@ class SessionLogTest {
         assertNotEquals(a, SessionLog.derivedSessionId("tok2", "claude")); assertNotEquals(a, SessionLog.derivedSessionId("tok1", "gpt"))
         assertTrue(a.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")))
         assertFalse("the token itself is never in the id", a.contains("tok1"))
+    }
+
+    // ---- scoping: a caller sees only the session files its own authenticated token wrote or pulled ----
+    private fun rd(key: String?, client: String, file: String) = SessionTools.read(root, JSONObject().put("client", client).put("file", file), key)
+
+    @Test fun anotherCallerNeitherListsNorReadsMySessionsAndTheAnswerLooksMissing() {
+        val l = log()
+        l.recordToolUse(claudeA, "mine", "1", "a11y_find", JSONObject().put("query", "q"))
+        assertEquals(1, SessionTools.list(root, KEY_A).getJSONArray("sessions").length())
+        assertEquals(0, SessionTools.list(root, KEY_G).getJSONArray("sessions").length())
+        assertEquals(0, SessionTools.list(root, null).getJSONArray("sessions").length())
+        assertTrue(rd(KEY_A, "com.anthropic.claude", "mine.jsonl").getBoolean("ok"))
+        val foreign = rd(KEY_G, "com.anthropic.claude", "mine.jsonl"); val missing = rd(KEY_G, "com.anthropic.claude", "nope.jsonl")
+        assertEquals("a foreign file answers exactly like a missing one", missing.toString(), foreign.toString())
+        assertEquals("not_found", rd(null, "com.anthropic.claude", "mine.jsonl").getString("error"))
+    }
+
+    @Test fun aFileWithNoOwnerSidecarIsHiddenFromEveryone() {
+        File(root, "legacy").mkdirs(); File(root, "legacy/old.jsonl").writeText("{}\n")
+        assertEquals(0, SessionTools.list(root, KEY_A).getJSONArray("sessions").length())
+        assertEquals("not_found", rd(KEY_A, "legacy", "old.jsonl").getString("error"))
+        File(root, "legacy/old.owner").writeText("someone-else")
+        assertEquals("not_found", rd(KEY_A, "legacy", "old.jsonl").getString("error"))
+    }
+
+    @Test fun rotatedFilesShareTheirOwnerAndTheSameIdOfAnotherCallerGetsItsOwnFile() {
+        val l = log(600)
+        for (i in 1..12) { l.recordToolUse(claudeA, "s9", "$i", "a11y_find", JSONObject().put("query", "q$i")) }
+        val mine = SessionTools.list(root, KEY_A).getJSONArray("sessions")
+        assertTrue("rotated files are all mine", mine.length() >= 3)
+        assertEquals(0, SessionTools.list(root, KEY_G).getJSONArray("sessions").length())
+        // another caller in the SAME folder using the SAME session id never appends to my file
+        val sameFolderOther = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234, null, KEY_G)
+        val before = File(root, "com.anthropic.claude/s9.jsonl").length()
+        log().recordToolUse(sameFolderOther, "s9", "1", "speak", JSONObject().put("text", "x"))
+        assertEquals(before, File(root, "com.anthropic.claude/s9.jsonl").length())
+        val theirs = SessionTools.list(root, KEY_G).getJSONArray("sessions")
+        assertEquals(1, theirs.length()); assertEquals("s9-$KEY_G.jsonl", theirs.getJSONObject(0).getString("file"))
+        assertEquals("not_found", rd(KEY_A, "com.anthropic.claude", "s9-$KEY_G.jsonl").getString("error"))
+    }
+
+    @Test fun aForeignCallersRotatedFilesNeverLeakToTheFirstOwner() {
+        val l = log(600)
+        l.recordToolUse(claudeA, "s9", "0", "a11y_find", JSONObject().put("query", "mine"))
+        val before = SessionTools.list(root, KEY_A).getJSONArray("sessions").length()
+        val foreign = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234, null, KEY_G)
+        for (i in 1..12) l.recordToolUse(foreign, "s9", "$i", "a11y_find", JSONObject().put("query", "theirs-$i"))
+        assertEquals("the first owner's listing does not grow", before, SessionTools.list(root, KEY_A).getJSONArray("sessions").length())
+        val theirs = SessionTools.list(root, KEY_G).getJSONArray("sessions")
+        assertTrue("the foreign caller rotated", theirs.length() >= 3)
+        for (i in 0 until theirs.length()) {
+            val f = theirs.getJSONObject(i).getString("file")
+            assertTrue("foreign file $f is named from the effective id", f.startsWith("s9-$KEY_G"))
+            assertEquals("not_found", rd(KEY_A, "com.anthropic.claude", f).getString("error"))
+        }
+        for (i in 0 until SessionTools.list(root, KEY_A).getJSONArray("sessions").length()) {
+            val f = SessionTools.list(root, KEY_A).getJSONArray("sessions").getJSONObject(i).getString("file")
+            assertFalse("first owner lists only its own files", f.contains(KEY_G))
+        }
+    }
+
+    @Test fun ownerKeyIsOneWayAndDiffersPerToken() {
+        assertNotEquals(SessionLog.ownerKey("a"), SessionLog.ownerKey("b"))
+        assertEquals(16, SessionLog.ownerKey("a").length)
+        assertFalse(SessionLog.ownerKey("token-a").contains("token-a"))
     }
 }
 
@@ -213,22 +281,34 @@ class SessionPullTest {
     @Test fun pullsWorkerSessionsIntoALabelFolderAndReplacesThemOnRepeat() {
         val root = Files.createTempDirectory("pull").toFile()
         val files = mapOf("$pid~s1" to row("s1") + row("s1"))
-        val r = SessionPull.pull(root, "https://wksig.example/", "tok", fake(files))
+        val r = SessionPull.pull(root, "https://wksig.example/", "tok", KEY_A, fake(files))
         assertTrue(r.toString(), r.getBoolean("ok")); assertEquals(1, r.getInt("pulled"))
         val f = File(root, "wksig-claude/s1.jsonl"); assertTrue(f.isFile); assertEquals(2, f.readLines().size)
-        SessionPull.pull(root, "https://wksig.example", "tok", fake(mapOf("$pid~s1" to row("s1") + row("s1") + row("s1"))))
+        SessionPull.pull(root, "https://wksig.example", "tok", KEY_A, fake(mapOf("$pid~s1" to row("s1") + row("s1") + row("s1"))))
         assertEquals(3, f.readLines().size) // replaced, not appended: the Worker file is the whole session
-        assertTrue(SessionTools.list(root).getJSONArray("sessions").getJSONObject(0).getString("client") == "wksig-claude")
+        assertTrue(SessionTools.list(root, KEY_A).getJSONArray("sessions").getJSONObject(0).getString("client") == "wksig-claude")
     }
 
     @Test fun refusesPlainHttpBlankTokenBadStatusAndNonJsonl() {
         val root = Files.createTempDirectory("pull2").toFile()
-        assertEquals("invalid_arguments", SessionPull.pull(root, "http://x", "tok", fake(emptyMap())).getString("error"))
-        assertEquals("invalid_arguments", SessionPull.pull(root, "https://x", " ", fake(emptyMap())).getString("error"))
-        assertEquals("list_failed", SessionPull.pull(root, "https://x", "tok", fake(emptyMap(), 401)).getString("error"))
-        val r = SessionPull.pull(root, "https://x", "tok", fake(mapOf("$pid~bad" to "not json\n", "../evil~x" to row("x"))))
+        assertEquals("invalid_arguments", SessionPull.pull(root, "http://x", "tok", KEY_A, fake(emptyMap())).getString("error"))
+        assertEquals("invalid_arguments", SessionPull.pull(root, "https://x", " ", KEY_A, fake(emptyMap())).getString("error"))
+        assertEquals("list_failed", SessionPull.pull(root, "https://x", "tok", KEY_A, fake(emptyMap(), 401)).getString("error"))
+        val r = SessionPull.pull(root, "https://x", "tok", KEY_A, fake(mapOf("$pid~bad" to "not json\n", "../evil~x" to row("x"))))
         assertEquals(0, r.getInt("pulled")); assertEquals(2, r.getJSONArray("errors").length())
         assertFalse(File(root, "wksig-claude/bad.jsonl").exists())
+    }
+
+    @Test fun pulledFilesBelongToThePullingCallerOnly() {
+        val root2 = Files.createTempDirectory("pull3").toFile()
+        val files = mapOf("$pid~s1" to row("s1"))
+        SessionPull.pull(root2, "https://wksig.example", "tok", KEY_A, fake(files))
+        assertEquals(1, SessionTools.list(root2, KEY_A).getJSONArray("sessions").length())
+        assertEquals(0, SessionTools.list(root2, KEY_G).getJSONArray("sessions").length())
+        // a second caller pulling the same Worker session gets a copy of its own, and cannot overwrite mine
+        SessionPull.pull(root2, "https://wksig.example", "tok", KEY_G, fake(mapOf("$pid~s1" to row("s1") + row("s1"))))
+        assertEquals(1, File(root2, "wksig-claude/s1.jsonl").readLines().size)
+        assertEquals(1, SessionTools.list(root2, KEY_G).getJSONArray("sessions").length())
     }
 }
 
