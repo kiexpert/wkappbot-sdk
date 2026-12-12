@@ -122,9 +122,12 @@
     <string name="checklist_item6_label">6단계: 다른 앱 위에 표시 허용</string>
     <string name="checklist_item6_hint">업데이트 뒤 앱이 알림 없이 스스로 다시 열리려면 필요해요.</string>
     <string name="checklist_item6_button">표시 허용 설정 열기</string>
-    <string name="home_status_connected">AI와 연결되어 있어요</string>
-    <string name="home_status_waiting">AI 연결을 기다리는 중이에요</string>
-    <string name="home_status_no_ai">아직 연결된 AI가 없어요</string>
+    <string name="home_status_needs_setup">앱봇을 준비해 주세요</string>
+    <string name="home_status_setup_detail">아래에서 먼저 해야 할 일을 확인할 수 있어요.</string>
+    <string name="home_status_ready">앱봇 서비스가 준비됐어요</string>
+    <string name="home_status_waiting">AI가 연결되면 여기에 이름이 표시돼요.</string>
+    <string name="home_status_ai_name">%1$s 님</string>
+    <string name="home_status_connected_detail">%1$s이 접속했어요.</string>
     <string name="home_needs_title">아래 설정이 필요해요</string>
     <string name="home_all_set">필요한 설정이 모두 끝났어요</string>
     <string name="home_advanced_open">고급 설정 열기</string>
