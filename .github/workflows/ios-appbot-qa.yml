@@ -1,0 +1,69 @@
+name: ios-appbot-qa
+# Builds the iOS AppBot (SwiftUI app with a loopback MCP server) on macOS, launches it in an iPhone simulator and runs a
+# RED/GREEN smoke against it through the simulator's shared loopback. Prints a per-step timing table (any step over 3 min is flagged).
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['ios-appbot/**', '.github/workflows/ios-appbot-qa.yml']
+  pull_request:
+    paths: ['ios-appbot/**', '.github/workflows/ios-appbot-qa.yml']
+permissions:
+  contents: read
+concurrency:
+  group: ios-appbot-qa-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    env:
+      DERIVED: ${{ github.workspace }}/derived
+      APPBOT_PORT: '8765'
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Cache Xcode build products
+        uses: actions/cache@v4
+        with:
+          path: derived
+          key: ios-appbot-derived-${{ runner.os }}-${{ hashFiles('ios-appbot/**') }}
+          restore-keys: ios-appbot-derived-${{ runner.os }}-
+      - name: Parity table check (swiftc, no simulator)
+        run: |
+          source ios-appbot/scripts/timing.sh
+          timed "parity check" bash -c 'swiftc ios-appbot/AppBot/Parity.swift ios-appbot/tests/ParityCheck.swift -o "$RUNNER_TEMP/parity-check" 2>&1 | tail -5; "$RUNNER_TEMP/parity-check"'
+      - name: Generate the project
+        run: |
+          source ios-appbot/scripts/timing.sh
+          timed "xcodegen install" bash -c 'command -v xcodegen >/dev/null || brew install xcodegen >/dev/null 2>&1'
+          timed "xcodegen generate" bash -c 'cd ios-appbot && xcodegen generate'
+      - name: Build for the simulator
+        run: |
+          source ios-appbot/scripts/timing.sh
+          timed "xcodebuild" bash -c 'cd ios-appbot && xcodebuild -project AppBot.xcodeproj -scheme AppBot -configuration Debug -sdk iphonesimulator -destination "generic/platform=iOS Simulator" -derivedDataPath "$DERIVED" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/xcodebuild.log" 2>&1; rc=$?; grep -E "error:|BUILD (SUCCEEDED|FAILED)" "$RUNNER_TEMP/xcodebuild.log" | head -20; exit $rc'
+      - name: Boot a simulator and launch AppBot
+        run: |
+          source ios-appbot/scripts/timing.sh
+          device="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r,ds in d.items() if "iOS-" in r for x in ds if "iPhone" in x["name"]))')"
+          echo "WK_SIM=$device" >> "$GITHUB_ENV"
+          timed "simulator boot" bash -c "xcrun simctl boot $device 2>/dev/null; xcrun simctl bootstatus $device -b > /dev/null"
+          app="$DERIVED/Build/Products/Debug-iphonesimulator/AppBot.app"
+          timed "install" xcrun simctl install "$device" "$app"
+          export SIMCTL_CHILD_APPBOT_PORT="$APPBOT_PORT"
+          timed "launch" xcrun simctl launch "$device" kr.kivilab.appbot.ios
+      - name: Smoke (RED/GREEN)
+        run: |
+          source ios-appbot/scripts/timing.sh
+          timed "smoke" ios-appbot/scripts/smoke.sh "$APPBOT_PORT"
+      - name: Step timing table
+        if: ${{ !cancelled() }}
+        run: |
+          source ios-appbot/scripts/timing.sh
+          timing_table | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Simulator screenshot
+        if: ${{ !cancelled() }}
+        run: xcrun simctl io "$WK_SIM" screenshot appbot-ios.png || true
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: ios-appbot-screenshot, path: appbot-ios.png, if-no-files-found: ignore, retention-days: 7 }
