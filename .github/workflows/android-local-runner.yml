@@ -35,7 +35,7 @@ jobs:
       - name: Build the debug AppBot and the guarded core instrumentation
         env:
           WK_ANDROID_CORE_GUARD_PROOF: "1"
-        run: gradle -p android-appbot :app:assembleDebug :app:assembleDebugAndroidTest
+        run: gradle -p android-appbot :app:assembleDebug :app:assembleDebugAndroidTest :kakao-fixture:assembleDebug
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
