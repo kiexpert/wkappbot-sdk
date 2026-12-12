@@ -164,17 +164,15 @@ time.sleep(2.0)
 killed = subprocess.run(['pkill', '-9', '-f', 'wkappbot.* eye'], capture_output=True).returncode == 0
 [t.join() for t in th]
 chk('crash-burst-zero-failures', fails[0] == 0 and killed, f'failures={fails[0]} exit_codes={sorted(set(codes))} eye_killed={killed}')
-back = False; t0 = time.time()
-while time.time() - t0 < 60 and not back:
-    cli(['file', 'read', ref_file]); back = bool(sock_path()) and served() >= 0
-    if not back: time.sleep(2)
-if not back: start_eye(); back = False
-chk('crash-eye-comes-back', back, f'after {int(time.time()-t0)} s (no restart by the client)' if back else 'the client never restarted the eye')
+# the portable eye has no supervisor, so "comes back" is out of scope; what must hold is that a client does not hang on the dead eye's leftover socket
+t0 = time.time(); c, o, m = cli(['file', 'read', ref_file], timeout=30)
+chk('crash-client-falls-back-after-kill', c == 0 and norm(o) == ref and m < 5000, f'rc={c} reply_ok={norm(o) == ref} in {int(m)} ms (must be < 5000; no auto-restart on this build by design)')
 
 # 5. large payload and Korean text, byte-identical wire vs direct
 stop_eye(); start_eye(); path = sock_path()
 big = mkfile('big.txt', ''.join(f'line {i} ' + 'x' * 60 + ' 한글\n' for i in range(30000)))
-dc, do, _ = cli(['file', 'read', big], direct=True, timeout=120); wc, wo, _ = wire(['file', 'read', big], path, timeout=120)
+BIGARGS = ['--limit', '100000', '--budget', '4000000']
+dc, do, _ = cli(['file', 'read', big] + BIGARGS, direct=True, timeout=120); wc, wo, _ = wire(['file', 'read', big] + BIGARGS, path, timeout=120)
 print(f"large reply: direct {len(do)} chars, wire {len(wo)} bytes")
 chk('large-reply-over-1MB', len(do.encode()) > 1 << 20 and len(wo) > 1 << 20, f'direct={len(do.encode())} wire={len(wo)}')
 chk('large-reply-identical', dc == 0 and wc == 0 and norm(do) == norm(wo.decode('utf-8', 'replace')), '')

@@ -112,8 +112,8 @@ $dir = Join-Path $env:RUNNER_TEMP 'pipe-stress'; New-Item -ItemType Directory -F
 $big = Join-Path $dir 'big.txt'
 $sb = [System.Text.StringBuilder]::new(); 1..30000 | ForEach-Object { [void]$sb.AppendLine("line $_ " + ('x' * 60) + ' 한글') }
 [System.IO.File]::WriteAllText($big, $sb.ToString(), [System.Text.UTF8Encoding]::new($false))
-$d1 = Invoke-L $w @('file', 'read', $big, '--only-core') 120000
-$p1 = Invoke-L $w @('file', 'read', $big) 120000
+$d1 = Invoke-L $w @('file', 'read', $big, '--limit', '100000', '--budget', '4000000', '--only-core') 120000
+$p1 = Invoke-L $w @('file', 'read', $big, '--limit', '100000', '--budget', '4000000') 120000
 Write-Host ("large reply: direct {0} bytes (rc {1}), pipe {2} bytes (rc {3}, route {4})" -f $d1.bytes.Length, $d1.rc, $p1.bytes.Length, $p1.rc, $p1.route)
 Chk 'large-reply-over-1MB' ($d1.bytes.Length -gt 1MB -and $p1.bytes.Length -gt 1MB) "direct=$($d1.bytes.Length) pipe=$($p1.bytes.Length)"
 Chk 'large-reply-identical' ((Get-ReplyHash $d1.bytes) -eq (Get-ReplyHash $p1.bytes) -and -not $p1.hang) "route=$($p1.route)"
