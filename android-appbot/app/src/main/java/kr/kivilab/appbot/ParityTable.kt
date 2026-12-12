@@ -1,0 +1,41 @@
+package kr.kivilab.appbot
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * Desktop-parity table shown in tools/list (`result._meta["wkappbot/parity"]`): for every desktop wkappbot family
+ * what the phone offers and, for each gap, the reason. Status is "full", "partial" or "none". Keep it honest:
+ * a gap that is only "not built yet" says so.
+ */
+object ParityTable {
+    private fun row(family: String, status: String, android: List<String>, reason: String) = JSONObject()
+        .put("family", family).put("status", status).put("androidTools", JSONArray(android)).put("reason", reason)
+
+    val ROWS: List<JSONObject> = listOf(
+        row("a11y", "partial",
+            listOf("a11y_snapshot", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "a11y_scroll_to", "a11y_wait",
+                "a11y_windows", "a11y_window_tree", "a11y_tap", "a11y_long_press", "a11y_swipe", "global_action", "ime_type", "ime_key", "ime_action"),
+            "Every verb targets a package, windowId or displayId. Gaps: coordinate gestures (a11y_tap by x,y, a11y_swipe) answer gestures_disabled until canPerformGestures is enabled; no OCR (take a11y_screenshot and read it client-side); no window move/resize/maximize (Android accessibility cannot move another app's window)."),
+        row("file", "partial", listOf("saf_grant", "saf_list", "saf_read", "saf_write", "saf_stat", "saf_revoke"),
+            "Scoped storage: only folders the owner grants through the system picker (Documents, Download); text read is capped at 256 KiB; no grep, glob, edit or undo verbs."),
+        row("skill", "partial", listOf("wkappbot_cli"),
+            "skill search/read/list is answered by the public gateway (/skills/mcp); there is no on-phone skill authoring or edit, skills are authored in the repository."),
+        row("speak", "none", emptyList(),
+            "Not built yet: Android TextToSpeech is available to the app but no MCP tool wraps it."),
+        row("screenshot", "full", listOf("a11y_screenshot", "browser_screenshot"),
+            "a11y_screenshot captures any display or one window (Android 11+, secure windows come back blank); browser_screenshot captures the in-app browser."),
+        row("clipboard", "none", emptyList(),
+            "Android 10+ lets only the foreground app or the default keyboard read the clipboard; a background accessibility service cannot, so no tool is offered."),
+        row("notification", "partial", listOf("perm_status", "perm_request", "global_action"),
+            "The notification permission can be checked and requested, and global_action opens the shade; reading other apps' notifications needs a NotificationListenerService the owner has not enabled."),
+        row("app launch", "full", listOf("app_list", "app_launch"),
+            "Launches an app by package or unique label and verifies its foreground window; only apps this uid may start."),
+        row("intent", "full", listOf("intent"),
+            "Fires a generic intent (action, data URI, string extras); only intents Android lets this app start without a permission it lacks."),
+        row("settings", "partial", listOf("app_launch", "intent", "perm_request", "open_portal"),
+            "Opens settings pages (android.settings.* intents) and requests runtime permissions; it cannot change system settings itself (that needs WRITE_SECURE_SETTINGS, granted only over adb)."),
+    )
+
+    fun json(): JSONArray = JSONArray().also { arr -> ROWS.forEach { arr.put(it) } }
+}
