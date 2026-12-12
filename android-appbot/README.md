@@ -436,3 +436,7 @@ A ref is the child-index path from the window root (`0.3.1`). It names a positio
 ## speak
 
 `speak {text, language?, rate?, wait?, stop?}` reads text aloud through the phone's text-to-speech engine (no permission; at most the engine's own limit, reported as `maxCharacters`). With `wait` (default) it returns when the speech has finished; `stop` silences it. The answer carries the character count, never the text. A phone without a usable engine answers `no_engine`.
+
+## Real-phone suite
+
+`android-appbot/scripts/phone-suite.sh` runs the read-only a11y cases against a REAL phone's AppBot MCP endpoint (`APPBOT_URL`, `APPBOT_TOKEN` from the environment of whoever runs it; no secret lives in the repo and none in Actions) and prints one PASS/FAIL/SLOW line with the latency per case, then `RESULT n/m`. With `SKIP_AD_WAIT=<seconds>` it also waits for a REAL YouTube ad to be skipped (play a video with ads first; it reports the press-count change from `/health`). It only reads the screen and scrolls once; it never types, taps or launches anything. Without the two variables it prints SKIP and exits 0 (so the generic script self-test passes).
