@@ -29,6 +29,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import kr.kivilab.appbot.ui.AiNotificationsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
 import kr.kivilab.appbot.ui.HomeScreen
@@ -40,7 +41,7 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
-    private enum class Screen { CONSENT, HOME, SETTINGS }
+    private enum class Screen { CONSENT, HOME, SETTINGS, AI_NOTIFICATIONS }
 
     companion object {
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
@@ -144,8 +145,10 @@ class MainActivity : ComponentActivity() {
                             onReviewConsent = { screen = Screen.CONSENT },
                             onOpenSettings = { screen = Screen.SETTINGS },
                         )
+                        Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(onBack = { screen = Screen.SETTINGS })
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = { screen = Screen.HOME },
+                            onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },
                             chatGptPairingCode = chatGptPairingCode,
                             chatGptPairingSeconds = chatGptPairingSeconds,
                             onGenerateChatGptCode = ::generateChatGptCode,

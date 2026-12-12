@@ -1,18 +1,26 @@
 package kr.kivilab.appbot.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +42,27 @@ internal class AiNotificationDraft {
     var peerId by mutableStateOf<String?>(null)
     var text by mutableStateOf("")
     var result by mutableStateOf<AiMailbox.Result?>(null)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AiNotificationsScreen(onBack: () -> Unit) {
+    val draft = remember { AiNotificationDraft() }
+    BackHandler(onBack = onBack)
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(stringResource(R.string.ai_notify_title)) },
+            navigationIcon = {
+                TextButton(onClick = onBack, modifier = Modifier.testTag("ai_notification_back")) {
+                    Text(stringResource(R.string.settings_back))
+                }
+            },
+        )
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            AiNotificationCard(draft)
+        }
+    }
 }
 
 @Composable

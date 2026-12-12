@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -62,6 +61,7 @@ data class SessionUi(
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenAiNotifications: () -> Unit,
     chatGptPairingCode: String?,
     chatGptPairingSeconds: Long,
     onGenerateChatGptCode: () -> Unit,
@@ -91,11 +91,15 @@ fun SettingsScreen(
     onInstallUpdate: () -> Unit,
     onRecheckUpdate: () -> Unit,
 ) {
-    val aiDraft = remember { AiNotificationDraft() }
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
+                actions = {
+                    TextButton(onClick = onOpenAiNotifications, modifier = Modifier.testTag("settings_ai_notifications_button")) {
+                        Text(stringResource(R.string.ai_notify_title))
+                    }
+                },
                 navigationIcon = {
                     TextButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
                         Text(stringResource(R.string.settings_back))
@@ -121,7 +125,6 @@ fun SettingsScreen(
             } else {
                 items(sessions) { SessionCard(it) }
             }
-            item { AiNotificationCard(aiDraft) }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
             item {
                 VideoAdCard(
@@ -235,18 +238,6 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String) {
 private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit,
                       onRevokeToken: (TokenUi) -> Unit, onRotateToken: (TokenUi) -> Unit) {
     var confirmRotate by remember(entry.token) { mutableStateOf(false) }
-    if (confirmRotate) AlertDialog(
-        onDismissRequest = { confirmRotate = false },
-        title = { Text(stringResource(R.string.ai_pairing_rotate)) },
-        text = { Text(stringResource(R.string.ai_pairing_rotate_detail)) },
-        confirmButton = {
-            TextButton(onClick = { confirmRotate = false; onRotateToken(entry) },
-                modifier = Modifier.testTag("token_rotate_confirm")) {
-                Text(stringResource(R.string.ai_pairing_rotate))
-            }
-        },
-        dismissButton = { TextButton(onClick = { confirmRotate = false }) { Text(stringResource(android.R.string.cancel)) } },
-    )
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(entry.name, style = MaterialTheme.typography.titleMedium)
@@ -261,6 +252,18 @@ private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi)
                 if (canRevoke) {
                     TextButton(onClick = { onRevokeToken(entry) }, modifier = Modifier.testTag("token_revoke_${entry.name}")) {
                         Text(stringResource(R.string.settings_token_revoke))
+                    }
+                }
+            }
+            if (confirmRotate) {
+                Text(stringResource(R.string.ai_pairing_rotate_detail))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { confirmRotate = false; onRotateToken(entry) },
+                        modifier = Modifier.testTag("token_rotate_confirm_${entry.name}")) {
+                        Text(stringResource(R.string.ai_pairing_rotate))
+                    }
+                    TextButton(onClick = { confirmRotate = false }) {
+                        Text(stringResource(android.R.string.cancel))
                     }
                 }
             }

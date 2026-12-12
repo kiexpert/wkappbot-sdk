@@ -860,17 +860,18 @@ notify_smoke() {
   APPBOT_TEST_SENDER="$TOKEN" APPBOT_TEST_RECEIVER="$TOKEN2" python3 android-appbot/scripts/ai-notification-smoke.py "$@"
 }
 notify_smoke
-AI_PICKER_FOUND=""
-for i in $(seq 1 7); do
-  if tap_by_resid "ai_notification_recipient"; then AI_PICKER_FOUND=1; break; fi
-  adb shell input swipe 540 1820 540 650 280
-done
-[ -n "$AI_PICKER_FOUND" ] || { echo "FAIL: AI notification recipient picker not found"; exit 1; }
+tap_by_resid_required "settings_ai_notifications_button"
 notify_smoke ui-ready
+tap_by_resid_required "ai_notification_recipient"
 tap_if_present "proof-second · 수신 가능" || { echo "FAIL: paired receiver not selectable in Settings"; exit 1; }
-tap_by_resid_required "ai_notification_text"
+AI_FIELD_FOUND=""
+for i in $(seq 1 6); do
+  if tap_by_resid "ai_notification_text"; then AI_FIELD_FOUND=1; break; fi
+  sleep 1
+done
+[ -n "$AI_FIELD_FOUND" ] || { echo "FAIL: notification text field missing on its own screen"; exit 1; }
 adb shell input text "android-ui-fixture"
-adb shell input keyevent 4
+if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then adb shell input keyevent 4; fi
 # The text field can be the last visible item after IME resize. Probe bounds of the
 # exact enabled Compose button and move the LazyColumn only when it is not visible.
 AI_SEND_FOUND=""
@@ -908,86 +909,19 @@ done
 [ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the receipt"; exit 1; }
 
 PAIRING_BEFORE="$(notify_smoke pairing-id)"
-# Compose AlertDialog has a separate Android window: testTagsAsResourceId on the
-# Activity does not always apply there. Match the unique dialog explanation and
-# its actual clickable confirmation, rather than relying on the Activity tag.
-cat > "$RUNNER_TEMP/ai-rotation-ui.py" <<'PY'
-import re
-import sys
-import xml.etree.ElementTree as ET
-
-root = ET.parse("ui.xml").getroot()
-parents = {child: node for node in root.iter() for child in node}
-nodes = list(root.iter("node"))
-
-def present_coords(node):
-    if node.get("enabled") != "true" or node.get("clickable") != "true":
-        return None
-    bounds = list(map(int, re.findall(r"\d+", node.get("bounds", ""))))
-    if len(bounds) != 4:
-        return None
-    l, t, r, b = bounds
-    if r - l >= 24 and b - t >= 24:
-        return f"{(l+r)//2} {(t+b)//2}"
-    return None
-
-def confirm_in_dialog():
-    for n in nodes:
-        if n.get("resource-id") == "token_rotate_confirm":
-            hit = present_coords(n)
-            if hit:
-                return hit
-    description = next((n for n in nodes if "이전 키로는 접속할 수 없어요" in n.get("text", "")), None)
-    scope = parents.get(description)
-    while scope is not None:
-        for n in scope.iter("node"):
-            if n.get("text") != "연결 키 바꾸기":
-                continue
-            chosen = n
-            while chosen is not scope:
-                hit = present_coords(chosen)
-                if hit:
-                    return hit
-                chosen = parents.get(chosen, scope)
-        scope = parents.get(scope)
-    return None
-
-mode = sys.argv[1]
-if mode == "open":
-    result = next((p for n in nodes if n.get("resource-id") == "token_rotate_proof-second"
-                   and (p := present_coords(n))), None)
-else:
-    result = confirm_in_dialog()
-if result:
-    print(result)
-PY
-read_rotation_ui() {
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1
-  python3 "$RUNNER_TEMP/ai-rotation-ui.py" "$1"
-}
+tap_by_resid_required "ai_notification_back"
 ROTATE_FOUND=""
-for i in $(seq 1 10); do
-  ROTATE_COORDS="$(read_rotation_ui open)"
-  if [ -n "$ROTATE_COORDS" ]; then
-    adb shell input tap $ROTATE_COORDS
-    ROTATE_FOUND=1
-    break
-  fi
-  adb shell input swipe 540 850 540 1500 280
+for i in $(seq 1 12); do
+  if tap_by_resid "token_rotate_proof-second"; then ROTATE_FOUND=1; break; fi
+  adb shell input swipe 540 1570 540 850 280
 done
 [ -n "$ROTATE_FOUND" ] || { echo "FAIL: named credential rotation control not visible"; exit 1; }
 CONFIRM_FOUND=""
-for i in $(seq 1 5); do
-  CONFIRM_COORDS="$(read_rotation_ui confirm)"
-  if [ -n "$CONFIRM_COORDS" ]; then
-    adb shell input tap $CONFIRM_COORDS
-    CONFIRM_FOUND=1
-    break
-  fi
-  sleep 1
+for i in $(seq 1 6); do
+  if tap_by_resid "token_rotate_confirm_proof-second"; then CONFIRM_FOUND=1; break; fi
+  adb shell input swipe 540 1540 540 1220 250
 done
-[ -n "$CONFIRM_FOUND" ] || { echo "FAIL: named credential rotation confirmation dialog absent"; exit 1; }
+[ -n "$CONFIRM_FOUND" ] || { echo "FAIL: named credential rotation confirmation absent"; exit 1; }
 ROTATED_CODE=""
 for i in $(seq 1 8); do
   ROTATED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" --data "$INIT_BODY" "$URL")"
