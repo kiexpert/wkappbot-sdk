@@ -22,9 +22,18 @@ jobs:
       - name: SDK launcher from main (arm a)
         uses: actions/checkout@v4
         with: { ref: main, path: sdk-main, persist-credentials: false }
-      - name: SDK launcher with the bounded slow-pipe wait, PR 867 (arm b)
+      - name: SDK main with PR 867 (bounded slow-pipe wait) merged on top (arm b)
         uses: actions/checkout@v4
-        with: { ref: fix/eye-pipe-silent-server-1211b, path: sdk-pr, persist-credentials: false }
+        with: { ref: main, path: sdk-pr, fetch-depth: 0, persist-credentials: false }
+      - name: Merge PR 867 into arm b and print the exact shas
+        shell: bash
+        working-directory: sdk-pr
+        run: |
+          git config user.email relay@example.invalid && git config user.name relay
+          git fetch -q origin fix/eye-pipe-silent-server-1211b
+          echo "ARM-A main: $(git rev-parse --short=10 HEAD)"
+          git merge --no-edit -q FETCH_HEAD
+          echo "ARM-B merge sha: $(git rev-parse --short=10 HEAD) (main $(git rev-parse --short=10 HEAD^1) + PR 867 head $(git rev-parse --short=10 HEAD^2))"
       - name: WKAppBot 263 head 2df75fbf (script) and main 3abce70b (core) (plain git, token masked)
         shell: bash
         env:
@@ -55,11 +64,11 @@ jobs:
           $rc = $LASTEXITCODE
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT)|route|fallback|launcher absent' } | ForEach-Object { Write-Host ('A ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
           Write-Host "A rc=$rc"
-      - name: (b) -Label sdk-pr
+      - name: (b) -Label sdk-pr+867
         if: always()
         shell: pwsh
         run: |
-          $o = pwsh head/.github/scripts/launcher-timing.ps1 -Launcher (Resolve-Path launcher-pr/wkappbot.exe).Path -Core (Resolve-Path launcher-pr/wkappbot-core.exe).Path -Runs 10 -Label sdk-pr *>&1 | ForEach-Object { "$_" }
+          $o = pwsh head/.github/scripts/launcher-timing.ps1 -Launcher (Resolve-Path launcher-pr/wkappbot.exe).Path -Core (Resolve-Path launcher-pr/wkappbot-core.exe).Path -Runs 10 -Label sdk-pr+867 *>&1 | ForEach-Object { "$_" }
           $rc = $LASTEXITCODE
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT)|route|fallback|launcher absent' } | ForEach-Object { Write-Host ('B ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
           Write-Host "B rc=$rc"
