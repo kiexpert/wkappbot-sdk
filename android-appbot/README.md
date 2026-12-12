@@ -361,6 +361,8 @@ accessibility scroll action only within the originally selected window.
 
 ## LLM-shaped accessibility tools
 
+Addressing on the phone: Compose-style apps expose mostly bare `View` containers with labels on the clickable parents and almost no view ids (measured on one screen: about 30 % of nodes carry text, about 2 % carry an id), so address by label (`a11y_click "text"`) or by the `ref` that `a11y_snapshot` returns; id-based addressing rarely works.
+
 Added for MCP clients such as ChatGPT. They work on any window of any app (not only the active one), and a call without the new arguments is answered by the core exactly as before.
 
 | Tool | What it does |
