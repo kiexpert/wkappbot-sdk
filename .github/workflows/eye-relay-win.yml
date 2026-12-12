@@ -1,0 +1,119 @@
+name: eye-relay-win
+# Relay proof on windows-latest for WKAppBot PRs 265 and 271 (the private Actions are billing-blocked). Plain git with the PAT masked, never persisted.
+# Only PASS/FAIL/RESULT/table/test-summary lines are printed (paths masked); no private source text.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/eye-relay-win.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eye-relay-win-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  hotswap265:
+    name: PR 265 hot-swap QA (c3)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: head 08cd14e2 and base main (plain git, token masked)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for pair in "head:08cd14e2d28f9b3333482d60bc18678bf93ac537" "base:main"; do
+            d=${pair%%:*}; r=${pair#*:}
+            git init -q $d && (cd $d && git remote add origin https://github.com/kiexpert/WKAppBot.git && git fetch -q origin "$r" && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE $d: $(git rev-parse --short=12 HEAD)")
+          done
+      - name: Publish the two cores (same version string on purpose)
+        shell: pwsh
+        run: |
+          foreach ($d in 'head','base') {
+            dotnet publish "$d/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o "out/$d" *> "build-$d.log"
+            if ($LASTEXITCODE -ne 0) { Write-Host "BUILD $d: FAIL"; exit 1 }
+            Write-Host "BUILD $d: PASS"
+          }
+      - name: eye-hotswap-qa.ps1 with the PR script (PASS/FAIL/RESULT lines only)
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/eye-hotswap-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/base/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(PASS|FAIL|== HOTSWAP QA)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
+          Write-Host "HOTSWAP rc=$rc"
+          exit $rc
+      - name: RED reference, the same run with the script from main (before PR 265)
+        if: always()
+        shell: pwsh
+        run: |
+          $o = pwsh base/.github/scripts/eye-hotswap-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/base/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(PASS|FAIL|== HOTSWAP QA)' } | ForEach-Object { Write-Host ('RED-REF ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
+          Write-Host "RED-REF rc=$rc (the main script is expected to give 9/10)"
+          exit 0
+  pulse271:
+    name: PR 271 PulseStep test, RED check, 267+271 stress
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: 271 head, and main + 267 + 271 merged (plain git, token masked)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q t271 && cd t271 && git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin main 20fa88219d8ca796053bc7d736acddb625848420 764d11b13f59eaab797a9163c9c51e6b5f0f96f9
+          git -c advice.detachedHead=false checkout -q --detach 20fa88219d8ca796053bc7d736acddb625848420 && echo "CLONE 271: $(git rev-parse --short=12 HEAD), main $(git rev-parse --short=12 origin/main)"
+          cd ..
+          git init -q merged && cd merged && git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin main 20fa88219d8ca796053bc7d736acddb625848420 764d11b13f59eaab797a9163c9c51e6b5f0f96f9
+          git -c advice.detachedHead=false checkout -q --detach origin/main
+          git -c user.name=relay -c user.email=relay@example.invalid merge --no-edit 764d11b13f59eaab797a9163c9c51e6b5f0f96f9 >/dev/null && echo "MERGE 267: ok"
+          git -c user.name=relay -c user.email=relay@example.invalid merge --no-edit 20fa88219d8ca796053bc7d736acddb625848420 >/dev/null && echo "MERGE 271: ok $(git rev-parse --short=12 HEAD)"
+      - name: PulseStepConcurrencyTest at the 271 head (GREEN expected)
+        shell: bash
+        working-directory: t271
+        run: |
+          dotnet test csharp/tests/WKAppBot.Tests/WKAppBot.Tests.csproj -c Release --filter "FullyQualifiedName~PulseStepConcurrencyTest" --logger "console;verbosity=normal" > ../test-green.log 2>&1; rc=$?
+          grep -E "^\s*(Passed|Failed|Skipped) |Passed!|Failed!|Total tests|Passed:|Failed:|Exception" ../test-green.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#<path>#g' | cut -c1-240 | head -30
+          echo "TEST green rc=$rc"
+          exit $rc
+      - name: RED check, StepProfiler.cs from main into the 271 tree (FAIL expected)
+        if: always()
+        shell: bash
+        working-directory: t271
+        run: |
+          git checkout origin/main -- csharp/src/WKAppBot.CLI/StepProfiler.cs
+          dotnet test csharp/tests/WKAppBot.Tests/WKAppBot.Tests.csproj -c Release --filter "FullyQualifiedName~PulseStepConcurrencyTest" --logger "console;verbosity=normal" > ../test-red.log 2>&1; rc=$?
+          grep -E "^\s*(Passed|Failed|Skipped) |Passed!|Failed!|Total tests|Passed:|Failed:|IndexOutOfRange|InvalidOperation|NullReference" ../test-red.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#<path>#g' | cut -c1-240 | head -30
+          echo "TEST red rc=$rc (FAIL is the expected result of the old file)"
+          exit 0
+      - name: Publish the merged core
+        shell: pwsh
+        run: |
+          dotnet publish merged/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o out/merged *> build-merged.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD merged: FAIL'; exit 1 }
+          Write-Host 'BUILD merged: PASS'
+      - name: eye-pipe-stress.ps1 on main + 267 + 271, twice (table and PASS/FAIL lines only)
+        shell: pwsh
+        run: |
+          $worst = 0
+          foreach ($i in 1,2) {
+            $o = pwsh merged/.github/scripts/eye-pipe-stress.ps1 -Core (Resolve-Path out/merged/wkappbot-core.exe).Path -Label m271 *>&1 | ForEach-Object { "$_" }
+            $rc = $LASTEXITCODE
+            Write-Host "=== run $i rc=$rc ==="
+            $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|eye )' } | ForEach-Object { Write-Host $_ }
+            if ($rc -gt $worst) { $worst = $rc }
+          }
+          Write-Host "STRESS rc=$worst"
+          exit $worst
