@@ -154,6 +154,8 @@ await test("owner opt-in routes unpaired mail to a pre-registered PR with only a
     await owner.ctx.storage.setAlarm(null); // Cloudflare marks a triggered alarm as consumed.
     await owner.openWake.alarm(firstAlarm);
     assert.equal(calls.length, 1);
+    await owner.openWake.alarm(firstAlarm);
+    assert.equal(calls.length, 1, "a repeated alarm cannot post the already-claimed hint");
     assert.equal(calls[0].url, "https://api.github.com/repos/fixture/reviewer/issues/76/comments");
     assert.deepEqual(Object.keys(calls[0].request), ["body"]);
     assert.match(calls[0].request.body, /^bell eventId=open-[0-9a-f]{32}$/);
@@ -177,7 +179,17 @@ await test("owner opt-in routes unpaired mail to a pre-registered PR with only a
     assert.equal((await s.send(box, "blocked fixture")).status, 202);
     assert.equal(await owner.ctx.storage.getAlarm(), null);
     const replacement = await sender("queued then canceled");
-    assert.equal((await replacement.send(box, "cancel me")).status, 202);
+    const wake = owner.openWake;
+    const enqueue = wake.enqueue.bind(wake);
+    let acceptedForWake = 0;
+    wake.enqueue = (...args) => { acceptedForWake++; return enqueue(...args); };
+    try {
+      for (let i = 0; i < SENDER_LIMIT.limit; i++) {
+        assert.equal((await replacement.send(box, "allowed fixture " + i)).status, 202);
+      }
+      assert.equal((await replacement.send(box, "rate-limited fixture")).status, 429);
+      assert.equal(acceptedForWake, SENDER_LIMIT.limit, "the rate-limited sender must not enter the wake queue");
+    } finally { wake.enqueue = enqueue; }
     assert.equal((await set(null)).status, 200);
     await owner.openWake.alarm(firstAlarm + 120_000);
     assert.equal(calls.length, 2);
