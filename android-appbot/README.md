@@ -380,3 +380,17 @@ Added for MCP clients such as ChatGPT. They work on any window of any app (not o
 A ref is the child-index path from the window root (`0.3.1`). It names a position in the tree the client just read: an action on a ref that no longer exists answers `stale_ref`, never a different node. Every action waits for the screen to settle (about 300 ms without an accessibility event, at most 2 s) and returns the change: an added/removed diff on the same window, the new compact tree when the window changed.
 
 `canPerformGestures` is a service capability that is off for now (its effect on the emulator proof is unproven); once enabled, after updating the APK, Android may ask for the accessibility service to be turned off and on again before gestures work.
+
+## Desktop parity table
+
+`tools/list` answers, next to `tools`, `result._meta["wkappbot/parity"]`: one row per desktop wkappbot family (a11y, file, skill, speak, screenshot, clipboard, notification, app launch, intent, settings) with `status` (`full`, `partial`, `none`), the Android tools that cover it and the reason for every gap. The table lives in `ParityTable.kt` and the emulator job checks its shape.
+
+## a11y_inspect (the window as an HTML page)
+
+`a11y_inspect {format: html|json, keep, budget, package|windowId|displayId}` renders one window as a page that looks like the screen: every kept node is an absolutely positioned element (inline `left/top/width/height` in window-relative px), its facts are `data-*` attributes (`data-name`, `data-aid`, `data-role`, `data-state`, `data-grap` = `phone:<package>/<ref>`, `data-help`, `data-keep-score`, `data-win`, `data-display`; `data-name-src="res"` when the label came from the resource id), and the look is one shared `<style>` block with a class per role and state.
+
+`keep` (terms separated by `;` or `,`, matched against name, id and description) scores nodes: match +1020, ancestors +300, siblings +100, others -20, a caption next to a kept target takes its score. `budget` (400..60000 bytes, default 6000) then drops the lowest-scored subtrees first, one marker comment per run of dropped siblings, and finally strips attributes (class/help/keep-score, per-node win/display and state, aid); name, geometry, role and grap stay longest. `format=json` prunes the same way.
+
+## Clipboard and selection (node actions)
+
+`a11y_select` (all, or start and end), `a11y_copy`, `a11y_cut` and `a11y_paste` act on an input through accessibility node actions (`ACTION_SET_SELECTION`, `ACTION_COPY`, `ACTION_CUT`, `ACTION_PASTE`): the node `ref`, else the focused input, else the first visible one, in the window named by `package`, `windowId` or `displayId`. A password field is refused. Android 10+ lets only the foreground app or the default keyboard read the clipboard, so no tool returns clipboard text.

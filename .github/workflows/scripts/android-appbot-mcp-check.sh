@@ -258,8 +258,14 @@ wake_and_unlock
 # Accepting consent opens the first missing permission's exact screen once (accessibility details), unasked.
 TOP0="$(wait_for_settings_focus)" || { echo "FAIL: first launch did not open the first missing permission screen -- $TOP0"; exit 1; }
 echo "dumpsys window focus line after consent: $TOP0"
-adb shell uiautomator dump /sdcard/first-ui.xml >/dev/null 2>&1 || true
-adb shell cat /sdcard/first-ui.xml 2>/dev/null | grep -q 'WKAppBot\|AppBot' || { echo "FAIL: the first-launch screen is not AppBot's own accessibility screen"; exit 1; }
+# The Settings screen can still be drawing when the focus line first names it: read it again for up to 8 s before failing.
+FIRST_UI_OK=""
+for _ in $(seq 1 8); do
+  adb shell uiautomator dump /sdcard/first-ui.xml >/dev/null 2>&1 || true
+  if adb shell cat /sdcard/first-ui.xml 2>/dev/null | grep -q 'WKAppBot\|AppBot'; then FIRST_UI_OK=1; break; fi
+  sleep 1
+done
+[ -n "$FIRST_UI_OK" ] || { echo "FAIL: the first-launch screen is not AppBot's own accessibility screen"; exit 1; }
 echo "PASS: first launch opened AppBot's accessibility screen once, with 0 extra taps"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
@@ -331,8 +337,22 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "41" ] || { echo "FAIL: expected 41 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_long_press,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "49" ] || { echo "FAIL: expected 49 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+# desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
+printf '%s' "$OUT" | python3 -c '
+import json, sys
+m = json.load(sys.stdin)["result"]["_meta"]["wkappbot/parity"]
+fam = {r["family"]: r for r in m}
+want = ["a11y","file","skill","speak","screenshot","clipboard","notification","app launch","intent","settings"]
+assert list(fam) == want, list(fam)
+names = {t["name"] for t in json.loads(sys.argv[1])["result"]["tools"]}
+for r in m:
+    assert r["status"] in ("full","partial","none"), r
+    assert r["reason"].strip(), r
+    for n in r["androidTools"]: assert n in names, (r["family"], n)
+    assert (r["status"] == "none") == (not r["androidTools"]), r
+print("parity table:", {k: v["status"] for k, v in fam.items()})' "$OUT" || { echo "FAIL: the parity table in tools/list is missing or wrong"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -341,10 +361,10 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list"))
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
-    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action"):
+    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
@@ -352,7 +372,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 41 MCP tools advertise required security annotations")
+print("PASS: all 49 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -1303,8 +1323,14 @@ mcp_tool kakao_rooms "$KK_WRONG_DISPLAY" | python3 -c 'import json,sys; d=json.l
 mcp_tool kakao_read '{"displayId":0,"pages":1}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("error")=="invalid_window" and "messages" not in d,d'
 echo "PASS: authenticated Kakao reads honor display/window pairs and refuse invalid or wrong-display requests"
 adb shell am start -S -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen chat >/dev/null
-sleep 4
-KK_READ="$(mcp_tool kakao_read '{"pages":2}')"
+# The chat fixture was restarted with -S: its window reaches the accessibility service a moment later, so read
+# again for up to 20 s before judging (runs failed with no_window right after the restart).
+KK_READ=""
+for _ in $(seq 1 20); do
+  sleep 1
+  KK_READ="$(mcp_tool kakao_read '{"pages":2}')"
+  printf '%s' "$KK_READ" | grep -q '"ok":true' && break
+done
 echo "kakao_read -> $KK_READ" | cut -c1-300
 printf '%s' "$KK_READ" | grep -q '"ok":true' || { echo "FAIL: kakao_read did not read the chat"; exit 1; }
 printf '%s' "$KK_READ" | grep -q 'message 60' || { echo "FAIL: kakao_read is missing the newest message"; exit 1; }
@@ -1646,6 +1672,47 @@ img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mime
 raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
 w,h=struct.unpack(">II", raw[16:24]); assert 0<w<=640 and 0<h<=640 and max(w,h)>=300, (w,h)
 print("a11y_screenshot ->", w, "x", h, len(raw), "bytes")' "a11y_screenshot did not return a PNG image within the edge limit"
+# a screenshot of one window (cropped to its bounds) and of a named display; a missing display or window is refused
+SSNAP="$(mcp_tool a11y_snapshot "{\"package\":\"$SET_PKG\"}")"
+SWIN="$(printf '%s' "$SSNAP" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])')"
+png_size='
+import json,sys,base64,struct
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mimeType"]=="image/png", r["content"][0]
+raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
+w,h=struct.unpack(">II", raw[16:24]); print(w,h)'
+# Android allows about one screenshot per 333 ms: retry a too_frequent answer
+shot_size() {
+  for _ in 1 2 3 4 5 6; do
+    sleep 1
+    out="$(bcall a11y_screenshot "$1")"
+    if sz="$(printf '%s' "$out" | python3 -c "$png_size" 2>/dev/null)"; then printf '%s' "$sz"; return 0; fi
+  done
+  echo "last answer: $(printf '%s' "$out" | head -c 300)" >&2
+  return 1
+}
+FULLSZ="$(shot_size '{"maxEdge":1280,"displayId":0}')" || { echo "FAIL: a11y_screenshot displayId 0"; exit 1; }
+WINSZ="$(shot_size "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a11y_screenshot windowId"; exit 1; }
+echo "a11y_screenshot display 0 = $FULLSZ, Settings window = $WINSZ"
+# the crop follows the window's own bounds: the answer names the crop rectangle and the output aspect ratio must match it
+crop_matches_bounds() {  # $1 = screenshot arguments; prints "ok <crop area share of the display>"
+  sleep 1
+  bcall a11y_screenshot "$1" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+t=json.loads([c for c in r["content"] if c["type"]=="text"][0]["text"])
+l,tp,rr,b=t["crop"]; w,h=t["width"],t["height"]; ca=(rr-l)/(b-tp); sa=w/h
+assert abs(ca-sa)/ca < 0.03, ("crop aspect",ca,"screenshot aspect",sa,t)
+dw,dh=t["displayPx"]; print("%.3f" % (((rr-l)*(b-tp))/(dw*dh)))'
+}
+CROPSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a window screenshot does not follow its crop rectangle"; exit 1; }
+echo "Settings window crop covers $CROPSHARE of the display"
+sleep 1
+BADD="$(bcall a11y_screenshot '{"displayId":99}')"
+printf '%s' "$BADD" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_display" in r["content"][0]["text"], r' "a missing display was not refused"
+sleep 1
+BADW="$(bcall a11y_screenshot '{"windowId":2147483000}')"
+printf '%s' "$BADW" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_window" in r["content"][0]["text"], r' "a missing window was not refused"
 # the new tools are advertised with the security annotations
 TL="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' "$URL")"
 printf '%s' "$TL" | llm_check '
@@ -1653,8 +1720,126 @@ import json,sys
 t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
 for n in ("a11y_snapshot","a11y_tap","a11y_long_press","a11y_swipe","a11y_wait","a11y_scroll_to","a11y_screenshot","ime_action"): assert n in t, n
 assert t["a11y_snapshot"]["annotations"]["readOnlyHint"] is True and t["a11y_tap"]["annotations"]["destructiveHint"] is True' "tools/list lacks the new tools or their annotations"
+# a11y_inspect: the window as an HTML page; --keep steers which nodes survive the byte budget
+INS_FULL="$(mcp_tool a11y_inspect "{\"package\":\"$SET_PKG\",\"budget\":60000}")"
+printf '%s' "$INS_FULL" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["format"]=="html" and d["html"].startswith("<!doctype html>") and "<style>" in d["html"] and re.search(r"data-grap=\"phone:com.android.settings/0\"", d["html"]), d.get("error")' "a11y_inspect html is not a page with the shared style block and phone: grap"
+INS_BYTES="$(printf '%s' "$INS_FULL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["bytes"])')"
+# a fixed budget a real Settings screen overshoots several times (the full page is tens of KB)
+INS_BUDGET=6000; [ "$INS_BYTES" -gt 9000 ] || { echo "FAIL: the full a11y_inspect page is too small to prove a budget ($INS_BYTES bytes)"; exit 1; }
+# the target: the LAST clickable, named node of the full page (the lowest on screen, the first to go without --keep)
+INS_TARGET="$(printf '%s' "$INS_FULL" | python3 -c '
+import json,sys,re,html
+h=json.load(sys.stdin)["html"]
+# the LAST named label of the page: lowest on screen, so the first to go without --keep
+c=[m.group(1) for m in re.finditer(r"data-name=\"([^\"]+)\"", h) if len(m.group(1))>2 and not re.search(r"[;,]|_", html.unescape(m.group(1)))]
+print(html.unescape(c[-1]))')"
+echo "a11y_inspect: full $INS_BYTES bytes, budget $INS_BUDGET, keep target \"$INS_TARGET\""
+INS_KEEP="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dumps({"package":sys.argv[1],"budget":int(sys.argv[2]),"keep":sys.argv[3]}))' "$SET_PKG" "$INS_BUDGET" "$INS_TARGET")")"
+KEEP_OK="$(printf '%s' "$INS_KEEP" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
+import json,sys,re,os
+d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
+assert d["ok"] and d["bytes"]<=b and not d["truncated"], {k: v for k, v in d.items() if k not in ("html", "tree")}
+te=t.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace(chr(34),"&quot;")
+m=re.search(r"data-name=\""+re.escape(te)+r"\"[^>]*data-grap=\"(phone:[^\"]+)\"", h); assert m, "keep target lost"
+assert "elements (lowest score)" in h
+print("ok", d["bytes"], "bytes, kept", d["keptNodes"], "of", d["nodes"])')" || { echo "FAIL: a11y_inspect --keep lost its target or broke the budget"; exit 1; }
+echo "a11y_inspect with keep: $KEEP_OK"
+INS_NO="$(mcp_tool a11y_inspect "{\"package\":\"$SET_PKG\",\"budget\":$INS_BUDGET}")"
+printf '%s' "$INS_NO" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
+import json,sys,re,os
+d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
+assert d["ok"] and d["bytes"]<=b, d["bytes"]
+te=t.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace(chr(34),"&quot;")
+assert ("data-name=\""+te+"\"") not in h, "the same budget without keep must drop the target"
+print("a11y_inspect without keep dropped", repr(t), "at", d["bytes"], "bytes")' || { echo "FAIL: without --keep the same budget did not drop the target"; exit 1; }
+INS_JSON="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dumps({"package":sys.argv[1],"budget":int(sys.argv[2]),"keep":sys.argv[3],"format":"json"}))' "$SET_PKG" "$INS_BUDGET" "$INS_TARGET")")"
+printf '%s' "$INS_JSON" | INS_T="$INS_TARGET" python3 -c '
+import json,sys,os
+d=json.load(sys.stdin); assert d["ok"] and d["format"]=="json", d
+def walk(n):
+    yield n
+    for c in n.get("children",[]): yield from walk(c)
+names=[n.get("name") for n in walk(d["tree"]) if "name" in n]
+assert os.environ["INS_T"] in names, "json tree lost the keep target"' || { echo "FAIL: a11y_inspect json does not apply the same pruning"; exit 1; }
+echo "PASS: a11y_inspect html page, keep survives the budget, same budget without keep drops it, json is pruned the same way"
+# CI artifacts for a human: the inspect page (full and budgeted) and the real screenshot of the SAME window; the
+# workflow renders the html in a headless browser right after this script (inspect-render/*.png)
+mkdir -p inspect-render
+INS_WIN="$(printf '%s' "$INS_FULL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])')"
+printf '%s' "$INS_FULL" | python3 -c 'import json,sys; open("inspect-render/inspect-full.html","w",encoding="utf-8").write(json.load(sys.stdin)["html"])'
+printf '%s' "$INS_KEEP" | python3 -c 'import json,sys; open("inspect-render/inspect-budget-keep.html","w",encoding="utf-8").write(json.load(sys.stdin)["html"])'
+printf '%s' "$INS_NO" | python3 -c 'import json,sys; open("inspect-render/inspect-budget-nokeep.html","w",encoding="utf-8").write(json.load(sys.stdin)["html"])'
+for _ in 1 2 3 4 5 6; do
+  sleep 1
+  bcall a11y_screenshot "{\"maxEdge\":1280,\"windowId\":$INS_WIN}" | python3 -c '
+import json,sys,base64
+r=json.load(sys.stdin)["result"]
+img=[c for c in r["content"] if c["type"]=="image"]
+if r["isError"] or not img: sys.exit(1)
+open("inspect-render/real-screenshot.png","wb").write(base64.b64decode(img[0]["data"]))' && break
+done
+[ -s inspect-render/real-screenshot.png ] && echo "inspect-render: real screenshot $(wc -c < inspect-render/real-screenshot.png) bytes, html pages written" || echo "::warning::inspect-render: no real screenshot saved"
+# window / display targets (PC parity): every verb takes package, windowId or displayId, never only the focused window
+DT="$(mcp_tool a11y_snapshot "{\"displayId\":0,\"package\":\"$SET_PKG\"}")"
+printf '%s' "$DT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings" and isinstance(d["windowId"],int), d' "snapshot by displayId+package did not read Settings"
+DD="$(mcp_tool a11y_snapshot '{"displayId":0}')"
+printf '%s' "$DD" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings", d' "snapshot by displayId alone did not read the topmost app window"
+DX="$(mcp_tool a11y_snapshot '{"displayId":99}')"
+printf '%s' "$DX" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_window", d' "a display that does not exist was not refused"
+DTREE="$(mcp_tool a11y_tree "{\"displayId\":0,\"package\":\"$SET_PKG\"}")"
+printf '%s' "$DTREE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert "tree" in json.dumps(d) or "children" in json.dumps(d) or d.get("ok"), d' "a11y_tree by displayId did not answer a tree"
+DW="$(mcp_tool a11y_snapshot "{\"windowId\":$(printf '%s' "$DT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])'),\"displayId\":99}")"
+printf '%s' "$DW" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_window", d' "a windowId on the wrong display was not refused"
+TL2="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' "$URL")"
+printf '%s' "$TL2" | llm_check '
+import json,sys
+t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
+for n in ("a11y_tree","a11y_find","a11y_click","a11y_type","a11y_scroll","a11y_snapshot","a11y_tap","a11y_swipe","a11y_wait","a11y_scroll_to"):
+    assert "displayId" in t[n]["inputSchema"]["properties"], n' "a verb does not advertise displayId"
 adb shell input keyevent KEYCODE_HOME; sleep 1
 echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, swipe answer, stale ref and off-screen refusals"
+
+# clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
+# field B, cut empties A; the password field is refused
+adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null
+sleep 3
+clip_ref() {  # $1 = content description; prints the ref of that input
+  mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | python3 -c '
+import json,sys,re
+d=json.load(sys.stdin); assert d["ok"], d
+for l in d["lines"]:
+    # an empty EditText reports its hint as its text; once typed into it shows the text plus desc="..."
+    if ("\"" + sys.argv[1] + "\"") in l: print(l.split(" ",1)[0]); break
+else: sys.exit(1)' "$1"
+}
+CLIP_A="$(clip_ref clip-a)" && CLIP_B="$(clip_ref clip-b)" && CLIP_PW="$(clip_ref clip-pw)" || { echo "FAIL: the clipboard fixture inputs are not readable"; mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | head -c 1500; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3; exit 1; }
+CLIP_TXT="hello clipboard"
+mcp_tool a11y_type "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"text\":\"$CLIP_TXT\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "typing into clip-a failed"
+mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"all\":true}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[0,d["length"]] and d["length"]==15, d' "select all did not select the whole text"
+mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "copy failed"
+mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "paste failed"
+mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_T="$CLIP_TXT" CLIP_REF="$CLIP_B" python3 -c '
+import json,sys,os
+d=json.load(sys.stdin); t=os.environ["CLIP_T"]; r=os.environ["CLIP_REF"]
+lines=[l for l in d["lines"] if l.startswith(r+" ")]
+assert lines and t in lines[0], lines' || { echo "FAIL: the pasted text is not in clip-b"; exit 1; }
+mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"start\":6,\"end\":15}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[6,15], d' "partial selection failed"
+CUT_OUT="$(mcp_tool a11y_cut "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}")"
+printf '%s' "$CUT_OUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["lengthBefore"]==15 and d["lengthAfter"]==6, d' "cut failed or did not remove the selection"
+# the copied / cut text must never come back in a tool result
+CLIP_RES="$(mcp_tool a11y_copy "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}"; mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}"; printf '%s' "$CUT_OUT")"
+printf '%s' "$CLIP_RES" | grep -q "clipboard" && { echo "FAIL: a clipboard tool result carries the text"; exit 1; } || true
+mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_REF="$CLIP_A" python3 -c '
+import json,sys,os
+d=json.load(sys.stdin); r=os.environ["CLIP_REF"]
+a=[l for l in d["lines"] if l.startswith(r+" ")][0]
+assert "clipboard" not in a and "hello" in a, a' || { echo "FAIL: cut did not remove the selection from clip-a"; exit 1; }
+mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_selection", d' "copy with nothing selected was not refused"
+for verb in a11y_select a11y_copy a11y_cut a11y_paste; do
+  mcp_tool $verb "{\"ref\":\"$CLIP_PW\",\"package\":\"$PKG\",\"all\":true}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="password_refused", d' "$verb was not refused on the password field"
+done
+echo "PASS: clipboard and selection: select all, copy, paste into another input, partial select, cut, no_selection and password refusals"
+adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
 
 # Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null
@@ -1676,6 +1861,12 @@ adb shell am start -W --display 0 --windowingMode 5 -a android.settings.SETTINGS
 sleep 1
 UNFOCUSED_FOCUS="$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep 'mCurrentFocus' | head -n 3)"
 echo "focus while the skip button is pending: $UNFOCUSED_FOCUS"
+# screenshot of the freeform Settings window: cropped to its (smaller) bounds
+FSWIN="$(mcp_tool a11y_snapshot "{\"package\":\"com.android.settings\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])' 2>/dev/null || true)"
+if [ -n "$FSWIN" ]; then
+  FSSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$FSWIN}")" || { echo "FAIL: the freeform window screenshot does not follow its crop rectangle"; exit 1; }
+  echo "PASS: freeform window screenshot follows its crop rectangle (covers $FSSHARE of the display)"
+fi
 if grep -q 'DebugSkipAdFixtureActivity' <<< "$UNFOCUSED_FOCUS"; then
   echo "FAIL: the fixture window still has focus, so this does not prove the unfocused-window path"; exit 1
 fi

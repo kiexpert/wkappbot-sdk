@@ -408,7 +408,8 @@ class McpServer : Service() {
             "ping" -> result(id, JSONObject())
             "tools/list" -> {
                 ClientSessions.recordActivity(this, token)
-                result(id, JSONObject().put("tools", toolList()))
+                result(id, JSONObject().put("tools", toolList())
+                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json())))
             }
             "tools/call" -> {
                 ClientSessions.recordActivity(this, token)
@@ -461,6 +462,8 @@ class McpServer : Service() {
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
                 .forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             if (AccessibilityImeStatus.NAME !in have) arr.put(imeStatusTool)
+            // Host-owned app launch / intent tools: advertised next to the core's list so the parity table is true.
+            AppLaunchTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             A11yLlmTools.extendSchemas(arr)
             A11yLlmTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) }
             return arr

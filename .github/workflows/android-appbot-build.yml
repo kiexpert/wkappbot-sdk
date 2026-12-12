@@ -817,6 +817,36 @@ jobs:
           # owner-directed fix that actually addresses why the dialog takes the foreground.
           script: bash .github/workflows/scripts/android-appbot-mcp-check.sh
 
+      - name: Render the a11y_inspect pages in a headless browser (beside the real screenshot)
+        if: always()
+        continue-on-error: true
+        run: |
+          set -u
+          [ -d inspect-render ] || { echo "no inspect-render output (the emulator script stopped earlier)"; exit 0; }
+          chrome="$(command -v google-chrome || command -v chromium-browser || command -v chromium || true)"
+          [ -n "$chrome" ] || { echo "::warning::no headless browser on this runner"; exit 0; }
+          # the page is window-sized: take the root element's own size from the html
+          for f in inspect-render/inspect-*.html; do
+            size="$(python3 - "$f" <<'PY'
+          import re,sys
+          h=open(sys.argv[1],encoding="utf-8").read()
+          m=re.search(r'class="win[^"]*"[^>]*style="[^"]*width:(\d+)px;height:(\d+)px', h)
+          print("%s,%s" % (m.group(1), m.group(2)) if m else "1080,2400")
+          PY
+          )"
+            "$chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size="$size" \
+              --screenshot="${f%.html}.png" "file://$PWD/$f" >/dev/null 2>&1 || echo "::warning::render failed for $f"
+          done
+          ls -la inspect-render
+
+      - name: Upload the a11y_inspect render (html pages and PNGs next to the real screenshot)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-inspect-render
+          path: inspect-render/
+          if-no-files-found: ignore
+
       - name: Upload the notification-shade screenshot
         if: always()
         uses: actions/upload-artifact@v4
