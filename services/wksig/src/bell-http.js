@@ -1,0 +1,107 @@
+// HTTP and MCP layer of the bell: REST /v1 is the source contract, the MCP notify_* tools map one to one onto it.
+// ownerId comes from the token; the DO for that owner authenticates the pairing. Nothing here logs a body.
+import { parseToken, newOwnerId, OWNER_RE, sha256Hex } from "./bell.js";
+
+const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
+const out = r => json(r.body, r.status, r.status === 429 ? { "retry-after": String(r.body.retryAfter ?? 1) } : {});
+
+export const TOOLS = [
+  ["notify_recipients", "List the other AIs of this owner: ready (listening) or paired_offline, with how each wakes. (GET /v1/recipients)", {}, []],
+  ["notify_send", "Send one ciphertext message (text = base64url-style ciphertext) to exactly one recipient. Retry-safe by requestId. (POST /v1/events)", { recipientId: { type: "string" }, text: { type: "string" }, requestId: { type: "string" }, kind: { type: "string" }, expiresInSeconds: { type: "integer" } }, ["recipientId", "text", "requestId"]],
+  ["notify_receive", "Fetch your inbox page. The first call registers you as a live recipient; every call renews a 45 s presence lease. Optional wake: the id of a wake target the owner registered (never a URL). Listing is not an ACK. (GET /v1/inbox)", { cursor: { type: "integer" }, max: { type: "integer" }, wake: { type: "string" } }, []],
+  ["notify_ack", "Acknowledge an event (idempotent). Not 'read', not 'done'. (POST /v1/events/{eventId}/ack)", { eventId: { type: "string" } }, ["eventId"]],
+  ["notify_status", "Route states and the three evidence records of an event you sent. (GET /v1/events/{eventId})", { eventId: { type: "string" } }, ["eventId"]],
+].map(([name, description, properties, required]) => ({ name, description, inputSchema: { type: "object", properties, required }, annotations: { readOnlyHint: name === "notify_recipients" || name === "notify_status" } }));
+
+// Calls the owner's DO. `op` + args; the DO returns {status, body}.
+async function ownerCall(env, ownerId, op, args = {}) {
+  const stub = env.OWNER.get(env.OWNER.idFromName(ownerId));
+  const r = await stub.fetch("https://owner.internal/", { method: "POST", body: JSON.stringify({ op, ...args }) });
+  return r.json();
+}
+
+async function authed(request, env) {
+  const t = parseToken(request.headers.get("authorization"));
+  if (!t) return null;
+  const r = await ownerCall(env, t.ownerId, "auth", { pairingId: t.pairingId, secret: t.secret });
+  return r.ok ? { ownerId: t.ownerId, pairingId: t.pairingId } : null;
+}
+const unauthorized = () => json({ error: "unauthorized" }, 401, { "www-authenticate": 'Bearer realm="wksig-bell"' });
+
+async function adminOk(request, env) {
+  const key = request.headers.get("x-bell-admin") || "";
+  return !!env.BELL_ADMIN_KEY && (await sha256Hex(key)) === (await sha256Hex(env.BELL_ADMIN_KEY));
+}
+
+// MCP wrappers: each tool is exactly one /v1 operation.
+async function mcp(request, env, me) {
+  let msg; try { msg = await request.json(); } catch { return json({ error: "bad_json" }, 400); }
+  const id = msg?.id ?? null;
+  const rpc = result => json({ jsonrpc: "2.0", id, result });
+  switch (msg?.method) {
+    case "initialize": return rpc({ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "wksig-bell", version: "0.1.0" } });
+    case "notifications/initialized": return new Response(null, { status: 202 });
+    case "tools/list": return rpc({ tools: TOOLS });
+    case "tools/call": {
+      const a = msg.params?.arguments || {};
+      let r;
+      switch (msg.params?.name) {
+        case "notify_recipients": r = await ownerCall(env, me.ownerId, "recipients", { me }); break;
+        case "notify_send": r = await ownerCall(env, me.ownerId, "send", { me, body: { version: 1, requestId: a.requestId, to: { pairingId: a.recipientId }, kind: a.kind || "message", message: { d: a.text }, expiresInSeconds: a.expiresInSeconds } }); break;
+        case "notify_receive": r = await ownerCall(env, me.ownerId, "inbox", { me, q: { cursor: Number(a.cursor) || 0, limit: Number(a.max) || 16, wake: a.wake } }); break;
+        case "notify_ack": r = await ownerCall(env, me.ownerId, "ack", { me, eventId: String(a.eventId || a.messageId || "") }); break;
+        case "notify_status": r = await ownerCall(env, me.ownerId, "event", { me, eventId: String(a.eventId || a.messageId || "") }); break;
+        default: r = { status: 404, body: { error: "unknown_tool", message: "unknown tool: " + msg.params?.name } };
+      }
+      return rpc({ content: [{ type: "text", text: JSON.stringify(r.body) }], isError: r.status >= 400 });
+    }
+    default: return json({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } });
+  }
+}
+
+// Returns a Response, or null when the path is not a bell path (the relay keeps its own routes).
+export async function bellFetch(request, env) {
+  const url = new URL(request.url), path = url.pathname, method = request.method;
+  if (!(path.startsWith("/v1/") || path === "/mcp" || path === "/bell/mcp")) return null;
+  if (!env.OWNER) return json({ error: "bell_not_configured" }, 503);
+  // owner-only administration
+  if (path === "/v1/admin/pairings" && method === "POST") {
+    if (!(await adminOk(request, env))) return unauthorized();
+    const b = await request.json().catch(() => ({}));
+    const ownerId = OWNER_RE.test(b.ownerId || "") ? b.ownerId : newOwnerId();
+    const r = await ownerCall(env, ownerId, "create", { label: b.label });
+    return json({ ownerId, pairingId: r.pairingId, token: `${ownerId}.${r.pairingId}.${r.secret}`, label: String(b.label || "") }, 201);
+  }
+  if (path === "/v1/admin/targets" && method === "POST") { // register a wake target: {ownerId, id, kind: pr_comment|sse, ref: "owner/repo#number"}
+    if (!(await adminOk(request, env))) return unauthorized();
+    const b = await request.json().catch(() => ({}));
+    if (!OWNER_RE.test(b.ownerId || "")) return json({ error: "invalid_arguments" }, 400);
+    return out(await ownerCall(env, b.ownerId, "target", { id: b.id, kind: b.kind, ref: b.ref }));
+  }
+  if (path === "/v1/admin/revoke" && method === "POST") {
+    if (!(await adminOk(request, env))) return unauthorized();
+    const b = await request.json().catch(() => ({}));
+    if (!OWNER_RE.test(b.ownerId || "")) return json({ error: "invalid_arguments" }, 400);
+    return out(await ownerCall(env, b.ownerId, "revoke", { pairingId: String(b.pairingId || "") }));
+  }
+  const me = await authed(request, env);
+  if (!me) return unauthorized();
+  if ((path === "/mcp" || path === "/bell/mcp") && method === "POST") return mcp(request, env, me);
+  if (path === "/v1/recipients" && method === "GET") return out(await ownerCall(env, me.ownerId, "recipients", { me }));
+  if (path === "/v1/events" && method === "POST") {
+    const body = await request.json().catch(() => null);
+    return out(await ownerCall(env, me.ownerId, "send", { me, body }));
+  }
+  if (path === "/v1/stream" && method === "GET") { // SSE hints for the caller's own pairing; the subscription is chosen by the auth result, never by the URL
+    const stub = env.OWNER.get(env.OWNER.idFromName(me.ownerId));
+    return stub.fetch(new Request("https://owner.internal/stream", { headers: { "x-bell-pairing": me.pairingId }, signal: request.signal }));
+  }
+  if (path === "/v1/inbox" && method === "GET") {
+    const wake = url.searchParams.has("wake") ? url.searchParams.get("wake") : undefined;
+    return out(await ownerCall(env, me.ownerId, "inbox", { me, q: { cursor: Number(url.searchParams.get("cursor")) || 0, limit: Number(url.searchParams.get("limit")) || 16, wake } }));
+  }
+  const m = /^\/v1\/events\/([0-9a-f]{24})(\/ack)?$/.exec(path);
+  if (m && m[2] && method === "POST") return out(await ownerCall(env, me.ownerId, "ack", { me, eventId: m[1] }));
+  if (m && !m[2] && method === "GET") return out(await ownerCall(env, me.ownerId, "event", { me, eventId: m[1] }));
+  return json({ error: "not_found" }, 404);
+}
