@@ -1,0 +1,73 @@
+name: eye-pipe-stress
+# Hard stress test of the launcher's eye-first pipe (PR 857, EyeCmdPipeClient): warm latency vs direct, 8/32 parallel clients,
+# cold start, eye killed mid-burst, >1 MB and Korean replies, a stale pipe. Windows only: the launcher is a Windows exe.
+# Core under test: the public release core by default, or a private WKAppBot ref via core_ref (plain git, masked header).
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref:
+        description: "release (public core) or a WKAppBot ref (sha, branch)"
+        default: release
+  push:
+    branches-ignore: [main]
+    paths:
+      - .github/workflows/eye-pipe-stress.yml
+      - scripts/qa/eye-pipe-stress.ps1
+      - scripts/qa/eye-pipe-lib.ps1
+permissions:
+  contents: read
+concurrency:
+  group: eye-pipe-stress-${{ inputs.core_ref || 'release' }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CORE_REF: ${{ inputs.core_ref || 'release' }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: Build the launcher from this checkout
+        shell: pwsh
+        run: |
+          $t0 = Get-Date
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin *> build-launcher.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
+          Write-Host ("BUILD launcher: PASS in {0} s" -f [int]((Get-Date) - $t0).TotalSeconds)
+      - name: Release core (public)
+        if: ${{ (inputs.core_ref || 'release') == 'release' }}
+        shell: pwsh
+        run: |
+          gh release download --repo kiexpert/wkappbot-sdk --pattern wkappbot-core.exe.xz --dir bin --clobber
+          bash -c 'xz -d -f bin/wkappbot-core.exe.xz'
+          Write-Host "CORE: public release"
+      - name: Private core at core_ref (plain git, token masked, never persisted)
+        if: ${{ (inputs.core_ref || 'release') != 'release' }}
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          t0=$(date +%s)
+          case "$CORE_REF" in (*[!0-9A-Za-z._/-]*|"") echo "bad core_ref"; exit 1;; esac
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin "$CORE_REF" || { echo "CLONE: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          echo "CLONE: $(git rev-parse --short=12 HEAD)"
+          cd ..
+          if dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o out-head > build-core.log 2>&1; then echo "BUILD core: PASS in $(( $(date +%s) - t0 )) s"; else echo "BUILD core: FAIL"; exit 1; fi
+          cp out-head/wkappbot-core.exe bin/wkappbot-core.exe
+      - name: Stress test (tables and CASE/RESULT lines only)
+        shell: pwsh
+        run: |
+          $o = ./scripts/qa/eye-pipe-stress.ps1 -Launcher bin/wkappbot.exe *>&1 | ForEach-Object { "$_" }
+          $o | Where-Object { $_ -match '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe |large reply|killed eye|BUILD)' } | ForEach-Object { Write-Host $_ }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
