@@ -65,21 +65,45 @@ class FixtureActivity : Activity() {
         setContentView(list)
     }
 
-    /** Synthetic same-display control in a different process/package from AppBot. */
+    private var skipAdRoot: LinearLayout? = null
+    private var skipAdGeneration = 0
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getStringExtra("screen") == "skip-ad-foreground") showSkipAdForeground()
+    }
+
+    /** Reuse one foreground fixture window across trials; do not test a process restart each time. */
     private fun showSkipAdForeground() {
         val run = intent.getStringExtra("run")?.takeIf { it.matches(Regex("[0-9a-f]{32}")) } ?: return
-        val root = LinearLayout(this)
-        setContentView(root)
+        val root = skipAdRoot ?: LinearLayout(this).also { skipAdRoot = it; setContentView(it) }
+        val generation = ++skipAdGeneration
+        root.removeAllViews()
         root.postDelayed({
-            if (isFinishing || !hasWindowFocus()) return@postDelayed
+            if (isFinishing || !hasWindowFocus() || generation != skipAdGeneration) return@postDelayed
             val button = android.widget.Button(this).apply { text = "Skip Ad" }
             val shownAt = android.os.SystemClock.elapsedRealtime()
             button.setOnClickListener {
+                if (!hasWindowFocus() || generation != skipAdGeneration) return@setOnClickListener
                 val elapsed = android.os.SystemClock.elapsedRealtime() - shownAt
                 root.removeView(button)
                 android.util.Log.i("AppBotSkipFixture", "clicked run=$run elapsedMs=$elapsed")
             }
             root.addView(button)
+            android.util.Log.i("AppBotSkipFixture", "inserted run=$run")
+            root.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    root.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+                    if (generation == skipAdGeneration && button.isShown && hasWindowFocus()) {
+                        val layoutMs = android.os.SystemClock.elapsedRealtime() - shownAt
+                        android.util.Log.i("AppBotSkipFixture", "laid_out run=$run layoutMs=$layoutMs")
+                        // Signal the first available layout rather than depending on window/process startup.
+                        button.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED)
+                    }
+                    return true
+                }
+            })
         }, 1600)
     }
 }

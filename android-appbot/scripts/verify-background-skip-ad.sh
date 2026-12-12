@@ -24,9 +24,10 @@ assert h.get("accessibilityServiceBound") is True and h.get("skipAd", {}).get("e
 ' || die 'AppBot accessibility and automatic skip must be enabled'
 adb shell am start -W -n "$APPBOT_ACTIVITY" --ez debug_skip_ad_fixture_mode true >/dev/null
 trap 'adb shell am start -W -n "$APPBOT_ACTIVITY" --ez debug_skip_ad_fixture_mode false >/dev/null 2>&1 || true' EXIT
+adb shell am force-stop "$FIXTURE_PKG"
 for trial in 1 2 3; do
     nonce="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
-    adb shell am start -S -W --display 0 --windowingMode 1 -n "$FIXTURE_COMPONENT" \
+    adb shell am start -W --activity-single-top --display 0 --windowingMode 1 -n "$FIXTURE_COMPONENT" \
         --es screen skip-ad-foreground --es run "$nonce" >/dev/null
     focus="$(adb shell dumpsys activity activities | tr -d '\r' | grep -E 'topResumedActivity|mResumedActivity' || true)"
     [[ "$focus" == *"$FIXTURE_COMPONENT"* && "$focus" != *"kr.kivilab.appbot.MainActivity"* ]] ||
@@ -37,6 +38,7 @@ for trial in 1 2 3; do
         [[ -z "$elapsed" ]] || break
         sleep 0.25
     done
+    adb logcat -d -s "$TAG:I" '*:S' | grep -F "run=$nonce" | tail -n 4 || true
     [[ "$elapsed" =~ ^[0-9]+$ ]] || die "trial $trial: skip fixture never received a click"
     (( elapsed <= 2000 )) || die "trial $trial: skip took ${elapsed} ms (> 2000 ms)"
     printf 'PASS: separate foreground fixture %s/3, AppBot background, click in %s ms\n' "$trial" "$elapsed"
