@@ -610,7 +610,7 @@ for _ in $(seq 1 6); do
 import re, sys, xml.etree.ElementTree as ET
 for n in ET.fromstring(sys.stdin.read()).iter("node"):
     if n.get("resource-id", "").split(":id/")[-1] == "core_versions_text":
-        m = re.fullmatch(r"실행 중인 코어 ([0-9]+[.][0-9]+[.][0-9]+)", n.get("text", ""))
+        m = re.fullmatch(r"실행 중인 코어 ([0-9]+(?:[.][0-9]+){2,3})", n.get("text", ""))
         if m: print(m.group(1))
         break
 ')"

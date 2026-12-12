@@ -70,7 +70,7 @@ nodes = {n.get("resource-id", "").split(":id/")[-1]: n for n in ET.parse(sys.arg
 removed = {"guarded_core_version_button", "status_check_button", "status_copy_button"}
 assert not removed.intersection(nodes)
 version = nodes.get("core_versions_text")
-assert version is not None and re.fullmatch(r"실행 중인 코어 [0-9]+[.][0-9]+[.][0-9]+", version.get("text", ""))
+assert version is not None and re.fullmatch(r"실행 중인 코어 [0-9]+(?:[.][0-9]+){2,3}", version.get("text", ""))
 assert "core_check_button" in nodes
 PY
   then
