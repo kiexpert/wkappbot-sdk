@@ -97,6 +97,7 @@ object UpdateManager {
 
     /** Fire-and-forget: spawns a background thread. Safe to call from the main thread. */
     fun checkNow(ctx: Context, force: Boolean = false) {
+        if (Distribution.PLAY) return // Google Play is the only update channel of the Play build
         if (checking) return
         checking = true
         installPhase = InstallPhase.CHECKING
@@ -118,6 +119,7 @@ object UpdateManager {
      * comes back, so the flow actually resumes rather than silently staying stuck at CHECKING.
      */
     fun installNow(ctx: Context) {
+        if (Distribution.PLAY) return
         if (!DeviceChecks.canInstallUnknownApps(ctx)) {
             installPhase = InstallPhase.AWAITING_PERMISSION
             return

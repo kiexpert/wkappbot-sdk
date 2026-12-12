@@ -253,3 +253,42 @@ class GateClientTest {
         assertNull(GateClient.answerFor(null, JSONObject().put("type", "gate_request").put("tool", "x").toString())) // no requestId
     }
 }
+
+class LicenseKeyTest {
+    private fun b64(b: ByteArray) = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(b)
+    private val kp = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    private val other = java.security.KeyPairGenerator.getInstance("EC").apply { initialize(java.security.spec.ECGenParameterSpec("secp256r1")) }.generateKeyPair()
+    private fun key(exp: Long, plan: String = "monthly", signer: java.security.KeyPair = kp): String {
+        val payload = JSONObject().put("sub", "test").put("exp", exp).put("plan", plan).toString().toByteArray()
+        val sig = java.security.Signature.getInstance("SHA256withECDSA").run { initSign(signer.private); update(payload); sign() }
+        return b64(payload) + "." + b64(sig)
+    }
+    private val now = 1_800_000_000_000L
+
+    @Test fun validExpiredInvalidAndNone() {
+        val keys = listOf(kp.public)
+        assertEquals("valid", LicenseKey.verify(key(now + 86_400_000L), now, keys).state)
+        assertEquals("expired", LicenseKey.verify(key(now - 1), now, keys).state)
+        assertEquals("none", LicenseKey.verify("  ", now, keys).state)
+        assertEquals("invalid", LicenseKey.verify(key(now + 1, signer = other), now, keys).state)       // signed by a key nobody trusts
+        assertEquals("invalid", LicenseKey.verify(key(now + 1, plan = "forever"), now, keys).state)     // unknown plan
+        assertEquals("invalid", LicenseKey.verify("abc", now, keys).state)
+        assertEquals("invalid", LicenseKey.verify(key(now + 1), now, emptyList()).state)                // no licence key shipped
+        val tampered = key(now + 1).let { it.substring(0, 5) + (if (it[5] == 'A') 'B' else 'A') + it.substring(6) }
+        assertEquals("invalid", LicenseKey.verify(tampered, now, keys).state)
+    }
+}
+
+class DistributionTest {
+    /** CI sets EXPECT_PLAY=true for the play variant's unit tests and EXPECT_PLAY=false for debug: the BuildConfig flag must match the variant. */
+    @Test fun buildConfigFlagMatchesTheVariantUnderTest() {
+        val want = System.getenv("EXPECT_PLAY") ?: return
+        assertEquals(want == "true", Distribution.PLAY)
+    }
+
+    @Test fun actionToolsAreSerializedAndReadsAreNot() {
+        assertTrue(Distribution.isAction("a11y_click")); assertTrue(Distribution.isAction("wkappbot_cli")); assertTrue(Distribution.isAction("global_action"))
+        assertFalse(Distribution.isAction("a11y_tree")); assertFalse(Distribution.isAction("a11y_find")); assertFalse(Distribution.isAction("core_status")); assertFalse(Distribution.isAction("session_list"))
+        assertTrue(Distribution.beginAction()); assertFalse(Distribution.beginAction()); Distribution.endAction(); assertTrue(Distribution.beginAction()); Distribution.endAction()
+    }
+}

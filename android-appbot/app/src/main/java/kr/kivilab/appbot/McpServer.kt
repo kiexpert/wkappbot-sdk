@@ -405,9 +405,19 @@ class McpServer : Service() {
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, sessionHeader) }
         rec?.request()
+        // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
+        val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
+        val playAction = Distribution.PLAY && tool.isNotEmpty() && Distribution.isAction(tool)
+        if (playAction && !Distribution.beginAction()) {
+            val busy = result(parsed!!.opt("id") ?: JSONObject.NULL, textResult("The Google Play build runs one action at a time; wait for the previous action to finish.", true))
+            rec?.reply(busy)
+            return busy
+        }
         // the harness gate: a block verdict answers here and the tool never runs
-        val reply = if (rec?.verdict?.blocks == true) result(parsed.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
-                    else dispatchCore(raw, token, ownerGitOAuth, publicBase)
+        val reply = try {
+            if (rec?.verdict?.blocks == true) result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
+            else dispatchCore(raw, token, ownerGitOAuth, publicBase)
+        } finally { if (playAction) Distribution.endAction() }
         rec?.reply(reply)
         return reply
     }

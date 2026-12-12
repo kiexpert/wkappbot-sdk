@@ -24,17 +24,19 @@ import java.util.concurrent.atomic.AtomicReference
  * It is the owner's own browser on the owner's own phone: logins are typed by the owner and live
  * in the WebView's persistent cookie store. It runs offscreen (never attached to a window) until a
  * human step is needed; [needHuman] then pops [BrowserActivity] and re-parents this same WebView
- * into it, so the session carries over. Remote debugging is enabled only once this screen exists.
+ * into it, so the session carries over. Debug builds expose local CDP only outside owner mode.
  */
 object BrowserController {
     private val main = Handler(Looper.getMainLooper())
     @SuppressLint("StaticFieldLeak") // application-context WebView; re-parented into BrowserActivity
     private var web: WebView? = null
+    private var hasRequestedNavigation = false // main thread only
     @Volatile private var loadLatch: CountDownLatch? = null
     @Volatile private var loadError: String? = null
-    @Volatile var humanReason: String? = null
-        private set
+    private val ownership = BrowserOwnership()
+    val humanReason: String? get() = ownership.ownerReason
 
+    private const val SDK_HOME = "https://kiexpert.github.io/wkappbot-sdk/"
     private const val W = 1080
     private const val H = 1920
 
@@ -51,7 +53,7 @@ object BrowserController {
     @SuppressLint("SetJavaScriptEnabled")
     private fun view(ctx: Context): WebView {
         web?.let { return it }
-        WebView.setWebContentsDebuggingEnabled(true) // only once this screen exists
+        updateDebugging()
         val w = WebView(ctx.applicationContext)
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = true // persistent logins (localStorage) + cookies
@@ -74,20 +76,54 @@ object BrowserController {
 
     /** The activity takes the live WebView out of / back into the controller. */
     internal fun webView(ctx: Context): WebView = onMain { view(ctx) }
+    internal fun sdkTabView(ctx: Context): WebView = onMain {
+        val page = view(ctx)
+        openDefaultIfUnused(ctx)
+        page
+    }
+
+    private fun openDefaultIfUnused(ctx: Context) {
+        if (!hasRequestedNavigation) {
+            view(ctx).loadUrl(SDK_HOME)
+            hasRequestedNavigation = true
+        }
+    }
+
     internal fun release() { onMain { CookieManager.getInstance().flush() } }
+
+    private fun requireAgentControl() {
+        check(humanReason == null) { "사용자가 브라우저를 조작 중이에요." }
+    }
+
+    private fun updateDebugging() {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null)
+    }
 
     private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000): String {
         val res = AtomicReference<String>(); val done = CountDownLatch(1)
-        main.post { view(ctx).evaluateJavascript(js) { res.set(it); done.countDown() } }
+        onMain {
+            requireAgentControl()
+            val epoch = ownership.epoch
+            view(ctx).evaluateJavascript(js) { value ->
+                if (ownership.accepts(epoch)) res.set(value)
+                done.countDown()
+            }
+        }
         if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("eval timed out")
-        return res.get() ?: "null"
+        return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
     }
 
     /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
     fun open(ctx: Context, url: String): JSONObject {
         require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
-        val latch = CountDownLatch(1); loadError = null; loadLatch = latch
-        onMain { view(ctx).loadUrl(url) }
+        val latch = CountDownLatch(1)
+        onMain {
+            requireAgentControl()
+            loadError = null
+            loadLatch = latch
+            view(ctx).loadUrl(url)
+            hasRequestedNavigation = true
+        }
         val finished = latch.await(45, TimeUnit.SECONDS)
         val r = JSONObject().put("url", url).put("finished", finished)
         loadError?.let { return r.put("error", it) }
@@ -116,6 +152,7 @@ object BrowserController {
 
     /** PNG of the current page, base64. Draws the (offscreen or foreground) WebView into a bitmap. */
     fun screenshot(ctx: Context): String = onMain {
+        requireAgentControl()
         val w = view(ctx)
         val bw = if (w.width > 0) w.width else W
         val bh = if (w.height > 0) w.height else H
@@ -126,13 +163,30 @@ object BrowserController {
     }
 
     /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */
-    fun needHuman(ctx: Context, reason: String): String {
-        humanReason = reason
-        val i = Intent(ctx, BrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("reason", reason)
-        ctx.startActivity(i)
-        return "browser foregrounded: $reason"
+    fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String = onMain {
+        check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
+        openDefaultIfUnused(ctx)
+        val label = reason.take(160).ifBlank { "직접 조작" }
+        if (!touchToTakeover) takeOver(label)
+        try {
+            val intent = Intent(ctx, BrowserActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("reason", label)
+                .putExtra("touchToTakeover", touchToTakeover)
+            ctx.startActivity(intent)
+        } catch (e: Exception) {
+            humanDone()
+            throw e
+        }
+        if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
+        else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
     }
 
-    fun humanDone() { humanReason = null }
+    internal fun takeOver(reason: String) = onMain {
+        if (ownership.takeOver(reason)) updateDebugging()
+    }
+
+    fun humanDone() = onMain {
+        if (ownership.resumeAgent()) updateDebugging()
+    }
 }

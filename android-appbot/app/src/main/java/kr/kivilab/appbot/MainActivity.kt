@@ -32,7 +32,9 @@ import androidx.work.WorkManager
 import kr.kivilab.appbot.ui.AiNotificationsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
+import kr.kivilab.appbot.ui.PlayDisclosureScreen
 import kr.kivilab.appbot.ui.HomeScreen
+import kr.kivilab.appbot.ui.HomeSdkTabs
 import kr.kivilab.appbot.ui.SessionUi
 import kr.kivilab.appbot.ui.SettingsScreen
 import kr.kivilab.appbot.ui.TokenUi
@@ -41,10 +43,11 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
-    private enum class Screen { CONSENT, HOME, SETTINGS, AI_NOTIFICATIONS }
+    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, SETTINGS, AI_NOTIFICATIONS }
 
     companion object {
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
+        private const val KEY_PLAY_DISCLOSURE_ACCEPTED = "play_disclosure_accepted"
         private const val KEY_NOTIF_REQUESTED = "notif_permission_requested"
         private const val KEY_FIRST_SETUP_OPENED = "first_setup_screen_opened"
         private const val REQ_NOTIFICATIONS = 1001
@@ -87,7 +90,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ClientSessions.ensureAtLeastOne(this)
-        screen = if (getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)) {
+        screen = if (playDisclosurePending()) {
+            Screen.PLAY_DISCLOSURE // Google Play build: the prominent accessibility disclosure comes first, before anything else
+        } else if (getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)) {
             Screen.HOME
         } else {
             Screen.CONSENT
@@ -113,10 +118,17 @@ class MainActivity : ComponentActivity() {
             AppBotTheme {
                 Surface(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                     when (screen) {
+                        Screen.PLAY_DISCLOSURE -> PlayDisclosureScreen(
+                            onAgree = {
+                                getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_PLAY_DISCLOSURE_ACCEPTED, true).apply()
+                                screen = if (getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)) Screen.HOME else Screen.CONSENT
+                            },
+                            onDecline = { finishAffinity() },
+                        )
                         Screen.CONSENT -> ConsentScreen(
                             onContinue = ::acknowledgeConsent,
                         )
-                        Screen.HOME -> HomeScreen(
+                        Screen.HOME -> HomeSdkTabs(this@MainActivity) { HomeScreen(
                             a11yEnabled = a11yEnabled,
                             onA11yRowClick = { openAccessibilityDetailsSettings() },
                             a11yWizardRestrictedDone = restrictedSettingsAllowed,
@@ -133,7 +145,7 @@ class MainActivity : ComponentActivity() {
                             updateLastError = updateLastError,
                             onReviewConsent = { screen = Screen.CONSENT },
                             onOpenSettings = { screen = Screen.SETTINGS },
-                        )
+                        ) }
                         Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(onBack = { screen = Screen.SETTINGS })
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = { screen = Screen.HOME },
@@ -433,7 +445,12 @@ class MainActivity : ComponentActivity() {
     // constant in the public SDK, so it's built from the literal string; Intent.EXTRA_COMPONENT_NAME
     // (public since API 26) is the extra it reads. Older API levels, an OEM that doesn't support
     // the details intent, or any other resolution failure fall back to the generic list.
+    /** Play build only: true until the owner has agreed on the prominent disclosure (the screen that must come before any accessibility settings intent). */
+    private fun playDisclosurePending(): Boolean =
+        Distribution.PLAY && !getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PLAY_DISCLOSURE_ACCEPTED, false)
+
     private fun openAccessibilityDetailsSettings() {
+        if (playDisclosurePending()) { screen = Screen.PLAY_DISCLOSURE; return } // never open the settings intent before the disclosure was agreed
         val cn = ComponentName(this, AppBotA11yService::class.java)
         try {
             val intent = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
@@ -529,6 +546,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleUpdateChecks() {
+        if (Distribution.PLAY) return
         val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(1, TimeUnit.DAYS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
@@ -538,6 +556,7 @@ class MainActivity : ComponentActivity() {
 
     /** Same shape as [scheduleUpdateChecks], for the signed core (CoreHost) instead of the APK itself. */
     private fun scheduleCoreUpdateChecks() {
+        if (Distribution.PLAY) return
         val request = PeriodicWorkRequestBuilder<CoreUpdateCheckWorker>(6, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()

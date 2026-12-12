@@ -343,7 +343,9 @@ switch would require exact current-field identity that survives focus-race check
 user confirmation, and tests that reject stale or protected targets. This diagnostic adds no
 typing, Enter, or send fallback. Existing AppBot keyboard actions are unchanged.
 
-`wkappbot_cli` also accepts `browser open|eval|screenshot|type|click|human ...` and `youtube skip` (presses YouTube's Skip control: node, then clickable ancestor, then clickable owner by bounds, then a gesture tap).
+The app opens on **안내** (the existing setup and status screen). **SDK** first displays the official SDK site in the same AppBot WebView, unless the browser already has a page. Touch the page to take control; touch the active SDK tab again to return control to AppBot without navigating or clearing cookies. While the owner has control, browser tools do not run. This is one WebView, not a separate browser session for each app tab.
+
+`wkappbot_cli` also accepts `browser open|eval|screenshot|type|click|show|human ...` and `youtube skip` (presses YouTube's Skip control: node, then clickable ancestor, then clickable owner by bounds, then a gesture tap).
 
 After an in-app update the app reopens itself with no notification (direct start under the display-over-other-apps exemption, finished by the accessibility service on rebind if refused). A brand-new first install cannot self-launch; use the installer's Open button.
 
