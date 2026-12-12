@@ -28,6 +28,8 @@ function Row([string]$label, $v) {
 Kill-Cores
 $ref = Invoke-L $w @('version', '--only-core')
 $refHash = Get-ReplyHash $ref.bytes
+$refText = Get-ReplyText $ref.bytes
+Write-Host ("REFERENCE reply ({0} chars): {1}" -f $refText.Length, $refText.Substring(0, [Math]::Min(160, $refText.Length)))
 Chk 'reference-direct-reply' ($ref.rc -eq 0 -and $ref.bytes.Length -gt 0) "rc=$($ref.rc) bytes=$($ref.bytes.Length) ms=$([int]$ref.ms)"
 $up = Start-Eye
 Chk 'eye-starts' ($up -ge 0) "pipe up after $up s"
@@ -38,7 +40,7 @@ $sw = [System.Diagnostics.Stopwatch]::StartNew()
 $pm = @(); $dm = @(); $served = 0; $bad = 0; $hang = 0
 1..$Seq | ForEach-Object {
     $r = Invoke-L $w @('version'); $pm += $r.ms; if ($r.route -eq 'eye') { $served++ }
-    if ($r.hang) { $hang++ } elseif ((Get-ReplyHash $r.bytes) -ne $refHash) { $bad++ }
+    if ($r.hang) { $hang++ } elseif ((Get-ReplyHash $r.bytes) -ne $refHash) { $bad++; if ($bad -eq 1) { $t = Get-ReplyText $r.bytes; Write-Host ("FIRST MISMATCH via {0} ({1} chars): {2}" -f $r.route, $t.Length, $t.Substring(0, [Math]::Min(160, $t.Length))) } }
 }
 Budget 'warm pipe calls' $sw; $sw.Restart()
 1..$Seq | ForEach-Object {
@@ -133,6 +135,7 @@ $bound = @(); $staleBad = 0; $staleHang = 0
     if ($r.hang) { $staleHang++ } elseif ((Get-ReplyHash $r.bytes) -ne $refHash) { $staleBad++ }
 }
 Stop-Job $srv -ErrorAction SilentlyContinue; Remove-Job $srv -Force -ErrorAction SilentlyContinue
+Write-Host ("stale pipe per-call ms: " + (($bound | ForEach-Object { [int]$_ }) -join ', '))
 Write-Host "TABLE 6 stale pipe (a server holds the name and never answers): 3 calls, ms max=$([int](Get-Pct $bound 1.0)), bound waited=30000 ms"
 Chk 'stale-pipe-no-hang' ($staleHang -eq 0 -and $staleBad -eq 0 -and (Get-Pct $bound 1.0) -lt 10000) "hang=$staleHang garbled=$staleBad max=$([int](Get-Pct $bound 1.0)) ms (must be < 10000)"
 

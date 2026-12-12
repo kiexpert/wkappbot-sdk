@@ -36,3 +36,10 @@ function Get-Pct {
     $i = [Math]::Min($s.Count - 1, [Math]::Max(0, [int][Math]::Ceiling($P * $s.Count) - 1))
     [Math]::Round($s[$i], 1)
 }
+
+# the reply as normalized text (no LAUNCH header), for the first-mismatch diagnostic
+function Get-ReplyText {
+    param([byte[]]$Bytes)
+    $t = [System.Text.Encoding]::UTF8.GetString($Bytes)
+    (($t -split "`r?`n") | Where-Object { $_ -notmatch '^\{"_":\s*"LAUNCH"' }) -join '|'
+}

@@ -71,7 +71,7 @@ jobs:
         shell: pwsh
         run: |
           $o = ./scripts/qa/eye-pipe-stress.ps1 -Launcher bin/wkappbot.exe *>&1 | ForEach-Object { "$_" }
-          $o | Where-Object { $_ -match '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe |large reply|killed eye|BUILD)' } | ForEach-Object { Write-Host $_ }
+          $o | Where-Object { $_ -match '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe |stale pipe|REFERENCE|FIRST MISMATCH|large reply|killed eye|BUILD)' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
   unix:
     # dispatch: the ref in core_ref; a push to this branch runs main (RED reference) and PR 266's head (GREEN candidate)
