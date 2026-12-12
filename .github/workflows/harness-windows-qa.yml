@@ -1,4 +1,5 @@
 name: Harness QA (Windows + macOS)
+# relay branch qa/rel714-hqa-1211b: 908 head 53a4e466 (core pin 8f0acc61) through Harness QA, comment-only change to fire the path filter
 
 # Runs the harness repo's own self-tests on Windows and macOS runners, so a harness change made on a
 # Linux cloud VM is proven on the owner's two desktop platforms too. On macOS the Bash self-tests run a
