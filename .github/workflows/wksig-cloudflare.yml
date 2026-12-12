@@ -27,6 +27,7 @@ jobs:
           node --experimental-default-type=module services/wksig/test/bell-test.mjs
           node --experimental-default-type=module services/wksig/test/label-index-test.mjs
           node --experimental-default-type=module services/wksig/test/session-test.mjs
+          node --experimental-default-type=module services/wksig/test/mcp-session-test.mjs
           node --experimental-default-type=module services/wksig/test/open-mailbox-test.mjs
           node --experimental-default-type=module services/wksig/test/open-mailbox-dos-test.mjs
       - name: Bell under wrangler dev (two pairings, two owners, MCP wrappers, revoke)

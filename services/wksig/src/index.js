@@ -1,4 +1,5 @@
 import { decide, HARNESS_CORE_VERSION } from "./harness-core.js";
+import { McpSessions, LEGACY_SESSION } from "./mcp-session.js";
 import { SessionStore, SESSION_MAX_AGE_MS, SESSION_MAX_BYTES, SESSION_ID_RE } from "./bell-session.js";
 import { ChannelCore, CHANNEL_RE, PEER_RE, IDLE_MS, windowAllow } from "./core.js";
 import { Owner } from "./bell.js";
@@ -100,6 +101,9 @@ export class OwnerBell {
       case "open_unblock": r = await this.open.unblock(a.keyId); break;
       case "open_blocks": r = await this.open.blocks(); break;
       case "open_boxes": r = await this.open.mailboxes(); break;
+      // MCP session ids (mcp-session.js): minted at an authenticated initialize, verified against this pairing on every later request
+      case "msession_open": r = { status: 200, body: { id: await this.msessions.open(a.me.pairingId, now) } }; break;
+      case "msession_check": r = { status: 200, body: { ok: await this.msessions.check(a.me.pairingId, a.id, now) } }; break;
       case "sgate": r = { status: 200, body: await this.gate(a, now) }; break;
       case "slist": case "sread": r = await this.sessionRead(a); break;
       case "auth": r = { ok: await c.authenticate(a.pairingId, a.secret) }; break;
@@ -118,6 +122,7 @@ export class OwnerBell {
     return Response.json(r);
   }
   get open() { return (this._open ||= new OpenMailbox(this.ctx.storage)); }
+  get msessions() { return (this._msessions ||= new McpSessions(this.ctx.storage)); }
   get sessions() { return (this._sessions ||= new SessionStore(this.ctx.storage)); }
   async sessionLog(a, now) {
     try {
@@ -133,7 +138,7 @@ export class OwnerBell {
     // 1. read the context best effort, then JUDGE FIRST in its own try: a storage failure can never skip the guard
     try {
       label = await this.core.labelOf(a.me.pairingId);
-      const sid = a.header && SESSION_ID_RE.test(a.header) ? a.header : await this.sessions.s.get("sc:" + a.me.pairingId);
+      const sid = a.header && SESSION_ID_RE.test(a.header) ? a.header : LEGACY_SESSION;
       if (sid) recentRows = await this.sessions.recent(a.me.pairingId, sid);
     } catch { /* the guard still runs, with no history */ }
     try { d = decide({ tool: a.tool, args: a.args, caller: { ownerId: a.me.ownerId ?? null, pairingId: a.me.pairingId, label }, recentRows }) || d; } catch { /* a guard crash fails open */ }
