@@ -339,8 +339,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "58" ] || { echo "FAIL: expected 58 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "61" ] || { echo "FAIL: expected 61 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,apk_update_check,apk_update_request,apk_update_status,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -355,6 +355,14 @@ for r in m:
     for n in r["androidTools"]: assert n in names, (r["family"], n)
     assert (r["status"] == "none") == (not r["androidTools"]), r
 print("parity table:", {k: v["status"] for k, v in fam.items()})' "$OUT" || { echo "FAIL: the parity table in tools/list is missing or wrong"; exit 1; }
+# The authenticated updater exposes status but never opts itself in or accepts an arbitrary URL.
+mcp_tool apk_update_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["installedVersionCode"] > 0 and d["mcpInstallEnabled"] is False, d'
+MCP_REQUEST='{"versionCode":999999,"sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}'
+CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"apk_update_request\",\"arguments\":$MCP_REQUEST}}" "$URL")"
+[ "$CODE" = "401" ]
+mcp_tool apk_update_request "$MCP_REQUEST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is False and d["requestError"] == "owner_opt_in_required", d'
+[ "$(mcp_tool apk_update_request '{"versionCode":999999,"sha256":"not-a-digest","url":"https://example.invalid/file"}')" = "invalid_arguments" ]
+echo "PASS: update tools require a bearer, owner opt-in, and an exact build without a caller-supplied URL"
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -363,10 +371,10 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_recipients","ai_notification_status"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_recipients","ai_notification_status"))
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
-    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste"):
+    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste","apk_update_request"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
@@ -380,7 +388,9 @@ print("PASS: all 58 MCP tools advertise required security annotations")
 # Fresh install must post exactly ONE notification (the foreground-service one).
 NOTIF_DUMP="$(adb shell dumpsys notification --noredact | grep -E 'NotificationRecord.*pkg=kr.kivilab.appbot' || true)"
 echo "$NOTIF_DUMP"
-NOTIF_N="$(printf '%s' "$NOTIF_DUMP" | grep -c 'NotificationRecord' || true)"
+# dumpsys can repeat the same active notification in its history/ranking sections.
+# Count distinct notification identities, not duplicated textual records.
+NOTIF_N="$(printf '%s\n' "$NOTIF_DUMP" | sed -n 's/.* key=\([^ :]*\): Notification.*/\1/p' | sort -u | wc -l | tr -d ' ')"
 [ "$NOTIF_N" = "1" ] || { echo "FAIL: expected exactly 1 AppBot notification after fresh install, got $NOTIF_N"; exit 1; }
 echo "PASS: exactly one AppBot notification after fresh install"
 # The persistent notification is a status line: connected/waiting title, no Stop action.
@@ -1185,6 +1195,81 @@ HTTP_SERVER_PID=$!
 # its own hard timeout killed the orphaned python3) -- always kill it before leaving, pass or fail.
 trap 'kill "$HTTP_SERVER_PID" 2>/dev/null || true' EXIT
 sleep 1
+if [ -d apk-update-proof ]; then
+# Request a real higher-version same-signer APK on the authenticated MCP path.
+PROOF_APK="$(find apk-update-proof -maxdepth 1 -type f -name '*.apk' -print -quit)"
+[ -s "$PROOF_APK" ]
+cp "$PROOF_APK" "$UPDATE_DIR/mcp-proof.apk"
+PROOF_SHA="$(sha256sum "$PROOF_APK" | awk '{print $1}')"
+BEFORE="$(adb shell dumpsys package "$PKG" | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
+PROOF_CODE="$((BEFORE + 1))"
+python3 - "$UPDATE_DIR/mcp.json" "$PROOF_CODE" "$PROOF_SHA" "$UPDATE_PORT" <<'MCPJSON'
+import json, sys
+with open(sys.argv[1], "w") as f:
+    json.dump(dict(versionCode=int(sys.argv[2]), versionName="mcp-proof",
+                   sha256=sys.argv[3], url=f"http://10.0.2.2:{sys.argv[4]}/mcp-proof.apk"), f)
+MCPJSON
+adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/mcp.json" --ez debug_update_metadata_only true
+dismiss_anr_and_relaunch
+tap_by_resid_required "home_settings_button"
+ENABLED=""
+for i in $(seq 1 9); do
+  if tap_by_resid "settings_mcp_update_switch"; then ENABLED=1; break; fi
+  adb shell input swipe 540 2100 540 500 300
+done
+[ -n "$ENABLED" ]
+mcp_tool apk_update_status '{}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["mcpInstallEnabled"] is True'
+mcp_tool apk_update_check '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+for i in $(seq 1 15); do
+  STATE="$(mcp_tool apk_update_status '{}')"
+  if printf '%s' "$STATE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["installPhase"] == "IDLE" and d["latestVersionCode"] == int(sys.argv[1]) and d["latestSha256"] == sys.argv[2]' "$PROOF_CODE" "$PROOF_SHA"; then break; fi
+  sleep 1
+done
+printf '%s' "$STATE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["installPhase"] == "IDLE" and d["latestVersionCode"] == int(sys.argv[1]) and d["latestSha256"] == sys.argv[2]' "$PROOF_CODE" "$PROOF_SHA"
+GOOD_REQUEST="{\"versionCode\":$PROOF_CODE,\"sha256\":\"$PROOF_SHA\"}"
+mcp_tool apk_update_request "$GOOD_REQUEST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+adb shell input keyevent KEYCODE_HOME
+FOUND_NOTICE=""
+for i in $(seq 1 20); do
+  adb shell cmd statusbar expand-notifications
+  if tap_if_present "WKAppBot 업데이트하시겠습니까?"; then FOUND_NOTICE=1; break; fi
+  sleep 1
+done
+[ -n "$FOUND_NOTICE" ] || { echo "FAIL: owner update notification missing"; exit 1; }
+FOUND_CONFIRM=""
+for i in $(seq 1 15); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml mcp_update.xml >/dev/null 2>&1 || true
+  if grep -q 'packageinstaller.*id/button1\|package="com.android.packageinstaller"\|package="com.google.android.packageinstaller"' mcp_update.xml; then
+    FOUND_CONFIRM=1; break
+  fi
+  sleep 1
+done
+[ -n "$FOUND_CONFIRM" ]
+# Observe what the actual enabled AppBot service sees, without issuing any click.
+# Some Android images expose no action on consent windows; do not attempt a bypass.
+mcp_tool a11y_tree '{}' | python3 -c '
+import json, sys
+def nodes(d):
+    if isinstance(d, dict):
+        yield d
+        for x in d.get("children", []):
+            yield from nodes(x)
+try:
+    root = json.load(sys.stdin)
+except ValueError:
+    root = {}
+seen = any(n.get("clickable") is True and n.get("id", "").split(":")[-1] == "id/button1"
+           and n.get("text", "").casefold() in {"update", "install", "업데이트", "설치"}
+           for n in nodes(root))
+print("MCP_INSTALLER_CONFIRM_NODE_EXPOSED=" + str(seen).lower())
+'
+AFTER="$(adb shell dumpsys package "$PKG" | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
+[ "$AFTER" = "$BEFORE" ]
+tap_by_resid "android:id/button2" || tap_if_present "Cancel" || tap_if_present "취소" || exit 1
+sleep 2
+echo "PASS: exact newer APK reached Android's owner confirmation via MCP; no installation before approval"
+fi
 adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
 sleep 2
 dismiss_anr_and_relaunch
@@ -1218,12 +1303,24 @@ sleep 1
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
-tap_by_resid_required "home_settings_button"
+# The MCP update proof above leaves the app on Settings (the task is only brought to front): tap Home's Settings button only when Home is showing.
+# The MCP update proof also leaves the notification shade open (its confirmation lives there; identical 17.8 KB dumps, swipes change nothing): collapse it first.
+# `cmd statusbar collapse` alone left the NotificationShade focused on the CI image (diagnostics dump of run 49029128449): collapse, then Home (closes any shade or quick-settings panel), then bring the app back.
+adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
+adb shell input keyevent KEYCODE_BACK
+adb shell input keyevent KEYCODE_HOME
+sleep 2
+adb shell am start -n $PKG/$NS.MainActivity
+sleep 2
+dismiss_anr_and_relaunch
+tap_by_resid "home_settings_button" || { adb shell input keyevent KEYCODE_BACK; sleep 1; tap_by_resid "home_settings_button" || true; }
 sleep 1
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
 BUTTON_ENABLED_AFTER_CHECK=""
-for i in $(seq 1 6); do
+UPD_FROM=2100; UPD_TO=500; UPD_REVERSED=""; UPD_PREV=""
+for i in $(seq 1 12); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb pull /sdcard/ui.xml ui.xml >/dev/null
   BUTTON_ENABLED_AFTER_CHECK="$(python3 -c "
@@ -1234,10 +1331,14 @@ for n in ET.parse('ui.xml').iter('node'):
         break
 ")"
   [ -n "$BUTTON_ENABLED_AFTER_CHECK" ] && break
-  adb shell input swipe 540 2100 540 500 300
+  # The Settings list may already be scrolled past the card (kept position): when a swipe changes nothing, go the other way once.
+  UPD_SUM="$(md5sum ui.xml | cut -d' ' -f1)"
+  if [ -n "$UPD_PREV" ] && [ "$UPD_SUM" = "$UPD_PREV" ] && [ -z "$UPD_REVERSED" ]; then UPD_FROM=500; UPD_TO=2100; UPD_REVERSED=1; fi
+  UPD_PREV="$UPD_SUM"
+  adb shell input swipe 540 "$UPD_FROM" 540 "$UPD_TO" 300
   sleep 1
 done
-[ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; exit 1; }
+[ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; echo "-- diagnostics: focused window and visible resource ids on the last dump"; adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true; grep -o 'package="[^"]*"' ui.xml | sort | uniq -c | sort -rn | head -3; echo "-- visible texts:"; python3 -c "import xml.etree.ElementTree as ET; print([n.get('text') for n in ET.parse('ui.xml').iter('node') if n.get('text')][:25])" || true; grep -o 'resource-id="[^"]*"' ui.xml | sort -u | head -40; exit 1; }
 echo "PASS: settings_update_install_button is enabled once a newer release is known"
 
 INSTALLED_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"

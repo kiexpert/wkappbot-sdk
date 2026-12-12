@@ -155,10 +155,11 @@ expected_tools = set("""
     app_list app_launch intent a11y_inspect a11y_select a11y_copy a11y_cut a11y_paste speak
     ai_recipients ai_notification_send ai_notification_receive ai_notification_ack ai_notification_status
     session_list session_pull session_read
+    apk_update_check apk_update_request apk_update_status
 """.split())
 advertised = json.loads(body)["result"]["tools"] if status == 200 else []
 by_name = {tool["name"]: tool for tool in advertised}
-check("authenticated tools/list", status == 200 and len(advertised) == 58 and set(by_name) == expected_tools and
+check("authenticated tools/list", status == 200 and len(advertised) == 61 and set(by_name) == expected_tools and
       all(by_name.get(n, {}).get("annotations", {}).get("readOnlyHint") is True
           for n in ("a11y_windows", "a11y_window_tree", "ime_status")) and
       set(by_name["a11y_window_tree"]["inputSchema"]["required"]) == {"packageName", "displayId", "windowId"})

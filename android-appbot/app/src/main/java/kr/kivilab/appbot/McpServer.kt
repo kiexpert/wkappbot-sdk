@@ -560,9 +560,11 @@ class McpServer : Service() {
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             for (i in arr.length() - 1 downTo 0) {
                 val name = arr.optJSONObject(i)?.optString("name")
-                if (name in windowInventoryTools || name in KakaoTools.NAMES) arr.remove(i)
+                if (name in windowInventoryTools || name in KakaoTools.NAMES || name in UPDATE_TOOLS) arr.remove(i)
             }
             arr.put(inventory).put(windowTree)
+            // APK update tools are host-owned; signed JS bundles cannot shadow them.
+            updateTools().forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
@@ -584,6 +586,7 @@ class McpServer : Service() {
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
+            .also { arr -> updateTools().forEach { arr.put(it) } }
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -645,9 +648,51 @@ class McpServer : Service() {
         return textResult(inventory.toString(), inventory.has("error"))
     }
 
+    private val UPDATE_TOOLS = setOf("apk_update_status", "apk_update_check", "apk_update_request")
+
+    private fun updateTools(): List<JSONObject> = listOf(
+        updateTool("apk_update_status", "Read the installed APK build and latest release/update status.", false),
+        updateTool("apk_update_check", "Refresh official APK update metadata. Does not download or open installation.", false),
+        updateTool("apk_update_request", "Prepare a specific published APK update and notify the owner. Android always requires the owner's final installation confirmation.", true)
+    )
+    private fun updateTool(name: String, description: String, request: Boolean): JSONObject {
+        val properties = JSONObject()
+        val required = JSONArray()
+        if (request) {
+            properties.put("versionCode", JSONObject().put("type", "integer").put("minimum", 1))
+            properties.put("sha256", JSONObject().put("type", "string").put("pattern", "^[a-f0-9]{64}$"))
+            required.put("versionCode").put("sha256")
+        }
+        return JSONObject().put("name", name).put("description", description)
+            .put("inputSchema", JSONObject().put("type", "object").put("properties", properties)
+                .put("required", required).put("additionalProperties", false))
+            .put("annotations", JSONObject().put("readOnlyHint", name == "apk_update_status")
+                .put("destructiveHint", request).put("openWorldHint", name != "apk_update_status"))
+    }
+
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
+        if (name in UPDATE_TOOLS) {
+            val ctx = applicationContext
+            if (name != "apk_update_request" && a.length() != 0) return textResult("unexpected_arguments", true)
+            if (name == "apk_update_status") return textResult(UpdateManager.statusJson(ctx).toString(), false)
+            if (name == "apk_update_check") {
+                val started = UpdateManager.checkMetadata(ctx)
+                return textResult(UpdateManager.statusJson(ctx).put("accepted", started).toString(), !started)
+            }
+            val rawVersion = a.opt("versionCode")
+            val hash = a.opt("sha256") as? String
+            val version = when (rawVersion) {
+                is Int -> rawVersion.toLong()
+                is Long -> rawVersion
+                else -> null
+            }
+            if (a.length() != 2 || version == null || hash == null) return textResult("invalid_arguments", true)
+            val error = UpdateManager.requestFromMcp(ctx, version, hash)
+            return textResult(UpdateManager.statusJson(ctx).put("accepted", error == null)
+                .put("requestError", error ?: JSONObject.NULL).toString(), error != null)
+        }
         if (name == "a11y_windows") {
             if (a.length() != 0) return textResult("a11y_windows takes no arguments", true)
             return windowInventoryResult()
