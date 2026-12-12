@@ -10,7 +10,8 @@ permissions:
   contents: read
 concurrency:
   group: wksig-cloudflare-${{ github.ref }}
-  cancel-in-progress: false
+  # A newer commit supersedes stale checks on its PR only; never cancel a main deploy.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-latest
