@@ -415,7 +415,7 @@ class McpServer : Service() {
                 refreshNotification()
                 result(id, JSONObject()
                     .put("protocolVersion", selected)
-                    .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", "0.1.0"))
+                    .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", DeviceChecks.appVersionName(applicationContext)))
                     .put("capabilities", JSONObject().put("tools", JSONObject())))
             }
             "ping" -> result(id, JSONObject())

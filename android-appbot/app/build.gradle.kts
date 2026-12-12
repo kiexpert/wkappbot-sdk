@@ -26,7 +26,9 @@ android {
         // strictly increasing versionCode (see android-appbot-build.yml, job build-release-apk);
         // a plain local build with no env var set still works, just always versionCode 1.
         versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "0.1.0"
+        // versionName = the core version stamped by .github/workflows/scripts/android-core-version.sh into assets/core/manifest.json:
+        // <desktop base 7.13>.<patch>.<CI run number>, e.g. 7.13.178.574. A local build with the unstamped manifest keeps 1.0.0.
+        versionName = (groovy.json.JsonSlurper().parse(file("src/main/assets/core/manifest.json")) as Map<*, *>)["version"].toString()
         buildConfigField("boolean", "OWNER_GIT_RELEASE", "false")
     }
 
