@@ -633,6 +633,16 @@ class McpServer : Service() {
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
+            if (argv.take(2) == listOf("cdp", "open")) {
+                val route = BrowserOpenRoute.parse(argv)
+                if (route == null || raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String }) {
+                    return textResult("사용법: wkappbot cdp open <http(s) URL> [--tab 0..9 | --new-tab [0..9]] (typed argv)", true)
+                }
+                return runCatching {
+                    val result = BrowserController.openCdp(applicationContext, route)
+                    textResult(result.toString(), result.has("error"))
+                }.getOrElse { textResult(it.message ?: "브라우저를 열지 못했어요.", true) }
+            }
             // App launch changes Android state and must use the Android host that can verify
             // the resulting window. The JS core can return a terminal "unsupported" response.
             if (argv.take(2) == listOf("app", "launch")) {

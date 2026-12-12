@@ -12,6 +12,7 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.runtime.mutableStateListOf
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
@@ -34,6 +35,13 @@ object BrowserController {
     @Volatile private var loadLatch: CountDownLatch? = null
     @Volatile private var loadError: String? = null
     private val ownership = BrowserOwnership()
+    internal data class ExtraTab(val id: Int, val label: String)
+    private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long)
+    private val extra = linkedMapOf<Int, ExtraPage>()
+    private val _extraTabs = mutableStateListOf<ExtraTab>()
+    internal val extraTabs: List<ExtraTab> get() = _extraTabs
+    private var tabClock = 0L
+    private var visibleExtra: Int? = null
     val humanReason: String? get() = ownership.ownerReason
 
     private const val SDK_HOME = "https://kiexpert.github.io/wkappbot-sdk/"
@@ -96,7 +104,7 @@ object BrowserController {
     }
 
     private fun updateDebugging() {
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null)
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null && extra.values.none { it.owner.ownerReason != null })
     }
 
     private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000): String {
@@ -111,6 +119,78 @@ object BrowserController {
         }
         if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("eval timed out")
         return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
+    }
+
+    internal fun openCdp(ctx: Context, route: BrowserOpenRoute): JSONObject {
+        if (route.slot == 1) return open(ctx, route.url).put("tabId", "sdk").put("slot", 1).put("created", false)
+        return onMain {
+            val id = BrowserTabSlots.select(route.slot, extra.values.map {
+                BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
+            }) ?: error("덮어쓸 수 있는 브라우저 탭이 없어요.")
+            val tab = ExtraTab(id, java.net.URI(route.url).host.take(45))
+            val current = extra[id]
+            if (current != null) {
+                current.view.loadUrl(route.url)
+                current.lastUsed = ++tabClock
+                current.tab = tab
+                _extraTabs[_extraTabs.indexOfFirst { it.id == id }] = tab
+                return@onMain JSONObject().put("tabId", "web-$id").put("slot", id)
+                    .put("created", false).put("finished", false)
+            }
+            val page = WebView(ctx.applicationContext)
+            page.settings.javaScriptEnabled = true
+            page.settings.domStorageEnabled = true
+            page.settings.allowFileAccess = false
+            page.settings.allowContentAccess = false
+            page.webViewClient = WebViewClient() // Keep valid web navigation in this detached tab.
+            try {
+                page.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+                page.layout(0, 0, W, H)
+                page.loadUrl(route.url)
+            } catch (e: Exception) {
+                page.destroy()
+                throw e
+            }
+            extra[id] = ExtraPage(tab, page, BrowserOwnership(), ++tabClock)
+            val insertion = _extraTabs.indexOfFirst { it.id > id }
+            if (insertion < 0) _extraTabs.add(tab) else _extraTabs.add(insertion, tab)
+            JSONObject().put("tabId", "web-$id").put("slot", id).put("created", true).put("finished", false)
+        }
+    }
+
+    internal fun selectExtraTab(id: Int) = onMain {
+        extra[id]?.let {
+            if (visibleExtra != id) it.lastUsed = ++tabClock
+            visibleExtra = id
+        }
+    }
+    internal fun extraTabView(id: Int): WebView? = onMain {
+        extra[id]?.let {
+            if (visibleExtra != id) it.lastUsed = ++tabClock
+            visibleExtra = id
+            it.view
+        }
+    }
+    internal fun hideExtraTab(id: Int) = onMain {
+        if (visibleExtra == id) visibleExtra = null
+    }
+    internal fun takeExtraTab(id: Int) = onMain {
+        if (extra[id]?.owner?.takeOver("직접 조작") == true) updateDebugging()
+    }
+    internal fun resumeExtraTab(id: Int) = onMain {
+        if (extra[id]?.owner?.resumeAgent() == true) updateDebugging()
+    }
+    internal fun closeExtraTab(id: Int) = onMain {
+        if (visibleExtra == id) visibleExtra = null
+        val page = extra.remove(id)
+        if (page != null) {
+            (page.view.parent as? android.view.ViewGroup)?.removeView(page.view)
+            page.view.setOnTouchListener(null)
+            page.view.destroy()
+            _extraTabs.remove(page.tab)
+            updateDebugging()
+        }
     }
 
     /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
@@ -192,7 +272,9 @@ object BrowserController {
         val power = activity.getSystemService(android.os.PowerManager::class.java)
         val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
         if (power?.isInteractive != true || keyguard?.isKeyguardLocked != false) return@onMain
-        if (ownership.releaseTouchOnAppSwitch()) updateDebugging()
+        if (BrowserOwnership.releaseTouchesOnAppSwitch(listOf(ownership) + extra.values.map { it.owner })) {
+            updateDebugging()
+        }
     }
 
     fun humanDone() = onMain {
