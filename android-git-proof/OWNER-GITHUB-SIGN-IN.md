@@ -1,0 +1,50 @@
+# Owner GitHub sign-in (Android)
+
+For a previously enrolled credential, authenticated fixed Device Bridge clients can call
+`wkappbot git login` as typed argv `["git","login"]`. It checks only WKAppBot's Android
+Keystore-backed enrollment, never returns credentials or seeks them from other apps,
+and accepts no argument. The signed APK with an available enrollment does not open any
+web login. When enrollment is missing or expired and sign-in is provisioned, only a
+short-lived native handoff appears in the second tab; the normal SDK page resumes on
+dismissal or completion. The user opens the official device sign-in in the Android
+browser, never in the automation WebView. A local notification can open the home screen,
+but notification permission is not required for the tab. No configured GitHub App returns
+`sign_in_unavailable` and opens nothing. Active enrollment is not a live credential check.
+
+GitHub App sign-in is **off unless the build owner supplies the approved registration**.
+Create or verify a dedicated GitHub App, enable Device Flow and expiring user access
+tokens, request only repository Contents: Read and write and Metadata: Read
+(no account or administration permissions), and install it on **selected repositories only**.
+Use a dedicated, initialized test repository with default branch `main`; protect main at GitHub.
+Never enable the classic OAuth App `repo` scope, bundle a client secret or app private key,
+or ask an owner to paste a PAT, token, or temporary code into MCP or chat.
+
+Once the maintainers have approved and verified the app, pass these non-secret values
+to the existing signed Owner Git release job:
+
+- `-PwkGitHubOwnerSignIn=true`
+- `-PwkGitHubOwnerClientId=...` (public GitHub App client ID)
+- `-PwkGitHubOwnerAppId=...` (numeric GitHub App ID)
+- `-PwkGitHubOwnerInstallationId=...` (numeric selected-repositories installation ID)
+- `-PwkGitHubOwnerRepositoryIds=...` (comma-separated approved immutable test repository IDs)
+
+GitHub's [device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
+does not need a client secret; the phone opens the official browser authorization URL.
+The authenticated user confirms one discovered, allowed, writable repository. No redirected
+verification URL or broader installation is accepted. On-device owner verification uses
+Android's device credential UI when a system screen lock is configured; otherwise GitHub's
+browser consent is still required. The short owner code is rendered in a secure window without
+accessible node text, clipboard export, or a tool response. No other tool is blocked while the
+screen is open. If the existing harness refuses `git login`, there is no UI, notification, or
+retry. Only a harness-approved call can ask the owner to open the normal setup notification.
+The app stores only the expiring user access credential, never its refresh token. After expiry,
+sign in again; the same repository resumes its private checkout and branch. Disconnect immediately
+clears local credentials; to revoke issuer-side access, the owner can also open GitHub's official
+authorization management page. No automatic issuer-side revoke is attempted.
+
+Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest`.
+Before enabling for users, verify a registered app's real user token over GitHub HTTPS Basic
+auth in an isolated, approved repository via the actual WKAppBot native clone/push path, then
+verify an OAuth Device Bridge call cannot use other repositories/branches and revocation stops
+writes. GitHub documents a direct HTTPS command for installation tokens, not an equivalent
+command here for user tokens. Synthetic tests do not establish live provider interoperability.

@@ -12,6 +12,7 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.runtime.mutableStateListOf
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
@@ -24,17 +25,26 @@ import java.util.concurrent.atomic.AtomicReference
  * It is the owner's own browser on the owner's own phone: logins are typed by the owner and live
  * in the WebView's persistent cookie store. It runs offscreen (never attached to a window) until a
  * human step is needed; [needHuman] then pops [BrowserActivity] and re-parents this same WebView
- * into it, so the session carries over. Remote debugging is enabled only once this screen exists.
+ * into it, so the session carries over. Debug builds expose local CDP only outside owner mode.
  */
 object BrowserController {
     private val main = Handler(Looper.getMainLooper())
     @SuppressLint("StaticFieldLeak") // application-context WebView; re-parented into BrowserActivity
     private var web: WebView? = null
+    private var hasRequestedNavigation = false // main thread only
     @Volatile private var loadLatch: CountDownLatch? = null
     @Volatile private var loadError: String? = null
-    @Volatile var humanReason: String? = null
-        private set
+    private val ownership = BrowserOwnership()
+    internal data class ExtraTab(val id: Int, val label: String)
+    private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long)
+    private val extra = linkedMapOf<Int, ExtraPage>()
+    private val _extraTabs = mutableStateListOf<ExtraTab>()
+    internal val extraTabs: List<ExtraTab> get() = _extraTabs
+    private var tabClock = 0L
+    private var visibleExtra: Int? = null
+    val humanReason: String? get() = ownership.ownerReason
 
+    private const val SDK_HOME = "https://kiexpert.github.io/wkappbot-sdk/"
     private const val W = 1080
     private const val H = 1920
 
@@ -51,7 +61,7 @@ object BrowserController {
     @SuppressLint("SetJavaScriptEnabled")
     private fun view(ctx: Context): WebView {
         web?.let { return it }
-        WebView.setWebContentsDebuggingEnabled(true) // only once this screen exists
+        updateDebugging()
         val w = WebView(ctx.applicationContext)
         w.settings.javaScriptEnabled = true
         w.settings.domStorageEnabled = true // persistent logins (localStorage) + cookies
@@ -74,20 +84,126 @@ object BrowserController {
 
     /** The activity takes the live WebView out of / back into the controller. */
     internal fun webView(ctx: Context): WebView = onMain { view(ctx) }
+    internal fun sdkTabView(ctx: Context): WebView = onMain {
+        val page = view(ctx)
+        openDefaultIfUnused(ctx)
+        page
+    }
+
+    private fun openDefaultIfUnused(ctx: Context) {
+        if (!hasRequestedNavigation) {
+            view(ctx).loadUrl(SDK_HOME)
+            hasRequestedNavigation = true
+        }
+    }
+
     internal fun release() { onMain { CookieManager.getInstance().flush() } }
+
+    private fun requireAgentControl() {
+        check(humanReason == null) { "사용자가 브라우저를 조작 중이에요." }
+    }
+
+    private fun updateDebugging() {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null && extra.values.none { it.owner.ownerReason != null })
+    }
 
     private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000): String {
         val res = AtomicReference<String>(); val done = CountDownLatch(1)
-        main.post { view(ctx).evaluateJavascript(js) { res.set(it); done.countDown() } }
+        onMain {
+            requireAgentControl()
+            val epoch = ownership.epoch
+            view(ctx).evaluateJavascript(js) { value ->
+                if (ownership.accepts(epoch)) res.set(value)
+                done.countDown()
+            }
+        }
         if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("eval timed out")
-        return res.get() ?: "null"
+        return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
+    }
+
+    internal fun openCdp(ctx: Context, route: BrowserOpenRoute): JSONObject {
+        if (route.slot == 1) return open(ctx, route.url).put("tabId", "sdk").put("slot", 1).put("created", false)
+        return onMain {
+            val id = BrowserTabSlots.select(route.slot, extra.values.map {
+                BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
+            }) ?: error("덮어쓸 수 있는 브라우저 탭이 없어요.")
+            val tab = ExtraTab(id, java.net.URI(route.url).host.take(45))
+            val current = extra[id]
+            if (current != null) {
+                current.view.loadUrl(route.url)
+                current.lastUsed = ++tabClock
+                current.tab = tab
+                _extraTabs[_extraTabs.indexOfFirst { it.id == id }] = tab
+                return@onMain JSONObject().put("tabId", "web-$id").put("slot", id)
+                    .put("created", false).put("finished", false)
+            }
+            val page = WebView(ctx.applicationContext)
+            page.settings.javaScriptEnabled = true
+            page.settings.domStorageEnabled = true
+            page.settings.allowFileAccess = false
+            page.settings.allowContentAccess = false
+            page.webViewClient = WebViewClient() // Keep valid web navigation in this detached tab.
+            try {
+                page.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+                page.layout(0, 0, W, H)
+                page.loadUrl(route.url)
+            } catch (e: Exception) {
+                page.destroy()
+                throw e
+            }
+            extra[id] = ExtraPage(tab, page, BrowserOwnership(), ++tabClock)
+            val insertion = _extraTabs.indexOfFirst { it.id > id }
+            if (insertion < 0) _extraTabs.add(tab) else _extraTabs.add(insertion, tab)
+            JSONObject().put("tabId", "web-$id").put("slot", id).put("created", true).put("finished", false)
+        }
+    }
+
+    internal fun selectExtraTab(id: Int) = onMain {
+        extra[id]?.let {
+            if (visibleExtra != id) it.lastUsed = ++tabClock
+            visibleExtra = id
+        }
+    }
+    internal fun extraTabView(id: Int): WebView? = onMain {
+        extra[id]?.let {
+            if (visibleExtra != id) it.lastUsed = ++tabClock
+            visibleExtra = id
+            it.view
+        }
+    }
+    internal fun hideExtraTab(id: Int) = onMain {
+        if (visibleExtra == id) visibleExtra = null
+    }
+    internal fun takeExtraTab(id: Int) = onMain {
+        if (extra[id]?.owner?.takeOver("직접 조작") == true) updateDebugging()
+    }
+    internal fun resumeExtraTab(id: Int) = onMain {
+        if (extra[id]?.owner?.resumeAgent() == true) updateDebugging()
+    }
+    internal fun closeExtraTab(id: Int) = onMain {
+        if (visibleExtra == id) visibleExtra = null
+        val page = extra.remove(id)
+        if (page != null) {
+            (page.view.parent as? android.view.ViewGroup)?.removeView(page.view)
+            page.view.setOnTouchListener(null)
+            page.view.destroy()
+            _extraTabs.remove(page.tab)
+            updateDebugging()
+        }
     }
 
     /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
     fun open(ctx: Context, url: String): JSONObject {
         require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
-        val latch = CountDownLatch(1); loadError = null; loadLatch = latch
-        onMain { view(ctx).loadUrl(url) }
+        val latch = CountDownLatch(1)
+        onMain {
+            requireAgentControl()
+            loadError = null
+            loadLatch = latch
+            view(ctx).loadUrl(url)
+            hasRequestedNavigation = true
+        }
         val finished = latch.await(45, TimeUnit.SECONDS)
         val r = JSONObject().put("url", url).put("finished", finished)
         loadError?.let { return r.put("error", it) }
@@ -116,6 +232,7 @@ object BrowserController {
 
     /** PNG of the current page, base64. Draws the (offscreen or foreground) WebView into a bitmap. */
     fun screenshot(ctx: Context): String = onMain {
+        requireAgentControl()
         val w = view(ctx)
         val bw = if (w.width > 0) w.width else W
         val bh = if (w.height > 0) w.height else H
@@ -126,13 +243,41 @@ object BrowserController {
     }
 
     /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */
-    fun needHuman(ctx: Context, reason: String): String {
-        humanReason = reason
-        val i = Intent(ctx, BrowserActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            .putExtra("reason", reason)
-        ctx.startActivity(i)
-        return "browser foregrounded: $reason"
+    fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String = onMain {
+        check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
+        openDefaultIfUnused(ctx)
+        val label = reason.take(160).ifBlank { "직접 조작" }
+        if (!touchToTakeover) takeOver(label, explicit = true)
+        try {
+            val intent = Intent(ctx, BrowserActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra("reason", label)
+                .putExtra("touchToTakeover", touchToTakeover)
+            ctx.startActivity(intent)
+        } catch (e: Exception) {
+            humanDone()
+            throw e
+        }
+        if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
+        else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
     }
 
-    fun humanDone() { humanReason = null }
+    internal fun takeOver(reason: String, explicit: Boolean = false) = onMain {
+        if (ownership.takeOver(reason, explicit)) updateDebugging()
+    }
+
+    /** Called for a real activity focus transition, not IME or window-overlay focus. */
+    internal fun appLostFocus(activity: android.app.Activity) = onMain {
+        if (activity.isChangingConfigurations) return@onMain
+        val power = activity.getSystemService(android.os.PowerManager::class.java)
+        val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
+        if (power?.isInteractive != true || keyguard?.isKeyguardLocked != false) return@onMain
+        if (BrowserOwnership.releaseTouchesOnAppSwitch(listOf(ownership) + extra.values.map { it.owner })) {
+            updateDebugging()
+        }
+    }
+
+    fun humanDone() = onMain {
+        if (ownership.resumeAgent()) updateDebugging()
+    }
 }

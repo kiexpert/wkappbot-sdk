@@ -1,0 +1,30 @@
+# Google Play build (paid app readiness)
+
+Release policy (owner): the direct APK from this repository comes first; a paid Google Play listing is prepared in parallel and its disqualifiers are fixed in advance. Licensing is a monthly plan, about 10 USD. **Nothing is created or submitted on Play from here; the owner does that himself.**
+
+## Two distributions from one source
+
+| | direct (`release`, `debug`) | Google Play (`play` build type) |
+|---|---|---|
+| Updates | signed core OTA + APK self-update | **Google Play only**; the core bundled in the APK, no OTA, no self-update (`Distribution.PLAY`, `CoreHost`, `UpdateManager`) |
+| Storage | as the direct build | SAF only; **no `MANAGE_EXTERNAL_STORAGE`**, no `REQUEST_INSTALL_PACKAGES`, no APK-install receiver (`src/play/AndroidManifest.xml`) |
+| First screen | the first-run consent | the **prominent accessibility disclosure**, then the consent; no accessibility settings intent before the user agrees |
+| Licence | signed monthly licence key, verified offline (`LicenseKey`, `assets/license-pubkey.txt`) | Play Billing subscription `wkappbot_monthly` (`PlayBillingLicense`, linked only into this build type) |
+| Actions | as the direct build | **one explicit user-requested action per request**: a second action while one runs is refused, a JSON-RPC batch is refused |
+
+It is a build type, not a flavor, so every `assembleDebug`/`assembleRelease` task and output path used by CI is unchanged: `gradle :app:assemblePlay`. The play APK is unsigned here: Play app signing and the upload key belong to the owner.
+
+`core_status` reports `distribution` (`play`/`direct`) and `license` (`source`, `state` valid|expired|invalid|none|unavailable, `until`). The licence is **reported, not enforced**: turning enforcement on is a product decision.
+
+## Accessibility API policy risk
+
+The Play Accessibility API policy forbids autonomous AI planning or execution through the API. The play build therefore never chains actions on its own: each request carries one user-requested action, runs it alone, and returns. If a reviewer decides this is still too autonomous, that flavor is not submitted; the direct build is unaffected.
+
+## CI proof (`android-appbot-build.yml`)
+
+- `play-build`: unit tests per variant (the `BuildConfig` flag matches the variant), both distributions build, and `aapt2` shows the play manifest has no `MANAGE_EXTERNAL_STORAGE`, no `REQUEST_INSTALL_PACKAGES`, no `UpdateInstallReceiver` and has `com.android.vending.BILLING`, while the direct manifest keeps its own (control).
+- `emulator-play`: on an emulator the disclosure screen is the first screen, the first-run consent is not shown before it, agreeing leads to the consent, and the disclosure does not repeat.
+
+## Documents for the listing (`docs/play/`)
+
+The privacy policy, the Data safety answers, the accessibility declaration with its demo script and the disclosure screen copy are the owner's drafts, committed verbatim when received; `strings_play_disclosure.xml` carries a first draft of the screen text until then.
