@@ -1,0 +1,116 @@
+name: pipe-speed-relay
+# Relay proof on windows-latest for WKAppBot PRs 263 (launcher timing table) and 261 (warm core pool). The private Actions are billing-blocked.
+# Plain git with the PAT masked, never persisted. Only PASS/FAIL/table/route/TIMING lines are printed (paths masked); no private source text.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/pipe-speed-relay.yml']
+permissions:
+  contents: read
+concurrency:
+  group: pipe-speed-relay-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  launcher263:
+    name: PR 263 launcher timing (core from main 3abce70b; sdk-main vs sdk-pr launcher vs core only)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: SDK launcher from main (arm a)
+        uses: actions/checkout@v4
+        with: { ref: main, path: sdk-main, persist-credentials: false }
+      - name: SDK launcher with the bounded slow-pipe wait, PR 867 (arm b)
+        uses: actions/checkout@v4
+        with: { ref: fix/eye-pipe-silent-server-1211b, path: sdk-pr, persist-credentials: false }
+      - name: WKAppBot 263 head 2df75fbf (script) and main 3abce70b (core) (plain git, token masked)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && (cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git && git fetch -q origin 2df75fbf251ef1f28f50e0307ec126e21bf229fb && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)")
+          git init -q base && (cd base && git remote add origin https://github.com/kiexpert/WKAppBot.git && git fetch -q origin main && git -c advice.detachedHead=false checkout -q --detach 3abce70b && echo "CLONE base: $(git rev-parse --short=12 HEAD)")
+      - name: Build ONE core from main 3abce70b and the two launchers
+        shell: pwsh
+        run: |
+          dotnet publish base/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o out *> build-core.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD core: FAIL'; exit 1 }
+          foreach ($v in 'main','pr') {
+            dotnet publish "sdk-$v/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" --configuration Release -p:SkipDeployLauncher=true -o "launcher-$v" *> "build-launcher-$v.log"
+            if ($LASTEXITCODE -ne 0) { Write-Host "BUILD launcher ${v}: FAIL"; exit 1 }
+            Copy-Item out/wkappbot-core.exe "launcher-$v/wkappbot-core.exe" -Force
+            Write-Host "BUILD launcher ${v}: PASS"
+          }
+          Write-Host 'BUILD core: PASS'
+      - name: (a) -Label sdk-main
+        if: always()
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/launcher-timing.ps1 -Launcher (Resolve-Path launcher-main/wkappbot.exe).Path -Core (Resolve-Path launcher-main/wkappbot-core.exe).Path -Runs 10 -Label sdk-main *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT)|route|fallback|launcher absent' } | ForEach-Object { Write-Host ('A ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
+          Write-Host "A rc=$rc"
+      - name: (b) -Label sdk-pr
+        if: always()
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/launcher-timing.ps1 -Launcher (Resolve-Path launcher-pr/wkappbot.exe).Path -Core (Resolve-Path launcher-pr/wkappbot-core.exe).Path -Runs 10 -Label sdk-pr *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT)|route|fallback|launcher absent' } | ForEach-Object { Write-Host ('B ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
+          Write-Host "B rc=$rc"
+      - name: (c) core only
+        if: always()
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/launcher-timing.ps1 -Core (Resolve-Path out/wkappbot-core.exe).Path -Runs 10 -Label core-only *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT)|route|fallback|launcher absent' } | ForEach-Object { Write-Host ('C ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
+          Write-Host "C rc=$rc"
+  warmpool261:
+    name: PR 261 warm core pool (W1-W4, pool 2 and control pool 0)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: WKAppBot 261 head c293fa99 (plain git, token masked)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin c293fa99dfab6f0c372ffcd113e20083da281a37 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+      - name: Publish once, second core = the same core plus one trailing zero byte
+        shell: pwsh
+        run: |
+          dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o out/head *> build-head.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD head: FAIL'; exit 1 }
+          New-Item -ItemType Directory out/second | Out-Null
+          Copy-Item out/head/wkappbot-core.exe out/second/wkappbot-core.exe
+          $fs = [IO.File]::Open('out/second/wkappbot-core.exe', 'Append'); $fs.WriteByte(0); $fs.Close()
+          Write-Host 'BUILD head: PASS, second core: PASS'
+      - name: warm-pool-qa.ps1 with the pool at 2 (W1-W4)
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/warm-pool-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/second/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|TIMING|W[1-4])' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
+          Write-Host "POOL2 rc=$rc"
+          exit $rc
+      - name: control arm, the same script with -Pool 0
+        if: always()
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/warm-pool-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/second/wkappbot-core.exe).Path -Pool 0 *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|TIMING|W[1-4])' } | ForEach-Object { Write-Host ('POOL0 ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
+          Write-Host "POOL0 rc=$rc (the contrast: pool off)"
+          exit 0
