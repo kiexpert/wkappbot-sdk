@@ -1,10 +1,14 @@
 package kr.kivilab.appbot
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.SystemClock
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -51,6 +55,17 @@ object UpdateManager {
     private const val KEY_LATEST_VERSION_NAME = "latestVersionName"
     private const val KEY_LAST_ERROR = "lastError"
     private const val KEY_OPEN_AFTER_UPDATE = "openAfterUpdate"
+    private const val KEY_MCP_INSTALL = "mcpInstallEnabled"
+    private const val KEY_LATEST_SHA256 = "latestSha256"
+    private const val UPDATE_CHANNEL = "owner-apk-update"
+    internal const val UPDATE_NOTICE_ID = 7741
+    internal const val EXTRA_MCP_UPDATE = "wkappbotMcpUpdate"
+    internal const val ACTION_DISMISS_UPDATE = "kr.kivilab.appbot.DISMISS_MCP_UPDATE"
+    private val workerLock = Any()
+    private var lastMcpRequestMs: Long? = null
+    private data class Expected(val versionCode: Long, val sha256: String)
+    private const val DOWNLOAD_ROOT = "https://github.com/kiexpert/wkappbot-sdk/releases/download/android-appbot-v0.1.0-debug/"
+
     private const val KEY_DEBUG_BASE_URL = "debugBaseUrlOverride"
 
     private const val RELEASES_API = "https://api.github.com/repos/kiexpert/wkappbot-sdk/releases/tags/android-appbot-v0.1.0-debug"
@@ -61,6 +76,42 @@ object UpdateManager {
     private var checking = false
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun mcpInstallEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_MCP_INSTALL, false)
+
+    fun setMcpInstallEnabled(ctx: Context, enabled: Boolean) {
+        prefs(ctx).edit().putBoolean(KEY_MCP_INSTALL, enabled).apply()
+        if (!enabled) ctx.getSystemService(NotificationManager::class.java).cancel(UPDATE_NOTICE_ID)
+    }
+
+    private fun ensureUpdateChannel(ctx: Context): NotificationManager {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(UPDATE_CHANNEL, "WKAppBot 업데이트", NotificationManager.IMPORTANCE_DEFAULT))
+        return nm
+    }
+
+    private fun canNotifyOwner(ctx: Context): Boolean {
+        val nm = ensureUpdateChannel(ctx)
+        return nm.areNotificationsEnabled() && nm.getNotificationChannel(UPDATE_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** Post only the system's confirmation Intent, not a custom confirmation or a synthetic tap. */
+    internal fun notifyMcpConfirmation(ctx: Context, confirmIntent: Intent, sessionId: Int): Boolean {
+        if (!mcpInstallEnabled(ctx) || !canNotifyOwner(ctx)) return false
+        val pending = PendingIntent.getActivity(ctx, sessionId, confirmIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+        val dismiss = PendingIntent.getBroadcast(ctx, sessionId, Intent(ctx, UpdateInstallReceiver::class.java)
+            .setAction(ACTION_DISMISS_UPDATE).putExtra(PackageInstaller.EXTRA_SESSION_ID, sessionId),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_ONE_SHOT)
+        val notification = Notification.Builder(ctx, UPDATE_CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("WKAppBot 업데이트하시겠습니까?")
+            .setContentText("눌러서 Android 설치 확인을 여세요. 자동으로 설치되지 않습니다.")
+            .setContentIntent(pending).setDeleteIntent(dismiss).setAutoCancel(true).build()
+        ensureUpdateChannel(ctx).notify(UPDATE_NOTICE_ID, notification)
+        installPhase = InstallPhase.AWAITING_CONFIRMATION
+        return true
+    }
 
     /** Debug builds only -- a release build silently ignores this (see class doc). */
     fun setDebugBaseUrlOverride(ctx: Context, url: String?) {
@@ -91,23 +142,51 @@ object UpdateManager {
             .put("lastCheckAtEpochMs", if (p.contains(KEY_LAST_CHECK_MS)) p.getLong(KEY_LAST_CHECK_MS, 0) else JSONObject.NULL)
             .put("lastError", p.getString(KEY_LAST_ERROR, null) ?: JSONObject.NULL)
             .put("canInstallUnknownApps", DeviceChecks.canInstallUnknownApps(ctx))
+            .put("latestSha256", p.getString(KEY_LATEST_SHA256, null) ?: JSONObject.NULL)
+            .put("mcpInstallEnabled", mcpInstallEnabled(ctx))
             .put("installPhase", installPhase.name)
             .put("downloadPercent", downloadPercent)
     }
 
     /** Fire-and-forget: spawns a background thread. Safe to call from the main thread. */
     fun checkNow(ctx: Context, force: Boolean = false) {
-        if (checking) return
+        launchCheck(ctx, force, metadataOnly = false, expected = null)
+    }
+
+    fun checkMetadata(ctx: Context): Boolean =
+        launchCheck(ctx, force = false, metadataOnly = true, expected = null)
+
+    /** Accept only one exact already-published newer AppBot build, with owner opt-in. */
+    @Synchronized
+    fun requestFromMcp(ctx: Context, versionCode: Long, sha256: String): String? {
+        if (Distribution.PLAY) return "unsupported_in_play_build" // Google Play is the only update channel of the Play build
+        if (!mcpInstallEnabled(ctx)) return "owner_opt_in_required"
+        if (versionCode <= installedVersionCode(ctx) || !sha256.matches(Regex("[0-9a-f]{64}")))
+            return "exact_newer_build_and_sha256_required"
+        if (!DeviceChecks.canInstallUnknownApps(ctx)) return "owner_install_permission_required"
+        if (!canNotifyOwner(ctx)) return "owner_notifications_required"
+        val now = SystemClock.elapsedRealtime()
+        if (lastMcpRequestMs?.let { now - it < 60_000 } == true) return "request_throttled"
+        if (!launchCheck(ctx, false, false, Expected(versionCode, sha256))) return "update_already_in_progress"
+        lastMcpRequestMs = now
+        return null
+    }
+
+    @Synchronized
+    private fun launchCheck(ctx: Context, force: Boolean, metadataOnly: Boolean, expected: Expected?): Boolean {
+        if (Distribution.PLAY) return false // Google Play is the only update channel of the Play build
+        if (checking || installPhase in setOf(InstallPhase.VERIFYING, InstallPhase.AWAITING_CONFIRMATION)) return false
         checking = true
         installPhase = InstallPhase.CHECKING
         val appCtx = ctx.applicationContext
         thread(name = "appbot-update-check") {
             try {
-                performCheck(appCtx, force)
+                synchronized(workerLock) { performCheckLocked(appCtx, force, metadataOnly, expected) }
             } finally {
                 checking = false
             }
         }
+        return true
     }
 
     /**
@@ -118,6 +197,7 @@ object UpdateManager {
      * comes back, so the flow actually resumes rather than silently staying stuck at CHECKING.
      */
     fun installNow(ctx: Context) {
+        if (Distribution.PLAY) return
         if (!DeviceChecks.canInstallUnknownApps(ctx)) {
             installPhase = InstallPhase.AWAITING_PERMISSION
             return
@@ -144,6 +224,13 @@ object UpdateManager {
 
     /** Synchronous -- call off the main thread (WorkManager's Worker already runs off it). */
     fun performCheck(ctx: Context, force: Boolean = false) {
+        synchronized(workerLock) {
+            if (!checking) performCheckLocked(ctx, force, metadataOnly = false, expected = null)
+        }
+    }
+
+    private fun performCheckLocked(ctx: Context, force: Boolean, metadataOnly: Boolean, expected: Expected?) {
+        if (installPhase in setOf(InstallPhase.VERIFYING, InstallPhase.AWAITING_CONFIRMATION)) return
         val p = prefs(ctx)
         p.edit().putLong(KEY_LAST_CHECK_MS, System.currentTimeMillis()).apply()
         try {
@@ -174,10 +261,23 @@ object UpdateManager {
             p.edit()
                 .putLong(KEY_LATEST_VERSION_CODE, latestCode)
                 .putString(KEY_LATEST_VERSION_NAME, latestName)
+                .putString(KEY_LATEST_SHA256, versionJson.optString("sha256").takeIf { it.matches(Regex("[a-f0-9]{64}")) })
                 .putString(KEY_LAST_ERROR, null)
                 .apply()
+            if (metadataOnly) {
+                installPhase = InstallPhase.IDLE
+                return
+            }
+            if (expected != null) {
+                if (!mcpInstallEnabled(ctx)) throw Exception("owner_opt_in_required")
+                if (latestCode != expected.versionCode || versionJson.optString("sha256") != expected.sha256 ||
+                    latestCode <= installedVersionCode(ctx)) throw Exception("published_build_changed")
+                val asset = if (DeviceChecks.isDebugBuild(ctx)) "appbot-debug.apk" else "appbot-release.apk"
+                if (debugOverride == null && versionJson.optString("url") != DOWNLOAD_ROOT + asset)
+                    throw Exception("unexpected_release_asset")
+            }
             if (latestCode > installedVersionCode(ctx) || (force && latestCode == installedVersionCode(ctx))) {
-                downloadAndInstall(ctx, versionJson.getString("url"), versionJson.getString("sha256"))
+                downloadAndInstall(ctx, versionJson.getString("url"), versionJson.getString("sha256"), expected)
             } else {
                 if (force) throw Exception("Refusing to install an older version")
                 installPhase = InstallPhase.IDLE
@@ -200,7 +300,7 @@ object UpdateManager {
         return JSONObject(body)
     }
 
-    private fun downloadAndInstall(ctx: Context, apkUrl: String, expectedSha256: String) {
+    private fun downloadAndInstall(ctx: Context, apkUrl: String, expectedSha256: String, expected: Expected?) {
         if (!DeviceChecks.canInstallUnknownApps(ctx)) {
             recordError(ctx, "update available but \"install unknown apps\" is not granted for WKAppBot")
             installPhase = InstallPhase.AWAITING_PERMISSION
@@ -257,16 +357,47 @@ object UpdateManager {
             file.delete()
             throw Exception("Update APK would downgrade the installed app")
         }
-        installApk(ctx, file)
+        if (expected != null) {
+            if (archiveCode != expected.versionCode) {
+                file.delete()
+                throw Exception("APK version differs from the requested build")
+            }
+            if (!mcpInstallEnabled(ctx) || !canNotifyOwner(ctx)) {
+                file.delete()
+                throw Exception("owner_update_controls_unavailable")
+            }
+        }
+        checkSameSigner(ctx, file)
+        try { installApk(ctx, file, fromMcp = expected != null) } finally { file.delete() }
     }
 
-    private fun installApk(ctx: Context, file: File) {
+    @Suppress("DEPRECATION")
+    private fun checkSameSigner(ctx: Context, file: File) {
+        val pm = ctx.packageManager
+        val modern = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val flag = if (modern) android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+                   else android.content.pm.PackageManager.GET_SIGNATURES
+        val installed = pm.getPackageInfo(ctx.packageName, flag)
+        val candidate = pm.getPackageArchiveInfo(file.absolutePath, flag)
+            ?: throw Exception("Unable to read update APK signing certificate")
+        val currentSigner = if (modern) installed.signingInfo?.apkContentsSigners else installed.signatures
+        val newSigner = if (modern) candidate.signingInfo?.apkContentsSigners else candidate.signatures
+        if (currentSigner.isNullOrEmpty() || newSigner.isNullOrEmpty() || currentSigner.toSet() != newSigner.toSet()) {
+            file.delete()
+            throw Exception("Update APK signer differs from installed app")
+        }
+    }
+
+    private fun installApk(ctx: Context, file: File, fromMcp: Boolean) {
         val installer = ctx.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
             .apply {
                 // Identity must match the currently installed package. A second
                 // app cannot be installed as a substitute during auto-update.
                 setAppPackageName(ctx.packageName)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_REQUIRED)
+                }
             }
         val sessionId = installer.createSession(params)
         installer.openSession(sessionId).use { session ->
@@ -277,10 +408,10 @@ object UpdateManager {
                 }
             }
             val pi = PendingIntent.getBroadcast(
-                ctx, sessionId, Intent(ctx, UpdateInstallReceiver::class.java),
+                ctx, sessionId, Intent(ctx, UpdateInstallReceiver::class.java).putExtra(EXTRA_MCP_UPDATE, fromMcp),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
-            installPhase = InstallPhase.AWAITING_CONFIRMATION
+            if (!fromMcp) installPhase = InstallPhase.AWAITING_CONFIRMATION
             // Only an owner-approved in-app install may request opening the UI afterwards.
             // This survives the process being killed by PackageManager.
             check(prefs(ctx).edit().putBoolean(KEY_OPEN_AFTER_UPDATE, true).commit())

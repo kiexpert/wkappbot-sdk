@@ -17,6 +17,24 @@ manifest_sha() {  # manifest_sha REL -> sha256 column of the bin/MANIFEST.md row
   awk -F'|' -v p="$1" '/^\|/ { x=$2; gsub(/^[ \t]+|[ \t]+$/, "", x); if (x == p) { y=$6; gsub(/^[ \t]+|[ \t]+$/, "", y); print y; exit } }' bin/MANIFEST.md
 }
 
+# Never downgrade kih bin/: a push or schedule run builds the pinned default core (older than the newest core kih already holds).
+# Run 48802850836 (core 7.13.2) pushed "bin: platform binaries from WKAppBot@f33a60819" over "WKAppBot@562cfcfc8" (core 7.13.17).
+# The new build must print a version >= the highest version any kih bin/linux-x64 binary prints, else nothing is published.
+vnum() { grep -m1 -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | tr -d v; }
+chmod +x "$dist/wkappbot-linux-x64" 2>/dev/null || true
+newv="$("$dist/wkappbot-linux-x64" --version 2>&1 | tr -d '\r' | vnum || true)"
+kihv=""
+for k in bin/linux-x64/*; do
+  [ -f "$k" ] || continue; chmod +x "$k" 2>/dev/null || true
+  v="$("$k" --version 2>&1 | tr -d '\r' | vnum || true)"; [ -n "$v" ] || continue
+  if [ -z "$kihv" ] || [ "$(printf '%s\n%s\n' "$kihv" "$v" | sort -V | tail -1)" = "$v" ]; then kihv="$v"; fi
+done
+if [ -n "$newv" ] && [ -n "$kihv" ] && [ "$newv" != "$kihv" ] && [ "$(printf '%s\n%s\n' "$kihv" "$newv" | sort -V | tail -1)" = "$kihv" ]; then
+  echo "::notice::this build is core $newv, kih bin/ already holds core $kihv: not publishing (no downgrade)"
+  exit 0
+fi
+echo "publish guard: build core ${newv:-unknown}, kih bin/ core ${kihv:-none}"
+
 published=0
 base="$(git rev-parse HEAD)"
 present() {  # present SHA PLATFORM -> 0 when any file under bin/PLATFORM/ already holds that content
