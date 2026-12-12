@@ -173,7 +173,7 @@ chk('crash-client-falls-back-after-kill', c == 0 and norm(o) == ref and m < 5000
 # 5. large payload and Korean text, byte-identical wire vs direct
 stop_eye(); start_eye(); path = sock_path()
 big = mkfile('big.txt', ''.join(f'line {i} ' + 'x' * 60 + ' 한글\n' for i in range(30000)))
-BIGARGS = ['--limit', '100000', '--budget', '4000000']
+BIGARGS = ['--limit', '100000', '--raw']  # the elided read is capped near 7 KB; --raw returns the whole file
 dc, do, _ = cli(['file', 'read', big] + BIGARGS, direct=True, timeout=120); wc, wo, _ = wire(['file', 'read', big] + BIGARGS, path, timeout=120)
 print(f"large reply: direct {len(do)} chars, wire {len(wo)} bytes")
 chk('large-reply-over-1MB', len(do.encode()) > 1 << 20 and len(wo) > 1 << 20, f'direct={len(do.encode())} wire={len(wo)}')
