@@ -25,14 +25,19 @@ class DebugSkipAdFixtureActivity : Activity() {
             setPadding(48, 48, 48, 48)
             setBackgroundColor(Color.DKGRAY)
             isClickable = true
-            setOnClickListener { text = "Skipped" }
+            // After the press the fixture closes itself: a lingering window labelled "Skipped" still matches the
+            // skip label and would be re-clicked from the other windows the service now searches.
+            setOnClickListener { text = "Done"; postDelayed({ finish() }, 300) }
         }
-        setContentView(
-            LinearLayout(this).apply {
-                setBackgroundColor(Color.BLACK)
-                addView(button)
-            }
-        )
-        YoutubeSkipAd.markFixtureShown(this)
+        val container = LinearLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        setContentView(container)
+        // delay_ms: show the button late, so a test can first move focus to another window and prove
+        // the press still lands in this unfocused one (DeX / split / freeform).
+        val delay = intent.getLongExtra("delay_ms", 0L)
+        val show = Runnable {
+            container.addView(button)
+            YoutubeSkipAd.markFixtureShown(this)
+        }
+        if (delay > 0) container.postDelayed(show, delay) else show.run()
     }
 }

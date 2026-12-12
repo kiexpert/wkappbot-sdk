@@ -8,6 +8,10 @@ apk="${apks[0]}"
 printf 'Exact APK tested: '
 sha256sum "$apk"
 adb install -r "$apk"
+# a slow emulator boot can park an "isn't responding" dialog on top of the app: settle the launcher first, as every other emulator check does
+# shellcheck source=android-appbot-anr-guard.sh
+source "$(dirname "$0")/android-appbot-anr-guard.sh"
+anr_guard_settle
 adb shell am start -W -n "$pkg/kr.kivilab.appbot.MainActivity"
 
 ui="$(mktemp)"
@@ -156,6 +160,12 @@ LIVEINSPECT
 settings_opened=0
 for attempt in {1..12}; do
   snapshot
+  if [[ -n "$(location_for aerr_wait)" || -n "$(location_for aerr_close)" ]]; then
+    echo "ANR dialog on the emulator: closing it and relaunching the app"
+    anr_guard_close_dialogs
+    adb shell am start -W -n "$pkg/kr.kivilab.appbot.MainActivity"
+    continue
+  fi
   coords="$(location_for consent_continue_button)"
   if [[ -n "$coords" ]]; then
     echo "Accepting the app's disclosure on the test emulator"
@@ -180,45 +190,25 @@ if [[ "$settings_opened" != 1 ]]; then
   exit 1
 fi
 
-button_tapped=0
-for attempt in {1..8}; do
-  snapshot
-  coords="$(location_for guarded_core_version_button)"
-  if [[ -n "$coords" ]]; then
-    echo "Tapping the app's guarded version button"
-    adb shell input tap $coords
-    button_tapped=1
-    break
-  fi
-  if [[ -z "$(location_for settings_back_button)" ]]; then
-    sleep 1
-    continue
-  fi
-  read -r width height < <(adb shell wm size | tail -1 | sed -E 's/.* ([0-9]+)x([0-9]+).*/\1 \2/' | tr -d '\r')
-  adb shell input swipe "$((width/2))" "$((height*3/4))" "$((width/2))" "$((height/3))" 280
-done
-if [[ "$button_tapped" != 1 ]]; then
-  all_ids
-  echo "FAIL: guarded version button not visible in WKAppBot Settings"
-  exit 1
-fi
+# Read the guarded active core automatically through the production Settings UI.
 for attempt in {1..10}; do
   snapshot
   if python3 - "$ui" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
-assert any(
-    n.get("resource-id", "").split(":id/")[-1] == "guarded_core_version_result"
-    and re.search(r"하네스 허용 · 코어 \d+[.]\d+[.]\d+", n.get("text", ""))
-    for n in ET.parse(sys.argv[1]).iter("node")
-)
+nodes = {n.get("resource-id", "").split(":id/")[-1]: n for n in ET.parse(sys.argv[1]).iter("node")}
+removed = {"guarded_core_version_button", "status_check_button", "status_copy_button"}
+assert not removed.intersection(nodes)
+version = nodes.get("core_versions_text")
+assert version is not None and re.fullmatch(r"실행 중인 코어 [0-9]+(?:[.][0-9]+){2,3}", version.get("text", ""))
+assert "core_check_button" in nodes
 PY
   then
-    echo "PASS: exact install candidate used the normal Settings UI and read the live core after harness allow"
+    echo "PASS: exact install candidate used the normal Settings UI and read the live core after harness allow, without a diagnostic button"
     if [[ "$pkg" == *.debug ]]; then verify_debug_inspector; fi
     exit 0
   fi
   sleep 1
 done
 all_ids
-echo "FAIL: Settings did not return a guarded core version"
+echo "FAIL: Settings did not automatically show a guarded core version"
 exit 1

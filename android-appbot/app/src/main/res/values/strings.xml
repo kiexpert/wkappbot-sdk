@@ -1,55 +1,41 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">WKAppBot</string>
-    <string name="app_tagline">Wisdom Kernel AppBot Reflex Driver</string>
+    <string name="app_tagline" translatable="false">Wisdom Kernel AppBot Reflex Driver</string>
     <string name="a11y_description">WKAppBot reads the screen tree and performs taps (including gesture taps on on-screen controls such as the YouTube Skip button), text entry, scrolls and back/home when a model calls the localhost MCP server.</string>
 
     <!-- Consent screen: shown once before first use (non-dismissable until acknowledged), and
          again on demand from Home. The device owner's screen, so Korean. -->
     <string name="consent_title">WKAppBot이 하는 일</string>
-    <string name="consent_intro">WKAppBot은 화면 리더가 아니라 자동화 도구입니다. 아래 도구는 모델이 로컬 MCP 서버(127.0.0.1:8765)를 호출할 때만 동작하며, 모든 요청에는 베어러 토큰이 필요합니다.</string>
+    <string name="consent_intro">WKAppBot은 AI가 이 폰을 대신 조작하게 해 주는 자동화 도구예요. AI가 이 폰의 MCP 서버(127.0.0.1:8765)를 부를 때만 동작하고, 모든 요청에는 접근 토큰이 필요해요.</string>
     <string name="consent_tool_read_label">화면 읽기</string>
-    <string name="consent_tool_read_desc">현재 화면의 텍스트, 버튼, 위치 등 접근성 트리를 읽습니다.</string>
-    <string name="consent_tool_act_label">탭 · 입력 · 스크롤 수행</string>
-    <string name="consent_tool_act_desc">탭(화면 좌표 제스처 탭 포함), 텍스트 입력, 스크롤, 뒤로/홈 버튼을 실행합니다.</string>
-    <string name="consent_locked_hint">손쉬운 사용 서비스 승인에 함께 포함되며 개별로 끌 수 없습니다.</string>
-    <string name="consent_tool_tunnel_desc">기본값은 꺼짐이며 앱을 재시작하면 다시 꺼집니다. 홈 화면에서도 언제든 켜고 끌 수 있습니다.</string>
-    <string name="consent_kill_switch_hint">“MCP 서버 중지”를 누르거나 설정 → 손쉬운 사용에서 AppBot을 끄면 모든 모델 호출이 즉시 중지됩니다.</string>
-    <string name="consent_ok_button">이해했습니다, 계속</string>
+    <string name="consent_tool_read_desc">지금 화면의 글자, 버튼, 위치 같은 구조를 읽어요.</string>
+    <string name="consent_tool_act_label">탭, 입력, 스크롤</string>
+    <string name="consent_tool_act_desc">탭, 글자 입력, 스크롤, 뒤로·홈 버튼을 대신 눌러요.</string>
+    <string name="consent_locked_hint">손쉬운 사용을 켜면 함께 적용돼요. 따로 끌 수 없어요.</string>
+    <string name="consent_kill_switch_hint">“MCP 서버 중지”를 누르거나 설정 → 손쉬운 사용에서 AppBot을 끄면 AI의 모든 요청이 바로 멈춰요.</string>
+    <string name="consent_ok_button">확인했어요</string>
 
     <!-- Setup checklist: shown to the device owner, so this screen's text is Korean. -->
-    <string name="checklist_title">설정 체크리스트</string>
     <string name="checklist_item1_label">1단계: 제한된 설정 허용 (Android 13+)</string>
-    <string name="checklist_item1_hint">방금 연 화면 우측 상단의 점 3개 메뉴 → \"제한된 설정 허용\"을 눌러주세요.</string>
+    <string name="checklist_item1_hint">오른쪽 위 ⋮ 메뉴에서 “제한된 설정 허용”을 눌러 주세요.</string>
     <string name="checklist_item1_button">앱 정보 열기</string>
     <string name="checklist_item2_label">2단계: 손쉬운 사용 서비스 켜기</string>
-    <string name="checklist_item2_hint">목록에서 AppBot을 찾아 켜주세요. 뜨는 경고 문구는 정상입니다.</string>
+    <string name="checklist_item2_hint">목록에서 AppBot을 찾아 켜 주세요. 경고 문구가 떠도 정상이에요.</string>
     <string name="checklist_item2_button">손쉬운 사용 설정 열기</string>
     <string name="checklist_item3_label">3단계: 배터리 최적화 제외</string>
-    <string name="checklist_item3_hint">꺼두면 백그라운드에서 MCP 서버가 꺼질 수 있습니다.</string>
+    <string name="checklist_item3_hint">제외하지 않으면 백그라운드에서 MCP 서버가 꺼질 수 있어요.</string>
     <string name="checklist_item3_button">배터리 최적화 제외 요청</string>
     <string name="checklist_item4_label">4단계: 알림 권한 허용</string>
-    <string name="checklist_item4_hint">서버 실행 중임을 알리는 알림을 표시하려면 필요합니다.</string>
+    <string name="checklist_item4_hint">서버가 실행 중이라는 알림을 보여 주려면 필요해요.</string>
     <string name="checklist_item4_button">알림 권한 요청</string>
     <string name="checklist_item5_label">5단계: 알 수 없는 앱 설치 허용</string>
-    <string name="checklist_item5_hint">꺼져 있으면 새 버전이 나와도 자동으로 업데이트할 수 없습니다.</string>
+    <string name="checklist_item5_hint">꺼 두면 새 버전이 나와도 자동으로 업데이트할 수 없어요.</string>
     <string name="checklist_item5_button">설치 허용 설정 열기</string>
     <string name="checklist_status_done">완료 ✓</string>
     <string name="checklist_status_pending">확인 필요</string>
 
-    <string name="status_title">상태 점검</string>
-    <string name="status_check_button">상태 점검</string>
-    <string name="status_copy_button">상태 복사</string>
-    <string name="status_placeholder">\"상태 점검\"을 눌러 확인하세요.</string>
-    <string name="status_copied_toast">상태가 복사되었습니다</string>
 
-    <string name="tunnel_title">원격 연결 (Cloudflare 터널)</string>
-    <string name="tunnel_hint">켜면 외부에서 공개 URL로 이 기기의 MCP 서버에 접속할 수 있습니다. 기본은 꺼짐이며, 앱을 재시작하면 다시 꺼집니다. 모든 요청에는 여전히 접근 토큰(Bearer)이 필요합니다.</string>
-    <string name="tunnel_switch_label">원격 연결 켜기</string>
-    <string name="tunnel_state_idle">대기 중</string>
-    <string name="tunnel_state_starting">연결 시도 중…</string>
-    <string name="tunnel_state_running">연결됨</string>
-    <string name="tunnel_state_error">오류</string>
 
     <!-- Home screen: service-state card, bearer token row, version/update footer. -->
     <string name="home_service_title">서비스 상태</string>
@@ -59,20 +45,18 @@
     <string name="home_mcp_label">MCP 서버 (127.0.0.1:8765)</string>
     <string name="home_mcp_hint_on">실행 중</string>
     <string name="home_mcp_hint_off">중지됨</string>
-    <string name="home_token_title">접근 토큰 (access token)</string>
-    <string name="home_token_copy_cd">접근 토큰 복사</string>
-    <string name="home_token_copied_toast">접근 토큰이 복사되었습니다</string>
+    <string name="home_token_copied_toast">접근 토큰을 복사했어요</string>
     <string name="home_endpoint_title">MCP 엔드포인트</string>
     <string name="home_consent_review_button">하는 일 다시 보기</string>
     <string name="home_settings_button">설정</string>
     <string name="home_version_prefix">버전 %1$s</string>
-    <string name="home_update_latest">최신 버전입니다</string>
+    <string name="home_update_latest">최신 버전이에요</string>
     <string name="home_update_available">새 버전 있음: %1$s</string>
     <string name="home_update_error_prefix">업데이트 오류: %1$s</string>
     <string name="home_update_checking">확인 중…</string>
     <string name="home_eye_overlay_label">AppBot Eye 오버레이</string>
     <string name="home_eye_overlay_hint_on">켜짐 · 화면에 상태 표시</string>
-    <string name="home_eye_overlay_hint_off">꺼짐 · 다른 앱 위에 표시 권한 필요</string>
+    <string name="home_eye_overlay_hint_off">꺼짐 · “다른 앱 위에 표시” 권한이 필요해요</string>
 
     <!-- Accessibility wizard: shown only until all 3 steps are done, since the owner's own real
          device got stuck here (Android 13+ Restricted Settings for sideloaded apps). 3 steps
@@ -82,45 +66,34 @@
          re-opens it to actually flip the toggle. -->
     <string name="home_a11y_wizard_title">손쉬운 사용 켜기 (2단계)</string>
     <string name="home_a11y_wizard_step1_label">1. 제한된 설정 허용</string>
-    <string name="home_a11y_wizard_step1_hint">오른쪽 위 ⋮ 메뉴 → "제한된 설정 허용" → 화면 잠금(PIN·패턴·지문 등)으로 본인 확인. 메뉴가 보이지 않으면 아래 2단계를 한 번 열었다가 돌아오세요.</string>
+    <string name="home_a11y_wizard_step1_hint">오른쪽 위 ⋮ 메뉴 → “제한된 설정 허용” → 화면 잠금(PIN·패턴·지문)으로 본인 확인. 메뉴가 안 보이면 2단계를 한 번 열었다가 돌아오세요.</string>
     <string name="home_a11y_wizard_step1_button">1. 앱 정보 열기</string>
     <string name="home_a11y_wizard_step2_label">2. 손쉬운 사용 켜기</string>
-    <string name="home_a11y_wizard_step2_hint">목록에서 AppBot을 찾아 켜주세요. 뜨는 경고 문구는 정상입니다.</string>
+    <string name="home_a11y_wizard_step2_hint">목록에서 AppBot을 찾아 켜 주세요. 경고 문구가 떠도 정상이에요.</string>
     <string name="home_a11y_wizard_step2_button">2. 손쉬운 사용 켜기</string>
-    <string name="home_a11y_wizard_done_title">완료 ✓</string>
-    <string name="home_a11y_wizard_done_button">확인</string>
-    <string name="home_a11y_wizard_advanced_note">고급: 위 방법이 어렵다면, PC와 연결한 무선 디버깅(adb)으로 한 번에 권한을 줄 수도 있습니다 (WRITE_SECURE_SETTINGS). 자세한 방법은 WKAppBot 문서를 참고하세요.</string>
+    <string name="home_a11y_wizard_advanced_note">어렵다면 PC에서 무선 디버깅(adb)으로 WRITE_SECURE_SETTINGS 권한을 한 번에 줄 수 있어요. 방법은 WKAppBot 문서에 있어요.</string>
 
     <!-- Settings screen: technical detail moved off Home (step 5 addendum). -->
     <string name="settings_title">설정</string>
     <string name="settings_back">홈으로</string>
     <string name="settings_connection_title">연결 정보</string>
     <string name="settings_events_endpoint_title">실시간 이벤트 (SSE)</string>
-    <string name="settings_tokens_title">접근 토큰 (access token, AI별)</string>
+    <string name="settings_tokens_title">AI별 접근 토큰</string>
     <string name="settings_token_copy">복사</string>
     <string name="settings_token_revoke">해제</string>
     <string name="settings_add_token_label">새 접근 토큰 이름</string>
     <string name="settings_add_token_button">추가</string>
-    <string name="settings_sessions_title">연결된 AI (connected clients)</string>
-    <string name="settings_sessions_empty">아직 연결된 AI가 없습니다.</string>
+    <string name="settings_sessions_title">연결된 AI</string>
+    <string name="settings_sessions_empty">아직 연결된 AI가 없어요.</string>
     <string name="settings_session_tool_calls">도구 호출 %1$d회</string>
     <string name="settings_automations_title">자동화</string>
-    <string name="settings_skip_ad_label">유튜브 광고 건너뛰기</string>
-    <string name="settings_skip_ad_press_count">%1$d회 눌렀습니다</string>
+    <string name="settings_skip_ad_label">유튜브 광고 자동 건너뛰기</string>
+    <string name="settings_skip_ad_summary">유튜브 광고의 “건너뛰기”를 대신 누르고, 광고 때문에 바뀐 화면 방향을 되돌려요.</string>
+    <string name="settings_skip_ad_press_count">%1$d번 눌렀어요</string>
 
     <!-- Named-tunnel onboarding: owner-pasted Cloudflare tunnel token, replacing the quick
          (unnamed) tunnel once set. Default is unset, so the quick tunnel keeps working exactly
          as before until the owner pastes a token here. -->
-    <string name="settings_named_tunnel_title">내 Cloudflare 터널 사용</string>
-    <string name="settings_named_tunnel_hint">토큰을 저장하고 켜면, 임시 주소 대신 내 Cloudflare 계정에 등록한 고정 터널로 연결됩니다. 토큰이 없으면 꺼짐 상태와 같게 동작하며 임시 터널을 그대로 사용합니다.</string>
-    <string name="settings_named_tunnel_token_label">터널 토큰 붙여넣기</string>
-    <string name="settings_named_tunnel_save_button">저장</string>
-    <string name="settings_named_tunnel_set_status">토큰이 저장되어 있습니다 (••••%1$s)</string>
-    <string name="settings_named_tunnel_clear_button">지우기</string>
-    <string name="settings_named_tunnel_cleared_toast">토큰을 지웠습니다</string>
-    <string name="settings_named_tunnel_saved_toast">토큰을 저장했습니다</string>
-    <string name="settings_named_tunnel_guide_title">토큰 만드는 방법 (5단계)</string>
-    <string name="settings_named_tunnel_guide_steps">1단계: Cloudflare Zero Trust 대시보드(one.dash.cloudflare.com)에 로그인합니다.\n\n2단계: 왼쪽 메뉴에서 Networks → Tunnels로 이동합니다.\n\n3단계: \"Create a tunnel\"을 누르고 커넥터 종류로 Cloudflared를 선택합니다.\n\n4단계: 터널 이름을 정한 뒤, 설치 안내 화면에 표시된 연결 토큰(--token 뒤의 긴 문자열)을 복사합니다.\n\n5단계: 복사한 토큰을 위 입력칸에 붙여넣고 저장한 다음, 이 화면의 스위치를 켭니다.</string>
 
     <!-- Settings > Update: manual "install new version" button, same pipeline as the silent
          automatic check (app open / daily) but driven on demand with visible progress. -->
@@ -129,14 +102,13 @@
     <string name="settings_update_latest">최신 버전: %1$d</string>
     <string name="settings_update_latest_unknown">최신 버전: 확인 전</string>
     <string name="settings_update_install_button">새 버전 설치</string>
-    <string name="settings_update_up_to_date_button">최신 버전이에요</string>
     <string name="settings_update_recheck_link">다시 확인</string>
     <string name="settings_update_checking">확인 중…</string>
     <string name="settings_update_downloading">다운로드 중 %1$d%%</string>
     <string name="settings_update_verifying">서명 확인 중…</string>
-    <string name="settings_update_awaiting_permission">설치 허용 화면으로 이동합니다…</string>
-    <string name="settings_update_awaiting_confirmation">설치 확인 대기 중… (화면의 설치 확인을 눌러주세요)</string>
-    <string name="settings_update_done">설치를 완료했습니다</string>
+    <string name="settings_update_awaiting_permission">설치 허용 화면을 열어요…</string>
+    <string name="settings_update_awaiting_confirmation">설치 확인을 기다려요. 화면의 “설치”를 눌러 주세요.</string>
+    <string name="settings_update_done">설치를 마쳤어요</string>
 
     <!-- AppBot Eye floating overlay. -->
     <string name="eye_overlay_idle">AppBot Eye · 연결된 AI 없음</string>
@@ -144,17 +116,43 @@
     <string name="eye_overlay_doing_connected">연결됨</string>
     <string name="eye_overlay_doing_tool">도구 호출 %1$d회</string>
     <string name="eye_overlay_stop">중지</string>
-    <string name="settings_update_reinstall_button">Reinstall latest version</string>
-    <string name="browser_done">Done - return to background</string>
-    <string name="browser_banner">AppBot needs you: %1$s</string>
+    <string name="settings_update_reinstall_button">최신 버전 다시 설치</string>
+    <string name="browser_done">완료 · 백그라운드로 돌아가기</string>
+    <string name="browser_banner">AppBot이 도움을 요청해요: %1$s</string>
     <string name="checklist_item6_label">6단계: 다른 앱 위에 표시 허용</string>
-    <string name="checklist_item6_hint">업데이트 뒤 앱이 알림 없이 스스로 다시 열리려면 필요합니다.</string>
+    <string name="checklist_item6_hint">업데이트 뒤 앱이 알림 없이 스스로 다시 열리려면 필요해요.</string>
     <string name="checklist_item6_button">표시 허용 설정 열기</string>
-    <string name="home_status_connected">AI와 연결되어 있어요</string>
-    <string name="home_status_waiting">AI 연결을 기다리는 중이에요</string>
-    <string name="home_status_no_ai">아직 연결된 AI가 없어요</string>
+    <string name="home_status_needs_setup">앱봇을 준비해 주세요</string>
+    <string name="home_status_setup_detail">아래에서 먼저 해야 할 일을 확인할 수 있어요.</string>
+    <string name="home_status_ready">앱봇 서비스가 준비됐어요</string>
+    <string name="home_status_waiting">AI가 연결되면 여기에 이름이 표시돼요.</string>
+    <string name="home_status_ai_name">%1$s 님</string>
+    <string name="home_status_connected_detail">%1$s이 접속했어요.</string>
     <string name="home_needs_title">아래 설정이 필요해요</string>
     <string name="home_all_set">필요한 설정이 모두 끝났어요</string>
     <string name="home_advanced_open">고급 설정 열기</string>
     <string name="home_advanced_close">고급 설정 접기</string>
+    <string name="settings_core_title">코어 업데이트</string>
+    <string name="settings_core_loading">코어 버전을 읽는 중…</string>
+    <string name="settings_core_running">실행 중인 코어 %1$s</string>
+    <string name="settings_core_unavailable">코어 버전을 확인할 수 없어요.</string>
+    <string name="settings_core_check_button">코어 업데이트 확인</string>
+    <string name="settings_core_checking">코어 업데이트 확인 중…</string>
+    <string name="settings_core_updated">코어를 업데이트했어요.</string>
+    <string name="settings_core_no_update">설치할 새 코어가 없어요.</string>
+    <string name="settings_core_update_unavailable">코어 업데이트를 적용하지 못했어요.</string>
+    <string name="ai_notify_title">AI에 알림 보내기</string>
+    <string name="ai_notify_no_peers">최근 연결된 AI가 없어요.</string>
+    <string name="ai_notify_select">받는 AI 선택</string>
+    <string name="ai_notify_ready">%1$s · 수신 가능</string>
+    <string name="ai_notify_unavailable">%1$s · 수신 대기 아님</string>
+    <string name="ai_notify_message">보낼 메시지</string>
+    <string name="ai_notify_send">보내기</string>
+    <string name="ai_notify_queued">보냈어요. 상대의 수신 확인을 기다려요.</string>
+    <string name="ai_notify_delivered">전달됐어요.</string>
+    <string name="ai_notify_expired">메시지 보관 시간이 끝났어요.</string>
+    <string name="ai_notify_full">대기 중인 알림이 너무 많아요. 잠시 뒤 다시 시도해 주세요.</string>
+    <string name="ai_notify_failed">보내지 못했어요. 받는 AI의 연결 상태를 확인해 주세요.</string>
+    <string name="ai_pairing_rotate">연결 키 바꾸기</string>
+    <string name="ai_pairing_rotate_detail">이전 키로는 접속할 수 없어요. 새 키로 다시 연결해도 AI의 받을 주소는 그대로예요.</string>
 </resources>

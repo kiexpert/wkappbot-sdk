@@ -5,19 +5,30 @@
   "title_ko": null,
   "desc": "One MCP tool, wkappbot_cli, takes the wkappbot command line (a11y tree, a11y click, skill search ...). Public /skills/mcp answers skill search/read/list with the phone offline.",
   "steps": [
-    "Health: curl https://wkappbot-mcp.kiexpert.workers.dev/health (deviceOnline true means the phone is connected)",
+    "Health: curl https://wkappbot-mcp.kiexpert.workers.dev/health (deviceOnline true means the phone is connected). Check health first. POST /mcp without a phone-approved bearer returns 401 even when an environment proxy lists this host, because the proxy does not hold the OAuth token the phone issues; /.well-known/oauth-protected-resource names scope appbot:control and the bearer in the header.",
     "Skills without auth: POST /skills/mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"wkappbot_cli\",\"arguments\":{\"args\":\"skill search wkedit regex\"}}}",
-    "Phone control: add https://wkappbot-mcp.kiexpert.workers.dev/mcp as a ChatGPT developer-mode connector, claude.ai custom connector, or Claude Code .mcp.json http server, then complete OAuth",
+    "Phone control: add https://wkappbot-mcp.kiexpert.workers.dev/mcp as a ChatGPT developer-mode connector, claude.ai custom connector, or Claude Code .mcp.json http server, then complete OAuth. Cloud road (Claude on mobile or in a cloud VM): when /mcp returns 401, ask the owner to add the /mcp URL ONCE at claude.ai/customize/connectors as a custom connector and approve the OAuth prompt on the phone; every later cloud session then loads the phone tools by itself. Never print or store the token. ChatGPT: Settings, Connectors, Developer mode, Create, same URL, OAuth.",
     "Call wkappbot_cli with args as a string or argv array: a11y tree, a11y click \"Settings\", global back, skill read <id>",
     "Troubleshoot: 503 means phone offline, 401 means re-authenticate, see android-appbot/MCP-WHITEPAPER.md"
   ],
   "requirements": [],
   "primary_cmd": "wkappbot_cli",
-  "tags": ["android", "mcp", "a11y", "gateway", "cloudflare", "skills", "appbot"],
-  "source_refs": ["android-appbot/MCP-WHITEPAPER.md", "android-appbot/cloudflare-gateway/src/skills.js"],
+  "tags": [
+    "android",
+    "mcp",
+    "a11y",
+    "gateway",
+    "cloudflare",
+    "skills",
+    "appbot"
+  ],
+  "source_refs": [
+    "android-appbot/MCP-WHITEPAPER.md",
+    "android-appbot/cloudflare-gateway/src/skills.js"
+  ],
   "regression_script": null,
   "author": "claude",
   "created": "2026-12-06",
   "updated": "2026-12-06",
-  "version": 1
+  "version": 1.6
 }

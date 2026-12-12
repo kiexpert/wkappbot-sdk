@@ -68,6 +68,7 @@ class HostApi(private val ctx: Context) : HostBridge {
         val v: Any = when (op) {
             "a11y.tree" -> svc.dumpTree()
             "a11y.find" -> svc.findByText(a.optString("query"))
+                ?: return reply(NO_ACTIVE_A11Y_WINDOW, true)
             "a11y.click" -> svc.clickByText(a.optString("query"))
             "a11y.type" -> svc.setText(a.optString("text"), a.optString("target").ifEmpty { null })
             "a11y.scroll" -> svc.scroll(a.optBoolean("forward", true))

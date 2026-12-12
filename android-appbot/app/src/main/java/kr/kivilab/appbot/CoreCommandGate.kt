@@ -43,7 +43,7 @@ internal object CoreCommandGate {
             if (reply.optBoolean("isError", true)) return null
             val content = reply.getJSONArray("content").getJSONObject(0).getString("text")
             JSONObject(content).getString("coreVersion")
-                .takeIf { it.matches(Regex("[0-9]+[.][0-9]+[.][0-9]+")) }
+                .takeIf { it.matches(Regex("[0-9]+([.][0-9]+){2,3}")) }
         }.getOrNull()
     }
 }

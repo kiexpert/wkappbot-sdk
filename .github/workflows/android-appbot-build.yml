@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - "android-appbot/**"
+      - "android-git-proof/**"
+      - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
@@ -16,6 +18,8 @@ on:
     branches: [main]
     paths:
       - "android-appbot/**"
+      - "android-git-proof/**"
+      - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
@@ -116,6 +120,11 @@ jobs:
         working-directory: android-appbot
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (desktop base.patch.run, e.g. 7.13.178.574; one source for the APK, versionName and the signed channel manifest)
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-core-version.sh
 
       - uses: actions/download-artifact@v4
         with:
@@ -141,12 +150,35 @@ jobs:
           [ -n "$KS" ] || { echo "::error::Missing persistent signing key"; exit 1; }
           printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
+      - name: Test Android automation policy
+        run: |
+          gradle testDebugUnitTest --no-daemon
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          paths = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*YoutubeRotationPolicyTest.xml")
+          assert len(paths) == 1, paths
+          suite = ET.parse(paths[0]).getroot()
+          cases = suite.findall("testcase")
+          assert len(cases) == 16, len(cases)
+          assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
+          print("PASS: 16 YouTube rotation policy cases, including confirmed ad-end transitions")
+          PY
+
       - name: Build debug APK
         env:
           ANDROID_RELEASE_KEYSTORE_PATH: ${{ github.ref == 'refs/heads/main' && format('{0}/release.keystore', runner.temp) || '' }}
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           ANDROID_VERSION_CODE: ${{ github.run_number }}
         run: gradle assembleDebug --no-daemon
+      - name: The APK carries the stamped core version, never 1.0.0
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eu
+          apk="$(ls android-appbot/app/build/outputs/apk/debug/*.apk | head -1)"
+          got="$(unzip -p "$apk" assets/core/manifest.json | python3 -c 'import json,sys; print(json.load(sys.stdin)["version"])')"
+          echo "APK bundled core version: $got (stamped: $CORE_VERSION)"
+          [ "$got" != "1.0.0" ] && [ "$got" = "$CORE_VERSION" ] || { echo "::error::the APK manifest says $got, the stamp is $CORE_VERSION"; exit 1; }
 
       - name: Verify distributable debug APK uses persistent signing certificate
         if: github.ref == 'refs/heads/main'
@@ -451,6 +483,10 @@ jobs:
       CK: ${{ secrets.CORE_SIGNING_PRIVATE_KEY }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (desktop base.patch.run, e.g. 7.13.178.574; one source for the APK, versionName and the signed channel manifest)
+        run: bash .github/workflows/scripts/android-core-version.sh
       - name: Sign, verify, and prove a tampered message is refused
         run: |
           set -eu
@@ -476,6 +512,10 @@ jobs:
           mkdir -p signed-core
           cp $A/core.js "signed-core/core-$ver.js"
           printf '{"version":"%s","minHostApi":%s,"sha256":"%s","signature":"%s"}' "$ver" "$min" "$sha" "$(base64 -w0 < "$RUNNER_TEMP/sig.der")" > signed-core/manifest.json
+          # the signed channel manifest and the APK's bundled manifest are stamped from the same run: they must agree, and never be 1.0.0
+          chan="$(python3 -c "import json;print(json.load(open('signed-core/manifest.json'))['version'])")"
+          [ "$chan" != "1.0.0" ] && [ "$chan" = "$CORE_VERSION" ] && [ "$chan" = "$ver" ] || { echo "::error::signed channel version $chan, stamp $CORE_VERSION, bundled $ver"; exit 1; }
+          echo "SIGNED-CORE PROOF: channel manifest version $chan equals the stamped bundled version"
       - uses: actions/upload-artifact@v4
         with:
           name: signed-core
@@ -496,6 +536,11 @@ jobs:
         working-directory: android-appbot
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (desktop base.patch.run, e.g. 7.13.178.574; one source for the APK, versionName and the signed channel manifest)
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-core-version.sh
 
       - uses: actions/download-artifact@v4
         with:
@@ -511,6 +556,28 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Verify narrow Git workflow against authenticated local HTTPS only
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/owner-git-host"
+          cmake -S ../android-git-proof -B "$proof" -DWK_GIT_NATIVE_HTTPS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$proof" --target wk_git_owner -j 4
+          cc -shared -o "$proof/owner-qa.so" -Wl,--whole-archive "$proof/libwk_git_owner.a" \
+            -Wl,--no-whole-archive "$proof/_deps/libgit2-build/libgit2.a" -lssl -lcrypto -lpthread
+          openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=IP:127.0.0.1 -keyout "$proof/test-key.pem" -out "$proof/test-cert.pem" 2>/dev/null
+          python3 ../android-git-proof/owner-host-qa.py "$proof/owner-qa.so" \
+            ../android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
+
+      - name: Build fixture-free owner Git native libraries
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+          fi
+          bash ../android-git-proof/build-owner-android.sh "$ndk" "$RUNNER_TEMP/owner-git-jni"
+
       - name: Decode the release keystore (GitHub masks secrets.* automatically; nothing extra to mask)
         run: echo "${{ secrets.ANDROID_RELEASE_KEYSTORE }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
@@ -521,7 +588,18 @@ jobs:
           # Strictly increasing across every release, per the owner's auto-update spec -- see
           # app/build.gradle.kts, which falls back to 1 when this isn't set (plain local builds).
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-        run: gradle assembleRelease --no-daemon
+        run: >-
+          gradle :app:assembleRelease --no-daemon
+          -PwkOwnerGitRelease=true
+          -PwkOwnerGitReleaseLibDir="${{ runner.temp }}/owner-git-jni"
+
+      - name: Audit exact signed APK identity and fixture-free Git payload
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: |
+          bash ../.github/workflows/scripts/android-owner-git-signed-contract.sh \
+            app/build/outputs/apk/release/app-release.apk \
+            "$ANDROID_HOME/build-tools/34.0.0" "$ANDROID_VERSION_CODE"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -552,6 +630,11 @@ jobs:
         working-directory: android-appbot
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the core version is a commit count
+      - name: Stamp the core version (desktop base.patch.run, e.g. 7.13.178.574; one source for the APK, versionName and the signed channel manifest)
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-core-version.sh
 
       - uses: actions/download-artifact@v4
         with:
@@ -734,6 +817,36 @@ jobs:
           # owner-directed fix that actually addresses why the dialog takes the foreground.
           script: bash .github/workflows/scripts/android-appbot-mcp-check.sh
 
+      - name: Render the a11y_inspect pages in a headless browser (beside the real screenshot)
+        if: always()
+        continue-on-error: true
+        run: |
+          set -u
+          [ -d inspect-render ] || { echo "no inspect-render output (the emulator script stopped earlier)"; exit 0; }
+          chrome="$(command -v google-chrome || command -v chromium-browser || command -v chromium || true)"
+          [ -n "$chrome" ] || { echo "::warning::no headless browser on this runner"; exit 0; }
+          # the page is window-sized: take the root element's own size from the html
+          for f in inspect-render/inspect-*.html; do
+            size="$(python3 - "$f" <<'PY'
+          import re,sys
+          h=open(sys.argv[1],encoding="utf-8").read()
+          m=re.search(r'class="win[^"]*"[^>]*style="[^"]*width:(\d+)px;height:(\d+)px', h)
+          print("%s,%s" % (m.group(1), m.group(2)) if m else "1080,2400")
+          PY
+          )"
+            "$chrome" --headless=new --no-sandbox --disable-gpu --hide-scrollbars --window-size="$size" \
+              --screenshot="${f%.html}.png" "file://$PWD/$f" >/dev/null 2>&1 || echo "::warning::render failed for $f"
+          done
+          ls -la inspect-render
+
+      - name: Upload the a11y_inspect render (html pages and PNGs next to the real screenshot)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-inspect-render
+          path: inspect-render/
+          if-no-files-found: ignore
+
       - name: Upload the notification-shade screenshot
         if: always()
         uses: actions/upload-artifact@v4
@@ -905,7 +1018,7 @@ jobs:
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
-    needs: [build-apk, emulator-mcp, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke]
+    needs: [build-apk, emulator-mcp, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
@@ -934,6 +1047,12 @@ jobs:
         with:
           name: android-appbot-ui-screenshots
           path: screenshots
+      # The signed core channel (the signature from the sign-core job over THIS run's stamped version): the app's core_check reads it from the rolling release.
+      - uses: actions/download-artifact@v4
+        if: needs.sign-core.result == 'success'
+        with:
+          name: signed-core
+          path: signed-core
       - name: Create or update the release asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -960,7 +1079,9 @@ jobs:
             # download the correct signed APK and version metadata for its own ID.
             DEBUG_SHA256="$(sha256sum apk/appbot-debug.apk | awk '{print $1}')"
             DEBUG_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/appbot-debug.apk"
-            DEBUG_VERSION_NAME="$(grep -oP 'versionName\s*=\s*"\K[^"]+' android-appbot/app/build.gradle.kts)"
+            AAPT2="$(ls $ANDROID_HOME/build-tools/*/aapt2 | tail -1)"
+            DEBUG_VERSION_NAME="$("$AAPT2" dump badging apk/appbot-debug.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+            [ -n "$DEBUG_VERSION_NAME" ] || { echo "::error::no versionName in the debug APK"; exit 1; }
             python3 -c "
           import json
           json.dump(
@@ -973,7 +1094,8 @@ jobs:
             # signed into appbot-release.apk (ANDROID_VERSION_CODE=github.run_number, both reads of
             # the same run's run_number), or the in-app version compare would disagree with the APK
             # it just downloaded.
-            VERSION_NAME="$(grep -oP 'versionName\s*=\s*"\K[^"]+' android-appbot/app/build.gradle.kts)"
+            VERSION_NAME="$("$AAPT2" dump badging apk/appbot-release.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -n 1)"
+            [ -n "$VERSION_NAME" ] || { echo "::error::no versionName in the release APK"; exit 1; }
             SHA256="$(sha256sum apk/appbot-release.apk | awk '{print $1}')"
             DL_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/appbot-release.apk"
             python3 -c "
@@ -999,6 +1121,28 @@ jobs:
             gh release upload "$TAG" apk/appbot-release.apk --clobber
             gh release upload "$TAG" apk/appbot-version.json apk/appbot-debug-version.json --clobber
           fi
+          # The core update channel: manifest.json + core-<version>.js on the rolling tag (CoreHost.DEFAULT_UPDATE_URL). It used to be a copy of the
+          # committed 1.0.0 stub on Pages, so core_status always said 1.0.0. Only the newest core stays; the channel is then fetched back from its public
+          # URL and must carry this run's stamped version, a signature and the right bytes.
+          if [ -f signed-core/manifest.json ]; then
+            CVER="$(python3 -c "import json;print(json.load(open('signed-core/manifest.json'))['version'])")"
+            [ "$CVER" != "1.0.0" ] || { echo "::error::refusing to publish a 1.0.0 core channel"; exit 1; }
+            gh release upload "$TAG" signed-core/manifest.json "signed-core/core-$CVER.js" --clobber
+            gh release view "$TAG" --json assets -q '.assets[].name' | grep -E '^core-.*\.js$' | grep -vx "core-$CVER.js" | while read -r old; do gh release delete-asset "$TAG" "$old" -y; done || true
+            CH="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+            curl -fsSL --retry 5 --retry-delay 3 "$CH/manifest.json" -o chan-manifest.json
+            curl -fsSL --retry 5 --retry-delay 3 "$CH/core-$CVER.js" -o chan-core.js
+            python3 - "$CVER" <<'PYCH'
+          import hashlib, json, sys
+          m = json.load(open("chan-manifest.json"))
+          assert m["version"] == sys.argv[1] and m["version"].startswith("7."), m
+          assert m.get("signature") and m.get("sha256"), "channel manifest is not signed"
+          assert hashlib.sha256(open("chan-core.js", "rb").read()).hexdigest() == m["sha256"], "channel core bytes differ from the signed sha256"
+          print("core channel OK:", m["version"], "sha256", m["sha256"][:16])
+          PYCH
+          else
+            echo "::warning::no signed core artifact this run (sign-core skipped): the core channel is not updated"
+          fi
           # Compose UI screenshots (light/dark, 360dp), when ui-screenshots succeeded this run --
           # public release assets so the owner can open them with no login, unlike the artifact zip.
           shopt -s nullglob
@@ -1006,7 +1150,112 @@ jobs:
           if [ "${#SHOTS[@]}" -gt 0 ]; then
             gh release upload "$TAG" "${SHOTS[@]}" --clobber
           fi
+          # One feature per release (owner order): besides the rolling tag the in-app updater follows, every merged build is kept as its OWN prerelease
+          # android-appbot-r<run number> with the same assets, so each feature's APK stays downloadable and verifiable after the next merge.
+          RTAG="android-appbot-r${{ github.run_number }}"
+          D_SHA="$(sha256sum apk/appbot-debug.apk | awk '{print $1}')"
+          R_SHA="$(sha256sum apk/appbot-release.apk | awk '{print $1}')"
+          RNOTES="Immutable per-run build of the WKAppBot Android app: CI run ${{ github.run_number }} (https://github.com/$GITHUB_REPOSITORY/actions/runs/${{ github.run_id }}), commit $GITHUB_SHA. appbot-release.apk sha256 $R_SHA; appbot-debug.apk sha256 $D_SHA. The rolling tag $TAG always carries the latest build."
+          if ! gh release view "$RTAG" >/dev/null 2>&1; then
+            gh release create "$RTAG" --prerelease --target "$GITHUB_SHA" --title "WKAppBot Android build ${{ github.run_number }}" --notes "$RNOTES"
+          fi
+          gh release upload "$RTAG" apk/appbot-debug.apk apk/appbot-release.apk apk/appbot-version.json apk/appbot-debug-version.json --clobber
+          echo "per-run release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$RTAG (release sha256 $R_SHA, debug sha256 $D_SHA)"
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+
+  play-build:
+    name: Play + direct builds and the Play manifest proof
+    needs: fetch-cloudflared
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-appbot
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Stamp the core version
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-core-version.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          path: android-appbot/app/src/main/jniLibs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Unit tests per variant (the BuildConfig flag must match the variant)
+        run: |
+          EXPECT_PLAY=false gradle :app:testDebugUnitTest --tests 'kr.kivilab.appbot.DistributionTest' --no-daemon
+          EXPECT_PLAY=true gradle :app:testPlayUnitTest --no-daemon
+      - name: Build both distributions (direct = release, play = the play build type)
+        run: gradle :app:assembleRelease :app:assemblePlay --no-daemon
+      - name: Manifest proof (play has no MANAGE_EXTERNAL_STORAGE, no REQUEST_INSTALL_PACKAGES, no APK-install receiver; direct keeps its own)
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eu
+          AAPT2="$(ls $ANDROID_HOME/build-tools/*/aapt2 | tail -1)"
+          PLAY="$(ls android-appbot/app/build/outputs/apk/play/*.apk | head -1)"
+          DIRECT="$(ls android-appbot/app/build/outputs/apk/release/*.apk | head -1)"
+          "$AAPT2" dump permissions "$PLAY" | sort > play.perms
+          "$AAPT2" dump permissions "$DIRECT" | sort > direct.perms
+          "$AAPT2" dump xmltree --file AndroidManifest.xml "$PLAY" > play.tree
+          "$AAPT2" dump xmltree --file AndroidManifest.xml "$DIRECT" > direct.tree
+          echo "--- play permissions"; cat play.perms
+          ! grep -q "MANAGE_EXTERNAL_STORAGE" play.perms || { echo "::error::the play APK declares MANAGE_EXTERNAL_STORAGE"; exit 1; }
+          ! grep -q "REQUEST_INSTALL_PACKAGES" play.perms || { echo "::error::the play APK declares REQUEST_INSTALL_PACKAGES"; exit 1; }
+          ! grep -q "UpdateInstallReceiver" play.tree || { echo "::error::the play APK still has the APK-install receiver"; exit 1; }
+          grep -q "com.android.vending.BILLING" play.perms || { echo "::error::the play APK lacks the Play Billing permission"; exit 1; }
+          grep -q "REQUEST_INSTALL_PACKAGES" direct.perms || { echo "::error::the direct APK lost its own REQUEST_INSTALL_PACKAGES (control)"; exit 1; }
+          grep -q "UpdateInstallReceiver" direct.tree || { echo "::error::the direct APK lost its APK-install receiver (control)"; exit 1; }
+          ! grep -q "com.android.vending.BILLING" direct.perms || { echo "::error::the direct APK links Play Billing"; exit 1; }
+          unzip -l "$PLAY" | grep -q "com/android/billingclient\|classes" || true
+          echo "PASS: play manifest has no MANAGE_EXTERNAL_STORAGE, no REQUEST_INSTALL_PACKAGES and no APK-install receiver; the direct manifest keeps its own"
+      - name: Sign the play APK with a THROWAWAY key for the emulator proof (never published)
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eu
+          keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.jks" -storepass throwaway -keypass throwaway -alias t -keyalg EC -groupname secp256r1 -dname "CN=throwaway" -validity 2 >/dev/null 2>&1
+          APKSIGNER="$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)"
+          mkdir -p play-apk
+          "$APKSIGNER" sign --ks "$RUNNER_TEMP/throwaway.jks" --ks-pass pass:throwaway --key-pass pass:throwaway --out play-apk/appbot-play-throwaway-signed.apk "$(ls android-appbot/app/build/outputs/apk/play/*.apk | head -1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-play-apk-throwaway
+          path: play-apk/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  emulator-play:
+    name: Emulator Play build disclosure check (API 34)
+    needs: play-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-play-apk-throwaway
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run emulator and prove the disclosure screen shows first
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/workflows/scripts/android-appbot-play-check.sh
 
   emulator-core:
     name: Emulator core hot-swap check (API 34)

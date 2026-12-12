@@ -1,0 +1,77 @@
+name: launcher-eye-qa-1211b
+# Windows proof for the launcher's eye-first road: route trace, the "[launcher] eye unavailable: <reason>, core spawned" line,
+# a write command that goes through the eye, and the eye pid / version across a core swap. Builds the launcher from this
+# checkout and pairs it with the public release core.
+on:
+  push:
+    branches: ['feat/launcher-eye-*']
+    paths:
+      - 'csharp/src/WKAppBot.Launcher/**'
+      - '.github/workflows/launcher-eye-qa-1211b.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WKAPPBOT_PIPE_TRACE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build the launcher from this checkout and fetch the release core
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path bin | Out-Null
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o bin
+          gh release download --repo kiexpert/wkappbot-sdk --pattern wkappbot-core.exe.xz --dir bin --clobber
+          bash -c 'xz -d -f bin/wkappbot-core.exe.xz'
+          Get-ChildItem bin\wkappbot*.exe | Select-Object Name,Length | Format-Table | Out-String | Write-Host
+      - name: Eye-first QA cases
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $w = "$PWD\bin\wkappbot.exe"
+          function Run([string[]]$a) { $o = & $w @a 2>&1 | Out-String; [pscustomobject]@{ out = $o.Trim(); rc = $LASTEXITCODE } }
+          # the eye is the core process started with the bare `eye` verb (no tick/hotswap/..): pid + command line
+          function Eye { Get-CimInstance Win32_Process -Filter "Name='wkappbot-core.exe'" | Where-Object { $_.CommandLine -match '\seye\s*("|$)' } | ForEach-Object { "$($_.ProcessId)" } }
+          function Ver([string]$t) { if ($t -match 'wkappbot v[0-9][0-9.]*') { $Matches[0] } else { 'none' } }
+          function Cores { (Get-Process -Name wkappbot-core -ErrorAction SilentlyContinue | Measure-Object).Count }
+          $fail = 0
+          Write-Host "CASE version: $((Run @('version')).out)"
+          # 1. eye down -> core + reason line
+          Get-Process -Name wkappbot-core -ErrorAction SilentlyContinue | Stop-Process -Force
+          $r = Run @('skill','list')
+          Write-Host "CASE eye-down rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
+          if ($r.out -notmatch '\[launcher\] eye unavailable: .+, core spawned') { Write-Host "CASE eye-down-reason-line FAIL"; $fail++ } else { Write-Host "CASE eye-down-reason-line PASS" }
+          if ($r.out -notmatch '\[PIPE\] route=core') { Write-Host "CASE eye-down-route-core FAIL"; $fail++ } else { Write-Host "CASE eye-down-route-core PASS" }
+          # 2. start the eye daemon (`wkappbot eye` with no subcommand IS the daemon), wait for its pipe, then an eye-first hit
+          $eyeOut = "$env:RUNNER_TEMP\eye.out.txt"; $eyeErr = "$env:RUNNER_TEMP\eye.err.txt"
+          Start-Process -FilePath $w -ArgumentList 'eye' -WindowStyle Hidden -RedirectStandardOutput $eyeOut -RedirectStandardError $eyeErr
+          for ($i = 0; $i -lt 40; $i++) { Start-Sleep -Seconds 1; if ([System.IO.Directory]::GetFiles('\\.\pipe\') -match 'WKAppBotCmdPipe') { Write-Host "eye pipe up after $i s"; break } }
+          Write-Host "pipes: $([System.IO.Directory]::GetFiles('\\.\pipe\') -match 'WKAppBot|wkappbot' -join ', ')"
+          Write-Host "eye stdout: $((Get-Content $eyeOut -ErrorAction SilentlyContinue | Select-Object -First 15) -join ' | ')"; Write-Host "eye stderr: $((Get-Content $eyeErr -ErrorAction SilentlyContinue | Select-Object -First 15) -join ' | ')"
+          1..3 | ForEach-Object { $null = Run @('version') }   # warm the eye past the 100 ms first-output guard
+          # eye hit: up to 3 tries. A loaded runner can miss the 100 ms first-output guard once, so a try that falls back must
+          # print its reason line (a silent core route fails); at least one try MUST be route=eye with no new core pid, so
+          # fallbacks alone can never pass.
+          $hit = $false
+          for ($try = 1; $try -le 3 -and -not $hit; $try++) {
+            $before = Eye; $cb = Cores
+            $r = Run @('version')
+            $after = Eye; $ca = Cores
+            Write-Host "CASE eye-hit try=$try rc=$($r.rc) eye $before -> $after, core processes $cb -> $ca"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
+            if ($r.out -match '\[PIPE\] route=eye' -and "$before" -eq "$after" -and $ca -le $cb) { $hit = $true }
+            elseif ($r.out -notmatch '\[PIPE\] route=eye' -and $r.out -notmatch '\[launcher\] eye unavailable: .+, core spawned') { Write-Host "CASE eye-hit-silent-core-route FAIL try=$try"; $fail++ }
+          }
+          if ($hit) { Write-Host "CASE eye-hit-route-eye PASS (try $($try - 1))"; Write-Host "CASE eye-hit-no-new-core-pid PASS" } else { Write-Host "CASE eye-hit-route-eye FAIL (3 tries, none through the eye)"; $fail++ }
+          $r = Run @('skill','list'); Write-Host "INFO skill list via eye: $(($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]') -join ' ')"
+          # 3. a write through the eye (suggest) -> eye route, or a printed reason
+          $r = Run @('suggest','launcher eye-first qa probe: ignore')
+          Write-Host "CASE suggest rc=$($r.rc)"; Write-Host ($r.out -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]' | Out-String)
+          # core swap / eye pid across a hot-swap is proved by the relay hot-swap QA (eye-hotswap-qa.ps1), not here
+          Write-Host "FAILS=$fail"
+          exit $fail

@@ -15,9 +15,15 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Operate on one currently exposed application window, not global focus or raw coordinates. */
+/**
+ * Act on one currently exposed application window, not global focus or raw coordinates.
+ * Window discovery (a11y_windows, a11y_window_tree) lives in [WindowInventory]; this object only
+ * adds the exact-window click and capture tools that take the IDs those tools return.
+ */
 internal object VisibleWindows {
-    val names = setOf("a11y_windows", "a11y_window_tree", "a11y_window_click", "a11y_window_screenshot")
+    val names = setOf("a11y_window_click", "a11y_window_screenshot")
+    /** In-process only (WindowInspectLab): the MCP tools of these names are WindowInventory's structure-only ones. */
+    private val labNames = setOf("a11y_windows", "a11y_window_tree")
     private const val MAX_WINDOWS = 48
     private const val MAX_NODES = 600
     private const val MAX_DEPTH = 22
@@ -39,19 +45,15 @@ internal object VisibleWindows {
     fun tools(): List<JSONObject> = names.map { name ->
         val props = JSONObject()
         val required = JSONArray()
-        if (name != "a11y_windows") {
-            listOf("packageName" to "string", "displayId" to "integer", "windowId" to "integer").forEach { (k, type) ->
-                props.put(k, JSONObject().put("type", type))
-                required.put(k)
-            }
+        listOf("packageName" to "string", "displayId" to "integer", "windowId" to "integer").forEach { (k, type) ->
+            props.put(k, JSONObject().put("type", type))
+            required.put(k)
         }
         if (name == "a11y_window_click") {
             props.put("viewId", JSONObject().put("type", "string"))
             required.put("viewId")
         }
         val desc = when (name) {
-            "a11y_windows" -> "List Android application windows exposed by the authorized accessibility service, including non-focused windows. No screen contents."
-            "a11y_window_tree" -> "Read the bounded accessibility tree of one currently exposed application window by exact package, display and window ID."
             "a11y_window_click" -> "Click one visible, enabled, unambiguous exact view ID in the specified application window. Never switches to the active window as a fallback."
             else -> "Capture only the specified application window on Android 14+, if the owner enabled window capture and Android permits it."
         }
@@ -73,6 +75,7 @@ internal object VisibleWindows {
             all(svc).forEach { list.put(metadata(it)) }
             return text(JSONObject().put("windows", list).put("limit", MAX_WINDOWS))
         }
+        if (name !in names && name !in labNames) return failure("unknown_tool")
         val pkg = a.opt("packageName") as? String ?: return failure("invalid_target")
         val display = a.opt("displayId") as? Int ?: return failure("invalid_target")
         val window = a.opt("windowId") as? Int ?: return failure("invalid_target")
