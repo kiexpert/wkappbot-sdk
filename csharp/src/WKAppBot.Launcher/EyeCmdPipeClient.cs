@@ -37,13 +37,21 @@ internal static class EyeCmdPipeClient
     ///   Use for fast commands (file edit/read/grep) where Eye stall -> Core is safer than waiting.
     ///   Returns false so caller runs Core; pipe is closed (Eye gets BrokenPipe and skips command).
     /// </summary>
+    /// <summary>Closes the pipe without ever blocking the caller: a close that races a pending read can wait for that read, and
+    /// a silent server would then hold the launcher for as long as it likes (the first-output guard exists to prevent exactly that).</summary>
+    private static void CloseBounded(Stream s)
+    {
+        var t = Task.Run(() => { try { s.Dispose(); } catch { } });
+        t.Wait(500);
+    }
+
     public static bool TryDelegate(string[] args, out int exitCode, int timeoutMs = 0, int timeoutExitCode = 2, int firstOutputTimeoutMs = 0, bool coreRetryOnAccessDenied = false)
     {
         exitCode = 0;
         LastFallbackReason = null;
         var heldLines = coreRetryOnAccessDenied ? new List<string>() : null; // write commands: held until the exit code is known
         bool connected = false;
-        var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut);
+        var pipe = new NamedPipeClientStream(".", PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         // Eye pipe sends UTF-8 text. We decode it to Unicode strings via StreamReader,
         // then re-encode to terminal CP via WideCharToMultiByte (NativeAOT-safe, no managed code pages).
         // Encoding.GetEncoding(949) is NOT used -- NativeAOT trims code page support; silent UTF-8
@@ -108,7 +116,7 @@ internal static class EyeCmdPipeClient
                 var firstReadTask = Task.Run(() => r.ReadLine());
                 if (!firstReadTask.Wait(firstOutputTimeoutMs))
                 {
-                    try { pipe.Close(); } catch { }
+                    CloseBounded(pipe);
                     LastFallbackReason = $"no first output within {firstOutputTimeoutMs} ms";
                     return false; // no LAUNCH JSON -> Core fallback
                 }
@@ -119,7 +127,7 @@ internal static class EyeCmdPipeClient
                 if (!secondReadTask.Wait(firstOutputTimeoutMs))
                 {
                     // LAUNCH JSON came but [CMD] didn't -> Eye stuck after dispatch
-                    try { pipe.Close(); } catch { }
+                    CloseBounded(pipe);
                     Console.Error.WriteLine("[PIPE] no [CMD] within timeout -- falling back to Core");
                     LastFallbackReason = $"no [CMD] within {firstOutputTimeoutMs} ms";
                     return false;
@@ -136,7 +144,7 @@ internal static class EyeCmdPipeClient
                 timeoutTimer = new Timer(_ =>
                 {
                     timedOut = true;
-                    try { pipe.Close(); } catch { }
+                    CloseBounded(pipe);
                 }, null, timeoutMs, Timeout.Infinite);
             }
 
@@ -216,7 +224,7 @@ internal static class EyeCmdPipeClient
         }
         finally
         {
-            try { pipe.Dispose(); } catch { }
+            CloseBounded(pipe);
         }
     }
 
