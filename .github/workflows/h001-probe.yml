@@ -25,7 +25,7 @@ jobs:
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q kih && cd kih && git remote add origin https://github.com/kiexpert/wkappbot-kih.git
-          git fetch -q origin main && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          git fetch -q origin main && git -c advice.detachedHead=false checkout -q --detach a837a408ad
           echo "KIH main: $(git rev-parse --short=10 HEAD)"
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
@@ -33,10 +33,14 @@ jobs:
         shell: pwsh
         working-directory: kih
         run: |
-          $line = (Get-Content tools/wkjs/corpus/intent-lock.jsonl)[151]
-          $j = $line | ConvertFrom-Json
-          $o = $j.owners
-          "id=$($j.id) ps=$($PSVersionTable.PSVersion) ownersType=$($o.GetType().FullName) topLevelNames=$($j.PSObject.Properties.Name -join ',')"
+          $all = Get-Content tools/wkjs/corpus/intent-lock.jsonl
+          $idx = 0..($all.Count - 1) | Where-Object { $all[$_] -match '"id"\s*:\s*"intent-lock-h001"' } | Select-Object -First 1
+          "corpusLines=$($all.Count) h001LineIndex=$idx"
+          $j = $all[$idx] | ConvertFrom-Json
+          "id=$($j.id) ps=$($PSVersionTable.PSVersion) topLevelNames=$($j.PSObject.Properties.Name -join ',')"
+          $o = $null
+          foreach ($p in $j.PSObject.Properties) { if ($p.Name -match 'owner') { $o = $p.Value; "ownerProp=$($p.Name) type=$(if ($null -ne $o) { $o.GetType().FullName } else { 'null' })" } }
+          if ($null -eq $o) { "no owner-like property; nested names: " + (($j.PSObject.Properties | ForEach-Object { if ($_.Value -is [System.Management.Automation.PSCustomObject]) { $_.Name + '=' + ($_.Value.PSObject.Properties.Name -join '/') } }) -join ' ; '); exit 0 }
           $items = if ($o -is [System.Management.Automation.PSCustomObject]) { @($o.PSObject.Properties | ForEach-Object { $_.Value }) } else { @($o) }
           "ownerCount=$($items.Count)"
           $first = $items[0]
