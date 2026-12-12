@@ -1,0 +1,28 @@
+name: AppBot Skills QA
+
+on:
+  pull_request:
+    paths:
+      - 'android-appbot/cloudflare-gateway/**'
+      - 'skills/**'
+      - '.github/workflows/android-appbot-skills-qa.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Generate and exercise the public skill catalog
+        run: |
+          node android-appbot/cloudflare-gateway/build-skills-index.mjs
+          node android-appbot/cloudflare-gateway/test/skills-test.mjs
+          node android-appbot/cloudflare-gateway/test/skills-reliability-test.mjs
+          node android-appbot/cloudflare-gateway/test/skills-catalog-audit.mjs
+          node android-appbot/cloudflare-gateway/test/gateway-test.mjs

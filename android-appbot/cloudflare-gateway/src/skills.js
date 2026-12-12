@@ -5,46 +5,57 @@
 import bundledIndex from "./skills-index.json" with { type: "json" };
 export const SKILL_REPO = "kiexpert/wkappbot-sdk";
 const TREE_TTL_MS = 10 * 60 * 1000;
-const ID_RE = /^[A-Za-z0-9._-]{1,120}$/;
-const SKILL_PATH_RE = /^skills\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)\.skill\.json$/;
-let treeCache = { at: 0, entries: null };
+const ID_RE = /^[A-Za-z0-9._ -]{1,120}$/;
+const validSegment = s => ID_RE.test(s) && s === s.trim() && s !== "." && s !== "..";
+const SKILL_PATH_RE = /^skills\/([^/]+)\/([^/]+)\.skill\.json$/;
+const RETRY_AFTER_MS = 60_000;
+const bundledEntries = bundledIndex.filter(([app, id]) => validSegment(app) && validSegment(id)).map(([app, id, title, desc, tags]) => ({
+  app, id, path: `skills/${app}/${id}.skill.json`,
+  ...(typeof title === "string" ? { metadata: { title, desc, tags } } : {}),
+}));
+const bundledMetadata = new Map(bundledEntries.filter(e => e.metadata).map(e => [e.path, e.metadata]));
+let treeCache = { retryAt: 0, entries: null };
 
-export function resetSkillCache() { treeCache = { at: 0, entries: null }; }
+export function resetSkillCache() { treeCache = { retryAt: 0, entries: null }; }
 
 export function parseSkillJson(text) {
-  // Some skill files carry a UTF-8 BOM (U+FEFF) that JSON.parse rejects.
-  return JSON.parse(String(text).replace(/^﻿/, "").replaceAll("﻿", ""));
+  return JSON.parse(String(text).replace(/^\uFEFF/, ""));
 }
 
 export async function skillTree(env, now = Date.now()) {
-  if (treeCache.entries && now - treeCache.at < TREE_TTL_MS) return treeCache.entries;
+  if (treeCache.entries && now < treeCache.retryAt) return treeCache.entries;
   const headers = { "User-Agent": "wkappbot-mcp-gateway", Accept: "application/vnd.github+json" };
   if (env?.GITHUB_TOKEN) headers.Authorization = "Bearer " + env.GITHUB_TOKEN;
-  const res = await fetch(`https://api.github.com/repos/${SKILL_REPO}/git/trees/main?recursive=1`, { headers });
-  if (!res.ok) {
-    if (treeCache.entries) return treeCache.entries; // serve stale on upstream failure
-    // GitHub API rate limit (shared egress IP) or outage: use the index bundled at deploy time.
-    // Raw file reads are not API-limited, so search/read keep working.
-    const entries = bundledIndex.map(([app, id]) => ({ app, id, path: `skills/${app}/${id}.skill.json` }));
-    treeCache = { at: now - TREE_TTL_MS + 60_000, entries }; // retry the live API after 1 minute
-    return entries;
+  try {
+    const res = await fetch(`https://api.github.com/repos/${SKILL_REPO}/git/trees/main?recursive=1`, { headers });
+    if (!res.ok) throw new Error("GitHub tree unavailable");
+    const data = await res.json();
+    if (data?.truncated || !Array.isArray(data?.tree)) throw new Error("Incomplete GitHub tree");
+    const entries = [];
+    for (const t of data.tree) {
+      const m = SKILL_PATH_RE.exec(t?.path || "");
+      if (m && validSegment(m[1]) && validSegment(m[2]) && t.type === "blob") {
+        const metadata = bundledMetadata.get(t.path);
+        entries.push({ app: m[1], id: m[2], path: t.path, ...(metadata ? { metadata } : {}) });
+      }
+    }
+    if (!entries.length) throw new Error("Empty GitHub skill catalog");
+    treeCache = { retryAt: now + TREE_TTL_MS, entries };
+  } catch {
+    // Transport failures and truncated responses are not valid empty catalogs.
+    treeCache = { retryAt: now + RETRY_AFTER_MS, entries: treeCache.entries ?? bundledEntries };
   }
-  const data = await res.json();
-  const entries = [];
-  for (const t of data.tree || []) {
-    const m = SKILL_PATH_RE.exec(t.path || "");
-    if (m && t.type === "blob") entries.push({ app: m[1], id: m[2], path: t.path });
-  }
-  treeCache = { at: now, entries };
-  return entries;
+  return treeCache.entries;
 }
 
-const words = (s) => String(s || "").toLowerCase().split(/[^a-z0-9가-힣]+/).filter(Boolean);
+const norm = (s) => String(s ?? "").normalize("NFKC").toLowerCase();
+const words = (s) => [...new Set(norm(s).split(/[^a-z0-9가-힣]+/).filter(Boolean))];
+const same = (a, b) => norm(a) === norm(b);
 
 // Rank by id only: all query words in id +6, id equals joined query +10,
 // -ref/-t3 minus 3 and -howto minus 1 applied only when the id matched.
 export function idScore(id, queryWords) {
-  const lid = id.toLowerCase();
+  const lid = norm(id);
   if (!queryWords.length) return 0;
   let s = 0;
   const hits = queryWords.filter(w => lid.includes(w)).length;
@@ -59,9 +70,9 @@ export function idScore(id, queryWords) {
 }
 
 function contentScore(skill, queryWords) {
-  const title = String(skill.title || "").toLowerCase();
-  const desc = String(skill.desc || "").toLowerCase();
-  const tags = (Array.isArray(skill.tags) ? skill.tags : []).join(" ").toLowerCase();
+  const title = norm(skill.title);
+  const desc = norm(skill.desc);
+  const tags = norm((Array.isArray(skill.tags) ? skill.tags : []).join(" "));
   let s = 0;
   for (const w of queryWords) {
     if (title.includes(w)) s += 3;
@@ -72,50 +83,70 @@ function contentScore(skill, queryWords) {
 }
 
 async function fetchSkill(path) {
-  const res = await fetch(`https://raw.githubusercontent.com/${SKILL_REPO}/main/${path}`,
+  const res = await fetch(`https://raw.githubusercontent.com/${SKILL_REPO}/main/${path.split("/").map(encodeURIComponent).join("/")}`,
     { headers: { "User-Agent": "wkappbot-mcp-gateway" } });
   if (!res.ok) throw new Error("skill fetch failed (HTTP " + res.status + ")");
-  return parseSkillJson(await res.text());
+  let sk;
+  try { sk = parseSkillJson(await res.text()); }
+  catch { throw new Error("invalid skill format: " + path); }
+  if (!sk || typeof sk !== "object" || Array.isArray(sk) ||
+      (sk.steps != null && (!Array.isArray(sk.steps) || sk.steps.some(s => typeof s !== "string"))) ||
+      (sk.tags != null && (!Array.isArray(sk.tags) || sk.tags.some(t => typeof t !== "string")))) {
+    throw new Error("invalid skill format: " + path);
+  }
+  return sk;
 }
 
 export async function searchSkills(env, query, limit = 8) {
   const qw = words(query);
   if (!qw.length) throw new Error("usage: skill search <topic words>");
   const entries = await skillTree(env);
-  const scored = entries.map(e => ({ ...e, score: idScore(e.id, qw) }));
-  scored.sort((a, b) => b.score - a.score || a.id.length - b.id.length || a.id.localeCompare(b.id));
-  const top = scored.slice(0, Math.max(limit * 2, 12));
-  const detailed = await Promise.all(top.map(async e => {
-    try {
-      const sk = await fetchSkill(e.path);
-      return { ...e, title: sk.title || "", desc: sk.desc || "", score: e.score + contentScore(sk, qw) };
-    } catch { return { ...e, title: "", desc: "" }; }
+  const counts = new Map();
+  for (const e of entries) counts.set(norm(e.id), (counts.get(norm(e.id)) ?? 0) + 1);
+  const bestFirst = (a, b) => b.score - a.score || a.id.length - b.id.length ||
+    a.id.localeCompare(b.id) || a.app.localeCompare(b.app);
+  const score = (e, sk) => ({
+    ...e, selector: counts.get(norm(e.id)) > 1 ? `${e.app}/${e.id}` : e.id,
+    score: idScore(e.id, qw) + (sk ? contentScore(sk, qw) : 0),
+    title: sk?.title || "", desc: sk?.desc || "",
+  });
+  // Score the whole bundled metadata catalog. Bounded network fetches are only
+  // needed for new IDs not yet present when the Worker was built.
+  const ranked = entries.filter(e => e.metadata).map(e => score(e, e.metadata));
+  const missing = entries.filter(e => !e.metadata).map(e => score(e, null)).sort(bestFirst);
+  const detailed = await Promise.all(missing.slice(0, Math.max(limit * 2, 12)).map(async e => {
+    try { return score(e, await fetchSkill(e.path)); }
+    catch { return e; }
   }));
-  detailed.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
-  return detailed.filter(d => d.score > 0).slice(0, limit);
+  return [...ranked, ...detailed].filter(e => e.score > 0).sort(bestFirst).slice(0, limit);
 }
 
-export async function readSkill(env, id) {
-  if (!ID_RE.test(id)) throw new Error("invalid skill id");
+export async function readSkill(env, selector) {
+  const parts = selector.split("/");
+  if (parts.length > 2 || parts.some(p => !validSegment(p))) throw new Error("invalid skill id");
+  const [app, id] = parts.length === 2 ? parts : [null, parts[0]];
   const entries = await skillTree(env);
-  const hit = entries.find(e => e.id === id) || entries.find(e => e.id.toLowerCase() === id.toLowerCase());
-  if (!hit) throw new Error("skill not found: " + id + " (try: skill search " + id + ")");
+  const hits = entries.filter(e => same(e.id, id) && (!app || same(e.app, app)));
+  if (!hits.length) throw new Error("skill not found: " + selector + " (try: skill search " + id + ")");
+  if (hits.length > 1) {
+    throw new Error("ambiguous skill id; specify one of: " + hits.map(e => `${e.app}/${e.id}`).sort().join(", "));
+  }
+  const [hit] = hits;
   const sk = await fetchSkill(hit.path);
   const steps = (sk.steps || []).map((s, i) => `${i + 1}. ${s}`).join("\n");
-  return `# ${sk.id} (${hit.app})\n${sk.title || ""}\n\n${sk.desc || ""}\n\n## Steps\n${steps}\n` +
+  return `# ${hit.id} (${hit.app})\n${sk.title || ""}\n\n${sk.desc || ""}\n\n## Steps\n${steps}\n` +
     (sk.primary_cmd ? `\nprimary_cmd: ${sk.primary_cmd}\n` : "") +
     (sk.tags?.length ? `tags: ${sk.tags.join(", ")}\n` : "");
 }
 
 export async function listSkills(env, app) {
   const entries = await skillTree(env);
-  const sel = app ? entries.filter(e => e.app === app) : entries;
-  if (app) return sel.map(e => e.id).sort().join("\n") || "no skills for app " + app;
-  const counts = {};
-  for (const e of entries) counts[e.app] = (counts[e.app] || 0) + 1;
+  if (app) return entries.filter(e => same(e.app, app)).map(e => e.id).sort().join("\n") || "no skills for app " + app;
+  const counts = new Map();
+  for (const e of entries) counts.set(e.app, (counts.get(e.app) || 0) + 1);
   return `${entries.length} public skills\n` +
-    Object.entries(counts).sort().map(([a, n]) => `${a}: ${n}`).join("\n") +
-    "\n(use: skill list <app> | skill search <topic> | skill read <id>)";
+    [...counts].sort().map(([a, n]) => `${a}: ${n}`).join("\n") +
+    "\n(use: skill list <app> | skill search <topic> | skill read <id or app/id>)";
 }
 
 // Tokenise a command line like a shell: whitespace splits, "..." and '...' group.
@@ -145,12 +176,18 @@ export async function runSkillCommand(env, argv) {
     if (sub === "search" || sub === "find") {
       const hits = await searchSkills(env, argv.slice(2).join(" "));
       if (!hits.length) return { text: "no matching skills", isError: false };
-      return { text: hits.map(h => `${h.id}  [${h.app}]  score=${h.score}\n  ${h.title}\n  ${String(h.desc).slice(0, 200)}`).join("\n"), isError: false };
+      return { text: hits.map(h => `${h.selector.includes(" ") ? JSON.stringify(h.selector) : h.selector}  [${h.app}]  score=${h.score}\n  ${h.title}\n  ${String(h.desc).slice(0, 200)}`).join("\n"), isError: false };
     }
-    if (sub === "read" || sub === "show") return { text: await readSkill(env, argv[2] || ""), isError: false };
-    if (sub === "list" || sub === "ls") return { text: await listSkills(env, argv[2]), isError: false };
+    if (sub === "read" || sub === "show") {
+      if (argv.length !== 3) throw new Error("usage: skill read <id or app/id>");
+      return { text: await readSkill(env, argv[2]), isError: false };
+    }
+    if (sub === "list" || sub === "ls") {
+      if (argv.length > 3 || (argv.length === 3 && !validSegment(argv[2]))) throw new Error("usage: skill list [app]");
+      return { text: await listSkills(env, argv[2]), isError: false };
+    }
   } catch (e) { return { text: String(e.message || e), isError: true }; }
-  return { text: "usage: skill search <topic> | skill read <id> | skill list [app]", isError: true };
+  return { text: "usage: skill search <topic> | skill read <id or app/id> | skill list [app]", isError: true };
 }
 
 const CLI_TOOL = { name: "wkappbot_cli",
