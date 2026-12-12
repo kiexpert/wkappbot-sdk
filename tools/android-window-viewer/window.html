@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="wk-session" content="__LOCAL_WK_SESSION__">
+  <title>WKAppBot · Android 앱 창</title>
+  <link rel="stylesheet" href="/window.css">
+  <script src="/window.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">WKAppBot</div>
+      <h1>Android 앱 창</h1>
+      <p>폰에 보이는 창 하나를 골라 화면을 보고, 접근성 버튼을 조작하세요.</p>
+    </header>
+    <nav aria-label="창 도구">
+      <button id="windows" type="button">창 목록 불러오기</button>
+      <label for="pick">앱 창</label>
+      <select id="pick"><option value="">앱 창을 고르세요</option></select>
+      <button id="refresh" type="button" disabled>새로고침</button>
+      <label class="live"><input id="live" type="checkbox" disabled> 2초마다 화면 갱신</label>
+    </nav>
+    <div class="layout">
+      <section class="view" aria-label="선택한 창의 화면">
+        <p id="empty">창을 고르면 여기에 화면이 표시됩니다.</p>
+        <img id="frame" alt="선택한 Android 앱 창의 실제 화면" hidden>
+      </section>
+      <aside>
+        <h2>접근성 버튼</h2>
+        <p>누를 항목을 직접 선택하세요.</p>
+        <ul id="buttons"></ul>
+      </aside>
+    </div>
+    <p id="status" role="status" aria-live="polite">창 목록을 불러오세요.</p>
+  </main>
+</body>
+</html>
