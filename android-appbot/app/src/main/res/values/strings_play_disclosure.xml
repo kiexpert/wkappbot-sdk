@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Prominent disclosure of the Google Play build. First draft: replaced verbatim by the owner's wording in docs/play/disclosure-screen.md. -->
+<!-- Prominent disclosure of the Google Play build: Dot's draft (docs/play/disclosure-screen.md), Korean. Shown before the accessibility settings intent. -->
 <resources>
-    <string name="play_disclosure_title">손쉬운 사용 권한 안내</string>
-    <string name="play_disclosure_body">WKAppBot은 손쉬운 사용(접근성) 서비스를 사용해, 사용자가 요청한 동작을 이 폰에서 대신 수행해요. 이 안내에 동의하기 전에는 손쉬운 사용 설정 화면을 열지 않아요.</string>
-    <string name="play_disclosure_reads">읽는 것: 사용자가 요청한 순간 화면에 보이는 글자, 버튼, 위치 같은 화면 구조예요.</string>
-    <string name="play_disclosure_acts">하는 것: 사용자가 직접 요청한 한 가지 동작(탭, 글자 입력, 스크롤, 뒤로·홈)만 한 번에 하나씩 수행해요. AI가 스스로 계획을 세워 여러 동작을 이어서 실행하지 않아요.</string>
-    <string name="play_disclosure_data">화면 내용은 이 폰 안에서 요청을 처리하는 데만 쓰고, 판매하거나 광고에 쓰지 않아요.</string>
-    <string name="play_disclosure_stop">설정 → 손쉬운 사용에서 WKAppBot을 끄면 모든 동작이 바로 멈춰요.</string>
-    <string name="play_disclosure_agree">동의하고 계속</string>
-    <string name="play_disclosure_decline">동의하지 않아요</string>
+    <string name="play_disclosure_title">접근성 사용을 허용할까요?</string>
+    <string name="play_disclosure_body">이 안내에 동의하기 전에는 Android 접근성 설정 화면을 열지 않아요.</string>
+    <string name="play_disclosure_reads">WKAppBot은 Android가 제공하는 화면 글자, 버튼 이름, 조작 항목을 읽어요. 개인정보가 포함될 수 있어요.</string>
+    <string name="play_disclosure_acts">연결된 앱을 통해 요청한 누르기, 스크롤, 텍스트 입력을 수행할 수 있어요.</string>
+    <string name="play_disclosure_data">요청과 응답은 기기에 저장될 수 있어요. 선택 사항인 Cloudflare 중계를 켜고 원격 앱을 연결하면, 요청에 필요한 화면·명령 데이터가 그 앱으로 전송될 수 있어요. Android 설정에서 끌 수 있어요.</string>
+    <string name="play_disclosure_stop">‘나중에’를 누르거나 뒤로 가는 것은 동의가 아니에요.</string>
+    <string name="play_disclosure_agree">동의</string>
+    <string name="play_disclosure_decline">나중에</string>
 </resources>
