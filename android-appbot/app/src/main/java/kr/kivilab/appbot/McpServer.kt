@@ -704,6 +704,8 @@ class McpServer : Service() {
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
                 "browser" -> return BrowserTools.cli(applicationContext, argv).let { textResult(it, it.contains("\"ok\":false")) }
+                // exec bash -c "<cmd>" (harness-gated above) and exec <package|label>: host-run, the core answers "unsupported command" for exec
+                "exec" -> return execCli(argv)
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
                     val svc = AppBotA11yService.instance
                         ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
@@ -860,6 +862,17 @@ class McpServer : Service() {
         return textResult(out, out.contains("\"ok\":false"))
     }
 
+    /** `exec bash -c <cmd>` runs the (already harness-approved) command; `exec <package|label>` launches the app. */
+    private fun execCli(argv: List<String>): JSONObject = when (val ex = ExecTool.parse(argv)) {
+        is ExecTool.Parsed.Run -> {
+            val out = ExecTool.run(this, ex.command)
+            val ok = try { JSONObject(out).optBoolean("ok", false) } catch (_: Exception) { false }
+            textResult(out, !ok)
+        }
+        is ExecTool.Parsed.Refuse -> textResult(ex.message, true)
+        null -> appLaunchCliResult(argv.getOrNull(1).orEmpty())
+    }
+
     /** wkappbot_cli: one tool, same argument shape as the Windows CLI; dispatches to the existing handlers. */
     private fun runCli(svc: AppBotA11yService, raw: Any?): JSONObject {
         shCommand(raw)?.let { cmd ->
@@ -868,15 +881,6 @@ class McpServer : Service() {
             return textResult(out, !ok)
         }
         val argv = argvOf(raw)
-        when (val ex = ExecTool.parse(argv)) {
-            is ExecTool.Parsed.Run -> {
-                val out = ExecTool.run(this, ex.command)
-                val ok = try { JSONObject(out).optBoolean("ok", false) } catch (_: Exception) { false }
-                return textResult(out, !ok)
-            }
-            is ExecTool.Parsed.Refuse -> return textResult(ex.message, true)
-            null -> {}
-        }
         val rest = argv.drop(2).joinToString(" ")
         val head = argv.getOrNull(0)?.lowercase()
         when (head to argv.getOrNull(1)?.lowercase()) {
