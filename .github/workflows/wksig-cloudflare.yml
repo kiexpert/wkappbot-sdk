@@ -25,6 +25,7 @@ jobs:
         run: |
           node --experimental-default-type=module services/wksig/test/wksig-test.mjs
           node --experimental-default-type=module services/wksig/test/bell-test.mjs
+          node --experimental-default-type=module services/wksig/test/label-index-test.mjs
           node --experimental-default-type=module services/wksig/test/session-test.mjs
       - name: Bell under wrangler dev (two pairings, two owners, MCP wrappers, revoke)
         working-directory: services/wksig
