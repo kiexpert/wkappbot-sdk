@@ -1762,6 +1762,23 @@ def walk(n):
 names=[n.get("name") for n in walk(d["tree"]) if "name" in n]
 assert os.environ["INS_T"] in names, "json tree lost the keep target"' || { echo "FAIL: a11y_inspect json does not apply the same pruning"; exit 1; }
 echo "PASS: a11y_inspect html page, keep survives the budget, same budget without keep drops it, json is pruned the same way"
+# CI artifacts for a human: the inspect page (full and budgeted) and the real screenshot of the SAME window; the
+# workflow renders the html in a headless browser right after this script (inspect-render/*.png)
+mkdir -p inspect-render
+INS_WIN="$(printf '%s' "$INS_FULL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])')"
+printf '%s' "$INS_FULL" | python3 -c 'import json,sys; open("inspect-render/inspect-full.html","w",encoding="utf-8").write(json.load(sys.stdin)["html"])'
+printf '%s' "$INS_KEEP" | python3 -c 'import json,sys; open("inspect-render/inspect-budget-keep.html","w",encoding="utf-8").write(json.load(sys.stdin)["html"])'
+printf '%s' "$INS_NO" | python3 -c 'import json,sys; open("inspect-render/inspect-budget-nokeep.html","w",encoding="utf-8").write(json.load(sys.stdin)["html"])'
+for _ in 1 2 3 4 5 6; do
+  sleep 1
+  bcall a11y_screenshot "{\"maxEdge\":1280,\"windowId\":$INS_WIN}" | python3 -c '
+import json,sys,base64
+r=json.load(sys.stdin)["result"]
+img=[c for c in r["content"] if c["type"]=="image"]
+if r["isError"] or not img: sys.exit(1)
+open("inspect-render/real-screenshot.png","wb").write(base64.b64decode(img[0]["data"]))' && break
+done
+[ -s inspect-render/real-screenshot.png ] && echo "inspect-render: real screenshot $(wc -c < inspect-render/real-screenshot.png) bytes, html pages written" || echo "::warning::inspect-render: no real screenshot saved"
 # window / display targets (PC parity): every verb takes package, windowId or displayId, never only the focused window
 DT="$(mcp_tool a11y_snapshot "{\"displayId\":0,\"package\":\"$SET_PKG\"}")"
 printf '%s' "$DT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings" and isinstance(d["windowId"],int), d' "snapshot by displayId+package did not read Settings"
