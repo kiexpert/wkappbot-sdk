@@ -74,9 +74,12 @@ jobs:
           $o | Where-Object { $_ -match '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe |large reply|killed eye|BUILD)' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
   unix:
+    # dispatch: the ref in core_ref; a push to this branch runs main (RED reference) and PR 266's head (GREEN candidate)
     strategy:
       fail-fast: false
       matrix:
+        ref: ${{ fromJSON(inputs.core_ref && format('["{0}"]', inputs.core_ref) || '["main","50b10e55c2d7573441baf3c9f7296c3c0c6d4ef8"]') }}
+        os: [macos-latest, ubuntu-latest]
         include:
           - { os: macos-latest, rid: osx-arm64 }
           - { os: ubuntu-latest, rid: linux-x64 }
@@ -91,7 +94,7 @@ jobs:
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
-          REF_IN: ${{ inputs.core_ref }}
+          REF_IN: ${{ matrix.ref }}
         run: |
           t0=$(date +%s)
           ref="$REF_IN"; if [ -z "$ref" ] || [ "$ref" = release ]; then ref=main; fi
@@ -112,10 +115,19 @@ jobs:
           if dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish > "$RUNNER_TEMP/publish.log" 2>&1; then rc=PASS; else rc=FAIL; fi
           echo "BUILD ${{ matrix.rid }}: $rc (errors=$(grep -c ' error ' "$RUNNER_TEMP/publish.log" || true)) in $(( $(date +%s) - t0 )) s"
           [ "$rc" = PASS ]
+      - name: Core's own selftest eye-headless-stress.py (PASS/FAIL/RESULT lines only; runs when the ref has it)
+        shell: bash
+        run: |
+          s=head/.github/scripts/eye-headless-stress.py
+          if [ -f "$s" ]; then
+            python3 -I "$s" head/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot > "$RUNNER_TEMP/selftest.log" 2>&1 || rc=$?
+            grep -E '^[[:space:]]*(PASS|FAIL|RESULT)' "$RUNNER_TEMP/selftest.log" | sed -E 's#/[^ ]*/##g' || true
+            echo "SELFTEST ${{ matrix.os }} @ ${{ matrix.ref }} rc=${rc:-0}"
+          else echo "SELFTEST: not in this ref"; fi
       - name: Stress test (tables and CASE/RESULT lines only)
         shell: bash
         run: |
-          python3 sdk/scripts/qa/eye-pipe-stress-unix.py head/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot ${{ matrix.os }} > "$RUNNER_TEMP/stress.log" 2>&1 || rc=$?
+          python3 sdk/scripts/qa/eye-pipe-stress-unix.py head/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "${{ matrix.os }} @ ${{ matrix.ref }}" > "$RUNNER_TEMP/stress.log" 2>&1 || rc=$?
           grep -E '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe hit|large reply)' "$RUNNER_TEMP/stress.log" || true
           if ! grep -q '^RESULT ' "$RUNNER_TEMP/stress.log"; then
             echo "HARNESS CRASH (no RESULT line); script traceback tail, paths stripped:"
