@@ -1843,6 +1843,10 @@ done
 echo "PASS: clipboard and selection: select all, copy, paste into another input, partial select, cut, no_selection, and the password input reported as Android answers"
 adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
 
+# app_list / app_launch / intent are host tools the signed core does not know: they were advertised but answered "unknown tool"
+mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is not False, d; assert "com.android.settings" in json.dumps(d), "app_list lacks Settings"' "app_list did not answer a list of apps (unknown tool?)"
+mcp_tool app_launch '{"packageName":"no.such.package.zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="not_launchable", d' "app_launch of a missing package did not answer its own refusal"
+echo "PASS: app_list lists apps and app_launch answers its own result (host tools are reached past the core)"
 # speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
 # answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text
 SPK="$(curl -s -m 100 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello from the phone","wait":true}}}' "$URL")"
