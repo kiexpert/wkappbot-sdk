@@ -179,6 +179,19 @@ core_expect() {
 CORE_SRV_PID=$!
 sleep 2
 
+APK_VERSION="$(adb shell dumpsys package "$PKG" | tr -d '\r' | sed -n 's/^[[:space:]]*versionName=//p' | head -1)"
+[ -n "$APK_VERSION" ] || { echo "FAIL: no installed APK versionName"; exit 1; }
+INIT_VERSION="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  --data '{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}' "$URL" | \
+  python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["serverInfo"]["version"])')"
+[ "$INIT_VERSION" = "$APK_VERSION" ] || { echo "FAIL: MCP initialize differs from installed APK version"; exit 1; }
+check_cli_version() {
+  local args="$1" version="$2" actual
+  actual="$(mcp_tool wkappbot_cli "$args")"
+  [ "$actual" = "appbot-android $APK_VERSION; core $version (host API 1)" ] || {
+    echo "FAIL: unexpected CLI version: $actual (expected core $version)"; exit 1;
+  }
+}
 CORE_STATUS_A="$(mcp_tool core_status '{}')"
 CORE_A_VER="$(printf '%s' "$CORE_STATUS_A" | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
 # The bundled core's version is stamped by android-core-version.sh (desktop base.patch.run), so it moves: the channel versions of this
@@ -188,6 +201,9 @@ core_ver() { python3 -c 'import sys; v=sys.argv[1].split("."); print(".".join(v[
 V_B="$(core_ver 1)"; V_C="$(core_ver 2)"; V_D="$(core_ver 3)"; V_E="$(core_ver 4)"; V_F="$(core_ver 5)"
 core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" "\"coreVersion\":\"$CORE_A_VER\".*\"coreOrigin\":\"bundled\""
 printf '%s' "$CORE_STATUS_A" | grep -q '"hostApi":1' || { echo "FAIL: host API version is not 1: $CORE_STATUS_A"; exit 1; }
+
+check_cli_version '{"args":["version"]}' "$CORE_A_VER"
+check_cli_version '{"args":"--version"}' "$CORE_A_VER"
 
 # Core B: core A plus one tool that answers without any host call.
 CORE_B_JS="$CORE_SRV_DIR/b-src.js"
@@ -207,6 +223,8 @@ echo "PASS: tools/list shows the B-only tool core_b_marker"
 core_expect "the B-only tool answers from the new core" "$(mcp_tool core_b_marker '{}')" 'core B answers'
 core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" "\"coreVersion\":\"$V_B\".*\"coreOrigin\":\"installed\""
 
+check_cli_version '{"args":["--version"]}' "$V_B"
+
 # C: signed properly, then altered after signing -> sha256 mismatch.
 core_publish "$V_C" 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 echo "// tampered after signing" >> "$CORE_SRV_DIR/core-$V_C.js"
@@ -225,6 +243,8 @@ core_publish "$V_F" 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 core_expect "a core needing a newer host API is skipped and asks for an APK update" "$(core_check)" '"outcome":"skipped".*update the APK'
 core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" "\"coreVersion\":\"$V_B\""
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
+check_cli_version '{"args":["version"]}' "$V_B"
+echo "PASS: APK, MCP and CLI versions agree before and after signed Android runtime update"
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
 # The harness gate rides the signed core (owner order): a core OTA with a NEW rule changes the verdict with no APK reinstall, and a core whose harness
 # throws makes the host fall back to the compiled stub, recorded as verdictSource=fallback.

@@ -517,10 +517,10 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status")
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
-                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME))
+                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status"))
         val intType = { min: Int, max: Int -> JSONObject().put("type", "integer").put("minimum", min).put("maximum", max) }
         val inventory = tool("a11y_windows", "List Android-exposed app and keyboard windows across displays, with exact IDs, type, bounds and focus. No text, screenshots, or actions.")
         val windowTree = tool("a11y_window_tree", "Read the structure and editor capabilities of one exact visible window from a11y_windows. No text, keyboard suggestions, screenshots, or actions.",
@@ -539,6 +539,7 @@ class McpServer : Service() {
             arr.put(inventory).put(windowTree)
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
+            if ("core_status" !in have) arr.put(tool("core_status", "Report the active Android runtime version and origin"))
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             // Host-owned read-only tools the signed core does not know yet.
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
@@ -553,6 +554,7 @@ class McpServer : Service() {
             return AiNotificationTools.addTools(arr)
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
+            .put(tool("core_status", "Report the active Android runtime version and origin"))
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -617,6 +619,8 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String): JSONObject {
+        // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
+        if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
         if (name == "a11y_windows") {
             if (a.length() != 0) return textResult("a11y_windows takes no arguments", true)
             return windowInventoryResult()
@@ -697,7 +701,8 @@ class McpServer : Service() {
             if (argv == listOf("version") || argv == listOf("--version")) {
                 val version = CoreCommandGate.readVersion(applicationContext)
                     ?: return textResult("Unable to read the guarded core version.", true)
-                return textResult("appbot-android ${DeviceChecks.appVersionName(this)}; core $version", false)
+                return textResult("appbot-android ${DeviceChecks.appVersionName(this)}; core $version " +
+                    "(host API ${CoreHost.status(applicationContext).getInt("hostApi")})", false)
             }
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
@@ -890,10 +895,6 @@ class McpServer : Service() {
             return fileCliResult(verb, argv)
         }
         if (head == "help") return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
-        if (head == "version") return textResult(
-            "appbot-android ${DeviceChecks.appVersionName(this)}; core " +
-                CoreHost.status(applicationContext).let { "${it.optString("coreVersion", "none")} (host API ${it.optInt("hostApi")})" },
-            false)
         val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)
