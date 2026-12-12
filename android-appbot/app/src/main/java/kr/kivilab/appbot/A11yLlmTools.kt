@@ -575,7 +575,7 @@ object A11yLlmTools {
         val q = argStr(a, "text") ?: return err("invalid_arguments", "Give text.")
         val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
         val max = (argInt(a, "maxScrolls") ?: 12).coerceIn(1, 30)
-        var scrolls = 0
+        var scrolls = 0; var endRetries = 0
         while (true) {
             val root = resolveRoot(svc, pkg, win, disp) ?: return err("no_window", "No readable window for that package or windowId.")
             val hit = findMatches(root, q, false, 1).firstOrNull()
@@ -595,6 +595,8 @@ object A11yLlmTools {
                 all.any { it.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) }
             }
             if (!moved) {
+                // The list may still be loading or settling after the last scroll: look again twice before calling it the end.
+                if (endRetries < 2) { endRetries++; settle(quietMs = 300, capMs = 1200); Thread.sleep(300); continue }
                 return JSONObject().put("ok", false).put("found", false).put("scrolls", scrolls)
                     .put("error", "end_of_list").put("message", "Reached the end of the container without finding \"$q\".")
             }
