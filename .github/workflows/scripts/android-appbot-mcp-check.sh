@@ -1414,6 +1414,37 @@ saf_grant_via_picker
 SAF_AGAIN="$(mcp_tool saf_read '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 printf '%s' "$SAF_AGAIN" | grep -q 'saf proof ok' || { echo "FAIL: regrant did not restore access: $SAF_AGAIN"; exit 1; }
 echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-grants"
+# saf_read pages: a file bigger than one 256 KiB read comes back whole through offset/length (odd lengths hit the middle of Korean characters).
+python3 -c '
+import sys
+unit = "가나다라마바사 abc 한글 😀 end\n"
+open(sys.argv[1], "w", encoding="utf-8").write(unit * (700000 // len(unit.encode())))
+' /tmp/saf-big.txt
+adb push /tmp/saf-big.txt /sdcard/Documents/saf-big.txt >/dev/null
+URL="$URL" TOKEN="$TOKEN" python3 - <<'PYBIG'
+import hashlib, json, os, subprocess, urllib.request
+url = os.environ["URL"]
+tok = os.environ["TOKEN"]
+def call(args):
+    req = urllib.request.Request(url, data=json.dumps({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"saf_read","arguments":args}}).encode(),
+                                 headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
+    return json.loads(json.loads(urllib.request.urlopen(req, timeout=60).read())["result"]["content"][0]["text"])
+want = open("/tmp/saf-big.txt", "rb").read()
+got = b""; off = 0; calls = 0
+while True:
+    r = call({"label": "documents", "path": "saf-big.txt", "offset": off, "length": 100001})
+    assert r["ok"] is True, r
+    assert r["offset"] == off, ("a chunk must start exactly at nextOffset", r["offset"], off)
+    got += r["text"].encode("utf-8"); off = r["nextOffset"]; calls += 1
+    if not r["truncated"]: break
+    assert calls < 50, "no progress"
+assert calls >= 7, ("a 700 KB file needs several 100 KB pages", calls)
+assert hashlib.sha256(got).hexdigest() == hashlib.sha256(want).hexdigest(), (len(got), len(want))
+first = call({"label": "documents", "path": "saf-big.txt"})
+assert first["truncated"] is True and len(first["text"].encode()) <= 262144 and first["nextOffset"] == len(first["text"].encode()), first
+print("saf_read pages: %d chunks, %d bytes, sha256 equal to the pushed file" % (calls, len(got)))
+PYBIG
+echo "PASS: saf_read offset/length reads a whole 700 KB file in odd-sized chunks without splitting a character"
 PERM_OUT="$(mcp_tool perm_status '{}')"
 printf '%s' "$PERM_OUT" | grep -q '"notifications"' || { echo "FAIL: perm_status lacks notifications: $PERM_OUT"; exit 1; }
 echo "PASS: perm_status lists runtime permissions"

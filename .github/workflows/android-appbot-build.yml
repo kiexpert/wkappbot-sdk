@@ -1018,7 +1018,7 @@ jobs:
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
-    needs: [build-apk, emulator-mcp, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke]
+    needs: [build-apk, emulator-mcp, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
@@ -1047,6 +1047,12 @@ jobs:
         with:
           name: android-appbot-ui-screenshots
           path: screenshots
+      # The signed core channel (the signature from the sign-core job over THIS run's stamped version): the app's core_check reads it from the rolling release.
+      - uses: actions/download-artifact@v4
+        if: needs.sign-core.result == 'success'
+        with:
+          name: signed-core
+          path: signed-core
       - name: Create or update the release asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1114,6 +1120,28 @@ jobs:
           if [ -n "$REL" ]; then
             gh release upload "$TAG" apk/appbot-release.apk --clobber
             gh release upload "$TAG" apk/appbot-version.json apk/appbot-debug-version.json --clobber
+          fi
+          # The core update channel: manifest.json + core-<version>.js on the rolling tag (CoreHost.DEFAULT_UPDATE_URL). It used to be a copy of the
+          # committed 1.0.0 stub on Pages, so core_status always said 1.0.0. Only the newest core stays; the channel is then fetched back from its public
+          # URL and must carry this run's stamped version, a signature and the right bytes.
+          if [ -f signed-core/manifest.json ]; then
+            CVER="$(python3 -c "import json;print(json.load(open('signed-core/manifest.json'))['version'])")"
+            [ "$CVER" != "1.0.0" ] || { echo "::error::refusing to publish a 1.0.0 core channel"; exit 1; }
+            gh release upload "$TAG" signed-core/manifest.json "signed-core/core-$CVER.js" --clobber
+            gh release view "$TAG" --json assets -q '.assets[].name' | grep -E '^core-.*\.js$' | grep -vx "core-$CVER.js" | while read -r old; do gh release delete-asset "$TAG" "$old" -y; done || true
+            CH="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+            curl -fsSL --retry 5 --retry-delay 3 "$CH/manifest.json" -o chan-manifest.json
+            curl -fsSL --retry 5 --retry-delay 3 "$CH/core-$CVER.js" -o chan-core.js
+            python3 - "$CVER" <<'PYCH'
+          import hashlib, json, sys
+          m = json.load(open("chan-manifest.json"))
+          assert m["version"] == sys.argv[1] and m["version"].startswith("7."), m
+          assert m.get("signature") and m.get("sha256"), "channel manifest is not signed"
+          assert hashlib.sha256(open("chan-core.js", "rb").read()).hexdigest() == m["sha256"], "channel core bytes differ from the signed sha256"
+          print("core channel OK:", m["version"], "sha256", m["sha256"][:16])
+          PYCH
+          else
+            echo "::warning::no signed core artifact this run (sign-core skipped): the core channel is not updated"
           fi
           # Compose UI screenshots (light/dark, 360dp), when ui-screenshots succeeded this run --
           # public release assets so the owner can open them with no login, unlike the artifact zip.
