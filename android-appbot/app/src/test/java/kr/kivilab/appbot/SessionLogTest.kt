@@ -183,6 +183,26 @@ class SessionLogTest {
         assertEquals("not_found", rd(KEY_A, "com.anthropic.claude", "s9-$KEY_G.jsonl").getString("error"))
     }
 
+    @Test fun aForeignCallersRotatedFilesNeverLeakToTheFirstOwner() {
+        val l = log(600)
+        l.recordToolUse(claudeA, "s9", "0", "a11y_find", JSONObject().put("query", "mine"))
+        val before = SessionTools.list(root, KEY_A).getJSONArray("sessions").length()
+        val foreign = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234, null, KEY_G)
+        for (i in 1..12) l.recordToolUse(foreign, "s9", "$i", "a11y_find", JSONObject().put("query", "theirs-$i"))
+        assertEquals("the first owner's listing does not grow", before, SessionTools.list(root, KEY_A).getJSONArray("sessions").length())
+        val theirs = SessionTools.list(root, KEY_G).getJSONArray("sessions")
+        assertTrue("the foreign caller rotated", theirs.length() >= 3)
+        for (i in 0 until theirs.length()) {
+            val f = theirs.getJSONObject(i).getString("file")
+            assertTrue("foreign file $f is named from the effective id", f.startsWith("s9-$KEY_G"))
+            assertEquals("not_found", rd(KEY_A, "com.anthropic.claude", f).getString("error"))
+        }
+        for (i in 0 until SessionTools.list(root, KEY_A).getJSONArray("sessions").length()) {
+            val f = SessionTools.list(root, KEY_A).getJSONArray("sessions").getJSONObject(i).getString("file")
+            assertFalse("first owner lists only its own files", f.contains(KEY_G))
+        }
+    }
+
     @Test fun ownerKeyIsOneWayAndDiffersPerToken() {
         assertNotEquals(SessionLog.ownerKey("a"), SessionLog.ownerKey("b"))
         assertEquals(16, SessionLog.ownerKey("a").length)
@@ -289,6 +309,28 @@ class SessionPullTest {
         SessionPull.pull(root2, "https://wksig.example", "tok", KEY_G, fake(mapOf("$pid~s1" to row("s1") + row("s1"))))
         assertEquals(1, File(root2, "wksig-claude/s1.jsonl").readLines().size)
         assertEquals(1, SessionTools.list(root2, KEY_G).getJSONArray("sessions").length())
+    }
+}
+
+class GateClientTest {
+    @Test fun sseParserDispatchesOnBlankLineAndIgnoresCommentsAndKeepalives() {
+        val got = ArrayList<Pair<String, String>>()
+        val p = SseParser { e, d -> got.add(e to d) }
+        for (l in listOf(": connected", "", "event: bell", "data: {\"a\":1}", "", ": keepalive", "event: gate", "data: {\"x\"", "data: :2}", "")) p.feed(l)
+        assertEquals(listOf("bell" to "{\"a\":1}", "gate" to "{\"x\"\n:2}"), got)
+    }
+
+    private fun frame(tool: String, args: JSONObject) = JSONObject().put("v", 1).put("type", "gate_request").put("requestId", "r1").put("toolUseId", "7")
+        .put("tool", tool).put("args", args).put("caller", JSONObject().put("label", "claude")).put("recentRows", JSONArray()).toString()
+
+    @Test fun answersAFrameWithHarnessCoreAndRefusesWhatIsNotAGateRequest() {
+        val block = GateClient.answerFor(null, frame("notify_recipients", JSONObject().put("__harness_test_block", true)))!!
+        assertEquals("r1", block.getString("requestId")); assertEquals("block", block.getString("verdict")); assertEquals("harness-test", block.getString("skill"))
+        val allow = GateClient.answerFor(null, frame("notify_recipients", JSONObject()))!!
+        assertEquals("allow", allow.getString("verdict")); assertTrue(allow.isNull("skill"))
+        assertNull(GateClient.answerFor(null, JSONObject().put("type", "inbox_hint").toString()))
+        assertNull(GateClient.answerFor(null, "not json"))
+        assertNull(GateClient.answerFor(null, JSONObject().put("type", "gate_request").put("tool", "x").toString())) // no requestId
     }
 }
 

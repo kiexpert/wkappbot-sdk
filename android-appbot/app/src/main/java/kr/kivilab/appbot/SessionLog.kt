@@ -81,12 +81,13 @@ class SessionLog(private val root: File, private val appVersion: String, private
         val file = active(c, sessionId)
         claim(c, sessionId)
         val key = c.folder + "/" + file.name
+        val base = effId(c, sessionId) // rotated files carry the EFFECTIVE id, so they map to this caller's own owner sidecar
         if (file.exists() && file.length() >= maxBytes) {
             var n = 1
-            while (File(file.parentFile, Caller.sanitize(sessionId) + "." + n + ".jsonl").exists()) n++
-            file.renameTo(File(file.parentFile, Caller.sanitize(sessionId) + "." + n + ".jsonl"))
+            while (File(file.parentFile, base + "." + n + ".jsonl").exists()) n++
+            file.renameTo(File(file.parentFile, base + "." + n + ".jsonl"))
         }
-        val parent = lastUuid[key] ?: lastLineUuid(file) ?: file.parentFile.listFiles()?.filter { it.name.startsWith(Caller.sanitize(sessionId) + ".") && it.name != file.name }
+        val parent = lastUuid[key] ?: lastLineUuid(file) ?: file.parentFile.listFiles()?.filter { it.name.startsWith(base + ".") && it.name != file.name }
             ?.maxByOrNull { it.name }?.let { lastLineUuid(it) }
         val uuid = newUuid()
         val row = JSONObject().put("type", type).put("uuid", uuid).put("parentUuid", parent ?: JSONObject.NULL)
@@ -202,8 +203,8 @@ object SessionTools {
         Triple("session_read", "Read one session file in pages of complete JSONL lines (the export path): client, file, offset (bytes), maxBytes (at most 262144).",
             JSONObject().put("client", JSONObject().put("type", "string")).put("file", JSONObject().put("type", "string"))
                 .put("offset", JSONObject().put("type", "integer")).put("maxBytes", JSONObject().put("type", "integer"))),
-        Triple("session_pull", "Pull the session files the Cloudflare Worker recorded (GET /v1/sessions, needs a pairing token with the sessions.read scope) into files/sessions/wksig-<label>/. baseUrl (https) and token are used for the requests only and never stored.",
-            JSONObject().put("baseUrl", JSONObject().put("type", "string")).put("token", JSONObject().put("type", "string"))),
+        Triple("session_pull", "Pull the session files the Cloudflare Worker recorded (GET /v1/sessions, needs a pairing token with the sessions.read scope) into files/sessions/wksig-<label>/. baseUrl (https) and token are used for the requests only and never stored, unless gate=true: then the same pairing (scope gate.answer) also starts the app gate, which answers the Worker's gate requests with harness-core; the token is then kept encrypted until gate=false.",
+            JSONObject().put("baseUrl", JSONObject().put("type", "string")).put("token", JSONObject().put("type", "string")).put("gate", JSONObject().put("type", "boolean"))),
     )
     fun call(root: File, name: String, args: JSONObject, callerKey: String?): JSONObject? = when (name) {
         "session_list" -> list(root, callerKey)
