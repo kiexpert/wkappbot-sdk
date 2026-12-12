@@ -89,7 +89,9 @@ object A11yLlmTools {
         "a11y_click" to target().put("ref", s("Node ref from a11y_snapshot: click exactly that node"))
             .put("nth", i("0-based index among the matches")).put("exact", b("Exact match instead of substring")),
         "a11y_type" to target().put("ref", s("Node ref of the input to type into")),
-        "a11y_scroll" to target().put("ref", s("Ref of the container to scroll"))
+        "a11y_scroll" to target().put("ref", s("Ref of the container to scroll")),
+        "saf_read" to JSONObject().put("offset", i("Byte offset to start at (default 0); continue at the previous answer's nextOffset while truncated is true"))
+            .put("length", i("Bytes to read, 4..262144 (default 262144)"))
     )
 
     /** Adds the new optional arguments to the core's own tool entries (it supplies the list); nothing is removed. */
