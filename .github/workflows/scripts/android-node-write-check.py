@@ -1,0 +1,108 @@
+"""Exercise only synthetic editors on a GitHub-hosted emulator."""
+import json
+import os
+import subprocess
+import sys
+import time
+import urllib.request
+
+
+def call(name, args):
+    body = json.dumps({"jsonrpc": "2.0", "id": 31, "method": "tools/call",
+                       "params": {"name": name, "arguments": args}}).encode()
+    req = urllib.request.Request(sys.argv[1], data=body, headers={
+        "Authorization": "Bearer " + os.environ["MCP_FIXTURE_TOKEN"], "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=12) as reply:
+        return json.load(reply)["result"]
+
+
+def content(result):
+    return json.loads(result["content"][0]["text"])
+
+
+def find(desc):
+    return [n for n in content(call("a11y_find", {"query": desc}))
+            if n["desc"] == desc and n["editable"]]
+
+
+def expect_readback(desc, expected):
+    # The separate MCP inspection may briefly see the previous Android snapshot.
+    # Give accessibility events time to invalidate it; never repeat the write.
+    deadline = time.monotonic() + 3
+    while True:
+        actual = [n["text"] for n in find(desc)]
+        if actual == [expected]:
+            return
+        if time.monotonic() >= deadline:
+            raise AssertionError(f"{desc}: expected {[expected]!r}, observed {actual!r}")
+        time.sleep(0.1)
+
+
+for _ in range(15):
+    try:
+        matches = find("QA unique editor")
+        if len(matches) == 1:
+            break
+    except (KeyError, ValueError):
+        pass
+    time.sleep(1)
+else:
+    raise AssertionError("Synthetic guarded editor did not appear")
+
+node = matches[0]
+base = {key: node[key] for key in ("packageName", "windowId")}
+base.update(text="fixture verified", target="QA unique editor")
+
+
+def expect(code, args, tool="a11y_type"):
+    result = call(tool, args)
+    payload = content(result)
+    assert payload["code"] == code, payload
+    assert result["isError"] == (code != "VERIFIED"), result
+
+
+
+
+def expect_ask_for_ref(args, tool="a11y_type"):
+    # several matches and no exact identity: the answer asks for a ref (never a silent guess, never a hard block)
+    result = call(tool, args)
+    payload = content(result)
+    assert payload.get("error") == "ambiguous_target" and "ref" in payload["message"], payload
+    assert result["isError"] is True, result
+    assert sorted(r["text"] for r in find("QA duplicate editor")) == ["seed duplicate A", "seed duplicate B"], "an ambiguous call wrote something"
+
+
+expect_ask_for_ref({"text": "do not write", "target": "QA duplicate editor"})
+expect("STALE_WINDOW", dict(base, packageName="fixture.invalid"))
+expect("STALE_WINDOW", dict(base, windowId=node["windowId"] + 1))
+expect("AMBIGUOUS_TARGET", dict(base, target="QA duplicate editor"))
+expect("TARGET_NOT_FOUND", dict(base, target="unique editor"))
+expect("WRITE_REJECTED", dict(base, target="QA rejecting editor"))
+expect("WRITE_UNVERIFIED", dict(base, target="QA ignoring editor"))
+assert sorted(r["text"] for r in find("QA duplicate editor")) == ["seed duplicate A", "seed duplicate B"]
+assert find("QA rejecting editor")[0]["text"] == "seed rejecting"
+assert find("QA ignoring editor")[0]["text"] == "seed ignoring"
+assert find("QA unique editor")[0]["text"] == "seed unique"
+expect("VERIFIED", base)
+expect_readback("QA unique editor", "fixture verified")
+expect_ask_for_ref({"args": ["a11y", "type", "legacy", "QA duplicate editor"]}, "wkappbot_cli")
+expect("VERIFIED", {"args": ["a11y", "type", "again via CLI", "QA unique editor",
+                             base["packageName"], str(base["windowId"])]}, "wkappbot_cli")
+expect_readback("QA unique editor", "again via CLI")
+expect("VERIFIED", dict(base, text=""))
+expect_readback("QA unique editor", "")
+# Move to a different Activity in the same APK and ensure the old target cannot write.
+subprocess.run(["adb", "shell", "am", "start", "-W", "-n", sys.argv[2]],
+               check=True, capture_output=True, text=True, timeout=20)
+for _ in range(12):
+    try:
+        next_matches = find("ime-fixture-field")
+        if len(next_matches) == 1 and next_matches[0]["windowId"] != base["windowId"]:
+            break
+    except (KeyError, ValueError):
+        pass
+    time.sleep(1)
+else:
+    raise AssertionError("Second fixture window did not take over")
+expect("STALE_WINDOW", base)
+print("PASS: guarded MCP/CLI writes, exact readback, ambiguity rejection and real fixture window switch")

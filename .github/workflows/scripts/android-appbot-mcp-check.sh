@@ -1332,6 +1332,9 @@ ime_status_expect protected >/dev/null
 echo "PASS: authorized MCP and guarded ime status see editor metadata with the unchanged stock keyboard and redact protected fields"
 
 # --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
+# Exercise guarded writes only inside a synthetic debug Activity.
+adb shell am start -W -n $PKG/$NS.DebugNodeWriteFixtureActivity
+MCP_FIXTURE_TOKEN="$TOKEN" python3 .github/workflows/scripts/android-node-write-check.py "$URL" "$PKG/$NS.DebugImeFixtureActivity"
 adb shell ime enable $PKG/$NS.AppBotImeService
 adb shell ime set $PKG/$NS.AppBotImeService
 adb shell settings put secure show_ime_with_hard_keyboard 1
@@ -1352,9 +1355,10 @@ print("PASS: real synthetic keyboard window is identified as IME, separately fro
   sleep 1
 done
 [ -n "$IME_WINDOW_OK" ]
-A11Y_TYPE_OUT="$(mcp_tool a11y_type '{"text":"nope","target":"IME will type here"}')"
+IME_A11Y_ARGS="$(mcp_tool a11y_find '{"query":"ime-fixture-field"}' | python3 -c 'import json,sys; n=next(x for x in json.load(sys.stdin) if x["desc"]=="ime-fixture-field"); print(json.dumps({"text":"nope","target":n["desc"],"packageName":n["packageName"],"windowId":n["windowId"]}))')"
+A11Y_TYPE_OUT="$(mcp_tool a11y_type "$IME_A11Y_ARGS")"
 echo "a11y_type on the refusing field -> $A11Y_TYPE_OUT"
-[ "$A11Y_TYPE_OUT" = "false" ] || { echo "FAIL: the fixture field should refuse ACTION_SET_TEXT"; exit 1; }
+printf '%s' "$A11Y_TYPE_OUT" | grep -q '"code":"WRITE_REJECTED"' || { echo "FAIL: the fixture field should refuse ACTION_SET_TEXT"; exit 1; }
 echo "PASS: the fixture field refuses ACTION_SET_TEXT"
 IME_OUT="$(mcp_tool ime_type '{"text":"안녕하세요"}')"
 echo "ime_type -> $IME_OUT"

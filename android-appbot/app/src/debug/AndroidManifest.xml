@@ -28,5 +28,8 @@
             android:name=".SafGrantActivity"
             android:exported="true"
             tools:replace="android:exported" />
+        <activity
+            android:name=".DebugNodeWriteFixtureActivity"
+            android:exported="true" />
     </application>
 </manifest>

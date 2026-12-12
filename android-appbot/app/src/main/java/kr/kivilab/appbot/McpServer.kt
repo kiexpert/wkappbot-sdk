@@ -521,6 +521,11 @@ class McpServer : Service() {
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME))
+        fun guardedTypeTool() = tool("a11y_type", "Set text on one editable node. Pass `ref` from a11y_snapshot, or an exact target (resource ID or content description) with packageName and windowId from a fresh inspection. If several nodes match, nothing is written: pass `ref` instead.", JSONObject()
+            .put("text", JSONObject().put("type", "string"))
+            .put("target", JSONObject().put("type", "string"))
+            .put("packageName", JSONObject().put("type", "string"))
+            .put("windowId", JSONObject().put("type", "integer")))
         val intType = { min: Int, max: Int -> JSONObject().put("type", "integer").put("minimum", min).put("maximum", max) }
         val inventory = tool("a11y_windows", "List Android-exposed app and keyboard windows across displays, with exact IDs, type, bounds and focus. No text, screenshots, or actions.")
         val windowTree = tool("a11y_window_tree", "Read the structure and editor capabilities of one exact visible window from a11y_windows. No text, keyboard suggestions, screenshots, or actions.",
@@ -539,6 +544,8 @@ class McpServer : Service() {
             arr.put(inventory).put(windowTree)
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
+            val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
+            if (guardIndex == null) arr.put(guardedTypeTool()) else arr.put(guardIndex, guardedTypeTool())
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             // Host-owned read-only tools the signed core does not know yet.
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
@@ -553,7 +560,7 @@ class McpServer : Service() {
             return AiNotificationTools.addTools(arr)
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
@@ -562,9 +569,7 @@ class McpServer : Service() {
                 .put("query", JSONObject().put("type", "string"))))
             .put(tool("a11y_click", "Click the first clickable node matching text", JSONObject()
                 .put("query", JSONObject().put("type", "string"))))
-            .put(tool("a11y_type", "Set text on an editable node", JSONObject()
-                .put("text", JSONObject().put("type", "string"))
-                .put("target", JSONObject().put("type", "string"))))
+            .put(guardedTypeTool())
             .put(tool("a11y_scroll", "Scroll the first scrollable node", JSONObject()
                 .put("forward", JSONObject().put("type", "boolean"))))
             .put(tool("global_action", "System action: back, home, recents, notifications, quick_settings, power_dialog, lock_screen", JSONObject()
@@ -639,6 +644,10 @@ class McpServer : Service() {
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
+            if (argv.getOrNull(0).equals("a11y", ignoreCase = true) &&
+                argv.getOrNull(1).equals("type", ignoreCase = true)) {
+                return cliTypeResult(argv)
+            }
             if (argv.take(2) == listOf("cdp", "open")) {
                 val route = BrowserOpenRoute.parse(argv)
                 if (route == null || raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String }) {
@@ -675,6 +684,9 @@ class McpServer : Service() {
         } else a
 
         if (name == AccessibilityImeStatus.NAME) return imeStatusResult()
+        // A call that names its exact node identity (text, target, packageName, windowId) takes the exact-identity write with readback. Every other
+        // a11y_type call (a ref, a package, a unique target) takes A11yLlmTools: a unique match types, several matches answer "pass ref from a11y_snapshot".
+        if (name == "a11y_type" && !a.has("ref") && NodeTextWrite.parse(a) != null) return guardedNodeWrite(a)
 
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
@@ -724,7 +736,6 @@ class McpServer : Service() {
                 val q = a.optString("query")
                 return boolResult(svc.clickByText(q), "no clickable match for: $q")
             }
-            "a11y_type" -> return boolResult(svc.setText(a.optString("text"), a.optString("target").ifEmpty { null }), "no editable match")
             "a11y_scroll" -> return boolResult(svc.scroll(a.optBoolean("forward", true)), "no scrollable node")
             "global_action" -> return globalActionResult(svc, a.optString("name"))
             "open_portal" -> return boolResult(svc.openPortal(a.optString("url")), "invalid url")
@@ -870,7 +881,7 @@ class McpServer : Service() {
         val head = argv.getOrNull(0)?.lowercase()
         when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "click" -> return boolResult(svc.clickByText(rest), "no clickable match for: $rest")
-            "a11y" to "type" -> return boolResult(svc.setText(argv.getOrNull(2).orEmpty(), argv.getOrNull(3)), "no editable match")
+            "a11y" to "type" -> return cliTypeResult(argv)
             "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
             "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
             "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
@@ -904,6 +915,22 @@ class McpServer : Service() {
                 else "unsupported command: ${argv.joinToString(" ")}. Supported: $CLI_VERBS", true)
         }
         return textResult(ok.toString(), false)
+    }
+
+    /** `a11y type <text> <target> <package> <windowId>` is the exact-identity write; `a11y type <text> [target]` types into the unique match (several: asks for a ref). */
+    private fun cliTypeResult(argv: List<String>): JSONObject {
+        val full = NodeTextWrite.cli(argv)
+        if (NodeTextWrite.parse(full) != null) return guardedNodeWrite(full)
+        if (argv.size !in 3..4) return textResult("${NodeTextWrite.CLI_USAGE}  (or: a11y type <text> [target])", true)
+        val a = JSONObject().put("text", argv[2])
+        argv.getOrNull(3)?.let { a.put("target", it) }
+        val out = A11yLlmTools.call(applicationContext, "a11y_type", a) ?: return textResult("a11y_type is unavailable", true)
+        return textResult(out, out.contains("\"ok\":false"))
+    }
+
+    private fun guardedNodeWrite(a: JSONObject): JSONObject {
+        val result = performNodeTextWrite(AppBotA11yService.instance, a)
+        return textResult(result.json(), !result.ok)
     }
 
     private fun textResult(text: String, isError: Boolean) = JSONObject()

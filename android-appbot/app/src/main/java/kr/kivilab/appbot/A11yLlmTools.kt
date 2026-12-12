@@ -513,10 +513,15 @@ object A11yLlmTools {
         } else {
             val q = argStr(a, "target")
             var found: AccessibilityNodeInfo? = null
+            var second = false
             walk(root, 2500) { _, n ->
-                if (found == null && n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, false))) found = n
-                found == null
+                if (n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, false))) {
+                    if (found == null) found = n else second = true
+                }
+                !second
             }
+            // A named target that matches several inputs is a question, not a guess: ask for the exact node.
+            if (q != null && second) return err("ambiguous_target", "More than one visible input matches \"$q\"; nothing was typed. Pass `ref` of the intended input from a11y_snapshot.")
             found ?: return err("no_editable", "No visible editable node" + (if (q != null) " matching \"$q\"" else "") + ".")
         }
         if (!node.isEditable) return err("not_editable", "That node is not an input.")
