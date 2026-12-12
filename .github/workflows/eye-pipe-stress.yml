@@ -81,11 +81,11 @@ jobs:
           $o | Where-Object { $_ -match '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe |stale pipe|REFERENCE|FIRST MISMATCH|large reply|killed eye|BUILD)' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
   unix:
-    # dispatch: the ref in core_ref; a push to this branch runs WKAppBot PR 269's head (2317132f) and PR 270's head (5654fd90) through the core's own eye-headless-stress.py
+    # dispatch: the ref in core_ref; a push to this branch runs WKAppBot PR 273's head (aeacc9b6, libc P/Invoke eye client + FNV-1a socket name) through the core's own eye-headless-stress.py and scripts/qa/eye-pipe-timing.sh
     strategy:
       fail-fast: false
       matrix:
-        ref: ${{ fromJSON(inputs.core_ref && format('["{0}"]', inputs.core_ref) || '["7b51e47f9073315b65bc7e6811139b664747c8a5"]') }}
+        ref: ${{ fromJSON(inputs.core_ref && format('["{0}"]', inputs.core_ref) || '["aeacc9b624f98f701bf2716a02150a9e9acd67fa"]') }}
         os: [macos-latest, ubuntu-latest]
         include:
           - { os: macos-latest, rid: osx-arm64 }
@@ -134,6 +134,13 @@ jobs:
             grep -E '^[[:space:]]*(PASS|FAIL|RESULT)' "$RUNNER_TEMP/selftest.log" | sed -E 's#/[^ ]*/##g' || true
             echo "SELFTEST ${{ matrix.os }} @ ${{ matrix.ref }} rc=${rc:-0}"
           else echo "SELFTEST: not in this ref"; fi
+      - name: Eye pipe timing (scripts/qa/eye-pipe-timing.sh, down1-3 and up1-3 and RESULT)
+        shell: bash
+        run: |
+          bash sdk/scripts/qa/eye-pipe-timing.sh "$PWD/head/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot" > "$RUNNER_TEMP/timing.log" 2>&1 || rc=$?
+          grep -E '^(TIMING|TRACE|OUTPUT|RESULT|SKIP|PASS|FAIL)' "$RUNNER_TEMP/timing.log" | sed -E 's#/[^ ]*/##g' || true
+          echo "TIMING-SCRIPT ${{ matrix.os }} @ ${{ matrix.ref }} rc=${rc:-0}"
+          exit "${rc:-0}"
       - name: Stress test (tables and CASE/RESULT lines only)
         if: ${{ github.event_name == 'workflow_dispatch' }}
         shell: bash
