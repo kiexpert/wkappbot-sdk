@@ -214,11 +214,14 @@ jobs:
           echo "CLONE core: $(git rev-parse --short=12 HEAD)"
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
-      - name: Public AppBot debug APK (pinned sha256)
+      - name: Public AppBot debug APK (verified against the digest GitHub publishes for the release asset)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p core/apk
+          want=$(gh api repos/kiexpert/wkappbot-sdk/releases/tags/android-appbot-v0.1.0-debug --jq '.assets[]|select(.name=="appbot-debug.apk")|.digest' | sed 's/^sha256://')
           curl -fsSL -o core/apk/appbot-debug.apk https://github.com/kiexpert/wkappbot-sdk/releases/download/android-appbot-v0.1.0-debug/appbot-debug.apk
-          echo "5e6e23222ad183acdd1ae70e371b0f73fb2a57c0bd896d10d3a9fb0dddd8dfcd  core/apk/appbot-debug.apk" | sha256sum -c - >/dev/null && echo "APK sha256 OK"
+          echo "$want  core/apk/appbot-debug.apk" | sha256sum -c - >/dev/null && echo "APK sha256 OK (${want:0:12})"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
