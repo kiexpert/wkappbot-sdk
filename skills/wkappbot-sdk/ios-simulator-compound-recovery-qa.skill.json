@@ -1,0 +1,52 @@
+{
+  "id": "ios-simulator-compound-recovery-qa",
+  "app": "wkappbot-sdk",
+  "title": "WKAppBot iPhone Simulator: Compound Recovery QA",
+  "title_ko": null,
+  "desc": "Reproduce settings recovery on the iPhone simulator across rejected writes and dropped connections, then verify the device readback and app relaunch.",
+  "steps": [
+    "Run the WKAppBot iPhone prototype workflow for the exact draft commit on a GitHub macOS runner. Boot an available iPhone simulator and open the real SwiftUI settings app through XCUITest.",
+    "Enable the file-backed simulated device only in a Debug simulator build. Give each test a unique fixture identifier and reuse only that identifier when relaunching the app.",
+    "Drive the actual accessibility tree. Find picker digits by accessible name across element types rather than assuming a static text node.",
+    "In one session, inject a rejected save, a disconnect before the write commits, and a disconnect after the write commits but before confirmation. Do not show save success without readback.",
+    "Reconnect after each disconnect and verify the stored values: the pre-commit loss leaves the old values, while the lost confirmation after commit leaves the new values. Save a final profile and verify it again after terminating and relaunching the app.",
+    "Run the companion sketch fixture using fake BLE and storage. Reject the save, restart the sketch, and reconnect with a switch held. Confirm the previous mapping survives and only a fresh press emits a key.",
+    "Verify the individual compound case and XCTest's seven-test zero-failure summary in the recorded Actions run. This proves simulated recovery, not physical Bluetooth, physical flash persistence, HID behavior, or Apple Switch Control."
+  ],
+  "requirements": [
+    {
+      "cmd": "xcrun simctl launch \"$WK_QA_SIM\" kr.kivilab.wkswitch.prototype",
+      "expect": "The unsigned settings app launches on the booted iPhone simulator.",
+      "prompt": null
+    },
+    {
+      "cmd": "xcodebuild -project WKSwitch.xcodeproj -scheme WKSwitch -configuration Debug -destination \"platform=iOS Simulator,id=$WK_QA_SIM\" -derivedDataPath \"$RUNNER_TEMP/wkswitch-ios\" -parallel-testing-enabled NO -resultBundlePath \"$RUNNER_TEMP/wkswitch-qa.xcresult\" CODE_SIGNING_ALLOWED=NO test",
+      "expect": "Executed 7 tests, with 0 failures, including testCompoundWriteFaultsReconcileAndPersistAcrossRelaunch.",
+      "prompt": null
+    },
+    {
+      "cmd": "/tmp/wkswitch-firmware-check",
+      "expect": "The sketch fixture reports flash fault/restore and compound recovery checks passed.",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "ios",
+    "iphone",
+    "simulator",
+    "xcuitest",
+    "github-actions",
+    "qa",
+    "recovery",
+    "wkappbot"
+  ],
+  "source_refs": [
+    "https://github.com/kiexpert/wkappbot-sdk/actions/runs/48504769182"
+  ],
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-10T08:46:50Z",
+  "updated": "2026-12-10T08:46:50Z",
+  "version": "1.0"
+}
