@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
-# and asserts tools/list (twenty-two tools) with the bearer token and HTTP 401 without it.
+# and asserts tools/list (published host and core tools) with the bearer token and HTTP 401 without it.
 # Rerun note: 47965d7e failed step1 twice with two different proximate symptoms (null focus;
 # "Unable to connect to adb daemon on port: 5037" then stuck-on-launcher focus) -- this no-op
 # comment retriggers the same code on a fresh runner to tell an adb/emulator flake from a
@@ -337,8 +337,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "50" ] || { echo "FAIL: expected 50 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "55" ] || { echo "FAIL: expected 55 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -361,7 +361,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_recipients","ai_notification_status"))
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
     if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste"):
@@ -372,7 +372,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 50 MCP tools advertise required security annotations")
+print("PASS: all 55 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -854,6 +854,88 @@ assert 'proof-second' in names, ('expected a named session for proof-second', na
 assert h['tokenCount'] >= 2, h['tokenCount']
 print('PASS: two tokens show as two named sessions ->', names)
 "
+
+# AppBot AI mailbox proof against two disposable pairings in this emulator.
+notify_smoke() {
+  APPBOT_TEST_SENDER="$TOKEN" APPBOT_TEST_RECEIVER="$TOKEN2" python3 android-appbot/scripts/ai-notification-smoke.py "$@"
+}
+notify_smoke
+tap_by_resid_required "settings_ai_notifications_button"
+notify_smoke ui-ready
+tap_by_resid_required "ai_notification_recipient"
+tap_if_present "proof-second · 수신 가능" || { echo "FAIL: paired receiver not selectable in Settings"; exit 1; }
+AI_FIELD_FOUND=""
+for i in $(seq 1 6); do
+  if tap_by_resid "ai_notification_text"; then AI_FIELD_FOUND=1; break; fi
+  sleep 1
+done
+[ -n "$AI_FIELD_FOUND" ] || { echo "FAIL: notification text field missing on its own screen"; exit 1; }
+adb shell input text "android-ui-fixture"
+if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then adb shell input keyevent 4; fi
+# The text field can be the last visible item after IME resize. Probe bounds of the
+# exact enabled Compose button and move the LazyColumn only when it is not visible.
+AI_SEND_FOUND=""
+for i in $(seq 1 7); do
+  notify_smoke ui-ready
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1
+  AI_SEND_COORDS="$(python3 - <<'PY'
+import re
+import xml.etree.ElementTree as ET
+for node in ET.parse("ui.xml").iter("node"):
+    if node.get("resource-id") != "ai_notification_send" or node.get("enabled") != "true":
+        continue
+    l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    if r > l and b - t >= 24:
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  if [ -n "$AI_SEND_COORDS" ]; then
+    adb shell input tap $AI_SEND_COORDS
+    AI_SEND_FOUND=1
+    break
+  fi
+  adb shell input swipe 540 1540 540 1220 250
+done
+[ -n "$AI_SEND_FOUND" ] || { echo "FAIL: enabled AI send button did not become visible after scrolling"; exit 1; }
+notify_smoke ui-verify
+# The receipt sits just below Send. Keep scrolling if the viewport still clips it.
+RECEIPT_FOUND=""
+for i in $(seq 1 5); do
+  if tap_if_present "전달됐어요."; then RECEIPT_FOUND=1; break; fi
+  adb shell input swipe 540 1540 540 1220 250
+done
+[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the receipt"; exit 1; }
+
+PAIRING_BEFORE="$(notify_smoke pairing-id)"
+tap_by_resid_required "ai_notification_back"
+ROTATE_FOUND=""
+for i in $(seq 1 12); do
+  if tap_by_resid "token_rotate_proof-second"; then ROTATE_FOUND=1; break; fi
+  adb shell input swipe 540 1570 540 850 280
+done
+[ -n "$ROTATE_FOUND" ] || { echo "FAIL: named credential rotation control not visible"; exit 1; }
+CONFIRM_FOUND=""
+for i in $(seq 1 6); do
+  if tap_by_resid "token_rotate_confirm_proof-second"; then CONFIRM_FOUND=1; break; fi
+  adb shell input swipe 540 1540 540 1220 250
+done
+[ -n "$CONFIRM_FOUND" ] || { echo "FAIL: named credential rotation confirmation absent"; exit 1; }
+ROTATED_CODE=""
+for i in $(seq 1 8); do
+  ROTATED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" --data "$INIT_BODY" "$URL")"
+  [ "$ROTATED_CODE" != "401" ] || break
+  sleep 1
+done
+[ "$ROTATED_CODE" = "401" ] || { echo "FAIL: old token was still accepted after rotation"; exit 1; }
+TOKEN2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | python3 -c '
+import json,sys,xml.etree.ElementTree as ET
+tokens=next(e for e in ET.fromstring(sys.stdin.read()).iter("string") if e.get("name") == "named_tokens")
+print(next(t["token"] for t in json.loads(tokens.text) if t["name"] == "proof-second"))
+')"
+[ "$(notify_smoke pairing-id)" = "$PAIRING_BEFORE" ] || { echo "FAIL: rotation changed AI recipient address"; exit 1; }
+echo "PASS: rotating a named credential rejects the old token and preserves the AI pairing address"
 
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.

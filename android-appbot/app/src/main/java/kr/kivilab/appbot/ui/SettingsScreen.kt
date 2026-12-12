@@ -61,6 +61,7 @@ data class SessionUi(
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenAiNotifications: () -> Unit,
     chatGptPairingCode: String?,
     chatGptPairingSeconds: Long,
     onGenerateChatGptCode: () -> Unit,
@@ -77,6 +78,7 @@ fun SettingsScreen(
     onCopyToken: (TokenUi) -> Unit,
     onAddToken: (name: String) -> Unit,
     onRevokeToken: (TokenUi) -> Unit,
+    onRotateToken: (TokenUi) -> Unit,
     sessions: List<SessionUi>,
     skipAdEnabled: Boolean,
     skipAdPressCount: Int,
@@ -93,6 +95,11 @@ fun SettingsScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
+                actions = {
+                    TextButton(onClick = onOpenAiNotifications, modifier = Modifier.testTag("settings_ai_notifications_button")) {
+                        Text(stringResource(R.string.ai_notify_title))
+                    }
+                },
                 navigationIcon = {
                     TextButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
                         Text(stringResource(R.string.settings_back))
@@ -110,7 +117,7 @@ fun SettingsScreen(
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
             item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
-            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
+            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken, onRotateToken) }
             item { AddTokenCard(onAddToken) }
             item { Text(stringResource(R.string.settings_sessions_title), style = MaterialTheme.typography.titleMedium) }
             if (sessions.isEmpty()) {
@@ -228,7 +235,9 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String) {
 }
 
 @Composable
-private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit, onRevokeToken: (TokenUi) -> Unit) {
+private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit,
+                      onRevokeToken: (TokenUi) -> Unit, onRotateToken: (TokenUi) -> Unit) {
+    var confirmRotate by remember(entry.token) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(entry.name, style = MaterialTheme.typography.titleMedium)
@@ -237,9 +246,24 @@ private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi)
                 TextButton(onClick = { onCopyToken(entry) }, modifier = Modifier.testTag("token_copy_${entry.name}")) {
                     Text(stringResource(R.string.settings_token_copy))
                 }
+                TextButton(onClick = { confirmRotate = true }, modifier = Modifier.testTag("token_rotate_${entry.name}")) {
+                    Text(stringResource(R.string.ai_pairing_rotate))
+                }
                 if (canRevoke) {
                     TextButton(onClick = { onRevokeToken(entry) }, modifier = Modifier.testTag("token_revoke_${entry.name}")) {
                         Text(stringResource(R.string.settings_token_revoke))
+                    }
+                }
+            }
+            if (confirmRotate) {
+                Text(stringResource(R.string.ai_pairing_rotate_detail))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { confirmRotate = false; onRotateToken(entry) },
+                        modifier = Modifier.testTag("token_rotate_confirm_${entry.name}")) {
+                        Text(stringResource(R.string.ai_pairing_rotate))
+                    }
+                    TextButton(onClick = { confirmRotate = false }) {
+                        Text(stringResource(android.R.string.cancel))
                     }
                 }
             }
