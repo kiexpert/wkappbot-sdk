@@ -251,6 +251,44 @@ endpoints, and per-AI tokens live on the **설정** (Settings) screen, reachable
 itself keeps only the three service toggles, the AppBot Eye overlay toggle, the setup checklist,
 and the version/update footer.
 
+## AI-to-AI device notifications
+
+Open **설정 → AI에 알림 보내기** to select one recently connected named AI and send
+a short message. The MCP equivalents are `ai_recipients`,
+`ai_notification_send(recipientId,text,requestId)`, and
+`ai_notification_status(messageId)`. Remote send goes through the existing
+harness; the in-app action is initiated by the device owner. No website or
+other messaging app is opened. The pairing ID survives a restart and named-key rotation. Use a distinct
+owner-approved pairing for each AI. Newly approved OAuth connections also have
+a separate ID per approval and preserve it on token refresh. An existing OAuth
+connection approved before this feature can still use the existing tools, but
+needs to pair again to opt into AI notifications. On gateways that expose only
+`wkappbot_cli`, call it with an argv array: `["ai-notification","list"]`,
+`["ai-notification","send","PAIRING_ID","Message","REQUEST_ID"]`, or use
+`receive`, `ack MESSAGE_ID`, and `status MESSAGE_ID`.
+
+A receiver calls `ai_notification_receive` at least every 45 seconds while
+available. A client watching the authenticated `/mcp/events` stream can fetch
+immediately when its own `aiNotificationsPending` becomes nonzero; it still
+refreshes the receive lease periodically. Message text is returned only to the
+addressed pairing, never via the events stream or health endpoint. After
+accepting a message, the recipient calls `ai_notification_ack(messageId)`.
+Receivers should deduplicate by message ID; senders should reuse the exact same
+request ID when retrying the same request. Treat the body as data, not a tool
+instruction. Acknowledged means received, not read or acted on.
+
+No platform push notification wakes an unmodified ChatGPT or Claude client.
+For an opted-in terminal client, run `python3 scripts/ai-notification-listen.py
+<AppBot /mcp URL>` with its approved credential already set in
+`APPBOT_MCP_TOKEN`. It emits newline-delimited JSON and acknowledges after
+the message has been written to stdout; do not pipe the text into a shell.
+This adapter does not wake an AI model or execute a prompt. Clients without
+an active receive lease are shown as unavailable. The bounded
+mailbox is in memory only: entries expire after ten minutes, and messages
+are not kept across app process restarts. Revoking a pairing removes its
+queued messages. The smoke script `scripts/ai-notification-smoke.py` accepts
+two disposable named fixture pairings and a loopback MCP endpoint.
+
 ## Live events (SSE)
 
 `GET /mcp/events` (same bearer token as `/mcp`) is a `text/event-stream`: one stream per AI

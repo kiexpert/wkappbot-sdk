@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -77,6 +78,7 @@ fun SettingsScreen(
     onCopyToken: (TokenUi) -> Unit,
     onAddToken: (name: String) -> Unit,
     onRevokeToken: (TokenUi) -> Unit,
+    onRotateToken: (TokenUi) -> Unit,
     sessions: List<SessionUi>,
     skipAdEnabled: Boolean,
     skipAdPressCount: Int,
@@ -89,6 +91,7 @@ fun SettingsScreen(
     onInstallUpdate: () -> Unit,
     onRecheckUpdate: () -> Unit,
 ) {
+    val aiDraft = remember { AiNotificationDraft() }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -110,7 +113,7 @@ fun SettingsScreen(
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
             item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
-            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
+            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken, onRotateToken) }
             item { AddTokenCard(onAddToken) }
             item { Text(stringResource(R.string.settings_sessions_title), style = MaterialTheme.typography.titleMedium) }
             if (sessions.isEmpty()) {
@@ -118,6 +121,7 @@ fun SettingsScreen(
             } else {
                 items(sessions) { SessionCard(it) }
             }
+            item { AiNotificationCard(aiDraft) }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
             item {
                 VideoAdCard(
@@ -228,7 +232,21 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String) {
 }
 
 @Composable
-private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit, onRevokeToken: (TokenUi) -> Unit) {
+private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit,
+                      onRevokeToken: (TokenUi) -> Unit, onRotateToken: (TokenUi) -> Unit) {
+    var confirmRotate by remember(entry.token) { mutableStateOf(false) }
+    if (confirmRotate) AlertDialog(
+        onDismissRequest = { confirmRotate = false },
+        title = { Text(stringResource(R.string.ai_pairing_rotate)) },
+        text = { Text(stringResource(R.string.ai_pairing_rotate_detail)) },
+        confirmButton = {
+            TextButton(onClick = { confirmRotate = false; onRotateToken(entry) },
+                modifier = Modifier.testTag("token_rotate_confirm")) {
+                Text(stringResource(R.string.ai_pairing_rotate))
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmRotate = false }) { Text(stringResource(android.R.string.cancel)) } },
+    )
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(entry.name, style = MaterialTheme.typography.titleMedium)
@@ -236,6 +254,9 @@ private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(onClick = { onCopyToken(entry) }, modifier = Modifier.testTag("token_copy_${entry.name}")) {
                     Text(stringResource(R.string.settings_token_copy))
+                }
+                TextButton(onClick = { confirmRotate = true }, modifier = Modifier.testTag("token_rotate_${entry.name}")) {
+                    Text(stringResource(R.string.ai_pairing_rotate))
                 }
                 if (canRevoke) {
                     TextButton(onClick = { onRevokeToken(entry) }, modifier = Modifier.testTag("token_revoke_${entry.name}")) {

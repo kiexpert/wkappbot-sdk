@@ -140,4 +140,18 @@
     <string name="settings_core_updated">코어를 업데이트했어요.</string>
     <string name="settings_core_no_update">설치할 새 코어가 없어요.</string>
     <string name="settings_core_update_unavailable">코어 업데이트를 적용하지 못했어요.</string>
+    <string name="ai_notify_title">AI에 알림 보내기</string>
+    <string name="ai_notify_no_peers">최근 연결된 AI가 없어요.</string>
+    <string name="ai_notify_select">받는 AI 선택</string>
+    <string name="ai_notify_ready">%1$s · 수신 가능</string>
+    <string name="ai_notify_unavailable">%1$s · 수신 대기 아님</string>
+    <string name="ai_notify_message">보낼 메시지</string>
+    <string name="ai_notify_send">보내기</string>
+    <string name="ai_notify_queued">보냈어요. 상대의 수신 확인을 기다려요.</string>
+    <string name="ai_notify_delivered">전달됐어요.</string>
+    <string name="ai_notify_expired">메시지 보관 시간이 끝났어요.</string>
+    <string name="ai_notify_full">대기 중인 알림이 너무 많아요. 잠시 뒤 다시 시도해 주세요.</string>
+    <string name="ai_notify_failed">보내지 못했어요. 받는 AI의 연결 상태를 확인해 주세요.</string>
+    <string name="ai_pairing_rotate">연결 키 바꾸기</string>
+    <string name="ai_pairing_rotate_detail">이전 키로는 접속할 수 없어요. 새 키로 다시 연결해도 AI의 받을 주소는 그대로예요.</string>
 </resources>

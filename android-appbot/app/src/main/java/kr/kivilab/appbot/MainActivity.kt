@@ -162,6 +162,7 @@ class MainActivity : ComponentActivity() {
                             onCopyToken = ::copyToken,
                             onAddToken = ::addToken,
                             onRevokeToken = ::revokeToken,
+                            onRotateToken = ::rotateToken,
                             sessions = sessions,
                             skipAdEnabled = skipAdEnabled,
                             skipAdPressCount = skipAdPressCount,
@@ -402,6 +403,11 @@ class MainActivity : ComponentActivity() {
 
     private fun addToken(name: String) {
         ClientSessions.add(this, name)
+        refreshAll()
+    }
+
+    private fun rotateToken(entry: TokenUi) {
+        ClientSessions.rotate(this, entry.token)
         refreshAll()
     }
 

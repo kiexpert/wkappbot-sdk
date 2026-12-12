@@ -139,6 +139,7 @@ class McpServer : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        AiNotificationTools.mailbox.disconnectReceivers()
         DeviceBridge.stop() // remote reverse WebSocket is also stopped by MCP kill switch
         TunnelManager.stop() // the kill switch (Stop MCP server) also tears down the tunnel
         try { server?.close() } catch (_: Exception) {}
@@ -312,7 +313,7 @@ class McpServer : Service() {
                     respond(writer, 401, "", headers = challenge)
                     return
                 }
-                handleSse(c, writer, presented!!)
+                handleSse(c, writer, presented!!, publicBase)
                 return
             }
             if (method == "GET" && path == "/mcp") {
@@ -329,7 +330,8 @@ class McpServer : Service() {
                 return
             }
             val reply = dispatch(requestBody, presented!!,
-                ownerGitOAuth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev")
+                ownerGitOAuth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev",
+                publicBase = publicBase)
             if (reply == null) respond(writer, 202, "") else respond(writer, 200, reply.toString(), "application/json")
         }
     }
@@ -344,7 +346,7 @@ class McpServer : Service() {
      * is ever written into this stream; the caller (handle()) already validated it before this
      * call, same as every other authenticated route.
      */
-    private fun handleSse(c: Socket, writer: BufferedWriter, token: String) {
+    private fun handleSse(c: Socket, writer: BufferedWriter, token: String, publicBase: String?) {
         writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
         writer.flush()
         ClientSessions.recordActivity(this, token)
@@ -354,7 +356,14 @@ class McpServer : Service() {
         val keepaliveIntervalMs = 45_000L
         try {
             while (running && !c.isClosed) {
-                val payload = buildEventsJson(this).toString()
+                if (!ClientSessions.isValid(this, token) &&
+                    (publicBase == null || !ChatGptOAuth.isAccessValid(this, token, publicBase))) break
+                val event = buildEventsJson(this)
+                // Only the named bearer on this stream gets its mailbox count. Do not add text to SSE or /health.
+                AiNotificationTools.withCaller(this, token, publicBase) { pairing ->
+                    event.put("aiNotificationsPending", AiNotificationTools.mailbox.pending(pairing.id))
+                }
+                val payload = event.toString()
                 val now = System.currentTimeMillis()
                 if (payload != lastPayload && now - lastSentAtMs >= minPushIntervalMs) {
                     writer.write("data: $payload\n\n")
@@ -386,12 +395,16 @@ class McpServer : Service() {
 
     /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller
      * for ClientSessions (step 7) -- never logged or echoed back, just used to key its session. */
-    internal fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false): JSONObject? {
+    internal fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
+                          publicBase: String? = null): JSONObject? {
         val req = try { JSONObject(raw) } catch (_: Exception) {
             return error(JSONObject.NULL, -32700, "parse error")
         }
         val id = req.opt("id") ?: return null
         val method = req.optString("method")
+        if (publicBase != null && !ClientSessions.isValid(this, token)) {
+            ChatGptOAuth.withPairing(this, token, publicBase, AiNotificationTools::observe)
+        }
         return when (method) {
             "initialize" -> {
                 val requested = req.optJSONObject("params")?.optString("protocolVersion").orEmpty()
@@ -419,7 +432,14 @@ class McpServer : Service() {
                 val args = params.optJSONObject("arguments") ?: JSONObject()
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
-                val r = callTool(name, args, ownerGitOAuth)
+                val rawArgs = args.opt("args")
+                val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
+                    (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
+                val notification = if (notificationArgv.firstOrNull() == "ai-notification")
+                    AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv)
+                    else AiNotificationTools.call(applicationContext, token, publicBase, name, args)
+                val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
+                    else callTool(name, args, ownerGitOAuth)
                 lastToolCallError = if (r.optBoolean("isError", false)) {
                     r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
                 } else null
@@ -467,9 +487,9 @@ class McpServer : Service() {
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             A11yLlmTools.extendSchemas(arr)
             A11yLlmTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) }
-            return arr
+            return AiNotificationTools.addTools(arr)
         } }
-        return JSONArray().put(inventory).put(windowTree)
+        return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -502,7 +522,7 @@ class McpServer : Service() {
             .also { arr -> BrowserTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> KakaoTools.TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .also { arr -> A11yLlmTools.extendSchemas(arr) }
-            .also { arr -> A11yLlmTools.TOOLS.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) } }
+            .also { arr -> A11yLlmTools.TOOLS.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) } })
     }
 
     /** Annotations for the LLM-oriented a11y tools: read-only for snapshot/wait, destructive for every action. */
