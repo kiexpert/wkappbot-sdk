@@ -1,0 +1,98 @@
+package kr.kivilab.appbot.guard;
+
+import org.json.JSONObject;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+
+/** Local preflight from a signed APK asset. Not a substitute for OS isolation. */
+public final class LiteShellGate {
+    private static final String TOYBOX = "/system/bin/toybox";
+    private static final String SHELL = "/system/bin/sh";
+
+    @FunctionalInterface
+    public interface Asset { InputStream open() throws IOException; }
+    private LiteShellGate() {}
+
+    /** Evaluate this exact command before launching it; absence of a usable hook is not permission. */
+    public static String evaluate(File cache, Asset assetSource, String command, File cwd) throws Exception {
+        File root = Files.createTempDirectory(cache.toPath(), "guard-").toFile();
+        File tools = new File(root, "tools");
+        File script = new File(tools, "wkharness-lite.sh");
+        try {
+            if (!tools.mkdir()) throw new IOException("하네스 작업 폴더 준비 실패");
+            // Interpreted data from the signed APK. No executable download or chmod.
+            try (InputStream asset = assetSource.open()) {
+                Files.copy(asset, script.toPath());
+            }
+            JSONObject request = new JSONObject()
+                    .put("session_id", UUID.randomUUID().toString())
+                    .put("hook_event_name", "PreToolUse")
+                    .put("tool_name", "Bash")
+                    .put("cwd", cwd.getAbsolutePath())
+                    .put("tool_input", new JSONObject().put("command", command));
+            ProcessBuilder pb = new ProcessBuilder(TOYBOX, "timeout", "-k", "1", "3",
+                    SHELL, script.getAbsolutePath(), "pre").directory(cwd)
+                    .redirectErrorStream(true);
+            Map<String, String> env = pb.environment();
+            env.clear();
+            env.put("PATH", "/system/bin");
+            env.put("HOME", cwd.getAbsolutePath());
+            env.put("WKHARNESS_LITE_DIR", root.getAbsolutePath());
+            Process process = pb.start();
+            FutureTask<String> collect = new FutureTask<>(() -> capture(process.getInputStream()));
+            Thread reader = new Thread(collect, "local-guard-output");
+            reader.setDaemon(true);
+            reader.start();
+            try {
+                try (java.io.OutputStream input = process.getOutputStream()) {
+                    input.write(request.toString().replace("\\/", "/").getBytes(StandardCharsets.UTF_8));
+                }
+                if (!process.waitFor(5, TimeUnit.SECONDS)) return "하네스 응답 시간 초과";
+                String output = collect.get(1, TimeUnit.SECONDS).trim();
+                int exit = process.exitValue();
+                if (exit == 2) return output.isEmpty() ? "하네스에서 거절했어요." : output;
+                if (exit != 0 || !output.isEmpty()) return "하네스 판정 오류 (종료 코드 " + exit + ")";
+                return null;
+            } finally {
+                if (process.isAlive()) process.destroyForcibly();
+                reader.interrupt();
+            }
+        } finally {
+            script.delete();
+            tools.delete();
+            // Hook state lives only under the one-use directory; it cannot become a persistent bypass.
+            deleteTree(new File(root, ".tmp"));
+            root.delete();
+        }
+    }
+
+    private static void deleteTree(File path) {
+        if (Files.isSymbolicLink(path.toPath())) {
+            path.delete();
+            return;
+        }
+        File[] children = path.listFiles();
+        if (children != null) for (File child : children) deleteTree(child);
+        path.delete();
+    }
+
+    private static String capture(InputStream stream) throws IOException {
+        try (InputStream input = stream) {
+            ByteArrayOutputStream data = new ByteArrayOutputStream();
+            byte[] buffer = new byte[1024];
+            for (int read; (read = input.read(buffer)) >= 0;) {
+                int take = Math.min(read, 8192 - data.size());
+                if (take > 0) data.write(buffer, 0, take);
+            }
+            return new String(data.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+}

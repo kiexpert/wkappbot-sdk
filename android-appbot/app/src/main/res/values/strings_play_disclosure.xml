@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Prominent disclosure of the Google Play build: Dot's draft (docs/play/disclosure-screen.md), Korean. Shown before the accessibility settings intent. -->
+<resources>
+    <string name="play_disclosure_title">접근성 사용을 허용할까요?</string>
+    <string name="play_disclosure_body">이 안내에 동의하기 전에는 Android 접근성 설정 화면을 열지 않아요.</string>
+    <string name="play_disclosure_reads">WKAppBot은 Android가 제공하는 화면 글자, 버튼 이름, 조작 항목을 읽어요. 개인정보가 포함될 수 있어요.</string>
+    <string name="play_disclosure_acts">연결된 앱을 통해 요청한 누르기, 스크롤, 텍스트 입력을 수행할 수 있어요.</string>
+    <string name="play_disclosure_data">요청과 응답은 기기에 저장될 수 있어요. 선택 사항인 Cloudflare 중계를 켜고 원격 앱을 연결하면, 요청에 필요한 화면·명령 데이터가 그 앱으로 전송될 수 있어요. Android 설정에서 끌 수 있어요.</string>
+    <string name="play_disclosure_stop">‘나중에’를 누르거나 뒤로 가는 것은 동의가 아니에요.</string>
+    <string name="play_disclosure_agree">동의</string>
+    <string name="play_disclosure_decline">나중에</string>
+</resources>

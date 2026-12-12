@@ -1,0 +1,60 @@
+name: android-appbot-phone-suite
+# NEVER add a run-name that uses inputs.*: a run-name expression is what would show the one-time pairing code on the public run page.
+# Real-phone QA that stores NOTHING (owner decision): every run pairs a brand-new client with the phone through the normal owner-approved OAuth road,
+# which doubles as the new-user pairing test. The single human step is reading the phone's ONE-TIME pairing code (Settings -> pairing) and giving it
+# to this run as the dispatch input below: it works once, is used in the first step and is dead afterwards. No repo secret, no stored token.
+# The phone must be online (the Cloudflare gateway shows deviceOnline) with accessibility on and MCP started; to test a PR's build, sideload that
+# build's debug APK from its CI run first.
+on:
+  workflow_dispatch:
+    inputs:
+      pairing_code:
+        description: "ONE-TIME pairing code shown on the phone (Settings -> pairing); used once, then dead"
+        required: true
+      base_url:
+        description: "the phone's public endpoint without /mcp"
+        default: "https://wkappbot-mcp.kiexpert.workers.dev"
+      skip_ad_wait:
+        description: "seconds to wait for a REAL YouTube ad to be skipped (0 = skip that case); play a video with ads on the phone first"
+        default: "0"
+permissions:
+  contents: read
+jobs:
+  suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Phone online
+        env:
+          BASE: ${{ inputs.base_url }}
+        run: |
+          set -eu
+          case "$BASE" in https://*) ;; *) echo "::error::base_url must be https"; exit 1;; esac
+          curl -fsS --max-time 15 "$BASE/health" | jq -e '.gateway == true and .deviceOnline == true' >/dev/null || { echo "::error::the phone is not online on the gateway"; exit 1; }
+          echo "device_online=true"
+      # The one-time code is read from the event file and masked in THE FIRST step that touches it, and it is never placed in an env: block
+      # (the runner prints a step's env block at the top of its log, before any ::add-mask:: inside the step could run).
+      - name: Mask and stage the one-time code
+        run: |
+          set -eu
+          code="$(jq -r '.inputs.pairing_code' "$GITHUB_EVENT_PATH")"
+          echo "::add-mask::$code"
+          umask 077
+          printf '%s' "$code" > "$RUNNER_TEMP/pair-code"
+      - name: Pair a fresh client and run the suite
+        env:
+          APPBOT_BASE: ${{ inputs.base_url }}
+          SKIP_AD_WAIT: ${{ inputs.skip_ad_wait }}
+        run: |
+          set -eu
+          export APPBOT_PAIRING_CODE_FILE="$RUNNER_TEMP/pair-code"
+          export APPBOT_TOKEN_FILE="$RUNNER_TEMP/phone-token"
+          python3 android-appbot/scripts/phone-pair.py
+          rm -f "$APPBOT_PAIRING_CODE_FILE"
+          tok="$(cat "$APPBOT_TOKEN_FILE")"; echo "::add-mask::$tok"
+          APPBOT_URL="$APPBOT_BASE/mcp" APPBOT_TOKEN="$tok" bash android-appbot/scripts/phone-suite.sh
+      - name: Remove the code and the token files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/phone-token" "$RUNNER_TEMP/pair-code"
