@@ -1,0 +1,35 @@
+name: WKSwitch
+options:
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  WKSwitch:
+    type: application
+    platform: iOS
+    sources: [WKSwitch]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: kr.kivilab.wkswitch.prototype
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: WKAppBot
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Connect directly to WKAppBot to read and save its button settings."
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        SWIFT_VERSION: "5.0"
+      configs:
+        Debug:
+          # Explicit source keys for the simulator QA fixture; physical and Release builds use the generated plist.
+          "INFOPLIST_FILE[sdk=iphonesimulator*]": WKSwitch-QA-Simulator.plist
+    scheme:
+      gatherCoverageData: false
+      testTargets: [WKSwitchUITests]
+  WKSwitchUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [WKSwitchUITests]
+    dependencies:
+      - target: WKSwitch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: kr.kivilab.wkswitch.prototype.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
