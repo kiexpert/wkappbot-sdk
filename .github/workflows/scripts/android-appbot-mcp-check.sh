@@ -888,7 +888,8 @@ sleep 1
 
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
-tap_by_resid_required "home_settings_button"
+# An earlier (advisory) proof can leave the app on another screen: one Back returns to Home.
+tap_by_resid "home_settings_button" || { adb shell input keyevent KEYCODE_BACK; sleep 1; tap_by_resid_required "home_settings_button"; }
 sleep 1
 FOUND_ADD_FIELD=""
 for i in $(seq 1 7); do
