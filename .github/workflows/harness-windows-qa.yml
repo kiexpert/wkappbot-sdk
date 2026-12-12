@@ -790,8 +790,15 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             for v in ComSpec COMSPEC SystemRoot SYSTEMROOT PATHEXT; do eval "x=\${$v+set}"; echo "ENV-PRESENT $v=${x:-unset}"; done
           fi
+          # QA relay diagnostics (kih PR 733 proof): a wall-clock stamp per driver output line and a process snapshot every 30 s,
+          # both printed by the always() step below, so a hang shows which phase and which process holds it.
+          OC_TS="$RUNNER_TEMP/oc-ts.log"; OC_PS="$RUNNER_TEMP/oc-ps.log"; : > "$OC_TS"; : > "$OC_PS"
+          ( while :; do echo "== $(date +%T)"; { ps -W 2>/dev/null || ps -axo comm; } | sed -E 's#.*[/\\]##' | awk '{print $NF}' | sort | uniq -c | sort -rn | head -25; sleep 30; done ) >> "$OC_PS" 2>&1 &
+          OC_WATCH=$!
           for sh in $shells; do
-            out=$(PATH="$NOPWSH_PATH" $sh wkappbot-code/selftest-opencode-e2e.sh nopwsh 2>&1); rc=$?
+            set -o pipefail
+            out=$(PATH="$NOPWSH_PATH" $sh wkappbot-code/selftest-opencode-e2e.sh nopwsh 2>&1 | tee >(while IFS= read -r l; do echo "$(date +%T) $l"; done >> "$OC_TS")); rc=$?
+            set +o pipefail
             # The pass/fail gate reads the RESULT line from the raw output, before any masking.
             r=$(printf '%s\n' "$out" | grep -E '^RESULT [0-9]+/[0-9]+' | tail -1)
             out=$(printf '%s\n' "$out" | mask)
@@ -807,7 +814,17 @@ jobs:
             # Bake drop report; names are already masked above.
             printf '%s\n' "$out" | grep -E 'DROP|MISSING' | sed 's/^/BAKE /'
           done
+          kill "$OC_WATCH" 2>/dev/null
           exit $fail
+      - name: opencode-e2e timeline (stamped driver lines, last process snapshots)
+        if: always() && env.LEG_OFF != '1'
+        run: |
+          set +e
+          mask() { perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])((?:[\w.-]+/)+[\w.-]+|[\w.-]+\.psm?1)\b}{my $n=$1; ($n=~m{^[\d./]+$|(^|/)wkharness-lite\.sh$|^wkappbot-code/selftest[\w.-]*\.sh$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge'; }
+          echo "--- TIMELINE (HH:MM:SS driver line)"
+          mask < "$RUNNER_TEMP/oc-ts.log" | grep -v 'DROP ' | grep -E ' (PASS|FAIL|SKIP|CASE|RESULT|--- case|CASEBLK|[a-z0-9-]*latency|lat[._]|LAT|MOCK|opencode rc)' | head -150
+          echo "--- PROCESS SNAPSHOTS (count name), last 3 of the 30 s samples"
+          awk '/^== /{n++} {a[n]=a[n] $0 "\n"} END{for(i=n-2;i<=n;i++) if(i>0) printf "%s", a[i]}' "$RUNNER_TEMP/oc-ps.log"
 
       - name: Windows install prerequisites as the driver's parent sees them
         if: (failure() && runner.os == 'Windows') && env.LEG_OFF != '1'
