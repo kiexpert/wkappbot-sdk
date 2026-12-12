@@ -13,22 +13,25 @@ const rpc = async (token, name, args) => {
   return { isError: j.result.isError, body: JSON.parse(j.result.content[0].text) };
 };
 const mk = async label => { const r = await post("/pairings", { label }, { "x-bell-admin": ADMIN }); assert.equal(r.status, 201, "create pairing " + r.status); return r.json(); };
-const allow = async (recipient, sender) => { const r = await post("/allow", { senderId: sender.pairingId }, { authorization: "Bearer " + recipient.token }); assert.equal(r.status, 200); };
 
 const health = await (await fetch(BASE + "/health")).json();
 assert.equal(health.wkappbot_bell, true); ok("health");
 assert.equal((await post("/pairings", { label: "x" }, { "x-bell-admin": "wrong" })).status, 401); ok("pairing creation needs the admin key");
 assert.equal((await post("/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).status, 401); ok("mcp without a token is 401");
 const [A, B, C] = [await mk("A"), await mk("B"), await mk("C")];
-await allow(B, A); await allow(A, B);
 const list = await post("/mcp", { jsonrpc: "2.0", id: 2, method: "tools/list" }, { authorization: "Bearer " + A.token });
 assert.equal((await list.json()).result.tools.length, 5); ok("tools/list has 5 tools");
 const CT = "Zm9vYmFy" + Date.now().toString(36);
-assert.deepEqual((await rpc(A.token, "notify_recipients", {})).body.recipients.map(x => x.recipientId), [B.pairingId]); ok("recipients lists only the allowing pairing");
+const before = (await rpc(A.token, "notify_recipients", {})).body.recipients.find(x => x.recipientId === B.pairingId);
+assert.equal(before.state, "paired_offline"); ok("a fresh pairing that never listened is paired_offline");
+const reg = (await rpc(B.token, "notify_receive", { wake: "https://example.invalid/sse/b" })).body;
+assert.equal(reg.registered, true);
+const after = (await rpc(A.token, "notify_recipients", {})).body.recipients.find(x => x.recipientId === B.pairingId);
+assert.equal(after.state, "ready"); assert.equal(after.wake, "sse"); ok("the first notify_receive registers B: ready to A, wake kind sse");
 
 const t0 = performance.now();
 const sent = (await rpc(A.token, "notify_send", { recipientId: B.pairingId, text: CT, requestId: "live1" })).body;
-assert.equal(sent.state, "queued"); assert.equal(sent.wake, "paired_offline"); ok("A sends to B", "(B not listening yet: paired_offline)");
+assert.equal(sent.state, "queued"); assert.equal(sent.wake, "sse"); ok("A sends to B", "(B is ready: wake sse)");
 const got = (await rpc(B.token, "notify_receive", {})).body.messages;
 assert.equal(got.length, 1); assert.equal(got[0].text, CT); assert.equal(got[0].from, "A"); ok("B receives the ciphertext, sender label from the token");
 assert.equal((await rpc(B.token, "notify_ack", { messageId: sent.messageId })).body.state, "delivered");
@@ -41,9 +44,8 @@ assert.equal((await rpc(A.token, "notify_send", { recipientId: B.pairingId, text
 
 // isolation: C is not allowed to send to B, and cannot read or ack or query B's mail
 const s2 = (await rpc(A.token, "notify_send", { recipientId: B.pairingId, text: CT + "2", requestId: "live3" })).body;
-const denied = await rpc(C.token, "notify_send", { recipientId: B.pairingId, text: CT, requestId: "c1" });
 const unknown = await rpc(C.token, "notify_send", { recipientId: "0".repeat(32), text: CT, requestId: "c2" });
-assert.deepEqual(denied.body, unknown.body); ok("a not-allowed sender and an unknown id get the same answer");
+assert.equal(unknown.body.error, "unknown_recipient"); ok("an unknown id is unknown_recipient");
 assert.equal((await rpc(C.token, "notify_receive", {})).body.messages.length, 0); ok("C receives none of B's mail");
 assert.equal((await rpc(C.token, "notify_ack", { messageId: s2.messageId })).body.error, "not_found"); ok("C cannot ack B's message");
 assert.equal((await rpc(C.token, "notify_status", { messageId: s2.messageId })).body.error, "not_found"); ok("C cannot read B's message status");

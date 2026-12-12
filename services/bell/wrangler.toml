@@ -7,6 +7,10 @@ workers_dev = true
 name = "MAILBOX"
 class_name = "BellMailbox"
 
+[[durable_objects.bindings]]
+name = "DIRECTORY"
+class_name = "BellDirectory"
+
 [[migrations]]
 tag = "v1-bell"
-new_sqlite_classes = ["BellMailbox"]
+new_sqlite_classes = ["BellMailbox", "BellDirectory"]

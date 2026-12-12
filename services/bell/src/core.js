@@ -35,7 +35,7 @@ export class Mailbox {
   constructor(storage) { this.s = storage; }
   async init(label, secret, now) {
     if (await this.s.get("meta")) return { error: "exists" };
-    await this.s.put("meta", { label: String(label || "").slice(0, 64), tokenHash: await sha256Hex(secret), createdAt: now, leaseUntil: 0, seq: 0, allow: [] });
+    await this.s.put("meta", { label: String(label || "").slice(0, 64), tokenHash: await sha256Hex(secret), createdAt: now, leaseUntil: 0, seq: 0, wake: null });
     return { ok: true };
   }
   async meta() { return await this.s.get("meta"); }
@@ -43,18 +43,6 @@ export class Mailbox {
     const m = await this.meta();
     return !!m && constantEqual(m.tokenHash, await sha256Hex(secret));
   }
-  async allow(senderId, add) {
-    const m = await this.meta();
-    m.allow = add ? [...new Set([...m.allow, senderId])] : m.allow.filter(x => x !== senderId);
-    await this.s.put("meta", m);
-    return { ok: true };
-  }
-  async setReachable(recipientId, label, add) {
-    const r = (await this.s.get("reach")) || {};
-    if (add) r[recipientId] = label; else delete r[recipientId];
-    await this.s.put("reach", r);
-  }
-  async reachable() { return (await this.s.get("reach")) || {}; }
   // Drops rows older than the retention cap. Called on every operation and from the DO alarm.
   async gc(now) {
     for (const [k, v] of await this.s.list({ prefix: "m:" })) {
@@ -71,7 +59,6 @@ export class Mailbox {
   async deposit(recipientId, from, fromLabel, requestId, d, now) {
     const m = await this.meta();
     if (!m) return { error: "unknown_recipient" };
-    if (!m.allow.includes(from)) return { error: "unknown_recipient" }; // same answer: no probing of who exists
     await this.gc(now);
     const dup = await this.s.get(`r:${from}:${requestId}`);
     if (dup) return dup.d === d ? { messageId: dup.messageId, state: "queued", duplicate: true, listening: m.leaseUntil > now } : { error: "request_id_reused" };
@@ -84,13 +71,14 @@ export class Mailbox {
     await this.s.put(`r:${from}:${requestId}`, { messageId, d, at: now });
     return { messageId, state: "queued", seq: m.seq, listening: m.leaseUntil > now };
   }
-  async receive(max, now) {
+  async receive(max, now, wake) {
     await this.gc(now);
     const m = await this.meta();
     m.leaseUntil = now + LEASE_MS;
+    if (wake !== undefined) m.wake = wake;
     await this.s.put("meta", m);
     const rows = (await this.pending(now)).slice(0, Math.max(1, Math.min(max || 16, 64)));
-    return { messages: rows.map(v => ({ messageId: v.messageId, seq: v.seq, from: v.fromLabel, d: v.d, sentAt: v.sentAt })), leaseMs: LEASE_MS };
+    return { messages: rows.map(v => ({ messageId: v.messageId, seq: v.seq, from: v.fromLabel, d: v.d, sentAt: v.sentAt })), leaseMs: LEASE_MS, leaseUntil: m.leaseUntil, wake: m.wake };
   }
   async ack(messageId, now) {
     const seq = await this.s.get("i:" + messageId);
@@ -124,18 +112,38 @@ export class Mailbox {
   }
 }
 
+// The registry of one owner's pairings: id, label, presence lease and wake hint. Nobody registers by hand beyond the pairing itself:
+// the first notify_receive of a token renews its lease, which is what makes it show up as ready; once the lease lapses it is paired_offline.
+export const WAKE_RE = /^[A-Za-z0-9:\/._~?&=%#@+-]{1,256}$/; // a PR URL or an SSE endpoint; no spaces, no quotes, no braces
+export class Directory {
+  constructor(storage) { this.s = storage; }
+  async register(id, label, now) { await this.s.put("p:" + id, { id, label, leaseUntil: 0, wake: null, createdAt: now }); }
+  async remove(id) { await this.s.delete("p:" + id); }
+  async presence(id, leaseUntil, wake) {
+    const p = await this.s.get("p:" + id);
+    if (!p) return false;
+    p.leaseUntil = leaseUntil;
+    if (wake !== undefined) p.wake = wake;
+    await this.s.put("p:" + id, p);
+    return true;
+  }
+  async get(id) { return (await this.s.get("p:" + id)) || null; }
+  async list() { return [...(await this.s.list({ prefix: "p:" })).values()]; }
+}
+const wakeKind = w => (!w ? "poll" : /^https?:\/\/[^ ]*\/pull\//.test(w) ? "pr_comment" : /^https?:/.test(w) ? "sse" : "poll");
+
 // The five tools. `box(id)` returns the Mailbox of any pairing (a DO stub in the worker, a map in tests); `me` is the verified caller.
-export async function callTool(name, args, me, box, now) {
+export async function callTool(name, args, me, box, now, dir) {
   const mine = box(me.pairingId);
   const meta = await mine.meta();
   const bad = (error, message) => ({ isError: true, body: { error, message } });
   switch (name) {
     case "notify_recipients": {
-      const reach = await mine.reachable();
       const out = [];
-      for (const [id, label] of Object.entries(reach)) {
-        const m = await box(id).meta();
-        if (m) out.push({ recipientId: id, name: label, canReceive: m.leaseUntil > now, wake: m.leaseUntil > now ? "poll" : "paired_offline" });
+      for (const p of await dir.list()) {
+        if (p.id === me.pairingId) continue;
+        const ready = p.leaseUntil > now;
+        out.push({ recipientId: p.id, name: p.label, canReceive: ready, state: ready ? "ready" : "paired_offline", wake: ready ? wakeKind(p.wake) : "paired_offline" });
       }
       return { body: { recipients: out } };
     }
@@ -145,14 +153,20 @@ export async function callTool(name, args, me, box, now) {
       if (!REQUEST_RE.test(requestId || "")) return bad("invalid_arguments", "requestId must be 1-64 characters of A-Z a-z 0-9 _ -");
       if (typeof text !== "string" || text.length > MAX_D) return bad("message_too_large", `at most ${MAX_D} characters`);
       if (!D_RE.test(text)) return bad("not_ciphertext", "the text must be base64url-style ciphertext (A-Za-z0-9_-+/=.), never plaintext");
+      if (recipientId === me.pairingId) return bad("invalid_arguments", "a pairing cannot notify itself");
+      const target = await dir.get(recipientId);
+      if (!target) return bad("unknown_recipient", "unknown recipient");
       if (!(await mine.rate("rate:send", SEND_LIMIT, now))) return bad("rate_limited", "too many sends");
       const r = await box(recipientId).deposit(recipientId, me.pairingId, meta.label, requestId, text, now);
       if (r.error) return bad(r.error, r.error === "unknown_recipient" ? "unknown recipient" : r.error);
-      return { body: { messageId: r.messageId, state: r.state, wake: r.listening ? "poll" : "paired_offline", duplicate: r.duplicate || undefined } };
+      return { body: { messageId: r.messageId, state: r.state, wake: r.listening ? wakeKind(target.wake) : "paired_offline", duplicate: r.duplicate || undefined } };
     }
     case "notify_receive": {
-      const r = await mine.receive(Number(args?.max) || 16, now);
-      return { body: { messages: r.messages.map(x => ({ ...x, text: x.d, d: undefined })), leaseMs: r.leaseMs } };
+      const wake = args?.wake === undefined ? undefined : (typeof args.wake === "string" && WAKE_RE.test(args.wake) ? args.wake : null);
+      if (args?.wake !== undefined && wake === null) return bad("invalid_arguments", "wake must be a URL-like string of at most 256 characters without spaces");
+      const r = await mine.receive(Number(args?.max) || 16, now, wake);
+      await dir.presence(me.pairingId, r.leaseUntil, wake);
+      return { body: { messages: r.messages.map(x => ({ ...x, text: x.d, d: undefined })), leaseMs: r.leaseMs, registered: true } };
     }
     case "notify_ack": {
       const r = await mine.ack(String(args?.messageId || ""), now);
@@ -171,9 +185,9 @@ export async function callTool(name, args, me, box, now) {
 }
 
 export const TOOLS = [
-  ["notify_recipients", "List the AIs that allowed you to notify them, with whether each is listening.", {}, []],
+  ["notify_recipients", "List the other AIs of this owner: ready (listening) or paired_offline, with how each wakes.", {}, []],
   ["notify_send", "Send one ciphertext message (text = base64url-style ciphertext) to exactly one recipient. Retry-safe by requestId.", { recipientId: { type: "string" }, text: { type: "string" }, requestId: { type: "string" } }, ["recipientId", "text", "requestId"]],
-  ["notify_receive", "Fetch your pending messages and renew your receive lease (45 s).", { max: { type: "integer" } }, []],
+  ["notify_receive", "Fetch your pending messages. The first call registers you as a live recipient; every call renews a 45 s presence lease. Optional wake: a PR URL or SSE endpoint recording how to wake you.", { max: { type: "integer" }, wake: { type: "string" } }, []],
   ["notify_ack", "Acknowledge a fetched message (idempotent).", { messageId: { type: "string" } }, ["messageId"]],
   ["notify_status", "State of a message you sent (only the sender sees it).", { messageId: { type: "string" } }, ["messageId"]],
 ].map(([name, description, properties, required]) => ({ name, description, inputSchema: { type: "object", properties, required }, annotations: { readOnlyHint: name === "notify_recipients" || name === "notify_status" } }));
