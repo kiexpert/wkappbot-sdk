@@ -21,7 +21,7 @@ class FakeStorage {
 let count = 0;
 async function test(name, fn) { await fn(); count++; console.log("PASS " + name); }
 const ADMIN = "admin-key-for-test", owners = new Map();
-const env = { BELL_ADMIN_KEY: ADMIN, OWNER: { idFromName: n => n, get: n => ({ fetch: (u, init) => { if (!owners.has(n)) owners.set(n, new OwnerBell({ storage: new FakeStorage() }, { BELL_WAKE_PAT: "fixture-only" })); return owners.get(n).fetch(new Request(u, init)); } }) } };
+const env = { BELL_ADMIN_KEY: ADMIN, BELL_WAKE_PAT: "fixture-only", OWNER: { idFromName: n => n, get: n => ({ fetch: (u, init) => { if (!owners.has(n)) owners.set(n, new OwnerBell({ storage: new FakeStorage() }, { BELL_WAKE_PAT: "fixture-only" })); return owners.get(n).fetch(new Request(u, init)); } }) } };
 const call = (path, init = {}) => worker.fetch(new Request("https://x" + path, init), env);
 const admin = body => call("/v1/admin/pairings", { method: "POST", headers: { "x-bell-admin": ADMIN }, body: JSON.stringify(body) }).then(r => r.json());
 const H = t => ({ authorization: "Bearer " + t });
@@ -106,6 +106,17 @@ await test("owner opt-in routes unpaired mail to a pre-registered PR with only a
   const adminHeaders = { "x-bell-admin": ADMIN };
   const set = (targetId, headers = adminHeaders) => open("/v1/admin/open-wake", { address: box, targetId }, headers);
   assert.equal((await set("reader", H(me.token))).status, 401);
+  const missingTarget = await open("/v1/admin/open-wake", { address: box }, adminHeaders);
+  assert.equal(missingTarget.status, 400);
+  const noCredential = await worker.fetch(new Request("https://x/v1/admin/open-wake", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ address: box, targetId: "reader" })
+  }), { ...env, BELL_WAKE_PAT: " " });
+  assert.equal(noCredential.status, 503);
+  assert.deepEqual(await noCredential.json(), { error: "pr_wake_not_configured" });
+  const removeWithoutCredential = await worker.fetch(new Request("https://x/v1/admin/open-wake", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ address: box, targetId: null })
+  }), { ...env, BELL_WAKE_PAT: undefined });
+  assert.equal(removeWithoutCredential.status, 200);
   assert.equal((await set("missing")).status, 404);
   assert.equal((await set("https://evil.example")).status, 400);
   assert.equal((await open("/v1/admin/targets", { ownerId: me.ownerId, id: "reader", kind: "pr_comment", ref: "fixture/reviewer#76" }, adminHeaders)).status, 200);

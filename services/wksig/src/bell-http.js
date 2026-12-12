@@ -136,6 +136,9 @@ export async function bellFetch(request, env) {
     const b = await request.json().catch(() => null);
     const m = /^([0-9a-f]{16})\.[A-Za-z0-9_-]{8,64}$/.exec(b?.address || "");
     if (!m || !Object.hasOwn(b, "targetId") || (b.targetId !== null && typeof b.targetId !== "string")) return json({ error: "invalid_arguments" }, 400);
+    if (b.targetId !== null && (typeof env.BELL_WAKE_PAT !== "string" || !env.BELL_WAKE_PAT.trim())) {
+      return json({ error: "pr_wake_not_configured" }, 503);
+    }
     return out(await ownerCall(env, m[1], "open_wake_config", { address: b.address, targetId: b.targetId }));
   }
   // The OPEN mailbox: anyone may send, no pairing and no token; the signature, the rate limits and the recipient's block list are the guards (open-mailbox.js).
