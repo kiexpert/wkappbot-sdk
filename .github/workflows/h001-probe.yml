@@ -1,5 +1,5 @@
 name: h001-probe
-# Relay measurement on windows-latest for the kih intent-lock-h001 parity mismatch (read-only, no change requested).
+# Relay measurement on windows-latest for the kih intent-lock-h001 parity mismatch (read-only, no change requested); second run reads the owners shape.
 # Plain git with the PAT masked and never persisted. Only RESULT/MISMATCH/DETAIL lines and the probe's printed fields are shown.
 on:
   workflow_dispatch:
