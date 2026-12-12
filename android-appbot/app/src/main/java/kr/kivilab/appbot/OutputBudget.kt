@@ -34,11 +34,25 @@ object OutputBudget {
             is JSONArray -> (0 until keepRaw.length()).mapNotNull { keepRaw.optString(it).takeIf { s -> s.isNotBlank() } }
             else -> emptyList()
         }.filter { it.isNotEmpty() }.take(32)
+        // Window inventory is a machine contract (ids, flags, structure): it is cut only when the caller asks for a budget or keep terms.
+        if (isInventory(tool, args) && given == null && keep.isEmpty()) return null
         // A byte cursor is only valid for an intact page. Preserve the old exact-read contract,
         // including offset-only reads whose length is supplied by SafStore's default.
         val filePreview = tool == "saf_read"
         if (filePreview && (args.has("offset") || args.has("length") || (given == null && keep.isEmpty()))) return null
         return Request((given ?: DEFAULT).coerceIn(MIN, MAX), keep, filePreview)
+    }
+
+    private fun isInventory(tool: String, args: JSONObject): Boolean {
+        if (tool == "a11y_windows" || tool == "a11y_window_tree") return true
+        if (tool != "wkappbot_cli") return false
+        val raw = args.opt("args")
+        val first = when (raw) {
+            is JSONArray -> (0 until minOf(raw.length(), 2)).map { raw.optString(it).lowercase() }
+            is String -> raw.trim().lowercase().split(Regex("\\s+")).take(2)
+            else -> emptyList()
+        }
+        return first.size == 2 && first[0] == "a11y" && (first[1] == "windows" || first[1] == "window_tree")
     }
 
     fun schemaProps(): JSONObject = JSONObject()

@@ -80,4 +80,13 @@ class OutputBudgetTest {
         assertTrue(tools.getJSONObject(0).getJSONObject("inputSchema").getJSONObject("properties").has("budget"))
         assertFalse(tools.getJSONObject(1).has("inputSchema"))
     }
+
+    @Test fun windowInventoryIsAMachineContractCutOnlyOnRequest() {
+        assertNull(OutputBudget.take("a11y_windows", JSONObject()))
+        assertNull(OutputBudget.take("a11y_window_tree", JSONObject().put("windowId", 3)))
+        assertNull(OutputBudget.take("wkappbot_cli", JSONObject().put("args", JSONArray().put("a11y").put("windows"))))
+        assertNull(OutputBudget.take("wkappbot_cli", JSONObject().put("args", "a11y window_tree")))
+        assertEquals(1000, OutputBudget.take("a11y_windows", JSONObject().put("budget", 1000))!!.budget)
+        assertEquals(6000, OutputBudget.take("wkappbot_cli", JSONObject().put("args", JSONArray().put("a11y").put("tree")))!!.budget)
+    }
 }

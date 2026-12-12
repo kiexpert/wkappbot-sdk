@@ -44,33 +44,39 @@ function hits(s, terms) {
   return terms.some(t => l.indexOf(t) >= 0);
 }
 
-function shrink(v, maxStr, maxItems, terms, stat) {
+// A value small enough to be part of an item's identity or contract (ids, flags, counts, short names): a cut never drops these from a kept item.
+function isSmallScalar(v) {
+  return v === null || typeof v === "boolean" || typeof v === "number" || (typeof v === "string" && bytesOf(v) <= 48);
+}
+
+// lim = { str: max bytes of one string, arr: max items of one array, obj: max NON-small keys of one object (Infinity = keep all) }
+function shrink(v, lim, terms, stat) {
   if (typeof v === "string") {
-    if (bytesOf(v) <= maxStr) return v;
+    if (bytesOf(v) <= lim.str) return v;
     stat.strings++;
     const low = v.toLowerCase();
     let at = -1;
     for (const t of terms) { const i = low.indexOf(t); if (i >= 0 && (at < 0 || i < at)) at = i; }
-    if (at > maxStr / 2) {
-      const start = Math.max(0, at - Math.floor(maxStr / 4));
-      const piece = headBytes(v.slice(start), maxStr);
+    if (at > lim.str / 2) {
+      const start = Math.max(0, at - Math.floor(lim.str / 4));
+      const piece = headBytes(v.slice(start), lim.str);
       return "…[" + start + " chars]" + piece + "…[+" + (v.length - start - piece.length) + "]";
     }
-    const piece = headBytes(v, maxStr);
+    const piece = headBytes(v, lim.str);
     return piece + "…[+" + (v.length - piece.length) + "]";
   }
   if (Array.isArray(v)) {
     const chosen = new Set();
-    if (v.length > maxItems) {
-      v.forEach((x, i) => { if (chosen.size < maxItems && hits(JSON.stringify(x), terms)) chosen.add(i); });
-      for (let i = 0; i < v.length && chosen.size < maxItems; i++) chosen.add(i);
+    if (v.length > lim.arr) {
+      v.forEach((x, i) => { if (chosen.size < lim.arr && hits(JSON.stringify(x), terms)) chosen.add(i); });
+      for (let i = 0; i < v.length && chosen.size < lim.arr; i++) chosen.add(i);
     }
     const out = [];
     let gap = 0;
     v.forEach((x, i) => {
-      if (v.length <= maxItems || chosen.has(i)) {
+      if (v.length <= lim.arr || chosen.has(i)) {
         if (gap) { out.push("…[" + gap + " items dropped]"); stat.items += gap; gap = 0; }
-        out.push(shrink(x, maxStr, maxItems, terms, stat));
+        out.push(shrink(x, lim, terms, stat));
       } else gap++;
     });
     if (gap) { out.push("…[" + gap + " items dropped]"); stat.items += gap; }
@@ -78,15 +84,14 @@ function shrink(v, maxStr, maxItems, terms, stat) {
   }
   if (v && typeof v === "object") {
     const keys = Object.keys(v);
-    const chosen = new Set();
-    if (keys.length > maxItems) {
-      keys.forEach(k => { if (chosen.size < maxItems && hits(k + JSON.stringify(v[k]), terms)) chosen.add(k); });
-      for (let i = 0; i < keys.length && chosen.size < maxItems; i++) chosen.add(keys[i]);
-    }
+    const chosen = new Set(keys.filter(k => isSmallScalar(v[k])));
+    let room = lim.obj;
+    keys.forEach(k => { if (!chosen.has(k) && room > 0 && hits(k + JSON.stringify(v[k]), terms)) { chosen.add(k); room--; } });
+    keys.forEach(k => { if (!chosen.has(k) && room > 0) { chosen.add(k); room--; } });
     const out = {};
     let dropped = 0;
     keys.forEach(k => {
-      if (keys.length <= maxItems || chosen.has(k)) out[k] = shrink(v[k], maxStr, maxItems, terms, stat);
+      if (chosen.has(k)) out[k] = shrink(v[k], lim, terms, stat);
       else dropped++;
     });
     if (dropped) { out["_dropped_keys"] = dropped; stat.items += dropped; }
@@ -95,19 +100,21 @@ function shrink(v, maxStr, maxItems, terms, stat) {
   return v;
 }
 
+// Cut order: shorten long strings and drop trailing array items first; only when that is not enough drop the big (non-small) keys of objects.
 function jsonBudget(parsed, limit, terms, total) {
-  let maxStr = 4000, maxItems = 400;
-  for (let round = 0; round < 16; round++) {
+  const lim = { str: 4000, arr: 400, obj: Infinity };
+  for (let round = 0; round < 24; round++) {
     const stat = { strings: 0, items: 0 };
-    const shrunk = shrink(parsed, maxStr, maxItems, terms, stat);
+    const shrunk = shrink(parsed, lim, terms, stat);
     const bare = JSON.stringify(shrunk);
     if (bytesOf(bare) <= limit) {
       const note = { cut: { strings: stat.strings, items: stat.items, from: total, limit: limit }, hint: "pass budget=<bytes> or keep=[terms] for more" };
       if (Array.isArray(shrunk)) shrunk.push(note); else shrunk["_budget"] = note;
       return { text: JSON.stringify(shrunk), truncated: true, dropped: { strings: stat.strings, items: stat.items } };
     }
-    maxStr = Math.max(8, maxStr >> 1);
-    maxItems = Math.max(1, maxItems >> 1);
+    lim.str = Math.max(8, lim.str >> 1);
+    lim.arr = Math.max(1, lim.arr >> 1);
+    if (round >= 8) lim.obj = lim.obj === Infinity ? 64 : Math.max(0, lim.obj >> 1);
   }
   return null;
 }

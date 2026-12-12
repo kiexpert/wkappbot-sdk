@@ -80,4 +80,29 @@ t("exactly at the budget is not truncated", () => {
   assert.equal(budget({ text: s, budget: 1000 }).truncated, false);
 });
 
+t("a cut never drops the identity/contract keys of a kept item (structureOnly, focused, displayId, windowId, type...)", () => {
+  const windows = Array.from({ length: 40 }, (_, i) => ({
+    packageName: "com.example." + i, displayId: 0, windowId: 100 + i, type: "application", active: false, focused: false,
+    structureOnly: true, treeAvailable: true, bounds: [0, 0, 1080, 2400],
+    summary: { nodes: Array.from({ length: 30 }, (_, j) => ({ j, label: "node label " + j })) }, note: "x".repeat(900),
+  }));
+  const r = budget({ text: JSON.stringify({ windows, displayIds: [0] }), budget: 1500 });
+  assert.ok(bytes(r.text) <= 1500 + MARKER_ALLOWANCE, "size " + bytes(r.text));
+  const o = JSON.parse(r.text);
+  const kept = o.windows.filter(w => typeof w === "object");
+  assert.ok(kept.length >= 1);
+  for (const w of kept) {
+    for (const k of ["packageName", "displayId", "windowId", "type", "active", "focused", "structureOnly", "treeAvailable"]) assert.ok(k in w, "kept item lost " + k + ": " + JSON.stringify(w).slice(0, 200));
+    assert.equal(w.structureOnly, true);
+  }
+});
+
+t("one object with many keys keeps all small scalars and shortens the big ones", () => {
+  const obj = { ok: true, path: "p", size: 123456, offset: 0, nextOffset: 99, big: "y".repeat(50000), list: Array.from({ length: 500 }, (_, i) => "item" + i) };
+  const r = budget({ text: JSON.stringify(obj), budget: 800 });
+  assert.ok(bytes(r.text) <= 800 + MARKER_ALLOWANCE, "size " + bytes(r.text));
+  const o = JSON.parse(r.text);
+  assert.equal(o.ok, true); assert.equal(o.size, 123456); assert.equal(o.nextOffset, 99); assert.equal(o.path, "p");
+});
+
 console.log(`budget-test: ${n} passed`);
