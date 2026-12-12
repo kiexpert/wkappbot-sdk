@@ -1,0 +1,91 @@
+name: WKAppBot iPhone prototype
+
+on:
+  pull_request:
+    paths: ["ios-wkswitch/**", ".github/workflows/ios-wkswitch-prototype.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-wkswitch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test switch and protocol logic
+        run: |
+          c++ -std=c++11 -Wall -Wextra -Werror -pedantic ios-wkswitch/tests/switch_logic.cpp -o /tmp/wkswitch-check
+          /tmp/wkswitch-check
+          for header in bluefruit.h Adafruit_LittleFS.h InternalFileSystem.h; do
+            printf '#include "firmware_fakes.h"\n' > "$RUNNER_TEMP/$header"
+          done
+          c++ -std=c++11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined -fno-sanitize-recover=all -I "$RUNNER_TEMP" -I ios-wkswitch/tests ios-wkswitch/tests/firmware_check.cpp -o /tmp/wkswitch-firmware-check
+          /tmp/wkswitch-firmware-check
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.2.2"
+      - name: Install Adafruit firmware packager
+        run: |
+          python3 -m venv "$RUNNER_TEMP/nrfutil"
+          "$RUNNER_TEMP/nrfutil/bin/pip" install adafruit-nrfutil==0.5.3.post16
+          echo "$RUNNER_TEMP/nrfutil/bin" >> "$GITHUB_PATH"
+      - name: Compile Feather nRF52840 firmware
+        run: |
+          index=https://adafruit.github.io/arduino-board-index/package_adafruit_index.json
+          arduino-cli core update-index --additional-urls "$index"
+          arduino-cli core install adafruit:nrf52@1.7.0 --additional-urls "$index"
+          arduino-cli compile --fqbn adafruit:nrf52:feather52840 --output-dir "$RUNNER_TEMP/wkswitch-firmware" ios-wkswitch/firmware/WKSwitch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wkswitch-feather-firmware
+          path: ${{ runner.temp }}/wkswitch-firmware
+          retention-days: 7
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test Swift mapping and build unsigned simulator app
+        run: |
+          swiftc ios-wkswitch/ios/WKSwitch/Mapping.swift ios-wkswitch/tests/MappingCheck.swift -o /tmp/wkswitch-mapping
+          /tmp/wkswitch-mapping
+          command -v xcodegen >/dev/null || brew install xcodegen
+          cd ios-wkswitch/ios
+          xcodegen generate
+          xcodebuild -project WKSwitch.xcodeproj -scheme WKSwitch -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/wkswitch-ios" CODE_SIGNING_ALLOWED=NO build
+      - name: Launch WKAppBot in an iPhone simulator
+        run: |
+          device="$(xcrun simctl list devices booted -j | python3 -c 'import json,sys; print(next((d["udid"] for runtime,ds in json.load(sys.stdin)["devices"].items() if "iOS-" in runtime for d in ds if d["name"].startswith("iPhone")), ""))')"
+          if [ -z "$device" ]; then
+            device="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for runtime,ds in json.load(sys.stdin)["devices"].items() if "iOS-" in runtime for d in ds if d["name"].startswith("iPhone") and d["isAvailable"]))')"
+            xcrun simctl boot "$device"
+          fi
+          xcrun simctl bootstatus "$device" -b
+          app="$RUNNER_TEMP/wkswitch-ios/Build/Products/Debug-iphonesimulator/WKSwitch.app"
+          xcrun simctl install "$device" "$app"
+          xcrun simctl launch "$device" kr.kivilab.wkswitch.prototype
+          sleep 3
+          # Termination must succeed; simctl launch alone can also succeed for a crashing app.
+          xcrun simctl terminate "$device" kr.kivilab.wkswitch.prototype
+          echo "WK_QA_SIM=$device" >> "$GITHUB_ENV"
+      - name: Exercise settings on the iPhone simulator
+        working-directory: ios-wkswitch/ios
+        run: |
+          xcodebuild -project WKSwitch.xcodeproj -scheme WKSwitch -configuration Debug -destination "platform=iOS Simulator,id=$WK_QA_SIM" -derivedDataPath "$RUNNER_TEMP/wkswitch-ios" -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/wkswitch-qa.xcresult" CODE_SIGNING_ALLOWED=NO test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wkappbot-ios-qa-results
+          path: ${{ runner.temp }}/wkswitch-qa.xcresult
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wkswitch-ios-simulator
+          path: ${{ runner.temp }}/wkswitch-ios/Build/Products/Debug-iphonesimulator/WKSwitch.app
+          retention-days: 7
