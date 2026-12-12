@@ -120,15 +120,32 @@ await test("owner opt-in routes unpaired mail to a pre-registered PR with only a
   assert.equal((await set("missing")).status, 404);
   assert.equal((await set("https://evil.example")).status, 400);
   assert.equal((await open("/v1/admin/targets", { ownerId: me.ownerId, id: "reader", kind: "pr_comment", ref: "fixture/reviewer#76" }, adminHeaders)).status, 200);
-  assert.equal((await set("reader")).status, 200);
-  const owner = owners.get(me.ownerId), calls = [];
+  const owner = owners.get(me.ownerId), calls = [], probes = [];
+  let allowWrite = false;
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (url, init) => {
-    calls.push({ url: String(url), request: JSON.parse(init.body) });
+    url = String(url);
+    if (url.endsWith("/pulls/76")) return Response.json({ number: 76 });
+    const request = JSON.parse(init.body);
+    if (request.body === "WkSig setup write check (not a notification).") {
+      probes.push([init.method, url]);
+      return Response.json({ id: 90001 }, { status: allowWrite ? (init.method === "PATCH" ? 200 : 201) : 403 });
+    }
+    calls.push({ url, request });
     return Response.json({ id: 90210 }, { status: 201 });
   };
   try {
+    const denied = await set("reader");
+    assert.equal(denied.status, 422);
+    assert.deepEqual(await denied.json(), { error: "pr_wake_write_denied" });
     const s = await sender("private-fixture-name");
+    assert.equal((await s.send(box, "before registration")).status, 202);
+    assert.equal(await owner.ctx.storage.getAlarm(), null);
+    allowWrite = true;
+    assert.equal((await set("reader")).status, 200);
+    assert.equal((await set("reader")).status, 200);
+    assert.deepEqual(probes.map(x => x[0]), ["POST", "POST", "PATCH"]);
+    assert.equal(probes[2][1], "https://api.github.com/repos/fixture/reviewer/issues/comments/90001");
     assert.equal((await s.send(box, "private fixture payload A", { targetId: "elsewhere", wake: { ref: "attacker/repo#1" } })).status, 202);
     assert.equal((await s.send(box, "private fixture payload B")).status, 202);
     assert.equal(calls.length, 0);
@@ -141,7 +158,7 @@ await test("owner opt-in routes unpaired mail to a pre-registered PR with only a
     assert.deepEqual(Object.keys(calls[0].request), ["body"]);
     assert.match(calls[0].request.body, /^bell eventId=open-[0-9a-f]{32}$/);
     assert.ok(!(JSON.stringify(calls).includes(me.ownerId) || JSON.stringify(calls).includes("fixture payload")));
-    assert.equal((await inbox(me.token, box)).items.length, 2);
+    assert.equal((await inbox(me.token, box)).items.length, 3);
 
     const m = await s.make(box, "private fixture payload C");
     assert.equal((await open("/v1/open/" + box, { ...m, d: "forgery" })).status, 401);
@@ -171,11 +188,16 @@ await test("wake failures never lose mail and do not retry an ambiguous GitHub P
   const box = me.ownerId + ".wake-failure-1213";
   const owner = owners.get(me.ownerId);
   const post = (path, body) => call(path, { method: "POST", headers: { "x-bell-admin": ADMIN }, body: JSON.stringify(body) });
-  assert.equal((await post("/v1/admin/open-wake", { address: box, targetId: "reader" })).status, 200);
   const prev = globalThis.fetch;
   let posted = 0;
-  globalThis.fetch = async () => { posted++; throw new Error("fixture lost response"); };
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/pulls/76")) return Response.json({ number: 76 });
+    if (JSON.parse(init.body).body === "WkSig setup write check (not a notification).") return Response.json({ id: 90101 }, { status: 201 });
+    posted++;
+    throw new Error("fixture lost response");
+  };
   try {
+    assert.equal((await post("/v1/admin/open-wake", { address: box, targetId: "reader" })).status, 200);
     const s = await sender();
     assert.equal((await s.send(box, "durable fixture")).status, 202);
     const at = await owner.ctx.storage.getAlarm();
@@ -188,7 +210,7 @@ await test("wake failures never lose mail and do not retry an ambiguous GitHub P
 await test("open wake has a durable daily cap and never delays an earlier paired-bell alarm", async () => {
   const store = new FakeStorage(), sent = [];
   const arm = at => armEarliest(store, at);
-  const wake = new OpenWake(store, { target: async () => ({ kind: "pr_comment" }), send: async e => sent.push(e), arm });
+  const wake = new OpenWake(store, { target: async () => ({ kind: "pr_comment", ref: "fixture/reviewer#76" }), probe: async () => ({ id: 1 }), send: async e => sent.push(e), arm });
   const box = "0123456789abcdef.test-inbox";
   assert.equal((await wake.configure(box, "test")).status, 200);
   const day = 86_400_000 * 20_000;

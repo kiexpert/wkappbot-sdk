@@ -79,6 +79,25 @@ export class OwnerBell {
     this.core = new Owner(ctx.storage, { adapters, setAlarm: arm });
     this.openWake = new OpenWake(ctx.storage, {
       target: id => this.core.target(id),
+      probe: async (target, knownId) => {
+        const m = /^([\w.-]+)\/([\w.-]+)#([1-9][0-9]*)$/.exec(target.ref ?? "");
+        if (!m || !env.BELL_WAKE_PAT) return { denied: true };
+        const [, owner, repo, number] = m;
+        if ([owner, repo].some(x => x === "." || x === "..")) return { denied: true };
+        const base = `https://api.github.com/repos/${owner}/${repo}`;
+        const headers = { authorization: `Bearer ${env.BELL_WAKE_PAT}`, "user-agent": "wksig-bell", accept: "application/vnd.github+json", "content-type": "application/json" };
+        const pull = await fetch(`${base}/pulls/${number}`, { headers, redirect: "error" });
+        if (!pull.ok) return [401, 403, 404].includes(pull.status) ? { denied: true } : null;
+        const edit = Number.isSafeInteger(knownId) && knownId > 0;
+        const url = edit ? `${base}/issues/comments/${knownId}` : `${base}/issues/${number}/comments`;
+        const r = await fetch(url, {
+          method: edit ? "PATCH" : "POST", headers, redirect: "error",
+          body: JSON.stringify({ body: "WkSig setup write check (not a notification)." }),
+        });
+        if (!r.ok) return [401, 403, 404, 410, 422].includes(r.status) ? { denied: true } : null;
+        const id = (await r.json()).id;
+        return edit && id !== knownId ? null : { id };
+      },
       send: (hint, target) => adapters.wake("pr_comment", hint, null, hint.eventId, target),
       arm,
     });

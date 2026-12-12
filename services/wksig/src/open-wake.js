@@ -22,29 +22,52 @@ export async function armEarliest(storage, at) {
 }
 
 export class OpenWake {
-  constructor(storage, { target, send, arm }) {
+  constructor(storage, { target, probe, send, arm }) {
     this.storage = storage;
     this.target = target;
+    this.probe = probe;
     this.send = send;
+    this.configQueue = Promise.resolve();
     this.arm = arm;
   }
 
-  async configure(address, targetId) {
+  configure(address, targetId) {
+    const job = this.configQueue.then(() => this.configureOnce(address, targetId));
+    this.configQueue = job.catch(() => {});
+    return job;
+  }
+
+  async configureOnce(address, targetId) {
     if (!ADDRESS.test(address ?? "") || (targetId !== null && !TARGET.test(targetId ?? ""))) {
       return response(400, { error: "invalid_arguments" });
     }
-    if (targetId !== null && (await this.target(targetId))?.kind !== "pr_comment") {
-      return response(404, { error: "target_not_found" });
+    const snapshot = (await this.storage.get(KEY)) ?? fresh();
+    const prior = snapshot.routes.find(x => x.address === address);
+    let verified = null;
+    if (targetId !== null) {
+      if (!prior && snapshot.routes.length >= MAX_ROUTES) return response(409, { error: "too_many_wake_routes" });
+      const target = await this.target(targetId);
+      if (target?.kind !== "pr_comment" || !target.ref) return response(404, { error: "target_not_found" });
+      const oldProbe = prior?.targetRef === target.ref ? prior.probeId : null;
+      let result;
+      try { result = await this.probe(target, oldProbe); }
+      catch { return response(503, { error: "pr_wake_probe_unavailable" }); }
+      if (result?.denied) return response(422, { error: "pr_wake_write_denied" });
+      if (!Number.isSafeInteger(result?.id) || result.id < 1) return response(503, { error: "pr_wake_probe_unavailable" });
+      if ((await this.target(targetId))?.ref !== target.ref) return response(409, { error: "wake_target_changed" });
+      verified = { targetRef: target.ref, probeId: result.id };
     }
     return this.storage.transaction(async tx => {
       const s = (await tx.get(KEY)) ?? fresh();
-      const prior = s.routes.find(x => x.address === address);
+      const old = s.routes.find(x => x.address === address);
       if (targetId === null) {
         s.routes = s.routes.filter(x => x.address !== address);
-      } else if (prior?.targetId !== targetId) {
-        if (!prior && s.routes.length >= MAX_ROUTES) return response(409, { error: "too_many_wake_routes" });
+      } else if (old?.targetId === targetId && old.targetRef === verified.targetRef) {
+        old.probeId = verified.probeId;
+      } else {
+        if (!old && s.routes.length >= MAX_ROUTES) return response(409, { error: "too_many_wake_routes" });
         s.routes = s.routes.filter(x => x.address !== address);
-        s.routes.push({ address, targetId, revision: crypto.randomUUID(), pendingAt: null });
+        s.routes.push({ address, targetId, ...verified, revision: crypto.randomUUID(), pendingAt: null });
       }
       await tx.put(KEY, s);
       return response(200, { ok: true, enabled: targetId !== null });
@@ -92,7 +115,7 @@ export class OpenWake {
     const route = claimed.route;
     const target = await this.target(route.targetId);
     const s = await this.storage.get(KEY);
-    if (target?.kind !== "pr_comment" || !s?.routes.some(x => x.revision === route.revision)) return;
+    if (target?.kind !== "pr_comment" || target.ref !== route.targetRef || !s?.routes.some(x => x.revision === route.revision)) return;
     const eventId = "open-" + crypto.randomUUID().replace(/-/g, "");
     try { await this.send({ eventId }, target); }
     catch { /* inbox remains durable; do not duplicate a comment on an ambiguous upstream error */ }
