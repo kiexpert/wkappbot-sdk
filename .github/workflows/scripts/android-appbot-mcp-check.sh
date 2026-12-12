@@ -1323,8 +1323,14 @@ mcp_tool kakao_rooms "$KK_WRONG_DISPLAY" | python3 -c 'import json,sys; d=json.l
 mcp_tool kakao_read '{"displayId":0,"pages":1}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("error")=="invalid_window" and "messages" not in d,d'
 echo "PASS: authenticated Kakao reads honor display/window pairs and refuse invalid or wrong-display requests"
 adb shell am start -S -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen chat >/dev/null
-sleep 4
-KK_READ="$(mcp_tool kakao_read '{"pages":2}')"
+# The chat fixture was restarted with -S: its window reaches the accessibility service a moment later, so read
+# again for up to 20 s before judging (runs failed with no_window right after the restart).
+KK_READ=""
+for _ in $(seq 1 20); do
+  sleep 1
+  KK_READ="$(mcp_tool kakao_read '{"pages":2}')"
+  printf '%s' "$KK_READ" | grep -q '"ok":true' && break
+done
 echo "kakao_read -> $KK_READ" | cut -c1-300
 printf '%s' "$KK_READ" | grep -q '"ok":true' || { echo "FAIL: kakao_read did not read the chat"; exit 1; }
 printf '%s' "$KK_READ" | grep -q 'message 60' || { echo "FAIL: kakao_read is missing the newest message"; exit 1; }
