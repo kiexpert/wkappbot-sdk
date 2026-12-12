@@ -1135,6 +1135,100 @@ jobs:
           echo "per-run release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$RTAG (release sha256 $R_SHA, debug sha256 $D_SHA)"
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
+  play-build:
+    name: Play + direct builds and the Play manifest proof
+    needs: fetch-cloudflared
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: android-appbot
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Stamp the core version
+        working-directory: ${{ github.workspace }}
+        run: bash .github/workflows/scripts/android-core-version.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          path: android-appbot/app/src/main/jniLibs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Unit tests per variant (the BuildConfig flag must match the variant)
+        run: |
+          EXPECT_PLAY=false gradle :app:testDebugUnitTest --tests 'kr.kivilab.appbot.DistributionTest' --no-daemon
+          EXPECT_PLAY=true gradle :app:testPlayUnitTest --no-daemon
+      - name: Build both distributions (direct = release, play = the play build type)
+        run: gradle :app:assembleRelease :app:assemblePlay --no-daemon
+      - name: Manifest proof (play has no MANAGE_EXTERNAL_STORAGE, no REQUEST_INSTALL_PACKAGES, no APK-install receiver; direct keeps its own)
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eu
+          AAPT2="$(ls $ANDROID_HOME/build-tools/*/aapt2 | tail -1)"
+          PLAY="$(ls android-appbot/app/build/outputs/apk/play/*.apk | head -1)"
+          DIRECT="$(ls android-appbot/app/build/outputs/apk/release/*.apk | head -1)"
+          "$AAPT2" dump permissions "$PLAY" | sort > play.perms
+          "$AAPT2" dump permissions "$DIRECT" | sort > direct.perms
+          "$AAPT2" dump xmltree --file AndroidManifest.xml "$PLAY" > play.tree
+          "$AAPT2" dump xmltree --file AndroidManifest.xml "$DIRECT" > direct.tree
+          echo "--- play permissions"; cat play.perms
+          ! grep -q "MANAGE_EXTERNAL_STORAGE" play.perms || { echo "::error::the play APK declares MANAGE_EXTERNAL_STORAGE"; exit 1; }
+          ! grep -q "REQUEST_INSTALL_PACKAGES" play.perms || { echo "::error::the play APK declares REQUEST_INSTALL_PACKAGES"; exit 1; }
+          ! grep -q "UpdateInstallReceiver" play.tree || { echo "::error::the play APK still has the APK-install receiver"; exit 1; }
+          grep -q "com.android.vending.BILLING" play.perms || { echo "::error::the play APK lacks the Play Billing permission"; exit 1; }
+          grep -q "REQUEST_INSTALL_PACKAGES" direct.perms || { echo "::error::the direct APK lost its own REQUEST_INSTALL_PACKAGES (control)"; exit 1; }
+          grep -q "UpdateInstallReceiver" direct.tree || { echo "::error::the direct APK lost its APK-install receiver (control)"; exit 1; }
+          ! grep -q "com.android.vending.BILLING" direct.perms || { echo "::error::the direct APK links Play Billing"; exit 1; }
+          unzip -l "$PLAY" | grep -q "com/android/billingclient\|classes" || true
+          echo "PASS: play manifest has no MANAGE_EXTERNAL_STORAGE, no REQUEST_INSTALL_PACKAGES and no APK-install receiver; the direct manifest keeps its own"
+      - name: Sign the play APK with a THROWAWAY key for the emulator proof (never published)
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eu
+          keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.jks" -storepass throwaway -keypass throwaway -alias t -keyalg EC -groupname secp256r1 -dname "CN=throwaway" -validity 2 >/dev/null 2>&1
+          APKSIGNER="$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)"
+          mkdir -p play-apk
+          "$APKSIGNER" sign --ks "$RUNNER_TEMP/throwaway.jks" --ks-pass pass:throwaway --key-pass pass:throwaway --out play-apk/appbot-play-throwaway-signed.apk "$(ls android-appbot/app/build/outputs/apk/play/*.apk | head -1)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-play-apk-throwaway
+          path: play-apk/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  emulator-play:
+    name: Emulator Play build disclosure check (API 34)
+    needs: play-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-play-apk-throwaway
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run emulator and prove the disclosure screen shows first
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/workflows/scripts/android-appbot-play-check.sh
+
   emulator-core:
     name: Emulator core hot-swap check (API 34)
     needs: build-apk

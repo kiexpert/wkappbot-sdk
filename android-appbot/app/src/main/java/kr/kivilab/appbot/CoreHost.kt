@@ -48,6 +48,7 @@ object CoreHost {
     /** Non-blocking: the manifest/script fetch and signature check in [checkNow] are network I/O,
      *  never call that directly from the main thread. Used by the on-start and 6h periodic auto-check. */
     fun checkNowAsync(ctx: Context) {
+        if (Distribution.PLAY) return // the Google Play build never updates its core over the air
         val appCtx = ctx.applicationContext
         thread(name = "appbot-core-check") { checkNow(appCtx, null, null) }
     }
@@ -70,6 +71,8 @@ object CoreHost {
             .put("coreOrigin", b?.origin ?: JSONObject.NULL)
             .put("minHostApi", b?.minHostApi ?: JSONObject.NULL)
             .put("lastCheck", lastCheck)
+            .put("distribution", if (Distribution.PLAY) "play" else "direct")
+            .put("license", License.status(ctx))
     }
 
     private fun get(url: String): ByteArray {
@@ -112,6 +115,7 @@ object CoreHost {
     }
 
     private fun checkLocked(ctx: Context, urlArg: String?, trustKey: String?): JSONObject {
+        if (Distribution.PLAY) return result("disabled", null, Distribution.OTA_OFF_REASON)
         val debug = DeviceChecks.isDebugBuild(ctx)
         if (debug && trustKey != null) {
             val bad = CoreStore.trustForSession(trustKey)
