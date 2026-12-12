@@ -17,6 +17,8 @@ export const MAILBOX_LIMIT = { limit: 60, windowMs: 60_000 };    // per recipien
 export const MAX_PER_MAILBOX = 200;              // oldest dropped first
 export const MAX_MAILBOXES = 64;
 export const RETENTION_MS = 24 * 3600_000;
+// New unclaimed mailboxes per owner, whoever sends: bounds how fast strangers can churn the mailbox table.
+export const NEW_MAILBOX_LIMIT = { limit: 30, windowMs: 60_000 };
 
 const enc = new TextEncoder();
 const b64uDecode = s => { try { const b = atob(String(s).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(b, c => c.charCodeAt(0)); } catch { return null; } };
@@ -36,6 +38,25 @@ export class OpenMailbox {
     const rec = cur.w === w ? cur : { w, n: 0 };
     if (rec.n >= limit) return Math.max(1, Math.ceil(((w + 1) * windowMs - now) / 1000));
     rec.n++; await this.s.put(key, rec); return 0;
+  }
+
+  // Frees a slot when the table is full, so strangers can never lock an owner out for good. Order: every box idle past RETENTION_MS
+  // (all its messages are already past retention and hidden), then the least recently used box the owner never read (unclaimed).
+  // A box the owner has read is claimed and is never evicted while it is fresh. Mutates `boxes`; the caller persists the index.
+  async makeRoom(boxes, now) {
+    const tags = Object.keys(boxes);
+    if (tags.length < MAX_MAILBOXES) return true;
+    const last = t => boxes[t].lastAt ?? boxes[t].createdAt;
+    let victims = tags.filter(t => now - last(t) > RETENTION_MS);
+    if (!victims.length) {
+      const lru = tags.filter(t => !boxes[t].claimed).sort((x, y) => last(x) - last(y))[0];
+      if (lru) victims = [lru];
+    }
+    for (const t of victims) {
+      for (const [k] of await this.s.list({ prefix: `om:${t}:` })) await this.s.delete(k);
+      delete boxes[t];
+    }
+    return Object.keys(boxes).length < MAX_MAILBOXES;
   }
 
   // Verifies and stores one message. Never trusts the sender: every field is validated and the signature checked before anything is written.
@@ -65,7 +86,12 @@ export class OpenMailbox {
     for (const old of [w - 3, w - 4]) for (const [k] of await this.s.list({ prefix: `on:${old}:` })) await this.s.delete(k);
     // mailbox bookkeeping
     const boxes = (await this.s.get("om:index")) || {};
-    if (!boxes[tag]) { if (Object.keys(boxes).length >= MAX_MAILBOXES) return fail(429, "too_many_mailboxes"); boxes[tag] = { createdAt: now, seq: 0 }; }
+    if (!boxes[tag]) {
+      const nw = await this.rate("or:new", NEW_MAILBOX_LIMIT, now);
+      if (nw) return { status: 429, body: { error: "rate_limited", retryAfter: nw } };
+      if (!(await this.makeRoom(boxes, now))) return fail(429, "too_many_mailboxes");
+      boxes[tag] = { createdAt: now, seq: 0 };
+    }
     const box = boxes[tag]; box.seq += 1; box.lastAt = now;
     await this.s.put("om:index", boxes);
     await this.s.put(`om:${tag}:${pad(box.seq)}`, { seq: box.seq, receivedAt: now, ts: m.ts, kind: m.kind, d: m.d, from: { keyId, pub: m.from.pub, name: typeof m.from.name === "string" ? m.from.name.slice(0, 40) : null } });
@@ -77,7 +103,12 @@ export class OpenMailbox {
   async inbox(address, cursor, limit, now) {
     const a = ADDRESS_RE.exec(address || ""); if (!a) return fail(400, "invalid_address");
     const tag = a[2], boxes = (await this.s.get("om:index")) || {};
-    if (!boxes[tag]) return { status: 200, body: { address, items: [], cursor: 0, note: NOTE } };
+    // the owner's read claims the mailbox (reserving it when absent), so stranger traffic can never evict it
+    if (!boxes[tag]?.claimed) {
+      if (!boxes[tag] && await this.makeRoom(boxes, now)) boxes[tag] = { createdAt: now, seq: 0, lastAt: now };
+      if (boxes[tag]) { boxes[tag].claimed = true; await this.s.put("om:index", boxes); }
+    }
+    if (!boxes[tag] || !boxes[tag].seq) return { status: 200, body: { address, items: [], cursor: 0, note: NOTE } };
     const items = [];
     for (const [, e] of await this.s.list({ prefix: `om:${tag}:` })) {
       if (e.seq <= cursor || now - e.receivedAt > RETENTION_MS) continue;
