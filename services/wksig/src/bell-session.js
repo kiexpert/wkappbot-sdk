@@ -3,6 +3,7 @@
 // The server logs what it sees: tool names, arguments and results. The bell's ciphertext `message.d` stays ciphertext (the server never decrypts);
 // any token or secret becomes a sha256 prefix. Retention is capped: SESSION_MAX_AGE_MS (7 days) and SESSION_MAX_BYTES (20 MB per owner),
 // oldest page dropped first.
+import { LEGACY_SESSION } from "./mcp-session.js";
 import { initRow, toolUseRow, toolResultRow, textRow, bodyText, verdictRow } from "./session-log.js";
 
 export const SESSION_MAX_AGE_MS = 7 * 24 * 3600_000;
@@ -18,11 +19,9 @@ export class SessionStore {
     this.s = storage; this.version = version; this.maxAgeMs = maxAgeMs; this.maxBytes = maxBytes; this.pageBytes = pageBytes; this.uuid = uuid;
   }
   // The MCP session id: the Mcp-Session-Id header when sane, else the id minted at initialize for this pairing (kept until the next initialize).
-  async sessionId(pairingId, header, mint) {
-    if (header && SESSION_ID_RE.test(header)) return header;
-    const key = "sc:" + pairingId;
-    if (mint) { const id = this.uuid(); await this.s.put(key, id); return id; }
-    return (await this.s.get(key)) || (await this.sessionId(pairingId, null, true));
+  // `header` is ONLY ever a session id the gateway already verified (mcp-session.js); no header is the explicit legacy session of the pairing.
+  async sessionId(pairingId, header) {
+    return header && SESSION_ID_RE.test(header) ? header : LEGACY_SESSION;
   }
   ctx(me, label, clientInfo, sessionId, parentUuid, now) {
     return { callerKey: "caller", caller: { name: clientInfo?.name ?? null, version: clientInfo?.version ?? null, label, pairingId: me.pairingId },
@@ -30,7 +29,7 @@ export class SessionStore {
   }
   // kind: init | use | result | text. Never throws into the caller.
   async record({ me, label, header, kind, protocolVersion, clientInfo, id, name, args, result, role, text, claudeSessionId, claudeToolUseId, verdict, skill, verdictSource, coreVersion }, now) {
-    const sessionId = await this.sessionId(me.pairingId, header, kind === "init" && !header);
+    const sessionId = await this.sessionId(me.pairingId, header);
     const mkey = `sm:${me.pairingId}:${sessionId}`;
     const meta = (await this.s.get(mkey)) || { pid: me.pairingId, sid: sessionId, label, caller: null, firstAt: now, lastAt: now, lastUuid: null, rows: 0, bytes: 0, pages: 0 };
     const info = clientInfo || meta.clientInfo || null;

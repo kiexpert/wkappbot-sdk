@@ -37,14 +37,27 @@ async function adminOk(request, env) {
 async function mcp(request, env, me) {
   let msg; try { msg = await request.json(); } catch { return json({ error: "bad_json" }, 400); }
   const id = msg?.id ?? null;
-  const header = request.headers.get("mcp-session-id") || undefined;
+  const rawHeader = request.headers.get("mcp-session-id");
+  // The session id is verified against owner + pairing BEFORE anything else (gate, logging, tools). One indistinguishable answer for an unknown,
+  // another pairing's, an expired and a malformed id; a storage failure refuses (fail closed); a rejected id never becomes a fresh session.
+  const notFound = () => json({ jsonrpc: "2.0", id: null, error: { code: -32001, message: "session not found" } }, 404);
+  const unavailable = () => json({ jsonrpc: "2.0", id: null, error: { code: -32002, message: "session check unavailable" } }, 503);
+  let header; // the verified session id, or undefined = the explicit legacy session
+  if (msg?.method === "initialize") {
+    try { header = (await ownerCall(env, me.ownerId, "msession_open", { me })).body?.id; } catch { return unavailable(); }
+    if (typeof header !== "string") return unavailable();
+  } else if (rawHeader !== null) {
+    let ok; try { ok = (await ownerCall(env, me.ownerId, "msession_check", { me, id: rawHeader })).body?.ok === true; } catch { return unavailable(); }
+    if (!ok) return notFound();
+    header = rawHeader;
+  }
   // recording is best effort and never changes the answer
   const slog = events => ownerCall(env, me.ownerId, "slog", { me, header, events }).then(r => r.body?.sessionId ?? null, () => null);
   const rpc = (result, extra = {}) => json({ jsonrpc: "2.0", id, result }, 200, extra);
   switch (msg?.method) {
     case "initialize": {
-      const sid = await slog([{ kind: "init", protocolVersion: msg.params?.protocolVersion ?? null, clientInfo: msg.params?.clientInfo ?? null, claudeSessionId: msg.params?._meta?.claudeSessionId }]);
-      return rpc({ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "wksig-bell", version: "0.1.0" } }, sid ? { "mcp-session-id": sid } : {});
+      await slog([{ kind: "init", protocolVersion: msg.params?.protocolVersion ?? null, clientInfo: msg.params?.clientInfo ?? null, claudeSessionId: msg.params?._meta?.claudeSessionId }]);
+      return rpc({ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "wksig-bell", version: "0.1.0" } }, { "mcp-session-id": header });
     }
     case "notifications/initialized": return new Response(null, { status: 202 });
     case "tools/list": return rpc({ tools: TOOLS });

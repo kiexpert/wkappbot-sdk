@@ -8,6 +8,10 @@ apk="${apks[0]}"
 printf 'Exact APK tested: '
 sha256sum "$apk"
 adb install -r "$apk"
+# a slow emulator boot can park an "isn't responding" dialog on top of the app: settle the launcher first, as every other emulator check does
+# shellcheck source=android-appbot-anr-guard.sh
+source "$(dirname "$0")/android-appbot-anr-guard.sh"
+anr_guard_settle
 adb shell am start -W -n "$pkg/kr.kivilab.appbot.MainActivity"
 
 ui="$(mktemp)"
@@ -37,6 +41,12 @@ PY
 settings_opened=0
 for attempt in {1..12}; do
   snapshot
+  if [[ -n "$(location_for aerr_wait)" || -n "$(location_for aerr_close)" ]]; then
+    echo "ANR dialog on the emulator: closing it and relaunching the app"
+    anr_guard_close_dialogs
+    adb shell am start -W -n "$pkg/kr.kivilab.appbot.MainActivity"
+    continue
+  fi
   coords="$(location_for consent_continue_button)"
   if [[ -n "$coords" ]]; then
     echo "Accepting the app's disclosure on the test emulator"
