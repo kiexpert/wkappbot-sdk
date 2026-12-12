@@ -382,3 +382,9 @@ A ref is the child-index path from the window root (`0.3.1`). It names a positio
 ## Desktop parity table
 
 `tools/list` answers, next to `tools`, `result._meta["wkappbot/parity"]`: one row per desktop wkappbot family (a11y, file, skill, speak, screenshot, clipboard, notification, app launch, intent, settings) with `status` (`full`, `partial`, `none`), the Android tools that cover it and the reason for every gap. The table lives in `ParityTable.kt` and the emulator job checks its shape.
+
+## a11y_inspect (the window as an HTML page)
+
+`a11y_inspect {format: html|json, keep, budget, package|windowId|displayId}` renders one window as a page that looks like the screen: every kept node is an absolutely positioned element (inline `left/top/width/height` in window-relative px), its facts are `data-*` attributes (`data-name`, `data-aid`, `data-role`, `data-state`, `data-grap` = `phone:<package>/<ref>`, `data-help`, `data-keep-score`, `data-win`, `data-display`; `data-name-src="res"` when the label came from the resource id), and the look is one shared `<style>` block with a class per role and state.
+
+`keep` (terms separated by `;` or `,`, matched against name, id and description) scores nodes: match +1020, ancestors +300, siblings +100, others -20, a caption next to a kept target takes its score. `budget` (400..60000 bytes, default 6000) then drops the lowest-scored subtrees first, one marker comment per run of dropped siblings, and finally strips attributes (class/help/keep-score, per-node win/display and state, aid); name, geometry, role and grap stay longest. `format=json` prunes the same way.

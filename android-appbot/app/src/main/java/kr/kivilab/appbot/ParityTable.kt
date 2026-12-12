@@ -14,7 +14,7 @@ object ParityTable {
 
     val ROWS: List<JSONObject> = listOf(
         row("a11y", "partial",
-            listOf("a11y_snapshot", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "a11y_scroll_to", "a11y_wait",
+            listOf("a11y_snapshot", "a11y_inspect", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "a11y_scroll_to", "a11y_wait",
                 "a11y_windows", "a11y_window_tree", "a11y_tap", "a11y_long_press", "a11y_swipe", "global_action", "ime_type", "ime_key", "ime_action"),
             "Every verb targets a package, windowId or displayId. Gaps: coordinate gestures (a11y_tap by x,y, a11y_swipe) answer gestures_disabled until canPerformGestures is enabled; no OCR (take a11y_screenshot and read it client-side); no window move/resize/maximize (Android accessibility cannot move another app's window)."),
         row("file", "partial", listOf("saf_grant", "saf_list", "saf_read", "saf_write", "saf_stat", "saf_revoke"),
