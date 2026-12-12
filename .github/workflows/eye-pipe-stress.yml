@@ -23,6 +23,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
+    if: ${{ github.event_name == 'workflow_dispatch' }}  # a push runs only coreWin (the legs below were already measured)
     # dispatch: the ref in core_ref; a push to this branch runs the public release core and WKAppBot PR 267's head (fa6cc5b1)
     strategy:
       fail-fast: false
@@ -80,6 +81,7 @@ jobs:
           $o | Where-Object { $_ -match '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe |stale pipe|REFERENCE|FIRST MISMATCH|large reply|killed eye|BUILD)' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
   unix:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     # dispatch: the ref in core_ref; a push to this branch runs main (RED reference) and PR 266's head (3ec1e3d9) (GREEN candidate)
     strategy:
       fail-fast: false
@@ -150,7 +152,7 @@ jobs:
       matrix:
         include:
           - { ref: main, label: before }
-          - { ref: 429c5d536ee3bac5e2e0ea0e0b2252b393e77483, label: after }
+          - { ref: f3e2be61cf066563d06dfaa712ca726a2830bd5c, label: after }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -165,7 +167,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
-          for pair in "head:429c5d536ee3bac5e2e0ea0e0b2252b393e77483" "core:$UNDER_TEST"; do
+          for pair in "head:f3e2be61cf066563d06dfaa712ca726a2830bd5c" "core:$UNDER_TEST"; do
             d=${pair%%:*}; r=${pair#*:}
             git init -q $d && (cd $d && git remote add origin https://github.com/kiexpert/WKAppBot.git && git fetch -q origin "$r" && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE $d: $(git rev-parse --short=12 HEAD)") || { echo "CLONE $d: failed"; exit 1; }
           done
