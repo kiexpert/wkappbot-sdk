@@ -29,7 +29,7 @@ export class SessionStore {
       cwd: `wksig://${me.ownerId}/${label}`, version: this.version, sessionId, parentUuid, timestamp: new Date(now).toISOString(), uuid: this.uuid() };
   }
   // kind: init | use | result | text. Never throws into the caller.
-  async record({ me, label, header, kind, protocolVersion, clientInfo, id, name, args, result, role, text, claudeSessionId, claudeToolUseId, verdict, skill, verdictSource, coreVersion }, now) {
+  async record({ me, label, header, kind, protocolVersion, clientInfo, id, name, args, result, role, text, claudeSessionId, claudeToolUseId, verdict, skill, verdictSource, coreVersion, workerVerdict, appVerdict }, now) {
     const sessionId = await this.sessionId(me.pairingId, header, kind === "init" && !header);
     const mkey = `sm:${me.pairingId}:${sessionId}`;
     const meta = (await this.s.get(mkey)) || { pid: me.pairingId, sid: sessionId, label, caller: null, firstAt: now, lastAt: now, lastUuid: null, rows: 0, bytes: 0, pages: 0 };
@@ -43,7 +43,7 @@ export class SessionStore {
     if (kind === "init") push(initRow(c(), protocolVersion, clientInfo));
     else if (kind === "use") { push(toolUseRow(c(), id, name, args, claudeToolUseId)); const b = bodyText(args); if (b) push(textRow(c(), "assistant", b)); }
     else if (kind === "result") push(toolResultRow(c(), id, result));
-    else if (kind === "verdict") push(verdictRow(c(), id, verdict, text, skill, verdictSource, coreVersion));
+    else if (kind === "verdict") push(verdictRow(c(), id, verdict, text, skill, verdictSource, coreVersion, workerVerdict, appVerdict));
     else if (kind === "text") push(textRow(c(), role === "assistant" ? "assistant" : "user", text));
     else return null;
     if (clientInfo) meta.clientInfo = { name: clientInfo.name ?? null, version: clientInfo.version ?? null };

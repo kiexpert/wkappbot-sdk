@@ -1,9 +1,10 @@
 import { decide, HARNESS_CORE_VERSION } from "./harness-core.js";
+import { redact, argsSha256 } from "./session-log.js";
 import { SessionStore, SESSION_MAX_AGE_MS, SESSION_MAX_BYTES, SESSION_ID_RE } from "./bell-session.js";
 import { ChannelCore, CHANNEL_RE, PEER_RE, IDLE_MS, windowAllow } from "./core.js";
 import { Owner } from "./bell.js";
 import { bellFetch } from "./bell-http.js";
-import { StreamHub, STREAM_HEADERS, KEEPALIVE_MS } from "./bell-stream.js";
+import { StreamHub, STREAM_HEADERS, KEEPALIVE_MS, gateFrame } from "./bell-stream.js";
 
 const IP_CONNECT_LIMIT = { limit: 30, windowMs: 60_000 };
 
@@ -50,6 +51,7 @@ export class IpLimiter {
 // The notification bell: one Durable Object per ownerId (the DO is single-threaded: every request and alarm is serialized).
 // Wake adapters send a hint only (eventId), never a body. The PR-comment adapter needs BELL_WAKE_PAT (a fine-grained token that can
 // comment on the wake repo only); without it the wake route is recorded as no_adapter and the receiver polls.
+export const GATE_BUDGET_MS = 1500; // the longest the Worker waits for the app's verdict
 export class OwnerBell {
   constructor(ctx, env) {
     this.ctx = ctx;
@@ -69,6 +71,7 @@ export class OwnerBell {
     };
     this.core = new Owner(ctx.storage, { adapters, setAlarm: ms => ctx.storage.setAlarm(ms) });
     this.hub = new StreamHub();
+    this.gates = new Map(); this.gateBudgetMs = Number(env?.GATE_BUDGET_MS) > 0 ? Number(env.GATE_BUDGET_MS) : GATE_BUDGET_MS;
     this.ticker = null;
   }
   // GET /v1/stream (already authenticated by the Worker): one SSE response per subscription, inbox hints only.
@@ -93,6 +96,7 @@ export class OwnerBell {
       case "create": r = await c.createPairing(a.label, now, a.secretHash, a.scopes); break;
       // MCP session files (bell-session.js): "slog" appends rows, "slist"/"sread" read them. The scope is decided HERE from the stored pairing, never from the caller.
       case "slog": r = { status: 200, body: await this.sessionLog(a, now) }; break;
+      case "gate_response": r = await this.gateResponse(a); break;
       case "sgate": r = { status: 200, body: await this.gate(a, now) }; break;
       case "slist": case "sread": r = await this.sessionRead(a); break;
       case "auth": r = { ok: await c.authenticate(a.pairingId, a.secret) }; break;
@@ -120,6 +124,32 @@ export class OwnerBell {
   }
   // The harness gate: judge the call BEFORE it runs, recording the tool_use row and the verdict row. A recording failure never blocks (fail open);
   // only harness-core's own "block" verdict does.
+  // The app gate: a gate_request frame goes to the owner's pairings holding scope gate.answer that have a stream open (never the caller itself).
+  // Returns null when no app is online (the Worker decides alone, verdictSource=worker), else {answer|null} after at most GATE_BUDGET_MS.
+  async askApp(a, caller, recentRows) {
+    const targets = [];
+    for (const pid of this.hub.subscribed()) if (pid !== a.me.pairingId && (await this.core.scopesOf(pid)).includes("gate.answer")) targets.push(pid);
+    if (!targets.length) return null;
+    const requestId = crypto.randomUUID().replaceAll("-", "");
+    let rows = recentRows.slice(-8); let frame;
+    for (;;) { frame = gateFrame({ requestId, toolUseId: String(a.id), tool: a.tool, args: redact(a.args ?? {}), argsSha256: argsSha256(a.args), caller, recentRows: rows }); if (frame.length <= 12_000 || !rows.length) break; rows = rows.slice(1); }
+    let done; const answered = new Promise(res => { done = res; });
+    this.gates.set(requestId, { targets, done });
+    let timer;
+    try {
+      this.hub.publishFrame(targets, frame);
+      const timeout = new Promise(res => { timer = setTimeout(() => res(null), this.gateBudgetMs); });
+      return { answer: await Promise.race([answered, timeout]) };
+    } finally { clearTimeout(timer); this.gates.delete(requestId); }
+  }
+  // POST /v1/gate/response from the app pairing: only a pairing holding gate.answer, only for a request THIS owner's Worker has pending and addressed to it.
+  async gateResponse(a) {
+    const g = this.gates.get(String(a.requestId || ""));
+    if (!g || !g.targets.includes(a.me.pairingId) || !(await this.core.scopesOf(a.me.pairingId)).includes("gate.answer")) return { status: 404, body: { error: "unknown_request" } };
+    if (!["allow", "warn", "block"].includes(a.verdict)) return { status: 400, body: { error: "invalid_arguments" } };
+    g.done({ verdict: a.verdict, text: String(a.text ?? "").slice(0, 2000), skill: typeof a.skill === "string" ? a.skill.slice(0, 100) : null });
+    return { status: 200, body: { ok: true } };
+  }
   async gate(a, now) {
     let d = { verdict: "allow", text: "", skill: null }, sessionId = null, label = "", recentRows = [];
     // 1. read the context best effort, then JUDGE FIRST in its own try: a storage failure can never skip the guard
@@ -128,12 +158,19 @@ export class OwnerBell {
       const sid = a.header && SESSION_ID_RE.test(a.header) ? a.header : await this.sessions.s.get("sc:" + a.me.pairingId);
       if (sid) recentRows = await this.sessions.recent(a.me.pairingId, sid);
     } catch { /* the guard still runs, with no history */ }
-    try { d = decide({ tool: a.tool, args: a.args, caller: { ownerId: a.me.ownerId ?? null, pairingId: a.me.pairingId, label }, recentRows }) || d; } catch { /* a guard crash fails open */ }
+    const caller = { ownerId: a.me.ownerId ?? null, pairingId: a.me.pairingId, label };
+    try { d = decide({ tool: a.tool, args: a.args, caller, recentRows }) || d; } catch { /* a guard crash fails open */ }
+    // 1b. ask the owner's app (it holds the full local history). It wins only when it ANSWERED IN TIME; otherwise this Worker's own verdict stands.
+    const workerVerdict = d.verdict; let source = "worker", appVerdict = null;
+    try {
+      const asked = await this.askApp(a, caller, recentRows);
+      if (asked) { source = asked.answer ? "app" : "worker-fallback"; if (asked.answer) { appVerdict = asked.answer.verdict; d = asked.answer; } }
+    } catch { /* an app problem falls back to the Worker's verdict */ }
     // 2. record the tool_use row and any verdict, best effort: a recording failure never changes the verdict
     try {
       const first = await this.sessions.record({ me: a.me, label, header: a.header, kind: "use", id: a.id, name: a.tool, args: a.args, claudeSessionId: a.claudeSessionId, claudeToolUseId: a.claudeToolUseId }, now);
       sessionId = first?.sessionId ?? null;
-      if (d.verdict !== "allow") await this.sessions.record({ me: a.me, label, header: a.header, kind: "verdict", id: a.id, verdict: d.verdict, text: d.text, skill: d.skill, verdictSource: "worker", coreVersion: HARNESS_CORE_VERSION }, now);
+      if (d.verdict !== "allow" || source !== "worker") await this.sessions.record({ me: a.me, label, header: a.header, kind: "verdict", id: a.id, verdict: d.verdict, text: d.text, skill: d.skill, verdictSource: source, coreVersion: source === "app" ? undefined : HARNESS_CORE_VERSION, ...(source === "worker" ? {} : { workerVerdict, appVerdict: appVerdict ?? "none" }) }, now);
     } catch { /* recording only */ }
     return { sessionId, verdict: d.verdict, text: d.text, skill: d.skill };
   }

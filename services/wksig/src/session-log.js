@@ -60,7 +60,7 @@ export function toolResultRow(ctx, id, result) {
 }
 export const textRow = (ctx, role, text) => ({ ...base(ctx, role), message: { role, content: [{ type: "text", text: redactString(String(text)) }] } });
 // One guard decision (harness-core) recorded next to the call it judged.
-export const verdictRow = (ctx, id, verdict, text, skill, verdictSource, coreVersion) => ({ ...base(ctx, "system"), subtype: "harness_verdict", toolUseId: String(id), verdict, text: redactString(String(text ?? "")), skill: skill ?? null, ...(verdictSource ? { verdictSource } : {}), ...(coreVersion ? { coreVersion } : {}) });
+export const verdictRow = (ctx, id, verdict, text, skill, verdictSource, coreVersion, workerVerdict, appVerdict) => ({ ...base(ctx, "system"), subtype: "harness_verdict", toolUseId: String(id), verdict, text: redactString(String(text ?? "")), skill: skill ?? null, ...(verdictSource ? { verdictSource } : {}), ...(coreVersion ? { coreVersion } : {}), ...(workerVerdict ? { workerVerdict } : {}), ...(appVerdict ? { appVerdict } : {}) });
 // A body or prompt carried in a call's arguments is also written as a text block (the ciphertext of a bell message stays ciphertext).
 export const bodyText = args => { for (const k of ["text", "prompt", "body", "message"]) if (typeof args?.[k] === "string" && args[k]) return args[k]; return null; };
 

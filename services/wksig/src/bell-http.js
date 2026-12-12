@@ -120,6 +120,10 @@ export async function bellFetch(request, env) {
   const me = await authed(request, env);
   if (!me) return unauthorized();
   if ((path === "/mcp" || path === "/bell/mcp") && method === "POST") return mcp(request, env, me);
+  if (path === "/v1/gate/response" && method === "POST") { // the app's verdict on a pending gate_request; the owner is the token's, so another owner's answer never reaches this owner's Worker
+    const b = await request.json().catch(() => ({}));
+    return out(await ownerCall(env, me.ownerId, "gate_response", { me, requestId: b.requestId, verdict: b.verdict, text: b.text, skill: b.skill }));
+  }
   if ((path === "/v1/sessions" || path.startsWith("/v1/sessions/")) && method === "GET") return sessionsResponse(env, me.ownerId, path.slice("/v1/sessions".length), { me });
   if (path === "/v1/recipients" && method === "GET") return out(await ownerCall(env, me.ownerId, "recipients", { me }));
   if (path === "/v1/events" && method === "POST") {

@@ -61,7 +61,7 @@ export class Owner {
       }
     }
     const pairingId = hex(16), secret = secretHash ? null : b64u(32);
-    const granted = (Array.isArray(scopes) ? scopes : []).filter(x => x === "sessions.read"); // the only scope: read every session of this owner
+    const granted = (Array.isArray(scopes) ? scopes : []).filter(x => x === "sessions.read" || x === "gate.answer"); // sessions.read: read every session of this owner; gate.answer: the owner's app, which answers harness gate requests
     await this.s.put("p:" + pairingId, { pairingId, label: name, tokenHash: secretHash || await sha256Hex(secret), createdAt: now, leaseUntil: 0, wake: null, revoked: false, seq: 0, scopes: granted });
     return { pairingId, secret };
   }

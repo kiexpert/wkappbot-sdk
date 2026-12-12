@@ -46,3 +46,12 @@ Android AppBot writes locally (schema: `src/session-log.js`, pinned by `docs/gui
 ### Harness gate
 
 `tools/call` runs `harness-core` (`src/harness-core.js`, a pure `decide({tool, args, caller, recentRows}) -> {verdict: allow|warn|block, text, skill}`) before the tool runs, with the pairing's recent session rows. `block` returns `isError` with the guard text and the tool does not run; `warn` and `block` are recorded as a `system`/`harness_verdict` row between the `tool_use` and `tool_result` rows. A recording or guard failure never blocks a call. The module in this repo is a stub (allows everything, plus one test-only block rule) until the extracted kih module replaces it.
+
+### App gate (the owner's app judges calls that land on the Worker)
+
+A pairing created with scope `gate.answer` is the owner's **app**. While it holds a `GET /v1/stream` open, every `tools/call` of another pairing of the same owner first sends it a `gate_request` frame (`event: gate`: `requestId`, `toolUseId`, `tool`, redacted `args`, `argsSha256`, `caller`, the last rows of that session). The app runs harness-core with its full local history (its own MCP calls plus the pulled Worker sessions) and answers `POST /v1/gate/response {requestId, verdict: allow|warn|block, text, skill}` with its own Bearer.
+
+- **Budget:** the Worker waits at most `GATE_BUDGET_MS` = 1500 ms (the test prints the measured wait). On timeout, or when no app stream is open, the Worker's own `decide()` stands. No app online means no wait at all.
+- **Rule: the app wins only when it answered in time.** An app `allow` overrides a Worker `block`, and an app `block` overrides a Worker `allow`; a late answer is refused and the Worker's verdict stands.
+- **Row:** the `harness_verdict` row carries `verdictSource` (`app`, `worker-fallback` = an app was asked and did not answer in time, `worker` = no app online) and, when an app was asked, `workerVerdict` and `appVerdict` (`none` when silent).
+- **Isolation:** an answer is accepted only from a pairing of the same owner that holds `gate.answer` and was addressed by that request; another owner's pairing, a pairing without the scope and a stale `requestId` all get 404. The caller itself is never asked about its own calls.
