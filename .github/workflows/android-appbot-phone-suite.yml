@@ -1,4 +1,5 @@
 name: android-appbot-phone-suite
+# NEVER add a run-name that uses inputs.*: a run-name expression is what would show the one-time pairing code on the public run page.
 # Real-phone QA that stores NOTHING (owner decision): every run pairs a brand-new client with the phone through the normal owner-approved OAuth road,
 # which doubles as the new-user pairing test. The single human step is reading the phone's ONE-TIME pairing code (Settings -> pairing) and giving it
 # to this run as the dispatch input below: it works once, is used in the first step and is dead afterwards. No repo secret, no stored token.
