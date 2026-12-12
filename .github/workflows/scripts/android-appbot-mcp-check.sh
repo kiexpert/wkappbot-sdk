@@ -1731,7 +1731,7 @@ INS_KEEP="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dum
 KEEP_OK="$(printf '%s' "$INS_KEEP" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
 import json,sys,re,os
 d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
-assert d["ok"] and d["bytes"]<=b and not d["truncated"], (d["bytes"], b, d["truncated"])
+assert d["ok"] and d["bytes"]<=b and not d["truncated"], {k: v for k, v in d.items() if k not in ("html", "tree")}
 m=re.search(r"data-name=\""+re.escape(t)+r"\"[^>]*data-grap=\"(phone:[^\"]+)\"", h); assert m, "keep target lost"
 assert "elements (lowest score)" in h
 print("ok", d["bytes"], "bytes, kept", d["keptNodes"], "of", d["nodes"])')" || { echo "FAIL: a11y_inspect --keep lost its target or broke the budget"; exit 1; }

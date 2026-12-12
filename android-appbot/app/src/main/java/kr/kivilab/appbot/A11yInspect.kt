@@ -278,7 +278,10 @@ object A11yInspect {
             .put("windowId", cx.win).put("displayId", displayId).put("nodes", totalNodes).put("keptNodes", totalNodes - dropped)
             .put("droppedNodes", dropped).put("fullBytes", fullSize).put("bytes", bytes).put("budget", budget)
             .put("attrLevel", cx.level).put("truncated", bytes > budget)
-        if (terms.isNotEmpty()) res.put("keep", JSONArray(terms))
+        if (terms.isNotEmpty()) {
+            fun cnt(n: Node, f: (Node) -> Boolean): Int { var c = if (f(n)) 1 else 0; for (ch in n.children) c += cnt(ch, f); return c }
+            res.put("keep", JSONArray(terms)).put("matchedNodes", cnt(root) { it.matched }).put("protectedNodes", cnt(root) { it.hasMatch })
+        }
         res.put(if (json) "tree" else "html", if (json) JSONObject(out) else out)
         return res
     }
