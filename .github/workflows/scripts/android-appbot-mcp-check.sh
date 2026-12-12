@@ -808,7 +808,10 @@ assert h['skipAd']['pressCount'] >= 1, h['skipAd']
 print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 "
 # Dot's synthetic background Skip Ad QA: a separate package's foreground fixture, AppBot in the background, three clicks within 2 s each.
+# The debug kakao fixture was uninstalled by the exact-tree proof above; the script needs it again, and it is removed afterwards to leave the state as it was.
+adb install -r "$PLIST_APK" >/dev/null
 bash android-appbot/scripts/verify-background-skip-ad.sh
+adb shell pm uninstall com.kakao.talk >/dev/null
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 1
 dismiss_anr_and_relaunch
