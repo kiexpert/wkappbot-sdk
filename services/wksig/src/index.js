@@ -166,6 +166,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return Response.json({ wksig: true });
+    if (url.pathname === "/health/open-mailbox" && request.method === "GET") {
+      const revision = /^[a-f0-9]{40}$/.test(env.WKSIG_RELEASE_SHA || "") ? env.WKSIG_RELEASE_SHA : null;
+      return Response.json({ openMailbox: 1, revision }, { headers: { "cache-control": "no-store" } });
+    }
     const bell = await bellFetch(request, env);
     if (bell) return bell;
     const m = /^\/c\/([0-9a-f]{32})$/.exec(url.pathname);

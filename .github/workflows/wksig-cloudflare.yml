@@ -84,7 +84,7 @@ jobs:
         if: env.CLOUDFLARE_API_TOKEN != ''
         working-directory: services/wksig
         run: |
-          npx --yes wrangler@4 deploy
+          npx --yes wrangler@4 deploy --var "WKSIG_RELEASE_SHA:$GITHUB_SHA"
           if [ -n "${BELL_ADMIN_KEY:-}" ]; then printf '%s' "$BELL_ADMIN_KEY" | npx --yes wrangler@4 secret put BELL_ADMIN_KEY; else echo "BELL_ADMIN_KEY is not an SDK secret: the bell cannot create pairings on the deployed Worker yet"; fi
           if [ -n "${BELL_WAKE_PAT:-}" ]; then printf '%s' "$BELL_WAKE_PAT" | npx --yes wrangler@4 secret put BELL_WAKE_PAT; fi
       - name: Deployed bell smoke (two pairings, send-to-ack both ways)
@@ -92,7 +92,7 @@ jobs:
         run: BELL_ADMIN_KEY="$BELL_ADMIN_KEY" node services/wksig/test/bell-live-smoke.mjs
       - name: Deployed open mailbox smoke (unpaired sender < 3 s, blocked sender dropped, burst gets 429)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY != ''
-        run: BELL_ADMIN_KEY="$BELL_ADMIN_KEY" node services/wksig/test/open-mailbox-live-smoke.mjs
+        run: WKSIG_EXPECT_SHA="$GITHUB_SHA" node services/wksig/test/open-mailbox-live-smoke.mjs
       - name: Live smoke test (the signaler; runs even when the bell smoke above failed)
         if: ${{ always() && env.CLOUDFLARE_API_TOKEN != '' }}
         run: |

@@ -77,6 +77,11 @@ await test("worker routing: health, bad channel/peer, per-IP limit", async () =>
   };
   const call = (p, ip = "1.1.1.1") => worker.fetch(new Request("https://w" + p, { headers: { "cf-connecting-ip": ip } }), env);
   assert.deepEqual(await (await call("/health")).json(), { wksig: true });
+  const mailboxHealth = await call("/health/open-mailbox");
+  assert.equal(mailboxHealth.headers.get("cache-control"), "no-store");
+  assert.deepEqual(await mailboxHealth.json(), { openMailbox: 1, revision: null });
+  env.WKSIG_RELEASE_SHA = "b".repeat(40);
+  assert.deepEqual(await (await call("/health/open-mailbox")).json(), { openMailbox: 1, revision: env.WKSIG_RELEASE_SHA });
   assert.equal((await call("/c/zzz?peer=alice001")).status, 404);
   const ch = "a".repeat(32);
   assert.equal((await call(`/c/${ch}?peer=A!`)).status, 400);
