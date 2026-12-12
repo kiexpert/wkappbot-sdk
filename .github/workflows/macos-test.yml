@@ -11,6 +11,9 @@ on:
         default: 'main'
   repository_dispatch:
     types: [macos-test]
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/macos-test.yml']
 
 permissions:
   contents: read
