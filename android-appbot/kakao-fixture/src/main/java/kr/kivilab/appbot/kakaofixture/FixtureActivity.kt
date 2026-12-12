@@ -31,7 +31,10 @@ class FixtureActivity : Activity() {
             setContentView(Button(this).apply {
                 id = android.R.id.button1
                 text = "WKAppBot window fixture ready"
-                setOnClickListener { text = "WKAppBot window fixture changed" }
+                setOnClickListener {
+                    text = if (text == "WKAppBot window fixture ready") "WKAppBot window fixture changed"
+                           else "WKAppBot window fixture ready"
+                }
             })
             return
         }
