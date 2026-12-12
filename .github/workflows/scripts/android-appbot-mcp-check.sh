@@ -621,8 +621,9 @@ for n in ET.fromstring(sys.stdin.read()).iter("node"):
 done
 [ -n "$UI_CORE_VERSION" ] || { echo "FAIL: Settings did not render the running core without a button"; exit 1; }
 MCP_CORE_VERSION="$(mcp_tool core_status '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
+# the CLI line may end with " (host API N)"
 MCP_CLI_VERSION="$(mcp_tool wkappbot_cli '{"args":["version"]}')"
-[ "$MCP_CORE_VERSION" = "$UI_CORE_VERSION" ] && [[ "$MCP_CLI_VERSION" == *"; core $UI_CORE_VERSION" ]] || {
+[ "$MCP_CORE_VERSION" = "$UI_CORE_VERSION" ] && [[ "$MCP_CLI_VERSION" == *"; core $UI_CORE_VERSION"* ]] || {
   echo "FAIL: Settings and authenticated MCP disagree about the running core"; exit 1;
 }
 echo "PASS: Settings, core_status, and guarded MCP version agree: $UI_CORE_VERSION"
