@@ -85,7 +85,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: ${{ fromJSON(inputs.core_ref && format('["{0}"]', inputs.core_ref) || '["2317132f192ec592da04c7c2bb2e3ff98f461ff3","5654fd90de83731675eaf181c7e8ed393786aad7"]') }}
+        ref: ${{ fromJSON(inputs.core_ref && format('["{0}"]', inputs.core_ref) || '["84e7c0bb084345f8baf1977af042c4627cb8b619"]') }}
         os: [macos-latest, ubuntu-latest]
         include:
           - { os: macos-latest, rid: osx-arm64 }
