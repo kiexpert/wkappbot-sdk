@@ -15,7 +15,8 @@ export const REQUEST_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const PAIRING_RE = /^[0-9a-f]{32}$/;
 export const OWNER_RE = /^[0-9a-f]{16}$/;
 export const KIND_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-export const WAKE_RE = /^[A-Za-z0-9:\/._~?&=%#@+-]{1,256}$/;
+export const TARGET_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/; // a registered wake target id, never a URL
+export const TARGET_KINDS = ["pr_comment", "sse"];
 const TERMINAL = new Set(["acked", "expired", "failed", "cancelled"]);
 
 const enc = new TextEncoder();
@@ -38,12 +39,11 @@ export function parseToken(header) {
   const m = /^Bearer ([0-9a-f]{16})\.([0-9a-f]{32})\.([A-Za-z0-9_-]{20,64})$/.exec(header || "");
   return m ? { ownerId: m[1], pairingId: m[2], secret: m[3] } : null;
 }
-export const wakeKind = w => (!w ? "poll" : /^https?:\/\/[^ ]*\/pull\//.test(w) ? "pr_comment" : /^https?:/.test(w) ? "sse" : "poll");
 const fail = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
 const ok = (status, body) => ({ status, body });
 
 export class Owner {
-  // adapters: { wake(kind, event, recipient, key) -> {receiptId}, fallback(event, recipient, key) -> {receiptId}, dismiss(event, recipient, key) }
+  // adapters: { wake(kind, event, recipient, key, target) -> {receiptId}, fallback(event, recipient, key) -> {receiptId}, dismiss(event, recipient, key) }
   // setAlarm(ms) must be awaited before send returns 202.
   constructor(storage, { adapters = {}, setAlarm = async () => {} } = {}) { this.s = storage; this.ad = adapters; this.setAlarm = setAlarm; }
 
@@ -52,6 +52,17 @@ export class Owner {
     await this.s.put("p:" + pairingId, { pairingId, label: String(label || "").slice(0, 64), tokenHash: await sha256Hex(secret), createdAt: now, leaseUntil: 0, wake: null, revoked: false, seq: 0 });
     return { pairingId, secret };
   }
+  // Wake targets are registered by the owner (admin): {id, kind, ref}. A pairing's wake argument may only SELECT one of these ids;
+  // the server never sends a request to an address that came from a caller.
+  async registerTarget(id, kind, ref) {
+    if (!TARGET_RE.test(id || "")) return fail(400, "invalid_arguments", { message: "target id: a-z 0-9 _ -, 1-32 characters" });
+    if (!TARGET_KINDS.includes(kind)) return fail(400, "invalid_arguments", { message: "kind must be pr_comment or sse" });
+    if (kind === "pr_comment" && !/^[\w.-]+\/[\w.-]+#\d+$/.test(ref || "")) return fail(400, "invalid_arguments", { message: "pr_comment ref must be owner/repo#number" });
+    await this.s.put("t:" + id, { id, kind, ref: ref || null });
+    return ok(200, { ok: true, id, kind });
+  }
+  async target(id) { return id ? (await this.s.get("t:" + id)) || null : null; }
+  async wakeKindOf(p) { const t = await this.target(p.wake); return t ? t.kind : "poll"; }
   async pairing(id) { return (await this.s.get("p:" + id)) || null; }
   async authenticate(pairingId, secret) {
     const p = await this.pairing(pairingId);
@@ -84,7 +95,7 @@ export class Owner {
     for (const [, p] of await this.s.list({ prefix: "p:" })) {
       if (p.pairingId === me.pairingId || p.revoked) continue;
       const ready = p.leaseUntil > now;
-      out.push({ pairingId: p.pairingId, name: p.label, registered: true, receivable: ready, state: ready ? "ready" : "paired_offline", wake: ready ? wakeKind(p.wake) : "paired_offline" });
+      out.push({ pairingId: p.pairingId, name: p.label, registered: true, receivable: ready, state: ready ? "ready" : "paired_offline", wake: ready ? await this.wakeKindOf(p) : "paired_offline" });
     }
     return ok(200, { recipients: out });
   }
@@ -115,7 +126,7 @@ export class Owner {
     to.seq += 1; await this.s.put("p:" + toId, to);
     const from = await this.pairing(me.pairingId);
     const eventId = hex(12);
-    const kindOfWake = wakeKind(to.wake);
+    const kindOfWake = await this.wakeKindOf(to);
     const wantsWake = to.leaseUntil > now && (kindOfWake === "pr_comment" || kindOfWake === "sse");
     const event = {
       version: 1, eventId, requestId, from: me.pairingId, fromLabel: from.label, to: toId, kind, d, seq: to.seq,
@@ -132,7 +143,7 @@ export class Owner {
 
   // GET /v1/inbox: listing a page is not an ACK. It renews the presence lease (the first call registers the session as ready).
   async inbox(me, { cursor = 0, limit = 16, wake } = {}, now) {
-    if (wake !== undefined && wake !== null && !WAKE_RE.test(wake)) return fail(400, "invalid_arguments", { message: "wake must be a URL-like string of at most 256 characters without spaces" });
+    if (wake !== undefined && wake !== null && !(TARGET_RE.test(wake) && await this.target(wake))) return fail(400, "unknown_target", { message: "wake must be the id of a wake target the owner registered" });
     const p = await this.pairing(me.pairingId);
     p.leaseUntil = now + LEASE_MS;
     if (wake !== undefined) p.wake = wake;
@@ -209,7 +220,8 @@ export class Owner {
         e.wake.attempts.push(attempt); e.wake.nextAttemptAt = null;
         await this.s.put(key, e); // the attempt is recorded BEFORE the adapter runs: a restart never repeats attempt n
         try {
-          const r = await this.ad.wake?.(e.wake.kind, e, await this.pairing(e.to), `${e.eventId}:wake:${n}`);
+          const rcp = await this.pairing(e.to);
+          const r = await this.ad.wake?.(e.wake.kind, e, rcp, `${e.eventId}:wake:${n}`, await this.target(rcp?.wake));
           if (r?.receiptId) { attempt.ok = true; e.wake.receiptId = r.receiptId; e.wake.state = "sent"; if (e.state === "accepted") e.state = "attempted"; }
           else { attempt.ok = true; e.wake.state = "no_adapter"; }
         } catch {

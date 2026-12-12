@@ -27,13 +27,15 @@ async function world(labels, adapterOpts = {}) {
   };
   const owner = new Owner(st, { adapters, setAlarm: ms => st.setAlarm(ms) });
   const who = {};
+  await owner.registerTarget("claude-pr", "pr_comment", "example-org/wake-repo#9");
+  await owner.registerTarget("phone-sse", "sse", null);
   for (const label of labels) { const p = await owner.createPairing(label, T0); who[label] = { ...p, me: { pairingId: p.pairingId } }; }
   return { st, log, owner, who, again: () => new Owner(st, { adapters, setAlarm: ms => st.setAlarm(ms) }) };
 }
 
 await test("send returns 202 only after the event, its route state and the alarm are stored", async () => {
   const { st, owner, who: { A, B } } = await world(["A", "B"]);
-  await owner.inbox(B.me, { wake: "https://github.com/o/r/pull/9" }, T0);
+  await owner.inbox(B.me, { wake: "claude-pr" }, T0);
   st.alarm = null;
   const r = await owner.send(A.me, ev(B.pairingId, "r1"), T0 + 1);
   assert.equal(r.status, 202);
@@ -71,7 +73,7 @@ await test("the sender comes from the token: from, ownerId, url and command fiel
 });
 await test("listing the inbox is not an ACK; three separate evidence records: wake, receive, ack", async () => {
   const { owner, who: { A, B } } = await world(["A", "B"]);
-  await owner.inbox(B.me, { wake: "https://github.com/o/r/pull/9" }, T0);
+  await owner.inbox(B.me, { wake: "claude-pr" }, T0);
   const s = await owner.send(A.me, ev(B.pairingId, "e1"), T0 + 10);
   await owner.alarm(T0 + 10);                                           // the wake attempt runs
   let st = (await owner.getEvent(A.me, s.body.eventId, T0)).body;
@@ -87,17 +89,22 @@ await test("registration by the call itself: the first inbox call makes a pairin
   const { owner, who: { A, B } } = await world(["A", "B"]);
   let r = (await owner.recipients(A.me, T0)).body.recipients[0];
   assert.deepEqual([r.name, r.registered, r.receivable, r.state], ["B", true, false, "paired_offline"]);
-  await owner.inbox(B.me, { wake: "https://example.org/sse/b" }, T0 + 1000);
+  await owner.inbox(B.me, { wake: "phone-sse" }, T0 + 1000);
   r = (await owner.recipients(A.me, T0 + 2000)).body.recipients[0];
   assert.deepEqual([r.receivable, r.state, r.wake], [true, "ready", "sse"]);
   assert.equal((await owner.recipients(A.me, T0 + 1000 + LEASE_MS - 1)).body.recipients[0].state, "ready");
   r = (await owner.recipients(A.me, T0 + 1000 + LEASE_MS + 1)).body.recipients[0];
   assert.deepEqual([r.registered, r.receivable, r.state, r.wake], [true, false, "paired_offline", "paired_offline"]);
   assert.equal((await owner.inbox(B.me, { wake: "has spaces {x}" }, T0)).status, 400);
+  const url = await owner.inbox(B.me, { wake: "https://evil.example/hook" }, T0); // a URL is never accepted: only a registered target id
+  assert.equal(url.status, 400); assert.equal(url.body.error, "unknown_target");
+  assert.equal((await owner.inbox(B.me, { wake: "not-registered" }, T0)).body.error, "unknown_target");
+  assert.equal((await owner.registerTarget("bad id", "sse", null)).status, 400);
+  assert.equal((await owner.registerTarget("t1", "pr_comment", "https://github.com/o/r/pull/9")).status, 400); // owner/repo#number only
 });
 await test("wake attempts are idempotent and bounded: a failing adapter backs off and ends failed; a Worker restart does not repeat an attempt", async () => {
   const { st, log, owner, again, who: { A, B } } = await world(["A", "B"], { wakeFails: true });
-  await owner.inbox(B.me, { wake: "https://github.com/o/r/pull/9" }, T0);
+  await owner.inbox(B.me, { wake: "claude-pr" }, T0);
   const s = await owner.send(A.me, ev(B.pairingId, "w1"), T0 + 1);
   let t = T0 + 1;
   for (let i = 0; i < 8; i++) { const r = await again().alarm(t); if (r.nextAt === null || r.nextAt > T0 + 600_000) break; t = Math.max(t, r.nextAt); }
@@ -185,7 +192,10 @@ await test("HTTP and MCP: /v1 and the notify_* wrappers are one-to-one, errors c
   const h = t => ({ authorization: "Bearer " + t });
   assert.equal((await call("/v1/recipients")).status, 401);
   assert.equal((await call("/v1/recipients", { headers: h(a.token + "x") })).status, 401);
-  await call("/v1/inbox?wake=" + encodeURIComponent("https://example.org/sse/b"), { headers: h(b.token) });
+  const tg = await call("/v1/admin/targets", { method: "POST", headers: { "x-bell-admin": "admin-key-for-test" }, body: JSON.stringify({ ownerId: a.ownerId, id: "phone-sse", kind: "sse" }) });
+  assert.equal(tg.status, 200);
+  assert.equal((await call("/v1/inbox?wake=" + encodeURIComponent("https://example.org/sse/b"), { headers: h(b.token) })).status, 400); // a URL is never a wake target
+  await call("/v1/inbox?wake=phone-sse", { headers: h(b.token) });
   const rec = await (await call("/v1/recipients", { headers: h(a.token) })).json();
   assert.equal(rec.recipients[0].state, "ready");
   const sent = await call("/v1/events", { method: "POST", headers: h(a.token), body: JSON.stringify(ev(b.pairingId, "h1")) });

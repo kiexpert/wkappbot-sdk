@@ -18,9 +18,11 @@ assert.equal((await (await fetch(BASE + "/health")).json()).wksig, true); ok("he
 assert.equal((await fetch(BASE + "/v1/admin/pairings", { method: "POST", headers: { "x-bell-admin": "wrong" }, body: "{}" })).status, 401); ok("pairing creation needs the admin key");
 assert.equal((await fetch(BASE + "/v1/recipients")).status, 401); ok("/v1 without a token is 401");
 const A = await mk("A"), B = await mk("B", A.ownerId), C = await mk("C"); // C belongs to ANOTHER owner
+const tg = await fetch(BASE + "/v1/admin/targets", { method: "POST", headers: { "x-bell-admin": ADMIN, "content-type": "application/json" }, body: JSON.stringify({ ownerId: A.ownerId, id: "phone-sse", kind: "sse" }) }); assert.equal(tg.status, 200); ok("the owner registers a wake target");
 const rec0 = await (await fetch(BASE + "/v1/recipients", { headers: h(A.token) })).json();
 assert.deepEqual(rec0.recipients.map(x => [x.name, x.state, x.registered]), [["B", "paired_offline", true]]); ok("recipients: B is registered but paired_offline; the other owner's C is invisible");
-const first = await (await fetch(BASE + "/v1/inbox?wake=" + encodeURIComponent("https://example.invalid/sse/b"), { headers: h(B.token) })).json();
+assert.equal((await fetch(BASE + "/v1/inbox?wake=" + encodeURIComponent("https://example.invalid/sse/b"), { headers: h(B.token) })).status, 400); ok("a wake URL is refused; only a registered target id is accepted");
+const first = await (await fetch(BASE + "/v1/inbox?wake=phone-sse", { headers: h(B.token) })).json();
 assert.equal(first.registered, true);
 const rec1 = await (await fetch(BASE + "/v1/recipients", { headers: h(A.token) })).json();
 assert.equal(rec1.recipients[0].state, "ready"); assert.equal(rec1.recipients[0].wake, "sse"); ok("the first inbox call registers B: ready, wake sse");

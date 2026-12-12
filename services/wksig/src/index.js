@@ -51,9 +51,10 @@ export class OwnerBell {
   constructor(ctx, env) {
     this.ctx = ctx;
     const adapters = {
-      async wake(kind, event, recipient, key) {
-        if (kind !== "pr_comment" || !env.BELL_WAKE_PAT) return null;
-        const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(recipient?.wake || "");
+      async wake(kind, event, recipient, key, target) {
+        // only a REGISTERED target is ever contacted; the repo and PR come from the owner's registration, never from a caller
+        if (kind !== "pr_comment" || !env.BELL_WAKE_PAT || !target || target.kind !== "pr_comment") return null;
+        const m = /^([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(target.ref || "");
         if (!m) return null;
         const r = await fetch(`https://api.github.com/repos/${m[1]}/${m[2]}/issues/${m[3]}/comments`, {
           method: "POST", headers: { authorization: `Bearer ${env.BELL_WAKE_PAT}`, "user-agent": "wksig-bell", accept: "application/vnd.github+json" },
@@ -74,6 +75,7 @@ export class OwnerBell {
       case "create": r = await c.createPairing(a.label, now); break;
       case "auth": r = { ok: await c.authenticate(a.pairingId, a.secret) }; break;
       case "revoke": r = await c.revoke(a.pairingId, now); break;
+      case "target": r = await c.registerTarget(a.id, a.kind, a.ref); break;
       case "recipients": r = await c.recipients(a.me, now); break;
       case "send": r = await c.send(a.me, a.body, now); break;
       case "inbox": r = await c.inbox(a.me, a.q || {}, now); break;

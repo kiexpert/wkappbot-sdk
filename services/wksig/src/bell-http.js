@@ -8,7 +8,7 @@ const out = r => json(r.body, r.status, r.status === 429 ? { "retry-after": Stri
 export const TOOLS = [
   ["notify_recipients", "List the other AIs of this owner: ready (listening) or paired_offline, with how each wakes. (GET /v1/recipients)", {}, []],
   ["notify_send", "Send one ciphertext message (text = base64url-style ciphertext) to exactly one recipient. Retry-safe by requestId. (POST /v1/events)", { recipientId: { type: "string" }, text: { type: "string" }, requestId: { type: "string" }, kind: { type: "string" }, expiresInSeconds: { type: "integer" } }, ["recipientId", "text", "requestId"]],
-  ["notify_receive", "Fetch your inbox page. The first call registers you as a live recipient; every call renews a 45 s presence lease. Optional wake: a PR URL or SSE endpoint. Listing is not an ACK. (GET /v1/inbox)", { cursor: { type: "integer" }, max: { type: "integer" }, wake: { type: "string" } }, []],
+  ["notify_receive", "Fetch your inbox page. The first call registers you as a live recipient; every call renews a 45 s presence lease. Optional wake: the id of a wake target the owner registered (never a URL). Listing is not an ACK. (GET /v1/inbox)", { cursor: { type: "integer" }, max: { type: "integer" }, wake: { type: "string" } }, []],
   ["notify_ack", "Acknowledge an event (idempotent). Not 'read', not 'done'. (POST /v1/events/{eventId}/ack)", { eventId: { type: "string" } }, ["eventId"]],
   ["notify_status", "Route states and the three evidence records of an event you sent. (GET /v1/events/{eventId})", { eventId: { type: "string" } }, ["eventId"]],
 ].map(([name, description, properties, required]) => ({ name, description, inputSchema: { type: "object", properties, required }, annotations: { readOnlyHint: name === "notify_recipients" || name === "notify_status" } }));
@@ -71,6 +71,12 @@ export async function bellFetch(request, env) {
     const ownerId = OWNER_RE.test(b.ownerId || "") ? b.ownerId : newOwnerId();
     const r = await ownerCall(env, ownerId, "create", { label: b.label });
     return json({ ownerId, pairingId: r.pairingId, token: `${ownerId}.${r.pairingId}.${r.secret}`, label: String(b.label || "") }, 201);
+  }
+  if (path === "/v1/admin/targets" && method === "POST") { // register a wake target: {ownerId, id, kind: pr_comment|sse, ref: "owner/repo#number"}
+    if (!(await adminOk(request, env))) return unauthorized();
+    const b = await request.json().catch(() => ({}));
+    if (!OWNER_RE.test(b.ownerId || "")) return json({ error: "invalid_arguments" }, 400);
+    return out(await ownerCall(env, b.ownerId, "target", { id: b.id, kind: b.kind, ref: b.ref }));
   }
   if (path === "/v1/admin/revoke" && method === "POST") {
     if (!(await adminOk(request, env))) return unauthorized();
