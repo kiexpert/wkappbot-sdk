@@ -167,7 +167,7 @@ object BrowserController {
         check(humanReason == null) { "이미 사용자가 브라우저를 조작 중이에요." }
         openDefaultIfUnused(ctx)
         val label = reason.take(160).ifBlank { "직접 조작" }
-        if (!touchToTakeover) takeOver(label)
+        if (!touchToTakeover) takeOver(label, explicit = true)
         try {
             val intent = Intent(ctx, BrowserActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -182,8 +182,17 @@ object BrowserController {
         else "직접 조작을 요청했어요. 완료를 누르면 앱봇이 이어서 조작해요."
     }
 
-    internal fun takeOver(reason: String) = onMain {
-        if (ownership.takeOver(reason)) updateDebugging()
+    internal fun takeOver(reason: String, explicit: Boolean = false) = onMain {
+        if (ownership.takeOver(reason, explicit)) updateDebugging()
+    }
+
+    /** Called for a real activity focus transition, not IME or window-overlay focus. */
+    internal fun appLostFocus(activity: android.app.Activity) = onMain {
+        if (activity.isChangingConfigurations) return@onMain
+        val power = activity.getSystemService(android.os.PowerManager::class.java)
+        val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
+        if (power?.isInteractive != true || keyguard?.isKeyguardLocked != false) return@onMain
+        if (ownership.releaseTouchOnAppSwitch()) updateDebugging()
     }
 
     fun humanDone() = onMain {

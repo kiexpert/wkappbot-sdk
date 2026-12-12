@@ -7,9 +7,12 @@ internal class BrowserOwnership {
     var epoch: Long = 0
         private set
 
-    fun takeOver(reason: String): Boolean {
+    private var explicitHandoff = false
+
+    fun takeOver(reason: String, explicit: Boolean = false): Boolean {
         if (ownerReason != null) return false
         ++epoch
+        explicitHandoff = explicit
         ownerReason = reason
         return true
     }
@@ -17,9 +20,12 @@ internal class BrowserOwnership {
     fun resumeAgent(): Boolean {
         if (ownerReason == null) return false
         ++epoch
+        explicitHandoff = false
         ownerReason = null
         return true
     }
+
+    fun releaseTouchOnAppSwitch(): Boolean = !explicitHandoff && resumeAgent()
 
     fun accepts(startedAt: Long): Boolean = ownerReason == null && epoch == startedAt
 }
