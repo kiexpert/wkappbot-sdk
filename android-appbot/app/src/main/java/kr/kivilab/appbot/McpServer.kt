@@ -492,6 +492,7 @@ class McpServer : Service() {
                 val params = req.optJSONObject("params") ?: JSONObject()
                 val name = params.optString("name")
                 val args = params.optJSONObject("arguments") ?: JSONObject()
+                val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
                 val rawArgs = args.opt("args")
@@ -502,6 +503,7 @@ class McpServer : Service() {
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
                     else callTool(name, args, ownerGitOAuth, SessionLog.ownerKey(token))
+                if (budget != null) OutputBudget.apply(budget, r) { CoreHost.budget(applicationContext, it) }
                 lastToolCallError = if (r.optBoolean("isError", false)) {
                     r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
                 } else null
@@ -549,6 +551,7 @@ class McpServer : Service() {
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SessionTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             A11yLlmTools.extendSchemas(arr)
+            OutputBudget.extendSchemas(arr)
             A11yLlmTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) }
             return AiNotificationTools.addTools(arr)
         } }

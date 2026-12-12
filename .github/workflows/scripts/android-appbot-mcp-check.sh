@@ -1445,6 +1445,36 @@ assert first["truncated"] is True and len(first["text"].encode()) <= 262144 and 
 print("saf_read pages: %d chunks, %d bytes, sha256 equal to the pushed file" % (calls, len(got)))
 PYBIG
 echo "PASS: saf_read offset/length reads a whole 700 KB file in odd-sized chunks without splitting a character"
+
+# Output budget (owner order): every read tool result is bounded by the core's output stage; keep terms survive, the cut is marked.
+BUD_SAF="$(mcp_tool saf_read '{"label":"documents","path":"saf-big.txt","budget":1000,"keep":["end"]}')"
+BUD_DEF="$(mcp_tool saf_read '{"label":"documents","path":"saf-big.txt"}')"
+BUD_TREE="$(mcp_tool a11y_tree '{"budget":1000}')"
+BUD_FULL="$(mcp_tool a11y_tree '{"budget":60000}')"
+SAF_BIG_JSON="$BUD_SAF" SAF_DEF_JSON="$BUD_DEF" TREE_JSON="$BUD_TREE" TREE_FULL_JSON="$BUD_FULL" python3 - <<'PYBUD'
+import json, os
+def text(env):
+    r = json.loads(os.environ[env])["result"]
+    assert r["isError"] is False, (env, r)
+    return r["content"][0]["text"]
+ALLOW = 240
+saf = text("SAF_BIG_JSON")
+assert len(saf.encode()) <= 1000 + ALLOW, ("saf_read budget 1000 returned", len(saf.encode()))
+o = json.loads(saf)  # a JSON result stays JSON
+assert "_budget" in o and o["_budget"]["cut"]["strings"] >= 1, o
+assert "end" in o["text"], "keep term lost"
+d = text("SAF_DEF_JSON")
+assert len(d.encode()) <= 6000 + ALLOW, ("default budget 6000 not applied", len(d.encode()))
+assert "…[+" in d or "_budget" in d, "default read of a 700 KB file was not marked as cut"
+tree = text("TREE_JSON")
+assert len(tree.encode()) <= 1000 + ALLOW, ("a11y_tree budget 1000 returned", len(tree.encode()))
+full = text("TREE_FULL_JSON")
+print("budget: saf_read %dB (limit 1000), saf_read default %dB (limit 6000), a11y_tree %dB (limit 1000) vs full %dB" % (len(saf.encode()), len(d.encode()), len(tree.encode()), len(full.encode())))
+assert len(full.encode()) >= len(tree.encode())
+if len(full.encode()) > 1000 + ALLOW:
+    assert "dropped" in tree or "_budget" in tree or "budget" in tree, "a11y_tree was cut without a marker"
+PYBUD
+echo "PASS: read tools honour budget (1000 and the 6000 default), keep terms survive, a cut is marked and JSON stays JSON"
 PERM_OUT="$(mcp_tool perm_status '{}')"
 printf '%s' "$PERM_OUT" | grep -q '"notifications"' || { echo "FAIL: perm_status lacks notifications: $PERM_OUT"; exit 1; }
 echo "PASS: perm_status lists runtime permissions"
