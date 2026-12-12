@@ -61,6 +61,7 @@ internal fun AiNotificationsScreen(onBack: () -> Unit) {
     }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
             AiNotificationCard(draft)
+            WkSigPreviewCard()
         }
     }
 }
