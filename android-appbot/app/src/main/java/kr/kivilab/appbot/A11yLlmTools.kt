@@ -66,11 +66,13 @@ object A11yLlmTools {
             JSONObject().put("maxEdge", i("Long edge in pixels, 64..1280, default 1280"))
                 .put("displayId", i("Display to capture (default 0, the phone screen; DeX/external displays have other ids)"))
                 .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows); its display is used"))),
+        Triple("a11y_inspect", "Render one window as an HTML page that looks like the screen (or the same pruned JSON): each kept node is an absolutely positioned element with its facts in data-* attributes (data-name, data-aid, data-role, data-state, data-grap = phone:<package>/<ref>, data-win, data-display). keep steers which nodes survive the byte budget; the lowest-scored subtrees go first, each leaving one marker comment.",
+            target().also { t -> A11yInspect.PROPS.keys().forEach { k -> if (!t.has(k)) t.put(k, A11yInspect.PROPS.get(k)) } }),
         Triple("ime_action", "Press the focused input's IME action (search / send / done) with ACTION_IME_ENTER (Android 11+). Returns the settled screen change.", JSONObject())
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
     val DESTRUCTIVE: Set<String> = setOf("a11y_tap", "a11y_long_press", "a11y_swipe", "a11y_scroll_to", "ime_action")
-    val READ_ONLY: Set<String> = setOf("a11y_snapshot", "a11y_wait", "a11y_screenshot")
+    val READ_ONLY: Set<String> = setOf("a11y_snapshot", "a11y_wait", "a11y_screenshot", "a11y_inspect")
 
     /** New optional arguments added to the core's own tools (schema only; the core still answers calls that lack them). */
     private val EXTENDED_PROPS: Map<String, JSONObject> = mapOf(
@@ -125,7 +127,7 @@ object A11yLlmTools {
      * that is not AppBot's own, on [displayId] when given or on any display. Never just the focused window, so an
      * unfocused DeX / split / freeform window is reachable.
      */
-    private fun resolveRoot(svc: AppBotA11yService, pkg: String?, windowId: Int?, displayId: Int? = null): AccessibilityNodeInfo? {
+    internal fun resolveRoot(svc: AppBotA11yService, pkg: String?, windowId: Int?, displayId: Int? = null): AccessibilityNodeInfo? {
         if (windowId != null) {
             for (w in svc.allWindows()) if (w.id == windowId) return if (displayId == null || svc.displayOf(w) == displayId) w.root else null
             return null
@@ -728,6 +730,7 @@ object A11yLlmTools {
         return try {
             when (name) {
                 "a11y_snapshot" -> snapshot(svc, a, true)
+                "a11y_inspect" -> A11yInspect.run(svc, a)
                 "a11y_tree" -> snapshot(svc, a, a.optBoolean("compact", false))
                 "a11y_find" -> find(svc, a)
                 "a11y_click" -> click(svc, a)

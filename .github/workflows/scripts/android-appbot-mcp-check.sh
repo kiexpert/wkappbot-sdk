@@ -337,8 +337,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "44" ] || { echo "FAIL: expected 44 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_long_press,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "45" ] || { echo "FAIL: expected 45 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_find,a11y_inspect,a11y_long_press,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -361,7 +361,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","app_list"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list"))
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
     if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent"):
@@ -372,7 +372,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 44 MCP tools advertise required security annotations")
+print("PASS: all 45 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -1714,6 +1714,44 @@ import json,sys
 t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
 for n in ("a11y_snapshot","a11y_tap","a11y_long_press","a11y_swipe","a11y_wait","a11y_scroll_to","a11y_screenshot","ime_action"): assert n in t, n
 assert t["a11y_snapshot"]["annotations"]["readOnlyHint"] is True and t["a11y_tap"]["annotations"]["destructiveHint"] is True' "tools/list lacks the new tools or their annotations"
+# a11y_inspect: the window as an HTML page; --keep steers which nodes survive the byte budget
+INS_FULL="$(mcp_tool a11y_inspect "{\"package\":\"$SET_PKG\",\"budget\":60000}")"
+printf '%s' "$INS_FULL" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["format"]=="html" and d["html"].startswith("<!doctype html>") and "<style>" in d["html"] and re.search(r"data-grap=\"phone:com.android.settings/0\"", d["html"]), d.get("error")' "a11y_inspect html is not a page with the shared style block and phone: grap"
+INS_BYTES="$(printf '%s' "$INS_FULL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["bytes"])')"
+INS_BUDGET=$(( INS_BYTES / 2 )); [ "$INS_BUDGET" -lt 4000 ] || INS_BUDGET=3900; [ "$INS_BUDGET" -ge 400 ] || INS_BUDGET=400
+# the target: the LAST clickable, named node of the full page (the lowest on screen, the first to go without --keep)
+INS_TARGET="$(printf '%s' "$INS_FULL" | python3 -c '
+import json,sys,re
+h=json.load(sys.stdin)["html"]
+c=[m for m in re.finditer(r"<[a-z]+ class=\"[^\"]*\" data-name=\"([^\"]+)\"[^>]*data-state=\"([^\"]*)\"", h) if "clickable" in m.group(2) and len(m.group(1))>2 and re.fullmatch(r"[A-Za-z0-9 ,.-]+", m.group(1))]
+print(c[-1].group(1))')"
+echo "a11y_inspect: full $INS_BYTES bytes, budget $INS_BUDGET, keep target \"$INS_TARGET\""
+INS_KEEP="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dumps({"package":sys.argv[1],"budget":int(sys.argv[2]),"keep":sys.argv[3]}))' "$SET_PKG" "$INS_BUDGET" "$INS_TARGET")")"
+KEEP_OK="$(printf '%s' "$INS_KEEP" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
+import json,sys,re,os
+d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
+assert d["ok"] and d["bytes"]<=b and not d["truncated"], (d["bytes"], b, d["truncated"])
+m=re.search(r"data-name=\""+re.escape(t)+r"\"[^>]*data-grap=\"(phone:[^\"]+)\"", h); assert m, "keep target lost"
+assert "elements (lowest score)" in h
+print("ok", d["bytes"], "bytes, kept", d["keptNodes"], "of", d["nodes"])')" || { echo "FAIL: a11y_inspect --keep lost its target or broke the budget"; exit 1; }
+echo "a11y_inspect with keep: $KEEP_OK"
+INS_NO="$(mcp_tool a11y_inspect "{\"package\":\"$SET_PKG\",\"budget\":$INS_BUDGET}")"
+printf '%s' "$INS_NO" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
+import json,sys,re,os
+d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
+assert d["ok"] and d["bytes"]<=b, d["bytes"]
+assert ("data-name=\""+t+"\"") not in h, "the same budget without keep must drop the target"
+print("a11y_inspect without keep dropped", repr(t), "at", d["bytes"], "bytes")' || { echo "FAIL: without --keep the same budget did not drop the target"; exit 1; }
+INS_JSON="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dumps({"package":sys.argv[1],"budget":int(sys.argv[2]),"keep":sys.argv[3],"format":"json"}))' "$SET_PKG" "$INS_BUDGET" "$INS_TARGET")")"
+printf '%s' "$INS_JSON" | INS_T="$INS_TARGET" python3 -c '
+import json,sys,os
+d=json.load(sys.stdin); assert d["ok"] and d["format"]=="json", d
+def walk(n):
+    yield n
+    for c in n.get("children",[]): yield from walk(c)
+names=[n.get("name") for n in walk(d["tree"]) if "name" in n]
+assert os.environ["INS_T"] in names, "json tree lost the keep target"' || { echo "FAIL: a11y_inspect json does not apply the same pruning"; exit 1; }
+echo "PASS: a11y_inspect html page, keep survives the budget, same budget without keep drops it, json is pruned the same way"
 # window / display targets (PC parity): every verb takes package, windowId or displayId, never only the focused window
 DT="$(mcp_tool a11y_snapshot "{\"displayId\":0,\"package\":\"$SET_PKG\"}")"
 printf '%s' "$DT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings" and isinstance(d["windowId"],int), d' "snapshot by displayId+package did not read Settings"
