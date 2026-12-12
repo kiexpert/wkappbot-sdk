@@ -1274,6 +1274,8 @@ dismiss_anr_and_relaunch
 # The MCP update proof also leaves the notification shade open (its confirmation lives there; identical 17.8 KB dumps, swipes change nothing): collapse it first.
 # `cmd statusbar collapse` alone left the NotificationShade focused on the CI image (diagnostics dump of run 49029128449): collapse, then Home (closes any shade or quick-settings panel), then bring the app back.
 adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
+adb shell input keyevent KEYCODE_BACK
 adb shell input keyevent KEYCODE_HOME
 sleep 2
 adb shell am start -n $PKG/$NS.MainActivity
@@ -1303,7 +1305,7 @@ for n in ET.parse('ui.xml').iter('node'):
   adb shell input swipe 540 "$UPD_FROM" 540 "$UPD_TO" 300
   sleep 1
 done
-[ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; echo "-- diagnostics: focused window and visible resource ids on the last dump"; adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true; grep -o 'package="[^"]*"' ui.xml | sort | uniq -c | sort -rn | head -3; grep -o 'resource-id="[^"]*"' ui.xml | sort -u | head -40; exit 1; }
+[ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; echo "-- diagnostics: focused window and visible resource ids on the last dump"; adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true; grep -o 'package="[^"]*"' ui.xml | sort | uniq -c | sort -rn | head -3; echo "-- visible texts:"; python3 -c "import xml.etree.ElementTree as ET; print([n.get('text') for n in ET.parse('ui.xml').iter('node') if n.get('text')][:25])" || true; grep -o 'resource-id="[^"]*"' ui.xml | sort -u | head -40; exit 1; }
 echo "PASS: settings_update_install_button is enabled once a newer release is known"
 
 INSTALLED_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
