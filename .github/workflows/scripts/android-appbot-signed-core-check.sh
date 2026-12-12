@@ -53,11 +53,15 @@ verify_debug_inspector() {
   }
   find_inspect() {
     local id="$1" direction="$2" coords
-    for _ in {1..8}; do
-      snapshot
-      coords="$(location_for "$id")"
-      if [[ -n "$coords" ]]; then adb shell input tap $coords; return 0; fi
-      inspect_swipe "$direction"
+    # Settings grew (Git, window capture, tabs...): scroll up to 24 times the asked way, then the opposite way, before giving up.
+    local other=down; [[ "$direction" == down ]] && other=up
+    for dir in "$direction" "$other"; do
+      for _ in {1..24}; do
+        snapshot
+        coords="$(location_for "$id")"
+        if [[ -n "$coords" ]]; then adb shell input tap $coords; return 0; fi
+        inspect_swipe "$dir"
+      done
     done
     echo "FAIL: Inspector control did not become visible: $id" >&2
     all_ids
