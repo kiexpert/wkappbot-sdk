@@ -1730,15 +1730,17 @@ INS_BUDGET=6000; [ "$INS_BYTES" -gt 9000 ] || { echo "FAIL: the full a11y_inspec
 INS_TARGET="$(printf '%s' "$INS_FULL" | python3 -c '
 import json,sys,re,html
 h=json.load(sys.stdin)["html"]
-c=[m for m in re.finditer(r"<[a-z]+ class=\"[^\"]*\" data-name=\"([^\"]+)\"[^>]*data-state=\"([^\"]*)\"", h) if "clickable" in m.group(2) and len(m.group(1))>2 and not re.search(r"[&;,]", m.group(1))]
-print(html.unescape(c[-1].group(1)))')"
+# the LAST named label of the page: lowest on screen, so the first to go without --keep
+c=[m.group(1) for m in re.finditer(r"data-name=\"([^\"]+)\"", h) if len(m.group(1))>2 and not re.search(r"[;,]|_", html.unescape(m.group(1)))]
+print(html.unescape(c[-1]))')"
 echo "a11y_inspect: full $INS_BYTES bytes, budget $INS_BUDGET, keep target \"$INS_TARGET\""
 INS_KEEP="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dumps({"package":sys.argv[1],"budget":int(sys.argv[2]),"keep":sys.argv[3]}))' "$SET_PKG" "$INS_BUDGET" "$INS_TARGET")")"
 KEEP_OK="$(printf '%s' "$INS_KEEP" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
 import json,sys,re,os
 d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
 assert d["ok"] and d["bytes"]<=b and not d["truncated"], {k: v for k, v in d.items() if k not in ("html", "tree")}
-m=re.search(r"data-name=\""+re.escape(t)+r"\"[^>]*data-grap=\"(phone:[^\"]+)\"", h); assert m, "keep target lost"
+te=t.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace(chr(34),"&quot;")
+m=re.search(r"data-name=\""+re.escape(te)+r"\"[^>]*data-grap=\"(phone:[^\"]+)\"", h); assert m, "keep target lost"
 assert "elements (lowest score)" in h
 print("ok", d["bytes"], "bytes, kept", d["keptNodes"], "of", d["nodes"])')" || { echo "FAIL: a11y_inspect --keep lost its target or broke the budget"; exit 1; }
 echo "a11y_inspect with keep: $KEEP_OK"
@@ -1747,7 +1749,8 @@ printf '%s' "$INS_NO" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
 import json,sys,re,os
 d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
 assert d["ok"] and d["bytes"]<=b, d["bytes"]
-assert ("data-name=\""+t+"\"") not in h, "the same budget without keep must drop the target"
+te=t.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace(chr(34),"&quot;")
+assert ("data-name=\""+te+"\"") not in h, "the same budget without keep must drop the target"
 print("a11y_inspect without keep dropped", repr(t), "at", d["bytes"], "bytes")' || { echo "FAIL: without --keep the same budget did not drop the target"; exit 1; }
 INS_JSON="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dumps({"package":sys.argv[1],"budget":int(sys.argv[2]),"keep":sys.argv[3],"format":"json"}))' "$SET_PKG" "$INS_BUDGET" "$INS_TARGET")")"
 printf '%s' "$INS_JSON" | INS_T="$INS_TARGET" python3 -c '
