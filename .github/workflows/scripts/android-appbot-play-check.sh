@@ -10,6 +10,29 @@ PKG=kr.kivilab.appbot
 NS=kr.kivilab.appbot
 APK="$(ls apk/*.apk | head -n 1)"
 adb wait-for-device
+# shellcheck source=android-appbot-anr-guard.sh
+source "$(dirname "$0")/android-appbot-anr-guard.sh"
+anr_guard_settle
+tap_if_present() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  coords="$(python3 - "$1" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+want = sys.argv[1]
+try:
+    tree = ET.parse("ui.xml")
+except Exception:
+    sys.exit(1)
+for n in tree.iter("node"):
+    if (n.get("text") or "").strip().lower() == want.lower():
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  [ -n "$coords" ] || return 1
+  adb shell input tap $coords
+}
 adb shell input keyevent KEYCODE_WAKEUP || true
 adb shell wm dismiss-keyguard || true
 adb install -r "$APK"
@@ -23,6 +46,8 @@ sys.exit(0 if any((n.get("resource-id") or "") == want for n in ET.parse("ui.xml
 PY
 }
 adb shell am start -n $PKG/$NS.MainActivity
+sleep 5
+dismiss_anr_and_relaunch
 for i in $(seq 1 20); do dump_has play_disclosure_title && break; sleep 2; done
 dump_has play_disclosure_title || { echo "FAIL: the disclosure screen is not shown first"; cat ui.xml | head -c 3000; exit 1; }
 dump_has consent_continue_button && { echo "FAIL: the first-run consent came before the disclosure"; exit 1; }
