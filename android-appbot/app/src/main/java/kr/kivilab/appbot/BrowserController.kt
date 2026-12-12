@@ -107,18 +107,33 @@ object BrowserController {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG && humanReason == null && extra.values.none { it.owner.ownerReason != null })
     }
 
-    private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000): String {
+    /** The page and input owner behind a slot: 1 = the SDK tab, 2..9 = the numbered tabs of `cdp open --tab N`. Main thread only. */
+    private fun target(ctx: Context, slot: Int, dataOnly: Boolean): Pair<WebView, BrowserOwnership> {
+        val (v, o) = if (slot == 1) view(ctx) to ownership
+            else extra[slot]?.let { it.view to it.owner } ?: error("no browser tab in slot $slot")
+        check(o.ownerReason == null) { "사용자가 브라우저를 조작 중이에요." }
+        // The CDP seam reaches only a data:text/html page (opaque origin): it never runs script in a logged-in site.
+        if (dataOnly) check(CdpAdapter.isDataPage(v.url)) { "the cdp seam serves data:text/html pages only (slot $slot is not one)" }
+        return v to o
+    }
+
+    private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000, slot: Int = 1, dataOnly: Boolean = false): String {
         val res = AtomicReference<String>(); val done = CountDownLatch(1)
         onMain {
-            requireAgentControl()
-            val epoch = ownership.epoch
-            view(ctx).evaluateJavascript(js) { value ->
-                if (ownership.accepts(epoch)) res.set(value)
+            val (v, o) = target(ctx, slot, dataOnly)
+            val epoch = o.epoch
+            v.evaluateJavascript(js) { value ->
+                if (o.accepts(epoch)) res.set(value)
                 done.countDown()
             }
         }
         if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("eval timed out")
         return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
+    }
+
+    /** Slots with a live page, for `cdp ports`: (slot, current url or null). */
+    internal fun slotPages(ctx: Context): List<Pair<Int, String?>> = onMain {
+        listOf(1 to web?.url) + extra.values.map { it.tab.id to it.view.url }
     }
 
     internal fun openCdp(ctx: Context, route: BrowserOpenRoute): JSONObject {
@@ -127,7 +142,7 @@ object BrowserController {
             val id = BrowserTabSlots.select(route.slot, extra.values.map {
                 BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
             }) ?: error("덮어쓸 수 있는 브라우저 탭이 없어요.")
-            val tab = ExtraTab(id, java.net.URI(route.url).host.take(45))
+            val tab = ExtraTab(id, if (CdpAdapter.isDataPage(route.url)) "data page" else java.net.URI(route.url).host.take(45))
             val current = extra[id]
             if (current != null) {
                 current.view.loadUrl(route.url)
@@ -214,26 +229,25 @@ object BrowserController {
         return r
     }
 
-    fun eval(ctx: Context, js: String): String = evalRaw(ctx, js)
+    fun eval(ctx: Context, js: String, slot: Int = 1, dataOnly: Boolean = false): String = evalRaw(ctx, js, 15_000, slot, dataOnly)
 
     private fun q(s: String) = JSONObject.quote(s)
 
     /** Click via the DOM (works offscreen). */
-    fun click(ctx: Context, selector: String): String =
-        evalRaw(ctx, "(function(){var e=document.querySelector(${q(selector)});if(!e)return 'no match';e.click();return 'clicked'})()")
+    fun click(ctx: Context, selector: String, slot: Int = 1, dataOnly: Boolean = false): String =
+        evalRaw(ctx, "(function(){var e=document.querySelector(${q(selector)});if(!e)return 'no match';e.click();return 'clicked'})()", 15_000, slot, dataOnly)
 
     /** Type via the native value setter + input event so React-style editors see it. */
-    fun type(ctx: Context, selector: String, text: String): String = evalRaw(ctx, """(function(){
+    fun type(ctx: Context, selector: String, text: String, slot: Int = 1, dataOnly: Boolean = false): String = evalRaw(ctx, """(function(){
         var e=document.querySelector(${q(selector)});if(!e)return 'no match';e.focus();
         var p=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
         if(e.isContentEditable){e.textContent=${q(text)}}
         else{Object.getOwnPropertyDescriptor(p,'value').set.call(e,${q(text)})}
-        e.dispatchEvent(new Event('input',{bubbles:true}));return 'typed'})()""")
+        e.dispatchEvent(new Event('input',{bubbles:true}));return 'typed'})()""", 15_000, slot, dataOnly)
 
     /** PNG of the current page, base64. Draws the (offscreen or foreground) WebView into a bitmap. */
-    fun screenshot(ctx: Context): String = onMain {
-        requireAgentControl()
-        val w = view(ctx)
+    fun screenshot(ctx: Context, slot: Int = 1, dataOnly: Boolean = false): String = onMain {
+        val (w, _) = target(ctx, slot, dataOnly)
         val bw = if (w.width > 0) w.width else W
         val bh = if (w.height > 0) w.height else H
         val bmp = Bitmap.createBitmap(bw / 2, bh / 2, Bitmap.Config.ARGB_8888)

@@ -29,5 +29,8 @@ m = json.load(open(path))
 m["version"] = ver
 json.dump(m, open(path, "w"), separators=(",", ":"))
 PY
+# The loader refuses a core whose own core.version() differs from its verified manifest version, so core.js carries the same stamp.
+sed -i "s/^var CORE_VERSION = \"[^\"]*\";/var CORE_VERSION = \"$ver\";/" "$dir/core.js"
+grep -qxF "var CORE_VERSION = \"$ver\";" "$dir/core.js" || { echo "::error::could not stamp CORE_VERSION in $dir/core.js"; exit 1; }
 echo "core version stamped: $ver (base $base, $patch commits since its bump $bump, run $run)"
 if [ -n "${GITHUB_ENV:-}" ]; then echo "CORE_VERSION=$ver" >> "$GITHUB_ENV"; fi

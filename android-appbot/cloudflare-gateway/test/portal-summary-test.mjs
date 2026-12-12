@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {summarizePortalTree} from "../src/portal-summary.js";
+import {summarizePortalTree, portalAddressTarget} from "../src/portal-summary.js";
 
 function deepTree(depth, leaf) {
   let node=leaf;
@@ -40,3 +40,16 @@ assert.equal(empty.labels.length,0);
 assert.equal(summarizePortalTree("<broken").ok,false);
 assert.equal(summarizePortalTree("x".repeat(500001)).reason,"invalid_tree_size");
 console.log("PASS: deep browser tree, sanitized labels and zero private content");
+
+const scope = {packageName:"com.android.chrome", windowId:4};
+const urlBar = {...scope, id:"com.android.chrome:id/url_bar", editable:true};
+assert.deepEqual(portalAddressTarget(JSON.stringify({...scope, children:[urlBar]})),
+  {...scope,target:urlBar.id});
+for (const tree of [
+  {...scope, children:[urlBar,urlBar]},
+  {...scope, children:[urlBar,{truncated:true}]},
+  {...scope, children:[{...urlBar,windowId:5}]},
+  {...scope, packageName:"com.example.fixture", children:[urlBar]},
+  {...scope, children:[{...urlBar,id:"com.android.chrome:id/page_editor"}]},
+]) assert.equal(portalAddressTarget(JSON.stringify(tree)),null);
+console.log("PASS: portal address targeting rejects ambiguity, truncation, page inputs and incorrect scope");

@@ -38,7 +38,13 @@ class CoreRuntime(val bundle: CoreBundle, private val host: HostApi) {
                     "selftest said: $selftest"
                 } else {
                     val n = try { JSONArray(list as String).length() } catch (e: Exception) { -1 }
-                    if (n < 1) "core.toolsList() is not a non-empty JSON array" else ""
+                    if (n < 1) "core.toolsList() is not a non-empty JSON array"
+                    else {
+                        val runningVersion = q.evaluate("core.version()", "version") as? String
+                        if (runningVersion != bundle.version)
+                            "runtime version does not match verified bundle manifest"
+                        else ""
+                    }
                 }
             }
         } catch (e: Throwable) {

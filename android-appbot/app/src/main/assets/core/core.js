@@ -15,12 +15,12 @@ var LABEL = str("Folder label: documents (default), downloads, or any name you c
 
 // name, description, input properties, and the host op the tool maps to (a tool with a HANDLERS entry needs no op).
 var TOOLS = [
-  { name: "wkappbot_cli", description: "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.",
+  { name: "wkappbot_cli", description: "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array.",
     props: { args: { oneOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] } } },
   { name: "a11y_tree", description: "Dump the active window as a JSON tree", props: {}, op: "a11y.tree" },
   { name: "a11y_find", description: "Find nodes by text, desc or id", props: { query: str() }, op: "a11y.find" },
   { name: "a11y_click", description: "Click the first clickable node matching text", props: { query: str() }, op: "a11y.click" },
-  { name: "a11y_type", description: "Set text on an editable node", props: { text: str(), target: str() }, op: "a11y.type" },
+  { name: "a11y_type", description: "Set text on one exact editable node after inspecting packageName and windowId", props: { text: str(), target: str(), packageName: str(), windowId: { type: "integer" } }, op: "a11y.type" },
   { name: "a11y_scroll", description: "Scroll the first scrollable node", props: { forward: { type: "boolean" } }, op: "a11y.scroll" },
   { name: "global_action", description: "System action: back, home, recents, notifications, quick_settings, power_dialog, lock_screen",
     props: { name: { type: "string", enum: GLOBAL_ACTIONS } }, op: "a11y.global" },
@@ -108,7 +108,12 @@ HANDLERS.wkappbot_cli = function (args) {
   if (a0 === "a11y" && a1 === "tree") return fromHost("a11y.tree", {});
   if (a0 === "a11y" && a1 === "find") return fromHost("a11y.find", { query: rest });
   if (a0 === "a11y" && a1 === "click") return fromHost("a11y.click", { query: rest });
-  if (a0 === "a11y" && a1 === "type") return fromHost("a11y.type", { text: argv[2] || "", target: argv[3] || "" });
+  if (a0 === "a11y" && a1 === "type") {
+    // exact identity (6 words) = the strict write; `a11y type <text> [target]` = the undirected path (types the unique match, asks for a ref when several match)
+    if (argv.length === 6 && /^\d+$/.test(argv[5])) return fromHost("a11y.type", { text: argv[2], target: argv[3], packageName: argv[4], windowId: Number(argv[5]) });
+    if (argv.length === 3 || argv.length === 4) return fromHost("a11y.type", argv.length === 4 ? { text: argv[2], target: argv[3] } : { text: argv[2] });
+    return reply("usage: a11y type <text> [target] | a11y type <text> <exact-target> <package-name> <window-id>", true);
+  }
   if (a0 === "a11y" && a1 === "scroll") return fromHost("a11y.scroll", { forward: (argv[2] || "").toLowerCase() !== "back" });
   if (a0 === "global" && argv[1] !== undefined) return fromHost("a11y.global", { name: argv[1] });
   if (a0 === "portal" && argv[1] !== undefined) return fromHost("a11y.portal", { url: argv[1] });

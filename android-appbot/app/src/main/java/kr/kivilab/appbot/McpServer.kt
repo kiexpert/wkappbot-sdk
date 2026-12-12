@@ -542,6 +542,11 @@ class McpServer : Service() {
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status"))
+        fun guardedTypeTool() = tool("a11y_type", "Set text on one editable node. Pass `ref` from a11y_snapshot, or an exact target (resource ID or content description) with packageName and windowId from a fresh inspection. If several nodes match, nothing is written: pass `ref` instead.", JSONObject()
+            .put("text", JSONObject().put("type", "string"))
+            .put("target", JSONObject().put("type", "string"))
+            .put("packageName", JSONObject().put("type", "string"))
+            .put("windowId", JSONObject().put("type", "integer")))
         val intType = { min: Int, max: Int -> JSONObject().put("type", "integer").put("minimum", min).put("maximum", max) }
         val inventory = tool("a11y_windows", "List Android-exposed app and keyboard windows across displays, with exact IDs, type, bounds and focus. No text, screenshots, or actions.")
         val windowTree = tool("a11y_window_tree", "Read the structure and editor capabilities of one exact visible window from a11y_windows. No text, keyboard suggestions, screenshots, or actions.",
@@ -555,11 +560,15 @@ class McpServer : Service() {
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             for (i in arr.length() - 1 downTo 0) {
                 val name = arr.optJSONObject(i)?.optString("name")
-                if (name in windowInventoryTools || name in KakaoTools.NAMES) arr.remove(i)
+                if (name in windowInventoryTools || name in KakaoTools.NAMES || name in UPDATE_TOOLS) arr.remove(i)
             }
             arr.put(inventory).put(windowTree)
+            // APK update tools are host-owned; signed JS bundles cannot shadow them.
+            updateTools().forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
+            val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
+            if (guardIndex == null) arr.put(guardedTypeTool()) else arr.put(guardIndex, guardedTypeTool())
             if ("core_status" !in have) arr.put(tool("core_status", "Report the active Android runtime version and origin"))
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             // Host-owned read-only tools the signed core does not know yet.
@@ -577,7 +586,8 @@ class McpServer : Service() {
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type \"hello\"`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
+            .also { arr -> updateTools().forEach { arr.put(it) } }
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
@@ -586,9 +596,7 @@ class McpServer : Service() {
                 .put("query", JSONObject().put("type", "string"))))
             .put(tool("a11y_click", "Click the first clickable node matching text", JSONObject()
                 .put("query", JSONObject().put("type", "string"))))
-            .put(tool("a11y_type", "Set text on an editable node", JSONObject()
-                .put("text", JSONObject().put("type", "string"))
-                .put("target", JSONObject().put("type", "string"))))
+            .put(guardedTypeTool())
             .put(tool("a11y_scroll", "Scroll the first scrollable node", JSONObject()
                 .put("forward", JSONObject().put("type", "boolean"))))
             .put(tool("global_action", "System action: back, home, recents, notifications, quick_settings, power_dialog, lock_screen", JSONObject()
@@ -640,9 +648,51 @@ class McpServer : Service() {
         return textResult(inventory.toString(), inventory.has("error"))
     }
 
+    private val UPDATE_TOOLS = setOf("apk_update_status", "apk_update_check", "apk_update_request")
+
+    private fun updateTools(): List<JSONObject> = listOf(
+        updateTool("apk_update_status", "Read the installed APK build and latest release/update status.", false),
+        updateTool("apk_update_check", "Refresh official APK update metadata. Does not download or open installation.", false),
+        updateTool("apk_update_request", "Prepare a specific published APK update and notify the owner. Android always requires the owner's final installation confirmation.", true)
+    )
+    private fun updateTool(name: String, description: String, request: Boolean): JSONObject {
+        val properties = JSONObject()
+        val required = JSONArray()
+        if (request) {
+            properties.put("versionCode", JSONObject().put("type", "integer").put("minimum", 1))
+            properties.put("sha256", JSONObject().put("type", "string").put("pattern", "^[a-f0-9]{64}$"))
+            required.put("versionCode").put("sha256")
+        }
+        return JSONObject().put("name", name).put("description", description)
+            .put("inputSchema", JSONObject().put("type", "object").put("properties", properties)
+                .put("required", required).put("additionalProperties", false))
+            .put("annotations", JSONObject().put("readOnlyHint", name == "apk_update_status")
+                .put("destructiveHint", request).put("openWorldHint", name != "apk_update_status"))
+    }
+
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
+        if (name in UPDATE_TOOLS) {
+            val ctx = applicationContext
+            if (name != "apk_update_request" && a.length() != 0) return textResult("unexpected_arguments", true)
+            if (name == "apk_update_status") return textResult(UpdateManager.statusJson(ctx).toString(), false)
+            if (name == "apk_update_check") {
+                val started = UpdateManager.checkMetadata(ctx)
+                return textResult(UpdateManager.statusJson(ctx).put("accepted", started).toString(), !started)
+            }
+            val rawVersion = a.opt("versionCode")
+            val hash = a.opt("sha256") as? String
+            val version = when (rawVersion) {
+                is Int -> rawVersion.toLong()
+                is Long -> rawVersion
+                else -> null
+            }
+            if (a.length() != 2 || version == null || hash == null) return textResult("invalid_arguments", true)
+            val error = UpdateManager.requestFromMcp(ctx, version, hash)
+            return textResult(UpdateManager.statusJson(ctx).put("accepted", error == null)
+                .put("requestError", error ?: JSONObject.NULL).toString(), error != null)
+        }
         if (name == "a11y_windows") {
             if (a.length() != 0) return textResult("a11y_windows takes no arguments", true)
             return windowInventoryResult()
@@ -667,15 +717,27 @@ class McpServer : Service() {
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell ?: execRun?.command)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
+            if (argv.getOrNull(0).equals("a11y", ignoreCase = true) &&
+                argv.getOrNull(1).equals("type", ignoreCase = true)) {
+                return cliTypeResult(argv)
+            }
             if (argv.take(2) == listOf("cdp", "open")) {
                 val route = BrowserOpenRoute.parse(argv)
                 if (route == null || raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String }) {
-                    return textResult("사용법: wkappbot cdp open <http(s) URL> [--tab 0..9 | --new-tab [0..9]] (typed argv)", true)
+                    return textResult("사용법: wkappbot cdp open <http(s) or data:text/html URL> [--tab 0..9 | --new-tab [0..9]] (typed argv)", true)
                 }
                 return runCatching {
                     val result = BrowserController.openCdp(applicationContext, route)
                     textResult(result.toString(), result.has("error"))
                 }.getOrElse { textResult(it.message ?: "브라우저를 열지 못했어요.", true) }
+            }
+            if (argv.firstOrNull() == "cdp" && argv.getOrNull(1) in CdpAdapter.VERBS) {
+                val parsed = CdpAdapter.parse(argv)
+                if (parsed == null || raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String }) {
+                    return textResult(CdpAdapter.USAGE + " (typed argv)", true)
+                }
+                val result = CdpAdapter.run(applicationContext, parsed)
+                return textResult(result.toString(), !result.optBoolean("ok"))
             }
             // App launch changes Android state and must use the Android host that can verify
             // the resulting window. The JS core can return a terminal "unsupported" response.
@@ -703,6 +765,9 @@ class McpServer : Service() {
         } else a
 
         if (name == AccessibilityImeStatus.NAME) return imeStatusResult()
+        // A call that names its exact node identity (text, target, packageName, windowId) takes the exact-identity write with readback. Every other
+        // a11y_type call (a ref, a package, a unique target) takes A11yLlmTools: a unique match types, several matches answer "pass ref from a11y_snapshot".
+        if (name == "a11y_type" && !a.has("ref") && NodeTextWrite.parse(a) != null) return guardedNodeWrite(a)
 
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
         BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
@@ -755,7 +820,6 @@ class McpServer : Service() {
                 val q = a.optString("query")
                 return boolResult(svc.clickByText(q), "no clickable match for: $q")
             }
-            "a11y_type" -> return boolResult(svc.setText(a.optString("text"), a.optString("target").ifEmpty { null }), "no editable match")
             "a11y_scroll" -> return boolResult(svc.scroll(a.optBoolean("forward", true)), "no scrollable node")
             "global_action" -> return globalActionResult(svc, a.optString("name"))
             "open_portal" -> return boolResult(svc.openPortal(a.optString("url")), "invalid url")
@@ -912,7 +976,7 @@ class McpServer : Service() {
         val head = argv.getOrNull(0)?.lowercase()
         when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "click" -> return boolResult(svc.clickByText(rest), "no clickable match for: $rest")
-            "a11y" to "type" -> return boolResult(svc.setText(argv.getOrNull(2).orEmpty(), argv.getOrNull(3)), "no editable match")
+            "a11y" to "type" -> return cliTypeResult(argv)
             "a11y" to "scroll" -> return boolResult(svc.scroll(argv.getOrNull(2)?.lowercase() != "back"), "no scrollable node")
             "global" to argv.getOrNull(1)?.lowercase() -> return globalActionResult(svc, argv.getOrNull(1).orEmpty())
             "portal" to argv.getOrNull(1)?.lowercase() -> return boolResult(svc.openPortal(argv.getOrNull(1).orEmpty()), "invalid url")
@@ -942,6 +1006,22 @@ class McpServer : Service() {
                 else "unsupported command: ${argv.joinToString(" ")}. Supported: $CLI_VERBS", true)
         }
         return textResult(ok.toString(), false)
+    }
+
+    /** `a11y type <text> <target> <package> <windowId>` is the exact-identity write; `a11y type <text> [target]` types into the unique match (several: asks for a ref). */
+    private fun cliTypeResult(argv: List<String>): JSONObject {
+        val full = NodeTextWrite.cli(argv)
+        if (NodeTextWrite.parse(full) != null) return guardedNodeWrite(full)
+        if (argv.size !in 3..4) return textResult("${NodeTextWrite.CLI_USAGE}  (or: a11y type <text> [target])", true)
+        val a = JSONObject().put("text", argv[2])
+        argv.getOrNull(3)?.let { a.put("target", it) }
+        val out = A11yLlmTools.call(applicationContext, "a11y_type", a) ?: return textResult("a11y_type is unavailable", true)
+        return textResult(out, out.contains("\"ok\":false"))
+    }
+
+    private fun guardedNodeWrite(a: JSONObject): JSONObject {
+        val result = performNodeTextWrite(AppBotA11yService.instance, a)
+        return textResult(result.json(), !result.ok)
     }
 
     private fun textResult(text: String, isError: Boolean) = JSONObject()

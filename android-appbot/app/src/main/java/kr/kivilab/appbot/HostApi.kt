@@ -63,6 +63,14 @@ class HostApi(private val ctx: Context) : HostBridge {
     }
 
     private fun a11y(op: String, a: JSONObject): String {
+        if (op == "a11y.type") {
+            if (NodeTextWrite.parse(a) == null) {
+                val out = A11yLlmTools.call(ctx, "a11y_type", a) ?: return reply("a11y_type is unavailable", true)
+                return reply(out, out.contains("\"ok\":false"))
+            }
+            val result = performNodeTextWrite(AppBotA11yService.instance, a)
+            return reply(result.json(), !result.ok)
+        }
         val svc = AppBotA11yService.instance
             ?: return reply("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         val v: Any = when (op) {
@@ -70,7 +78,6 @@ class HostApi(private val ctx: Context) : HostBridge {
             "a11y.find" -> svc.findByText(a.optString("query"))
                 ?: return reply(NO_ACTIVE_A11Y_WINDOW, true)
             "a11y.click" -> svc.clickByText(a.optString("query"))
-            "a11y.type" -> svc.setText(a.optString("text"), a.optString("target").ifEmpty { null })
             "a11y.scroll" -> svc.scroll(a.optBoolean("forward", true))
             "a11y.global" -> svc.globalAction(a.optString("name"))
             "a11y.portal" -> svc.openPortal(a.optString("url"))

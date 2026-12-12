@@ -16,6 +16,8 @@ internal data class BrowserOpenRoute(val url: String, val slot: Int) {
             }
             val url = args[2]
             if (url.length !in 1..4096 || url.any { it.isWhitespace() || it.isISOControl() }) return null
+            // data:text/html (percent-encoded, no whitespace) opens a local test page with an opaque origin.
+            if (CdpAdapter.isDataPage(url)) return BrowserOpenRoute(url, slot)
             val u = runCatching { URI(url) }.getOrNull() ?: return null
             if (u.scheme !in setOf("http", "https") || u.host == null || u.rawUserInfo != null) return null
             return BrowserOpenRoute(url, slot)
