@@ -378,3 +378,7 @@ Added for MCP clients such as ChatGPT. They work on any window of any app (not o
 A ref is the child-index path from the window root (`0.3.1`). It names a position in the tree the client just read: an action on a ref that no longer exists answers `stale_ref`, never a different node. Every action waits for the screen to settle (about 300 ms without an accessibility event, at most 2 s) and returns the change: an added/removed diff on the same window, the new compact tree when the window changed.
 
 `canPerformGestures` is a service capability that is off for now (its effect on the emulator proof is unproven); once enabled, after updating the APK, Android may ask for the accessibility service to be turned off and on again before gestures work.
+
+## Desktop parity table
+
+`tools/list` answers, next to `tools`, `result._meta["wkappbot/parity"]`: one row per desktop wkappbot family (a11y, file, skill, speak, screenshot, clipboard, notification, app launch, intent, settings) with `status` (`full`, `partial`, `none`), the Android tools that cover it and the reason for every gap. The table lives in `ParityTable.kt` and the emulator job checks its shape.
