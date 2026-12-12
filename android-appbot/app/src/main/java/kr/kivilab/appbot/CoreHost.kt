@@ -13,8 +13,8 @@ import kotlin.concurrent.thread
  * trusted: unsigned, altered, too new for this host or failing its own selftest, it is refused and the running core stays.
  */
 object CoreHost {
-    /** Where a release app looks for a core update (manifest.json and core-VERSION.js beside it); a debug build may override it per call. */
-    const val DEFAULT_UPDATE_URL = "https://kiexpert.github.io/wkappbot-sdk/core"
+    /** Where a release app looks for a core update (manifest.json and core-VERSION.js beside it, signed and published by the build on the rolling release tag); a debug build may override it per call. */
+    const val DEFAULT_UPDATE_URL = "https://github.com/kiexpert/wkappbot-sdk/releases/download/android-appbot-v0.1.0-debug"
 
     @Volatile
     private var active: CoreRuntime? = null
