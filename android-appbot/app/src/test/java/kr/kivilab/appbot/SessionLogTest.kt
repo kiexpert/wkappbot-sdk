@@ -8,12 +8,14 @@ import org.junit.Test
 import java.io.File
 import java.nio.file.Files
 
+private val KEY_A = SessionLog.ownerKey("token-a")
+private val KEY_G = SessionLog.ownerKey("token-g")
+
 class SessionLogTest {
     private lateinit var root: File
     private var t = 1_800_000_000_000L
     @Before fun setUp() { root = Files.createTempDirectory("sessions").toFile() }
     private fun log(max: Long = 5L * 1024 * 1024) = SessionLog(root, "0.1.0", max, clock = { t += 1000; t })
-    private val KEY_A = SessionLog.ownerKey("token-a"); private val KEY_G = SessionLog.ownerKey("token-g")
     private val claudeA = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234, null, KEY_A)
     private val gpt = Caller("openai-mcp", "9.0", "com.openai.chatgpt", 10567, null, KEY_G)
     private fun rows(f: File) = f.readLines().filter { it.isNotBlank() }.map { JSONObject(it) }
@@ -141,6 +143,51 @@ class SessionLogTest {
         assertTrue(a.matches(Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")))
         assertFalse("the token itself is never in the id", a.contains("tok1"))
     }
+
+    // ---- scoping: a caller sees only the session files its own authenticated token wrote or pulled ----
+    private fun rd(key: String?, client: String, file: String) = SessionTools.read(root, JSONObject().put("client", client).put("file", file), key)
+
+    @Test fun anotherCallerNeitherListsNorReadsMySessionsAndTheAnswerLooksMissing() {
+        val l = log()
+        l.recordToolUse(claudeA, "mine", "1", "a11y_find", JSONObject().put("query", "q"))
+        assertEquals(1, SessionTools.list(root, KEY_A).getJSONArray("sessions").length())
+        assertEquals(0, SessionTools.list(root, KEY_G).getJSONArray("sessions").length())
+        assertEquals(0, SessionTools.list(root, null).getJSONArray("sessions").length())
+        assertTrue(rd(KEY_A, "com.anthropic.claude", "mine.jsonl").getBoolean("ok"))
+        val foreign = rd(KEY_G, "com.anthropic.claude", "mine.jsonl"); val missing = rd(KEY_G, "com.anthropic.claude", "nope.jsonl")
+        assertEquals("a foreign file answers exactly like a missing one", missing.toString(), foreign.toString())
+        assertEquals("not_found", rd(null, "com.anthropic.claude", "mine.jsonl").getString("error"))
+    }
+
+    @Test fun aFileWithNoOwnerSidecarIsHiddenFromEveryone() {
+        File(root, "legacy").mkdirs(); File(root, "legacy/old.jsonl").writeText("{}\n")
+        assertEquals(0, SessionTools.list(root, KEY_A).getJSONArray("sessions").length())
+        assertEquals("not_found", rd(KEY_A, "legacy", "old.jsonl").getString("error"))
+        File(root, "legacy/old.owner").writeText("someone-else")
+        assertEquals("not_found", rd(KEY_A, "legacy", "old.jsonl").getString("error"))
+    }
+
+    @Test fun rotatedFilesShareTheirOwnerAndTheSameIdOfAnotherCallerGetsItsOwnFile() {
+        val l = log(600)
+        for (i in 1..12) { l.recordToolUse(claudeA, "s9", "$i", "a11y_find", JSONObject().put("query", "q$i")) }
+        val mine = SessionTools.list(root, KEY_A).getJSONArray("sessions")
+        assertTrue("rotated files are all mine", mine.length() >= 3)
+        assertEquals(0, SessionTools.list(root, KEY_G).getJSONArray("sessions").length())
+        // another caller in the SAME folder using the SAME session id never appends to my file
+        val sameFolderOther = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234, null, KEY_G)
+        val before = File(root, "com.anthropic.claude/s9.jsonl").length()
+        log().recordToolUse(sameFolderOther, "s9", "1", "speak", JSONObject().put("text", "x"))
+        assertEquals(before, File(root, "com.anthropic.claude/s9.jsonl").length())
+        val theirs = SessionTools.list(root, KEY_G).getJSONArray("sessions")
+        assertEquals(1, theirs.length()); assertEquals("s9-$KEY_G.jsonl", theirs.getJSONObject(0).getString("file"))
+        assertEquals("not_found", rd(KEY_A, "com.anthropic.claude", "s9-$KEY_G.jsonl").getString("error"))
+    }
+
+    @Test fun ownerKeyIsOneWayAndDiffersPerToken() {
+        assertNotEquals(SessionLog.ownerKey("a"), SessionLog.ownerKey("b"))
+        assertEquals(16, SessionLog.ownerKey("a").length)
+        assertFalse(SessionLog.ownerKey("token-a").contains("token-a"))
+    }
 }
 
 /** The shared fixture pins this writer to the Worker's: replaying its script must give exactly its expected rows. */
@@ -232,45 +279,6 @@ class SessionPullTest {
         assertFalse(File(root, "wksig-claude/bad.jsonl").exists())
     }
 
-    // ---- scoping: a caller sees only the session files its own authenticated token wrote or pulled ----
-    private fun rd(key: String?, client: String, file: String) = SessionTools.read(root, JSONObject().put("client", client).put("file", file), key)
-
-    @Test fun anotherCallerNeitherListsNorReadsMySessionsAndTheAnswerLooksMissing() {
-        val l = log()
-        l.recordToolUse(claudeA, "mine", "1", "a11y_find", JSONObject().put("query", "q"))
-        assertEquals(1, SessionTools.list(root, KEY_A).getJSONArray("sessions").length())
-        assertEquals(0, SessionTools.list(root, KEY_G).getJSONArray("sessions").length())
-        assertEquals(0, SessionTools.list(root, null).getJSONArray("sessions").length())
-        assertTrue(rd(KEY_A, "com.anthropic.claude", "mine.jsonl").getBoolean("ok"))
-        val foreign = rd(KEY_G, "com.anthropic.claude", "mine.jsonl"); val missing = rd(KEY_G, "com.anthropic.claude", "nope.jsonl")
-        assertEquals("a foreign file answers exactly like a missing one", missing.toString(), foreign.toString())
-        assertEquals("not_found", rd(null, "com.anthropic.claude", "mine.jsonl").getString("error"))
-    }
-
-    @Test fun aFileWithNoOwnerSidecarIsHiddenFromEveryone() {
-        File(root, "legacy").mkdirs(); File(root, "legacy/old.jsonl").writeText("{}\n")
-        assertEquals(0, SessionTools.list(root, KEY_A).getJSONArray("sessions").length())
-        assertEquals("not_found", rd(KEY_A, "legacy", "old.jsonl").getString("error"))
-        File(root, "legacy/old.owner").writeText("someone-else")
-        assertEquals("not_found", rd(KEY_A, "legacy", "old.jsonl").getString("error"))
-    }
-
-    @Test fun rotatedFilesShareTheirOwnerAndTheSameIdOfAnotherCallerGetsItsOwnFile() {
-        val l = log(600)
-        for (i in 1..12) { l.recordToolUse(claudeA, "s9", "$i", "a11y_find", JSONObject().put("query", "q$i")) }
-        val mine = SessionTools.list(root, KEY_A).getJSONArray("sessions")
-        assertTrue("rotated files are all mine", mine.length() >= 3)
-        assertEquals(0, SessionTools.list(root, KEY_G).getJSONArray("sessions").length())
-        // another caller in the SAME folder using the SAME session id never appends to my file
-        val sameFolderOther = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234, null, KEY_G)
-        val before = File(root, "com.anthropic.claude/s9.jsonl").length()
-        log().recordToolUse(sameFolderOther, "s9", "1", "speak", JSONObject().put("text", "x"))
-        assertEquals(before, File(root, "com.anthropic.claude/s9.jsonl").length())
-        val theirs = SessionTools.list(root, KEY_G).getJSONArray("sessions")
-        assertEquals(1, theirs.length()); assertEquals("s9-$KEY_G.jsonl", theirs.getJSONObject(0).getString("file"))
-        assertEquals("not_found", rd(KEY_A, "com.anthropic.claude", "s9-$KEY_G.jsonl").getString("error"))
-    }
-
     @Test fun pulledFilesBelongToThePullingCallerOnly() {
         val root2 = Files.createTempDirectory("pull3").toFile()
         val files = mapOf("$pid~s1" to row("s1"))
@@ -281,11 +289,5 @@ class SessionPullTest {
         SessionPull.pull(root2, "https://wksig.example", "tok", KEY_G, fake(mapOf("$pid~s1" to row("s1") + row("s1"))))
         assertEquals(1, File(root2, "wksig-claude/s1.jsonl").readLines().size)
         assertEquals(1, SessionTools.list(root2, KEY_G).getJSONArray("sessions").length())
-    }
-
-    @Test fun ownerKeyIsOneWayAndDiffersPerToken() {
-        assertNotEquals(SessionLog.ownerKey("a"), SessionLog.ownerKey("b"))
-        assertEquals(16, SessionLog.ownerKey("a").length)
-        assertFalse(SessionLog.ownerKey("token-a").contains("token-a"))
     }
 }
