@@ -8,14 +8,37 @@ on:
   workflow_dispatch:
     inputs:
       core_ref:
-        description: 'Branch/tag of kiexpert/WKAppBot to build'
-        default: 'claude/android-core-build-1208'
+        description: 'Exact released WKAppBot core SHA, or branch/tag for an explicit preview build'
+        # v7.13.16-sdk: the same verified source as the native desktop artifacts.
+        default: '10445f428f3de9aaf489f465d3c96def2edbce99'
 
 permissions:
   contents: read
 
+env:
+  CORE_REPO: kiexpert/WKAppBot
+
 jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.clone.outputs.sha }}
+      patch: ${{ steps.version.outputs.patch }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve one full-history core snapshot
+        id: clone
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REF: ${{ inputs.core_ref }}
+        run: bash .github/scripts/clone-core.sh
+      - name: Compute the same version as Platform Release
+        id: version
+        run: bash .github/scripts/core-patch.sh
+
   build:
+    needs: resolve
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -24,26 +47,33 @@ jobs:
           - { rid: linux-bionic-arm64, abi: arm64-v8a }
           - { rid: linux-bionic-x64,   abi: x86_64 }
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }
-      - name: Clone core
+      - name: Clone the same resolved core for each ABI
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REF: ${{ needs.resolve.outputs.sha }}
         run: |
-          git clone -q "https://x-access-token:${GH_TOKEN}@github.com/kiexpert/WKAppBot.git" wkab
-          git -C wkab fetch -q --tags origin "${{ inputs.core_ref || 'claude/android-core-build-1208' }}"
-          git -C wkab checkout -q FETCH_HEAD
+          bash .github/scripts/clone-core.sh
+          test "$(git -C core rev-parse HEAD)" = "$CORE_REF"
       - name: Publish (self-contained CoreCLR bionic)
+        env:
+          WKAPPBOT_PATCH: ${{ needs.resolve.outputs.patch }}
         run: |
           set -eo pipefail
-          cd wkab/csharp/src/WKAppBot.CLI.Linux
+          cd core/csharp/src/WKAppBot.CLI.Linux
           dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} \
-            -p:WkAndroidCore=true -p:WkAndroidTfm=net10.0 -o publish 2>&1 | tee publish.log
+            -p:WkAndroidCore=true -p:WkAndroidTfm=net10.0 -p:WKAppBotPatch="$WKAPPBOT_PATCH" -o publish 2>&1 | tee publish.log
       - name: Stage as libwkappbot.so
+        env:
+          CORE_SHA: ${{ needs.resolve.outputs.sha }}
+          CORE_VERSION: ${{ needs.resolve.outputs.version }}
         run: |
           mkdir -p out/${{ matrix.abi }}
-          cp -r wkab/csharp/src/WKAppBot.CLI.Linux/publish out/${{ matrix.abi }}/core
-          cp wkab/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot out/${{ matrix.abi }}/libwkappbot.so
+          cp -r core/csharp/src/WKAppBot.CLI.Linux/publish out/${{ matrix.abi }}/core
+          cp core/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot out/${{ matrix.abi }}/libwkappbot.so
+          printf 'core_sha=%s\ncore_version=%s\n' "$CORE_SHA" "$CORE_VERSION" > out/${{ matrix.abi }}/core-build.txt
           du -sh out/${{ matrix.abi }}/core; ls -l out/${{ matrix.abi }}/libwkappbot.so
       - uses: actions/upload-artifact@v4
         with:
@@ -51,7 +81,7 @@ jobs:
           path: out/
 
   emulator-verify:
-    needs: build
+    needs: [resolve, build]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -63,6 +93,9 @@ jobs:
           ls -l /dev/kvm
       - name: --version on API 34 x86_64 emulator
         uses: reactivecircus/android-emulator-runner@v2
+        env:
+          CORE_VERSION: ${{ needs.resolve.outputs.version }}
+          CORE_SHA: ${{ needs.resolve.outputs.sha }}
         with:
           api-level: 34
           arch: x86_64
@@ -71,5 +104,8 @@ jobs:
             adb push art/x86_64/core /data/local/tmp/wkcore
             adb shell chmod 755 /data/local/tmp/wkcore/wkappbot
             adb shell /data/local/tmp/wkcore/wkappbot --version | tee version.txt
-            grep -E '^wkappbot v7\.[0-9]+\.[0-9]+' version.txt
+            grep -Fx "core_sha=$CORE_SHA" art/x86_64/core-build.txt
+            grep -Fx "core_version=$CORE_VERSION" art/x86_64/core-build.txt
+            test "$(awk '$1 == "wkappbot" { print $2; exit }' version.txt | tr -d '\r')" = "v$CORE_VERSION"
+            echo "PASS: Android native core version $CORE_VERSION matches the resolved WKAppBot source $CORE_SHA"
 # rerun marker: PlatformLabel android fix (core a6f603d1d)
