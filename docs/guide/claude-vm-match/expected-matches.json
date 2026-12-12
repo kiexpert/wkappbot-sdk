@@ -1,0 +1,15 @@
+{
+ "about": "Expected result of the kih matcher: each Claude VM tool_use (claude-vm.jsonl) pairs with exactly one tool_use row of the server log (wksig-log.jsonl). Rule 1: claudeToolUseId equals the VM tool_use id. Rule 2 (fallback): same claudeSessionId in caller, tool name equal after stripping the mcp__<server>__ prefix, argsSha256 equal to sha256 of the canonical JSON of the VM input (sorted keys, no whitespace, UTF-8), and the log timestamp within 5 s after the VM timestamp. Secrets are not needed: the hash is taken before redaction.",
+ "matches": [
+  {
+   "vmToolUseId": "toolu_01FIXTUREAAAAAAAAAAAAA",
+   "logRowUuid": "00000000-0000-4000-8000-000000000002",
+   "by": "claudeToolUseId"
+  },
+  {
+   "vmToolUseId": "toolu_01FIXTUREBBBBBBBBBBBBB",
+   "logRowUuid": "00000000-0000-4000-8000-000000000005",
+   "by": "claudeSessionId+tool+argsSha256+time"
+  }
+ ]
+}

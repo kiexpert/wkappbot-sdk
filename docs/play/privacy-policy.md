@@ -1,0 +1,9 @@
+# WKAppBot Android Privacy Policy / 개인정보 처리방침 (draft / 초안)
+
+Publisher / 게시자: [verified name] · Privacy contact / 문의: [verified contact] · Effective / 시행일: [date]
+
+**EN.** When you enable Android's AccessibilityService, WKAppBot reads accessible screen text, labels and controls and can tap, scroll and enter text for your requests. Screen and input data may include personal information. Its local MCP server listens on 127.0.0.1; local use does not require Cloudflare. Releases with session logging keep tool requests, results and session metadata in app-private storage (filesDir/sessions). Conversations never sent to an AppBot tool are not recorded. If you explicitly export records, the chosen destination receives them. If you separately enable the optional Cloudflare relay and pair a remote client, screen data, inputs and results needed for your requests may be sent to that client. If the release also records sessions on the Worker, disclose that recording and its retention separately. You can stop MCP, revoke the pairing, or turn off the service in Android settings. That stops future access, not copies already sent or exported.
+
+**KO.** Android 접근성 서비스를 켜면 WKAppBot은 Android가 제공하는 화면 글자·버튼 이름·조작 항목을 읽고, 요청한 누르기·스크롤·입력을 수행해요. 화면과 입력에 개인정보가 포함될 수 있어요. 로컬 MCP 서버는 127.0.0.1에서만 대기하며 Cloudflare 연결 없이 사용할 수 있어요. 세션 기록 기능이 포함된 버전은 도구 요청·응답과 세션 정보를 앱 전용 저장소(filesDir/sessions)에 보관해요. 앱봇 도구로 전달되지 않은 대화는 기록하지 않아요. 내보내기를 실행하면 선택한 대상에 기록이 전달돼요. 선택 사항인 Cloudflare 중계를 따로 켜고 원격 앱을 연결하면 요청에 필요한 화면·입력·응답이 그 앱으로 전송될 수 있어요. 서버에도 세션을 기록하는 버전은 그 기록과 보관 기간을 별도로 안내해야 해요. MCP 중지, 페어링 취소 또는 Android 접근성 서비스 해제로 이후 접근을 막을 수 있지만, 이미 보낸 사본은 삭제되지 않아요.
+
+Editor note: add "No ads, no analytics SDK, and no sale of personal data" only after verifying it. Do not publish before the recipients, retention, deletion, backup inclusion and the real contact are verified for the shipped build.

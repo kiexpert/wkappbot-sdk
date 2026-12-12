@@ -1,0 +1,141 @@
+package kr.kivilab.appbot.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import java.util.UUID
+import kotlinx.coroutines.delay
+import kr.kivilab.appbot.AiMailbox
+import kr.kivilab.appbot.AiNotificationTools
+import kr.kivilab.appbot.McpServer
+import kr.kivilab.appbot.R
+
+internal class AiNotificationDraft {
+    var peerId by mutableStateOf<String?>(null)
+    var text by mutableStateOf("")
+    var result by mutableStateOf<AiMailbox.Result?>(null)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AiNotificationsScreen(onBack: () -> Unit) {
+    val draft = remember { AiNotificationDraft() }
+    BackHandler(onBack = onBack)
+    Scaffold(topBar = {
+        TopAppBar(
+            title = { Text(stringResource(R.string.ai_notify_title)) },
+            navigationIcon = {
+                TextButton(onClick = onBack, modifier = Modifier.testTag("ai_notification_back")) {
+                    Text(stringResource(R.string.settings_back))
+                }
+            },
+        )
+    }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            AiNotificationCard(draft)
+        }
+    }
+}
+
+@Composable
+internal fun AiNotificationCard(draft: AiNotificationDraft) {
+    val mailbox = AiNotificationTools.mailbox
+    var peers by remember { mutableStateOf(mailbox.peers()) }
+    var opened by remember { mutableStateOf(false) }
+    var running by remember { mutableStateOf(McpServer.instance?.running == true) }
+    val statusId = draft.result?.id
+    LaunchedEffect(statusId) {
+        while (true) {
+            running = McpServer.instance?.running == true
+            peers = mailbox.peers()
+            if (statusId != null) draft.result = mailbox.status(null, statusId)
+            delay(750)
+        }
+    }
+    fun label(peer: AiMailbox.Peer): String =
+        if (peers.count { it.name == peer.name } > 1) "${peer.name} · ${peer.id.takeLast(6)}" else peer.name
+
+    val peer = peers.firstOrNull { it.id == draft.peerId }
+    Card(Modifier.fillMaxWidth().testTag("ai_notification_card")) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.ai_notify_title), style = MaterialTheme.typography.titleMedium)
+            if (peers.isEmpty()) {
+                Text(stringResource(R.string.ai_notify_no_peers))
+            } else {
+                Box {
+                    TextButton(onClick = { opened = true }, modifier = Modifier.testTag("ai_notification_recipient")) {
+                        Text(peer?.let(::label) ?: stringResource(R.string.ai_notify_select))
+                    }
+                    DropdownMenu(expanded = opened, onDismissRequest = { opened = false }) {
+                        peers.forEach { entry ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(stringResource(if (entry.listening && running) R.string.ai_notify_ready
+                                        else R.string.ai_notify_unavailable, label(entry)))
+                                },
+                                onClick = { draft.peerId = entry.id; opened = false },
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = draft.text,
+                    onValueChange = { if (it.length <= AiMailbox.MAX_TEXT) draft.text = it },
+                    modifier = Modifier.fillMaxWidth().testTag("ai_notification_text"),
+                    label = { Text(stringResource(R.string.ai_notify_message)) },
+                    maxLines = 4,
+                )
+                Button(
+                    onClick = {
+                        // Recheck the exact recipient's current lease in the shared mailbox; never fall back.
+                        if (peer != null && McpServer.instance?.running == true) {
+                            val sent = mailbox.send(null, peer.id, draft.text, UUID.randomUUID().toString())
+                            draft.result = sent
+                            if (sent.ok) draft.text = ""
+                        }
+                    },
+                    enabled = running && peer?.listening == true && draft.text.isNotBlank(),
+                    modifier = Modifier.testTag("ai_notification_send"),
+                ) { Text(stringResource(R.string.ai_notify_send)) }
+            }
+            draft.result?.let { record ->
+                val message = when (record.state) {
+                    "queued" -> R.string.ai_notify_queued
+                    "delivered" -> R.string.ai_notify_delivered
+                    "not_found" -> R.string.ai_notify_expired
+                    "mailbox_full" -> R.string.ai_notify_full
+                    else -> R.string.ai_notify_failed
+                }
+                Text(stringResource(message), modifier = Modifier.testTag("ai_notification_status"))
+            }
+        }
+    }
+}

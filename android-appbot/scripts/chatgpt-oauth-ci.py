@@ -132,14 +132,37 @@ def mcp(token=None, method="tools/list", params=None):
                           "params": params or {}}).encode()
     return req("/mcp", "POST", payload, token)
 
+
+def oauth_pairing_id(token):
+    status, _, body = mcp(token, "tools/call", {"name": "ai_recipients", "arguments": {}})
+    if status != 200:
+        return None
+    result = json.loads(json.loads(body)["result"]["content"][0]["text"])
+    ids = [p["recipientId"] for p in result.get("recipients", []) if p["name"] == "ChatGPT"]
+    return ids[0] if len(ids) == 1 else None
+
 status, headers, _ = mcp()
 check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
-expected_tools = os.getenv("APPBOT_EXPECTED_MCP_TOOLS")
-check("authenticated tools/list", status == 200 and (
-    sorted(t["name"] for t in json.loads(body)["result"]["tools"]) == expected_tools.split(",")
-    if expected_tools else len(json.loads(body)["result"]["tools"]) == 30))
+expected_tools = set("""
+    a11y_click a11y_find a11y_scroll a11y_tree a11y_type a11y_window_tree a11y_windows
+    browser_click browser_eval browser_need_human browser_open browser_screenshot browser_type
+    core_check core_status global_action ime_key ime_status ime_type
+    kakao_files kakao_open kakao_read kakao_rooms open_portal perm_request perm_status
+    saf_grant saf_list saf_read saf_revoke saf_stat saf_write wkappbot_cli
+    a11y_snapshot a11y_tap a11y_long_press a11y_swipe a11y_wait a11y_scroll_to a11y_screenshot ime_action
+    app_list app_launch intent a11y_inspect a11y_select a11y_copy a11y_cut a11y_paste speak
+    ai_recipients ai_notification_send ai_notification_receive ai_notification_ack ai_notification_status
+    session_list session_pull session_read
+    apk_update_check apk_update_request apk_update_status
+""".split())
+advertised = json.loads(body)["result"]["tools"] if status == 200 else []
+by_name = {tool["name"]: tool for tool in advertised}
+check("authenticated tools/list", status == 200 and len(advertised) == 61 and set(by_name) == expected_tools and
+      all(by_name.get(n, {}).get("annotations", {}).get("readOnlyHint") is True
+          for n in ("a11y_windows", "a11y_window_tree", "ime_status")) and
+      set(by_name["a11y_window_tree"]["inputSchema"]["required"]) == {"packageName", "displayId", "windowId"})
 status, _, body = mcp(access, "initialize", {
     "protocolVersion": "2025-11-25",
     "clientInfo": {"name": "chatgpt-ci", "version": "1"},
@@ -150,6 +173,9 @@ check("modern MCP initialize negotiation", status == 200 and
 status, _, body = mcp(access, "ping")
 check("MCP ping", status == 200 and json.loads(body)["result"] == {})
 check("GET /mcp correctly reports unsupported SSE", req("/mcp")[0] == 405)
+pairing_id = oauth_pairing_id(access)
+check("explicit OAuth enrollment has its own AI pairing address", pairing_id is not None)
+
 status, _, body = mcp(access, "tools/call", {
     "name": "a11y_find", "arguments": {"query": "__appbot_oauth_probe_not_found__"}
 })
@@ -204,6 +230,8 @@ status, _, body = req("/token", "POST", refresh_args)
 late_access = json.loads(body)["access_token"]
 check("after 366 days the refresh token still works", status == 200)
 check("tools/list with the freshly refreshed token", mcp(late_access)[0] == 200)
+check("OAuth refresh preserves the AI pairing address", oauth_pairing_id(late_access) == pairing_id)
+
 new_access = late_access
 
 # Restore the device clock to real time, then hand root back.

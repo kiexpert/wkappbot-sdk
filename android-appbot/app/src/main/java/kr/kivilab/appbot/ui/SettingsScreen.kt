@@ -61,6 +61,7 @@ data class SessionUi(
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenAiNotifications: () -> Unit,
     chatGptPairingCode: String?,
     chatGptPairingSeconds: Long,
     onGenerateChatGptCode: () -> Unit,
@@ -77,6 +78,7 @@ fun SettingsScreen(
     onCopyToken: (TokenUi) -> Unit,
     onAddToken: (name: String) -> Unit,
     onRevokeToken: (TokenUi) -> Unit,
+    onRotateToken: (TokenUi) -> Unit,
     sessions: List<SessionUi>,
     skipAdEnabled: Boolean,
     skipAdPressCount: Int,
@@ -95,6 +97,11 @@ fun SettingsScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
+                actions = {
+                    TextButton(onClick = onOpenAiNotifications, modifier = Modifier.testTag("settings_ai_notifications_button")) {
+                        Text(stringResource(R.string.ai_notify_title))
+                    }
+                },
                 navigationIcon = {
                     TextButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
                         Text(stringResource(R.string.settings_back))
@@ -112,7 +119,7 @@ fun SettingsScreen(
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
             item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
-            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
+            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken, onRotateToken) }
             item { AddTokenCard(onAddToken) }
             item { Text(stringResource(R.string.settings_sessions_title), style = MaterialTheme.typography.titleMedium) }
             if (sessions.isEmpty()) {
@@ -121,7 +128,13 @@ fun SettingsScreen(
                 items(sessions) { SessionCard(it) }
             }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
-            item { SkipAdCard(skipAdEnabled, skipAdPressCount, onSkipAdToggle) }
+            item {
+                VideoAdCard(
+                    skipEnabled = skipAdEnabled,
+                    skipPressCount = skipAdPressCount,
+                    onSkipToggle = onSkipAdToggle,
+                )
+            }
             item {
                 UpdateCard(
                     installedVersionCode = installedVersionCode,
@@ -135,8 +148,24 @@ fun SettingsScreen(
                     onMcpInstallChanged = onMcpInstallChanged,
                 )
             }
+            item { OwnerGitDisconnectLink() }
         }
     }
+}
+
+@Composable
+private fun OwnerGitDisconnectLink() {
+    if (!kr.kivilab.appbot.BuildConfig.OWNER_GIT_RELEASE) return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var revoked by remember { mutableStateOf(false) }
+    TextButton(enabled = !revoked, onClick = {
+        scope.launch {
+            revoked = withContext(Dispatchers.IO) {
+                runCatching { kr.kivilab.appbot.OwnerGitWorkspace.revoke(ctx.applicationContext) }.getOrDefault(false)
+            }
+        }
+    }) { Text(if (revoked) "GitHub 연결을 해제했어요" else "GitHub 연결 해제") }
 }
 
 @Composable
@@ -216,7 +245,9 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String) {
 }
 
 @Composable
-private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit, onRevokeToken: (TokenUi) -> Unit) {
+private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit,
+                      onRevokeToken: (TokenUi) -> Unit, onRotateToken: (TokenUi) -> Unit) {
+    var confirmRotate by remember(entry.token) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(entry.name, style = MaterialTheme.typography.titleMedium)
@@ -225,9 +256,24 @@ private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi)
                 TextButton(onClick = { onCopyToken(entry) }, modifier = Modifier.testTag("token_copy_${entry.name}")) {
                     Text(stringResource(R.string.settings_token_copy))
                 }
+                TextButton(onClick = { confirmRotate = true }, modifier = Modifier.testTag("token_rotate_${entry.name}")) {
+                    Text(stringResource(R.string.ai_pairing_rotate))
+                }
                 if (canRevoke) {
                     TextButton(onClick = { onRevokeToken(entry) }, modifier = Modifier.testTag("token_revoke_${entry.name}")) {
                         Text(stringResource(R.string.settings_token_revoke))
+                    }
+                }
+            }
+            if (confirmRotate) {
+                Text(stringResource(R.string.ai_pairing_rotate_detail))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { confirmRotate = false; onRotateToken(entry) },
+                        modifier = Modifier.testTag("token_rotate_confirm_${entry.name}")) {
+                        Text(stringResource(R.string.ai_pairing_rotate))
+                    }
+                    TextButton(onClick = { confirmRotate = false }) {
+                        Text(stringResource(android.R.string.cancel))
                     }
                 }
             }
@@ -278,23 +324,28 @@ private fun SessionCard(session: SessionUi) {
 }
 
 @Composable
-private fun SkipAdCard(enabled: Boolean, pressCount: Int, onToggle: (Boolean) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+private fun VideoAdCard(
+    skipEnabled: Boolean,
+    skipPressCount: Int,
+    onSkipToggle: (Boolean) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("settings_video_ad_card")) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.settings_skip_ad_label), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.settings_skip_ad_summary), style = MaterialTheme.typography.bodySmall)
                 Text(
-                    stringResource(R.string.settings_skip_ad_press_count, pressCount),
+                    stringResource(R.string.settings_skip_ad_press_count, skipPressCount),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             Switch(
-                checked = enabled,
-                onCheckedChange = onToggle,
+                checked = skipEnabled,
+                onCheckedChange = onSkipToggle,
                 modifier = Modifier.testTag("settings_skip_ad_switch"),
             )
         }

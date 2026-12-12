@@ -159,6 +159,7 @@ object UpdateManager {
     /** Accept only one exact already-published newer AppBot build, with owner opt-in. */
     @Synchronized
     fun requestFromMcp(ctx: Context, versionCode: Long, sha256: String): String? {
+        if (Distribution.PLAY) return "unsupported_in_play_build" // Google Play is the only update channel of the Play build
         if (!mcpInstallEnabled(ctx)) return "owner_opt_in_required"
         if (versionCode <= installedVersionCode(ctx) || !sha256.matches(Regex("[0-9a-f]{64}")))
             return "exact_newer_build_and_sha256_required"
@@ -173,6 +174,7 @@ object UpdateManager {
 
     @Synchronized
     private fun launchCheck(ctx: Context, force: Boolean, metadataOnly: Boolean, expected: Expected?): Boolean {
+        if (Distribution.PLAY) return false // Google Play is the only update channel of the Play build
         if (checking || installPhase in setOf(InstallPhase.VERIFYING, InstallPhase.AWAITING_CONFIRMATION)) return false
         checking = true
         installPhase = InstallPhase.CHECKING
@@ -195,6 +197,7 @@ object UpdateManager {
      * comes back, so the flow actually resumes rather than silently staying stuck at CHECKING.
      */
     fun installNow(ctx: Context) {
+        if (Distribution.PLAY) return
         if (!DeviceChecks.canInstallUnknownApps(ctx)) {
             installPhase = InstallPhase.AWAITING_PERMISSION
             return

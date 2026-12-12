@@ -149,3 +149,5 @@
 1.0.18
 # 1.0.19: kih main bc966cef9ba55945fee31979ac8cda8a5d277f83 (hotfix: checkout marker, queued gate parity; PR 668; wkappbot-code selftest-checkout-marker 9/9, Test-WkQgLanding-selftest 21/21, queued-interim-gate 43/43, wkjs selftest 45/45; owner order 2026-12-10 relayed by spokesman 1210: fix the important bugs, deploy an npm hotfix; green-gated release pre-approved 2026-11-08). The gate still publishes only when every packed-tgz OS leg passes.
 1.0.19
+# 1.0.20: kih main fc31ac12996c67067a18aa1e0d7619c613fe5f63 (PR 683; doctor path fix PR 681/682); owner words relayed by spokesman 1211 on 2026-12-11 (typo-corrected): "안정화된 것들로 npm 최고속 배포해"; green-gated release pre-approved (owner 2026-11-08). The gate still publishes only when every packed-tgz OS leg passes.
+1.0.20

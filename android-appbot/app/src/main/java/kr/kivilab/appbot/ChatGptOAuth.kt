@@ -101,8 +101,13 @@ object ChatGptOAuth {
     @Synchronized fun revokeAll(ctx: Context) {
         pairing = null
         attempts = 0
-        prefs(ctx).edit().clear().commit()
+        val existing = arr(ctx, TOKENS)
+        if (!prefs(ctx).edit().clear().commit()) return
+        for (i in 0 until existing.length()) {
+            existing.optJSONObject(i)?.optString("pairing_id")?.let(AiNotificationTools.mailbox::revoke)
+        }
     }
+
     private fun consumePairing(value: String): Boolean {
         if (pairing == null || System.currentTimeMillis() >= pairingExpires || attempts <= 0) return false
         attempts--
@@ -198,6 +203,7 @@ This connection allows screen reading, taps and text input. Only approve your ow
             val codes = live(ctx, CODES)
             codes.put(JSONObject().put("hash", hash(code)).put("client_id", p["client_id"])
                 .put("redirect_uri", p["redirect_uri"]).put("challenge", p["code_challenge"])
+                .put("pairing_id", AiPairing.newId())
                 .put("resource", p["resource"]).put("expires", System.currentTimeMillis() + 120000L))
             put(ctx, CODES, codes)
             val redirect = p["redirect_uri"]!! + "?code=" + enc(code) +
@@ -257,7 +263,10 @@ This connection allows screen reading, taps and text input. Only approve your ow
             } else {
                 refreshOut = hex(32)
                 tokens.put(withAccess(JSONObject().put("client_id", id).put("refresh_hash", hash(refreshOut))
-                    .put("resource", resource).put("expires", REFRESH_NEVER), hash(access), issuedAt + ACCESS_MS))
+                    .put("resource", resource).put("expires", REFRESH_NEVER)
+                    .put("pairing_id", matched.optString("pairing_id"))
+                    .put("pairing_label", if (matched.optString("redirect_uri").startsWith("https://claude")) "Claude" else "ChatGPT"),
+                    hash(access), issuedAt + ACCESS_MS))
                 put(ctx, TOKENS, tokens)
             }
             return Reply(200, JSONObject().put("access_token", access).put("refresh_token", refreshOut)
@@ -268,21 +277,30 @@ This connection allows screen reading, taps and text input. Only approve your ow
     }
 
     /** Never trusts client claims: hash, audience, scope and expiration are checked server side. */
-    @Synchronized fun isAccessValid(ctx: Context, token: String, base: String): Boolean {
-        if (!Regex("^[0-9a-f]{64}$").matches(token)) return false
+    @Synchronized fun isAccessValid(ctx: Context, token: String, base: String): Boolean =
+        accessEntry(ctx, token, base) != null
+
+    @Synchronized internal fun <T> withPairing(ctx: Context, token: String, base: String, block: (AiPairing) -> T): T? {
+        val entry = accessEntry(ctx, token, base) ?: return null
+        val pairingId = entry.optString("pairing_id").takeIf(AiPairing::validId) ?: return null
+        return block(AiPairing(pairingId, entry.optString("pairing_label").ifBlank { "연결된 AI" }))
+    }
+
+    private fun accessEntry(ctx: Context, token: String, base: String): JSONObject? {
+        if (!Regex("^[0-9a-f]{64}$").matches(token)) return null
         val given = hash(token)
         val tokens = live(ctx, TOKENS)
         for (i in 0 until tokens.length()) {
             val t = tokens.optJSONObject(i) ?: continue
             if (!resourceAllowed(t.optString("resource"), base)) continue
             // Entries written before the long-lived change carry one access_hash/access_expires pair.
-            if (t.optLong("access_expires") > now() && eq(given, t.optString("access_hash"))) return true
+            if (t.optLong("access_expires") > now() && eq(given, t.optString("access_hash"))) return t
             val list = t.optJSONArray("accesses") ?: continue
             for (j in 0 until list.length()) {
                 val a = list.optJSONObject(j) ?: continue
-                if (a.optLong("exp") > now() && eq(given, a.optString("h"))) return true
+                if (a.optLong("exp") > now() && eq(given, a.optString("h"))) return t
             }
         }
-        return false
+        return null
     }
 }

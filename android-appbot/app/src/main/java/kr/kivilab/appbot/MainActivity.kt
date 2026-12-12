@@ -29,9 +29,12 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import kr.kivilab.appbot.ui.AiNotificationsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
+import kr.kivilab.appbot.ui.PlayDisclosureScreen
 import kr.kivilab.appbot.ui.HomeScreen
+import kr.kivilab.appbot.ui.HomeSdkTabs
 import kr.kivilab.appbot.ui.SessionUi
 import kr.kivilab.appbot.ui.SettingsScreen
 import kr.kivilab.appbot.ui.TokenUi
@@ -40,10 +43,11 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
-    private enum class Screen { CONSENT, HOME, SETTINGS }
+    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, SETTINGS, AI_NOTIFICATIONS }
 
     companion object {
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
+        private const val KEY_PLAY_DISCLOSURE_ACCEPTED = "play_disclosure_accepted"
         private const val KEY_NOTIF_REQUESTED = "notif_permission_requested"
         private const val KEY_FIRST_SETUP_OPENED = "first_setup_screen_opened"
         private const val REQ_NOTIFICATIONS = 1001
@@ -82,25 +86,21 @@ class MainActivity : ComponentActivity() {
     private var skipAdEnabled by mutableStateOf(false)
     private var skipAdPressCount by mutableStateOf(0)
     private var restrictedSettingsAllowed by mutableStateOf(false)
-    // Session-only (not persisted): true once all 3 wizard steps are done and the owner has
-    // tapped its own "확인" button -- lets the wizard show a brief "완료" state on the very
-    // recomposition where a11yEnabled flips true, instead of vanishing in the same frame the
-    // outer `if (!a11yEnabled)` used to gate it on. Initialized from the real state in onCreate
-    // (right after the first refreshAll()) so an already-set-up device never sees it on a plain
-    // cold start.
-    private var a11yWizardDismissed by mutableStateOf(false)
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ClientSessions.ensureAtLeastOne(this)
-        screen = if (getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)) {
+        screen = if (playDisclosurePending()) {
+            Screen.PLAY_DISCLOSURE // Google Play build: the prominent accessibility disclosure comes first, before anything else
+        } else if (getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)) {
             Screen.HOME
         } else {
             Screen.CONSENT
         }
         applyDebugIntentOverrides(intent)
         scheduleUpdateChecks()
+        GateClient.resume(this) // the app gate, when the owner turned it on earlier
         UpdateManager.checkNow(this)
         scheduleCoreUpdateChecks()
         // Delayed, not fired straight from onCreate: this check's own network timeout (CoreHost's
@@ -114,25 +114,27 @@ class MainActivity : ComponentActivity() {
         if (DeviceBridge.ownerEnabled(this) && McpServer.instance == null) {
             startForegroundService(Intent(this, McpServer::class.java))
         }
-        // An already-set-up device must never see the wizard (or its "완료" banner) pop up on a
-        // plain cold start -- only a device that is actually mid-setup needs it.
-        a11yWizardDismissed = a11yEnabled
 
         setContent {
             AppBotTheme {
                 Surface(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                     when (screen) {
+                        Screen.PLAY_DISCLOSURE -> PlayDisclosureScreen(
+                            onAgree = {
+                                getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_PLAY_DISCLOSURE_ACCEPTED, true).apply()
+                                screen = if (getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_DISCLOSURE_SHOWN, false)) Screen.HOME else Screen.CONSENT
+                            },
+                            onDecline = { finishAffinity() },
+                        )
                         Screen.CONSENT -> ConsentScreen(
                             onContinue = ::acknowledgeConsent,
                         )
-                        Screen.HOME -> HomeScreen(
+                        Screen.HOME -> HomeSdkTabs(this@MainActivity) { HomeScreen(
                             a11yEnabled = a11yEnabled,
                             onA11yRowClick = { openAccessibilityDetailsSettings() },
-                            a11yWizardDismissed = a11yWizardDismissed,
                             a11yWizardRestrictedDone = restrictedSettingsAllowed,
                             onA11yWizardRestricted = ::openAppInfoSettings,
                             onA11yWizardEnable = ::openAccessibilityDetailsSettings,
-                            onA11yWizardDone = { a11yWizardDismissed = true },
                             mcpRunning = mcpRunning,
                             onMcpToggle = ::onMcpToggle,
                             eyeOverlayRunning = eyeOverlayRunning,
@@ -144,9 +146,11 @@ class MainActivity : ComponentActivity() {
                             updateLastError = updateLastError,
                             onReviewConsent = { screen = Screen.CONSENT },
                             onOpenSettings = { screen = Screen.SETTINGS },
-                        )
+                        ) }
+                        Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(onBack = { screen = Screen.SETTINGS })
                         Screen.SETTINGS -> SettingsScreen(
                             onBack = { screen = Screen.HOME },
+                            onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },
                             chatGptPairingCode = chatGptPairingCode,
                             chatGptPairingSeconds = chatGptPairingSeconds,
                             onGenerateChatGptCode = ::generateChatGptCode,
@@ -163,6 +167,7 @@ class MainActivity : ComponentActivity() {
                             onCopyToken = ::copyToken,
                             onAddToken = ::addToken,
                             onRevokeToken = ::revokeToken,
+                            onRotateToken = ::rotateToken,
                             sessions = sessions,
                             skipAdEnabled = skipAdEnabled,
                             skipAdPressCount = skipAdPressCount,
@@ -198,6 +203,18 @@ class MainActivity : ComponentActivity() {
         refreshAll()
         if (resumingInstall) UpdateManager.installNow(this)
         startTicking()
+    }
+
+    // Android 10+ also reports focus changes between visible split-screen / DeX activities.
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        if (!isTopResumedActivity) BrowserController.appLostFocus(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Android 8/9 lack top-resumed callbacks. Don't release just for a window/IME popup.
+        if (android.os.Build.VERSION.SDK_INT < 29) BrowserController.appLostFocus(this)
     }
 
     override fun onPause() {
@@ -360,8 +377,7 @@ class MainActivity : ComponentActivity() {
         eyeOverlayRunning = checked
     }
 
-    // --- YouTube Skip-ad presser (first automation): a plain on/off switch, driven purely by
-    // AppBotA11yService's own event stream -- nothing here polls or schedules anything.
+    // --- One switch for video ad skipping and scoped orientation recovery.
 
     private fun onSkipAdToggle(checked: Boolean) {
         YoutubeSkipAd.setEnabled(this, checked)
@@ -416,6 +432,11 @@ class MainActivity : ComponentActivity() {
         refreshAll()
     }
 
+    private fun rotateToken(entry: TokenUi) {
+        ClientSessions.rotate(this, entry.token)
+        refreshAll()
+    }
+
     private fun revokeToken(entry: TokenUi) {
         ClientSessions.revoke(this, entry.token)
         refreshAll()
@@ -446,7 +467,12 @@ class MainActivity : ComponentActivity() {
     // constant in the public SDK, so it's built from the literal string; Intent.EXTRA_COMPONENT_NAME
     // (public since API 26) is the extra it reads. Older API levels, an OEM that doesn't support
     // the details intent, or any other resolution failure fall back to the generic list.
+    /** Play build only: true until the owner has agreed on the prominent disclosure (the screen that must come before any accessibility settings intent). */
+    private fun playDisclosurePending(): Boolean =
+        Distribution.PLAY && !getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PLAY_DISCLOSURE_ACCEPTED, false)
+
     private fun openAccessibilityDetailsSettings() {
+        if (playDisclosurePending()) { screen = Screen.PLAY_DISCLOSURE; return } // never open the settings intent before the disclosure was agreed
         val cn = ComponentName(this, AppBotA11yService::class.java)
         try {
             val intent = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
@@ -542,6 +568,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scheduleUpdateChecks() {
+        if (Distribution.PLAY) return
         val request = PeriodicWorkRequestBuilder<UpdateCheckWorker>(1, TimeUnit.DAYS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
@@ -551,6 +578,7 @@ class MainActivity : ComponentActivity() {
 
     /** Same shape as [scheduleUpdateChecks], for the signed core (CoreHost) instead of the APK itself. */
     private fun scheduleCoreUpdateChecks() {
+        if (Distribution.PLAY) return
         val request = PeriodicWorkRequestBuilder<CoreUpdateCheckWorker>(6, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
             .build()
