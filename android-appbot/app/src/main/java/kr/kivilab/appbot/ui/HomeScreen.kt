@@ -95,7 +95,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { StatusHeroCard(connected = a11yEnabled && mcpRunning, ais = connectedAis) }
+            item { StatusHeroCard(servicesReady = a11yEnabled && mcpRunning, ais = connectedAis) }
             item { NeedsAttentionCard(pending) }
             // Owner's own real-device report (2026-11-29): the accessibility toggle alone left
             // them stuck on Android 13+'s Restricted Settings gate. A dedicated wizard, gated on
@@ -143,24 +143,39 @@ fun HomeScreen(
 }
 
 /** One big answer to "is it working": connected to an AI or not, and which AIs. */
+internal enum class HomeAiStatus { NeedsSetup, WaitingForAi, Connected }
+
+internal fun homeAiStatus(servicesReady: Boolean, aiNames: List<String>): HomeAiStatus = when {
+    !servicesReady -> HomeAiStatus.NeedsSetup
+    aiNames.none { it.isNotBlank() } -> HomeAiStatus.WaitingForAi
+    else -> HomeAiStatus.Connected
+}
+
 @Composable
-private fun StatusHeroCard(connected: Boolean, ais: List<String>) {
+private fun StatusHeroCard(servicesReady: Boolean, ais: List<String>) {
+    val names = ais.map(String::trim).filter(String::isNotEmpty).distinct()
+    val status = homeAiStatus(servicesReady, names)
+    val connected = status == HomeAiStatus.Connected
     val container = if (connected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
     val onContainer = if (connected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val title = when (status) {
+        HomeAiStatus.NeedsSetup -> R.string.home_status_needs_setup
+        HomeAiStatus.WaitingForAi -> R.string.home_status_ready
+        HomeAiStatus.Connected -> R.string.home_status_connected
+    }
+    val detail = when (status) {
+        HomeAiStatus.NeedsSetup -> stringResource(R.string.home_status_setup_detail)
+        HomeAiStatus.WaitingForAi -> stringResource(R.string.home_status_waiting)
+        HomeAiStatus.Connected -> names.joinToString(" · ")
+    }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("home_status_card"),
         colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
     ) {
         Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(if (connected) R.string.home_status_connected else R.string.home_status_waiting),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.testTag("home_status_title"),
-            )
-            Text(
-                if (ais.isEmpty()) stringResource(R.string.home_status_no_ai) else ais.joinToString(", "),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(stringResource(title), style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.testTag("home_status_title"))
+            Text(detail, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("home_status_detail"))
         }
     }
 }
