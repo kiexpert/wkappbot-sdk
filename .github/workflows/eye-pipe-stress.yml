@@ -19,15 +19,21 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: eye-pipe-stress-${{ inputs.core_ref || 'release' }}-${{ github.ref }}
+  group: eye-pipe-stress-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   windows:
+    # dispatch: the ref in core_ref; a push to this branch runs the public release core and WKAppBot PR 267's head (fa6cc5b1)
+    strategy:
+      fail-fast: false
+      matrix:
+        core: ${{ fromJSON(inputs.core_ref && format('["{0}"]', inputs.core_ref) || '["release","fa6cc5b1d2833b8abc9f97ff94f1490bdf1ceeb9"]') }}
+    name: windows (core ${{ matrix.core }})
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
-      CORE_REF: ${{ inputs.core_ref || 'release' }}
+      CORE_REF: ${{ matrix.core }}
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
@@ -42,14 +48,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
           Write-Host ("BUILD launcher: PASS in {0} s" -f [int]((Get-Date) - $t0).TotalSeconds)
       - name: Release core (public)
-        if: ${{ (inputs.core_ref || 'release') == 'release' }}
+        if: ${{ matrix.core == 'release' }}
         shell: pwsh
         run: |
           gh release download --repo kiexpert/wkappbot-sdk --pattern wkappbot-core.exe.xz --dir bin --clobber
           bash -c 'xz -d -f bin/wkappbot-core.exe.xz'
           Write-Host "CORE: public release"
       - name: Private core at core_ref (plain git, token masked, never persisted)
-        if: ${{ (inputs.core_ref || 'release') != 'release' }}
+        if: ${{ matrix.core != 'release' }}
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
