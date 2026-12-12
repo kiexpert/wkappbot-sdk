@@ -14,17 +14,27 @@ import androidx.appcompat.app.AppCompatActivity
  */
 class BrowserActivity : AppCompatActivity() {
     private var root: LinearLayout? = null
+    private var tab: Button? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val banner = TextView(this).apply { setPadding(24, 24, 24, 24); textSize = 15f }
         val done = Button(this).apply {
             text = getString(R.string.browser_done)
-            setOnClickListener { BrowserController.humanDone(); finish() }
+            setOnClickListener { finish() }
         }
+        val tabHeader = Button(this).apply {
+            setOnClickListener {
+                BrowserController.humanDone()
+                refreshTab()
+            }
+        }
+        tab = tabHeader
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(banner)
+            addView(tabHeader)
             addView(done)
         }
         setContentView(root)
@@ -41,14 +51,34 @@ class BrowserActivity : AppCompatActivity() {
         banner?.text = getString(R.string.browser_banner, reason ?: "")
         val w = BrowserController.webView(this)
         (w.parent as? ViewGroup)?.removeView(w)
+        w.setOnTouchListener { _, event ->
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                BrowserController.takeOver(reason ?: "직접 조작")
+                refreshTab()
+            }
+            false // the owner's first touch still goes to the page
+        }
         root?.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        refreshTab()
+    }
+
+    private fun refreshTab() {
+        val title = BrowserController.webView(this).title?.take(60)?.ifBlank { null } ?: "브라우저 탭"
+        tab?.text = if (BrowserController.humanReason == null) "$title · 앱봇 조작 중"
+            else "$title · 눌러서 앱봇에 맡기기"
     }
 
     override fun onPause() { super.onPause(); BrowserController.release() }
 
     override fun onDestroy() {
         // Detach so the WebView survives (offscreen) for the next MCP call.
-        BrowserController.webView(this).let { (it.parent as? ViewGroup)?.removeView(it) }
+        BrowserController.webView(this).let {
+            if (it.parent === root) {
+                it.setOnTouchListener(null)
+                root?.removeView(it)
+            }
+        }
+        if (isFinishing) BrowserController.humanDone()
         super.onDestroy()
     }
 }
