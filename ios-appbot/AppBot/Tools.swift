@@ -47,11 +47,12 @@ enum Tools {
             UIApplication.shared.open(url, options: [:]) { ok in done(false, ["ok": ok, "opened": ok, "note": ok ? "" : "iOS did not open this URL (no app handles the scheme, or it is not allowed)"]) }
         case "ios_app_snapshot":
             var lines: [String] = []
+            var windows = 0
             for scene in UIApplication.shared.connectedScenes {
                 guard let ws = scene as? UIWindowScene else { continue }
-                for w in ws.windows { walk(w, 0, &lines) }
+                for w in ws.windows { windows += 1; walk(w, 0, &lines) }
             }
-            done(false, ["ok": true, "count": lines.count, "tree": lines.joined(separator: "\n")])
+            done(false, ["ok": true, "count": lines.count, "windows": windows, "tree": lines.joined(separator: "\n")])
         default:
             done(true, ["error": "unknown_tool", "message": "unknown tool: \(name)"])
         }
@@ -65,7 +66,7 @@ enum Tools {
             let value = (o.accessibilityValue ?? "").replacingOccurrences(of: "\n", with: " ")
             out.append("\(type(of: o)) \"\(label)\" \(value) [\(Int(f.minX)),\(Int(f.minY)),\(Int(f.maxX)),\(Int(f.maxY))]")
         }
-        if let list = o.accessibilityElements {
+        if let list = o.accessibilityElements, !list.isEmpty {
             for x in list { if let n = x as? NSObject { walk(n, depth + 1, &out) } }
             return
         }
