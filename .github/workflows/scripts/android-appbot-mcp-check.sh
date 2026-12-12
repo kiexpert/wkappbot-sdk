@@ -1652,6 +1652,47 @@ img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mime
 raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
 w,h=struct.unpack(">II", raw[16:24]); assert 0<w<=640 and 0<h<=640 and max(w,h)>=300, (w,h)
 print("a11y_screenshot ->", w, "x", h, len(raw), "bytes")' "a11y_screenshot did not return a PNG image within the edge limit"
+# a screenshot of one window (cropped to its bounds) and of a named display; a missing display or window is refused
+SSNAP="$(mcp_tool a11y_snapshot "{\"package\":\"$SET_PKG\"}")"
+SWIN="$(printf '%s' "$SSNAP" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])')"
+png_size='
+import json,sys,base64,struct
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mimeType"]=="image/png", r["content"][0]
+raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
+w,h=struct.unpack(">II", raw[16:24]); print(w,h)'
+# Android allows about one screenshot per 333 ms: retry a too_frequent answer
+shot_size() {
+  for _ in 1 2 3 4 5 6; do
+    sleep 1
+    out="$(bcall a11y_screenshot "$1")"
+    if sz="$(printf '%s' "$out" | python3 -c "$png_size" 2>/dev/null)"; then printf '%s' "$sz"; return 0; fi
+  done
+  echo "last answer: $(printf '%s' "$out" | head -c 300)" >&2
+  return 1
+}
+FULLSZ="$(shot_size '{"maxEdge":1280,"displayId":0}')" || { echo "FAIL: a11y_screenshot displayId 0"; exit 1; }
+WINSZ="$(shot_size "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a11y_screenshot windowId"; exit 1; }
+echo "a11y_screenshot display 0 = $FULLSZ, Settings window = $WINSZ"
+# the crop follows the window's own bounds: the answer names the crop rectangle and the output aspect ratio must match it
+crop_matches_bounds() {  # $1 = screenshot arguments; prints "ok <crop area share of the display>"
+  sleep 1
+  bcall a11y_screenshot "$1" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+t=json.loads([c for c in r["content"] if c["type"]=="text"][0]["text"])
+l,tp,rr,b=t["crop"]; w,h=t["width"],t["height"]; ca=(rr-l)/(b-tp); sa=w/h
+assert abs(ca-sa)/ca < 0.03, ("crop aspect",ca,"screenshot aspect",sa,t)
+dw,dh=t["displayPx"]; print("%.3f" % (((rr-l)*(b-tp))/(dw*dh)))'
+}
+CROPSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a window screenshot does not follow its crop rectangle"; exit 1; }
+echo "Settings window crop covers $CROPSHARE of the display"
+sleep 1
+BADD="$(bcall a11y_screenshot '{"displayId":99}')"
+printf '%s' "$BADD" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_display" in r["content"][0]["text"], r' "a missing display was not refused"
+sleep 1
+BADW="$(bcall a11y_screenshot '{"windowId":2147483000}')"
+printf '%s' "$BADW" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_window" in r["content"][0]["text"], r' "a missing window was not refused"
 # the new tools are advertised with the security annotations
 TL="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' "$URL")"
 printf '%s' "$TL" | llm_check '
@@ -1699,6 +1740,12 @@ adb shell am start -W --display 0 --windowingMode 5 -a android.settings.SETTINGS
 sleep 1
 UNFOCUSED_FOCUS="$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep 'mCurrentFocus' | head -n 3)"
 echo "focus while the skip button is pending: $UNFOCUSED_FOCUS"
+# screenshot of the freeform Settings window: cropped to its (smaller) bounds
+FSWIN="$(mcp_tool a11y_snapshot "{\"package\":\"com.android.settings\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])' 2>/dev/null || true)"
+if [ -n "$FSWIN" ]; then
+  FSSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$FSWIN}")" || { echo "FAIL: the freeform window screenshot does not follow its crop rectangle"; exit 1; }
+  echo "PASS: freeform window screenshot follows its crop rectangle (covers $FSSHARE of the display)"
+fi
 if grep -q 'DebugSkipAdFixtureActivity' <<< "$UNFOCUSED_FOCUS"; then
   echo "FAIL: the fixture window still has focus, so this does not prove the unfocused-window path"; exit 1
 fi
