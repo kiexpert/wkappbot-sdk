@@ -14,6 +14,20 @@ if (ownerGitRelease) {
     }
 }
 
+// Only public identifiers, never a token, app secret, or private key. Enable this only
+// after live Smart HTTP verification for this dedicated, restricted GitHub App.
+val githubOwnerSignInEnabled = providers.gradleProperty("wkGitHubOwnerSignIn").orNull == "true"
+fun ownerSignInValue(name: String, pattern: Regex): String {
+    if (!githubOwnerSignInEnabled) return ""
+    return providers.gradleProperty(name).orNull?.takeIf(pattern::matches)
+        ?: error("Missing or invalid public GitHub App setting: $name")
+}
+val githubOwnerClient = ownerSignInValue("wkGitHubOwnerClientId", Regex("[A-Za-z0-9.]{6,64}"))
+val githubOwnerApp = ownerSignInValue("wkGitHubOwnerAppId", Regex("[1-9][0-9]{0,17}"))
+val githubOwnerInstallation = ownerSignInValue("wkGitHubOwnerInstallationId", Regex("[1-9][0-9]{0,17}"))
+val githubOwnerRepositories = ownerSignInValue("wkGitHubOwnerRepositoryIds", Regex("[1-9][0-9]{0,17}(,[1-9][0-9]{0,17}){0,23}"))
+check(!githubOwnerSignInEnabled || ownerGitRelease) { "GitHub App sign-in requires the existing signed Owner Git release" }
+
 android {
     namespace = "kr.kivilab.appbot"
     compileSdk = 34
@@ -30,6 +44,10 @@ android {
         // <desktop base 7.13>.<patch>.<CI run number>, e.g. 7.13.178.574. A local build with the unstamped manifest keeps 1.0.0.
         versionName = (groovy.json.JsonSlurper().parse(file("src/main/assets/core/manifest.json")) as Map<*, *>)["version"].toString()
         buildConfigField("boolean", "OWNER_GIT_RELEASE", "false")
+        buildConfigField("String", "OWNER_GITHUB_CLIENT", "\"\"")
+        buildConfigField("String", "OWNER_GITHUB_APP", "\"\"")
+        buildConfigField("String", "OWNER_GITHUB_INSTALLATION", "\"\"")
+        buildConfigField("String", "OWNER_GITHUB_REPOSITORIES", "\"\"")
         // false everywhere except the `play` build type below (Google Play distribution, see ../PLAY.md).
         buildConfigField("boolean", "PLAY", "false")
     }
@@ -73,6 +91,10 @@ android {
         }
         release {
             buildConfigField("boolean", "OWNER_GIT_RELEASE", ownerGitRelease.toString())
+            buildConfigField("String", "OWNER_GITHUB_CLIENT", "\"$githubOwnerClient\"")
+            buildConfigField("String", "OWNER_GITHUB_APP", "\"$githubOwnerApp\"")
+            buildConfigField("String", "OWNER_GITHUB_INSTALLATION", "\"$githubOwnerInstallation\"")
+            buildConfigField("String", "OWNER_GITHUB_REPOSITORIES", "\"$githubOwnerRepositories\"")
             isMinifyEnabled = false
             if (releaseKeystorePath != null) {
                 signingConfig = signingConfigs.getByName("release")
@@ -172,4 +194,11 @@ if (ownerGitRelease) {
     }
     android.sourceSets.getByName("release").jniLibs.srcDir(gitLibs)
     android.sourceSets.getByName("release").assets.srcDir(gitNotices)
+}
+
+
+if (providers.gradleProperty("wkGitHubLoginGuardProof").orNull == "true") {
+    check(System.getenv("WK_ANDROID_CORE_GUARD_PROOF") != "1") { "Select a single instrumentation proof" }
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.GitHubLoginGuardInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/github-login-android-proof"))
 }

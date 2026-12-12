@@ -144,18 +144,24 @@ fun SettingsScreen(
                     onRecheck = onRecheckUpdate,
                 )
             }
-            item { OwnerGitSetupLink() }
+            item { OwnerGitDisconnectLink() }
         }
     }
 }
 
 @Composable
-private fun OwnerGitSetupLink() {
+private fun OwnerGitDisconnectLink() {
     if (!kr.kivilab.appbot.BuildConfig.OWNER_GIT_RELEASE) return
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    Button(onClick = {
-        ctx.startActivity(android.content.Intent(ctx, kr.kivilab.appbot.OwnerGitEnrollmentActivity::class.java))
-    }) { Text("Owner Git setup") }
+    val scope = rememberCoroutineScope()
+    var revoked by remember { mutableStateOf(false) }
+    TextButton(enabled = !revoked, onClick = {
+        scope.launch {
+            revoked = withContext(Dispatchers.IO) {
+                runCatching { kr.kivilab.appbot.OwnerGitWorkspace.revoke(ctx.applicationContext) }.getOrDefault(false)
+            }
+        }
+    }) { Text(if (revoked) "GitHub 연결을 해제했어요" else "GitHub 연결 해제") }
 }
 
 @Composable

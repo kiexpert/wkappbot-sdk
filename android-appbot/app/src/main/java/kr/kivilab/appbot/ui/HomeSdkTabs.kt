@@ -12,10 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Button
 import androidx.compose.runtime.key
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,11 +30,14 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kr.kivilab.appbot.BrowserController
+import kr.kivilab.appbot.GitHubOwnerPrompt
 
 /** Keep the existing home flow and only attach the browser after choosing the SDK tab. */
 @Composable
 internal fun HomeSdkTabs(activity: ComponentActivity, guide: @Composable () -> Unit) {
     var selected by remember { mutableStateOf(0) } // 안내=0, SDK=-1, extra pages > 0.
+    val gitRequest by GitHubOwnerPrompt.request.collectAsState()
+    LaunchedEffect(gitRequest) { if (gitRequest != null) selected = -1 }
     val extra = BrowserController.extraTabs
     val extraIndex = extra.indexOfFirst { it.id == selected }
     val selectedIndex = when (selected) {
@@ -45,9 +51,9 @@ internal fun HomeSdkTabs(activity: ComponentActivity, guide: @Composable () -> U
             Tab(selected = selected == 0, onClick = { selected = 0 },
                 modifier = Modifier.testTag("appbot_guide_tab"), text = { Text("안내") })
             Tab(selected = selectedIndex == 1, onClick = {
-                if (selected == -1) BrowserController.humanDone()
+                if (selected == -1 && gitRequest == null) BrowserController.humanDone()
                 selected = -1
-            }, modifier = Modifier.testTag("appbot_sdk_tab"), text = { Text("1 SDK") })
+            }, modifier = Modifier.testTag("appbot_sdk_tab"), text = { Text(if (gitRequest == null) "1 SDK" else "GitHub 로그인") })
             extra.forEach { tab ->
                 key(tab.id) {
                     Tab(selected = selected == tab.id, onClick = {
@@ -64,6 +70,7 @@ internal fun HomeSdkTabs(activity: ComponentActivity, guide: @Composable () -> U
         }) { Text("탭 닫기") }
         Box(Modifier.weight(1f)) {
             if (selected == 0) guide()
+            else if (selected == -1 && gitRequest != null) GitHubSignInHandoff(activity)
             else key(selected) { SdkPage(activity, extra.getOrNull(extraIndex)?.id) }
         }
     }
@@ -106,4 +113,15 @@ private fun SdkPage(activity: ComponentActivity, extraId: Int?) {
         }
     }
     AndroidView(factory = { host }, modifier = Modifier.fillMaxSize().testTag("appbot_sdk_page"))
+}
+
+
+@Composable
+private fun GitHubSignInHandoff(activity: ComponentActivity) {
+    Column {
+        Text("GitHub에서 본인 확인이 필요해요.")
+        Button(onClick = { GitHubOwnerPrompt.openOwnerScreen(activity) },
+            modifier = Modifier.testTag("appbot_github_continue")) { Text("GitHub 로그인 계속") }
+        TextButton(onClick = { GitHubOwnerPrompt.clear(activity) }) { Text("취소") }
+    }
 }

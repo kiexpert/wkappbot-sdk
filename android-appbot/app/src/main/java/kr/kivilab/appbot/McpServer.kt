@@ -629,6 +629,12 @@ class McpServer : Service() {
             val raw = a.opt("args")
             val argv = argvOf(raw)
             if (argv.isEmpty()) return textResult("usage: wkappbot <command>", true)
+            // Never pass credentials or extra inputs to the login harness.
+            val gitLogin = argv.take(2) == listOf("git", "login")
+            if (gitLogin && (raw !is JSONArray || raw.length() != 2 ||
+                    (0 until raw.length()).any { raw.opt(it) !is String })) {
+                return textResult("사용법: wkappbot git login (옵션이나 토큰 없음)", true)
+            }
             val shell = shCommand(raw)
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
@@ -654,7 +660,7 @@ class McpServer : Service() {
                 return textResult(reply.toString(), !reply.optBoolean("ok"))
             }
             if (argv.firstOrNull() == "git" &&
-                argv.getOrNull(1) in setOf("branch-create", "file-write", "file-edit", "commit", "push")) {
+                argv.getOrNull(1) in setOf("login", "branch-create", "file-write", "file-edit", "commit", "push")) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth) {
                     return textResult("Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection", true)
                 }
