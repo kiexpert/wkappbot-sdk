@@ -150,7 +150,7 @@ jobs:
       matrix:
         include:
           - { ref: main, label: before }
-          - { ref: fa6cc5b1d2833b8abc9f97ff94f1490bdf1ceeb9, label: after }
+          - { ref: 429c5d536ee3bac5e2e0ea0e0b2252b393e77483, label: after }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -165,7 +165,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
-          for pair in "head:fa6cc5b1d2833b8abc9f97ff94f1490bdf1ceeb9" "core:$UNDER_TEST"; do
+          for pair in "head:429c5d536ee3bac5e2e0ea0e0b2252b393e77483" "core:$UNDER_TEST"; do
             d=${pair%%:*}; r=${pair#*:}
             git init -q $d && (cd $d && git remote add origin https://github.com/kiexpert/WKAppBot.git && git fetch -q origin "$r" && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE $d: $(git rev-parse --short=12 HEAD)") || { echo "CLONE $d: failed"; exit 1; }
           done
@@ -181,6 +181,6 @@ jobs:
         run: |
           $o = pwsh head/.github/scripts/eye-pipe-stress.ps1 -Core (Resolve-Path out/wkappbot-core.exe).Path -Label '${{ matrix.label }}' *>&1 | ForEach-Object { "$_" }
           $rc = $LASTEXITCODE
-          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|eye listener)' } | ForEach-Object { Write-Host $_ }
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|eye )' } | ForEach-Object { Write-Host $_ }
           Write-Host "STRESS rc=$rc ref=${{ matrix.ref }}"
           exit $rc
