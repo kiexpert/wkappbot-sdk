@@ -51,7 +51,7 @@ export class Owner {
   // Without secretHash the server makes the secret (returned once). With secretHash (SHA-256 hex of a secret the AI generated and keeps
   // locally) no secret ever exists outside that AI: the pairing is registered from the public hash, and registering the same label
   // with the same hash again returns the same pairing (idempotent); another hash under the same label is label_taken.
-  async createPairing(label, now, secretHash) {
+  async createPairing(label, now, secretHash, scopes) {
     const name = String(label || "").slice(0, 64);
     if (secretHash !== undefined && !/^[0-9a-f]{64}$/.test(secretHash || "")) return { error: "invalid_arguments", message: "secretHash must be 64 hex characters (SHA-256 of your secret)" };
     if (secretHash) {
@@ -61,7 +61,8 @@ export class Owner {
       }
     }
     const pairingId = hex(16), secret = secretHash ? null : b64u(32);
-    await this.s.put("p:" + pairingId, { pairingId, label: name, tokenHash: secretHash || await sha256Hex(secret), createdAt: now, leaseUntil: 0, wake: null, revoked: false, seq: 0 });
+    const granted = (Array.isArray(scopes) ? scopes : []).filter(x => x === "sessions.read"); // the only scope: read every session of this owner
+    await this.s.put("p:" + pairingId, { pairingId, label: name, tokenHash: secretHash || await sha256Hex(secret), createdAt: now, leaseUntil: 0, wake: null, revoked: false, seq: 0, scopes: granted });
     return { pairingId, secret };
   }
   // Wake targets are registered by the owner (admin): {id, kind, ref}. A pairing's wake argument may only SELECT one of these ids;
@@ -76,6 +77,8 @@ export class Owner {
   async target(id) { return id ? (await this.s.get("t:" + id)) || null : null; }
   async wakeKindOf(p) { const t = await this.target(p.wake); return t ? t.kind : "poll"; }
   async pairing(id) { return (await this.s.get("p:" + id)) || null; }
+  async scopesOf(pairingId) { return (await this.pairing(pairingId))?.scopes || []; }
+  async labelOf(pairingId) { return (await this.pairing(pairingId))?.label || ""; }
   async authenticate(pairingId, secret) {
     const p = await this.pairing(pairingId);
     return !!p && !p.revoked && constantEqual(p.tokenHash, await sha256Hex(secret));

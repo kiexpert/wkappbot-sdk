@@ -1,0 +1,517 @@
+{
+ "about": "One fixture pins both session-file writers (services/wksig/src/session-log.js and the Android SessionLog.kt): replaying `script` with each `inputs` must produce exactly `expected`. Secrets in the script are redacted to sha256:<12 hex> in the expected rows.",
+ "script": [
+  {
+   "op": "init",
+   "protocolVersion": "2025-11-25",
+   "clientInfo": {
+    "name": "claude-ai",
+    "version": "1.2.3",
+    "authorization": "Bearer FAKE-FAKE-TEST-ONLY-0001"
+   }
+  },
+  {
+   "op": "toolUse",
+   "id": "1",
+   "claudeToolUseId": "toolu_01FIXTUREAAAAAAAAAAAAA",
+   "name": "notify_send",
+   "args": {
+    "recipientId": "11111111111111111111111111111111",
+    "text": "AWMNzSlmxDNmoKGio6SlpqeoqaqrnToIRDGnZ51Y",
+    "requestId": "req-0001"
+   }
+  },
+  {
+   "op": "toolResult",
+   "id": "1",
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"eventId\":\"aaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"accepted\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  {
+   "op": "toolUse",
+   "id": "2",
+   "name": "wkappbot_cli",
+   "args": {
+    "args": [
+     "a11y",
+     "find",
+     "설정"
+    ],
+    "password": "fake-password-for-the-fixture",
+    "note": "token deadbeefdeadbeefdeadbeefdeadbeefdeadbeef inside text"
+   }
+  },
+  {
+   "op": "toolResult",
+   "id": "2",
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "no such node"
+     }
+    ],
+    "isError": true
+   }
+  },
+  {
+   "op": "text",
+   "role": "user",
+   "text": "decrypted on the phone: build 569 passed"
+  }
+ ],
+ "ts": "2026-12-12T09:00:00.000Z",
+ "wksig": {
+  "inputs": {
+   "callerKey": "caller",
+   "cwd": "wksig://0123456789abcdef/claude",
+   "version": "0.1.0",
+   "sessionId": "33333333-3333-4333-8333-333333333333",
+   "caller": {
+    "name": "claude-ai",
+    "version": "1.2.3",
+    "label": "claude",
+    "pairingId": "22222222222222222222222222222222",
+    "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+   }
+  },
+  "expected": [
+   {
+    "type": "system",
+    "uuid": "00000000-0000-4000-8000-000000000001",
+    "parentUuid": null,
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:00.000Z",
+    "cwd": "wksig://0123456789abcdef/claude",
+    "version": "0.1.0",
+    "caller": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "label": "claude",
+     "pairingId": "22222222222222222222222222222222",
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "subtype": "init",
+    "protocolVersion": "2025-11-25",
+    "clientInfo": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "authorization": "sha256:12f31032d825"
+    }
+   },
+   {
+    "type": "assistant",
+    "uuid": "00000000-0000-4000-8000-000000000002",
+    "parentUuid": "00000000-0000-4000-8000-000000000001",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:01.000Z",
+    "cwd": "wksig://0123456789abcdef/claude",
+    "version": "0.1.0",
+    "caller": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "label": "claude",
+     "pairingId": "22222222222222222222222222222222",
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "1",
+       "name": "notify_send",
+       "input": {
+        "recipientId": "11111111111111111111111111111111",
+        "text": "AWMNzSlmxDNmoKGio6SlpqeoqaqrnToIRDGnZ51Y",
+        "requestId": "req-0001"
+       },
+       "argsSha256": "9f65017c83d9ccc3822a3d69b26d64f610436d41421f52e0053fd0621ab39dee",
+       "claudeToolUseId": "toolu_01FIXTUREAAAAAAAAAAAAA"
+      }
+     ]
+    }
+   },
+   {
+    "type": "assistant",
+    "uuid": "00000000-0000-4000-8000-000000000003",
+    "parentUuid": "00000000-0000-4000-8000-000000000002",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:02.000Z",
+    "cwd": "wksig://0123456789abcdef/claude",
+    "version": "0.1.0",
+    "caller": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "label": "claude",
+     "pairingId": "22222222222222222222222222222222",
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "AWMNzSlmxDNmoKGio6SlpqeoqaqrnToIRDGnZ51Y"
+      }
+     ]
+    }
+   },
+   {
+    "type": "user",
+    "uuid": "00000000-0000-4000-8000-000000000004",
+    "parentUuid": "00000000-0000-4000-8000-000000000003",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:03.000Z",
+    "cwd": "wksig://0123456789abcdef/claude",
+    "version": "0.1.0",
+    "caller": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "label": "claude",
+     "pairingId": "22222222222222222222222222222222",
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "1",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"eventId\":\"aaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"accepted\"}"
+        }
+       ],
+       "is_error": false
+      }
+     ]
+    }
+   },
+   {
+    "type": "assistant",
+    "uuid": "00000000-0000-4000-8000-000000000005",
+    "parentUuid": "00000000-0000-4000-8000-000000000004",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:04.000Z",
+    "cwd": "wksig://0123456789abcdef/claude",
+    "version": "0.1.0",
+    "caller": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "label": "claude",
+     "pairingId": "22222222222222222222222222222222",
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "2",
+       "name": "wkappbot_cli",
+       "input": {
+        "args": [
+         "a11y",
+         "find",
+         "설정"
+        ],
+        "password": "sha256:12e4f97ba08a",
+        "note": "token sha256:8b3aec1e0c79 inside text"
+       },
+       "argsSha256": "a447baf7523cfd5b21d7091845cbb550b8e321de6811ee8ecc2692dc63ceb42e"
+      }
+     ]
+    }
+   },
+   {
+    "type": "user",
+    "uuid": "00000000-0000-4000-8000-000000000006",
+    "parentUuid": "00000000-0000-4000-8000-000000000005",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:05.000Z",
+    "cwd": "wksig://0123456789abcdef/claude",
+    "version": "0.1.0",
+    "caller": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "label": "claude",
+     "pairingId": "22222222222222222222222222222222",
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "2",
+       "content": [
+        {
+         "type": "text",
+         "text": "no such node"
+        }
+       ],
+       "is_error": true
+      }
+     ]
+    }
+   },
+   {
+    "type": "user",
+    "uuid": "00000000-0000-4000-8000-000000000007",
+    "parentUuid": "00000000-0000-4000-8000-000000000006",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:06.000Z",
+    "cwd": "wksig://0123456789abcdef/claude",
+    "version": "0.1.0",
+    "caller": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "label": "claude",
+     "pairingId": "22222222222222222222222222222222",
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "decrypted on the phone: build 569 passed"
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "appbot": {
+  "inputs": {
+   "callerKey": "appbotClient",
+   "cwd": "appbot://com.anthropic.claude",
+   "version": "0.1.0",
+   "sessionId": "33333333-3333-4333-8333-333333333333",
+   "caller": {
+    "name": "claude-ai",
+    "version": "1.2.3",
+    "package": "com.anthropic.claude",
+    "uid": 10234,
+    "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+   }
+  },
+  "expected": [
+   {
+    "type": "system",
+    "uuid": "00000000-0000-4000-8000-000000000001",
+    "parentUuid": null,
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:00.000Z",
+    "cwd": "appbot://com.anthropic.claude",
+    "version": "0.1.0",
+    "appbotClient": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "package": "com.anthropic.claude",
+     "uid": 10234,
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "subtype": "init",
+    "protocolVersion": "2025-11-25",
+    "clientInfo": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "authorization": "sha256:12f31032d825"
+    }
+   },
+   {
+    "type": "assistant",
+    "uuid": "00000000-0000-4000-8000-000000000002",
+    "parentUuid": "00000000-0000-4000-8000-000000000001",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:01.000Z",
+    "cwd": "appbot://com.anthropic.claude",
+    "version": "0.1.0",
+    "appbotClient": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "package": "com.anthropic.claude",
+     "uid": 10234,
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "1",
+       "name": "notify_send",
+       "input": {
+        "recipientId": "11111111111111111111111111111111",
+        "text": "AWMNzSlmxDNmoKGio6SlpqeoqaqrnToIRDGnZ51Y",
+        "requestId": "req-0001"
+       },
+       "argsSha256": "9f65017c83d9ccc3822a3d69b26d64f610436d41421f52e0053fd0621ab39dee",
+       "claudeToolUseId": "toolu_01FIXTUREAAAAAAAAAAAAA"
+      }
+     ]
+    }
+   },
+   {
+    "type": "assistant",
+    "uuid": "00000000-0000-4000-8000-000000000003",
+    "parentUuid": "00000000-0000-4000-8000-000000000002",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:02.000Z",
+    "cwd": "appbot://com.anthropic.claude",
+    "version": "0.1.0",
+    "appbotClient": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "package": "com.anthropic.claude",
+     "uid": 10234,
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "text",
+       "text": "AWMNzSlmxDNmoKGio6SlpqeoqaqrnToIRDGnZ51Y"
+      }
+     ]
+    }
+   },
+   {
+    "type": "user",
+    "uuid": "00000000-0000-4000-8000-000000000004",
+    "parentUuid": "00000000-0000-4000-8000-000000000003",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:03.000Z",
+    "cwd": "appbot://com.anthropic.claude",
+    "version": "0.1.0",
+    "appbotClient": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "package": "com.anthropic.claude",
+     "uid": 10234,
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "1",
+       "content": [
+        {
+         "type": "text",
+         "text": "{\"eventId\":\"aaaaaaaaaaaaaaaaaaaaaaaa\",\"state\":\"accepted\"}"
+        }
+       ],
+       "is_error": false
+      }
+     ]
+    }
+   },
+   {
+    "type": "assistant",
+    "uuid": "00000000-0000-4000-8000-000000000005",
+    "parentUuid": "00000000-0000-4000-8000-000000000004",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:04.000Z",
+    "cwd": "appbot://com.anthropic.claude",
+    "version": "0.1.0",
+    "appbotClient": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "package": "com.anthropic.claude",
+     "uid": 10234,
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "assistant",
+     "content": [
+      {
+       "type": "tool_use",
+       "id": "2",
+       "name": "wkappbot_cli",
+       "input": {
+        "args": [
+         "a11y",
+         "find",
+         "설정"
+        ],
+        "password": "sha256:12e4f97ba08a",
+        "note": "token sha256:8b3aec1e0c79 inside text"
+       },
+       "argsSha256": "a447baf7523cfd5b21d7091845cbb550b8e321de6811ee8ecc2692dc63ceb42e"
+      }
+     ]
+    }
+   },
+   {
+    "type": "user",
+    "uuid": "00000000-0000-4000-8000-000000000006",
+    "parentUuid": "00000000-0000-4000-8000-000000000005",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:05.000Z",
+    "cwd": "appbot://com.anthropic.claude",
+    "version": "0.1.0",
+    "appbotClient": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "package": "com.anthropic.claude",
+     "uid": 10234,
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "tool_result",
+       "tool_use_id": "2",
+       "content": [
+        {
+         "type": "text",
+         "text": "no such node"
+        }
+       ],
+       "is_error": true
+      }
+     ]
+    }
+   },
+   {
+    "type": "user",
+    "uuid": "00000000-0000-4000-8000-000000000007",
+    "parentUuid": "00000000-0000-4000-8000-000000000006",
+    "sessionId": "33333333-3333-4333-8333-333333333333",
+    "timestamp": "2026-12-12T09:00:06.000Z",
+    "cwd": "appbot://com.anthropic.claude",
+    "version": "0.1.0",
+    "appbotClient": {
+     "name": "claude-ai",
+     "version": "1.2.3",
+     "package": "com.anthropic.claude",
+     "uid": 10234,
+     "claudeSessionId": "9f8e7d6c-1111-4222-8333-444455556666"
+    },
+    "message": {
+     "role": "user",
+     "content": [
+      {
+       "type": "text",
+       "text": "decrypted on the phone: build 569 passed"
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

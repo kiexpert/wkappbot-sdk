@@ -37,9 +37,15 @@ async function adminOk(request, env) {
 async function mcp(request, env, me) {
   let msg; try { msg = await request.json(); } catch { return json({ error: "bad_json" }, 400); }
   const id = msg?.id ?? null;
-  const rpc = result => json({ jsonrpc: "2.0", id, result });
+  const header = request.headers.get("mcp-session-id") || undefined;
+  // recording is best effort and never changes the answer
+  const slog = events => ownerCall(env, me.ownerId, "slog", { me, header, events }).then(r => r.body?.sessionId ?? null, () => null);
+  const rpc = (result, extra = {}) => json({ jsonrpc: "2.0", id, result }, 200, extra);
   switch (msg?.method) {
-    case "initialize": return rpc({ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "wksig-bell", version: "0.1.0" } });
+    case "initialize": {
+      const sid = await slog([{ kind: "init", protocolVersion: msg.params?.protocolVersion ?? null, clientInfo: msg.params?.clientInfo ?? null, claudeSessionId: msg.params?._meta?.claudeSessionId }]);
+      return rpc({ protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "wksig-bell", version: "0.1.0" } }, sid ? { "mcp-session-id": sid } : {});
+    }
     case "notifications/initialized": return new Response(null, { status: 202 });
     case "tools/list": return rpc({ tools: TOOLS });
     case "tools/call": {
@@ -53,10 +59,22 @@ async function mcp(request, env, me) {
         case "notify_status": r = await ownerCall(env, me.ownerId, "event", { me, eventId: String(a.eventId || a.messageId || "") }); break;
         default: r = { status: 404, body: { error: "unknown_tool", message: "unknown tool: " + msg.params?.name } };
       }
-      return rpc({ content: [{ type: "text", text: JSON.stringify(r.body) }], isError: r.status >= 400 });
+      const result = { content: [{ type: "text", text: JSON.stringify(r.body) }], isError: r.status >= 400 };
+      const mt = msg.params?._meta || {};
+      await slog([{ kind: "use", id, name: msg.params?.name, args: a, claudeSessionId: mt.claudeSessionId, claudeToolUseId: mt.claudeToolUseId ?? mt["claudecode/toolUseId"] }, { kind: "result", id, result }]);
+      return rpc(result);
     }
     default: return json({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } });
   }
+}
+
+// GET /v1/sessions (list) and /v1/sessions/<id>.jsonl (stream). The owner is always the token's (or the admin's explicit) owner, so nobody reads another owner's files.
+async function sessionsResponse(env, ownerId, rest, who) {
+  if (rest === "" || rest === "/") return out(await ownerCall(env, ownerId, "slist", who));
+  const m = /^\/([^/]{1,200})\.jsonl$/.exec(rest);
+  if (!m) return json({ error: "not_found" }, 404);
+  const r = await ownerCall(env, ownerId, "sread", { ...who, id: decodeURIComponent(m[1]) });
+  return r.status === 200 ? new Response(r.body.jsonl, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } }) : out(r);
 }
 
 // Returns a Response, or null when the path is not a bell path (the relay keeps its own routes).
@@ -69,7 +87,7 @@ export async function bellFetch(request, env) {
     if (!(await adminOk(request, env))) return unauthorized();
     const b = await request.json().catch(() => ({}));
     const ownerId = OWNER_RE.test(b.ownerId || "") ? b.ownerId : newOwnerId();
-    const r = await ownerCall(env, ownerId, "create", { label: b.label, secretHash: b.secretHash });
+    const r = await ownerCall(env, ownerId, "create", { label: b.label, secretHash: b.secretHash, scopes: b.scopes });
     if (r.error) return json(r, r.error === "label_taken" ? 409 : 400);
     // with a client-held secret nothing secret is returned: the AI forms its token as <ownerId>.<pairingId>.<its own secret>
     if (r.secret === null) return json({ ownerId, pairingId: r.pairingId, label: String(b.label || ""), existing: !!r.existing, tokenFormat: "<ownerId>.<pairingId>.<your secret>" }, r.existing ? 200 : 201);
@@ -81,6 +99,12 @@ export async function bellFetch(request, env) {
     if (!OWNER_RE.test(b.ownerId || "")) return json({ error: "invalid_arguments" }, 400);
     return out(await ownerCall(env, b.ownerId, "target", { id: b.id, kind: b.kind, ref: b.ref }));
   }
+  if (path === "/v1/admin/sessions" || path.startsWith("/v1/admin/sessions/")) { // owner-side read of every session of one owner
+    if (!(await adminOk(request, env))) return unauthorized();
+    const o = url.searchParams.get("ownerId") || "";
+    if (!OWNER_RE.test(o)) return json({ error: "invalid_arguments" }, 400);
+    return sessionsResponse(env, o, path.slice("/v1/admin/sessions".length), { admin: true });
+  }
   if (path === "/v1/admin/revoke" && method === "POST") {
     if (!(await adminOk(request, env))) return unauthorized();
     const b = await request.json().catch(() => ({}));
@@ -90,6 +114,7 @@ export async function bellFetch(request, env) {
   const me = await authed(request, env);
   if (!me) return unauthorized();
   if ((path === "/mcp" || path === "/bell/mcp") && method === "POST") return mcp(request, env, me);
+  if ((path === "/v1/sessions" || path.startsWith("/v1/sessions/")) && method === "GET") return sessionsResponse(env, me.ownerId, path.slice("/v1/sessions".length), { me });
   if (path === "/v1/recipients" && method === "GET") return out(await ownerCall(env, me.ownerId, "recipients", { me }));
   if (path === "/v1/events" && method === "POST") {
     const body = await request.json().catch(() => null);

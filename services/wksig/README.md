@@ -26,3 +26,19 @@ human fallback; 24 h retention; 30/min per sender and 60/min per recipient (429 
 
 Tests: `node --experimental-default-type=module test/bell-test.mjs` (offline, 15, including the envelope test vector and SSE), `BELL_URL=... BELL_ADMIN_KEY=... node test/bell-live-smoke.mjs`
 (wrangler dev or deployed, 28 steps).
+
+## MCP session files (`/v1/sessions`)
+
+Every call that reaches the bell's MCP endpoint (`/mcp`, `/bell/mcp`) is recorded as a Claude-Code-transcript JSONL session, in the same format the
+Android AppBot writes locally (schema: `src/session-log.js`, pinned by `docs/guide/session-jsonl-fixture.json`).
+
+- **Caller**: taken only from the verified Bearer (ownerId, pairingId, label) plus the MCP `initialize` `clientInfo`. One session per pairing per MCP
+  session id (`Mcp-Session-Id` header; `initialize` mints one and returns it in that header). `cwd` is `wksig://<ownerId>/<label>`.
+- **Rows**: `initialize` -> a `system`/`init` row; each tool call -> a `tool_use` row, a `text` row when it carries a body, and a `tool_result` row,
+  chained by `parentUuid`. Ciphertext `message.d` stays ciphertext. Bearer values, secret-named keys and 40+ hex runs become `sha256:<12 hex>`.
+- **Retention cap**: 7 days and 20 MB per owner, oldest page dropped first.
+- **Read**: `GET /v1/sessions` (list) and `GET /v1/sessions/<pairingId>~<sessionId>.jsonl` (stream), Bearer auth. A pairing reads its own sessions;
+  a pairing created with scope `sessions.read` reads every session of its own owner; never another owner's. Admin (`x-bell-admin`):
+  `GET /v1/admin/sessions?ownerId=...` and `/v1/admin/sessions/<id>.jsonl?ownerId=...`.
+- Recording is best effort: a recording failure never changes a tool's answer.
+- **Matching with the Claude VM transcript**: a Claude client may send its own session id in `initialize` (`params._meta.claudeSessionId` or `clientInfo._meta.claudeSessionId`) and per call (`params._meta.claudeSessionId`, `params._meta.claudeToolUseId`). The server writes `caller.claudeSessionId` on every row and `claudeToolUseId` on the `tool_use` block. Every `tool_use` carries `argsSha256`, the SHA-256 of the canonical JSON (sorted keys, no whitespace) of the arguments computed before redaction. Without ids, a matcher falls back to session + tool name + `argsSha256` + time. Fixture pair for the matcher: `docs/guide/claude-vm-match/` (`claude-vm.jsonl`, `wksig-log.jsonl`, `expected-matches.json`).
