@@ -49,7 +49,11 @@ adb shell am start -n $PKG/$NS.MainActivity
 sleep 5
 dismiss_anr_and_relaunch
 for i in $(seq 1 20); do dump_has play_disclosure_title && break; sleep 2; done
-dump_has play_disclosure_title || { echo "FAIL: the disclosure screen is not shown first"; cat ui.xml | head -c 3000; exit 1; }
+dump_has play_disclosure_title || {
+  echo "FAIL: the disclosure screen is not shown first"
+  adb logcat -d 2>/dev/null | grep -E "FATAL EXCEPTION|AndroidRuntime|kr.kivilab.appbot" | grep -v uiautomator | tail -60
+  exit 1
+}
 dump_has consent_continue_button && { echo "FAIL: the first-run consent came before the disclosure"; exit 1; }
 echo "PASS: the prominent accessibility disclosure is the first screen of the play build"
 # the accessibility settings intent must not open before agreeing: the app has no way to be asked, and the foreground stays AppBot
