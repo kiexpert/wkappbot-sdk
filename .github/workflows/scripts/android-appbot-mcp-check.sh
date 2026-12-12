@@ -1801,8 +1801,8 @@ echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to
 
 # clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
 # field B, cut empties A; the password field is refused
-adb shell am start -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null
-sleep 2
+adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null
+sleep 3
 clip_ref() {  # $1 = content description; prints the ref of that input
   mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | python3 -c '
 import json,sys,re
@@ -1811,7 +1811,7 @@ for l in d["lines"]:
     if "desc=\"" + sys.argv[1] + "\"" in l: print(l.split(" ",1)[0]); break
 else: sys.exit(1)' "$1"
 }
-CLIP_A="$(clip_ref clip-a)" && CLIP_B="$(clip_ref clip-b)" && CLIP_PW="$(clip_ref clip-pw)" || { echo "FAIL: the clipboard fixture inputs are not readable"; exit 1; }
+CLIP_A="$(clip_ref clip-a)" && CLIP_B="$(clip_ref clip-b)" && CLIP_PW="$(clip_ref clip-pw)" || { echo "FAIL: the clipboard fixture inputs are not readable"; mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | head -c 1500; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3; exit 1; }
 CLIP_TXT="hello clipboard"
 mcp_tool a11y_type "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"text\":\"$CLIP_TXT\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "typing into clip-a failed"
 mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"all\":true}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[0,d["length"]] and d["length"]==15, d' "select all did not select the whole text"
