@@ -20,6 +20,7 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
         const val NOT_FOUND_BODY = "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32001,\"message\":\"session not found\"}}"
         const val UNAVAILABLE_BODY = "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32002,\"message\":\"session store unavailable\"}}"
         private val SHAPE = Regex("^[0-9a-f]{32}$")
+        internal fun isIssuedIdShape(id: String) = SHAPE.matches(id)
     }
 
     private class Entry(val owner: String, val expiresAt: Long)
@@ -39,7 +40,7 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
 
     /** True only for a live id minted for exactly this owner. */
     @Synchronized fun check(owner: String, id: String): Boolean {
-        if (!SHAPE.matches(id)) return false
+        if (!isIssuedIdShape(id)) return false
         val e = live[id] ?: return false
         return e.owner == owner && e.expiresAt > clock()
     }
