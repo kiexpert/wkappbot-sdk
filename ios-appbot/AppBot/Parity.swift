@@ -5,7 +5,7 @@ import Foundation
 enum Parity {
     static let rows: [[String: Any]] = [
         row("a11y", "partial", ["ios_app_snapshot"],
-            "iOS has no API that lets one app read or drive another app's UI. The accessibility tree is readable only inside this app; VoiceOver and Switch Control are user-side features, not an API."),
+            "iOS has no API that lets one app read or drive another app's UI. This app's own screen is readable (UIKit elements always; SwiftUI-only content only while an assistive technology such as VoiceOver is attached, because iOS builds that tree on demand). VoiceOver and Switch Control are user-side features, not an API."),
         row("file", "none", [],
             "Not built yet. iOS limits an app to its own sandbox plus files the user picks in the document picker; the iPhone prototype (ios-wkswitch) exercises that picker."),
         row("skill", "none", [], "Not built yet: the skill store and the signed core are not ported to iOS."),
