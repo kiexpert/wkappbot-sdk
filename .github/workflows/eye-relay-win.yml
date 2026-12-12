@@ -39,6 +39,8 @@ jobs:
           Write-Host "BUILD head: PASS"
           New-Item -ItemType Directory out/same | Out-Null
           Copy-Item out/head/wkappbot-core.exe out/same/wkappbot-core.exe
+          # one trailing byte: the staged file differs (hash, size, mtime) so the eye swaps, but the version string stays identical
+          $fs = [IO.File]::Open("out/same/wkappbot-core.exe", 'Append'); $fs.WriteByte(0); $fs.Close()
           Write-Host "COPY same: PASS"
       - name: BEFORE, the script from main (outside the head tree) against the one published core
         if: always()
