@@ -1,3 +1,4 @@
+import { decide } from "./harness-core.js";
 import { SessionStore, SESSION_MAX_AGE_MS, SESSION_MAX_BYTES } from "./bell-session.js";
 import { ChannelCore, CHANNEL_RE, PEER_RE, IDLE_MS, windowAllow } from "./core.js";
 import { Owner } from "./bell.js";
@@ -92,6 +93,7 @@ export class OwnerBell {
       case "create": r = await c.createPairing(a.label, now, a.secretHash, a.scopes); break;
       // MCP session files (bell-session.js): "slog" appends rows, "slist"/"sread" read them. The scope is decided HERE from the stored pairing, never from the caller.
       case "slog": r = { status: 200, body: await this.sessionLog(a, now) }; break;
+      case "sgate": r = { status: 200, body: await this.gate(a, now) }; break;
       case "slist": case "sread": r = await this.sessionRead(a); break;
       case "auth": r = { ok: await c.authenticate(a.pairingId, a.secret) }; break;
       case "revoke": r = await c.revoke(a.pairingId, now); this.hub.closeAll(a.pairingId); break;
@@ -115,6 +117,21 @@ export class OwnerBell {
       for (const e of a.events || []) last = await this.sessions.record({ me: a.me, label, header: a.header, ...e }, now);
       return { sessionId: last?.sessionId ?? null };
     } catch { return { sessionId: null }; } // a recording problem never fails the MCP call
+  }
+  // The harness gate: judge the call BEFORE it runs, recording the tool_use row and the verdict row. A recording failure never blocks (fail open);
+  // only harness-core's own "block" verdict does.
+  async gate(a, now) {
+    let sessionId = null, d = { verdict: "allow", text: "", skill: null };
+    try {
+      const label = await this.core.labelOf(a.me.pairingId);
+      const first = await this.sessions.record({ me: a.me, label, header: a.header, kind: "use", id: a.id, name: a.tool, args: a.args, claudeSessionId: a.claudeSessionId, claudeToolUseId: a.claudeToolUseId }, now);
+      sessionId = first?.sessionId ?? null;
+      const recentRows = sessionId ? await this.sessions.recent(a.me.pairingId, sessionId) : [];
+      const caller = { ownerId: a.me.ownerId ?? null, pairingId: a.me.pairingId, label };
+      try { d = decide({ tool: a.tool, args: a.args, caller, recentRows }) || d; } catch { /* a guard crash never blocks */ }
+      if (d.verdict !== "allow") await this.sessions.record({ me: a.me, label, header: a.header, kind: "verdict", id: a.id, verdict: d.verdict, text: d.text, skill: d.skill }, now);
+    } catch { /* recording only */ }
+    return { sessionId, verdict: d.verdict, text: d.text, skill: d.skill };
   }
   // admin: sees every session of this owner; a pairing with the sessions.read scope: the same; any other pairing: only its own.
   async sessionRead(a) {
