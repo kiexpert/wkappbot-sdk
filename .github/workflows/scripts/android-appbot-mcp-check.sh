@@ -1718,13 +1718,14 @@ assert t["a11y_snapshot"]["annotations"]["readOnlyHint"] is True and t["a11y_tap
 INS_FULL="$(mcp_tool a11y_inspect "{\"package\":\"$SET_PKG\",\"budget\":60000}")"
 printf '%s' "$INS_FULL" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["format"]=="html" and d["html"].startswith("<!doctype html>") and "<style>" in d["html"] and re.search(r"data-grap=\"phone:com.android.settings/0\"", d["html"]), d.get("error")' "a11y_inspect html is not a page with the shared style block and phone: grap"
 INS_BYTES="$(printf '%s' "$INS_FULL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["bytes"])')"
-INS_BUDGET=$(( INS_BYTES / 2 )); [ "$INS_BUDGET" -lt 4000 ] || INS_BUDGET=3900; [ "$INS_BUDGET" -ge 400 ] || INS_BUDGET=400
+# a fixed budget a real Settings screen overshoots several times (the full page is tens of KB)
+INS_BUDGET=6000; [ "$INS_BYTES" -gt 9000 ] || { echo "FAIL: the full a11y_inspect page is too small to prove a budget ($INS_BYTES bytes)"; exit 1; }
 # the target: the LAST clickable, named node of the full page (the lowest on screen, the first to go without --keep)
 INS_TARGET="$(printf '%s' "$INS_FULL" | python3 -c '
-import json,sys,re
+import json,sys,re,html
 h=json.load(sys.stdin)["html"]
-c=[m for m in re.finditer(r"<[a-z]+ class=\"[^\"]*\" data-name=\"([^\"]+)\"[^>]*data-state=\"([^\"]*)\"", h) if "clickable" in m.group(2) and len(m.group(1))>2 and re.fullmatch(r"[A-Za-z0-9 ,.-]+", m.group(1))]
-print(c[-1].group(1))')"
+c=[m for m in re.finditer(r"<[a-z]+ class=\"[^\"]*\" data-name=\"([^\"]+)\"[^>]*data-state=\"([^\"]*)\"", h) if "clickable" in m.group(2) and len(m.group(1))>2 and not re.search(r"[&;,]", m.group(1))]
+print(html.unescape(c[-1].group(1)))')"
 echo "a11y_inspect: full $INS_BYTES bytes, budget $INS_BUDGET, keep target \"$INS_TARGET\""
 INS_KEEP="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dumps({"package":sys.argv[1],"budget":int(sys.argv[2]),"keep":sys.argv[3]}))' "$SET_PKG" "$INS_BUDGET" "$INS_TARGET")")"
 KEEP_OK="$(printf '%s' "$INS_KEEP" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '

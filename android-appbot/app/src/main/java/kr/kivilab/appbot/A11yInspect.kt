@@ -150,8 +150,8 @@ object A11yInspect {
 
     private fun attrsHtml(n: Node, cx: Ctx, isRoot: Boolean): String {
         val sb = StringBuilder()
-        sb.append(" data-name=\"").append(esc(n.name)).append('"')
-        if (n.nameSrc == "res") sb.append(" data-name-src=\"res\"")
+        if (n.name.isNotEmpty()) sb.append(" data-name=\"").append(esc(n.name)).append('"')
+        if (n.nameSrc == "res" && n.name.isNotEmpty()) sb.append(" data-name-src=\"res\"")
         if (cx.level < 3 && n.aid.isNotEmpty()) sb.append(" data-aid=\"").append(esc(n.aid)).append('"')
         sb.append(" data-role=\"").append(n.role).append('"')
         if (cx.level < 1) sb.append(" data-class=\"").append(n.cls).append('"')
@@ -178,9 +178,13 @@ object A11yInspect {
 
     private fun renderHtml(n: Node, cx: Ctx, isRoot: Boolean, sb: StringBuilder) {
         sb.append(openHtml(n, cx, isRoot))
+        var run = 0
         for (ch in n.children) {
-            if (ch.dropped) sb.append(marker(countAll(ch))) else renderHtml(ch, cx, false, sb)
+            if (ch.dropped) { run += countAll(ch); continue }
+            if (run > 0) { sb.append(marker(run)); run = 0 }
+            renderHtml(ch, cx, false, sb)
         }
+        if (run > 0) sb.append(marker(run))
         sb.append("</").append(n.tag).append('>')
     }
 
@@ -197,7 +201,13 @@ object A11yInspect {
         o.put("bounds", JSONArray(listOf(n.rect.left, n.rect.top, n.rect.width(), n.rect.height())))
         if (isRoot) o.put("windowId", cx.win).put("displayId", cx.display)
         val kids = JSONArray()
-        for (ch in n.children) kids.put(if (ch.dropped) JSONObject().put("dropped", countAll(ch)) else jsonNode(ch, cx, false))
+        var run = 0
+        for (ch in n.children) {
+            if (ch.dropped) { run += countAll(ch); continue }
+            if (run > 0) { kids.put(JSONObject().put("dropped", run)); run = 0 }
+            kids.put(jsonNode(ch, cx, false))
+        }
+        if (run > 0) kids.put(JSONObject().put("dropped", run))
         if (kids.length() > 0) o.put("children", kids)
         return o
     }
