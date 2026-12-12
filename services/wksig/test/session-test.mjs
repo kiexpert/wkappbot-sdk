@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import worker, { OwnerBell } from "../src/index.js";
 import { seal } from "../src/bell-envelope.js";
+import { decide } from "../src/harness-core.js";
 import { SessionStore } from "../src/bell-session.js";
 import { replay, ROW_KEYS, argsSha256, sha256Sync, canonical } from "../src/session-log.js";
 
@@ -104,6 +105,10 @@ await test("a storage failure can never bypass a block: the guard runs first, th
   } finally { bell.ctx.storage.put = realPut; }
 });
 
+await test("harness-core stub matches the shared harness-stub-fixture (the Kotlin port replays the same file)", () => {
+  const fx = JSON.parse(fs.readFileSync(new URL("../../../docs/guide/harness-stub-fixture.json", import.meta.url)));
+  for (const c of fx.cases) assert.deepEqual(decide({ tool: c.tool, args: c.args, caller: {}, recentRows: [] }), c.expect, c.tool);
+});
 const a1 = await admin({ label: "claude" }), a2 = await admin({ ownerId: undefined, label: "claude" }); // two different owners
 const dot = await admin({ ownerId: a1.ownerId, label: "dot" });
 const boss = await admin({ ownerId: a1.ownerId, label: "boss", scopes: ["sessions.read"] });
