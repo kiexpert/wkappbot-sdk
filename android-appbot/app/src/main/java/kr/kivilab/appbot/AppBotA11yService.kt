@@ -35,8 +35,12 @@ class AppBotA11yService : AccessibilityService() {
     }
 
     private val youtubeRotation by lazy { YoutubeRotationRecovery(this) }
+    private val secondarySkip by lazy { YoutubeSecondarySkipPoller(this) }
 
-    internal fun updateYoutubeRotationRecovery() { youtubeRotation.configure() }
+    internal fun updateYoutubeRotationRecovery() {
+        youtubeRotation.configure()
+        secondarySkip.refresh()
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -50,6 +54,7 @@ class AppBotA11yService : AccessibilityService() {
         }
         AppReplacedReceiver.finishRelaunchFromA11y(applicationContext)
         instance = this
+        secondarySkip.start()
         updateYoutubeRotationRecovery()
     }
 
@@ -70,11 +75,13 @@ class AppBotA11yService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        secondarySkip.stop()
         youtubeRotation.stop()
         super.onDestroy()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        secondarySkip.stop()
         youtubeRotation.stop()
         instance = null
         return super.onUnbind(intent)
@@ -243,7 +250,27 @@ class AppBotA11yService : AccessibilityService() {
         return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
     }
 
-    /** Automatic presses are bound to the window that actually emitted the event. */
+    /** Secondary displays can expose interactive windows without delivering a content event. */
+    internal fun scanSecondarySkipAds() {
+        if (Build.VERSION.SDK_INT < 30 || !YoutubeSkipAd.isEnabled(this)) return
+        val snapshot = windowsOnAllDisplays
+        var visibleTargetWindow = false
+        for (i in 0 until snapshot.size()) {
+            if (!YoutubeSecondarySkipPolicy.isSecondary(snapshot.keyAt(i))) continue
+            for (window in snapshot.valueAt(i)) {
+                if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                val root = window.root ?: continue
+                val pkg = root.packageName?.toString() ?: continue
+                if (root.windowId != window.id || !YoutubeSkipAd.targetPackageMatches(this, pkg)) continue
+                visibleTargetWindow = true
+                // Reuses the exact-window, visible node and refresh checks. Never switches focus.
+                YoutubeSkipAd.maybeSkip(this, this, pkg, window.id)
+            }
+        }
+        if (!visibleTargetWindow) YoutubeSkipAd.noteFixtureRoute(this, packageName, "secondary_no_exposed_target_window")
+    }
+
+    /** Automatic presses are bound to the exact window, never a coordinate or a focused fallback. */
     fun clickSkipAdForEvent(packageName: String, windowId: Int): Boolean {
         if (!YoutubeSkipAd.targetPackageMatches(this, packageName)) return false
         fun stopped(stage: String): Boolean {
