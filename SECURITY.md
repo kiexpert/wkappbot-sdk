@@ -4,9 +4,9 @@
 
 | Version | Supported |
 |---------|-----------|
-| 7.11.x-sdk | Yes (current) |
-| 7.10.x-sdk | Security fixes only |
-| < 7.10 | No |
+| 7.14.x-sdk | Yes (current) |
+| 7.13.x-sdk | Security fixes only |
+| < 7.13 | No |
 
 Versions follow the pattern in [CHANGELOG.md](CHANGELOG.md) and [VERSIONING.md](VERSIONING.md).
 

@@ -51,7 +51,7 @@ WKAppBot은 사용 기록을 학습해 `bin\wkappbot.hq\`에 UI Experience DB를
 
 ```bash
 wkappbot --version
-# WKAppBot v7.13.2 (core: 7.13.2)
+# WKAppBot v7.14.0 (core: 7.14.0)
 
 wkappbot skill list
 # 설치된 스킬 목록 출력

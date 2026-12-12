@@ -168,7 +168,15 @@ and the chain grows from one life to the next.
 
 ## What's New
 
-Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is [v7.13.2-sdk](https://github.com/kiexpert/wkappbot-sdk/releases/tag/v7.13.2-sdk) (2026-12-02). Curated highlights below cover through v7.13.2 (aligned with WKAppBot core v7.13, Eye MCP) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and the [full compare](https://github.com/kiexpert/wkappbot-sdk/compare/v7.11.0-sdk...v7.13.2-sdk) for everything since.
+Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
+
+### v7.14.0-sdk highlights (core v7.14 — eye pipe hardening, a faster eye client)
+
+- **Restart the eye after upgrading.** The eye's socket name changed; run `wkappbot eye stop` then `wkappbot eye start`. Until then commands fall back to running directly (correct, slower).
+- **Eye hardened on Linux and macOS** — 32 parallel clients lose no calls, a silent client no longer blocks the others, replies time out with exit code 3, and a write is never re-run.
+- **Faster than a direct call** on macOS and Linux (the `[PIPE]` trace ends with `client=native|managed|local`), and **`--raw` / `--budget`** now reach the eye's output limiter.
+- **Smaller core** (about 22 MB), `a11y inspect --format html`, and the `phone:` grap for a connected Android phone.
+- Known gaps: on Windows, 32 parallel clients can still lose a few calls to connect timeouts; a concurrency bug in the in-process step profiler is not fixed in this release (see CHANGELOG).
 
 ### v7.13.2-sdk highlights (core v7.13 — Eye MCP)
 
@@ -284,7 +292,6 @@ Each tier auto-logs hits to an Experience DB; repeat runs skip expensive tiers.
 
 ### AppBot Eye -- Always-On Daemon
 A single background process combining:
-- **Slack daemon** (Socket Mode) -- live command delivery, thread-slot dashboard
 - **MCP broker** -- exposes all CLI commands as JSON-RPC tools for Claude/Codex
 - **Hot-swap watchdog** -- detects `wkappbot-core.new.exe`, drains in-flight requests, renames atomically. Zero downtime on `dotnet publish`.
 - **Watchdog VBS** -- if Eye itself dies for 2+ minutes, kills orphan cores and restarts.
@@ -333,7 +340,7 @@ AI agents queue findings without interrupting the current task. Evidence scripts
 ┌─────────────────────────────────────────────────────────┐
 │  wkappbot-core.exe  (closed, ~25 MB, single-file)       │
 │  • all CLI commands: a11y, ask, skill, eye, file, …     │
-│  • AppBot Eye daemon: Slack socket + MCP broker         │
+│  • AppBot Eye daemon: MCP broker         │
 │  • UIA / Win32 / CDP / ADB automation engines           │
 │  • Vision / OCR pipeline + Experience DB                │
 └─────────────────────────────────────────────────────────┘
@@ -512,7 +519,7 @@ WKAppBot.CLI        CLI entry, command routing, grap resolution
 WKAppBot.Core       ScenarioRunner, ActionExecutor, AAR readiness
 WKAppBot.Win32      NativeMethods, WindowFinder, UiaLocator, SendInput tiers
 WKAppBot.Vision     ChartAnalyzer, SimpleOcrAnalyzer, VisionCache, CCA
-WKAppBot.WebBot     CdpClient, ChromeLauncher, SlackSocketClient
+WKAppBot.WebBot     CdpClient, ChromeLauncher
 WKAppBot.Android    AdbClient, AndroidA11yTree
 WKAppBot.Launcher   Hot-swap staging, pipe relay, admin elevation
 ```
