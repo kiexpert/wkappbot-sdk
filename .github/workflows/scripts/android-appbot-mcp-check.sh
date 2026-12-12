@@ -337,7 +337,7 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "57" ] || { echo "FAIL: expected 57 tools, got $COUNT"; exit 1; }
+[ "$COUNT" = "58" ] || { echo "FAIL: expected 58 tools, got $COUNT"; exit 1; }
 [ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
 printf '%s' "$OUT" | python3 -c '
@@ -372,7 +372,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 57 MCP tools advertise required security annotations")
+print("PASS: all 58 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).

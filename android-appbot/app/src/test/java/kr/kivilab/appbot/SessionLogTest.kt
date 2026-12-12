@@ -190,3 +190,36 @@ class HarnessCoreTest {
         }
     }
 }
+
+class SessionPullTest {
+    private val pid = "a".repeat(32)
+    private fun row(sid: String) = JSONObject().put("type", "system").put("uuid", "u1").put("sessionId", sid).put("parentUuid", JSONObject.NULL).toString() + "\n"
+    private fun fake(files: Map<String, String>, code: Int = 200) = SessionPull.Http { url, token ->
+        assertEquals("tok", token)
+        when {
+            url.endsWith("/v1/sessions") -> code to JSONObject().put("sessions", JSONArray().also { a -> files.keys.forEach { a.put(JSONObject().put("id", it).put("label", "claude")) } }).toString()
+            else -> files[url.substringAfter("/v1/sessions/").removeSuffix(".jsonl")]?.let { 200 to it } ?: (404 to "")
+        }
+    }
+
+    @Test fun pullsWorkerSessionsIntoALabelFolderAndReplacesThemOnRepeat() {
+        val root = Files.createTempDirectory("pull").toFile()
+        val files = mapOf("$pid~s1" to row("s1") + row("s1"))
+        val r = SessionPull.pull(root, "https://wksig.example/", "tok", fake(files))
+        assertTrue(r.toString(), r.getBoolean("ok")); assertEquals(1, r.getInt("pulled"))
+        val f = File(root, "wksig-claude/s1.jsonl"); assertTrue(f.isFile); assertEquals(2, f.readLines().size)
+        SessionPull.pull(root, "https://wksig.example", "tok", fake(mapOf("$pid~s1" to row("s1") + row("s1") + row("s1"))))
+        assertEquals(3, f.readLines().size) // replaced, not appended: the Worker file is the whole session
+        assertTrue(SessionTools.list(root).getJSONArray("sessions").getJSONObject(0).getString("client") == "wksig-claude")
+    }
+
+    @Test fun refusesPlainHttpBlankTokenBadStatusAndNonJsonl() {
+        val root = Files.createTempDirectory("pull2").toFile()
+        assertEquals("invalid_arguments", SessionPull.pull(root, "http://x", "tok", fake(emptyMap())).getString("error"))
+        assertEquals("invalid_arguments", SessionPull.pull(root, "https://x", " ", fake(emptyMap())).getString("error"))
+        assertEquals("list_failed", SessionPull.pull(root, "https://x", "tok", fake(emptyMap(), 401)).getString("error"))
+        val r = SessionPull.pull(root, "https://x", "tok", fake(mapOf("$pid~bad" to "not json\n", "../evil~x" to row("x"))))
+        assertEquals(0, r.getInt("pulled")); assertEquals(2, r.getJSONArray("errors").length())
+        assertFalse(File(root, "wksig-claude/bad.jsonl").exists())
+    }
+}

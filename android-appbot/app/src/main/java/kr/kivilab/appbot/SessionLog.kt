@@ -179,17 +179,20 @@ object Redact {
 
 /** session_list / session_read: own app only (files/sessions), paged, no path can leave that folder. */
 object SessionTools {
-    val NAMES = setOf("session_list", "session_read")
+    val NAMES = setOf("session_list", "session_read", "session_pull")
     private val SAFE = Regex("^[A-Za-z0-9._-]{1,128}$")
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("session_list", "List the recorded caller sessions of this app (files under files/sessions, one folder per calling app).", JSONObject()),
         Triple("session_read", "Read one session file in pages of complete JSONL lines (the export path): client, file, offset (bytes), maxBytes (at most 262144).",
             JSONObject().put("client", JSONObject().put("type", "string")).put("file", JSONObject().put("type", "string"))
                 .put("offset", JSONObject().put("type", "integer")).put("maxBytes", JSONObject().put("type", "integer"))),
+        Triple("session_pull", "Pull the session files the Cloudflare Worker recorded (GET /v1/sessions, needs a pairing token with the sessions.read scope) into files/sessions/wksig-<label>/. baseUrl (https) and token are used for the requests only and never stored.",
+            JSONObject().put("baseUrl", JSONObject().put("type", "string")).put("token", JSONObject().put("type", "string"))),
     )
     fun call(root: File, name: String, args: JSONObject): JSONObject? = when (name) {
         "session_list" -> list(root)
         "session_read" -> read(root, args)
+        "session_pull" -> SessionPull.pull(root, args.optString("baseUrl"), args.optString("token"))
         else -> null
     }
     fun list(root: File): JSONObject {
