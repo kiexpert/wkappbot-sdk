@@ -27,6 +27,7 @@ jobs:
           node --experimental-default-type=module services/wksig/test/bell-test.mjs
           node --experimental-default-type=module services/wksig/test/label-index-test.mjs
           node --experimental-default-type=module services/wksig/test/session-test.mjs
+          node --experimental-default-type=module services/wksig/test/open-mailbox-test.mjs
       - name: Bell under wrangler dev (two pairings, two owners, MCP wrappers, revoke)
         working-directory: services/wksig
         run: |
@@ -34,6 +35,7 @@ jobs:
           npx --yes wrangler@4 dev --local --port 8788 --var BELL_ADMIN_KEY:selftest-admin-key > "$RUNNER_TEMP/wrangler.log" 2>&1 &
           for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8788/health >/dev/null 2>&1 && break; sleep 1; done
           BELL_URL=http://127.0.0.1:8788 BELL_ADMIN_KEY=selftest-admin-key node test/bell-live-smoke.mjs
+          BELL_URL=http://127.0.0.1:8788 BELL_ADMIN_KEY=selftest-admin-key node test/open-mailbox-live-smoke.mjs
   deploy:
     needs: test
     if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
@@ -87,6 +89,9 @@ jobs:
       - name: Deployed bell smoke (two pairings, send-to-ack both ways)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY != ''
         run: BELL_ADMIN_KEY="$BELL_ADMIN_KEY" node services/wksig/test/bell-live-smoke.mjs
+      - name: Deployed open mailbox smoke (unpaired sender < 3 s, blocked sender dropped, burst gets 429)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY != ''
+        run: BELL_ADMIN_KEY="$BELL_ADMIN_KEY" node services/wksig/test/open-mailbox-live-smoke.mjs
       - name: Live smoke test (the signaler; runs even when the bell smoke above failed)
         if: ${{ always() && env.CLOUDFLARE_API_TOKEN != '' }}
         run: |
