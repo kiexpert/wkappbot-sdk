@@ -1985,6 +1985,8 @@ done = {b["tool_use_id"] for r in rows if isinstance(r.get("message"), dict) for
 assert uses & done, ("no matched tool_use/tool_result pair", sorted(uses)[:3], sorted(done)[:3])
 raw = page["text"]
 import re
+# argsSha256 is the (non-secret) sha256 of the canonical args, computed before redaction on purpose: it is the matcher's key, so it is a 64-hex run by design
+raw = re.sub(r'"argsSha256":"[0-9a-f]{64}"', '"argsSha256":"-"', raw)
 assert not re.search(r"[0-9a-f]{40,}", raw), "an unredacted long hex secret is in the session file"
 print("session file: %d rows, %d matched tool_use/tool_result pairs, client=%s" % (len(rows), len(uses & done), rows[0]["appbotClient"]))
 PYSES
