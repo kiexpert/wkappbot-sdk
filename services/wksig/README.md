@@ -22,7 +22,7 @@ always come from the token. Bodies are opaque AES-GCM ciphertext (`message.d`, b
 The first `GET /v1/inbox` registers the session as a live recipient; every call renews a 45 s presence lease (`ready`, else
 `paired_offline`). 202 is returned only after the event, its route state and the alarm are stored; ACK deadline 2 min + 15 s then one
 human fallback; 24 h retention; 30/min per sender and 60/min per recipient (429 with `retryAfter`). Admin (`x-bell-admin`):
-`POST /v1/admin/pairings`, `POST /v1/admin/revoke`. Secrets: the admin key is derived in the deploy workflow from the Cloudflare secret (`HMAC-SHA256(CF secret, "wksig-bell-admin-v1")`, see `tools/bell-admin.mjs`), so no new secret is stored; an SDK secret `BELL_ADMIN_KEY`, when set, overrides it. Optional `BELL_WAKE_PAT` (PR-comment wake only). Wake targets are registered by the owner (`POST /v1/admin/targets`); a caller can only select a registered id.
+`POST /v1/admin/pairings`, `POST /v1/admin/revoke`. Secrets: `BELL_ADMIN_KEY` is an independent random key (SDK secret, created by the deploy workflow when missing, then pushed to the Worker with `wrangler secret put`); it is not derived from the Cloudflare credential, so a deploy-key rotation never breaks registrations. Optional `BELL_WAKE_PAT` (PR-comment wake only). Wake targets are registered by the owner (`POST /v1/admin/targets`); a caller can only select a registered id.
 
-Tests: `node --experimental-default-type=module test/bell-test.mjs` (offline, 13), `BELL_URL=... BELL_ADMIN_KEY=... node test/bell-live-smoke.mjs`
+Tests: `node --experimental-default-type=module test/bell-test.mjs` (offline, 13, including the envelope test vector), `BELL_URL=... BELL_ADMIN_KEY=... node test/bell-live-smoke.mjs`
 (wrangler dev or deployed, 25 steps).

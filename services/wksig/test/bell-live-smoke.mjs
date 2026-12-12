@@ -12,7 +12,10 @@ const mcp = async (token, name, args) => {
   assert.equal(r.status, 200); const j = await r.json(); return { isError: j.result.isError, body: JSON.parse(j.result.content[0].text) };
 };
 const ev = (to, requestId, d) => ({ version: 1, requestId, to: { pairingId: to }, kind: "task.completed", message: { d }, expiresInSeconds: 3600 });
-const CT = "Zm9vYmFy" + Date.now().toString(36);
+import { seal } from "../src/bell-envelope.js";
+const KEY = crypto.getRandomValues(new Uint8Array(32)); // a throwaway key for this run
+let seq = 0; const CTn = async (to = "1".repeat(32)) => seal({ key: KEY, toId: to, fromId: "2".repeat(32), kind: "task.completed", text: "live " + (++seq) });
+const CT = await CTn();
 
 assert.equal((await (await fetch(BASE + "/health")).json()).wksig, true); ok("health");
 assert.equal((await fetch(BASE + "/v1/admin/pairings", { method: "POST", headers: { "x-bell-admin": "wrong" }, body: "{}" })).status, 401); ok("pairing creation needs the admin key");
@@ -41,14 +44,14 @@ assert.equal(st.state, "acked"); ok("B ACKs, A sees acked", `send-to-ack ${msAB}
 // and back: B to A
 const t1 = performance.now();
 await fetch(BASE + "/v1/inbox", { headers: h(A.token) });
-const back = await fetch(BASE + "/v1/events", { method: "POST", headers: h(B.token), body: JSON.stringify(ev(A.pairingId, "live2", CT + "2")) }); const back1 = await back.json();
-const aIn = await (await fetch(BASE + "/v1/inbox", { headers: h(A.token) })).json(); assert.equal(aIn.items[0].d, CT + "2");
+const backD = await CTn(); const back = await fetch(BASE + "/v1/events", { method: "POST", headers: h(B.token), body: JSON.stringify(ev(A.pairingId, "live2", backD)) }); const back1 = await back.json();
+const aIn = await (await fetch(BASE + "/v1/inbox", { headers: h(A.token) })).json(); assert.equal(aIn.items[0].d, backD);
 await fetch(BASE + `/v1/events/${back1.eventId}/ack`, { method: "POST", headers: h(A.token) });
 ok("B to A round trip", `send-to-ack ${Math.round(performance.now() - t1)} ms (B to A)`);
 // duplicates, conflicts, plaintext, isolation
 const dup = await (await fetch(BASE + "/v1/events", { method: "POST", headers: h(A.token), body: JSON.stringify(ev(B.pairingId, "live1", CT)) })).json();
 assert.equal(dup.eventId, eventId); assert.equal(dup.duplicate, true); ok("duplicate requestId returns the same eventId");
-assert.equal((await fetch(BASE + "/v1/events", { method: "POST", headers: h(A.token), body: JSON.stringify(ev(B.pairingId, "live1", CT + "x")) })).status, 409); ok("same requestId with another body is a 409 conflict");
+assert.equal((await fetch(BASE + "/v1/events", { method: "POST", headers: h(A.token), body: JSON.stringify(ev(B.pairingId, "live1", await CTn())) })).status, 409); ok("same requestId with another body is a 409 conflict");
 assert.equal((await fetch(BASE + "/v1/events", { method: "POST", headers: h(A.token), body: JSON.stringify(ev(B.pairingId, "live3", "plain text")) })).status, 400); ok("plaintext is refused");
 assert.equal((await fetch(BASE + "/v1/events", { method: "POST", headers: h(C.token), body: JSON.stringify(ev(B.pairingId, "x1", CT)) })).status, 404); ok("another owner's pairing cannot address B (unknown recipient)");
 assert.equal((await fetch(BASE + "/v1/events/" + eventId, { headers: h(C.token) })).status, 404); ok("another owner cannot read the event");
@@ -56,7 +59,7 @@ assert.equal((await fetch(BASE + `/v1/events/${eventId}/ack`, { method: "POST", 
 assert.equal((await fetch(BASE + "/v1/events/" + eventId, { headers: h(B.token) })).status, 404); ok("the recipient is not the sender: status is 404");
 // the MCP wrappers
 assert.equal((await mcp(A.token, "notify_recipients", {})).body.recipients.length, 1); ok("MCP notify_recipients");
-const m = await mcp(A.token, "notify_send", { recipientId: B.pairingId, text: CT + "m", requestId: "live4" }); assert.equal(m.body.state, "accepted"); ok("MCP notify_send");
+const m = await mcp(A.token, "notify_send", { recipientId: B.pairingId, text: await CTn(), requestId: "live4" }); assert.equal(m.body.state, "accepted"); ok("MCP notify_send");
 const mi = await mcp(B.token, "notify_receive", { cursor: 1 }); assert.equal(mi.body.items.length, 1); ok("MCP notify_receive with a cursor");
 assert.equal((await mcp(B.token, "notify_ack", { eventId: m.body.eventId })).body.state, "acked"); ok("MCP notify_ack");
 assert.equal((await mcp(A.token, "notify_status", { eventId: m.body.eventId })).body.state, "acked"); ok("MCP notify_status");

@@ -1,19 +1,18 @@
-// Bell admin helper. The admin key is derived from the Cloudflare secret, so no new secret has to be stored:
-//   BELL_ADMIN_KEY = hex(HMAC-SHA256(key = CLOUDFLARE_API_TOKEN, message = "wksig-bell-admin-v1"))
-// usage:  CLOUDFLARE_API_TOKEN=... node bell-admin.mjs fingerprint
-//         CLOUDFLARE_API_TOKEN=... node bell-admin.mjs mint --label dot [--owner <16 hex>] [--base https://wksig.kiexpert.workers.dev]
-//         CLOUDFLARE_API_TOKEN=... node bell-admin.mjs target --owner <16 hex> --id claude-pr --kind pr_comment --ref owner/repo#9
+// Bell admin helper. The admin key is an independent random secret (SDK secret BELL_ADMIN_KEY, created by the deploy workflow);
+// it is NOT derived from the Cloudflare credential, so rotating the deploy key never breaks registrations.
+// usage:  BELL_ADMIN_KEY=... node bell-admin.mjs fingerprint
+//         BELL_ADMIN_KEY=... node bell-admin.mjs mint --label dot [--owner <16 hex>] [--base https://wksig.kiexpert.workers.dev]
+//         BELL_ADMIN_KEY=... node bell-admin.mjs target --owner <16 hex> --id claude-pr --kind pr_comment --ref owner/repo#9
 // `mint` prints the new pairing token ONCE, to stdout: hand it to its AI by a non-git path; never write it into a PR, commit or log.
-import { createHmac, createHash } from "node:crypto";
+import { createHash } from "node:crypto";
 
-export const deriveAdminKey = token => createHmac("sha256", token).update("wksig-bell-admin-v1").digest("hex");
 export const fingerprint = key => createHash("sha256").update(key).digest("hex").slice(0, 8);
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], "file://").href) {
   const [cmd, ...rest] = process.argv.slice(2);
   const opt = n => { const i = rest.indexOf("--" + n); return i >= 0 ? rest[i + 1] : undefined; };
-  const key = process.env.BELL_ADMIN_KEY || (process.env.CLOUDFLARE_API_TOKEN ? deriveAdminKey(process.env.CLOUDFLARE_API_TOKEN) : "");
-  if (!key) { console.error("set BELL_ADMIN_KEY or CLOUDFLARE_API_TOKEN"); process.exit(2); }
+  const key = process.env.BELL_ADMIN_KEY || "";
+  if (!key) { console.error("set BELL_ADMIN_KEY"); process.exit(2); }
   const base = (opt("base") || "https://wksig.kiexpert.workers.dev").replace(/\/$/, "");
   const post = async (path, body) => { const r = await fetch(base + path, { method: "POST", headers: { "x-bell-admin": key, "content-type": "application/json" }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
   if (cmd === "fingerprint") console.log("admin key sha256 prefix", fingerprint(key));

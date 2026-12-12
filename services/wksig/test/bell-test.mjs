@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { Owner, ACK_DEADLINE_MS, LEASE_MS, RETENTION_MS, MAX_PENDING } from "../src/bell.js";
 import worker, { OwnerBell } from "../src/index.js";
 import { TOOLS } from "../src/bell-http.js";
-import { deriveAdminKey, fingerprint } from "../tools/bell-admin.mjs";
-import { execSync } from "node:child_process";
+import { seal, open, keyId, hexOf, b64uEncode, b64uDecode, aad, parseEnvelope } from "../src/bell-envelope.js";
 
 class FakeStorage {
   constructor() { this.m = new Map(); this.alarm = null; }
@@ -16,7 +15,10 @@ class FakeStorage {
 let count = 0;
 async function test(name, fn) { await fn(); count++; console.log("PASS " + name); }
 const T0 = 1_800_000_000_000;
-const CT = n => "Zm9vYmFy" + n; // base64url-style ciphertext stand-in
+const KEY = Uint8Array.from({ length: 32 }, (_, i) => i); // TEST ONLY
+const ENVELOPES = [];
+for (let n = 0; n < 100; n++) ENVELOPES.push(await seal({ key: KEY, toId: "1".repeat(32), fromId: "2".repeat(32), kind: "message", text: "t" + n, nonce: Uint8Array.from({ length: 12 }, (_, i) => (n * 7 + i) & 255) }));
+const CT = n => ENVELOPES[n % ENVELOPES.length]; // REAL version 1 envelopes (the server checks their shape, never decrypts)
 const ev = (to, requestId, d = CT(1), extra = {}) => ({ version: 1, requestId, to: { pairingId: to }, kind: "task.completed", message: { d }, ...extra });
 
 // A world: one owner, N pairings. `adapters` record every wake / fallback / dismiss call.
@@ -174,6 +176,8 @@ await test("limits: 30/min per sender and 60/min per recipient answer 429 with r
   const { owner: o2, who: { E, F } } = await world(["E", "F", "G"]);
   assert.equal((await o2.send(E.me, ev(F.pairingId, "p1", "not cipher text"), T0)).body.error, "not_ciphertext");
   assert.equal((await o2.send(E.me, ev(F.pairingId, "p2", "A".repeat(16385)), T0)).status, 413);
+  assert.equal((await o2.send(E.me, ev(F.pairingId, "p2b", "A".repeat(16384)), T0)).body.error, "envelope_invalid"); // right charset, not an envelope
+  assert.equal((await o2.send(E.me, ev(F.pairingId, "p2c", b64uEncode(Uint8Array.from([2, ...new Array(60).fill(7)]))), T0)).body.error, "envelope_invalid"); // wrong version byte
   assert.equal((await o2.send(E.me, { ...ev(F.pairingId, "p3"), version: 2 }, T0)).status, 400);
   const { owner: o3, who: { H, I } } = await world(["H", "I"]);
   for (let i = 0; i < MAX_PENDING; i++) { // 20 sends per minute window: under both rate limits, so only the pending cap can stop the 65th
@@ -218,12 +222,20 @@ await test("HTTP and MCP: /v1 and the notify_* wrappers are one-to-one, errors c
   const health = await (await call("/health")).json(); assert.deepEqual(health, { wksig: true });
   const rl = await call("/v1/recipients", { headers: h(a.token) }); assert.equal(rl.status, 200);
 });
-await test("the admin key derives from the Cloudflare secret: same value as the workflow's openssl line, 64 hex, no value printed", async () => {
-  const fake = "cf-token-for-the-test-only";
-  const viaOpenssl = execSync(`printf 'wksig-bell-admin-v1' | openssl dgst -sha256 -hmac "${fake}" -r | cut -d' ' -f1`).toString().trim();
-  assert.equal(deriveAdminKey(fake), viaOpenssl);
-  assert.match(deriveAdminKey(fake), /^[0-9a-f]{64}$/);
-  assert.notEqual(deriveAdminKey(fake), deriveAdminKey(fake + "x"));
-  assert.equal(fingerprint(deriveAdminKey(fake)).length, 8);
+await test("envelope v1: the published test vector decrypts, a misrouted event or a changed byte does not, Python-verified layout", async () => {
+  const key = Uint8Array.from({ length: 32 }, (_, i) => i), nonce = Uint8Array.from({ length: 12 }, (_, i) => 0xa0 + i);
+  const toId = "1".repeat(32), fromId = "2".repeat(32);
+  const d = await seal({ key, nonce, toId, fromId, kind: "task.completed", title: "빌드 완료", text: "Build 569 passed" });
+  assert.equal(d, "AWMNzSlmxDNmoKGio6SlpqeoqaqrnToIRDGnZ51YR2xqi5FTQlBAwJR5FM5OsCxS4wffVzvwNDKWw0ZzCGmlJLhoCfCcIzk7fITEls2bTMW1quWqzbTeNA");
+  assert.equal(hexOf(await keyId(key)), "630dcd2966c43366");
+  assert.deepEqual(await open({ key, d, toId, fromId, kind: "task.completed" }), { title: "빌드 완료", text: "Build 569 passed" });
+  const e = parseEnvelope(d); assert.equal(e.version, 1); assert.equal(e.kid, "630dcd2966c43366"); assert.equal(hexOf(e.nonce), "a0a1a2a3a4a5a6a7a8a9aaab");
+  await assert.rejects(open({ key, d, toId: "3".repeat(32), fromId, kind: "task.completed" }));        // delivered to another pairing
+  await assert.rejects(open({ key, d, toId, fromId: "3".repeat(32), kind: "task.completed" }));        // from another sender
+  await assert.rejects(open({ key, d, toId, fromId, kind: "other.kind" }));                            // under another kind
+  await assert.rejects(open({ key: Uint8Array.from({ length: 32 }, (_, i) => 255 - i), d, toId, fromId, kind: "task.completed" })); // another pairing's key
+  const bytes = b64uDecode(d); bytes[bytes.length - 1] ^= 1;
+  await assert.rejects(open({ key, d: b64uEncode(bytes), toId, fromId, kind: "task.completed" }));    // one flipped bit in the tag
+  assert.equal(new TextDecoder().decode(aad(toId, fromId, "task.completed")), "wksig-bell/1|to=" + toId + "|from=" + fromId + "|kind=task.completed");
 });
 console.log(`RESULT ${count}/${count} bell-test`);

@@ -2,6 +2,7 @@
 // Contract: kiexpert/wksig CLAUDE.md section 8 (REST /v1 is the source; the MCP notify_* tools are one-to-one wrappers).
 // The bell only ever stores opaque AES-GCM ciphertext `d`; the key lives in the pairing link fragment. ownerId and the sender always
 // come from the verified token, never from a body. Logs and wakes carry eventId, time, channel and result only.
+import { parseEnvelope } from "./bell-envelope.js";
 export const RETENTION_MS = 24 * 3600_000;
 export const LEASE_MS = 45_000;                 // presence lease renewed by every inbox call
 export const ACK_DEADLINE_MS = 120_000 + 15_000; // 2 min plus 15 s grace, then the human fallback
@@ -110,6 +111,8 @@ export class Owner {
     if (!KIND_RE.test(kind)) return fail(400, "invalid_arguments", { message: "kind" });
     if (typeof d !== "string" || d.length > MAX_D) return fail(413, "message_too_large", { message: `at most ${MAX_D} characters` });
     if (!D_RE.test(d)) return fail(400, "not_ciphertext", { message: "message.d must be base64url-style ciphertext (A-Za-z0-9_-+/=.), never plaintext" });
+    const envelope = parseEnvelope(d); // shape only: the server never decrypts
+    if (!envelope) return fail(400, "envelope_invalid", { message: "message.d must be a version 1 envelope: 0x01, kid(8), nonce(12), AES-GCM ciphertext and tag, base64url" });
     const ttl = body.expiresInSeconds === undefined ? 86400 : body.expiresInSeconds;
     if (!Number.isInteger(ttl) || ttl < 60 || ttl > 86400) return fail(400, "invalid_arguments", { message: "expiresInSeconds must be 60..86400" });
     if (toId === me.pairingId) return fail(400, "invalid_arguments", { message: "a pairing cannot notify itself" });
@@ -129,7 +132,7 @@ export class Owner {
     const kindOfWake = await this.wakeKindOf(to);
     const wantsWake = to.leaseUntil > now && (kindOfWake === "pr_comment" || kindOfWake === "sse");
     const event = {
-      version: 1, eventId, requestId, from: me.pairingId, fromLabel: from.label, to: toId, kind, d, seq: to.seq,
+      version: 1, eventId, requestId, from: me.pairingId, fromLabel: from.label, to: toId, kind, d, kid: envelope.kid, seq: to.seq,
       createdAt: now, expiresAt: now + ttl * 1000, ackDeadlineAt: now + ACK_DEADLINE_MS, state: "accepted",
       wake: { kind: wantsWake ? kindOfWake : "none", state: wantsWake ? "pending" : "none", attempts: [], nextAttemptAt: wantsWake ? now : null, receiptId: null },
       receive: { at: null }, ack: { at: null }, fallback: { sentAt: null, receiptId: null }, dismiss: { sentAt: null },
@@ -155,7 +158,7 @@ export class Owner {
       if (!e || e.seq <= cursor || e.d === null || e.state === "expired" || e.state === "cancelled") continue;
       if (items.length >= Math.max(1, Math.min(limit, 64))) break;
       if (!e.receive.at) { e.receive.at = now; await this.s.put("e:" + eventId, e); }
-      items.push({ eventId, seq: e.seq, from: e.fromLabel, kind: e.kind, d: e.d, createdAt: e.createdAt, expiresAt: e.expiresAt, acked: !!e.ack.at });
+      items.push({ eventId, seq: e.seq, from: e.fromLabel, fromId: e.from, kid: e.kid, kind: e.kind, d: e.d, createdAt: e.createdAt, expiresAt: e.expiresAt, acked: !!e.ack.at });
     }
     await this.ensureAlarm(now);
     return ok(200, { items, nextCursor: items.length ? items[items.length - 1].seq : cursor, leaseMs: LEASE_MS, registered: true });

@@ -54,14 +54,27 @@ jobs:
           account=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -er '.result | if length == 1 then .[0].id else error("Set account ID explicitly") end')
           echo "::add-mask::$account"
           echo "CLOUDFLARE_ACCOUNT_ID=$account" >> "$GITHUB_ENV"
-      - name: Derive the bell admin key from the Cloudflare secret (no new secret to set; the value is never printed)
+      - name: Ensure an independent BELL_ADMIN_KEY SDK secret (random, never derived from the Cloudflare credential)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY == ''
+        env:
+          T1: ${{ secrets.GH_LICENSE_TOKEN }}
+          T2: ${{ secrets.WKAPPBOT_PAT }}
+          T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
         run: |
           set -eu
-          k=$(printf 'wksig-bell-admin-v1' | openssl dgst -sha256 -hmac "$CLOUDFLARE_API_TOKEN" -r | cut -d' ' -f1)
+          k=$(openssl rand -hex 32)
           echo "::add-mask::$k"
-          echo "BELL_ADMIN_KEY=$k" >> "$GITHUB_ENV"
-          echo "bell admin key derived, sha256 prefix $(printf %s "$k" | sha256sum | cut -c1-8)"
+          done=false
+          for t in "$T1" "$T2" "$T3"; do
+            [ -n "$t" ] || continue
+            if printf '%s' "$k" | GH_TOKEN="$t" gh secret set BELL_ADMIN_KEY --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then done=true; break; fi
+          done
+          if $done; then
+            echo "BELL_ADMIN_KEY=$k" >> "$GITHUB_ENV"
+            echo "BELL_ADMIN_KEY created as an SDK secret, sha256 prefix $(printf %s "$k" | sha256sum | cut -c1-8); the next runs read it from the secret"
+          else
+            echo "no PAT could set the SDK secret BELL_ADMIN_KEY (needs Secrets: write): the bell is not deployed without an admin key"; exit 1
+          fi
       - name: Deploy Worker wksig (same account as wkappbot-mcp)
         if: env.CLOUDFLARE_API_TOKEN != ''
         working-directory: services/wksig

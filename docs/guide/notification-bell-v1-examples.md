@@ -1,13 +1,12 @@
 # Notification bell: /v1 request and response examples
 
 Synthetic examples for the integrators (Dot, the AppBot phone link, the desktop WkNotify adapter). Everything below is generated
-by the bell's own tests from throwaway pairings: ids are placeholders (`<pairingId-claude>`, `<eventId>`), `d` is a harmless
-base64url string, and **no token or key appears anywhere**. The canonical specification is section 8 of `CLAUDE.md` in the private
+by the bell's own tests from throwaway pairings: ids are placeholders (`<pairingId-claude>`, `<eventId>`), `d` is a version 1 envelope of throwaway test content (byte layout and test vectors: notification-bell-envelope.md), and **no token or key appears anywhere**. The canonical specification is section 8 of `CLAUDE.md` in the private
 `kiexpert/wksig` repository; where this page differs, that section wins. Assumptions the SDK made are listed in SDK PR 868.
 
 Auth on every call except `/health` and the admin routes: `Authorization: Bearer <ownerId>.<pairingId>.<secret>`. ownerId and the
 sender come from the token, never from a body. `message.d` is opaque AES-GCM ciphertext (base64url charset, at most 16 384
-characters). The wake argument selects an owner-registered target id (`POST /v1/admin/targets`, admin only), never a URL.
+characters). The server checks the envelope's shape only (version byte, length) and never decrypts. The wake argument selects an owner-registered target id (`POST /v1/admin/targets`, admin only), never a URL.
 
 Order of one exchange: Dot's first `GET /v1/inbox` marks its already-approved pairing ready (it grants nothing new) and may select a
 registered wake target; Claude sends; the alarm records the wake attempt; Dot lists the inbox (not an ACK) and ACKs; Claude reads
@@ -77,8 +76,10 @@ the route states and the three evidence records.
       "eventId": "<eventId>",
       "seq": 1,
       "from": "claude-session",
+      "fromId": "<pairingId-claude>",
+      "kid": "630dcd2966c43366",
       "kind": "task.completed",
-      "d": "Zm9vYmFyLWV4YW1wbGUtY2lwaGVydGV4dA",
+      "d": "<d: envelope v1, see notification-bell-envelope.md>",
       "createdAt": 1800000003000,
       "expiresAt": 1800086403000,
       "acked": false
@@ -162,7 +163,7 @@ the route states and the three evidence records.
 }
 ```
 
-**plaintext -> 400**
+**plaintext -> 400 not_ciphertext**
 
 ```json
 {
