@@ -81,13 +81,13 @@ jobs:
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT)|route|fallback|launcher absent' } | ForEach-Object { Write-Host ('C ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
           Write-Host "C rc=$rc"
   warmpool261:
-    name: PR 261 hand-off bench on head 40d725e5 (same launcher, hand-off disabled as the control)
+    name: PR 261 hand-off bench on head 0655a21f (same launcher, hand-off disabled as the control)
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
-      - name: WKAppBot 261 head 40d725e5 (plain git, token masked)
+      - name: WKAppBot 261 head 0655a21f (plain git, token masked)
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
@@ -96,7 +96,7 @@ jobs:
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
-          git fetch -q origin 40d725e5acd0dd8dfbf6db2ef56a2a18b58f6d02 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git fetch -q origin 0655a21f32834058046048ead70bab1748b3005b && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
       - name: Publish the core and the launcher from the same head
         shell: pwsh
         run: |
@@ -106,12 +106,22 @@ jobs:
           if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
           Copy-Item out/head/wkappbot-core.exe launcher-new/wkappbot-core.exe -Force
           Write-Host 'BUILD core + launcher: PASS'
+          New-Item -ItemType Directory out/second | Out-Null
+          Copy-Item out/head/wkappbot-core.exe out/second/wkappbot-core.exe
+          $fs = [IO.File]::Open('out/second/wkappbot-core.exe', 'Append'); $fs.WriteByte(0); $fs.Close()
+      - name: warm-pool-qa.ps1 W1-W4 once (the storm guard changed)
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/warm-pool-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/second/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|TIMING|W[1-4])' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
+          Write-Host "POOL2 rc=$rc"
+          exit 0
       - name: warm-handoff-bench.ps1 -Calls 20 (table, PASS/FAIL, RESULT)
         shell: pwsh
         run: |
           $o = pwsh head/.github/scripts/warm-handoff-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -LauncherNew (Resolve-Path launcher-new/wkappbot.exe).Path -Calls 20 *>&1 | ForEach-Object { "$_" }
           $rc = $LASTEXITCODE
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|TIMING)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
-          $o | Where-Object { $_ -match '\[PIPE\]' } | Select-Object -First 14 | ForEach-Object { Write-Host ('TRACE ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
           Write-Host "BENCH rc=$rc"
           exit 0
