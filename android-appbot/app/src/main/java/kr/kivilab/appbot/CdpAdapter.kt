@@ -68,8 +68,8 @@ internal object CdpAdapter {
         when (p) {
             Parsed.Ports -> ports(BrowserController.slotPages(ctx))
             is Parsed.Eval -> JSONObject().put("ok", true).put("slot", p.slot).put("result", org.json.JSONTokener(BrowserController.eval(ctx, p.js, p.slot, true)).nextValue())
-            is Parsed.Click -> JSONObject().put("ok", true).put("slot", p.slot).put("result", BrowserController.click(ctx, p.selector, p.slot, true))
-            is Parsed.Type -> JSONObject().put("ok", true).put("slot", p.slot).put("result", BrowserController.type(ctx, p.selector, p.text, p.slot, true))
+            is Parsed.Click -> JSONObject().put("ok", true).put("slot", p.slot).put("result", org.json.JSONTokener(BrowserController.click(ctx, p.selector, p.slot, true)).nextValue())
+            is Parsed.Type -> JSONObject().put("ok", true).put("slot", p.slot).put("result", org.json.JSONTokener(BrowserController.type(ctx, p.selector, p.text, p.slot, true)).nextValue())
             is Parsed.Shot -> JSONObject().put("ok", true).put("slot", p.slot).put("pngBase64", BrowserController.screenshot(ctx, p.slot, true))
         }
     } catch (e: Exception) {
