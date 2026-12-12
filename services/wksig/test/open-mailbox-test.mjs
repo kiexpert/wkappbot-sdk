@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import worker, { OwnerBell } from "../src/index.js";
 import { signedBytes, keyIdOf, SENDER_LIMIT, MAILBOX_LIMIT } from "../src/open-mailbox.js";
 import { sha256Hex } from "../src/bell.js";
+import { OpenWake, armEarliest } from "../src/open-wake.js";
 
 class FakeStorage {
   constructor() { this.m = new Map(); }
@@ -9,12 +10,18 @@ class FakeStorage {
   async put(k, v) { this.m.set(k, structuredClone(v)); }
   async delete(k) { this.m.delete(k); }
   async list({ prefix }) { return new Map([...this.m].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, structuredClone(v)])); }
-  async setAlarm() {}
+  async setAlarm(at) { this.alarmAt = at; }
+  async getAlarm() { return this.alarmAt ?? null; }
+  transaction(fn) {
+    const job = (this.queue ?? Promise.resolve()).then(() => fn(this));
+    this.queue = job.catch(() => {});
+    return job;
+  }
 }
 let count = 0;
 async function test(name, fn) { await fn(); count++; console.log("PASS " + name); }
 const ADMIN = "admin-key-for-test", owners = new Map();
-const env = { BELL_ADMIN_KEY: ADMIN, OWNER: { idFromName: n => n, get: n => ({ fetch: (u, init) => { if (!owners.has(n)) owners.set(n, new OwnerBell({ storage: new FakeStorage() }, {})); return owners.get(n).fetch(new Request(u, init)); } }) } };
+const env = { BELL_ADMIN_KEY: ADMIN, BELL_WAKE_PAT: "fixture-only", OWNER: { idFromName: n => n, get: n => ({ fetch: (u, init) => { if (!owners.has(n)) owners.set(n, new OwnerBell({ storage: new FakeStorage() }, { BELL_WAKE_PAT: "fixture-only" })); return owners.get(n).fetch(new Request(u, init)); } }) } };
 const call = (path, init = {}) => worker.fetch(new Request("https://x" + path, init), env);
 const admin = body => call("/v1/admin/pairings", { method: "POST", headers: { "x-bell-admin": ADMIN }, body: JSON.stringify(body) }).then(r => r.json());
 const H = t => ({ authorization: "Bearer " + t });
@@ -92,5 +99,112 @@ await test("delivery rides the stream: an open stream gets an event: mail hint, 
   const hints = frames.filter(f => f.startsWith("event: mail")); assert.equal(hints.length, 2); assert.match(hints[1], /"seq":2/); assert.ok(!hints[1].includes("two"), "a hint never carries the body");
   const a = await inbox(me.token, box); assert.equal(a.items.length, 2); assert.equal(a.cursor, 2);
   assert.equal((await inbox(me.token, box, 1)).items.length, 1); assert.equal((await inbox(me.token, box, 2)).items.length, 0);
+});
+await test("owner opt-in routes unpaired mail to a pre-registered PR with only an opaque, coalesced wake", async () => {
+  const open = (path, body, headers = {}) => call(path, { method: "POST", headers, body: JSON.stringify(body) });
+  const box = me.ownerId + ".wake-fixture-1213";
+  const adminHeaders = { "x-bell-admin": ADMIN };
+  const set = (targetId, headers = adminHeaders) => open("/v1/admin/open-wake", { address: box, targetId }, headers);
+  assert.equal((await set("reader", H(me.token))).status, 401);
+  const missingTarget = await open("/v1/admin/open-wake", { address: box }, adminHeaders);
+  assert.equal(missingTarget.status, 400);
+  const noCredential = await worker.fetch(new Request("https://x/v1/admin/open-wake", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ address: box, targetId: "reader" })
+  }), { ...env, BELL_WAKE_PAT: " " });
+  assert.equal(noCredential.status, 503);
+  assert.deepEqual(await noCredential.json(), { error: "pr_wake_not_configured" });
+  const removeWithoutCredential = await worker.fetch(new Request("https://x/v1/admin/open-wake", {
+    method: "POST", headers: adminHeaders, body: JSON.stringify({ address: box, targetId: null })
+  }), { ...env, BELL_WAKE_PAT: undefined });
+  assert.equal(removeWithoutCredential.status, 200);
+  assert.equal((await set("missing")).status, 404);
+  assert.equal((await set("https://evil.example")).status, 400);
+  assert.equal((await open("/v1/admin/targets", { ownerId: me.ownerId, id: "reader", kind: "pr_comment", ref: "fixture/reviewer#76" }, adminHeaders)).status, 200);
+  assert.equal((await set("reader")).status, 200);
+  const owner = owners.get(me.ownerId), calls = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), request: JSON.parse(init.body) });
+    return Response.json({ id: 90210 }, { status: 201 });
+  };
+  try {
+    const s = await sender("private-fixture-name");
+    assert.equal((await s.send(box, "private fixture payload A", { targetId: "elsewhere", wake: { ref: "attacker/repo#1" } })).status, 202);
+    assert.equal((await s.send(box, "private fixture payload B")).status, 202);
+    assert.equal(calls.length, 0);
+    const firstAlarm = await owner.ctx.storage.getAlarm();
+    assert.ok(firstAlarm > 0);
+    await owner.ctx.storage.setAlarm(null); // Cloudflare marks a triggered alarm as consumed.
+    await owner.openWake.alarm(firstAlarm);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, "https://api.github.com/repos/fixture/reviewer/issues/76/comments");
+    assert.deepEqual(Object.keys(calls[0].request), ["body"]);
+    assert.match(calls[0].request.body, /^bell eventId=open-[0-9a-f]{32}$/);
+    assert.ok(!(JSON.stringify(calls).includes(me.ownerId) || JSON.stringify(calls).includes("fixture payload")));
+    assert.equal((await inbox(me.token, box)).items.length, 2);
+
+    const m = await s.make(box, "private fixture payload C");
+    assert.equal((await open("/v1/open/" + box, { ...m, d: "forgery" })).status, 401);
+    assert.equal(await owner.ctx.storage.getAlarm(), null);
+    assert.equal((await open("/v1/open/" + box, m)).status, 202);
+    assert.equal((await open("/v1/open/" + box, m)).status, 409);
+    assert.equal(await owner.ctx.storage.getAlarm(), firstAlarm + 60_000);
+    await owner.openWake.alarm(firstAlarm + 10_000);
+    assert.equal(calls.length, 1);
+    await owner.ctx.storage.setAlarm(null);
+    await owner.openWake.alarm(firstAlarm + 60_000);
+    assert.equal(calls.length, 2);
+
+    // Dropped sender and an unsubscribed mailbox never place a network job.
+    assert.equal((await open("/v1/open/blocks", { keyId: s.keyId }, H(me.token))).status, 200);
+    assert.equal((await s.send(box, "blocked fixture")).status, 202);
+    assert.equal(await owner.ctx.storage.getAlarm(), null);
+    const replacement = await sender("queued then canceled");
+    assert.equal((await replacement.send(box, "cancel me")).status, 202);
+    assert.equal((await set(null)).status, 200);
+    await owner.openWake.alarm(firstAlarm + 120_000);
+    assert.equal(calls.length, 2);
+  } finally { globalThis.fetch = previousFetch; }
+});
+
+await test("wake failures never lose mail and do not retry an ambiguous GitHub POST", async () => {
+  const box = me.ownerId + ".wake-failure-1213";
+  const owner = owners.get(me.ownerId);
+  const post = (path, body) => call(path, { method: "POST", headers: { "x-bell-admin": ADMIN }, body: JSON.stringify(body) });
+  assert.equal((await post("/v1/admin/open-wake", { address: box, targetId: "reader" })).status, 200);
+  const prev = globalThis.fetch;
+  let posted = 0;
+  globalThis.fetch = async () => { posted++; throw new Error("fixture lost response"); };
+  try {
+    const s = await sender();
+    assert.equal((await s.send(box, "durable fixture")).status, 202);
+    const at = await owner.ctx.storage.getAlarm();
+    await owner.openWake.alarm(at + 180_000);
+    await owner.openWake.alarm(at + 240_000);
+    assert.equal(posted, 1);
+    assert.equal((await inbox(me.token, box)).items[0].d, "durable fixture");
+  } finally { globalThis.fetch = prev; }
+});
+await test("open wake has a durable daily cap and never delays an earlier paired-bell alarm", async () => {
+  const store = new FakeStorage(), sent = [];
+  const arm = at => armEarliest(store, at);
+  const wake = new OpenWake(store, { target: async () => ({ kind: "pr_comment" }), send: async e => sent.push(e), arm });
+  const box = "0123456789abcdef.test-inbox";
+  assert.equal((await wake.configure(box, "test")).status, 200);
+  const day = 86_400_000 * 20_000;
+  await store.setAlarm(day + 1);
+  await arm(day + 50);
+  assert.equal(await store.getAlarm(), day + 1);
+  await store.setAlarm(null);
+  for (let i = 0; i < 25; i++) {
+    const now = day + i * 61_000 + 100;
+    await wake.enqueue(box, now);
+    await store.setAlarm(null);
+    await wake.alarm(now + 1);
+  }
+  assert.equal(sent.length, 24);
+  assert.equal(await store.getAlarm(), day + 86_400_000);
+  await wake.alarm(day + 86_400_000);
+  assert.equal(sent.length, 25);
 });
 console.log(`RESULT ${count}/${count} open-mailbox-test`);

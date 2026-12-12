@@ -6,6 +6,7 @@ import { Owner } from "./bell.js";
 import { bellFetch } from "./bell-http.js";
 import { StreamHub, STREAM_HEADERS, KEEPALIVE_MS, mailFrame } from "./bell-stream.js";
 import { OpenMailbox } from "./open-mailbox.js";
+import { OpenWake, armEarliest } from "./open-wake.js";
 
 const IP_CONNECT_LIMIT = { limit: 30, windowMs: 60_000 };
 
@@ -69,7 +70,18 @@ export class OwnerBell {
         return { receiptId: String((await r.json()).id) };
       },
     };
-    this.core = new Owner(ctx.storage, { adapters, setAlarm: ms => ctx.storage.setAlarm(ms) });
+    let alarmQueue = Promise.resolve();
+    const arm = at => {
+      const job = alarmQueue.then(() => armEarliest(ctx.storage, at));
+      alarmQueue = job.catch(() => {});
+      return job;
+    };
+    this.core = new Owner(ctx.storage, { adapters, setAlarm: arm });
+    this.openWake = new OpenWake(ctx.storage, {
+      target: id => this.core.target(id),
+      send: (hint, target) => adapters.wake("pr_comment", hint, null, hint.eventId, target),
+      arm,
+    });
     this.hub = new StreamHub();
     this.ticker = null;
   }
@@ -95,7 +107,17 @@ export class OwnerBell {
       case "create": r = await c.createPairing(a.label, now, a.secretHash, a.scopes); break;
       // MCP session files (bell-session.js): "slog" appends rows, "slist"/"sread" read them. The scope is decided HERE from the stored pairing, never from the caller.
       case "slog": r = { status: 200, body: await this.sessionLog(a, now) }; break;
-      case "open_deliver": { r = await this.open.deliver(a.address, a.msg, now); if (r.hint) { this.hub.publishFrame(this.hub.subscribed(), mailFrame(r.hint.address, r.hint.seq)); delete r.hint; } break; }
+      case "open_deliver": {
+        r = await this.open.deliver(a.address, a.msg, now);
+        if (r.hint) {
+          this.hub.publishFrame(this.hub.subscribed(), mailFrame(r.hint.address, r.hint.seq));
+          // A wake failure does not change the public send response or the stored message.
+          try { await this.openWake.enqueue(r.hint.address, now); } catch { /* SSE and inbox remain available */ }
+          delete r.hint;
+        }
+        break;
+      }
+      case "open_wake_config": r = await this.openWake.configure(a.address, a.targetId); break;
       case "open_inbox": r = await this.open.inbox(a.address, Number(a.cursor) || 0, Math.min(Number(a.limit) || 50, 100), now); break;
       case "open_block": r = await this.open.block(a.keyId, a.note, now); break;
       case "open_unblock": r = await this.open.unblock(a.keyId); break;
@@ -158,7 +180,11 @@ export class OwnerBell {
     const t = await this.sessions.read(a.id, filter);
     return t === null ? { status: 404, body: { error: "not_found" } } : { status: 200, body: { jsonl: t } };
   }
-  async alarm() { await this.core.alarm(Date.now()); }
+  async alarm() {
+    const now = Date.now();
+    try { await this.core.alarm(now); }
+    finally { await this.openWake.alarm(now); }
+  }
 }
 
 async function ipKey(request) {
