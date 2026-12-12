@@ -2,7 +2,8 @@
 """Hard stress test of the portable eye socket (macOS / Linux): the core CLI client and a raw wire client.
 usage: eye-pipe-stress-unix.py <wkappbot-binary> <os-label> [--seq N]
 Prints TABLE / CASE name PASS|RED / RESULT n/N lines only (no paths, no daemon stderr, no env values)."""
-import base64, glob, hashlib, json, os, signal, socket, subprocess, sys, tempfile, threading, time
+import base64, collections, glob, hashlib, json, os, re, signal, socket, subprocess, sys, tempfile, threading, time
+ERRS = collections.Counter()
 
 BIN = os.path.abspath(sys.argv[1]); LABEL = sys.argv[2]
 SEQ = int(sys.argv[sys.argv.index('--seq') + 1]) if '--seq' in sys.argv else 500
@@ -55,6 +56,7 @@ def wire(args, path, cwd=WORK, timeout=60):
             elif line.startswith('X'): code = int(line[1:])
         return code, out, (time.perf_counter() - t) * 1000
     except Exception as e:
+        ERRS[type(e).__name__] += 1
         return None, b'', (time.perf_counter() - t) * 1000
     finally:
         s.close()
@@ -126,10 +128,10 @@ for n in (8, 32):
             with lock:
                 lat.append(m)
                 if c != 0 or not txt: lost[0] += 1
-                elif f'STRESS-C{n}-{i}' not in txt or any(f'STRESS-C{n}-{j}' in txt for j in range(n) if j != i): garbled[0] += 1
+                elif not re.search(rf'STRESS-C{n}-{i}(?!\d)', txt) or any(re.search(rf'STRESS-C{n}-{j}(?!\d)', txt) for j in range(n) if j != i): garbled[0] += 1
     t0 = time.time(); th = [threading.Thread(target=client, args=(i,)) for i in range(n)]
     [t.start() for t in th]; [t.join() for t in th]
-    print(f"STEP concurrency x{n} took {int(time.time()-t0)} s")
+    print(f"STEP concurrency x{n} took {int(time.time()-t0)} s; failed connections by error type: {dict(ERRS) or 'none'}"); ERRS.clear()
     print(f"TABLE 2 concurrency {n} clients x 100 calls (ms)"); print('| clients | p50 | p95 | p99 | max |'); print('|---|---|---|---|---|'); print(row(str(n), lat))
     chk(f'concurrency-{n}-no-lost-no-garbled', lost[0] == 0 and garbled[0] == 0, f'lost={lost[0]} garbled={garbled[0]}')
 
