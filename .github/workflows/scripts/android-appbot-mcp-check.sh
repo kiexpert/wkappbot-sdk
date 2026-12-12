@@ -822,11 +822,19 @@ for i in $(seq 1 7); do
   sleep 1
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
-adb shell input text "proof-second"
-tap_by_resid_required "settings_add_token_button"
-sleep 1
-PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
-TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
+# The token is written with commit() (synchronous), so a miss here means the UI taps did not take (the red run 48963651134 of PR 870: focus on MainActivity,
+# no crash, no token). The same run steps passed on main's run 48955524190. Type + tap is retried up to 3 times, each followed by a 6 s poll of the prefs.
+TOKEN2=""
+for attempt in 1 2 3; do
+  if [ "$attempt" -gt 1 ]; then
+    echo "second token not in the prefs yet; retrying the add (attempt $attempt)"
+    tap_by_resid "settings_add_token_field" || true
+  fi
+  adb shell input text "proof-second"
+  tap_by_resid_required "settings_add_token_button"
+  for i in $(seq 1 6); do
+    PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
+    TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
 import sys, re, json, html
 xml = sys.stdin.read()
 m = re.search(r'name=\"named_tokens\">(.*?)</string>', xml, re.DOTALL)
@@ -834,8 +842,14 @@ tokens = json.loads(html.unescape(m.group(1))) if m else []
 matches = [t['token'] for t in tokens if t['name'] == 'proof-second']
 print(matches[0] if matches else '', end='')
 ")"
+    [ -n "$TOKEN2" ] && break
+    sleep 1
+  done
+  [ -n "$TOKEN2" ] && break
+done
 [ -n "$TOKEN2" ] || {
   echo "FAIL: second named token (proof-second) not found after adding it"
+  adb shell uiautomator dump /sdcard/ui-token.xml >/dev/null 2>&1; adb shell cat /sdcard/ui-token.xml 2>/dev/null | grep -o 'resource-id="[^"]*settings[^"]*"[^>]*text="[^"]*"' | head -10 || true
   adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 || true
   adb logcat -d 2>/dev/null | grep -E "AppBotSkip|AndroidRuntime|FATAL|am_kill|am_proc_died|am_crash|ANR in" | tail -40 || true
   exit 1
