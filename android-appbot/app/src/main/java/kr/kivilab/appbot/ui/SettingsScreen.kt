@@ -1,6 +1,5 @@
 package kr.kivilab.appbot.ui
 
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -63,6 +62,7 @@ data class SessionUi(
 @Composable
 fun SettingsScreen(
     onBack: () -> Unit,
+    onOpenAiNotifications: () -> Unit,
     chatGptPairingCode: String?,
     chatGptPairingSeconds: Long,
     onGenerateChatGptCode: () -> Unit,
@@ -79,6 +79,7 @@ fun SettingsScreen(
     onCopyToken: (TokenUi) -> Unit,
     onAddToken: (name: String) -> Unit,
     onRevokeToken: (TokenUi) -> Unit,
+    onRotateToken: (TokenUi) -> Unit,
     sessions: List<SessionUi>,
     skipAdEnabled: Boolean,
     skipAdPressCount: Int,
@@ -90,14 +91,16 @@ fun SettingsScreen(
     updateErrorText: String?,
     onInstallUpdate: () -> Unit,
     onRecheckUpdate: () -> Unit,
-    statusJsonText: String,
-    onCheckStatus: () -> Unit,
-    onCopyStatus: () -> Unit,
 ) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.settings_title)) },
+                actions = {
+                    TextButton(onClick = onOpenAiNotifications, modifier = Modifier.testTag("settings_ai_notifications_button")) {
+                        Text(stringResource(R.string.ai_notify_title))
+                    }
+                },
                 navigationIcon = {
                     TextButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
                         Text(stringResource(R.string.settings_back))
@@ -116,7 +119,7 @@ fun SettingsScreen(
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
             item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
             item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
-            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken) }
+            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken, onRotateToken) }
             item { AddTokenCard(onAddToken) }
             item { Text(stringResource(R.string.settings_sessions_title), style = MaterialTheme.typography.titleMedium) }
             if (sessions.isEmpty()) {
@@ -125,7 +128,13 @@ fun SettingsScreen(
                 items(sessions) { SessionCard(it) }
             }
             item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
-            item { SkipAdCard(skipAdEnabled, skipAdPressCount, onSkipAdToggle) }
+            item {
+                VideoAdCard(
+                    skipEnabled = skipAdEnabled,
+                    skipPressCount = skipAdPressCount,
+                    onSkipToggle = onSkipAdToggle,
+                )
+            }
             item {
                 UpdateCard(
                     installedVersionCode = installedVersionCode,
@@ -137,11 +146,24 @@ fun SettingsScreen(
                     onRecheck = onRecheckUpdate,
                 )
             }
-            item {
-                StatusCard(statusJsonText, onCheckStatus, onCopyStatus)
-            }
+            item { OwnerGitDisconnectLink() }
         }
     }
+}
+
+@Composable
+private fun OwnerGitDisconnectLink() {
+    if (!kr.kivilab.appbot.BuildConfig.OWNER_GIT_RELEASE) return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var revoked by remember { mutableStateOf(false) }
+    TextButton(enabled = !revoked, onClick = {
+        scope.launch {
+            revoked = withContext(Dispatchers.IO) {
+                runCatching { kr.kivilab.appbot.OwnerGitWorkspace.revoke(ctx.applicationContext) }.getOrDefault(false)
+            }
+        }
+    }) { Text(if (revoked) "GitHub 연결을 해제했어요" else "GitHub 연결 해제") }
 }
 
 @Composable
@@ -221,7 +243,9 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String) {
 }
 
 @Composable
-private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit, onRevokeToken: (TokenUi) -> Unit) {
+private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit,
+                      onRevokeToken: (TokenUi) -> Unit, onRotateToken: (TokenUi) -> Unit) {
+    var confirmRotate by remember(entry.token) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(entry.name, style = MaterialTheme.typography.titleMedium)
@@ -230,9 +254,24 @@ private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi)
                 TextButton(onClick = { onCopyToken(entry) }, modifier = Modifier.testTag("token_copy_${entry.name}")) {
                     Text(stringResource(R.string.settings_token_copy))
                 }
+                TextButton(onClick = { confirmRotate = true }, modifier = Modifier.testTag("token_rotate_${entry.name}")) {
+                    Text(stringResource(R.string.ai_pairing_rotate))
+                }
                 if (canRevoke) {
                     TextButton(onClick = { onRevokeToken(entry) }, modifier = Modifier.testTag("token_revoke_${entry.name}")) {
                         Text(stringResource(R.string.settings_token_revoke))
+                    }
+                }
+            }
+            if (confirmRotate) {
+                Text(stringResource(R.string.ai_pairing_rotate_detail))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { confirmRotate = false; onRotateToken(entry) },
+                        modifier = Modifier.testTag("token_rotate_confirm_${entry.name}")) {
+                        Text(stringResource(R.string.ai_pairing_rotate))
+                    }
+                    TextButton(onClick = { confirmRotate = false }) {
+                        Text(stringResource(android.R.string.cancel))
                     }
                 }
             }
@@ -283,23 +322,28 @@ private fun SessionCard(session: SessionUi) {
 }
 
 @Composable
-private fun SkipAdCard(enabled: Boolean, pressCount: Int, onToggle: (Boolean) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
+private fun VideoAdCard(
+    skipEnabled: Boolean,
+    skipPressCount: Int,
+    onSkipToggle: (Boolean) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth().testTag("settings_video_ad_card")) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(stringResource(R.string.settings_skip_ad_label), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.settings_skip_ad_summary), style = MaterialTheme.typography.bodySmall)
                 Text(
-                    stringResource(R.string.settings_skip_ad_press_count, pressCount),
+                    stringResource(R.string.settings_skip_ad_press_count, skipPressCount),
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
             Switch(
-                checked = enabled,
-                onCheckedChange = onToggle,
+                checked = skipEnabled,
+                onCheckedChange = onSkipToggle,
                 modifier = Modifier.testTag("settings_skip_ad_switch"),
             )
         }
@@ -373,74 +417,58 @@ private fun UpdateCard(
     }
 }
 
-@Composable
-private fun StatusCard(statusJsonText: String, onCheckStatus: () -> Unit, onCopyStatus: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.status_title), style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onCheckStatus, modifier = Modifier.testTag("status_check_button")) {
-                    Text(stringResource(R.string.status_check_button))
-                }
-                Button(onClick = onCopyStatus, modifier = Modifier.testTag("status_copy_button")) {
-                    Text(stringResource(R.string.status_copy_button))
-                }
-            }
-            SelectionContainer { Text(statusJsonText, style = MaterialTheme.typography.bodySmall) }
-        }
-    }
-}
-
-/** Host API and core versions with a check-now button: the core updates by a signed package, never by reinstalling the APK. */
+/** Show the live guarded version without a developer action; keep the signed-update control. */
 @Composable
 private fun CoreCard() {
-    val ctx = LocalContext.current
-    var text by remember { mutableStateOf("Core: loading") }
-    var guardedVersion by remember { mutableStateOf<String?>(null) }
-    var readingVersion by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current.applicationContext
+    var version by remember(ctx) { mutableStateOf<String?>(null) }
+    var loading by remember(ctx) { mutableStateOf(true) }
+    var checking by remember(ctx) { mutableStateOf(false) }
+    var updateOutcome by remember(ctx) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { text = coreLine(ctx) }
+    LaunchedEffect(ctx) {
+        version = withContext(Dispatchers.IO) { CoreCommandGate.readVersion(ctx) }
+        loading = false
+    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Core update", style = MaterialTheme.typography.titleMedium)
-            Text(text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("core_versions_text"))
-            Button(
-                onClick = {
-                    text = "Core: checking"
-                    Thread {
-                        CoreHost.checkNow(ctx.applicationContext, null, null)
-                        text = coreLine(ctx)
-                    }.start()
+            Text(stringResource(R.string.settings_core_title), style = MaterialTheme.typography.titleMedium)
+            Text(
+                when {
+                    loading -> stringResource(R.string.settings_core_loading)
+                    version != null -> stringResource(R.string.settings_core_running, version.orEmpty())
+                    else -> stringResource(R.string.settings_core_unavailable)
                 },
-                modifier = Modifier.testTag("core_check_button"),
-            ) { Text("Check core now") }
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("core_versions_text"),
+            )
             Button(
-                enabled = !readingVersion,
-                modifier = Modifier.testTag("guarded_core_version_button"),
+                enabled = !loading && !checking,
                 onClick = {
-                    readingVersion = true
+                    checking = true
+                    updateOutcome = null
                     scope.launch {
                         try {
-                            val version = withContext(Dispatchers.IO) {
-                                CoreCommandGate.readVersion(ctx.applicationContext)
+                            val (outcome, activeVersion) = withContext(Dispatchers.IO) {
+                                val result = CoreHost.checkNow(ctx, null, null)
+                                result.optString("outcome") to CoreCommandGate.readVersion(ctx)
                             }
-                            guardedVersion = version?.let { "하네스 허용 · 코어 $it" }
-                                ?: "하네스 확인이 실패했거나 코어 버전을 읽을 수 없어요."
-                        } finally { readingVersion = false }
+                            version = activeVersion
+                            updateOutcome = outcome
+                        } finally { checking = false }
                     }
-                }
-            ) { Text("하네스로 코어 버전 읽기") }
-            guardedVersion?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("guarded_core_version_result"))
+                },
+                modifier = Modifier.testTag("core_check_button"),
+            ) { Text(stringResource(R.string.settings_core_check_button)) }
+            val updateMessage = if (checking) R.string.settings_core_checking else when (updateOutcome) {
+                "switched" -> R.string.settings_core_updated
+                "uptodate" -> R.string.settings_core_no_update
+                null -> null
+                else -> R.string.settings_core_update_unavailable
             }
+            updateMessage?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
         }
     }
-}
-
-private fun coreLine(ctx: Context): String {
-    val s = CoreHost.status(ctx)
-    val last = s.optJSONObject("lastCheck")?.optString("outcome") ?: "never"
-    return "Host API " + s.optInt("hostApi") + ", core " + s.optString("coreVersion") + " (" + s.optString("coreOrigin") + "), last check: " + last
 }
 
 @Composable

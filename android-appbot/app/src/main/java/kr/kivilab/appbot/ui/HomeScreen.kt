@@ -1,5 +1,7 @@
 package kr.kivilab.appbot.ui
 
+import android.os.Build
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -48,11 +50,9 @@ data class ChecklistRowUi(
 fun HomeScreen(
     a11yEnabled: Boolean,
     onA11yRowClick: () -> Unit,
-    a11yWizardDismissed: Boolean,
     a11yWizardRestrictedDone: Boolean,
     onA11yWizardRestricted: () -> Unit,
     onA11yWizardEnable: () -> Unit,
-    onA11yWizardDone: () -> Unit,
     mcpRunning: Boolean,
     onMcpToggle: (Boolean) -> Unit,
     eyeOverlayRunning: Boolean,
@@ -85,8 +85,10 @@ fun HomeScreen(
         var advancedOpen by rememberSaveable { mutableStateOf(false) }
         val listState = rememberLazyListState()
         // Opening Advanced scrolls it into view: its rows must be composed for the setup scripts and the owner alike.
-        LaunchedEffect(advancedOpen) { if (advancedOpen) listState.animateScrollToItem(advancedItemIndex(a11yWizardDismissed)) }
-        val wizardShown = !a11yWizardDismissed
+        val wizardShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !a11yEnabled
+        LaunchedEffect(advancedOpen, wizardShown) {
+            if (advancedOpen) listState.animateScrollToItem(advancedItemIndex(wizardShown))
+        }
         val pending = checklistRows.filter {
             !it.done && it.buttonLabel != null && !(wizardShown && (it.testTag == "checklist_button_1" || it.testTag == "checklist_button_2"))
         }
@@ -95,20 +97,15 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { StatusHeroCard(connected = a11yEnabled && mcpRunning, ais = connectedAis) }
+            item { StatusHeroCard(servicesReady = a11yEnabled && mcpRunning, ais = connectedAis) }
             item { NeedsAttentionCard(pending) }
-            // Owner's own real-device report (2026-11-29): the accessibility toggle alone left
-            // them stuck on Android 13+'s Restricted Settings gate. A dedicated wizard, gated on
-            // a11yWizardDismissed so it can show one final "done" state on the recomposition in
-            // which the service turns on.
-            if (!a11yWizardDismissed) {
+            // Android 13+ sideload setup guide. Android settings control the actual permission.
+            if (wizardShown) {
                 item {
                     AccessibilityWizardCard(
                         step1Done = a11yWizardRestrictedDone,
-                        step2Done = a11yEnabled,
                         onStep1Click = onA11yWizardRestricted,
                         onStep2Click = onA11yWizardEnable,
-                        onDoneClick = onA11yWizardDone,
                     )
                 }
             }
@@ -143,24 +140,41 @@ fun HomeScreen(
 }
 
 /** One big answer to "is it working": connected to an AI or not, and which AIs. */
+internal enum class HomeAiStatus { NeedsSetup, WaitingForAi, Connected }
+
+internal fun homeAiStatus(servicesReady: Boolean, aiNames: List<String>): HomeAiStatus = when {
+    !servicesReady -> HomeAiStatus.NeedsSetup
+    aiNames.none { it.isNotBlank() } -> HomeAiStatus.WaitingForAi
+    else -> HomeAiStatus.Connected
+}
+
 @Composable
-private fun StatusHeroCard(connected: Boolean, ais: List<String>) {
+private fun StatusHeroCard(servicesReady: Boolean, ais: List<String>) {
+    val names = ais.map(String::trim).filter(String::isNotEmpty).distinct()
+    val status = homeAiStatus(servicesReady, names)
+    val connected = status == HomeAiStatus.Connected
     val container = if (connected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
     val onContainer = if (connected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val title = when (status) {
+        HomeAiStatus.NeedsSetup -> R.string.home_status_needs_setup
+        HomeAiStatus.WaitingForAi, HomeAiStatus.Connected -> R.string.home_status_ready
+    }
+    val detail = when (status) {
+        HomeAiStatus.NeedsSetup -> stringResource(R.string.home_status_setup_detail)
+        HomeAiStatus.WaitingForAi -> stringResource(R.string.home_status_waiting)
+        HomeAiStatus.Connected -> {
+            val people = names.map { stringResource(R.string.home_status_ai_name, it) }.joinToString(", ")
+            stringResource(R.string.home_status_connected_detail, people)
+        }
+    }
     Card(
         modifier = Modifier.fillMaxWidth().testTag("home_status_card"),
         colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
     ) {
         Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(if (connected) R.string.home_status_connected else R.string.home_status_waiting),
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.testTag("home_status_title"),
-            )
-            Text(
-                if (ais.isEmpty()) stringResource(R.string.home_status_no_ai) else ais.joinToString(", "),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            Text(stringResource(title), style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.testTag("home_status_title"))
+            Text(detail, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("home_status_detail"))
         }
     }
 }
@@ -232,31 +246,13 @@ private fun ServiceStateCard(
 @Composable
 private fun AccessibilityWizardCard(
     step1Done: Boolean,
-    step2Done: Boolean,
     onStep1Click: () -> Unit,
     onStep2Click: () -> Unit,
-    onDoneClick: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            // step3Done (the service actually enabled) is the one terminal signal: Android
-            // itself refuses to add a service to enabled_accessibility_services while Restricted
-            // Settings still blocks it, so a real device can never reach step3Done without step2
-            // already having happened -- step1/step2 stay purely progressive checkmarks, not a
-            // second gate on top of this one, so a CI/debug shortcut that flips the service on
-            // directly (bypassing the UI flow steps 1-2 drive) still correctly reaches "done".
-            if (step2Done) {
-                Text(
-                    stringResource(R.string.home_a11y_wizard_done_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("home_a11y_wizard_done_title"),
-                )
-                Button(onClick = onDoneClick, modifier = Modifier.fillMaxWidth().testTag("home_a11y_wizard_done_button")) {
-                    Text(stringResource(R.string.home_a11y_wizard_done_button))
-                }
-                return@Card
-            }
-            Text(stringResource(R.string.home_a11y_wizard_title), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.home_a11y_wizard_title), style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.testTag("home_a11y_wizard_title"))
             AccessibilityWizardStep(
                 label = stringResource(R.string.home_a11y_wizard_step1_label),
                 hint = stringResource(R.string.home_a11y_wizard_step1_hint),
@@ -270,7 +266,7 @@ private fun AccessibilityWizardCard(
                 label = stringResource(R.string.home_a11y_wizard_step2_label),
                 hint = stringResource(R.string.home_a11y_wizard_step2_hint),
                 buttonLabel = stringResource(R.string.home_a11y_wizard_step2_button),
-                done = step2Done,
+                done = false,
                 labelTestTag = "home_a11y_wizard_step2_label",
                 buttonTestTag = "home_a11y_wizard_step2_button",
                 onClick = onStep2Click,
@@ -357,4 +353,4 @@ private fun VersionFooter(versionName: String, latestVersionName: String?, lastE
 }
 
 /** Index of the first Advanced item in the Home list: hero, needs card, then the wizard when it is still shown, then the toggle. */
-private fun advancedItemIndex(wizardDismissed: Boolean): Int = if (wizardDismissed) 3 else 4
+private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 4 else 3

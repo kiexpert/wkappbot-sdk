@@ -242,16 +242,22 @@ def current_body(body):
             lines.append(line)
     return "\n".join(lines)
 
+# GitHub and its separate support domain send platform mail, not customer requests.
+# Human ticket replies need the same exclusion as automated confirmations.
+PLATFORM_MAIL_DOMAINS = ("github.com", "githubsupport.com")
+
+
 def support_eligible(headers, subject, body, sender):
     auto = headers.get("auto-submitted", "").strip().lower()
     precedence = headers.get("precedence", "").strip().lower()
     content_type = headers.get("content-type", "").lower()
     address = email.utils.parseaddr(sender)[1].lower()
+    domain = address.rpartition("@")[2].rstrip(".")
     if (not address or address == SUPPORT_EMAIL.lower()
+            or any(domain == d or domain.endswith("." + d) for d in PLATFORM_MAIL_DOMAINS)
             or re.match(r"^(?:mailer-daemon|postmaster|security|accounts)@", address)
-            or address in {"notifications@github.com", "support@github.com", "mailer@github.com",
-                           "service@intl.paypal.com", "service@paypal.com"}
-            or address.rsplit("@", 1)[-1] in {"stripe.com", "gitguardian.com"}
+            or address in {"service@intl.paypal.com", "service@paypal.com"}
+            or domain in {"stripe.com", "gitguardian.com"}
             or re.search(r"(?:^|[._+-])(?:no-?reply|do-not-reply)@", address)
             or (auto and auto != "no") or precedence in {"bulk", "list", "junk"}
             or headers.get("return-path", "").strip() == "<>"

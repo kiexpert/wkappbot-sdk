@@ -702,9 +702,14 @@ partial class Program
         // (UnauthorizedAccessException), so a piped write fails. edit/add were the gap that let skill
         // edits hit the tainted Eye. suggest 1784193313.
         var isSkillWrite = cmd == "skill" && forwardArgs.Length > 1
-            && forwardArgs[1].ToLowerInvariant() is "edit" or "add" or "contribute" or "delete" or "import" or "install" or "sync";
+            && forwardArgs[1].ToLowerInvariant() is "contribute" or "delete" or "import" or "install" or "sync";
         var isFileMutation = cmd == "file" && forwardArgs.Length > 1
-            && forwardArgs[1].ToLowerInvariant() is "edit" or "write" or "undo";
+            && forwardArgs[1].ToLowerInvariant() is "undo";
+        // Frequent WRITE commands go eye-first too (owner order 2026-12-11): skill edit/add, file edit/write, suggest. Core re-runs
+        // one when the Eye write is access-denied/AV-blocked (a stale Eye image); every fallback prints its reason line.
+        var isEyeWrite = (cmd == "skill" && forwardArgs.Length > 1 && forwardArgs[1].ToLowerInvariant() is "edit" or "add")
+            || (cmd == "file" && forwardArgs.Length > 1 && forwardArgs[1].ToLowerInvariant() is "edit" or "write")
+            || cmd == "suggest";
         // suggest + skill: try Eye first (100ms guard) for fast in-process handling,
         // Core fallback when Eye is busy or broken. Was previously direct-Core-only --
         // changed 2026-04-29 to give Eye the fast path (~50ms vs 500ms cold-start Core).
@@ -727,7 +732,7 @@ partial class Program
         // Also a critical command that must work even when Eye is broken.
         var isNewchat = string.Equals(cmd, "newchat", StringComparison.OrdinalIgnoreCase);
         if (!quietFind && !onlyCore && !isEyeDaemon && !isSlowFileCmd && !isWorkerMode && !isHackWorker && !isSkillWrite && !isSudoRequest && !isChatCmd && !isNewchat
-            && !isFileMutation && cmd != "suggest"  // WRITE cmds skip the Eye pipe: a tainted Eye AV-blocks the write (suggest 1784193313); file write/edit/undo + suggest all write.
+            && !isFileMutation  // long/destructive writes (skill install/sync/..., file undo) still skip the Eye pipe
             && cmd != "logcat" && cmd != "grep" && cmd != "grap"
             && cmd != "help" && cmd != "--help" && cmd != "-h")
         {
@@ -739,11 +744,11 @@ partial class Program
                 if (forwardArgs[i] == "--timeout-exit" && int.TryParse(forwardArgs[i + 1], out var e)) eyeTimeoutExit = e;
             }
 
-            if (isFileMutation && eyeTimeoutMs <= 0) eyeTimeoutMs = 30_000;
-            int firstOutputMs = isFirstOutputGuardCmd && !isFileMutation ? 100 : 0; // 100ms first-output guard -> Core fallback
+            if (isEyeWrite && eyeTimeoutMs <= 0) eyeTimeoutMs = 30_000;
+            int firstOutputMs = isFirstOutputGuardCmd && !isEyeWrite ? 100 : 0; // 100ms first-output guard -> Core fallback
             prof($"Eye pipe attempt cmd={cmd}");
             _pipeTraceCmd = cmd;
-            if (EyeCmdPipeClient.TryDelegate(relayArgs, out int code, eyeTimeoutMs, eyeTimeoutExit, firstOutputMs))
+            if (EyeCmdPipeClient.TryDelegate(relayArgs, out int code, eyeTimeoutMs, eyeTimeoutExit, firstOutputMs, coreRetryOnAccessDenied: isEyeWrite))
             {
                 _pipeTraceRoute = "eye";
                 prof("Eye pipe: delegated");
@@ -757,6 +762,7 @@ partial class Program
                 return code; // unreachable
             }
             prof("Eye pipe: unavailable, falling back to Core");
+            Console.Error.WriteLine($"[launcher] eye unavailable: {EyeCmdPipeClient.LastFallbackReason ?? "unknown"}, core spawned");
             _pipeTraceRoute = "core";
 
             if (onlyEye)
@@ -1323,8 +1329,15 @@ partial class Program
             var curTime = System.IO.File.Exists(curExe) ? System.IO.File.GetLastWriteTimeUtc(curExe) : System.DateTime.MinValue;
             if (newTime > curTime)
             {
-                Console.Error.WriteLine("[LAUNCHER] wkappbot-core.new.exe staged -- using directly");
-                return newExe;
+                // Run the staged core only when it is a complete exe: a truncated or still-written file made every command fail
+                // ("Failed to run core") and each retry spawned another core (QA run 48785956851: 3 -> 7 core processes).
+                var bad = AppBotPipe.CheckExe(newExe);
+                if (bad == null)
+                {
+                    Console.Error.WriteLine("[LAUNCHER] wkappbot-core.new.exe staged -- using directly");
+                    return newExe;
+                }
+                if (bad != "busy") Console.Error.WriteLine($"[LAUNCHER] WARN wkappbot-core.new.exe is not a valid exe ({bad}) -- keeping wkappbot-core.exe");
             }
         }
         return curExe;

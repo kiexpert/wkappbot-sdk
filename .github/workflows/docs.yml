@@ -39,8 +39,8 @@ jobs:
         run: cp -r docs/skills docs/.vitepress/dist/skills
 
       - name: Publish the bundled AppBot core update channel
-        # CoreHost.DEFAULT_UPDATE_URL points release builds at <pages>/core/manifest.json for
-        # core_check; without this the check 404s. Mirrors the exact signed bundle already shipped
+        # LEGACY mirror for APKs built before the channel moved to the rolling release (CoreHost.DEFAULT_UPDATE_URL is the release tag now);
+        # current builds no longer read this copy, which carries the committed 1.0.0 stub. Mirrors the exact signed bundle already shipped
         # inside the public APK (same version as the running core -> checkNow reports "uptodate",
         # never a swap of code that was not already in the signed app).
         run: cp -r android-appbot/app/src/main/assets/core docs/.vitepress/dist/core

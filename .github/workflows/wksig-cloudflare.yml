@@ -4,22 +4,55 @@ on:
   push:
     branches: [main]
     paths: ['services/wksig/**', '.github/workflows/wksig-cloudflare.yml']
+  pull_request:
+    paths: ['services/wksig/**', '.github/workflows/wksig-cloudflare.yml']
 permissions:
   contents: read
+concurrency:
+  group: wksig-cloudflare-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Selftest (relay and bell, offline)
+        run: |
+          node --experimental-default-type=module services/wksig/test/wksig-test.mjs
+          node --experimental-default-type=module services/wksig/test/bell-test.mjs
+          node --experimental-default-type=module services/wksig/test/label-index-test.mjs
+          node --experimental-default-type=module services/wksig/test/session-test.mjs
+          node --experimental-default-type=module services/wksig/test/mcp-session-test.mjs
+          node --experimental-default-type=module services/wksig/test/open-mailbox-test.mjs
+          node --experimental-default-type=module services/wksig/test/open-mailbox-dos-test.mjs
+      - name: Bell under wrangler dev (two pairings, two owners, MCP wrappers, revoke)
+        working-directory: services/wksig
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 dev --local --port 8788 --var BELL_ADMIN_KEY:selftest-admin-key > "$RUNNER_TEMP/wrangler.log" 2>&1 &
+          for i in $(seq 1 90); do curl -fsS http://127.0.0.1:8788/health >/dev/null 2>&1 && break; sleep 1; done
+          BELL_URL=http://127.0.0.1:8788 BELL_ADMIN_KEY=selftest-admin-key node test/bell-live-smoke.mjs
+          BELL_URL=http://127.0.0.1:8788 BELL_ADMIN_KEY=selftest-admin-key node test/open-mailbox-live-smoke.mjs
   deploy:
+    needs: test
+    if: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CFLARE_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+      BELL_ADMIN_KEY: ${{ secrets.BELL_ADMIN_KEY }}
+      BELL_WAKE_PAT: ${{ secrets.BELL_WAKE_PAT }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Selftest
-        run: node --experimental-default-type=module services/wksig/test/wksig-test.mjs
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
@@ -27,12 +60,42 @@ jobs:
           account=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -er '.result | if length == 1 then .[0].id else error("Set account ID explicitly") end')
           echo "::add-mask::$account"
           echo "CLOUDFLARE_ACCOUNT_ID=$account" >> "$GITHUB_ENV"
+      - name: Ensure an independent BELL_ADMIN_KEY SDK secret (random, never derived from the Cloudflare credential)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY == ''
+        env:
+          T1: ${{ secrets.GH_LICENSE_TOKEN }}
+          T2: ${{ secrets.WKAPPBOT_PAT }}
+          T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          set -eu
+          k=$(openssl rand -hex 32)
+          echo "::add-mask::$k"
+          done=false
+          for t in "$T1" "$T2" "$T3"; do
+            [ -n "$t" ] || continue
+            if printf '%s' "$k" | GH_TOKEN="$t" gh secret set BELL_ADMIN_KEY --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then done=true; break; fi
+          done
+          if $done; then
+            echo "BELL_ADMIN_KEY=$k" >> "$GITHUB_ENV"
+            echo "BELL_ADMIN_KEY created as an SDK secret, sha256 prefix $(printf %s "$k" | sha256sum | cut -c1-8); the next runs read it from the secret"
+          else
+            echo "no PAT could set the SDK secret BELL_ADMIN_KEY (needs Secrets: write): the bell is not deployed without an admin key"; exit 1
+          fi
       - name: Deploy Worker wksig (same account as wkappbot-mcp)
         if: env.CLOUDFLARE_API_TOKEN != ''
         working-directory: services/wksig
-        run: npx --yes wrangler@4 deploy
-      - name: Live smoke test
-        if: env.CLOUDFLARE_API_TOKEN != ''
+        run: |
+          npx --yes wrangler@4 deploy --var "WKSIG_RELEASE_SHA:$GITHUB_SHA"
+          if [ -n "${BELL_ADMIN_KEY:-}" ]; then printf '%s' "$BELL_ADMIN_KEY" | npx --yes wrangler@4 secret put BELL_ADMIN_KEY; else echo "BELL_ADMIN_KEY is not an SDK secret: the bell cannot create pairings on the deployed Worker yet"; fi
+          if [ -n "${BELL_WAKE_PAT:-}" ]; then printf '%s' "$BELL_WAKE_PAT" | npx --yes wrangler@4 secret put BELL_WAKE_PAT; fi
+      - name: Deployed bell smoke (two pairings, send-to-ack both ways)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY != ''
+        run: BELL_ADMIN_KEY="$BELL_ADMIN_KEY" node services/wksig/test/bell-live-smoke.mjs
+      - name: Deployed open mailbox smoke (unpaired sender < 3 s, blocked sender dropped, burst gets 429)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY != ''
+        run: WKSIG_EXPECT_SHA="$GITHUB_SHA" node services/wksig/test/open-mailbox-live-smoke.mjs
+      - name: Live smoke test (the signaler; runs even when the bell smoke above failed)
+        if: ${{ always() && env.CLOUDFLARE_API_TOKEN != '' }}
         run: |
           set -euo pipefail
           curl --fail --retry 6 --retry-delay 5 --max-time 20 -sS https://wksig.kiexpert.workers.dev/health | jq -e '.wksig == true'

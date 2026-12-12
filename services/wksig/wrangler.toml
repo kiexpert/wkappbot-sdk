@@ -11,6 +11,14 @@ class_name = "Channel"
 name = "LIMITER"
 class_name = "IpLimiter"
 
+[[durable_objects.bindings]]
+name = "OWNER"
+class_name = "OwnerBell"
+
 [[migrations]]
 tag = "v1-wksig"
 new_sqlite_classes = ["Channel", "IpLimiter"]
+
+[[migrations]]
+tag = "v2-bell"
+new_sqlite_classes = ["OwnerBell"]

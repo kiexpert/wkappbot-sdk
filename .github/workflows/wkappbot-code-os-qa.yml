@@ -201,6 +201,7 @@ jobs:
 
       - name: wkappbot-code install
         id: inst
+        timeout-minutes: 15   # a registry package without the install timeout held a runner 40 min (run 48792754664, osx-x64); a hang is a real red, not a wait
         if: env.NET_DOWN != '1' && inputs.skip_install != '1' && !contains(github.event.head_commit.message, '[skip-install]')
         run: |
           set -u

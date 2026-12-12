@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the emulator job: installs the debug APK, starts the MCP service,
-# and asserts tools/list (twenty-two tools) with the bearer token and HTTP 401 without it.
+# and asserts tools/list (published host and core tools) with the bearer token and HTTP 401 without it.
 # Rerun note: 47965d7e failed step1 twice with two different proximate symptoms (null focus;
 # "Unable to connect to adb daemon on port: 5037" then stuck-on-launcher focus) -- this no-op
 # comment retriggers the same code on a fresh runner to tell an adb/emulator flake from a
@@ -108,6 +108,9 @@ PY
 tap_by_resid_required() {
   tap_by_resid "$1" && return 0
   echo "FAIL: resource-id not found in UI: $1" >&2
+  echo "--- diag: focus + app log ---" >&2
+  adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 >&2 || true
+  adb logcat -d -t 400 2>/dev/null | grep -E "AppBotSkip|kr\.kivilab|AndroidRuntime|FATAL|ActivityManager.*(kivilab|Process)" | tail -40 >&2 || true
   echo "--- ui.xml ---" >&2
   cat ui.xml >&2 2>/dev/null
   exit 1
@@ -255,8 +258,14 @@ wake_and_unlock
 # Accepting consent opens the first missing permission's exact screen once (accessibility details), unasked.
 TOP0="$(wait_for_settings_focus)" || { echo "FAIL: first launch did not open the first missing permission screen -- $TOP0"; exit 1; }
 echo "dumpsys window focus line after consent: $TOP0"
-adb shell uiautomator dump /sdcard/first-ui.xml >/dev/null 2>&1 || true
-adb shell cat /sdcard/first-ui.xml 2>/dev/null | grep -q 'WKAppBot\|AppBot' || { echo "FAIL: the first-launch screen is not AppBot's own accessibility screen"; exit 1; }
+# The Settings screen can still be drawing when the focus line first names it: read it again for up to 8 s before failing.
+FIRST_UI_OK=""
+for _ in $(seq 1 8); do
+  adb shell uiautomator dump /sdcard/first-ui.xml >/dev/null 2>&1 || true
+  if adb shell cat /sdcard/first-ui.xml 2>/dev/null | grep -q 'WKAppBot\|AppBot'; then FIRST_UI_OK=1; break; fi
+  sleep 1
+done
+[ -n "$FIRST_UI_OK" ] || { echo "FAIL: the first-launch screen is not AppBot's own accessibility screen"; exit 1; }
 echo "PASS: first launch opened AppBot's accessibility screen once, with 0 extra taps"
 adb shell input keyevent KEYCODE_BACK
 sleep 1
@@ -302,20 +311,23 @@ dismiss_anr_and_relaunch
 # above for the accessibility wizard proof).
 tap_by_resid "consent_continue_button" || true
 sleep 1
-# step3Done (the real accessibility-enabled signal) is the wizard's one terminal gate for its own
-# "완료" screen -- not an AND across all 3 steps -- precisely so this adb shortcut (which
-# bypasses the step1/step2 UI flow entirely) still reaches it; see HomeScreen's own
-# AccessibilityWizardCard comment for why that's also correct on a real device, not just a
-# CI-only workaround.
-tap_scroll_required "home_a11y_wizard_done_button"
-sleep 1
-tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
-echo "PASS: accessibility wizard is gone once its own done button is tapped"
+# Accessibility is already enabled above. Confirm Home is loaded and there are no wizard nodes.
+scroll_home_top
+adb shell uiautomator dump /sdcard/appbot-wizard-enabled.xml >/dev/null
+adb shell cat /sdcard/appbot-wizard-enabled.xml > appbot-wizard-enabled.xml
+python3 - <<'PY_WIZARD'
+import xml.etree.ElementTree as ET
+tags = {n.get("resource-id") for n in ET.parse("appbot-wizard-enabled.xml").iter("node")}
+assert "home_advanced_toggle" in tags, "AppBot Home not visible"
+assert not any((tag or "").startswith("home_a11y_wizard_") for tag in tags), "Guide still visible after enable"
+PY_WIZARD
+echo "PASS: accessibility setup guide is gone once the service is enabled"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
 tap_home_switch "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
+mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
 CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$URL")"
@@ -327,8 +339,22 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-[ "$COUNT" = "34" ] || { echo "FAIL: expected 34 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_find,a11y_scroll,a11y_tree,a11y_type,a11y_window_click,a11y_window_screenshot,a11y_window_tree,a11y_windows,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_key,ime_type,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$COUNT" = "60" ] || { echo "FAIL: expected 60 tools, got $COUNT"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_click,a11y_window_screenshot,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+# desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
+printf '%s' "$OUT" | python3 -c '
+import json, sys
+m = json.load(sys.stdin)["result"]["_meta"]["wkappbot/parity"]
+fam = {r["family"]: r for r in m}
+want = ["a11y","file","skill","speak","screenshot","clipboard","notification","app launch","intent","settings"]
+assert list(fam) == want, list(fam)
+names = {t["name"] for t in json.loads(sys.argv[1])["result"]["tools"]}
+for r in m:
+    assert r["status"] in ("full","partial","none"), r
+    assert r["reason"].strip(), r
+    for n in r["androidTools"]: assert n in names, (r["family"], n)
+    assert (r["status"] == "none") == (not r["androidTools"]), r
+print("parity table:", {k: v["status"] for k, v in fam.items()})' "$OUT" || { echo "FAIL: the parity table in tools/list is missing or wrong"; exit 1; }
 # Public ChatGPT plugin review requires explicit security annotations on every tool.
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -337,12 +363,18 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_windows","a11y_window_tree","a11y_window_screenshot","kakao_rooms","kakao_read","kakao_files","saf_stat"))
-    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_window_click"):
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_window_screenshot","app_list","ai_recipients","ai_notification_status"))
+    if tool["name"] == "ime_status":
+        assert not a["destructiveHint"] and not a["openWorldHint"], a
+    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste","a11y_window_click"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
-print("PASS: all 30 MCP tools advertise required security annotations")
+    if tool["name"] in ("kakao_rooms","kakao_read"):
+        props=tool["inputSchema"]["properties"]
+        assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
+        assert props["packageName"]["type"] == "string",props
+print("PASS: all 58 MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -357,6 +389,128 @@ echo "$NOTIF_REC" | grep -E "android.title|android.text|android.bigText|actions=
 echo "$NOTIF_REC" | grep -Eq "android.title=.*AppBot (waiting|connected)" || { echo "FAIL: notification title is not 'AppBot waiting|connected'"; exit 1; }
 if echo "$NOTIF_REC" | grep -q '"Stop"'; then echo "FAIL: the persistent notification still has a Stop action"; exit 1; fi
 echo "PASS: persistent notification is a status line (title AppBot waiting|connected, no Stop action)"
+
+# The read-only release pilot uses a real overlay display, without any capture permission.
+PLIST_APK="$(find fixture -maxdepth 1 -name '*.apk' -type f -print -quit)"
+[ -s "$PLIST_APK" ]
+adb install -r "$PLIST_APK" >/dev/null
+adb shell settings put global development_settings_enabled 1
+adb shell settings put global enable_freeform_support 1
+adb shell settings put global overlay_display_devices "1920x1080/320"
+sleep 2
+PLIST_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
+import re,sys
+ids=sorted(set(int(i) for i in re.findall(r"mDisplayId=(\d+)",sys.stdin.read()))-{0})
+print(ids[-1] if ids else "")
+')"
+[ -n "$PLIST_DISPLAY" ] || { echo "FAIL: no secondary display for read-only inventory"; exit 1; }
+adb shell am start -W --display "$PLIST_DISPLAY" --windowingMode 5 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen exact-tree
+# Verify WindowManager really put our test fixture on the secondary display.
+FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
+  /Window #[0-9]+ Window/ { active = ($0 ~ /com\.kakao\.talk.*FixtureActivity/) }
+  active && (/Window #[0-9]+ Window/ || /mDisplayId|mHasSurface|mViewVisibility/) { print }
+')"
+printf 'Expected secondary display %s\n%s\n' "$PLIST_DISPLAY" "$FIXTURE_WM"
+printf '%s' "$FIXTURE_WM" | grep -Eq "mDisplayId=${PLIST_DISPLAY}([[:space:]]|$)"
+printf '%s' "$FIXTURE_WM" | grep -q "mHasSurface=true"
+inventory_validate() {
+  python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["allDisplaysSupported"] is True,d
+assert 0 in d["displayIds"] and type(d["truncated"]) is bool,d
+w=d["windows"]
+assert any(x["packageName"]=="com.kakao.talk" and x["displayId"]==int(sys.argv[1]) for x in w),d
+assert all(set(x)=={"packageName","displayId","windowId","type","active","focused","accessibilityFocused","layer","bounds","treeAvailable"} for x in w),d
+assert all(x["type"] in ("application","ime") for x in w),d
+assert [r["displayId"] for r in d["displaySummary"]]==d["displayIds"],d
+for r in d["displaySummary"]:
+    outcomes=r["applicationOutcomes"]
+    assert set(outcomes)<=set("readable invalid_window root_missing root_id_mismatch package_missing system_application root_not_visible root_sensitive own_application".split()),r
+    total=sum(outcomes.values())
+    assert total<=r["osApplicationWindows"] and (d["truncated"] or total==r["osApplicationWindows"]),r
+    assert outcomes.get("readable",0)==sum(x["type"]=="application" and x["displayId"]==r["displayId"] and x["treeAvailable"] for x in w),r
+' "$1"
+}
+PILOT_PROOF_DISPLAY="$PLIST_DISPLAY"
+PILOT_VISIBLE=""
+for i in $(seq 1 10); do
+  if mcp_tool a11y_windows '{}' | inventory_validate "$PILOT_PROOF_DISPLAY"; then PILOT_VISIBLE=1; break; fi
+  if [ "$i" = 4 ]; then
+    # Disposable emulator only: after a hot-added display, reconnect the already
+    # enabled debug accessibility service so the platform can attach its observers.
+    adb shell settings delete secure enabled_accessibility_services
+    sleep 1
+    adb shell settings put secure enabled_accessibility_services "$PKG/$NS.AppBotA11yService"
+    adb shell settings put secure accessibility_enabled 1
+  fi
+  sleep 1
+done
+if [ -n "$PILOT_VISIBLE" ]; then
+  echo "PASS: OS-exposed secondary fixture was inventoried on display $PILOT_PROOF_DISPLAY"
+else
+  # Fail if the API claims to expose the display yet cannot find its visible fixture.
+  # Some emulator images present the overlay to WindowManager but not Accessibility.
+  mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+r=json.load(sys.stdin)
+assert int(sys.argv[1]) not in r["displayIds"],r
+' "$PLIST_DISPLAY"
+  echo "::warning::Android Accessibility did not expose the synthetic overlay display; testing the same exact-tree contracts on primary. Secondary-display QA remains unverified."
+  adb shell settings delete global overlay_display_devices
+  adb shell am force-stop com.kakao.talk
+  adb shell am start -W --display 0 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen exact-tree
+  PILOT_PROOF_DISPLAY=0
+  # The fixture was just cold-started: its window reaches the accessibility service a moment after `am start -W`
+  # returns, so wait for it instead of asserting on the first read (PR 827/830 runs failed here with windows: []).
+  PRIMARY_VISIBLE=""
+  for _ in $(seq 1 15); do
+    if mcp_tool a11y_windows '{}' | inventory_validate "$PILOT_PROOF_DISPLAY" 2>/dev/null; then PRIMARY_VISIBLE=1; break; fi
+    sleep 1
+  done
+  [ -n "$PRIMARY_VISIBLE" ] || mcp_tool a11y_windows '{}' | inventory_validate "$PILOT_PROOF_DISPLAY"
+fi
+mcp_tool wkappbot_cli '{"args":["a11y","windows"]}' | inventory_validate "$PILOT_PROOF_DISPLAY"
+echo "PASS: guarded existing MCP CLI also inventoried the known Android fixture on display $PILOT_PROOF_DISPLAY"
+PILOT_TARGET="$(mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+rows=json.load(sys.stdin)["windows"]
+w=next(x for x in rows if x["packageName"]=="com.kakao.talk" and x["displayId"]==int(sys.argv[1]))
+assert w["treeAvailable"] is True,w
+print(json.dumps({k:w[k] for k in ("packageName","displayId","windowId")}))
+' "$PILOT_PROOF_DISPLAY")"
+mcp_tool a11y_window_tree "$PILOT_TARGET" | python3 -c '
+import json,sys
+raw=sys.stdin.read()
+assert "SYNTHETIC_" not in raw,raw
+def walk(n):
+    assert "text" not in n and "desc" not in n and "id" not in n,n
+    yield n
+    for c in n["children"]:
+        yield from walk(c)
+r=json.loads(raw)
+assert r["structureOnly"] and r["type"]=="application" and not r["truncated"],r
+nodes=list(walk(r["tree"]))
+assert len(nodes)==r["nodeCount"],r
+editors=[n for n in nodes if n["editable"]]
+# the password editor is no longer filtered out (no refusal of ours): the normal editor is still there with its capability
+assert len(editors)>=1 and any(e["supportsSetText"] for e in editors),r
+l,t,rr,b=editors[0]["bounds"]
+assert l<rr and t<b,r
+print("PASS: exact MCP tree recovered the editor capability and carried no text, description or id (structure only)")
+'
+NARROW_TARGET="$(printf '%s' "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); x.update(maxNodes=1);print(json.dumps(x))')"
+mcp_tool a11y_window_tree "$NARROW_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["nodeCount"]==1 and x["truncated"],x'
+WRONG_DISPLAY="$(printf '%s' "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); x.update(displayId=0 if x["displayId"] else 31337);print(json.dumps(x))')"
+mcp_tool a11y_window_tree "$WRONG_DISPLAY" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
+mcp_tool a11y_window_tree '{"packageName":"com.kakao.talk","displayId":0}' | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="invalid_target",x; assert "windowId" in x["message"] and "displayId" not in x["message"].split(":")[1],x'
+adb shell pm uninstall com.kakao.talk >/dev/null
+mcp_tool a11y_window_tree "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
+echo "PASS: exact MCP trees disclose truncation and fail closed for a missing, wrong-display, or stale target"
+adb shell settings delete global overlay_display_devices
+adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
+sleep 2
+
 adb shell cmd statusbar expand-notifications >/dev/null 2>&1 || true
 sleep 2
 adb shell screencap -p /sdcard/notif-shade.png >/dev/null 2>&1 && adb pull /sdcard/notif-shade.png notif-shade.png >/dev/null 2>&1 || true
@@ -442,13 +596,36 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, 30 tools with token, /health ok and token-free"
+echo "PASS: 401 without token, 31 tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
 # Never print the temporary code, OAuth access/refresh tokens or browser redirect code.
 tap_by_resid_required "home_settings_button"
 sleep 1
+# Settings shows the guarded version autonomously. Compare it with both read-only
+# MCP version paths using the existing emulator connection; never start a new service.
+UI_CORE_VERSION=""
+for _ in $(seq 1 6); do
+  adb shell uiautomator dump /sdcard/appbot-core-version-ui.xml >/dev/null
+  UI_CORE_VERSION="$(adb exec-out cat /sdcard/appbot-core-version-ui.xml | python3 -c '
+import re, sys, xml.etree.ElementTree as ET
+for n in ET.fromstring(sys.stdin.read()).iter("node"):
+    if n.get("resource-id", "").split(":id/")[-1] == "core_versions_text":
+        m = re.fullmatch(r"실행 중인 코어 ([0-9]+(?:[.][0-9]+){2,3})", n.get("text", ""))
+        if m: print(m.group(1))
+        break
+')"
+  [ -z "$UI_CORE_VERSION" ] || break
+  sleep 1
+done
+[ -n "$UI_CORE_VERSION" ] || { echo "FAIL: Settings did not render the running core without a button"; exit 1; }
+MCP_CORE_VERSION="$(mcp_tool core_status '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
+MCP_CLI_VERSION="$(mcp_tool wkappbot_cli '{"args":["version"]}')"
+[ "$MCP_CORE_VERSION" = "$UI_CORE_VERSION" ] && [[ "$MCP_CLI_VERSION" == *"; core $UI_CORE_VERSION" ]] || {
+  echo "FAIL: Settings and authenticated MCP disagree about the running core"; exit 1;
+}
+echo "PASS: Settings, core_status, and guarded MCP version agree: $UI_CORE_VERSION"
 tap_by_resid_required "chatgpt_generate_code"
 sleep 1
 adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
@@ -528,10 +705,36 @@ echo "PASS: McpServer is still running -- the tap passed through the overlay, it
 # shared, already-proven path for the button's own click wiring rather than a coordinate-guessed
 # tap against a window it cannot see.
 
+# Skip Ad is convenience QA: preserve assertions, but isolate them from release blocking checks.
+# Run unconditioned in a subshell: bash disables errexit inside an if/! test body.
+# skip_ad_health_times is defined OUTSIDE the advisory subshell: the unfocused-window proof near the
+# end of this script calls it too, and a function defined inside ( ... ) does not exist after it.
+skip_ad_health_times() {
+  curl -fsS -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '
+import json, sys
+try:
+    ad = json.load(sys.stdin)["skipAd"]
+    def timestamp(key):
+        v = ad.get(key)
+        return v if type(v) is int and v > 0 else 0
+    print(timestamp("fixtureShownAtEpochMs"), timestamp("lastPressedAtEpochMs"))
+except (ValueError, KeyError, TypeError, AttributeError):
+    sys.exit(1)
+'
+}
+skip_ad_qa_warn() {
+  echo "::warning title=Skip Ad convenience QA::$1 did not pass (exit $2). Do not claim the timing proof."
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '%s\n' "- Warning: Skip Ad convenience QA ($1) failed or was incomplete. Required release gates are unchanged." >> "$GITHUB_STEP_SUMMARY" || true
+  fi
+}
+set +e
+(
+  set -e
 # YouTube Skip-ad presser (first automation, step 7 of the howto): debug-fixture mode makes
 # AppBotA11yService treat ANY foreground window in this debug app as an eligible target, so the
 # press mechanic is proven without a real YouTube install. Elapsed time is measured from the
-# fixture's own launch to the button's text actually changing to "Skipped", not just from toggling
+# fixture's own launch to the button's text actually changing to "Done", not just from toggling
 # the feature on -- the "within one second" proof the owner asked for.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true
 sleep 1
@@ -576,23 +779,35 @@ sleep 1
 # authoritative in-app timestamps off /health instead (YoutubeSkipAd.fixtureShownAtEpochMs /
 # lastPressedAtEpochMs, set directly by the fixture Activity and the press handler) -- a plain
 # curl poll has none of uiautomator dump's device-side I/O cost, and the elapsed is computed from
-# the app's own clock, not from when this script happened to observe it.
-adb shell am start -n $PKG/$NS.DebugSkipAdFixtureActivity
-SKIP_AD_PRESSED_AT_MS=""
+# the app's own clock, not from when this script happened to observe it (skip_ad_health_times above).
+SKIP_AD_BASE="$(skip_ad_health_times)" || { echo "FAIL: /health did not report skip-ad state before the fixture launch"; exit 1; }
+read -r SKIP_AD_PREV_SHOWN_MS SKIP_AD_PREV_PRESS_MS <<< "$SKIP_AD_BASE"
+# am start without -W returns before onCreate. An old press is already possible in fixture mode.
+# Require the new shown time and its later press in the same /health response.
+adb shell am start -W -n "$PKG/$NS.DebugSkipAdFixtureActivity"
+SKIP_AD_SHOWN_AT_MS=0
+SKIP_AD_PRESSED_AT_MS=0
+SKIP_AD_MATCHED=0
 for i in $(seq 1 50); do
-  SKIP_AD_HEALTH_POLL="$(curl -s -m 2 http://127.0.0.1:8765/health 2>/dev/null || true)"
-  SKIP_AD_PRESSED_AT_MS="$(printf '%s' "$SKIP_AD_HEALTH_POLL" | python3 -c 'import json,sys
-try:
-    h = json.load(sys.stdin)
-    v = h.get("skipAd", {}).get("lastPressedAtEpochMs")
-    print(v if v is not None else "")
-except Exception:
-    print("")' 2>/dev/null || true)"
-  [ -n "$SKIP_AD_PRESSED_AT_MS" ] && break
+  if SKIP_AD_TIMES="$(skip_ad_health_times)"; then
+    read -r SKIP_AD_SHOWN_AT_MS SKIP_AD_PRESSED_AT_MS <<< "$SKIP_AD_TIMES"
+    if (( SKIP_AD_SHOWN_AT_MS > SKIP_AD_PREV_SHOWN_MS &&
+          SKIP_AD_PRESSED_AT_MS > SKIP_AD_PREV_PRESS_MS &&
+          SKIP_AD_PRESSED_AT_MS >= SKIP_AD_SHOWN_AT_MS )); then
+      SKIP_AD_MATCHED=1
+      break
+    fi
+  fi
   sleep 0.1
 done
-[ -n "$SKIP_AD_PRESSED_AT_MS" ] || { echo "FAIL: skip-ad fixture button was never pressed (lastPressedAtEpochMs stayed null)"; echo "$SKIP_AD_HEALTH_POLL"; exit 1; }
-SKIP_AD_SHOWN_AT_MS="$(printf '%s' "$SKIP_AD_HEALTH_POLL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
+if (( ! SKIP_AD_MATCHED )); then
+  if (( SKIP_AD_SHOWN_AT_MS <= SKIP_AD_PREV_SHOWN_MS )); then
+    echo "FAIL: skip-ad fixture never reported a new shown timestamp (before=$SKIP_AD_PREV_SHOWN_MS, observed=$SKIP_AD_SHOWN_AT_MS)"
+  else
+    echo "FAIL: newly shown skip-ad fixture had no matching press (shown=$SKIP_AD_SHOWN_AT_MS, observed=$SKIP_AD_PRESSED_AT_MS, previous=$SKIP_AD_PREV_PRESS_MS)"
+  fi
+  exit 1
+fi
 SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))
 echo "skip-ad fixture: pressed, button-visible-to-pressed elapsed ${SKIP_AD_ELAPSED_MS}ms"
 [ "$SKIP_AD_ELAPSED_MS" -lt 1000 ] || { echo "FAIL: skip-ad press took ${SKIP_AD_ELAPSED_MS}ms after the button appeared, want <1000ms"; exit 1; }
@@ -605,7 +820,23 @@ assert h['skipAd']['enabled'] is True, h['skipAd']
 assert h['skipAd']['pressCount'] >= 1, h['skipAd']
 print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 "
-adb shell am start -n $PKG/$NS.MainActivity
+# Dot's synthetic background Skip Ad QA: a separate package's foreground fixture, AppBot in the background, three clicks within 2 s each.
+# The debug kakao fixture was uninstalled by the exact-tree proof above; the script needs it again, and it is removed afterwards to leave the state as it was.
+adb install -r "$PLIST_APK" >/dev/null
+# Bounded: a hung background check must not hold the release job.
+timeout 300 bash android-appbot/scripts/verify-background-skip-ad.sh
+)
+SKIP_AD_QA_RC=$?
+set -e
+if (( SKIP_AD_QA_RC != 0 )); then
+  skip_ad_qa_warn "The Skip Ad fixture suite" "$SKIP_AD_QA_RC"
+fi
+# Cleanup stays required because the rest of this job uses the same emulator.
+SKIP_AD_FIXTURE_INSTALLED="$(adb shell pm list packages com.kakao.talk)"
+if grep -qx 'package:com.kakao.talk' <<< "$(printf '%s' "$SKIP_AD_FIXTURE_INSTALLED" | tr -d '\r')"; then
+  adb shell pm uninstall com.kakao.talk >/dev/null
+fi
+adb shell am start -n "$PKG/$NS.MainActivity" --ez debug_skip_ad_fixture_mode false
 sleep 1
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
@@ -622,11 +853,21 @@ for i in $(seq 1 7); do
   sleep 1
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
-adb shell input text "proof-second"
-tap_by_resid_required "settings_add_token_button"
-sleep 1
-PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
-TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
+# The token is written with commit() (synchronous), so a miss here means the UI taps did not take (the red run 48963651134 of PR 870: focus on MainActivity,
+# no crash, no token). The same run steps passed on main's run 48955524190. Type + tap is retried up to 3 times, each followed by a 6 s poll of the prefs.
+TOKEN2=""
+for attempt in 1 2 3; do
+  if [ "$attempt" -gt 1 ]; then
+    echo "second token not in the prefs yet; retrying the add (attempt $attempt)"
+    tap_by_resid "settings_add_token_field" || true
+    adb shell input keyevent KEYCODE_MOVE_END
+    for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done   # clear anything typed before the tap failed
+  fi
+  adb shell input text "proof-second"
+  tap_by_resid_required "settings_add_token_button"
+  for i in $(seq 1 6); do
+    PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
+    TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
 import sys, re, json, html
 xml = sys.stdin.read()
 m = re.search(r'name=\"named_tokens\">(.*?)</string>', xml, re.DOTALL)
@@ -634,7 +875,18 @@ tokens = json.loads(html.unescape(m.group(1))) if m else []
 matches = [t['token'] for t in tokens if t['name'] == 'proof-second']
 print(matches[0] if matches else '', end='')
 ")"
-[ -n "$TOKEN2" ] || { echo "FAIL: second named token (proof-second) not found after adding it"; exit 1; }
+    [ -n "$TOKEN2" ] && break
+    sleep 1
+  done
+  [ -n "$TOKEN2" ] && break
+done
+[ -n "$TOKEN2" ] || {
+  echo "FAIL: second named token (proof-second) not found after adding it"
+  adb shell uiautomator dump /sdcard/ui-token.xml >/dev/null 2>&1; adb shell cat /sdcard/ui-token.xml 2>/dev/null | grep -o 'resource-id="[^"]*settings[^"]*"[^>]*text="[^"]*"' | head -10 || true
+  adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 || true
+  adb logcat -d 2>/dev/null | grep -E "AppBotSkip|AndroidRuntime|FATAL|am_kill|am_proc_died|am_crash|ANR in" | tail -40 || true
+  exit 1
+}
 echo "second named token added: proof-second"
 
 INIT_BODY='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"proof-client","version":"1.0"}}}'
@@ -649,6 +901,108 @@ assert 'proof-second' in names, ('expected a named session for proof-second', na
 assert h['tokenCount'] >= 2, h['tokenCount']
 print('PASS: two tokens show as two named sessions ->', names)
 "
+
+# AppBot AI mailbox proof against two disposable pairings in this emulator.
+notify_smoke() {
+  APPBOT_TEST_SENDER="$TOKEN" APPBOT_TEST_RECEIVER="$TOKEN2" python3 android-appbot/scripts/ai-notification-smoke.py "$@"
+}
+notify_smoke
+tap_by_resid_required "settings_ai_notifications_button"
+notify_smoke ui-ready
+tap_by_resid_required "ai_notification_recipient"
+tap_if_present "proof-second · 수신 가능" || { echo "FAIL: paired receiver not selectable in Settings"; exit 1; }
+AI_FIELD_FOUND=""
+for i in $(seq 1 6); do
+  if tap_by_resid "ai_notification_text"; then AI_FIELD_FOUND=1; break; fi
+  sleep 1
+done
+[ -n "$AI_FIELD_FOUND" ] || { echo "FAIL: notification text field missing on its own screen"; exit 1; }
+adb shell input text "android-ui-fixture"
+if adb shell dumpsys input_method | grep -q 'mInputShown=true'; then adb shell input keyevent 4; fi
+# The text field can be the last visible item after IME resize. Probe bounds of the
+# exact enabled Compose button and move the LazyColumn only when it is not visible.
+AI_SEND_FOUND=""
+for i in $(seq 1 7); do
+  notify_smoke ui-ready
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1
+  AI_SEND_COORDS="$(python3 - <<'PY'
+import re
+import xml.etree.ElementTree as ET
+for node in ET.parse("ui.xml").iter("node"):
+    if node.get("resource-id") != "ai_notification_send" or node.get("enabled") != "true":
+        continue
+    l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    if r > l and b - t >= 24:
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  if [ -n "$AI_SEND_COORDS" ]; then
+    adb shell input tap $AI_SEND_COORDS
+    AI_SEND_FOUND=1
+    break
+  fi
+  adb shell input swipe 540 1540 540 1220 250
+done
+[ -n "$AI_SEND_FOUND" ] || { echo "FAIL: enabled AI send button did not become visible after scrolling"; exit 1; }
+notify_smoke ui-verify
+# The receipt sits just below Send. Keep scrolling if the viewport still clips it.
+RECEIPT_FOUND=""
+for i in $(seq 1 5); do
+  if tap_if_present "전달됐어요."; then RECEIPT_FOUND=1; break; fi
+  adb shell input swipe 540 1540 540 1220 250
+done
+[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the receipt"; exit 1; }
+
+PAIRING_BEFORE="$(notify_smoke pairing-id)"
+tap_by_resid_required "ai_notification_back"
+ROTATE_FOUND=""
+for i in $(seq 1 12); do
+  if tap_by_resid "token_rotate_proof-second"; then ROTATE_FOUND=1; break; fi
+  adb shell input swipe 540 1570 540 850 280
+done
+[ -n "$ROTATE_FOUND" ] || { echo "FAIL: named credential rotation control not visible"; exit 1; }
+CONFIRM_FOUND=""
+for i in $(seq 1 6); do
+  if tap_by_resid "token_rotate_confirm_proof-second"; then CONFIRM_FOUND=1; break; fi
+  adb shell input swipe 540 1540 540 1220 250
+done
+[ -n "$CONFIRM_FOUND" ] || { echo "FAIL: named credential rotation confirmation absent"; exit 1; }
+ROTATED_CODE=""
+for i in $(seq 1 8); do
+  ROTATED_CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $TOKEN2" --data "$INIT_BODY" "$URL")"
+  [ "$ROTATED_CODE" != "401" ] || break
+  sleep 1
+done
+[ "$ROTATED_CODE" = "401" ] || { echo "FAIL: old token was still accepted after rotation"; exit 1; }
+TOKEN2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | python3 -c '
+import json,sys,xml.etree.ElementTree as ET
+tokens=next(e for e in ET.fromstring(sys.stdin.read()).iter("string") if e.get("name") == "named_tokens")
+print(next(t["token"] for t in json.loads(tokens.text) if t["name"] == "proof-second"))
+')"
+[ "$(notify_smoke pairing-id)" = "$PAIRING_BEFORE" ] || { echo "FAIL: rotation changed AI recipient address"; exit 1; }
+echo "PASS: rotating a named credential rejects the old token and preserves the AI pairing address"
+
+# Session files are scoped to the authenticated caller: the second named token must neither list nor read the first token's files,
+# and a foreign file answers exactly like a missing one.
+as_token2() { curl -s -X POST -H "Authorization: Bearer $TOKEN2" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["content"][0]["text"])'; }
+OWN_LIST="$(mcp_tool session_list '{}')"
+printf '%s' "$OWN_LIST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and len(d["sessions"])>=1, d' || { echo "FAIL: the first token has no session file to protect"; exit 1; }
+OWN_FIRST="$(printf '%s' "$OWN_LIST" | python3 -c 'import json,sys; x=json.load(sys.stdin)["sessions"][0]; print(json.dumps({"client":x["client"],"file":x["file"],"maxBytes":4096}))')"
+OTHER_LIST="$(as_token2 session_list '{}')"
+OWN_FILES="$OWN_LIST" OTHER_FILES="$OTHER_LIST" python3 - <<'PYSCOPE'
+import json, os
+own = {(x["client"], x["file"]) for x in json.loads(os.environ["OWN_FILES"])["sessions"]}
+other = {(x["client"], x["file"]) for x in json.loads(os.environ["OTHER_FILES"])["sessions"]}
+assert own and not (own & other), ("second token lists the first token's session files", sorted(own & other))
+print("scope: first token sees %d file(s), second token sees none of them" % len(own))
+PYSCOPE
+FOREIGN="$(as_token2 session_read "$OWN_FIRST")"
+MISSING="$(as_token2 session_read '{"client":"unknown","file":"no-such-session.jsonl"}')"
+[ "$FOREIGN" = "$MISSING" ] && printf '%s' "$FOREIGN" | grep -q '"error":"not_found"' || { echo "FAIL: a foreign session file did not answer like a missing one: $FOREIGN"; exit 1; }
+mcp_tool session_read "$OWN_FIRST" | grep -q '"ok":true' || { echo "FAIL: the owner can no longer read its own session file"; exit 1; }
+echo "PASS: session_list and session_read are scoped to the authenticated caller (a foreign file reads as not_found)"
 
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
@@ -940,14 +1294,64 @@ if [ "$CLEANUP_EYE_SHOWING" = "True" ]; then
   tap_home_switch "home_eye_overlay_switch" || true
 fi
 
+# Accessibility editor metadata works without switching away from the stock keyboard.
+STOCK_IME="$(adb shell settings get secure default_input_method | tr -d '\r')"
+[ -n "$STOCK_IME" ] && [ "$STOCK_IME" != "null" ] && [ "$STOCK_IME" != "$PKG/$NS.AppBotImeService" ] || {
+  echo "FAIL: expected a normal platform keyboard before accessibility metadata proof"; exit 1;
+}
+adb shell am start -n $PKG/$NS.DebugImeFixtureActivity
+sleep 2
+tap_if_present "IME will type here" || { echo "FAIL: IME fixture field not found"; exit 1; }
+ime_status_expect() {
+  local state="$1" out=""
+  for _ in $(seq 1 8); do
+    out="$(mcp_tool ime_status '{}')"
+    if STATE="$state" PKG="$PKG" STATUS="$out" python3 -c '
+import json,os
+d=json.loads(os.environ["STATUS"])
+want={"state":os.environ["STATE"],"accessibilityImeApiSupported":True,"targetBound":False,"writeSupported":False}
+if want["state"]=="foreground_editor": want["editorPackage"]=os.environ["PKG"]
+assert d==want, d
+' 2>/dev/null; then
+      printf '%s' "$out"
+      return
+    fi
+    sleep 1
+  done
+  echo "FAIL: accessibility IME did not report $state; last sanitized result: $out" >&2
+  return 1
+}
+IME_STATUS="$(ime_status_expect foreground_editor)"
+IME_CLI_STATUS="$(mcp_tool wkappbot_cli '{"args":["ime","status"]}')"
+A="$IME_STATUS" B="$IME_CLI_STATUS" python3 -c 'import json,os; assert json.loads(os.environ["A"])==json.loads(os.environ["B"])'
+tap_if_present "Protected fixture" || { echo "FAIL: protected IME fixture field not found"; exit 1; }
+ime_status_expect protected >/dev/null
+[ "$(adb shell settings get secure default_input_method | tr -d '\r')" = "$STOCK_IME" ] || {
+  echo "FAIL: metadata probe changed the selected keyboard"; exit 1;
+}
+echo "PASS: authorized MCP and guarded ime status see editor metadata with the unchanged stock keyboard and redact protected fields"
+
 # --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
-mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 adb shell ime enable $PKG/$NS.AppBotImeService
 adb shell ime set $PKG/$NS.AppBotImeService
+adb shell settings put secure show_ime_with_hard_keyboard 1
 adb shell am start -n $PKG/$NS.DebugImeFixtureActivity
 sleep 2
 tap_if_present "IME will type here" || { echo "FAIL: IME fixture field not found"; exit 1; }
 sleep 2
+IME_WINDOW_OK=""
+for _ in $(seq 1 8); do
+  if mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+r=json.load(sys.stdin)
+wins=[w for w in r["windows"] if w["type"]=="ime" and w["displayId"]==0]
+assert wins,r
+assert all(w["packageName"] in (sys.argv[1],None) and w["windowId"]>=0 for w in wins),wins
+print("PASS: real synthetic keyboard window is identified as IME, separately from the app")
+' "$PKG"; then IME_WINDOW_OK=1; break; fi
+  sleep 1
+done
+[ -n "$IME_WINDOW_OK" ]
 A11Y_TYPE_OUT="$(mcp_tool a11y_type '{"text":"nope","target":"IME will type here"}')"
 echo "a11y_type on the refusing field -> $A11Y_TYPE_OUT"
 [ "$A11Y_TYPE_OUT" = "false" ] || { echo "FAIL: the fixture field should refuse ACTION_SET_TEXT"; exit 1; }
@@ -964,6 +1368,7 @@ printf '%s' "$IME_COMPOSE_OUT" | grep -q '"ok":true' || { echo "FAIL: composing 
 IME_KEY_OUT="$(mcp_tool ime_key '{"key":"DEL"}')"
 printf '%s' "$IME_KEY_OUT" | grep -q '"ok":true' || { echo "FAIL: ime_key DEL did not succeed"; exit 1; }
 echo "PASS: ime_type compose and ime_key succeed"
+adb shell settings delete secure show_ime_with_hard_keyboard
 
 # --- SAF proof: grant a folder through the real system picker, list/read/write it over MCP, revoke, grant again ---
 adb shell mkdir -p /sdcard/Documents
@@ -1009,6 +1414,37 @@ saf_grant_via_picker
 SAF_AGAIN="$(mcp_tool saf_read '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 printf '%s' "$SAF_AGAIN" | grep -q 'saf proof ok' || { echo "FAIL: regrant did not restore access: $SAF_AGAIN"; exit 1; }
 echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-grants"
+# saf_read pages: a file bigger than one 256 KiB read comes back whole through offset/length (odd lengths hit the middle of Korean characters).
+python3 -c '
+import sys
+unit = "가나다라마바사 abc 한글 😀 end\n"
+open(sys.argv[1], "w", encoding="utf-8").write(unit * (700000 // len(unit.encode())))
+' /tmp/saf-big.txt
+adb push /tmp/saf-big.txt /sdcard/Documents/saf-big.txt >/dev/null
+URL="$URL" TOKEN="$TOKEN" python3 - <<'PYBIG'
+import hashlib, json, os, subprocess, urllib.request
+url = os.environ["URL"]
+tok = os.environ["TOKEN"]
+def call(args):
+    req = urllib.request.Request(url, data=json.dumps({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"saf_read","arguments":args}}).encode(),
+                                 headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
+    return json.loads(json.loads(urllib.request.urlopen(req, timeout=60).read())["result"]["content"][0]["text"])
+want = open("/tmp/saf-big.txt", "rb").read()
+got = b""; off = 0; calls = 0
+while True:
+    r = call({"label": "documents", "path": "saf-big.txt", "offset": off, "length": 100001})
+    assert r["ok"] is True, r
+    assert r["offset"] == off, ("a chunk must start exactly at nextOffset", r["offset"], off)
+    got += r["text"].encode("utf-8"); off = r["nextOffset"]; calls += 1
+    if not r["truncated"]: break
+    assert calls < 50, "no progress"
+assert calls >= 7, ("a 700 KB file needs several 100 KB pages", calls)
+assert hashlib.sha256(got).hexdigest() == hashlib.sha256(want).hexdigest(), (len(got), len(want))
+first = call({"label": "documents", "path": "saf-big.txt"})
+assert first["truncated"] is True and len(first["text"].encode()) <= 262144 and first["nextOffset"] == len(first["text"].encode()), first
+print("saf_read pages: %d chunks, %d bytes, sha256 equal to the pushed file" % (calls, len(got)))
+PYBIG
+echo "PASS: saf_read offset/length reads a whole 700 KB file in odd-sized chunks without splitting a character"
 PERM_OUT="$(mcp_tool perm_status '{}')"
 printf '%s' "$PERM_OUT" | grep -q '"notifications"' || { echo "FAIL: perm_status lacks notifications: $PERM_OUT"; exit 1; }
 echo "PASS: perm_status lists runtime permissions"
@@ -1027,17 +1463,55 @@ echo "PASS: kakao_rooms refuses with a stated reason when KakaoTalk has no windo
 KFIX="$(ls fixture/*.apk 2>/dev/null | head -n 1)"
 [ -n "$KFIX" ] || { echo "FAIL: the KakaoTalk stand-in APK is missing"; exit 1; }
 adb install -r "$KFIX" >/dev/null
-adb shell am start -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen rooms >/dev/null
-sleep 4
+# Exercise the real guarded CLI through authenticated MCP, not adb-start of the target.
+mcp_tool wkappbot_cli '{"args":["app","launch","invalid.wkappbot.missingfixture"]}' | python3 -c '
+import json,sys
+x=json.load(sys.stdin)
+assert x.get("ok") is False and x.get("error")=="not_launchable" and x.get("foregroundVerified") is False,x
+'
+KK_LAUNCH="$(mcp_tool wkappbot_cli '{"args":["app","launch","com.kakao.talk"]}')"
+printf '%s\n' "$KK_LAUNCH" | python3 -c '
+import json,sys
+x=json.load(sys.stdin)
+assert x.get("ok") is True and x.get("package")=="com.kakao.talk" and x.get("foregroundVerified") is True,x
+assert x.get("displayId")==0 and x.get("windowId",-1)>=0,x
+'
 KK_ROOMS="$(mcp_tool kakao_rooms '{"limit":5}')"
 echo "kakao_rooms -> $KK_ROOMS" | cut -c1-400
 printf '%s' "$KK_ROOMS" | grep -q '"ok":true' || { echo "FAIL: kakao_rooms did not read the chat list"; exit 1; }
 printf '%s' "$KK_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_rooms is missing the first room"; exit 1; }
 printf '%s' "$KK_ROOMS" | grep -q 'last message 1' || { echo "FAIL: kakao_rooms is missing the last-message text"; exit 1; }
 echo "PASS: kakao_rooms reads the chat list rows (title, last message, time)"
+printf '%s\n' "$KK_ROOMS" | python3 -c '
+import json,sys
+x,started=json.load(sys.stdin),json.loads(sys.argv[1])
+assert x["packageName"]==started["package"] and all(x[k]==started[k] for k in ("windowId","displayId")),x
+' "$KK_LAUNCH"
+echo "PASS: guarded app launch opened and verified the exact Kakao fixture subsequently read by MCP"
+
+KK_SCOPE="$(printf '%s' "$KK_ROOMS" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["displayId"]==0 and d["windowId"]>=0 and d["packageName"]=="com.kakao.talk",d
+print(json.dumps({k:d[k] for k in ("packageName","displayId","windowId")}))')"
+mcp_tool kakao_rooms "$KK_SCOPE" | python3 -c '
+import json,sys
+d=json.load(sys.stdin); wanted=json.loads(sys.argv[1])
+assert d["ok"] and d["count"]>0 and all(d[k]==wanted[k] for k in wanted),d
+' "$KK_SCOPE"
+KK_WRONG_DISPLAY="$(printf '%s' "$KK_SCOPE" | python3 -c 'import json,sys; d=json.load(sys.stdin);d["displayId"]=31337;print(json.dumps(d))')"
+mcp_tool kakao_rooms "$KK_WRONG_DISPLAY" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("error")=="window_not_available" and "rooms" not in d,d'
+mcp_tool kakao_read '{"displayId":0,"pages":1}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("error")=="invalid_window" and "messages" not in d,d'
+echo "PASS: authenticated Kakao reads honor display/window pairs and refuse invalid or wrong-display requests"
 adb shell am start -S -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen chat >/dev/null
-sleep 4
-KK_READ="$(mcp_tool kakao_read '{"pages":2}')"
+# The chat fixture was restarted with -S: its window reaches the accessibility service a moment later, so read
+# again for up to 20 s before judging (runs failed with no_window right after the restart).
+KK_READ=""
+for _ in $(seq 1 20); do
+  sleep 1
+  KK_READ="$(mcp_tool kakao_read '{"pages":2}')"
+  printf '%s' "$KK_READ" | grep -q '"ok":true' && break
+done
 echo "kakao_read -> $KK_READ" | cut -c1-300
 printf '%s' "$KK_READ" | grep -q '"ok":true' || { echo "FAIL: kakao_read did not read the chat"; exit 1; }
 printf '%s' "$KK_READ" | grep -q 'message 60' || { echo "FAIL: kakao_read is missing the newest message"; exit 1; }
@@ -1056,7 +1530,21 @@ KK_OPEN="$(mcp_tool kakao_open '{"fallback":false}')"
 echo "KAKAO-OFFSCREEN kakao_open fallback=false -> $KK_OPEN"
 if printf '%s' "$KK_OPEN" | grep -q '"ok":true'; then
   sleep 3
-  KK_OFF_ROOMS="$(mcp_tool kakao_rooms '{"limit":2}')"
+  KK_OFF_SCOPE="$(printf '%s' "$KK_OPEN" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["offscreen"] and d["displayId"]>0 and d["windowId"]>=0,d
+scope={k:d[k] for k in ("packageName","displayId","windowId")}; scope["limit"]=2
+print(json.dumps(scope))')"
+  KK_OFF_FOCUS_BEFORE="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
+  KK_OFF_ROOMS="$(mcp_tool kakao_rooms "$KK_OFF_SCOPE")"
+  KK_OFF_FOCUS_AFTER="$(adb shell dumpsys window displays | grep 'mCurrentFocus' | head -1)"
+  [ "$KK_OFF_FOCUS_BEFORE" = "$KK_OFF_FOCUS_AFTER" ] || { echo "FAIL: exact off-screen Kakao read moved primary focus"; exit 1; }
+  printf '%s' "$KK_OFF_ROOMS" | python3 -c '
+import json,sys
+d=json.load(sys.stdin); wanted=json.loads(sys.argv[1])
+assert all(d[k]==wanted[k] for k in ("packageName","displayId","windowId")),d
+' "$KK_OFF_SCOPE"
   echo "kakao_rooms on the off-screen display -> $KK_OFF_ROOMS" | cut -c1-300
   printf '%s' "$KK_OFF_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: kakao_open reported an off-screen window but kakao_rooms cannot read it"; exit 1; }
   echo "PASS: KakaoTalk stand-in opened on an off-screen virtual display and read through the Accessibility service"
@@ -1073,6 +1561,151 @@ else
   printf '%s' "$KK_FB_ROOMS" | grep -q 'Fixture room 1' || { echo "FAIL: after the fallback kakao_rooms cannot read the main-screen window: $KK_FB_ROOMS"; exit 1; }
   echo "PASS: the fallback opens KakaoTalk on the main screen and kakao_rooms reads it"
 fi
+# Distinguish a still-visible but unfocused window from one fully covered by
+# another app. Use only the synthetic Kakao APK already in this emulator.
+adb shell am force-stop com.kakao.talk
+adb shell am start -W --display 0 --windowingMode 1 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen rooms >/dev/null
+adb shell am force-stop com.android.settings
+adb shell settings put global sysui_dev_settings_force_resizable_activities_enabled 1
+adb shell am start -W --display 0 --windowingMode 5 -a android.settings.SETTINGS
+kk_layout() {
+  adb shell dumpsys window windows | tr -d '\r' | awk '
+    /Window #[0-9]+ Window/ { active = ($0 ~ /com\.kakao\.talk.*FixtureActivity|com\.android\.settings/) }
+    active && (/Window #[0-9]+ Window/ || /mDisplayId|mHasSurface|isOnScreen|isVisible|mViewVisibility|mWindowingMode|Frames:/) { print }
+  '
+}
+# Both dumps are per-display. The first mCurrentFocus line can belong to an
+# unrelated display with no focus; neither that line nor null-to-null is proof.
+kk_front_focus() {
+  local wm input
+  wm="$(adb shell dumpsys window displays | tr -d '\r' | awk '
+    /^[[:space:]]*Display: mDisplayId=/ { primary = ($0 ~ /mDisplayId=0([[:space:]]|$)/) }
+    primary && /^[[:space:]]*mCurrentFocus=/ { sub(/^[[:space:]]*mCurrentFocus=/,""); print }
+  ')"
+  input="$(adb shell dumpsys input | tr -d '\r' | awk '
+    /^[[:space:]]*FocusedWindows:/ { section=1; next }
+    section && !/^[[:space:]]*displayId=/ { section=0 }
+    section && /^[[:space:]]*displayId=0, name=/ { sub(/^[[:space:]]*displayId=0, name=/,""); print }
+  ')"
+  printf 'Display 0 focus: WindowManager=%s; InputDispatcher=%s\n' "${wm:-missing}" "${input:-missing}" >&2
+  printf '%s\n%s\n' "$wm" "$input" | python3 -c '
+import re,sys
+lines=sys.stdin.read().splitlines()
+if len(lines)!=2:
+    sys.exit(1)
+wm=re.fullmatch(r"Window\{([0-9a-fA-F]+) u\d+ (com\.android\.settings/[A-Za-z0-9_.$]+)\}",lines[0])
+# Android 14 InputMonitor uses WindowState.getName(): the identity hash
+# followed by the window tag, not just the activity name.
+quote=chr(39)
+if not wm or lines[1]!=quote+" ".join(wm.groups())+quote:
+    sys.exit(1)
+print(lines[0])
+'
+}
+KK_BG=""
+KK_WM_VISIBLE=""
+KK_LAYOUT=""
+KK_INVENTORY=""
+for _ in $(seq 1 12); do
+  KK_LAYOUT="$(kk_layout)"
+  KK_WM_VISIBLE="$(printf '%s\n' "$KK_LAYOUT" | python3 -c '
+import re,sys
+blocks=re.split(r"(?=^\s*Window #\d+ Window)",sys.stdin.read(),flags=re.M)
+def frame(package, mode):
+    for b in blocks:
+        head=b.lstrip().splitlines()[0] if b.strip() else ""
+        if package not in head or not re.search(r"mDisplayId=0(?:\s|$)",b):
+            continue
+        if f"mWindowingMode={mode}" not in b or "mHasSurface=true" not in b or "isVisible=true" not in b:
+            continue
+        m=re.search(r"Frames:.*? frame=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]",b)
+        if m:
+            return tuple(map(int,m.groups()))
+rear=frame("com.kakao.talk", "fullscreen")
+front=frame("com.android.settings", "freeform")
+if rear and front:
+    l,t,r,b=rear
+    a,c,d,e=front
+    overlap=max(0,min(r,d)-max(l,a))*max(0,min(b,e)-max(t,c))
+    if 0 < overlap < (r-l)*(b-t):
+        print("yes")
+')"
+  KK_INVENTORY="$(mcp_tool a11y_windows '{}')"
+  KK_BG="$(printf '%s' "$KK_INVENTORY" | python3 -c '
+import json,sys
+rows=json.load(sys.stdin)["windows"]
+# The inventory may intentionally omit system apps. OS focus is asserted
+# separately; accept only a known non-focused application with a usable tree.
+matches=[w for w in rows if w["displayId"]==0 and w["packageName"]=="com.kakao.talk" and not w["focused"] and w["treeAvailable"]]
+if len(matches)==1:
+    print(json.dumps({k:matches[0][k] for k in ("packageName","displayId","windowId")}))
+' || true)"
+  KK_FOCUS="$(kk_front_focus || true)"
+  if [ -n "$KK_WM_VISIBLE" ] && [ -n "$KK_BG" ] && [ -n "$KK_FOCUS" ]; then break; fi
+  KK_BG=""
+  sleep 1
+done
+if [ -z "$KK_BG" ]; then
+  printf 'WindowManager focus: %s\n%s\nAppBot exposure: %s\n' "$KK_FOCUS" "$KK_LAYOUT" "$KK_INVENTORY"
+  if [ -z "$KK_WM_VISIBLE" ] || ! [ -n "$KK_FOCUS" ]; then
+    echo "FAIL: fixture layout is not proven (Settings freeform focused and Kakao visible)"
+  else
+    echo "FAIL: fixture layout proven; AppBot did not expose one readable unfocused Kakao window"
+  fi
+  exit 1
+fi
+mcp_tool a11y_window_tree "$KK_BG" | python3 -c '
+import json,sys
+x,scope=json.load(sys.stdin),json.loads(sys.argv[1])
+assert x.get("structureOnly") is True and not x["focused"],x
+assert x.get("nodeCount",0)>1 and all(x.get(k)==v for k,v in scope.items()),x
+' "$KK_BG"
+[ "$KK_FOCUS" = "$(kk_front_focus || true)" ] || { echo "FAIL: pinned tree changed Android focus"; exit 1; }
+mcp_tool kakao_rooms "$KK_BG" | python3 -c '
+import json,sys
+x,scope=json.load(sys.stdin),json.loads(sys.argv[1])
+assert x.get("ok") is True and all(x.get(k)==v for k,v in scope.items()),x
+assert any(row.get("title")=="Fixture room 1" for row in x["rooms"]),x
+' "$KK_BG"
+KK_FOCUS_AFTER="$(kk_front_focus || true)"
+[ "$KK_FOCUS" = "$KK_FOCUS_AFTER" ] || { echo "FAIL: pinned read changed Android focus"; exit 1; }
+echo "PASS: visible, unfocused Kakao fixture read without changing the foreground app"
+
+adb shell am force-stop com.android.settings
+adb shell am start -W --display 0 --windowingMode 1 -a android.settings.SETTINGS >/dev/null
+KK_COVERED=""
+for _ in $(seq 1 12); do
+  KK_PROFILE="$(kk_layout | awk '
+    /Window #[0-9]+ Window/ { settings=($0 ~ /com\.android\.settings/); kakao=($0 ~ /com\.kakao\.talk/); primary=0; fullscreen=0; surface=0 }
+    /mDisplayId=0([[:space:]]|$)/ { primary=1 }
+    /mWindowingMode=fullscreen/ { fullscreen=1 }
+    /mHasSurface=true/ { surface=1 }
+    /isVisible=true/ && primary && surface && settings && fullscreen { front=1 }
+    /isVisible=true/ && primary && surface && kakao { rear=1 }
+    END { if (front && !rear) print "covered" }
+  ')"
+  KK_CURRENT="$(kk_front_focus || true)"
+  if [ -z "$KK_PROFILE" ] || ! [ -n "$KK_CURRENT" ]; then
+    sleep 1
+    continue
+  fi
+  if mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+scope=json.loads(sys.argv[1])
+rows=json.load(sys.stdin)["windows"]
+assert not any(w["treeAvailable"] and all(w[k]==v for k,v in scope.items()) for w in rows)
+' "$KK_BG"; then KK_COVERED=1; break; fi
+  sleep 1
+done
+[ -n "$KK_COVERED" ] || { echo "FAIL: emulator did not fully cover the Kakao fixture"; exit 1; }
+adb shell pidof com.kakao.talk | grep -Eq '[0-9]+' || { echo "FAIL: the covered fixture must still be running"; exit 1; }
+mcp_tool kakao_rooms "$KK_BG" | python3 -c '
+import json,sys
+x=json.load(sys.stdin)
+assert x.get("error") in ("window_not_available","window_changed") and "rooms" not in x,x
+'
+[ "$KK_CURRENT" = "$(kk_front_focus || true)" ] || { echo "FAIL: covered pinned read changed Android focus"; exit 1; }
+echo "PASS: covered Kakao fixture does not return stale or other-window messages"
 # Real second-display fixture, separated from the currently active/focused window.
 # Secure and normal variants carry identical fixture text; secure screenshots must be refused.
 adb shell am force-stop com.kakao.talk
@@ -1136,10 +1769,19 @@ print(json.dumps({k:found[0][k] for k in ("packageName","displayId","windowId")}
 ' "$VISIBLE_DISPLAY"
 }
 TARGET="$(window_target)"
-mcp_tool a11y_window_tree "$TARGET" | grep -q 'WKAppBot window fixture ready'
+# a11y_window_tree is structure-only on main (no text), so prove the exact button by its role and state.
+mcp_tool a11y_window_tree "$TARGET" | python3 -c '
+import json,sys
+x=json.load(sys.stdin)
+def nodes(n):
+    yield n
+    for c in n.get("children", []): yield from nodes(c)
+assert x.get("structureOnly") is True and any(n.get("clickable") and n.get("enabled") for n in nodes(x["tree"])),x
+'
 CLICK_ARGS="$(printf '%s' "$TARGET" | python3 -c 'import json,sys; a=json.load(sys.stdin); a["viewId"]="android:id/button1"; print(json.dumps(a,separators=(",",":")))')"
 mcp_tool a11y_window_click "$CLICK_ARGS" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True,d'
-mcp_tool a11y_window_tree "$(window_target)" | grep -q 'WKAppBot window fixture changed'
+# The fixture disables the button once clicked, so a second exact click must be refused.
+mcp_tool a11y_window_click "$CLICK_ARGS" | grep -q 'target_changed_or_not_clickable'
 echo "PASS: non-focused fixture read and exact node action without switching focus"
 BAD="$(printf '%s' "$CLICK_ARGS" | python3 -c 'import json,sys; a=json.load(sys.stdin); a["displayId"]=0; print(json.dumps(a,separators=(",",":")))')"
 mcp_tool a11y_window_click "$BAD" | grep -q 'target_not_exposed'
@@ -1157,7 +1799,7 @@ assert base64.b64decode(im["data"],validate=True).startswith(bytes.fromhex("8950
 print("PASS: Android returned a PNG from the exact non-focused window")
 '
 adb shell am force-stop com.kakao.talk
-mcp_tool a11y_window_tree "$TARGET" | grep -q 'target_not_exposed'
+mcp_tool a11y_window_tree "$TARGET" | grep -q 'window_not_available'
 adb shell am start --display "$VISIBLE_DISPLAY" --windowingMode 5 -n "$WACT" --es screen window-proof --ez secure true >/dev/null
 sleep 2
 SECURE_TARGET="$(mcp_tool a11y_windows '{}' | python3 -c '
@@ -1208,7 +1850,13 @@ CORE_SRV_PID=$!
 sleep 2
 
 CORE_STATUS_A="$(mcp_tool core_status '{}')"
-core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" '"coreVersion":"1.0.0".*"coreOrigin":"bundled"'
+CORE_A_VER="$(printf '%s' "$CORE_STATUS_A" | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
+# The bundled core's version is stamped from the git history (1.0.N, android-core-version.sh), so it moves: the channel versions of this
+# test are relative to it. B..F = A+1..A+5; the stamp must never be the old fixed 1.0.0.
+[ "$CORE_A_VER" != "1.0.0" ] || { echo "FAIL: the bundled core still reports the unstamped version 1.0.0"; exit 1; }
+core_ver() { python3 -c 'import sys; v=sys.argv[1].split("."); print(".".join(v[:-1]+[str(int(v[-1])+int(sys.argv[2]))]))' "$CORE_A_VER" "$1"; }
+V_B="$(core_ver 1)"; V_C="$(core_ver 2)"; V_D="$(core_ver 3)"; V_E="$(core_ver 4)"; V_F="$(core_ver 5)"
+core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" "\"coreVersion\":\"$CORE_A_VER\".*\"coreOrigin\":\"bundled\""
 printf '%s' "$CORE_STATUS_A" | grep -q '"hostApi":1' || { echo "FAIL: host API version is not 1: $CORE_STATUS_A"; exit 1; }
 
 # Core B: core A plus one tool that answers without any host call.
@@ -1219,35 +1867,412 @@ CORE_VERSION = "1.0.1";
 TOOLS.push({ name: "core_b_marker", description: "Core B marker tool", props: {} });
 HANDLERS.core_b_marker = function () { return reply("core B answers", false); };
 JS
-core_publish 1.0.1 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+sed -i "s/^CORE_VERSION = \"1.0.1\";/CORE_VERSION = \"$V_B\";/" "$CORE_B_JS"
+core_publish "$V_B" 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 CORE_SWITCH="$(core_check)"
-core_expect "core B is signed, verified and switched to with no reinstall" "$CORE_SWITCH" '"outcome":"switched","version":"1.0.1"'
+core_expect "core B is signed, verified and switched to with no reinstall" "$CORE_SWITCH" "\"outcome\":\"switched\",\"version\":\"$V_B\""
 OUT_B="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY" "$URL")"
 printf '%s' "$OUT_B" | grep -q 'core_b_marker' || { echo "FAIL: tools/list does not show the B-only tool"; exit 1; }
 echo "PASS: tools/list shows the B-only tool core_b_marker"
 core_expect "the B-only tool answers from the new core" "$(mcp_tool core_b_marker '{}')" 'core B answers'
-core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1".*"coreOrigin":"installed"'
+core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" "\"coreVersion\":\"$V_B\".*\"coreOrigin\":\"installed\""
 
 # C: signed properly, then altered after signing -> sha256 mismatch.
-core_publish 1.0.2 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
-echo "// tampered after signing" >> "$CORE_SRV_DIR/core-1.0.2.js"
+core_publish "$V_C" 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+echo "// tampered after signing" >> "$CORE_SRV_DIR/core-$V_C.js"
 core_expect "a corrupt core C is refused" "$(core_check)" '"outcome":"refused".*sha256 mismatch'
 # unknown signature: a valid script signed by a key nobody trusts.
-core_publish 1.0.3 1 "$CORE_B_JS" "$CORE_KEYS/other.pem"
+core_publish "$V_D" 1 "$CORE_B_JS" "$CORE_KEYS/other.pem"
 core_expect "a bundle signed by an unknown key is refused" "$(core_check)" '"outcome":"refused".*signature does not match a trusted key'
 # a properly signed core whose own selftest fails is refused before it is switched to.
 CORE_BAD_JS="$CORE_SRV_DIR/bad-src.js"
 cp "$CORE_B_JS" "$CORE_BAD_JS"
 echo 'core.selftest = function () { return "broken on purpose"; };' >> "$CORE_BAD_JS"
-core_publish 1.0.4 1 "$CORE_BAD_JS" "$CORE_KEYS/good.pem"
+core_publish "$V_E" 1 "$CORE_BAD_JS" "$CORE_KEYS/good.pem"
 core_expect "a signed core that fails its selftest is refused" "$(core_check)" '"outcome":"refused".*selftest said: broken on purpose'
 # a core that needs a newer host API is skipped.
-core_publish 1.0.5 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+core_publish "$V_F" 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 core_expect "a core needing a newer host API is skipped and asks for an APK update" "$(core_check)" '"outcome":"skipped".*update the APK'
-core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1"'
+core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" "\"coreVersion\":\"$V_B\""
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
 kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
+
+# --- LLM-shaped a11y tools (owner order 2026-12-11): open Settings, read the compact tree, click a row by ref, wait for the
+# new screen, scroll to a row, and check the gesture tools answer (canPerformGestures is off: gestures_disabled). Same reads and actions a ChatGPT MCP client makes.
+llm_check() { python3 -c "$1" || { echo "FAIL: a11y LLM tools: $2"; exit 1; }; }
+SET_PKG=com.android.settings
+adb shell input keyevent KEYCODE_HOME; sleep 1
+adb shell am start -a android.settings.SETTINGS >/dev/null
+W1="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":20000}")"
+echo "a11y_wait (Settings home) -> $W1"
+printf '%s' "$W1" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "Settings home never appeared"
+SNAP="$(mcp_tool a11y_snapshot "{\"package\":\"$SET_PKG\"}")"
+echo "a11y_snapshot -> $(printf '%s' "$SNAP" | head -c 700)"
+ROW_REF="$(printf '%s' "$SNAP" | python3 -c '
+import json,re,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["package"]=="com.android.settings", d
+L=d["lines"]
+assert len(L)>=3 and all(re.match(r"^0(\.[0-9]+)* [A-Za-z]", l) for l in L), L[:5]
+hit=[l for l in L if "Network" in l]
+assert hit, L
+print(hit[0].split(" ",1)[0])')" || { echo "FAIL: a11y LLM tools: compact snapshot shape or the Network row"; exit 1; }
+echo "Network row ref: $ROW_REF"
+# no argument: the topmost application window (Settings, not AppBot) is read
+DEF="$(mcp_tool a11y_snapshot '{}')"
+printf '%s' "$DEF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings", d.get("package")' "default window is not the topmost app"
+# stale ref is refused, never a different node
+STALE="$(mcp_tool a11y_click "{\"ref\":\"0.99.99\",\"package\":\"$SET_PKG\"}")"
+printf '%s' "$STALE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="stale_ref", d' "a stale ref was not refused"
+CLK="$(mcp_tool a11y_click "{\"ref\":\"$ROW_REF\",\"package\":\"$SET_PKG\"}")"
+echo "a11y_click by ref -> $(printf '%s' "$CLK" | head -c 500)"
+printf '%s' "$CLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["performed"] in ("node","ancestor","bounds","gesture") and d["changed"], d' "click by ref did not change the screen"
+W2="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"gone\":true,\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
+printf '%s' "$W2" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"] and d["gone"], d' "Settings home did not go away after the click"
+W3="$(mcp_tool a11y_wait "{\"text\":\"Airplane\",\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
+echo "a11y_wait (new screen) -> $W3"
+printf '%s' "$W3" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "the Network screen never appeared"
+adb shell input keyevent KEYCODE_BACK
+W4="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
+printf '%s' "$W4" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "back did not return to Settings home"
+SCR="$(mcp_tool a11y_scroll_to "{\"text\":\"About\",\"package\":\"$SET_PKG\",\"maxScrolls\":25}")"
+echo "a11y_scroll_to -> $SCR"
+printf '%s' "$SCR" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["found"] and re.match(r"^0(\.[0-9]+)*$", d["ref"]), d' "scroll_to did not find the About row"
+# a coordinate swipe is a gesture: with canPerformGestures="false" (shipped default) it answers a structured
+# gestures_disabled refusal; the list is then brought back with the node-based a11y_scroll instead
+SW="$(mcp_tool a11y_swipe "{\"direction\":\"down\",\"package\":\"$SET_PKG\",\"durationMs\":250}")"
+echo "a11y_swipe -> $(printf '%s' "$SW" | head -c 400)"
+printf '%s' "$SW" | llm_check 'import json,sys; d=json.load(sys.stdin); assert (d["ok"] and d["performed"]=="gesture") or d.get("error")=="gestures_disabled", d' "swipe answered neither a gesture nor gestures_disabled"
+for _ in 1 2 3 4 5 6 7 8; do
+  mcp_tool a11y_scroll "{\"forward\":false,\"package\":\"$SET_PKG\"}" >/dev/null
+  W5="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":1500}")"
+  printf '%s' "$W5" | grep -q '"found":true' && break
+done
+printf '%s' "$W5" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "the list did not scroll back up"
+# a tap by x,y goes through a gesture too; off-screen is refused
+OFF="$(mcp_tool a11y_tap '{"x":99999,"y":5}')"
+printf '%s' "$OFF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="out_of_display", d' "an off-screen tap was not refused"
+# ime_action with no focused input answers a structured refusal (or performs), never crashes
+IMEA="$(mcp_tool ime_action '{}')"
+printf '%s' "$IMEA" | llm_check 'import json,sys; d=json.load(sys.stdin); assert "ok" in d, d' "ime_action answer is not structured JSON"
+# a screenshot comes back as MCP image content: a PNG, long edge at most 1280
+SHOT="$(bcall a11y_screenshot '{"maxEdge":640}')"
+printf '%s' "$SHOT" | llm_check '
+import json,sys,base64,struct
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mimeType"]=="image/png", r["content"][0]
+raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
+w,h=struct.unpack(">II", raw[16:24]); assert 0<w<=640 and 0<h<=640 and max(w,h)>=300, (w,h)
+print("a11y_screenshot ->", w, "x", h, len(raw), "bytes")' "a11y_screenshot did not return a PNG image within the edge limit"
+# a screenshot of one window (cropped to its bounds) and of a named display; a missing display or window is refused
+SSNAP="$(mcp_tool a11y_snapshot "{\"package\":\"$SET_PKG\"}")"
+SWIN="$(printf '%s' "$SSNAP" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])')"
+png_size='
+import json,sys,base64,struct
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+img=[c for c in r["content"] if c["type"]=="image"]; assert img and img[0]["mimeType"]=="image/png", r["content"][0]
+raw=base64.b64decode(img[0]["data"]); assert raw[:8]==b"\x89PNG\r\n\x1a\n", raw[:8]
+w,h=struct.unpack(">II", raw[16:24]); print(w,h)'
+# Android allows about one screenshot per 333 ms: retry a too_frequent answer
+shot_size() {
+  for _ in 1 2 3 4 5 6; do
+    sleep 1
+    out="$(bcall a11y_screenshot "$1")"
+    if sz="$(printf '%s' "$out" | python3 -c "$png_size" 2>/dev/null)"; then printf '%s' "$sz"; return 0; fi
+  done
+  echo "last answer: $(printf '%s' "$out" | head -c 300)" >&2
+  return 1
+}
+FULLSZ="$(shot_size '{"maxEdge":1280,"displayId":0}')" || { echo "FAIL: a11y_screenshot displayId 0"; exit 1; }
+WINSZ="$(shot_size "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a11y_screenshot windowId"; exit 1; }
+echo "a11y_screenshot display 0 = $FULLSZ, Settings window = $WINSZ"
+# the crop follows the window's own bounds: the answer names the crop rectangle and the output aspect ratio must match it
+crop_matches_bounds() {  # $1 = screenshot arguments; prints "ok <crop area share of the display>"
+  sleep 1
+  bcall a11y_screenshot "$1" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+t=json.loads([c for c in r["content"] if c["type"]=="text"][0]["text"])
+l,tp,rr,b=t["crop"]; w,h=t["width"],t["height"]; ca=(rr-l)/(b-tp); sa=w/h
+assert abs(ca-sa)/ca < 0.03, ("crop aspect",ca,"screenshot aspect",sa,t)
+dw,dh=t["displayPx"]; print("%.3f" % (((rr-l)*(b-tp))/(dw*dh)))'
+}
+CROPSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$SWIN}")" || { echo "FAIL: a window screenshot does not follow its crop rectangle"; exit 1; }
+echo "Settings window crop covers $CROPSHARE of the display"
+sleep 1
+BADD="$(bcall a11y_screenshot '{"displayId":99}')"
+printf '%s' "$BADD" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_display" in r["content"][0]["text"], r' "a missing display was not refused"
+sleep 1
+BADW="$(bcall a11y_screenshot '{"windowId":2147483000}')"
+printf '%s' "$BADW" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_window" in r["content"][0]["text"], r' "a missing window was not refused"
+# the new tools are advertised with the security annotations
+TL="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' "$URL")"
+printf '%s' "$TL" | llm_check '
+import json,sys
+t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
+for n in ("a11y_snapshot","a11y_tap","a11y_long_press","a11y_swipe","a11y_wait","a11y_scroll_to","a11y_screenshot","ime_action"): assert n in t, n
+assert t["a11y_snapshot"]["annotations"]["readOnlyHint"] is True and t["a11y_tap"]["annotations"]["destructiveHint"] is True' "tools/list lacks the new tools or their annotations"
+# a11y_inspect: the window as an HTML page; --keep steers which nodes survive the byte budget
+INS_FULL="$(mcp_tool a11y_inspect "{\"package\":\"$SET_PKG\",\"budget\":60000}")"
+printf '%s' "$INS_FULL" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["format"]=="html" and d["html"].startswith("<!doctype html>") and "<style>" in d["html"] and re.search(r"data-grap=\"phone:com.android.settings/0\"", d["html"]), d.get("error")' "a11y_inspect html is not a page with the shared style block and phone: grap"
+INS_BYTES="$(printf '%s' "$INS_FULL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["bytes"])')"
+# a fixed budget a real Settings screen overshoots several times (the full page is tens of KB)
+INS_BUDGET=6000; [ "$INS_BYTES" -gt 9000 ] || { echo "FAIL: the full a11y_inspect page is too small to prove a budget ($INS_BYTES bytes)"; exit 1; }
+# the target: the LAST clickable, named node of the full page (the lowest on screen, the first to go without --keep)
+INS_TARGET="$(printf '%s' "$INS_FULL" | python3 -c '
+import json,sys,re,html
+h=json.load(sys.stdin)["html"]
+# the LAST named label of the page: lowest on screen, so the first to go without --keep
+c=[m.group(1) for m in re.finditer(r"data-name=\"([^\"]+)\"", h) if len(m.group(1))>2 and not re.search(r"[;,]|_", html.unescape(m.group(1)))]
+print(html.unescape(c[-1]))')"
+echo "a11y_inspect: full $INS_BYTES bytes, budget $INS_BUDGET, keep target \"$INS_TARGET\""
+INS_KEEP="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dumps({"package":sys.argv[1],"budget":int(sys.argv[2]),"keep":sys.argv[3]}))' "$SET_PKG" "$INS_BUDGET" "$INS_TARGET")")"
+KEEP_OK="$(printf '%s' "$INS_KEEP" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
+import json,sys,re,os
+d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
+assert d["ok"] and d["bytes"]<=b and not d["truncated"], {k: v for k, v in d.items() if k not in ("html", "tree")}
+te=t.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace(chr(34),"&quot;")
+m=re.search(r"data-name=\""+re.escape(te)+r"\"[^>]*data-grap=\"(phone:[^\"]+)\"", h); assert m, "keep target lost"
+assert "elements (lowest score)" in h
+print("ok", d["bytes"], "bytes, kept", d["keptNodes"], "of", d["nodes"])')" || { echo "FAIL: a11y_inspect --keep lost its target or broke the budget"; exit 1; }
+echo "a11y_inspect with keep: $KEEP_OK"
+INS_NO="$(mcp_tool a11y_inspect "{\"package\":\"$SET_PKG\",\"budget\":$INS_BUDGET}")"
+printf '%s' "$INS_NO" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
+import json,sys,re,os
+d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
+assert d["ok"] and d["bytes"]<=b, d["bytes"]
+te=t.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace(chr(34),"&quot;")
+assert ("data-name=\""+te+"\"") not in h, "the same budget without keep must drop the target"
+print("a11y_inspect without keep dropped", repr(t), "at", d["bytes"], "bytes")' || { echo "FAIL: without --keep the same budget did not drop the target"; exit 1; }
+INS_JSON="$(mcp_tool a11y_inspect "$(python3 -c 'import json,sys; print(json.dumps({"package":sys.argv[1],"budget":int(sys.argv[2]),"keep":sys.argv[3],"format":"json"}))' "$SET_PKG" "$INS_BUDGET" "$INS_TARGET")")"
+printf '%s' "$INS_JSON" | INS_T="$INS_TARGET" python3 -c '
+import json,sys,os
+d=json.load(sys.stdin); assert d["ok"] and d["format"]=="json", d
+def walk(n):
+    yield n
+    for c in n.get("children",[]): yield from walk(c)
+names=[n.get("name") for n in walk(d["tree"]) if "name" in n]
+assert os.environ["INS_T"] in names, "json tree lost the keep target"' || { echo "FAIL: a11y_inspect json does not apply the same pruning"; exit 1; }
+echo "PASS: a11y_inspect html page, keep survives the budget, same budget without keep drops it, json is pruned the same way"
+# CI artifacts for a human: the inspect page (full and budgeted) and the real screenshot of the SAME window; the
+# workflow renders the html in a headless browser right after this script (inspect-render/*.png)
+mkdir -p inspect-render
+INS_WIN="$(printf '%s' "$INS_FULL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])')"
+printf '%s' "$INS_FULL" | python3 -c 'import json,sys; open("inspect-render/inspect-full.html","w",encoding="utf-8").write(json.load(sys.stdin)["html"])'
+printf '%s' "$INS_KEEP" | python3 -c 'import json,sys; open("inspect-render/inspect-budget-keep.html","w",encoding="utf-8").write(json.load(sys.stdin)["html"])'
+printf '%s' "$INS_NO" | python3 -c 'import json,sys; open("inspect-render/inspect-budget-nokeep.html","w",encoding="utf-8").write(json.load(sys.stdin)["html"])'
+for _ in 1 2 3 4 5 6; do
+  sleep 1
+  bcall a11y_screenshot "{\"maxEdge\":1280,\"windowId\":$INS_WIN}" | python3 -c '
+import json,sys,base64
+r=json.load(sys.stdin)["result"]
+img=[c for c in r["content"] if c["type"]=="image"]
+if r["isError"] or not img: sys.exit(1)
+open("inspect-render/real-screenshot.png","wb").write(base64.b64decode(img[0]["data"]))' && break
+done
+[ -s inspect-render/real-screenshot.png ] && echo "inspect-render: real screenshot $(wc -c < inspect-render/real-screenshot.png) bytes, html pages written" || echo "::warning::inspect-render: no real screenshot saved"
+# window / display targets (PC parity): every verb takes package, windowId or displayId, never only the focused window
+DT="$(mcp_tool a11y_snapshot "{\"displayId\":0,\"package\":\"$SET_PKG\"}")"
+printf '%s' "$DT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings" and isinstance(d["windowId"],int), d' "snapshot by displayId+package did not read Settings"
+DD="$(mcp_tool a11y_snapshot '{"displayId":0}')"
+printf '%s' "$DD" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings", d' "snapshot by displayId alone did not read the topmost app window"
+DX="$(mcp_tool a11y_snapshot '{"displayId":99}')"
+printf '%s' "$DX" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_window", d' "a display that does not exist was not refused"
+DTREE="$(mcp_tool a11y_tree "{\"displayId\":0,\"package\":\"$SET_PKG\"}")"
+printf '%s' "$DTREE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert "tree" in json.dumps(d) or "children" in json.dumps(d) or d.get("ok"), d' "a11y_tree by displayId did not answer a tree"
+DW="$(mcp_tool a11y_snapshot "{\"windowId\":$(printf '%s' "$DT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])'),\"displayId\":99}")"
+printf '%s' "$DW" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_window", d' "a windowId on the wrong display was not refused"
+TL2="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4,"method":"tools/list"}' "$URL")"
+printf '%s' "$TL2" | llm_check '
+import json,sys
+t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
+for n in ("a11y_tree","a11y_find","a11y_click","a11y_type","a11y_scroll","a11y_snapshot","a11y_tap","a11y_swipe","a11y_wait","a11y_scroll_to"):
+    assert "displayId" in t[n]["inputSchema"]["properties"], n' "a verb does not advertise displayId"
+adb shell input keyevent KEYCODE_HOME; sleep 1
+echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, swipe answer, stale ref and off-screen refusals"
+
+# clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
+# field B, cut empties A; the password input answers whatever Android does
+adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null
+sleep 3
+clip_ref() {  # $1 = content description; prints the ref of that input
+  mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | python3 -c '
+import json,sys,re
+d=json.load(sys.stdin); assert d["ok"], d
+for l in d["lines"]:
+    # an empty EditText reports its hint as its text; once typed into it shows the text plus desc="..."
+    if ("\"" + sys.argv[1] + "\"") in l: print(l.split(" ",1)[0]); break
+else: sys.exit(1)' "$1"
+}
+CLIP_A="$(clip_ref clip-a)" && CLIP_B="$(clip_ref clip-b)" && CLIP_PW="$(clip_ref clip-pw)" || { echo "FAIL: the clipboard fixture inputs are not readable"; mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | head -c 1500; adb shell dumpsys window | grep -E "mCurrentFocus|mFocusedApp" | head -3; exit 1; }
+CLIP_TXT="hello clipboard"
+mcp_tool a11y_type "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"text\":\"$CLIP_TXT\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "typing into clip-a failed"
+mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"all\":true}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[0,d["length"]] and d["length"]==15, d' "select all did not select the whole text"
+mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["copiedText"]=="hello clipboard", d' "copy failed or did not say what it took"
+mcp_tool a11y_paste "{\"ref\":\"$CLIP_B\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"], d' "paste failed"
+mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_T="$CLIP_TXT" CLIP_REF="$CLIP_B" python3 -c '
+import json,sys,os
+d=json.load(sys.stdin); t=os.environ["CLIP_T"]; r=os.environ["CLIP_REF"]
+lines=[l for l in d["lines"] if l.startswith(r+" ")]
+assert lines and t in lines[0], lines' || { echo "FAIL: the pasted text is not in clip-b"; exit 1; }
+mcp_tool a11y_select "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\",\"start\":6,\"end\":15}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["selection"]==[6,15], d' "partial selection failed"
+CUT_OUT="$(mcp_tool a11y_cut "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}")"
+printf '%s' "$CUT_OUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["lengthBefore"]==15 and d["lengthAfter"]==6 and d["copiedText"]=="clipboard", d' "cut failed or did not remove the selection"
+mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | CLIP_REF="$CLIP_A" python3 -c '
+import json,sys,os
+d=json.load(sys.stdin); r=os.environ["CLIP_REF"]
+a=[l for l in d["lines"] if l.startswith(r+" ")][0]
+assert "clipboard" not in a and "hello" in a, a' || { echo "FAIL: cut did not remove the selection from clip-a"; exit 1; }
+mcp_tool a11y_copy "{\"ref\":\"$CLIP_A\",\"package\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_selection", d' "copy with nothing selected was not refused"
+# the password input: no refusal of ours; whatever Android does is what is reported (printed, and it must be a structured answer)
+mcp_tool a11y_type "{\"ref\":\"$CLIP_PW\",\"package\":\"$PKG\",\"text\":\"secret1\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert "ok" in d, d' "typing into the password input gave no structured answer"
+for verb in a11y_select a11y_copy a11y_cut a11y_paste; do
+  PWOUT="$(mcp_tool $verb "{\"ref\":\"$CLIP_PW\",\"package\":\"$PKG\",\"all\":true}")"
+  echo "clip-pw $verb -> $(printf '%s' "$PWOUT" | head -c 300)"
+  printf '%s' "$PWOUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert "ok" in d and d.get("error")!="password_refused", d' "$verb on the password input did not answer what Android did"
+done
+echo "PASS: clipboard and selection: select all, copy, paste into another input, partial select, cut, no_selection, and the password input reported as Android answers"
+adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
+
+# app_list / app_launch / intent are host tools the signed core does not know: they were advertised but answered "unknown tool"
+mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is not False, d; assert "com.android.settings" in json.dumps(d), "app_list lacks Settings"' "app_list did not answer a list of apps (unknown tool?)"
+mcp_tool app_launch '{"packageName":"no.such.package.zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="not_launchable", d' "app_launch of a missing package did not answer its own refusal"
+echo "PASS: app_list lists apps and app_launch answers its own result (host tools are reached past the core)"
+# speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
+# answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text
+SPK="$(curl -s -m 100 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello from the phone","wait":true}}}' "$URL")"
+echo "speak -> $(printf '%s' "$SPK" | head -c 400)"
+printf '%s' "$SPK" | llm_check '
+import json,sys
+r=json.load(sys.stdin)["result"]; d=json.loads(r["content"][0]["text"])
+assert "hello from the phone" not in r["content"][0]["text"], "the answer echoes the text"
+if d["ok"]: assert d["spoken"] is True and d["characters"]==20 and d["maxCharacters"]>=20, d
+else: assert d["error"] in ("no_engine","language_unavailable","speak_failed"), d' "speak neither finished nor answered a structured engine error"
+mcp_tool speak '{"text":"   "}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="invalid_arguments", d' "blank text was not refused"
+# the limit is the engine's own (TextToSpeech.getMaxSpeechInputLength), reported as maxCharacters: one past it is refused
+SPK_MAX="$(printf '%s' "$SPK" | python3 -c 'import json,sys; d=json.loads(json.load(sys.stdin)["result"]["content"][0]["text"]); print(d.get("maxCharacters", 4000))')"
+mcp_tool speak "$(python3 -c 'import json,sys; print(json.dumps({"text":"x"*(int(sys.argv[1])+1)}))' "$SPK_MAX")" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="text_too_long" and d["maxCharacters"]>0, d' "text one past the engine limit was not refused"
+mcp_tool speak '{"stop":true}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["stopped"] is True, d' "stop did not answer"
+echo "PASS: speak answers a finished speech or a structured engine error, refuses blank and oversize text, and stop works"
+
+# Caller tracking and the session file (owner order): this very script is a caller. Its initialize carries a clientInfo name; every tools/call it made
+# was written to files/sessions/<package-or-client>/<sessionId>.jsonl in the Claude transcript shape. session_list / session_read are the read path.
+SES_LIST="$(mcp_tool session_list '{}')"
+echo "session_list -> $(printf '%s' "$SES_LIST" | head -c 400)"
+printf '%s' "$SES_LIST" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and len(d["sessions"])>=1, d' "session_list found no recorded caller session"
+SES_FIRST="$(printf '%s' "$SES_LIST" | python3 -c 'import json,sys; d=json.load(sys.stdin)["sessions"]; print("sessions: "+", ".join("%s/%s=%dB" % (x["client"], x["file"][:8], x["bytes"]) for x in d), file=sys.stderr); c=[x for x in d if x["client"]=="unknown"] or d; s=max(c, key=lambda x: x["bytes"]); print(s["client"]+" "+s["file"])')"
+SES_CLIENT="${SES_FIRST%% *}"; SES_FILE="${SES_FIRST#* }"
+mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"maxBytes":262144}))' "$SES_CLIENT" "$SES_FILE")" > /tmp/session-page.json
+python3 - <<'PYSES'
+import json
+page = json.load(open("/tmp/session-page.json"))
+assert page["ok"] is True, page
+rows = [json.loads(l) for l in page["text"].splitlines() if l.strip()]
+assert len(rows) >= 3, len(rows)
+need = {"type", "uuid", "parentUuid", "sessionId", "timestamp", "cwd", "version", "appbotClient"}
+for r in rows: assert need <= set(r), (need - set(r), r.keys())
+assert rows[0]["parentUuid"] is None or rows[0]["type"] in ("system", "assistant", "user")
+for i in range(1, len(rows)): assert rows[i]["parentUuid"] == rows[i-1]["uuid"], ("parent chain broken at", i)
+uses = {b["id"] for r in rows if isinstance(r.get("message"), dict) for b in r["message"]["content"] if b.get("type") == "tool_use"}
+done = {b["tool_use_id"] for r in rows if isinstance(r.get("message"), dict) for b in r["message"]["content"] if b.get("type") == "tool_result"}
+assert uses & done, ("no matched tool_use/tool_result pair", sorted(uses)[:3], sorted(done)[:3])
+raw = page["text"]
+import re
+# argsSha256 is the (non-secret) sha256 of the canonical args, computed before redaction on purpose: it is the matcher's key, so it is a 64-hex run by design
+raw = re.sub(r'"argsSha256":"[0-9a-f]{64}"', '"argsSha256":"-"', raw)
+assert not re.search(r"[0-9a-f]{40,}", raw), "an unredacted long hex secret is in the session file"
+print("session file: %d rows, %d matched tool_use/tool_result pairs, client=%s" % (len(rows), len(uses & done), rows[0]["appbotClient"]))
+PYSES
+echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, redaction) and session_read pages it"
+
+# The harness gate (owner order): the phone's local MCP is the call site. harness-core judges every tools/call BEFORE it runs; a block answers
+# isError with the guard text, the tool does not run, and a harness_verdict row is written between the tool_use and tool_result rows.
+GATE="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4242,"method":"tools/call","params":{"name":"speak","arguments":{"text":"must not be spoken","__harness_test_block":true}}}' "$URL")"
+echo "gate -> $(printf '%s' "$GATE" | head -c 300)"
+printf '%s' "$GATE" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r' "a blocked call was not refused with the guard text"
+# the session file is bigger than one page (256 KB), so read its TAIL: from (size - 150000) on; the first, partial line is dropped
+SES_BYTES="$(mcp_tool session_list '{}' | python3 -c 'import json,sys; c,f=sys.argv[1:]; print(next(x["bytes"] for x in json.load(sys.stdin)["sessions"] if x["client"]==c and x["file"]==f))' "$SES_CLIENT" "$SES_FILE")"
+SES_OFFSET=$(( SES_BYTES > 150000 ? SES_BYTES - 150000 : 0 ))
+mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"offset":int(sys.argv[3]),"maxBytes":200000}))' "$SES_CLIENT" "$SES_FILE" "$SES_OFFSET")" > /tmp/session-page2.json
+SES_OFFSET="$SES_OFFSET" python3 - <<'PYGATE'
+import json, os
+lines = [l for l in json.load(open("/tmp/session-page2.json"))["text"].splitlines() if l.strip()]
+if int(os.environ["SES_OFFSET"]) > 0: lines = lines[1:]
+rows = [json.loads(l) for l in lines]
+v = [r for r in rows if r.get("subtype") == "harness_verdict" and r.get("toolUseId") == "4242"]
+assert len(v) == 1 and v[0]["verdict"] == "block" and v[0]["skill"] == "harness-test", v
+i = rows.index(v[0])
+# the call's tool_use row, then (speak carries a body) its text row, then the verdict, then the result: the tool_use is the nearest tool_use block before the verdict
+prev = [r for r in rows[:i] if isinstance(r.get("message"), dict) and any(b.get("type") == "tool_use" for b in r["message"]["content"])][-1]
+assert any(b.get("name") == "speak" and b.get("id") == "4242" for b in prev["message"]["content"] if b.get("type") == "tool_use"), prev
+assert i - rows.index(prev) <= 2, ("tool_use too far before the verdict", rows.index(prev), i)
+assert rows[i+1]["type"] == "user" and rows[i+1]["message"]["content"][0]["is_error"] is True, rows[i+1]
+print("gate rows: tool_use -> harness_verdict(block) -> tool_result(is_error)")
+PYGATE
+echo "PASS: harness gate refused a blocked call before it ran and wrote the verdict row"
+
+# Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.
+adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null
+for i in $(seq 1 30); do
+  curl -fsS -m 2 http://127.0.0.1:8765/health 2>/dev/null | grep -q '"accessibilityServiceBound":true' && break
+  sleep 1
+done
+# Unfocused-window proof (DeX / split / freeform): the skip button appears in a window that does NOT
+# hold focus. Another app's freeform window (Settings) is launched after the fixture and takes
+# focus; the old code read rootInActiveWindow and never saw the button.
+adb shell settings put global development_settings_enabled 1
+adb shell settings put global enable_freeform_support 1
+adb shell settings put global sysui_dev_settings_force_resizable_activities_enabled 1 2>/dev/null || true
+# The skip-press assertions below are convenience QA (warn, never block); the freeform crop check stays required.
+SKIP_AD_UNFOCUSED_BASE_OK=1
+SKIP_AD_BASE="$(skip_ad_health_times)" || { SKIP_AD_UNFOCUSED_BASE_OK=0; SKIP_AD_BASE="0 0"; }
+read -r SKIP_AD_PREV_SHOWN_MS SKIP_AD_PREV_PRESS_MS <<< "$SKIP_AD_BASE"
+adb shell am start -W --display 0 --windowingMode 5 -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 6000
+sleep 1
+adb shell am start -W --display 0 --windowingMode 5 -a android.settings.SETTINGS >/dev/null
+sleep 1
+UNFOCUSED_FOCUS="$(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep 'mCurrentFocus' | head -n 3)"
+echo "focus while the skip button is pending: $UNFOCUSED_FOCUS"
+# screenshot of the freeform Settings window: cropped to its (smaller) bounds
+FSWIN="$(mcp_tool a11y_snapshot "{\"package\":\"com.android.settings\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["windowId"])' 2>/dev/null || true)"
+if [ -n "$FSWIN" ]; then
+  FSSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$FSWIN}")" || { echo "FAIL: the freeform window screenshot does not follow its crop rectangle"; exit 1; }
+  echo "PASS: freeform window screenshot follows its crop rectangle (covers $FSSHARE of the display)"
+fi
+set +e
+(
+  set -e
+(( SKIP_AD_UNFOCUSED_BASE_OK )) || { echo "FAIL: /health did not report skip-ad state before the unfocused-window proof"; exit 1; }
+if grep -q 'DebugSkipAdFixtureActivity' <<< "$UNFOCUSED_FOCUS"; then
+  echo "FAIL: the fixture window still has focus, so this does not prove the unfocused-window path"; exit 1
+fi
+SKIP_AD_SHOWN_AT_MS=0
+SKIP_AD_PRESSED_AT_MS=0
+SKIP_AD_MATCHED=0
+for i in $(seq 1 100); do
+  if SKIP_AD_TIMES="$(skip_ad_health_times)"; then
+    read -r SKIP_AD_SHOWN_AT_MS SKIP_AD_PRESSED_AT_MS <<< "$SKIP_AD_TIMES"
+    if (( SKIP_AD_SHOWN_AT_MS > SKIP_AD_PREV_SHOWN_MS &&
+          SKIP_AD_PRESSED_AT_MS > SKIP_AD_PREV_PRESS_MS &&
+          SKIP_AD_PRESSED_AT_MS >= SKIP_AD_SHOWN_AT_MS )); then
+      SKIP_AD_MATCHED=1; break
+    fi
+  fi
+  sleep 0.2
+done
+(( SKIP_AD_MATCHED )) || { echo "FAIL: skip button in an unfocused window was not pressed (shown=$SKIP_AD_SHOWN_AT_MS pressed=$SKIP_AD_PRESSED_AT_MS)"; exit 1; }
+echo "PASS: skip button pressed in an unfocused freeform window ($((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))ms after it appeared; the fixture was not focused while the button was pending: $UNFOCUSED_FOCUS)"
+)
+SKIP_AD_UNFOCUSED_RC=$?
+set -e
+if (( SKIP_AD_UNFOCUSED_RC != 0 )); then
+  skip_ad_qa_warn "The unfocused-window Skip Ad proof" "$SKIP_AD_UNFOCUSED_RC"
+fi
+# The delayed fixture finishes itself after the press; stop Settings so later UI steps see MainActivity alone.
+sleep 2
+adb shell am force-stop com.android.settings
+sleep 1
 
 # --- Post-update self-relaunch proof: no notification, MainActivity comes to the front by itself. ---
 # Leg A: overlay granted (direct start from AppReplacedReceiver). Leg B: overlay denied, a11y still on

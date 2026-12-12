@@ -24,6 +24,9 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Check support mail routing without Gmail credentials
+        run: python .github/scripts/test_gmail_support_bot.py
+
       - name: Run Gmail support bot
         env:
           GMAIL_CLIENT_ID:     ${{ secrets.GMAIL_CLIENT_ID }}

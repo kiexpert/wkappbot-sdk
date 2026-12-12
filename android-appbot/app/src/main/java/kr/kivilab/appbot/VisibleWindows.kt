@@ -15,9 +15,13 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Operate on one currently exposed application window, not global focus or raw coordinates. */
+/**
+ * Act on one currently exposed application window, not global focus or raw coordinates.
+ * Window discovery (a11y_windows, a11y_window_tree) lives in [WindowInventory]; this object only
+ * adds the exact-window click and capture tools that take the IDs those tools return.
+ */
 internal object VisibleWindows {
-    val names = setOf("a11y_windows", "a11y_window_tree", "a11y_window_click", "a11y_window_screenshot")
+    val names = setOf("a11y_window_click", "a11y_window_screenshot")
     private const val MAX_WINDOWS = 48
     private const val MAX_NODES = 600
     private const val MAX_DEPTH = 22
@@ -39,19 +43,15 @@ internal object VisibleWindows {
     fun tools(): List<JSONObject> = names.map { name ->
         val props = JSONObject()
         val required = JSONArray()
-        if (name != "a11y_windows") {
-            listOf("packageName" to "string", "displayId" to "integer", "windowId" to "integer").forEach { (k, type) ->
-                props.put(k, JSONObject().put("type", type))
-                required.put(k)
-            }
+        listOf("packageName" to "string", "displayId" to "integer", "windowId" to "integer").forEach { (k, type) ->
+            props.put(k, JSONObject().put("type", type))
+            required.put(k)
         }
         if (name == "a11y_window_click") {
             props.put("viewId", JSONObject().put("type", "string"))
             required.put("viewId")
         }
         val desc = when (name) {
-            "a11y_windows" -> "List Android application windows exposed by the authorized accessibility service, including non-focused windows. No screen contents."
-            "a11y_window_tree" -> "Read the bounded accessibility tree of one currently exposed application window by exact package, display and window ID."
             "a11y_window_click" -> "Click one visible, enabled, unambiguous exact view ID in the specified application window. Never switches to the active window as a fallback."
             else -> "Capture only the specified application window on Android 14+, if the owner enabled window capture and Android permits it."
         }
@@ -67,12 +67,6 @@ internal object VisibleWindows {
 
     fun call(ctx: Context, name: String, a: JSONObject): JSONObject {
         val svc = AppBotA11yService.instance ?: return failure("accessibility_unavailable")
-        if (name == "a11y_windows") {
-            if (a.length() != 0) return failure("unexpected_arguments")
-            val list = JSONArray()
-            all(svc).forEach { list.put(metadata(it)) }
-            return text(JSONObject().put("windows", list).put("limit", MAX_WINDOWS))
-        }
         val pkg = a.opt("packageName") as? String ?: return failure("invalid_target")
         val display = a.opt("displayId") as? Int ?: return failure("invalid_target")
         val window = a.opt("windowId") as? Int ?: return failure("invalid_target")
@@ -81,11 +75,6 @@ internal object VisibleWindows {
         val key = Key(pkg, display, window)
         val t = resolve(svc, key) ?: return failure("target_not_exposed")
         return when (name) {
-            "a11y_window_tree" -> {
-                val w = Walk()
-                val root = render(t.root, key, w, 0) ?: return failure("target_not_exposed")
-                text(metadata(t).put("tree", root).put("truncated", w.limited))
-            }
             "a11y_window_click" -> click(svc, key, a.opt("viewId") as? String ?: "")
             else -> capture(ctx, svc, key)
         }
@@ -128,21 +117,6 @@ internal object VisibleWindows {
 
     private fun sensitive(node: AccessibilityNodeInfo): Boolean =
         node.isPassword || (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)
-
-    private fun render(node: AccessibilityNodeInfo, key: Key, w: Walk, depth: Int): JSONObject? {
-        if (w.remaining-- <= 0 || depth > MAX_DEPTH) { w.limited = true; return null }
-        if (!own(node, key)) return null
-        if (sensitive(node)) return JSONObject().put("redacted", true)
-        val children = JSONArray()
-        for (i in 0 until node.childCount) {
-            if (w.remaining <= 0) { w.limited = true; break }
-            node.getChild(i)?.let { render(it, key, w, depth + 1)?.let { child -> children.put(child) } }
-        }
-        return JSONObject().put("class", node.className?.toString().orEmpty())
-            .put("viewId", node.viewIdResourceName.orEmpty()).put("text", node.text?.toString().orEmpty().take(256))
-            .put("description", node.contentDescription?.toString().orEmpty().take(256))
-            .put("enabled", node.isEnabled).put("clickable", node.isClickable).put("children", children)
-    }
 
     private fun visit(node: AccessibilityNodeInfo, key: Key, w: Walk, depth: Int, f: (AccessibilityNodeInfo) -> Unit) {
         if (w.remaining-- <= 0 || depth > MAX_DEPTH) { w.limited = true; return }
