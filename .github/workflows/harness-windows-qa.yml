@@ -1,4 +1,5 @@
 name: Harness QA (Windows + macOS)
+# relay proof branch qa/opencode-e2e-1211b: kih PR 733 (opencode-e2e hook-latency bound) through the push harness-ref road
 
 # Runs the harness repo's own self-tests on Windows and macOS runners, so a harness change made on a
 # Linux cloud VM is proven on the owner's two desktop platforms too. On macOS the Bash self-tests run a
