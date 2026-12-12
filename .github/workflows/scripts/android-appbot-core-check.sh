@@ -133,15 +133,17 @@ dismiss_anr_and_relaunch
 # above for the accessibility wizard proof).
 tap_by_resid "consent_continue_button" || true
 sleep 1
-# step3Done (the real accessibility-enabled signal) is the wizard's one terminal gate for its own
-# "완료" screen -- not an AND across all 3 steps -- precisely so this adb shortcut (which
-# bypasses the step1/step2 UI flow entirely) still reaches it; see HomeScreen's own
-# AccessibilityWizardCard comment for why that's also correct on a real device, not just a
-# CI-only workaround.
-tap_scroll_required "home_a11y_wizard_done_button"
-sleep 1
-tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
-echo "PASS: accessibility wizard is gone once its own done button is tapped"
+# Accessibility is already enabled above. Confirm Home is loaded and there are no wizard nodes.
+scroll_home_top
+adb shell uiautomator dump /sdcard/appbot-wizard-enabled.xml >/dev/null
+adb shell cat /sdcard/appbot-wizard-enabled.xml > appbot-wizard-enabled.xml
+python3 - <<'PY_WIZARD'
+import xml.etree.ElementTree as ET
+tags = {n.get("resource-id") for n in ET.parse("appbot-wizard-enabled.xml").iter("node")}
+assert "home_advanced_toggle" in tags, "AppBot Home not visible"
+assert not any((tag or "").startswith("home_a11y_wizard_") for tag in tags), "Guide still visible after enable"
+PY_WIZARD
+echo "PASS: accessibility setup guide is gone once the service is enabled"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
 tap_home_switch "home_mcp_switch"
 sleep 5
@@ -191,11 +193,17 @@ check_cli_version() {
   }
 }
 CORE_STATUS_A="$(mcp_tool core_status '{}')"
-core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" '"coreVersion":"1.0.0".*"coreOrigin":"bundled"'
+CORE_A_VER="$(printf '%s' "$CORE_STATUS_A" | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
+# The bundled core's version is stamped by android-core-version.sh (desktop base.patch.run), so it moves: the channel versions of this
+# test are relative to it. B..F = A+1..A+5; the stamp must never be the old fixed 1.0.0.
+[ "$CORE_A_VER" != "1.0.0" ] || { echo "FAIL: the bundled core still reports the unstamped version 1.0.0"; exit 1; }
+core_ver() { python3 -c 'import sys; v=sys.argv[1].split("."); print(".".join(v[:-1]+[str(int(v[-1])+int(sys.argv[2]))]))' "$CORE_A_VER" "$1"; }
+V_B="$(core_ver 1)"; V_C="$(core_ver 2)"; V_D="$(core_ver 3)"; V_E="$(core_ver 4)"; V_F="$(core_ver 5)"
+core_expect "the app starts on the APK-bundled core A" "$CORE_STATUS_A" "\"coreVersion\":\"$CORE_A_VER\".*\"coreOrigin\":\"bundled\""
 printf '%s' "$CORE_STATUS_A" | grep -q '"hostApi":1' || { echo "FAIL: host API version is not 1: $CORE_STATUS_A"; exit 1; }
 
-check_cli_version '{"args":["version"]}' 1.0.0
-check_cli_version '{"args":"--version"}' 1.0.0
+check_cli_version '{"args":["version"]}' "$CORE_A_VER"
+check_cli_version '{"args":"--version"}' "$CORE_A_VER"
 
 # Core B: core A plus one tool that answers without any host call.
 CORE_B_JS="$CORE_SRV_DIR/b-src.js"
@@ -205,43 +213,103 @@ CORE_VERSION = "1.0.1";
 TOOLS.push({ name: "core_b_marker", description: "Core B marker tool", props: {} });
 HANDLERS.core_b_marker = function () { return reply("core B answers", false); };
 JS
-core_publish 1.0.1 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+sed -i "s/^CORE_VERSION = \"1.0.1\";/CORE_VERSION = \"$V_B\";/" "$CORE_B_JS"
+core_publish "$V_B" 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 CORE_SWITCH="$(core_check)"
-core_expect "core B is signed, verified and switched to with no reinstall" "$CORE_SWITCH" '"outcome":"switched","version":"1.0.1"'
+core_expect "core B is signed, verified and switched to with no reinstall" "$CORE_SWITCH" "\"outcome\":\"switched\",\"version\":\"$V_B\""
 OUT_B="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$BODY" "$URL")"
 printf '%s' "$OUT_B" | grep -q 'core_b_marker' || { echo "FAIL: tools/list does not show the B-only tool"; exit 1; }
 echo "PASS: tools/list shows the B-only tool core_b_marker"
 core_expect "the B-only tool answers from the new core" "$(mcp_tool core_b_marker '{}')" 'core B answers'
-core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1".*"coreOrigin":"installed"'
+core_expect "status reads core B from the installed package" "$(mcp_tool core_status '{}')" "\"coreVersion\":\"$V_B\".*\"coreOrigin\":\"installed\""
 
-check_cli_version '{"args":["--version"]}' 1.0.1
+check_cli_version '{"args":["--version"]}' "$V_B"
 
 # C: signed properly, then altered after signing -> sha256 mismatch.
-core_publish 1.0.2 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
-echo "// tampered after signing" >> "$CORE_SRV_DIR/core-1.0.2.js"
+core_publish "$V_C" 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+echo "// tampered after signing" >> "$CORE_SRV_DIR/core-$V_C.js"
 core_expect "a corrupt core C is refused" "$(core_check)" '"outcome":"refused".*sha256 mismatch'
 # unknown signature: a valid script signed by a key nobody trusts.
-core_publish 1.0.3 1 "$CORE_B_JS" "$CORE_KEYS/other.pem"
+core_publish "$V_D" 1 "$CORE_B_JS" "$CORE_KEYS/other.pem"
 core_expect "a bundle signed by an unknown key is refused" "$(core_check)" '"outcome":"refused".*signature does not match a trusted key'
 # a properly signed core whose own selftest fails is refused before it is switched to.
 CORE_BAD_JS="$CORE_SRV_DIR/bad-src.js"
 cp "$CORE_B_JS" "$CORE_BAD_JS"
 echo 'core.selftest = function () { return "broken on purpose"; };' >> "$CORE_BAD_JS"
-core_publish 1.0.4 1 "$CORE_BAD_JS" "$CORE_KEYS/good.pem"
+core_publish "$V_E" 1 "$CORE_BAD_JS" "$CORE_KEYS/good.pem"
 core_expect "a signed core that fails its selftest is refused" "$(core_check)" '"outcome":"refused".*selftest said: broken on purpose'
 # The signature covers the manifest and source, but does not by itself prove the JS reports that version.
-# This signs an unchanged 1.0.1 implementation as 1.0.6; the running core must stay at 1.0.1.
-core_publish 1.0.6 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+# This signs the unchanged core B implementation (reports $V_B) as another version; the running core must stay at $V_B.
+V_MIS="$(core_ver 8)"
+core_publish "$V_MIS" 1 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 core_expect "signed mismatched core version is refused" "$(core_check)" '"outcome":"refused".*runtime version does not match verified bundle manifest'
-check_cli_version '{"args":["version"]}' 1.0.1
+check_cli_version '{"args":["version"]}' "$V_B"
 echo "PASS: downloaded signed core reports its own exact version; inconsistent manifest is refused"
 
 # a core that needs a newer host API is skipped.
-core_publish 1.0.5 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
+core_publish "$V_F" 99 "$CORE_B_JS" "$CORE_KEYS/good.pem"
 core_expect "a core needing a newer host API is skipped and asks for an APK update" "$(core_check)" '"outcome":"skipped".*update the APK'
-core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" '"coreVersion":"1.0.1"'
+core_expect "core B is still the running core after every refusal" "$(mcp_tool core_status '{}')" "\"coreVersion\":\"$V_B\""
 core_expect "the B-only tool still answers after every refusal" "$(mcp_tool core_b_marker '{}')" 'core B answers'
-check_cli_version '{"args":["version"]}' 1.0.1
+check_cli_version '{"args":["version"]}' "$V_B"
 echo "PASS: APK, MCP and CLI versions agree before and after signed Android runtime update"
-kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
+# The harness gate rides the signed core (owner order): a core OTA with a NEW rule changes the verdict with no APK reinstall, and a core whose harness
+# throws makes the host fall back to the compiled stub, recorded as verdictSource=fallback.
+gate_call() { # gate_call ID TOOL ARGS -> raw tools/call reply
+  curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":$1,\"method\":\"tools/call\",\"params\":{\"name\":\"$2\",\"arguments\":$3}}" "$URL"
+}
+verdict_row() { # verdict_row TOOLUSEID -> the harness_verdict row for that call, from the most recently written session file
+  local f first client file
+  first="$(mcp_tool session_list '{}' | python3 -c 'import json,sys; s=max(json.load(sys.stdin)["sessions"], key=lambda x: x["modifiedAt"]); print(s["client"]+" "+s["file"])')"
+  client="${first%% *}"; file="${first#* }"
+  mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"maxBytes":262144}))' "$client" "$file")" | python3 -c '
+import json,sys
+want=sys.argv[1]
+rows=[json.loads(l) for l in json.load(sys.stdin)["text"].splitlines() if l.strip()]
+v=[r for r in rows if r.get("subtype")=="harness_verdict" and r.get("toolUseId")==want]
+print(json.dumps(v[-1]) if v else "")' "$1"
+}
+V_G="$(core_ver 6)"; V_H="$(core_ver 7)"
+# core G: B plus a NEW harness rule that blocks speak. The same call that was allowed before is now refused, decided by the core, no APK reinstall.
+G_JS="$CORE_SRV_DIR/g-src.js"; cp "$CORE_B_JS" "$G_JS"
+cat >> "$G_JS" <<'JS'
+var __origDecide = harnessCore.decide;
+harnessCore.version = "core-g-rule";
+harnessCore.decide = function (i) {
+  if (i.tool === "speak") return { verdict: "block", text: "core G rule: speak is blocked", skill: "core-g" };
+  return __origDecide(i);
+};
+JS
+sed -i "s/^CORE_VERSION = .*/CORE_VERSION = \"$V_G\";/" "$G_JS"
+core_publish "$V_G" 1 "$G_JS" "$CORE_KEYS/good.pem"
+core_expect "core G (new harness rule) is signed, verified and switched to" "$(core_check)" "\"outcome\":\"switched\",\"version\":\"$V_G\""
+GATE_G="$(gate_call 5151 speak '{"text":"core G must refuse this"}')"
+printf '%s' "$GATE_G" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "core G rule" in r["content"][0]["text"], r' || { echo "FAIL: the new core rule did not refuse the call: $GATE_G"; exit 1; }
+VG="$(verdict_row 5151)"
+printf '%s' "$VG" | python3 -c 'import json,sys; v=json.loads(sys.stdin.read()); assert v["verdict"]=="block" and v["verdictSource"]=="core" and v["coreVersion"]==sys.argv[1] and v["skill"]=="core-g", v' "$V_G" || { echo "FAIL: verdict row after core G: $VG"; exit 1; }
+echo "PASS: a core OTA changed the gate without reinstalling the APK: refused with verdictSource=core coreVersion=$V_G"
+# core H: signed, loads, but its harness throws -> the host falls back to the compiled stub (which still blocks the test rule).
+H_JS="$CORE_SRV_DIR/h-src.js"; cp "$CORE_B_JS" "$H_JS"
+cat >> "$H_JS" <<'JS'
+core.harness = function () { throw new Error("harness broken on purpose"); };
+JS
+sed -i "s/^CORE_VERSION = .*/CORE_VERSION = \"$V_H\";/" "$H_JS"
+core_publish "$V_H" 1 "$H_JS" "$CORE_KEYS/good.pem"
+core_expect "core H (throwing harness) is switched to" "$(core_check)" "\"outcome\":\"switched\",\"version\":\"$V_H\""
+GATE_H="$(gate_call 5252 speak '{"text":"x","__harness_test_block":true}')"
+printf '%s' "$GATE_H" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r' || { echo "FAIL: the compiled fallback did not refuse: $GATE_H"; exit 1; }
+VH="$(verdict_row 5252)"
+printf '%s' "$VH" | python3 -c 'import json,sys; v=json.loads(sys.stdin.read()); assert v["verdict"]=="block" and v["verdictSource"]=="fallback" and "coreVersion" not in v, v' || { echo "FAIL: fallback verdict row: $VH"; exit 1; }
+echo "PASS: a core whose harness throws falls back to the compiled stub, recorded as verdictSource=fallback"
+# a warn is recorded and the call still runs (the ONE warn: repo or work files in a path Android may purge or replace).
+GATE_W="$(gate_call 5353 saf_write '{"path":"/data/user/0/kr.kivilab.appbot.debug/cache/tmp/proj/a.txt","text":"x"}')"
+VW="$(verdict_row 5353)"
+printf '%s' "$VW" | python3 -c 'import json,sys; v=json.loads(sys.stdin.read()); assert v["verdict"]=="warn" and v["skill"]=="storage-purgeable-path", v' || { echo "FAIL: warn verdict row: $VW ($GATE_W)"; exit 1; }
+printf '%s' "$GATE_W" | grep -q "harness-core test rule" && { echo "FAIL: a warn blocked the call"; exit 1; }
+echo "PASS: a purgeable-path write is warned, recorded, and not blocked"
+# storage: session files live under filesDir/sessions; nothing session-shaped is in cacheDir.
+adb shell run-as $PKG ls files/sessions | grep -q . || { echo "FAIL: no files/sessions"; exit 1; }
+[ -z "$(adb shell run-as $PKG find cache -name '*.jsonl' 2>/dev/null | tr -d '\r')" ] || { echo "FAIL: a jsonl session file is in cacheDir"; exit 1; }
+echo "PASS: session files are under filesDir/sessions and none is in cacheDir"
+kill "$CORE_SRV_PID" 2>/dev/null || true

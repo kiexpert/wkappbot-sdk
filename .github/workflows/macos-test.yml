@@ -1,42 +1,64 @@
 name: MacOS Test
 
+# Portable build of the private core on macOS. Dispatch with core_ref (sha or branch) to prove a specific WKAppBot ref.
+# The private core is fetched with plain git (token via a masked env header, never written to disk or a remote URL) and its
+# build output goes to a file; the public log gets one line per step with its duration.
 on:
   workflow_dispatch:
+    inputs:
+      core_ref:
+        description: 'WKAppBot ref (sha, branch) to build'
+        default: 'main'
   repository_dispatch:
     types: [macos-test]
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/macos-test.yml']
 
 permissions:
   contents: read
 
+concurrency:
+  group: macos-test-${{ inputs.core_ref || github.event.client_payload.core_ref || 'main' }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout code
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
-
       - name: Setup .NET
         uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
         with:
           dotnet-version: 8.0.x
+          cache: false
 
-      - name: Clone dependencies
+      - name: Fetch the private core (plain git, token masked, never persisted)
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REF: ${{ inputs.core_ref || github.event.client_payload.core_ref || 'main' }}
         run: |
-          git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/kiexpert/WKAppBot.git" wkab
+          t0=$(date +%s)
+          case "$CORE_REF" in (*[!0-9A-Za-z._/-]*|"") echo "bad core_ref"; exit 1;; esac
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 | tr -d '\n')
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q wkab && cd wkab
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q --depth 1 origin "$CORE_REF" || { echo "CLONE: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          echo "CLONE: $(git rev-parse --short=12 HEAD) in $(( $(date +%s) - t0 )) s"
 
-      - name: Print environment
-        shell: bash
-        run: dotnet --info
-
-      - name: Build portable
+      - name: Build portable (output to a file, summary line only)
         shell: bash
         run: |
+          t0=$(date +%s)
           if [ -f wkab/csharp/Portable.slnf ]; then
-            dotnet build wkab/csharp/Portable.slnf -f net8.0
-            echo "✓ Build completed successfully"
+            if dotnet build wkab/csharp/Portable.slnf -f net8.0 > build-portable.log 2>&1; then rc=PASS; else rc=FAIL; fi
+            errs=$(grep -c ' error ' build-portable.log || true)
+            echo "BUILD portable: $rc (errors=$errs) in $(( $(date +%s) - t0 )) s"
+            [ "$rc" = PASS ]
           else
-            echo "Portable build not available yet"
+            echo "Portable build not available in this ref"
           fi

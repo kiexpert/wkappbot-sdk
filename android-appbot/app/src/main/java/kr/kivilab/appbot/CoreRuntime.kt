@@ -71,6 +71,18 @@ class CoreRuntime(val bundle: CoreBundle, private val host: HostApi) {
         }
     }
 
+    /** The harness gate inside this core: the JSON verdict, or null when this core has no usable core.harness (the host then falls back). */
+    fun harness(inputJson: String): String? {
+        return try {
+            onThread {
+                host.pending = arrayOf(inputJson, "")
+                js?.evaluate("core.harness(host.arg(0))", "harness") as? String
+            }
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     fun retire() {
         try {
             exec.execute {

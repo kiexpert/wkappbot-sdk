@@ -18,7 +18,9 @@ object BrowserTools {
         Triple("browser_click", "Click the element matching a CSS selector", JSONObject()
             .put("selector", str("CSS selector"))),
         Triple("browser_need_human", "Bring the browser to the foreground so the owner can do a login, captcha or SMS-code step himself", JSONObject()
-            .put("reason", str("What the owner needs to do"))),
+            .put("reason", str("What the owner needs to do"))
+            .put("touchToTakeover", JSONObject().put("type", "boolean")
+                .put("description", "Show the page first; pause automation on the first direct touch"))),
     )
 
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
@@ -34,7 +36,7 @@ object BrowserTools {
                 "browser_screenshot" -> b.screenshot(ctx)
                 "browser_type" -> b.type(ctx, a.optString("selector"), a.optString("text"))
                 "browser_click" -> b.click(ctx, a.optString("selector"))
-                else -> b.needHuman(ctx, a.optString("reason", "login / captcha / SMS code"))
+                else -> b.needHuman(ctx, a.optString("reason", "login / captcha / SMS code"), a.optBoolean("touchToTakeover", false))
             }
             JSONObject().put("ok", true).put("result", data).toString()
         } catch (e: Exception) {
@@ -52,6 +54,7 @@ object BrowserTools {
             "screenshot" -> "browser_screenshot"
             "type" -> "browser_type".also { a.put("selector", argv.getOrNull(2).orEmpty()).put("text", argv.drop(3).joinToString(" ")) }
             "click" -> "browser_click".also { a.put("selector", argv.getOrNull(2).orEmpty()) }
+            "show" -> "browser_need_human".also { a.put("touchToTakeover", true).put("reason", "직접 조작") }
             "human" -> "browser_need_human".also { a.put("reason", argv.drop(2).joinToString(" ").ifEmpty { "login / captcha / SMS code" }) }
             else -> return "{\"ok\":false,\"error\":\"usage: browser open <url>|eval <js>|screenshot|type <selector> <text>|click <selector>|human <reason>\"}"
         }

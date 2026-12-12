@@ -13,8 +13,8 @@ import kotlin.concurrent.thread
  * trusted: unsigned, altered, too new for this host or failing its own selftest, it is refused and the running core stays.
  */
 object CoreHost {
-    /** Where a release app looks for a core update (manifest.json and core-VERSION.js beside it); a debug build may override it per call. */
-    const val DEFAULT_UPDATE_URL = "https://kiexpert.github.io/wkappbot-sdk/core"
+    /** Where a release app looks for a core update (manifest.json and core-VERSION.js beside it, signed and published by the build on the rolling release tag); a debug build may override it per call. */
+    const val DEFAULT_UPDATE_URL = "https://github.com/kiexpert/wkappbot-sdk/releases/download/android-appbot-v0.1.0-debug"
 
     @Volatile
     private var active: CoreRuntime? = null
@@ -47,6 +47,7 @@ object CoreHost {
     /** Non-blocking: the manifest/script fetch and signature check in [checkNow] are network I/O,
      *  never call that directly from the main thread. Used by the on-start and 6h periodic auto-check. */
     fun checkNowAsync(ctx: Context) {
+        if (Distribution.PLAY) return // the Google Play build never updates its core over the air
         val appCtx = ctx.applicationContext
         thread(name = "appbot-core-check") { checkNow(appCtx, null, null) }
     }
@@ -54,6 +55,12 @@ object CoreHost {
     fun toolsListJson(ctx: Context): String? = runtime(ctx)?.toolsList()
 
     fun callTool(ctx: Context, name: String, argsJson: String): String? = runtime(ctx)?.callTool(name, argsJson)
+
+    /** The active core's harness verdict JSON and that core's version, or null when no core decides. */
+    fun harness(ctx: Context, inputJson: String): Pair<String, String>? {
+        val rt = runtime(ctx) ?: return null
+        return rt.harness(inputJson)?.let { it to rt.bundle.version }
+    }
 
     fun status(ctx: Context): JSONObject {
         val b = runtime(ctx)?.bundle
@@ -63,6 +70,8 @@ object CoreHost {
             .put("coreOrigin", b?.origin ?: JSONObject.NULL)
             .put("minHostApi", b?.minHostApi ?: JSONObject.NULL)
             .put("lastCheck", lastCheck)
+            .put("distribution", if (Distribution.PLAY) "play" else "direct")
+            .put("license", License.status(ctx))
     }
 
     private fun get(url: String): ByteArray {
@@ -93,6 +102,7 @@ object CoreHost {
     }
 
     private fun checkLocked(ctx: Context, urlArg: String?, trustKey: String?): JSONObject {
+        if (Distribution.PLAY) return result("disabled", null, Distribution.OTA_OFF_REASON)
         val debug = DeviceChecks.isDebugBuild(ctx)
         if (debug && trustKey != null) {
             val bad = CoreStore.trustForSession(trustKey)
