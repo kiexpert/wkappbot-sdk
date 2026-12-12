@@ -23,8 +23,10 @@ object StorageTools {
             JSONObject().put("label", LABEL).put("path", str("Slash path below the granted folder; empty = its root"))),
         Triple("saf_stat", "Read-only file metadata from a granted folder: size, last-modified (epoch ms) and the SHA-256 of the whole content, streamed",
             JSONObject().put("label", LABEL).put("path", str("Slash path of the file"))),
-        Triple("saf_read", "Read a text file (UTF-8, first 256 KiB) from a granted folder",
-            JSONObject().put("label", LABEL).put("path", str("Slash path of the file"))),
+        Triple("saf_read", "Read a text file (UTF-8) from a granted folder, up to 256 KiB per call. Pass offset (byte, default 0) and length (bytes, default 262144) and continue at nextOffset while truncated is true to read a whole file",
+            JSONObject().put("label", LABEL).put("path", str("Slash path of the file"))
+                .put("offset", JSONObject().put("type", "integer").put("description", "Byte offset to start at (default 0); use the previous answer's nextOffset"))
+                .put("length", JSONObject().put("type", "integer").put("description", "Bytes to read, 4..262144 (default 262144)"))),
         Triple("saf_write", "Write a text file (UTF-8) into a granted folder, creating folders; replaces existing content",
             JSONObject().put("label", LABEL).put("path", str("Slash path of the file")).put("text", str("File content"))),
         Triple("perm_status", "Show granted, denied or not_required for notifications and media read permissions", JSONObject()),
@@ -45,7 +47,7 @@ object StorageTools {
             "saf_revoke" -> SafStore.revoke(ctx, label)
             "saf_list" -> if (a.optString("label").isBlank()) SafStore.grants(ctx) else SafStore.list(ctx, label, a.optString("path"))
             "saf_stat" -> SafStore.stat(ctx, label, a.optString("path"))
-            "saf_read" -> SafStore.read(ctx, label, a.optString("path"))
+            "saf_read" -> SafStore.read(ctx, label, a.optString("path"), a.optLong("offset", 0), a.optInt("length", 256 * 1024))
             "saf_write" -> SafStore.write(ctx, label, a.optString("path"), a.optString("text"))
             "perm_status" -> DevicePerms.status(ctx)
             "perm_request" -> DevicePerms.launchRequest(ctx, a.optString("name"))

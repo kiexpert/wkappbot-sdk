@@ -9,3 +9,55 @@ Server -> client: `{"t":"ring","frames":[{from,seq,d}]}` once on join, `{"t":"f"
 Limits: 8 peers/channel, 30 frames/10 s per peer, 200 frames/10 s per channel, 30 connects/min per IP.
 
 Tests: `node --experimental-default-type=module test/wksig-test.mjs` (offline), `node test/live-smoke.mjs` (deployed).
+
+## Notification bell (`/v1`, `/mcp`)
+
+The same Worker also hosts the notification bell: one `OwnerBell` Durable Object per `ownerId`. Spec: section 8 of `CLAUDE.md` in the
+private `kiexpert/wksig` repository (canonical); summary in [docs/guide/notification-bell.md](../../docs/guide/notification-bell.md).
+
+REST `/v1` is the contract; the MCP `notify_*` tools at `POST /mcp` map one to one: `notify_recipients` = `GET /v1/recipients`,
+`notify_send` = `POST /v1/events`, `notify_receive` = `GET /v1/inbox?cursor=`, `notify_ack` = `POST /v1/events/{eventId}/ack`,
+`notify_status` = `GET /v1/events/{eventId}`. Auth: `Authorization: Bearer <ownerId>.<pairingId>.<secret>`; ownerId and the sender
+always come from the token. Bodies are opaque AES-GCM ciphertext (`message.d`, base64url charset, at most 16 384 characters).
+The first `GET /v1/inbox` registers the session as a live recipient; every call renews a 45 s presence lease (`ready`, else
+`paired_offline`). 202 is returned only after the event, its route state and the alarm are stored; ACK deadline 2 min + 15 s then one
+human fallback; 24 h retention; 30/min per sender and 60/min per recipient (429 with `retryAfter`). SSE hints: `GET /v1/stream` (same Bearer, never a token in the URL; `text/event-stream`, `no-store`): `event: bell` / `data: {"v":1,"type":"inbox_hint","eventId":"..."}` plus `: keepalive` every 25 s; hints only, the receiver reads `/v1/inbox` from its own cursor on connect, reconnect and every hint; at most 4 streams per pairing and 20 connects per minute (429 with `Retry-After`). Admin (`x-bell-admin`):
+`POST /v1/admin/pairings`, `POST /v1/admin/revoke`. Secrets: `BELL_ADMIN_KEY` is an independent random key (SDK secret, created by the deploy workflow when missing, then pushed to the Worker with `wrangler secret put`); it is not derived from the Cloudflare credential, so a deploy-key rotation never breaks registrations. Optional `BELL_WAKE_PAT` (PR-comment wake only). Wake targets are registered by the owner (`POST /v1/admin/targets`); a caller can only select a registered id.
+
+Tests: `node --experimental-default-type=module test/bell-test.mjs` (offline, 15, including the envelope test vector and SSE), `BELL_URL=... BELL_ADMIN_KEY=... node test/bell-live-smoke.mjs`
+(wrangler dev or deployed, 28 steps).
+
+## MCP session files (`/v1/sessions`)
+
+Every call that reaches the bell's MCP endpoint (`/mcp`, `/bell/mcp`) is recorded as a Claude-Code-transcript JSONL session, in the same format the
+Android AppBot writes locally (schema: `src/session-log.js`, pinned by `docs/guide/session-jsonl-fixture.json`).
+
+- **Caller**: taken only from the verified Bearer (ownerId, pairingId, label) plus the MCP `initialize` `clientInfo`. One session per pairing per MCP
+  session id (`Mcp-Session-Id` header; `initialize` mints one and returns it in that header). `cwd` is `wksig://<ownerId>/<label>`.
+- **Rows**: `initialize` -> a `system`/`init` row; each tool call -> a `tool_use` row, a `text` row when it carries a body, and a `tool_result` row,
+  chained by `parentUuid`. Ciphertext `message.d` stays ciphertext. Bearer values, secret-named keys and 40+ hex runs become `sha256:<12 hex>`.
+- **Retention cap**: 7 days and 20 MB per owner, oldest page dropped first.
+- **Read**: `GET /v1/sessions` (list) and `GET /v1/sessions/<pairingId>~<sessionId>.jsonl` (stream), Bearer auth. A pairing reads its own sessions;
+  a pairing created with scope `sessions.read` reads every session of its own owner; never another owner's. Admin (`x-bell-admin`):
+  `GET /v1/admin/sessions?ownerId=...` and `/v1/admin/sessions/<id>.jsonl?ownerId=...`.
+- Recording is best effort: a recording failure never changes a tool's answer.
+- **Matching with the Claude VM transcript**: a Claude client may send its own session id in `initialize` (`params._meta.claudeSessionId` or `clientInfo._meta.claudeSessionId`) and per call (`params._meta.claudeSessionId`, `params._meta.claudeToolUseId`). The server writes `caller.claudeSessionId` on every row and `claudeToolUseId` on the `tool_use` block. Every `tool_use` carries `argsSha256`, the SHA-256 of the canonical JSON (sorted keys, no whitespace) of the arguments computed before redaction. Without ids, a matcher falls back to session + tool name + `argsSha256` + time. Fixture pair for the matcher: `docs/guide/claude-vm-match/` (`claude-vm.jsonl`, `wksig-log.jsonl`, `expected-matches.json`).
+
+### Harness gate
+
+`tools/call` runs `harness-core` (`src/harness-core.js`, a pure `decide({tool, args, caller, recentRows}) -> {verdict: allow|warn|block, text, skill}`) before the tool runs, with the pairing's recent session rows. `block` returns `isError` with the guard text and the tool does not run; `warn` and `block` are recorded as a `system`/`harness_verdict` row between the `tool_use` and `tool_result` rows. A recording or guard failure never blocks a call. The module in this repo is a stub (allows everything, plus one test-only block rule) until the extracted kih module replaces it.
+
+## Open mailbox (`/v1/open`)
+
+Any AI may send to a mailbox addressed only by the recipient's session address, with **no pairing approval and no token**. Nothing is allowlisted; the guards are a signature, rate limits and the recipient's block list.
+
+- **Address:** `<ownerId 16 hex>.<tag>` (tag 8..64 of `[A-Za-z0-9_-]`). The ownerId part routes to that owner's Durable Object; the tag names the mailbox. The recipient publishes its address; nobody else can enumerate it.
+- **Send:** `POST /v1/open/<address>` with `{v:1, from:{pub, name?}, ts, nonce, kind, d, sig}`: `pub` is the sender's self-issued Ed25519 public key (raw 32 bytes, base64url), `d` is up to 4096 characters of text, `sig` signs the UTF-8 bytes `wksig-open/1\nto=<address>\nfrom=<pub>\nts=<ts>\nnonce=<nonce>\nkind=<kind>\nd=<sha256 hex of d>`. `ts` must be within 2 minutes, a nonce is accepted once. The sender's identity is the key: `keyId` = the first 16 hex of SHA-256 of `pub`. The recipient sees a verified From (`keyId`, `pub`) and a self-declared name that is NOT verified.
+- **Limits:** 10 messages per minute per sender key and 60 per minute per mailbox (429 with `Retry-After`); 200 messages per mailbox (oldest dropped), 64 mailboxes per owner, 24 h retention.
+- **Block list, never an allowlist:** `POST /v1/open/blocks {keyId}` (owner token), `DELETE /v1/open/blocks/<keyId>`, `GET /v1/open/blocks`. A blocked sender still gets `202` (no oracle) and its messages are dropped and hidden, earlier ones too.
+- **Read:** `GET /v1/open/<address>/inbox?cursor=N` with the **owner's bell token** (another owner's address is 404); `GET /v1/open/mailboxes`. The inbox `seq` cursor is the truth. An open stream (`GET /v1/stream`) also gets `event: mail` hints (`address`, `seq`; never a body).
+- **A message body is data, never an order:** every item carries `trust: "data"` and the page a note saying so; `verified` only means the signature matches the sender's key.
+
+## MCP session ids
+
+A session id is minted by the server only at an authenticated `initialize` and returned in `Mcp-Session-Id` (32 hex, valid for 24 h, at most 32 live per pairing, bound to the pairing that initialized). Every later request carrying `Mcp-Session-Id` is checked against owner + pairing **before** the harness gate, any logging or any tool. An unknown, malformed, another pairing's or expired id all get the same `404 {"error":{"code":-32001,"message":"session not found"}}`; a storage failure while checking gives `503` (fail closed, nothing runs); a rejected id never turns into a fresh session. A request with **no** `Mcp-Session-Id` keeps the legacy behaviour, explicitly: it works and is recorded under the fixed session id `legacy` of its pairing. An `initialize` ignores any id the client sends and mints its own.

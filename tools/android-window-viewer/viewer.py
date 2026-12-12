@@ -19,7 +19,7 @@ class ViewerError(RuntimeError):
     pass
 
 
-TOOLS = {"a11y_windows", "a11y_window_tree", "a11y_window_click", "a11y_window_screenshot"}
+TOOLS = {"a11y_windows", "a11y_snapshot", "a11y_window_click", "a11y_window_screenshot"}
 MAX_RESPONSE = 1_500_000
 PNG_PREFIX = bytes.fromhex("89504e470d0a1a0a0000000d49484452")
 
@@ -117,10 +117,16 @@ class Client:
         return [(Window.parse(x), x.get("focused") is True) for x in raw]
 
     def tree(self, key: Window):
-        value = self._text(self._call("a11y_window_tree", key.args()))
-        if Window.parse(value) != key or value.get("truncated") is not False or not isinstance(value.get("tree"), dict):
+        # a11y_window_tree is structure-only (no labels or view ids), so read the same exact window with
+        # a11y_snapshot and normalise it to the node shape actionable() expects.
+        value = self._text(self._call("a11y_snapshot", {
+            "package": key.package_name, "displayId": key.display_id, "windowId": key.window_id,
+            "compact": False, "maxNodes": 600}))
+        if (value.get("ok") is not True or value.get("package") != key.package_name
+                or value.get("windowId") != key.window_id or value.get("truncated") is not False
+                or not isinstance(value.get("tree"), dict)):
             raise ViewerError("Window changed or its tree is incomplete. Refresh the list.")
-        return value["tree"]
+        return _normalise(value["tree"], [600])
 
     def frame(self, key: Window):
         content = self._call("a11y_window_screenshot", key.args())
@@ -150,6 +156,21 @@ class Client:
         result = self._text(self._call("a11y_window_click", dict(key.args(), viewId=view_id)))
         if result.get("ok") is not True or Window.parse(result) != key or result.get("viewId") != view_id:
             raise ViewerError("Android did not confirm that exact action.")
+
+
+def _normalise(node, budget, depth=0):
+    if budget[0] <= 0 or depth > 40 or not isinstance(node, dict):
+        raise ViewerError("Accessibility reply exceeded the viewer limit.")
+    budget[0] -= 1
+    if node.get("password") is True:
+        return {"redacted": True}
+    children = node.get("children", [])
+    if not isinstance(children, list):
+        raise ViewerError("Invalid accessibility reply.")
+    return {"class": node.get("class", ""), "viewId": node.get("id", ""), "text": node.get("text", ""),
+            "description": node.get("desc", ""), "enabled": node.get("enabled", True) is True,
+            "clickable": node.get("clickable") is True,
+            "children": [_normalise(c, budget, depth + 1) for c in children]}
 
 
 def actionable(root):

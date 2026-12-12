@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
+import android.view.accessibility.AccessibilityWindowInfo
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,7 +19,7 @@ object AppLaunchTools {
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("app_list", "List launchable apps (label, package)", JSONObject()),
-        Triple("app_launch", "Launch an app by exact package name, or by its visible label (case-insensitive, first match)", JSONObject()
+        Triple("app_launch", "Launch an app by exact package name or unique visible label; verify its foreground window", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
             .put("label", str("Visible app label to match when packageName is not given"))),
         Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras", JSONObject()
@@ -54,21 +55,47 @@ object AppLaunchTools {
     private fun launch(ctx: Context, packageName: String, label: String): String {
         val pkg = when {
             packageName.isNotBlank() -> packageName
-            label.isNotBlank() -> launchableApps(ctx).firstOrNull { it.first.equals(label, ignoreCase = true) }?.second
-                ?: launchableApps(ctx).firstOrNull { it.first.contains(label, ignoreCase = true) }?.second
-                ?: return JSONObject().put("ok", false).put("error", "no launchable app matches label: $label").toString()
-            else -> return JSONObject().put("ok", false).put("error", "give packageName or label").toString()
+            label.isNotBlank() -> launchableApps(ctx).filter { it.first.equals(label, ignoreCase = true) }
+                .map { it.second }.distinct().singleOrNull()
+                ?: return refused("app_label_not_unique", "supply an exact package name")
+            else -> return refused("invalid_target", "give packageName or label")
         }
-        Log.i("AppBotLaunch", "app_launch: $pkg")
+        if (!pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) || pkg.length > 250)
+            return refused("invalid_target", "supply an exact Android package name")
+        val svc = AppBotA11yService.instance
+            ?: return refused("accessibility_unavailable", "cannot verify the foreground window")
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
-            ?: return JSONObject().put("ok", false).put("error", "not launchable: $pkg").toString()
-        return try {
-            ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            JSONObject().put("ok", true).put("package", pkg).toString()
-        } catch (e: Exception) {
-            JSONObject().put("ok", false).put("error", "launch failed: ${e.message}").toString()
+            ?: return refused("not_launchable", "Android has no visible launcher activity for the package")
+        try {
+            // Only the normal OS launcher intent. No coordinate guess, URL, or access bypass.
+            svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            return refused("launch_rejected", "Android rejected the launcher request")
         }
+        val window = awaitVerifiedForeground(poll = { focusedWindow(svc, pkg) }, pause = { Thread.sleep(250) })
+            ?: return refused("foreground_unconfirmed", "launcher request was sent; no focused target window was observed", requested = true)
+        return JSONObject().put("ok", true).put("package", pkg).put("foregroundVerified", true)
+            .put("displayId", window.displayId).put("windowId", window.windowId).toString()
     }
+
+    private fun focusedWindow(svc: AppBotA11yService, pkg: String): ForegroundWindow? {
+        // The globally active root must belong to the target, not just a background window
+        // with per-display focus. Require Android's exact focused window to match that root.
+        if (AppBotA11yService.instance !== svc) return null
+        val root = svc.rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg && it.isVisibleToUser }
+            ?: return null
+        val matches = WindowInventory.displays(svc).flatMap { (display, windows) ->
+            windows.filter {
+                it.id == root.windowId && it.id >= 0 && it.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                    it.isFocused && it.root == root
+            }.map { ForegroundWindow(display, it.id) }
+        }
+        return matches.singleOrNull()
+    }
+
+    private fun refused(code: String, detail: String, requested: Boolean = false): String =
+        JSONObject().put("ok", false).put("error", code).put("detail", detail)
+            .put("launchRequested", requested).put("foregroundVerified", false).toString()
 
     private fun fireIntent(ctx: Context, action: String, data: String, extras: JSONObject?): String {
         if (action.isBlank()) return JSONObject().put("ok", false).put("error", "give an action").toString()

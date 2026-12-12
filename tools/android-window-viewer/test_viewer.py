@@ -38,16 +38,19 @@ class Handler(BaseHTTPRequestHandler):
         call = msg["params"]
         name, a = call["name"], call["arguments"]
         self.server.requests.append((name, a))
-        exact = all(a.get(k) == v for k, v in TARGET.args().items())
+        exact = (a.get("package") == TARGET.package_name and a.get("displayId") == TARGET.display_id
+                 and a.get("windowId") == TARGET.window_id) if name == "a11y_snapshot" else all(
+            a.get(k) == v for k, v in TARGET.args().items())
         error = False
         if name == "a11y_windows":
             content = [text({"windows": [dict(TARGET.args(), focused=False)]})]
         elif not exact or self.server.stale:
             error = True
             content = [text({"error": "target_not_exposed"})]
-        elif name == "a11y_window_tree":
-            node = dict(viewId=VIEW_ID, enabled=True, clickable=True, text=self.server.label)
-            content = [text(dict(TARGET.args(), truncated=False, tree={"children": [node]}))]
+        elif name == "a11y_snapshot":
+            node = {"id": VIEW_ID, "clickable": True, "text": self.server.label}
+            content = [text({"ok": True, "package": TARGET.package_name, "windowId": TARGET.window_id,
+                             "truncated": False, "tree": {"ref": "0", "children": [node]}})]
         elif name == "a11y_window_click":
             self.server.clicked += 1
             content = [text(dict(TARGET.args(), ok=True, viewId=a["viewId"]))]
