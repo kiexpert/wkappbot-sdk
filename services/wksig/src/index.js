@@ -1,4 +1,6 @@
 import { ChannelCore, CHANNEL_RE, PEER_RE, IDLE_MS, windowAllow } from "./core.js";
+import { Owner } from "./bell.js";
+import { bellFetch } from "./bell-http.js";
 
 const IP_CONNECT_LIMIT = { limit: 30, windowMs: 60_000 };
 
@@ -42,6 +44,48 @@ export class IpLimiter {
   }
 }
 
+// The notification bell: one Durable Object per ownerId (the DO is single-threaded: every request and alarm is serialized).
+// Wake adapters send a hint only (eventId), never a body. The PR-comment adapter needs BELL_WAKE_PAT (a fine-grained token that can
+// comment on the wake repo only); without it the wake route is recorded as no_adapter and the receiver polls.
+export class OwnerBell {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    const adapters = {
+      async wake(kind, event, recipient, key) {
+        if (kind !== "pr_comment" || !env.BELL_WAKE_PAT) return null;
+        const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(recipient?.wake || "");
+        if (!m) return null;
+        const r = await fetch(`https://api.github.com/repos/${m[1]}/${m[2]}/issues/${m[3]}/comments`, {
+          method: "POST", headers: { authorization: `Bearer ${env.BELL_WAKE_PAT}`, "user-agent": "wksig-bell", accept: "application/vnd.github+json" },
+          body: JSON.stringify({ body: `bell eventId=${event.eventId}` }),
+        });
+        if (!r.ok) throw new Error("wake_http_" + r.status);
+        return { receiptId: String((await r.json()).id) };
+      },
+    };
+    this.core = new Owner(ctx.storage, { adapters, setAlarm: ms => ctx.storage.setAlarm(ms) });
+  }
+  async fetch(request) {
+    const a = await request.json();
+    const now = Date.now();
+    const c = this.core;
+    let r;
+    switch (a.op) {
+      case "create": r = await c.createPairing(a.label, now); break;
+      case "auth": r = { ok: await c.authenticate(a.pairingId, a.secret) }; break;
+      case "revoke": r = await c.revoke(a.pairingId, now); break;
+      case "recipients": r = await c.recipients(a.me, now); break;
+      case "send": r = await c.send(a.me, a.body, now); break;
+      case "inbox": r = await c.inbox(a.me, a.q || {}, now); break;
+      case "ack": r = await c.ack(a.me, a.eventId, now); break;
+      case "event": r = await c.getEvent(a.me, a.eventId, now); break;
+      default: r = { status: 400, body: { error: "bad_op" } };
+    }
+    return Response.json(r);
+  }
+  async alarm() { await this.core.alarm(Date.now()); }
+}
+
 async function ipKey(request) {
   const ip = request.headers.get("cf-connecting-ip") || "unknown";
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("wksig-ip:" + ip));
@@ -52,6 +96,8 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return Response.json({ wksig: true });
+    const bell = await bellFetch(request, env);
+    if (bell) return bell;
     const m = /^\/c\/([0-9a-f]{32})$/.exec(url.pathname);
     if (!m || !CHANNEL_RE.test(m[1])) return new Response("Not found", { status: 404 });
     if (!PEER_RE.test(url.searchParams.get("peer") || "")) return new Response("bad peer", { status: 400 });
