@@ -329,13 +329,30 @@ class McpServer : Service() {
                 respond(writer, 401, "", headers = challenge)
                 return
             }
+            // MCP session ids are server-minted at an authenticated initialize and checked against THIS caller before anything else runs (McpSessionIds).
+            val owner = SessionLog.ownerKey(presented!!)
+            val isInitialize = runCatching { JSONObject(requestBody).optString("method") == "initialize" }.getOrDefault(false)
+            val presentedSession = headers["mcp-session-id"]
+            var sessionForCall: String? = null
+            var mintedSession: String? = null
+            if (isInitialize) {
+                mintedSession = sessionIds.open(owner) // a client-supplied id on initialize is ignored
+                sessionForCall = mintedSession
+            } else if (presentedSession != null) {
+                val ok = try { sessionIds.check(owner, presentedSession) } catch (_: Throwable) {
+                    respond(writer, 503, McpSessionIds.UNAVAILABLE_BODY, "application/json"); return
+                }
+                if (!ok) { respond(writer, 404, McpSessionIds.NOT_FOUND_BODY, "application/json"); return }
+                sessionForCall = presentedSession
+            }
             // Which app is calling: the owner of this loopback connection, when the OS lets us read it (else clientInfo alone names it).
             val callerUid = runCatching { CallerResolver.resolveUid(c.port, PORT) }.getOrNull()
             val callerPackage = callerUid?.let { CallerResolver.packageFor(this, it) }
             val reply = dispatch(requestBody, presented!!,
                 ownerGitOAuth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev",
-                publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = headers["mcp-session-id"])
-            if (reply == null) respond(writer, 202, "") else respond(writer, 200, reply.toString(), "application/json")
+                publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = sessionForCall)
+            val sessionHeaders = mintedSession?.let { mapOf("Mcp-Session-Id" to it) } ?: emptyMap()
+            if (reply == null) respond(writer, 202, "", headers = sessionHeaders) else respond(writer, 200, reply.toString(), "application/json", sessionHeaders)
         }
     }
 
@@ -386,8 +403,10 @@ class McpServer : Service() {
         }
     }
 
+    private val sessionIds = McpSessionIds()
+
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {
-        val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; else -> "Not Found" }
+        val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; 503 -> "Service Unavailable"; else -> "Not Found" }
         val bytes = body.toByteArray(Charsets.UTF_8)
         w.write("HTTP/1.1 $code $reason\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n")
         for ((name, value) in headers) w.write("$name: $value\r\n")
@@ -492,6 +511,7 @@ class McpServer : Service() {
                 val params = req.optJSONObject("params") ?: JSONObject()
                 val name = params.optString("name")
                 val args = params.optJSONObject("arguments") ?: JSONObject()
+                val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
                 val rawArgs = args.opt("args")
@@ -502,6 +522,7 @@ class McpServer : Service() {
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
                     else callTool(name, args, ownerGitOAuth, SessionLog.ownerKey(token))
+                if (budget != null) OutputBudget.apply(budget, r) { CoreHost.budget(applicationContext, it) }
                 lastToolCallError = if (r.optBoolean("isError", false)) {
                     r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
                 } else null
@@ -517,10 +538,10 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status")
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
-                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME))
+                .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status"))
         fun guardedTypeTool() = tool("a11y_type", "Set text on one editable node. Pass `ref` from a11y_snapshot, or an exact target (resource ID or content description) with packageName and windowId from a fresh inspection. If several nodes match, nothing is written: pass `ref` instead.", JSONObject()
             .put("text", JSONObject().put("type", "string"))
             .put("target", JSONObject().put("type", "string"))
@@ -546,6 +567,7 @@ class McpServer : Service() {
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
             if (guardIndex == null) arr.put(guardedTypeTool()) else arr.put(guardIndex, guardedTypeTool())
+            if ("core_status" !in have) arr.put(tool("core_status", "Report the active Android runtime version and origin"))
             BrowserTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             // Host-owned read-only tools the signed core does not know yet.
             (StorageTools.TOOLS.filter { it.first == "saf_stat" } + KakaoTools.TOOLS).filter { it.first !in have }
@@ -556,10 +578,12 @@ class McpServer : Service() {
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SessionTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             A11yLlmTools.extendSchemas(arr)
+            OutputBudget.extendSchemas(arr)
             A11yLlmTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) }
             return AiNotificationTools.addTools(arr)
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
+            .put(tool("core_status", "Report the active Android runtime version and origin"))
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -622,6 +646,8 @@ class McpServer : Service() {
     }
 
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String): JSONObject {
+        // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
+        if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
         if (name == "a11y_windows") {
             if (a.length() != 0) return textResult("a11y_windows takes no arguments", true)
             return windowInventoryResult()
@@ -711,7 +737,8 @@ class McpServer : Service() {
             if (argv == listOf("version") || argv == listOf("--version")) {
                 val version = CoreCommandGate.readVersion(applicationContext)
                     ?: return textResult("Unable to read the guarded core version.", true)
-                return textResult("appbot-android ${DeviceChecks.appVersionName(this)}; core $version", false)
+                return textResult("appbot-android ${DeviceChecks.appVersionName(this)}; core $version " +
+                    "(host API ${CoreHost.status(applicationContext).getInt("hostApi")})", false)
             }
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
@@ -916,10 +943,6 @@ class McpServer : Service() {
             return fileCliResult(verb, argv)
         }
         if (head == "help") return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
-        if (head == "version") return textResult(
-            "appbot-android ${DeviceChecks.appVersionName(this)}; core " +
-                CoreHost.status(applicationContext).let { "${it.optString("coreVersion", "none")} (host API ${it.optInt("hostApi")})" },
-            false)
         val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)

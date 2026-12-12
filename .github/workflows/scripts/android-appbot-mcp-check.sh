@@ -621,8 +621,9 @@ for n in ET.fromstring(sys.stdin.read()).iter("node"):
 done
 [ -n "$UI_CORE_VERSION" ] || { echo "FAIL: Settings did not render the running core without a button"; exit 1; }
 MCP_CORE_VERSION="$(mcp_tool core_status '{}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
+# the CLI line may end with " (host API N)"
 MCP_CLI_VERSION="$(mcp_tool wkappbot_cli '{"args":["version"]}')"
-[ "$MCP_CORE_VERSION" = "$UI_CORE_VERSION" ] && [[ "$MCP_CLI_VERSION" == *"; core $UI_CORE_VERSION" ]] || {
+[ "$MCP_CORE_VERSION" = "$UI_CORE_VERSION" ] && [[ "$MCP_CLI_VERSION" == *"; core $UI_CORE_VERSION"* ]] || {
   echo "FAIL: Settings and authenticated MCP disagree about the running core"; exit 1;
 }
 echo "PASS: Settings, core_status, and guarded MCP version agree: $UI_CORE_VERSION"
@@ -1003,6 +1004,38 @@ MISSING="$(as_token2 session_read '{"client":"unknown","file":"no-such-session.j
 [ "$FOREIGN" = "$MISSING" ] && printf '%s' "$FOREIGN" | grep -q '"error":"not_found"' || { echo "FAIL: a foreign session file did not answer like a missing one: $FOREIGN"; exit 1; }
 mcp_tool session_read "$OWN_FIRST" | grep -q '"ok":true' || { echo "FAIL: the owner can no longer read its own session file"; exit 1; }
 echo "PASS: session_list and session_read are scoped to the authenticated caller (a foreign file reads as not_found)"
+
+# MCP session ids are issued by the phone's server only (Dot spec wksig#76 7652807976, same rules as the Worker gateway).
+msess() { # msess <token> <session-id-or-empty> <json body> -> "<http code> <body>"; id header omitted when empty
+  local hdr=(); [ -n "$2" ] && hdr=(-H "Mcp-Session-Id: $2")
+  curl -s -o /tmp/msess-body -w '%{http_code}' -X POST -H "Authorization: Bearer $1" -H 'Content-Type: application/json' "${hdr[@]}" --data "$3" "$URL" | tr -d '\n'
+  printf ' %s' "$(cat /tmp/msess-body)"
+}
+INIT_BODY2='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"session-proof","version":"1"}}}'
+curl -s -D /tmp/msess-hdr -o /dev/null -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$INIT_BODY2" "$URL"
+SID1="$(tr -d '\r' < /tmp/msess-hdr | sed -n 's/^[Mm]cp-[Ss]ession-[Ii]d: //p')"
+printf '%s' "$SID1" | grep -Eq '^[0-9a-f]{32}$' || { echo "FAIL: initialize did not mint a 32-hex Mcp-Session-Id (got '$SID1')"; exit 1; }
+# a client-supplied id on initialize is ignored: the server mints its own
+curl -s -D /tmp/msess-hdr -o /dev/null -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Mcp-Session-Id: 00000000000000000000000000000000' --data "$INIT_BODY2" "$URL"
+SID2="$(tr -d '\r' < /tmp/msess-hdr | sed -n 's/^[Mm]cp-[Ss]ession-[Ii]d: //p')"
+[ -n "$SID2" ] && [ "$SID2" != "00000000000000000000000000000000" ] && [ "$SID2" != "$SID1" ] || { echo "FAIL: initialize honoured a client-supplied session id ('$SID2')"; exit 1; }
+LIST_BODY='{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+OKR="$(msess "$TOKEN" "$SID1" "$LIST_BODY")"
+[ "${OKR%% *}" = "200" ] || { echo "FAIL: a minted session id was refused: $OKR"; exit 1; }
+NOBODY="$(msess "$TOKEN" "" "$LIST_BODY")"
+[ "${NOBODY%% *}" = "200" ] || { echo "FAIL: the legacy no-header request was refused: $NOBODY"; exit 1; }
+# forged, malformed and cross-caller ids: ONE indistinguishable not-found answer, and the tool never runs (a harness test-block would answer differently)
+BLOCK_BODY='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"speak","arguments":{"text":"must not run","__harness_test_block":true}}}'
+FORGED="$(msess "$TOKEN" "ffffffffffffffffffffffffffffffff" "$BLOCK_BODY")"
+MALFORMED="$(msess "$TOKEN" "../../x" "$BLOCK_BODY")"
+CROSS="$(msess "$TOKEN2" "$SID1" "$BLOCK_BODY")"
+for r in "$FORGED" "$MALFORMED" "$CROSS"; do
+  [ "${r%% *}" = "404" ] || { echo "FAIL: a rejected session id did not answer 404: $r"; exit 1; }
+done
+[ "$FORGED" = "$MALFORMED" ] && [ "$FORGED" = "$CROSS" ] || { echo "FAIL: rejected ids are distinguishable: [$FORGED] [$MALFORMED] [$CROSS]"; exit 1; }
+printf '%s' "$FORGED" | grep -q '"code":-32001' || { echo "FAIL: not-found body lacks -32001: $FORGED"; exit 1; }
+printf '%s' "$FORGED" | grep -q 'harness' && { echo "FAIL: a forged id reached the harness gate"; exit 1; }
+echo "PASS: MCP session ids are server-minted at initialize, a client id on initialize is ignored, forged/malformed/cross-caller ids all get the same 404 before the harness, no header stays legacy"
 
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
@@ -1446,9 +1479,48 @@ assert calls >= 7, ("a 700 KB file needs several 100 KB pages", calls)
 assert hashlib.sha256(got).hexdigest() == hashlib.sha256(want).hexdigest(), (len(got), len(want))
 first = call({"label": "documents", "path": "saf-big.txt"})
 assert first["truncated"] is True and len(first["text"].encode()) <= 262144 and first["nextOffset"] == len(first["text"].encode()), first
-print("saf_read pages: %d chunks, %d bytes, sha256 equal to the pushed file" % (calls, len(got)))
+raw = b""; cursor = 0; page_calls = 0
+while True:
+    page = call({"label": "documents", "path": "saf-big.txt", "offset": cursor})
+    kept = page["text"].encode("utf-8")
+    assert page["ok"] and page["offset"] == cursor and page["nextOffset"] == cursor + len(kept)
+    assert kept and not page.get("preview")
+    raw += kept; cursor = page["nextOffset"]; page_calls += 1
+    if not page["truncated"]: break
+    assert page_calls < 10, "offset-only cursor did not progress"
+assert hashlib.sha256(raw).digest() == hashlib.sha256(want).digest()
+print("saf_read pages: %d explicit / %d offset-only chunks, %d bytes, sha256 equal to pushed file" % (calls, page_calls, len(got)))
 PYBIG
 echo "PASS: saf_read offset/length reads a whole 700 KB file in odd-sized chunks without splitting a character"
+
+# Output budget (owner order): every read tool result is bounded by the core's output stage; keep terms survive, the cut is marked.
+BUD_SAF="$(mcp_tool saf_read '{"label":"documents","path":"saf-big.txt","budget":1000,"keep":["end"]}')"
+BUD_DEF="$(mcp_tool a11y_tree '{}')"
+BUD_TREE="$(mcp_tool a11y_tree '{"budget":1000}')"
+BUD_FULL="$(mcp_tool a11y_tree '{"budget":60000}')"
+SAF_BIG_JSON="$BUD_SAF" TREE_DEF_TEXT="$BUD_DEF" TREE_JSON="$BUD_TREE" TREE_FULL_JSON="$BUD_FULL" python3 - <<'PYBUD'
+import json, os
+def text(env):
+    # mcp_tool already unwrapped the JSON-RPC result's first text block.
+    return os.environ[env]
+ALLOW = 240
+saf = text("SAF_BIG_JSON")
+assert len(saf.encode()) <= 1000 + ALLOW, ("saf_read budget 1000 returned", len(saf.encode()))
+o = json.loads(saf)  # a JSON result stays JSON
+assert "_budget" in o and o["_budget"]["cut"]["strings"] >= 1, o
+assert "end" in o["text"], "keep term lost"
+assert o["preview"] is True and o["truncated"] is True and "nextOffset" not in o
+d = text("TREE_DEF_TEXT")
+assert len(d.encode()) <= 6000 + ALLOW, ("default budget 6000 not applied", len(d.encode()))
+tree = text("TREE_JSON")
+assert len(tree.encode()) <= 1000 + ALLOW, ("a11y_tree budget 1000 returned", len(tree.encode()))
+full = text("TREE_FULL_JSON")
+print("budget: saf_read %dB (limit 1000), a11y_tree default %dB (limit 6000), a11y_tree %dB (limit 1000) vs full %dB" % (len(saf.encode()), len(d.encode()), len(tree.encode()), len(full.encode())))
+assert len(full.encode()) >= len(tree.encode())
+if len(full.encode()) > 1000 + ALLOW:
+    assert "dropped" in tree or "_budget" in tree or "budget" in tree, "a11y_tree was cut without a marker"
+PYBUD
+echo "PASS: read tools honour budget (1000 and the 6000 default), keep terms survive, a cut is marked and JSON stays JSON"
 PERM_OUT="$(mcp_tool perm_status '{}')"
 printf '%s' "$PERM_OUT" | grep -q '"notifications"' || { echo "FAIL: perm_status lacks notifications: $PERM_OUT"; exit 1; }
 echo "PASS: perm_status lists runtime permissions"

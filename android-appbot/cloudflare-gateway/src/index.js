@@ -279,6 +279,10 @@ export class DeviceConnection {
           if (typeof reply.headers?.[header] === "string")
             outgoing.set(header, reply.headers[header]);
         }
+        const issued = reply.headers?.["mcp-session-id"];
+        if (status === 200 && payload.method === "POST" && typeof payload.path === "string" && payload.path.split("?", 1)[0] === "/mcp" &&
+            typeof payload.headers?.authorization === "string" && typeof issued === "string" &&
+            /^[0-9a-f]{32}$/.test(issued)) outgoing.set("Mcp-Session-Id", issued);
         outgoing.set("Cache-Control", "no-store");
         resolve(new Response(typeof reply.body === "string" ? reply.body : "", {
           status, headers: outgoing

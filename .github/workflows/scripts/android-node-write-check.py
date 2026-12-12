@@ -92,6 +92,10 @@ assert find("QA unique editor")[0]["text"] == "seed unique"
 expect("VERIFIED", base)
 expect_readback("QA unique editor", "fixture verified")
 expect_ask_for_ref({"args": ["a11y", "type", "legacy", "QA duplicate editor"]}, "wkappbot_cli")
+# the legacy undirected CLI form types the REAL text into the unique match (it must never clear the field or type an empty string)
+legacy = call("wkappbot_cli", {"args": ["a11y", "type", "legacy typed", "QA unique editor"]})
+assert legacy["isError"] is False, legacy
+expect_readback("QA unique editor", "legacy typed")
 expect("VERIFIED", {"args": ["a11y", "type", "again via CLI", "QA unique editor",
                              base["packageName"], str(base["windowId"])]}, "wkappbot_cli")
 expect_readback("QA unique editor", "again via CLI")
