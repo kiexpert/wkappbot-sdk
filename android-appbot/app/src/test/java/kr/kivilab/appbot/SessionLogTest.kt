@@ -12,7 +12,7 @@ class SessionLogTest {
     private lateinit var root: File
     private var t = 1_800_000_000_000L
     @Before fun setUp() { root = Files.createTempDirectory("sessions").toFile() }
-    private fun log(max: Long = 5L * 1024 * 1024) = SessionLog(root, "0.1.0", max) { t += 1000; t }
+    private fun log(max: Long = 5L * 1024 * 1024) = SessionLog(root, "0.1.0", max, clock = { t += 1000; t })
     private val claudeA = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234)
     private val gpt = Caller("openai-mcp", "9.0", "com.openai.chatgpt", 10567)
     private fun rows(f: File) = f.readLines().filter { it.isNotBlank() }.map { JSONObject(it) }
