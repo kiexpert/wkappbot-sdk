@@ -81,11 +81,11 @@ jobs:
           $o | Where-Object { $_ -match '^(CASE|RESULT|TABLE|STEP|BUDGET|\||pipe |stale pipe|REFERENCE|FIRST MISMATCH|large reply|killed eye|BUILD)' } | ForEach-Object { Write-Host $_ }
           if ($LASTEXITCODE -ne 0) { exit 1 }
   unix:
-    # dispatch: the ref in core_ref; a push to this branch runs WKAppBot PR 273's head (f204329e, libc P/Invoke eye client + FNV-1a socket name) through the core's own eye-headless-stress.py and scripts/qa/eye-pipe-timing.sh
+    # dispatch: the ref in core_ref; a push to this branch runs WKAppBot PR 273's head (5e10b630, libc P/Invoke eye client + FNV-1a socket name) through the core's own eye-headless-stress.py and scripts/qa/eye-pipe-timing.sh
     strategy:
       fail-fast: false
       matrix:
-        ref: ${{ fromJSON(inputs.core_ref && format('["{0}"]', inputs.core_ref) || '["f204329eb97e7f275f5eefd1a52a702881db8268"]') }}
+        ref: ${{ fromJSON(inputs.core_ref && format('["{0}"]', inputs.core_ref) || '["5e10b63049e97bf768ea11be1bc7ade58a50ebfd"]') }}
         os: [macos-latest, ubuntu-latest]
         include:
           - { os: macos-latest, rid: osx-arm64 }
