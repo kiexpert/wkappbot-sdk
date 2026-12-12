@@ -81,13 +81,24 @@ jobs:
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT)|route|fallback|launcher absent' } | ForEach-Object { Write-Host ('C ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
           Write-Host "C rc=$rc"
   warmpool261:
-    name: PR 261 warm core pool (W1-W4, pool 2 and control pool 0)
+    name: PR 261 warm core pool (W1-W4, pool 2, control pool 0, three-arm hand-off bench)
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
-      - name: WKAppBot 261 head c293fa99 (plain git, token masked)
+      - name: SDK main (arm 1 launcher source)
+        uses: actions/checkout@v4
+        with: { ref: main, path: sdk-arm1, fetch-depth: 0, persist-credentials: false }
+      - name: Merge PR 867 into arm 1 and print the exact shas
+        shell: bash
+        working-directory: sdk-arm1
+        run: |
+          git config user.email relay@example.invalid && git config user.name relay
+          git fetch -q origin fix/eye-pipe-silent-server-1211b
+          git merge --no-edit -q FETCH_HEAD
+          echo "ARM1 launcher: SDK main $(git rev-parse --short=10 HEAD^1) + PR 867 $(git rev-parse --short=10 HEAD^2) = $(git rev-parse --short=10 HEAD)"
+      - name: WKAppBot 261 head a63ad0d8 (plain git, token masked)
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
@@ -96,7 +107,7 @@ jobs:
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
-          git fetch -q origin c293fa99dfab6f0c372ffcd113e20083da281a37 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git fetch -q origin a63ad0d8037daadd89f8d7af4de3e0c65ba74184 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
       - name: Publish once, second core = the same core plus one trailing zero byte
         shell: pwsh
         run: |
@@ -122,4 +133,21 @@ jobs:
           $rc = $LASTEXITCODE
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|TIMING|W[1-4])' } | ForEach-Object { Write-Host ('POOL0 ' + ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
           Write-Host "POOL0 rc=$rc (the contrast: pool off)"
+          exit 0
+      - name: Build the two launchers for the bench (arm 1 = SDK main + 867, new = this repo's launcher at the 261 head)
+        shell: pwsh
+        run: |
+          dotnet publish sdk-arm1/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o launcher-main *> build-lm.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher main+867: FAIL'; exit 1 }
+          dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o launcher-new *> build-ln.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher 261: FAIL'; exit 1 }
+          foreach ($d in 'launcher-main','launcher-new') { Copy-Item out/head/wkappbot-core.exe "$d/wkappbot-core.exe" -Force }
+          Write-Host 'BUILD launchers: PASS'
+      - name: warm-handoff-bench.ps1 (table, PASS/FAIL, RESULT)
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/warm-handoff-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -LauncherMain (Resolve-Path launcher-main/wkappbot.exe).Path -LauncherNew (Resolve-Path launcher-new/wkappbot.exe).Path -Calls 20 *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|TIMING)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
+          Write-Host "BENCH rc=$rc"
           exit 0
