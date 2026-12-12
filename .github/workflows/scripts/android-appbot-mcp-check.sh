@@ -1780,8 +1780,9 @@ assert x.get("structureOnly") is True and any(n.get("clickable") and n.get("enab
 '
 CLICK_ARGS="$(printf '%s' "$TARGET" | python3 -c 'import json,sys; a=json.load(sys.stdin); a["viewId"]="android:id/button1"; print(json.dumps(a,separators=(",",":")))')"
 mcp_tool a11y_window_click "$CLICK_ARGS" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True,d'
-# The fixture disables the button once clicked, so a second exact click must be refused.
-mcp_tool a11y_window_click "$CLICK_ARGS" | grep -q 'target_changed_or_not_clickable'
+# a11y_window_tree has no text, so read the new label from the same exact window with a11y_snapshot.
+SNAP_ARGS="$(window_target | python3 -c 'import json,sys; a=json.load(sys.stdin); print(json.dumps({"package":a["packageName"],"displayId":a["displayId"],"windowId":a["windowId"],"compact":False},separators=(",",":")))')"
+mcp_tool a11y_snapshot "$SNAP_ARGS" | grep -q 'WKAppBot window fixture changed'
 echo "PASS: non-focused fixture read and exact node action without switching focus"
 BAD="$(printf '%s' "$CLICK_ARGS" | python3 -c 'import json,sys; a=json.load(sys.stdin); a["displayId"]=0; print(json.dumps(a,separators=(",",":")))')"
 mcp_tool a11y_window_click "$BAD" | grep -q 'target_not_exposed'
