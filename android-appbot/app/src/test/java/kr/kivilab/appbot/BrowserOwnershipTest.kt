@@ -39,6 +39,22 @@ class BrowserOwnershipTest {
         assertTrue(o.releaseTouchOnAppSwitch())
     }
 
+    @Test fun appSwitchReleasesOrdinaryOwnershipAcrossNumberedTabsButKeepsExplicitHandoff() {
+        val sdk = BrowserOwnership()
+        val tab2 = BrowserOwnership()
+        val tab9 = BrowserOwnership()
+        sdk.takeOver("verify", explicit = true)
+        tab2.takeOver("ordinary tap")
+        tab9.takeOver("ordinary tap")
+        val stale = tab9.epoch
+        assertTrue(BrowserOwnership.releaseTouchesOnAppSwitch(listOf(sdk, tab2, tab9)))
+        assertEquals("verify", sdk.ownerReason)
+        assertNull(tab2.ownerReason)
+        assertNull(tab9.ownerReason)
+        assertFalse(tab9.accepts(stale))
+        assertFalse(BrowserOwnership.releaseTouchesOnAppSwitch(listOf(sdk, tab2, tab9)))
+    }
+
     @Test fun touchingTabResumesButDiscardsPreHandoffCallbacks() {
         val o = BrowserOwnership()
         val preTouch = o.epoch

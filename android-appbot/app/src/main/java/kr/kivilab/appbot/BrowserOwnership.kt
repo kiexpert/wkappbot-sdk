@@ -28,4 +28,13 @@ internal class BrowserOwnership {
     fun releaseTouchOnAppSwitch(): Boolean = !explicitHandoff && resumeAgent()
 
     fun accepts(startedAt: Long): Boolean = ownerReason == null && epoch == startedAt
+
+    companion object {
+        /** Clear ordinary ownership across the app without skipping later tabs or explicit handoffs. */
+        fun releaseTouchesOnAppSwitch(owners: Iterable<BrowserOwnership>): Boolean {
+            var changed = false
+            for (owner in owners) if (owner.releaseTouchOnAppSwitch()) changed = true
+            return changed
+        }
+    }
 }
