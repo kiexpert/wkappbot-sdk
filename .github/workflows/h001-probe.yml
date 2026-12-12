@@ -1,5 +1,5 @@
 name: h001-probe
-# Relay measurement on windows-latest for the kih intent-lock-h001 parity mismatch (read-only, no change requested); second run reads the owners shape.
+# Relay measurement on windows-latest for the kih intent-lock-h001 parity mismatch (read-only, no change requested); probe-only run (the driver lines were already delivered; the driver itself takes ~10 min on the runner).
 # Plain git with the PAT masked and never persisted. Only RESULT/MISMATCH/DETAIL lines and the probe's printed fields are shown.
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: kih main (plain git, token masked, never persisted)
         shell: bash
@@ -29,17 +29,6 @@ jobs:
           echo "KIH main: $(git rev-parse --short=10 HEAD)"
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - name: parity driver, intent-lock alone (RESULT/MISMATCH/DETAIL lines only)
-        shell: bash
-        working-directory: kih
-        env:
-          WKJS_PARITY_VERBOSE: '1'
-          WKJS_PS_HOST: pwsh
-        run: |
-          out=$(node tools/wkjs/parity.js --guard intent-lock --against-ps1 --ps-host pwsh --event pre 2>&1 || true)
-          kept=$(printf '%s\n' "$out" | grep -E '^(RESULT|MISMATCH|DETAIL)' | sed -E 's#[A-Za-z]:[\\/][^ ]*#<path>#g' | cut -c1-600)
-          printf '%s\n' "$kept"
-          echo "KEPT $(printf '%s\n' "$kept" | grep -c .) lines, $(printf '%s' "$kept" | wc -c) chars; last line: $(printf '%s\n' "$kept" | tail -1 | cut -c1-200)"
       - name: how pwsh reads corpus line 152 (id, PS version, timestamp type, string cast, owner count)
         shell: pwsh
         working-directory: kih
