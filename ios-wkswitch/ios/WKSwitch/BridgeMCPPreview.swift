@@ -30,7 +30,10 @@ struct BridgeMCPPreview {
               let frame = try? JSONDecoder().decode(Frame.self, from: data),
               frame.type == "http_request", UUID(uuidString: frame.id) != nil else { return nil }
 
-        func send(_ status: Int, _ object: [String: Any]) -> Data? {
+        func send(_ status: Int, _ object: [String: Any]? = nil) -> Data? {
+            guard let object else {
+                return try? JSONEncoder().encode(Reply(id: frame.id, status: status, body: ""))
+            }
             guard let body = try? JSONSerialization.data(withJSONObject: object),
                   body.count <= maxBodyBytes else { return nil }
             return try? JSONEncoder().encode(Reply(id: frame.id, status: status,
@@ -39,14 +42,18 @@ struct BridgeMCPPreview {
 
         guard frame.path == "/mcp", frame.method == "POST" else { return send(404, ["error": "not_found"]) }
         guard frame.body.utf8.count <= maxBodyBytes else { return send(413, ["error": "body_too_large"]) }
-        guard let auth = frame.headers["authorization"], authorize(auth) else {
+        let authHeaders = frame.headers.filter { $0.key.lowercased() == "authorization" }
+        // A duplicate with different casing is ambiguous, not a choice of credential.
+        guard authHeaders.count == 1, let auth = authHeaders.values.first, authorize(auth) else {
             return send(401, ["error": "unauthorized"])
         }
         guard let req = (try? JSONSerialization.jsonObject(with: Data(frame.body.utf8))) as? [String: Any],
               req["jsonrpc"] as? String == "2.0", let method = req["method"] as? String else {
             return send(400, ["error": "invalid_request"])
         }
-        guard let id = req["id"], id is NSNumber || id is String else {
+        // Notifications are accepted without dispatch or a JSON response.
+        guard let id = req["id"] else { return send(202) }
+        guard id is NSNumber || id is String else {
             return send(400, ["error": "request_id_required"])
         }
         let result: [String: Any]
