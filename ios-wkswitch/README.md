@@ -36,3 +36,18 @@ macOS 러너의 iPhone 시뮬레이터에서 XCUITest가 실제 설정 앱을 �
 설정 화면 아래의 **WKAppBot 파일**에서 시스템 파일 선택기를 통해 파일 한 개 또는 폴더를 선택합니다. 선택한 폴더에서는 하위 폴더와 일반 파일을 열 수 있습니다. UTF-8 텍스트는 미리 볼 수 있고, 지원 범위 내 파일은 시스템 파일 앱에서 복사본으로 저장합니다. 이 버전의 제한은 파일당 4 MiB, 폴더 화면당 500개입니다. 원본 수정·삭제, 백그라운드 접근, 서버 업로드는 하지 않습니다. 접근 권한은 세션 동안만 쓰며 **접근 해제**나 화면 닫기로 버립니다. iCloud나 다른 파일 제공자의 동작은 실기에서 추가 검증이 필요합니다.
 
 SwiftUI 설정·파일 화면은 VoiceOver용 버튼 설명과 상태 안내를 제공합니다. 다른 앱의 화면 읽기/접근성 트리나 내부 파일에 WKAppBot이 직접 접근하는 기능은 없으며, 앱 바깥 조작은 기존 BLE 스위치와 iOS의 스위치 제어가 맡습니다. 시뮬레이터 파일 UI 테스트는 앱이 만든 테스트 폴더를 사용하므로 실제 외부 파일 제공자의 권한 부여를 검증하지 않습니다.
+
+### Device Bridge compatibility milestone
+
+The simulator workflow also compiles a Foundation-only MCP frame codec and runs
+an isolated, two-seat synthetic exchange. It checks `initialize`, `ping`, empty
+`tools/list`, a wrong-seat refusal, and request byte limits. The codec opens no
+socket, stores no credential, and exposes no phone-control or document tools.
+
+The existing Android production bridge still has a single fixed device socket:
+opening another authenticated socket replaces that phone. Before enabling iPhone
+there, route credentials and sockets by device, bind the OAuth grant and each
+request to that device, then prove Android and iPhone can remain online
+simultaneously. Keep credentials in Keychain, keep explicit owner authorization,
+and never permit iOS background operation or Files access on the strength of a
+successful handshake alone.

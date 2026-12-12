@@ -55,6 +55,8 @@ jobs:
         run: |
           swiftc ios-wkswitch/ios/WKSwitch/Mapping.swift ios-wkswitch/tests/MappingCheck.swift -o /tmp/wkswitch-mapping
           /tmp/wkswitch-mapping
+          swiftc ios-wkswitch/ios/WKSwitch/BridgeMCPPreview.swift ios-wkswitch/tests/BridgeMCPPreviewCheck.swift -o /tmp/wkswitch-bridge-preview
+          /tmp/wkswitch-bridge-preview
           command -v xcodegen >/dev/null || brew install xcodegen
           cd ios-wkswitch/ios
           xcodegen generate
