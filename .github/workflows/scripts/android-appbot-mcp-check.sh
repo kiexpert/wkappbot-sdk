@@ -1967,7 +1967,7 @@ echo "PASS: speak answers a finished speech or a structured engine error, refuse
 SES_LIST="$(mcp_tool session_list '{}')"
 echo "session_list -> $(printf '%s' "$SES_LIST" | head -c 400)"
 printf '%s' "$SES_LIST" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and len(d["sessions"])>=1, d' "session_list found no recorded caller session"
-SES_FIRST="$(printf '%s' "$SES_LIST" | python3 -c 'import json,sys; d=json.load(sys.stdin)["sessions"]; print("sessions: "+", ".join("%s/%s=%dB" % (x["client"], x["file"][:8], x["bytes"]) for x in d), file=sys.stderr); c=[x for x in d if x["client"]=="unknown"] or d; s=max(c, key=lambda x: x["modifiedAt"]); print(s["client"]+" "+s["file"])')"
+SES_FIRST="$(printf '%s' "$SES_LIST" | python3 -c 'import json,sys; d=json.load(sys.stdin)["sessions"]; print("sessions: "+", ".join("%s/%s=%dB" % (x["client"], x["file"][:8], x["bytes"]) for x in d), file=sys.stderr); c=[x for x in d if x["client"]=="unknown"] or d; s=max(c, key=lambda x: x["bytes"]); print(s["client"]+" "+s["file"])')"
 SES_CLIENT="${SES_FIRST%% *}"; SES_FILE="${SES_FIRST#* }"
 mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"maxBytes":262144}))' "$SES_CLIENT" "$SES_FILE")" > /tmp/session-page.json
 python3 - <<'PYSES'
