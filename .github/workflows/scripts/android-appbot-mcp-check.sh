@@ -871,14 +871,39 @@ tap_if_present "proof-second · 수신 가능" || { echo "FAIL: paired receiver 
 tap_by_resid_required "ai_notification_text"
 adb shell input text "android-ui-fixture"
 adb shell input keyevent 4
-notify_smoke ui-ready
-tap_by_resid_required "ai_notification_send"
+# The text field can be the last visible item after IME resize. Probe bounds of the
+# exact enabled Compose button and move the LazyColumn only when it is not visible.
+AI_SEND_FOUND=""
+for i in $(seq 1 7); do
+  notify_smoke ui-ready
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1
+  AI_SEND_COORDS="$(python3 - <<'PY'
+import re
+import xml.etree.ElementTree as ET
+for node in ET.parse("ui.xml").iter("node"):
+    if node.get("resource-id") != "ai_notification_send" or node.get("enabled") != "true":
+        continue
+    l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds", "")))
+    if r > l and b - t >= 24:
+        print((l + r) // 2, (t + b) // 2)
+        break
+PY
+)"
+  if [ -n "$AI_SEND_COORDS" ]; then
+    adb shell input tap $AI_SEND_COORDS
+    AI_SEND_FOUND=1
+    break
+  fi
+  adb shell input swipe 540 1540 540 1220 250
+done
+[ -n "$AI_SEND_FOUND" ] || { echo "FAIL: enabled AI send button did not become visible after scrolling"; exit 1; }
 notify_smoke ui-verify
-# Wait for the UI to read the receipt before changing the connection.
+# The receipt sits just below Send. Keep scrolling if the viewport still clips it.
 RECEIPT_FOUND=""
-for i in $(seq 1 4); do
+for i in $(seq 1 5); do
   if tap_if_present "전달됐어요."; then RECEIPT_FOUND=1; break; fi
-  sleep 1
+  adb shell input swipe 540 1540 540 1220 250
 done
 [ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the receipt"; exit 1; }
 
