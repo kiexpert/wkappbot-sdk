@@ -1442,34 +1442,43 @@ assert calls >= 7, ("a 700 KB file needs several 100 KB pages", calls)
 assert hashlib.sha256(got).hexdigest() == hashlib.sha256(want).hexdigest(), (len(got), len(want))
 first = call({"label": "documents", "path": "saf-big.txt"})
 assert first["truncated"] is True and len(first["text"].encode()) <= 262144 and first["nextOffset"] == len(first["text"].encode()), first
-print("saf_read pages: %d chunks, %d bytes, sha256 equal to the pushed file" % (calls, len(got)))
+raw = b""; cursor = 0; page_calls = 0
+while True:
+    page = call({"label": "documents", "path": "saf-big.txt", "offset": cursor})
+    kept = page["text"].encode("utf-8")
+    assert page["ok"] and page["offset"] == cursor and page["nextOffset"] == cursor + len(kept)
+    assert kept and not page.get("preview")
+    raw += kept; cursor = page["nextOffset"]; page_calls += 1
+    if not page["truncated"]: break
+    assert page_calls < 10, "offset-only cursor did not progress"
+assert hashlib.sha256(raw).digest() == hashlib.sha256(want).digest()
+print("saf_read pages: %d explicit / %d offset-only chunks, %d bytes, sha256 equal to pushed file" % (calls, page_calls, len(got)))
 PYBIG
 echo "PASS: saf_read offset/length reads a whole 700 KB file in odd-sized chunks without splitting a character"
 
 # Output budget (owner order): every read tool result is bounded by the core's output stage; keep terms survive, the cut is marked.
 BUD_SAF="$(mcp_tool saf_read '{"label":"documents","path":"saf-big.txt","budget":1000,"keep":["end"]}')"
-BUD_DEF="$(mcp_tool saf_read '{"label":"documents","path":"saf-big.txt"}')"
+BUD_DEF="$(mcp_tool a11y_tree '{}')"
 BUD_TREE="$(mcp_tool a11y_tree '{"budget":1000}')"
 BUD_FULL="$(mcp_tool a11y_tree '{"budget":60000}')"
-SAF_BIG_JSON="$BUD_SAF" SAF_DEF_JSON="$BUD_DEF" TREE_JSON="$BUD_TREE" TREE_FULL_JSON="$BUD_FULL" python3 - <<'PYBUD'
+SAF_BIG_JSON="$BUD_SAF" TREE_DEF_TEXT="$BUD_DEF" TREE_JSON="$BUD_TREE" TREE_FULL_JSON="$BUD_FULL" python3 - <<'PYBUD'
 import json, os
 def text(env):
-    r = json.loads(os.environ[env])["result"]
-    assert r["isError"] is False, (env, r)
-    return r["content"][0]["text"]
+    # mcp_tool already unwrapped the JSON-RPC result's first text block.
+    return os.environ[env]
 ALLOW = 240
 saf = text("SAF_BIG_JSON")
 assert len(saf.encode()) <= 1000 + ALLOW, ("saf_read budget 1000 returned", len(saf.encode()))
 o = json.loads(saf)  # a JSON result stays JSON
 assert "_budget" in o and o["_budget"]["cut"]["strings"] >= 1, o
 assert "end" in o["text"], "keep term lost"
-d = text("SAF_DEF_JSON")
+assert o["preview"] is True and o["truncated"] is True and "nextOffset" not in o
+d = text("TREE_DEF_TEXT")
 assert len(d.encode()) <= 6000 + ALLOW, ("default budget 6000 not applied", len(d.encode()))
-assert "…[+" in d or "_budget" in d, "default read of a 700 KB file was not marked as cut"
 tree = text("TREE_JSON")
 assert len(tree.encode()) <= 1000 + ALLOW, ("a11y_tree budget 1000 returned", len(tree.encode()))
 full = text("TREE_FULL_JSON")
-print("budget: saf_read %dB (limit 1000), saf_read default %dB (limit 6000), a11y_tree %dB (limit 1000) vs full %dB" % (len(saf.encode()), len(d.encode()), len(tree.encode()), len(full.encode())))
+print("budget: saf_read %dB (limit 1000), a11y_tree default %dB (limit 6000), a11y_tree %dB (limit 1000) vs full %dB" % (len(saf.encode()), len(d.encode()), len(tree.encode()), len(full.encode())))
 assert len(full.encode()) >= len(tree.encode())
 if len(full.encode()) > 1000 + ALLOW:
     assert "dropped" in tree or "_budget" in tree or "budget" in tree, "a11y_tree was cut without a marker"

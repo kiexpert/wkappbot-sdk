@@ -7,7 +7,7 @@ import org.json.JSONObject
  * The output stage for read tools (owner order): every read tool result passes through the AppBot core's `core.budget` (OTA, services/wksig/src/budget-core.js)
  * so what a remote AI reads is bounded and marked: `budget` (bytes, default 6000) is what the kept content may use, `keep` is a list of terms that survive.
  * Without a usable core a Kotlin fallback only truncates and marks the cut. JSON results stay valid JSON in the core; the fallback truncates plain text.
- * A tool that already pages by an explicit size (saf_read length) is not cut below that size unless the caller passes `budget`.
+ * File pages are lossless; an explicitly requested preview does not return a pagination cursor.
  */
 object OutputBudget {
     const val DEFAULT = 6000
@@ -21,7 +21,7 @@ object OutputBudget {
         "saf_read", "saf_list", "kakao_rooms", "kakao_read", "kakao_files", "browser_eval", "app_list", "wkappbot_cli",
     )
 
-    class Request(val budget: Int, val keep: List<String>)
+    class Request(val budget: Int, val keep: List<String>, val filePreview: Boolean = false)
 
     /** Removes `budget` and `keep` from [args] (the tool must not see them) and returns what the caller asked for; null when the tool is not budgeted. */
     fun take(tool: String, args: JSONObject): Request? {
@@ -34,10 +34,11 @@ object OutputBudget {
             is JSONArray -> (0 until keepRaw.length()).mapNotNull { keepRaw.optString(it).takeIf { s -> s.isNotBlank() } }
             else -> emptyList()
         }.filter { it.isNotEmpty() }.take(32)
-        // an explicit paging size is honoured: saf_read length N reads N bytes (+ JSON escaping slack) unless a budget is also given
-        val paged = if (tool == "saf_read") (args.opt("length") as? Number)?.toInt()?.let { (it.coerceIn(4, 262144)) * 6 + 2048 } else null
-        val budget = (given ?: paged ?: DEFAULT).coerceIn(MIN, MAX)
-        return Request(budget, keep)
+        // A byte cursor is only valid for an intact page. Preserve the old exact-read contract,
+        // including offset-only reads whose length is supplied by SafStore's default.
+        val filePreview = tool == "saf_read"
+        if (filePreview && (args.has("offset") || args.has("length") || (given == null && keep.isEmpty()))) return null
+        return Request((given ?: DEFAULT).coerceIn(MIN, MAX), keep, filePreview)
     }
 
     fun schemaProps(): JSONObject = JSONObject()
@@ -53,6 +54,10 @@ object OutputBudget {
             val schema = t.optJSONObject("inputSchema") ?: JSONObject().also { t.put("inputSchema", it.put("type", "object")) }
             val props = schema.optJSONObject("properties") ?: JSONObject().also { schema.put("properties", it) }
             val extra = schemaProps()
+            if (t.optString("name") == "saf_read") {
+                extra.getJSONObject("budget").put("description",
+                    "Opt-in preview budget in bytes (200..4000000); offset/length always return an exact page. Shortened previews have no nextOffset.")
+            }
             for (k in extra.keys()) if (!props.has(k)) props.put(k, extra.get(k))
         }
     }
@@ -68,7 +73,16 @@ object OutputBudget {
             if (utf8Size(text) <= req.budget) continue
             val input = JSONObject().put("text", text).put("budget", req.budget).put("keep", JSONArray(req.keep)).toString()
             val viaCore = runCatching { core(input)?.let { JSONObject(it).getString("text") } }.getOrNull()
-            block.put("text", viaCore ?: fallback(text, req.budget))
+            val bounded = viaCore ?: fallback(text, req.budget)
+            if (req.filePreview && bounded != text) {
+                // Never let clients splice an abbreviated preview into a supposedly exact file.
+                val preview = runCatching { JSONObject(bounded) }.getOrNull()
+                    ?: JSONObject().put("text", bounded)
+                preview.remove("nextOffset")
+                block.put("text", preview.put("preview", true).put("truncated", true).toString())
+            } else {
+                block.put("text", bounded)
+            }
         }
         return result
     }

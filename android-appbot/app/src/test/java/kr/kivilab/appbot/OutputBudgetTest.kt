@@ -29,10 +29,25 @@ class OutputBudgetTest {
         assertTrue(a.has("budget"))
     }
 
-    @Test fun safReadWithAnExplicitLengthIsNotCutBelowThatLengthButAnExplicitBudgetWins() {
-        assertEquals(262144 * 6 + 2048, OutputBudget.take("saf_read", JSONObject().put("length", 262144))!!.budget)
-        assertEquals(1000, OutputBudget.take("saf_read", JSONObject().put("length", 262144).put("budget", 1000))!!.budget)
-        assertEquals(6000, OutputBudget.take("saf_read", JSONObject().put("path", "x"))!!.budget)
+    @Test fun exactReadAndOffsetOnlyPagesNeverLoseBytes() {
+        assertNull(OutputBudget.take("saf_read", JSONObject().put("path", "x")))
+        assertNull(OutputBudget.take("saf_read", JSONObject().put("offset", 262144)))
+        assertNull(OutputBudget.take("saf_read", JSONObject().put("length", 262144).put("budget", 1000)))
+        assertNull(OutputBudget.take("saf_read", JSONObject().put("offset", 262144).put("keep", "x")))
+        assertTrue(OutputBudget.take("saf_read", JSONObject().put("path", "x").put("budget", 1000))!!.filePreview)
+    }
+
+    @Test fun shortenedFilePreviewNeverAdvertisesAnExactByteCursor() {
+        val file = JSONObject().put("ok", true).put("text", "한글 🧪".repeat(400))
+            .put("nextOffset", 3210).put("truncated", true)
+        val output = OutputBudget.apply(OutputBudget.Request(500, emptyList(), true),
+            result(file.toString())) { _ ->
+            JSONObject().put("text", JSONObject().put("text", "한글").put("nextOffset", 3210).toString()).toString()
+        }
+        val body = JSONObject(output.getJSONArray("content").getJSONObject(0).getString("text"))
+        assertTrue(body.getBoolean("preview"))
+        assertTrue(body.getBoolean("truncated"))
+        assertFalse(body.has("nextOffset"))
     }
 
     private fun result(text: String, err: Boolean = false) = JSONObject().put("isError", err)
