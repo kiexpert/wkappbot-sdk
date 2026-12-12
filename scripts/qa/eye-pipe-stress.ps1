@@ -131,7 +131,7 @@ $srv = Start-Job { $s = [System.IO.Pipes.NamedPipeServerStream]::new('WKAppBotCm
 Start-Sleep -Seconds 2
 $bound = @(); $staleBad = 0; $staleHang = 0
 1..3 | ForEach-Object {
-    $r = Invoke-L $w @('version') 30000; $bound += $r.ms
+    $r = Invoke-L $w @('version') 30000; $bound += $r.ms; Write-Host ("stale pipe call: {0} ms, trace: {1}" -f [int]$r.ms, $r.trace)
     if ($r.hang) { $staleHang++ } elseif ((Get-ReplyHash $r.bytes) -ne $refHash) { $staleBad++ }
 }
 Stop-Job $srv -ErrorAction SilentlyContinue; Remove-Job $srv -Force -ErrorAction SilentlyContinue

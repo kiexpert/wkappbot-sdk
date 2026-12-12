@@ -113,6 +113,8 @@ jobs:
           git fetch -q origin "$ref" || { echo "CLONE: fetch failed"; exit 1; }
           git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
           echo "CLONE: $(git rev-parse --short=12 HEAD) in $(( $(date +%s) - t0 )) s"
+          cd .. && git init -q selftest && cd selftest && git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin 3ec1e3d9dff92340ad656da7527731f6493a7b28 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE selftest source: $(git rev-parse --short=12 HEAD)"
       - name: Publish the portable core
         shell: bash
         working-directory: head/csharp/src/WKAppBot.CLI.Linux
@@ -124,7 +126,7 @@ jobs:
       - name: Core's own selftest eye-headless-stress.py (PASS/FAIL/RESULT lines only; runs when the ref has it)
         shell: bash
         run: |
-          s=head/.github/scripts/eye-headless-stress.py
+          s=selftest/.github/scripts/eye-headless-stress.py   # the script from PR 266's head, run against the binary under test (main = RED reference)
           if [ -f "$s" ]; then
             python3 -I "$s" head/csharp/src/WKAppBot.CLI.Linux/publish/wkappbot > "$RUNNER_TEMP/selftest.log" 2>&1 || rc=$?
             grep -E '^[[:space:]]*(PASS|FAIL|RESULT)' "$RUNNER_TEMP/selftest.log" | sed -E 's#/[^ ]*/##g' || true

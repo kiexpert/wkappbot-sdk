@@ -19,13 +19,13 @@ function Invoke-L {
     $sw.Stop()
     $route = if ($err -match '\[PIPE\] route=(\w+)') { $Matches[1] } else { 'none' }
     [pscustomobject]@{ rc = $(if ($hang) { -1 } else { $p.ExitCode }); bytes = $ms.ToArray(); ms = $sw.Elapsed.TotalMilliseconds
-                       route = $route; reason = [bool]($err -match '\[launcher\] eye unavailable: .+, core spawned'); hang = $hang }
+                       route = $route; trace = (($err -split "`r?`n" | Where-Object { $_ -match '^\[(PIPE|launcher)\]' } | ForEach-Object { $_.Trim() }) -join ' ; '); reason = [bool]($err -match '\[launcher\] eye unavailable: .+, core spawned'); hang = $hang }
 }
 # the reply without the per-call LAUNCH header line (it carries a pid), as a stable SHA-256 hex string
 function Get-ReplyHash {
     param([byte[]]$Bytes)
     $t = [System.Text.Encoding]::UTF8.GetString($Bytes)
-    $keep = ($t -split "`r?`n") | Where-Object { $_ -notmatch '^\{"_":\s*"LAUNCH"' }
+    $keep = ($t -split "`r?`n") | Where-Object { $_ -notmatch '^\{"_":\s*"LAUNCH"' -and $_ -notmatch '^\[(CMD|ACT|LOG)\]' }
     $norm = [System.Text.Encoding]::UTF8.GetBytes((($keep -join "`n").Trim()))
     [System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::HashData($norm)).Replace('-', '')
 }
@@ -41,5 +41,5 @@ function Get-Pct {
 function Get-ReplyText {
     param([byte[]]$Bytes)
     $t = [System.Text.Encoding]::UTF8.GetString($Bytes)
-    (($t -split "`r?`n") | Where-Object { $_ -notmatch '^\{"_":\s*"LAUNCH"' }) -join '|'
+    (($t -split "`r?`n") | Where-Object { $_ -notmatch '^\{"_":\s*"LAUNCH"' -and $_ -notmatch '^\[(CMD|ACT|LOG)\]' }) -join '|'
 }

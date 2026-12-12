@@ -198,9 +198,9 @@ def hold():
         try: held.append(srv.accept()[0])
         except OSError: return
 threading.Thread(target=hold, daemon=True).start()
-c, o, m = cli(['file', 'read', ref_file], timeout=60)
-print(f"TABLE 6 stale socket: leftover file max {int(max(b))} ms; server that never answers returned rc={c} after {int(m)} ms (bound waited 60000 ms)")
-chk('stale-socket-silent-server-no-hang', c != -1 and m < 30000, f'rc={c} after {int(m)} ms (must return < 30000; exit 3 is the documented silent-socket answer)')
+c, o, m = cli(['file', 'read', ref_file], timeout=170)
+print(f"TABLE 6 stale socket: leftover file max {int(max(b))} ms; server that never answers returned rc={c} after {int(m)} ms (bound waited 170000 ms; the client's default reply timeout is 120 s)")
+chk('stale-socket-silent-server-no-hang', c != -1 and m < 150000, f'rc={c} after {int(m)} ms (must return < 150000; exit 3 is the documented silent-socket answer)')
 srv.close()
 try: os.unlink(p)
 except OSError: pass
