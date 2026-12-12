@@ -82,13 +82,6 @@ class MainActivity : ComponentActivity() {
     private var skipAdEnabled by mutableStateOf(false)
     private var skipAdPressCount by mutableStateOf(0)
     private var restrictedSettingsAllowed by mutableStateOf(false)
-    // Session-only (not persisted): true once all 3 wizard steps are done and the owner has
-    // tapped its own "확인" button -- lets the wizard show a brief "완료" state on the very
-    // recomposition where a11yEnabled flips true, instead of vanishing in the same frame the
-    // outer `if (!a11yEnabled)` used to gate it on. Initialized from the real state in onCreate
-    // (right after the first refreshAll()) so an already-set-up device never sees it on a plain
-    // cold start.
-    private var a11yWizardDismissed by mutableStateOf(false)
 
     @OptIn(ExperimentalComposeUiApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -114,9 +107,6 @@ class MainActivity : ComponentActivity() {
         if (DeviceBridge.ownerEnabled(this) && McpServer.instance == null) {
             startForegroundService(Intent(this, McpServer::class.java))
         }
-        // An already-set-up device must never see the wizard (or its "완료" banner) pop up on a
-        // plain cold start -- only a device that is actually mid-setup needs it.
-        a11yWizardDismissed = a11yEnabled
 
         setContent {
             AppBotTheme {
@@ -128,11 +118,9 @@ class MainActivity : ComponentActivity() {
                         Screen.HOME -> HomeScreen(
                             a11yEnabled = a11yEnabled,
                             onA11yRowClick = { openAccessibilityDetailsSettings() },
-                            a11yWizardDismissed = a11yWizardDismissed,
                             a11yWizardRestrictedDone = restrictedSettingsAllowed,
                             onA11yWizardRestricted = ::openAppInfoSettings,
                             onA11yWizardEnable = ::openAccessibilityDetailsSettings,
-                            onA11yWizardDone = { a11yWizardDismissed = true },
                             mcpRunning = mcpRunning,
                             onMcpToggle = ::onMcpToggle,
                             eyeOverlayRunning = eyeOverlayRunning,

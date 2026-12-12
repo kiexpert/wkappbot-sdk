@@ -3,7 +3,8 @@ import { SessionStore, SESSION_MAX_AGE_MS, SESSION_MAX_BYTES, SESSION_ID_RE } fr
 import { ChannelCore, CHANNEL_RE, PEER_RE, IDLE_MS, windowAllow } from "./core.js";
 import { Owner } from "./bell.js";
 import { bellFetch } from "./bell-http.js";
-import { StreamHub, STREAM_HEADERS, KEEPALIVE_MS } from "./bell-stream.js";
+import { StreamHub, STREAM_HEADERS, KEEPALIVE_MS, mailFrame } from "./bell-stream.js";
+import { OpenMailbox } from "./open-mailbox.js";
 
 const IP_CONNECT_LIMIT = { limit: 30, windowMs: 60_000 };
 
@@ -93,6 +94,12 @@ export class OwnerBell {
       case "create": r = await c.createPairing(a.label, now, a.secretHash, a.scopes); break;
       // MCP session files (bell-session.js): "slog" appends rows, "slist"/"sread" read them. The scope is decided HERE from the stored pairing, never from the caller.
       case "slog": r = { status: 200, body: await this.sessionLog(a, now) }; break;
+      case "open_deliver": { r = await this.open.deliver(a.address, a.msg, now); if (r.hint) { this.hub.publishFrame(this.hub.subscribed(), mailFrame(r.hint.address, r.hint.seq)); delete r.hint; } break; }
+      case "open_inbox": r = await this.open.inbox(a.address, Number(a.cursor) || 0, Math.min(Number(a.limit) || 50, 100), now); break;
+      case "open_block": r = await this.open.block(a.keyId, a.note, now); break;
+      case "open_unblock": r = await this.open.unblock(a.keyId); break;
+      case "open_blocks": r = await this.open.blocks(); break;
+      case "open_boxes": r = await this.open.mailboxes(); break;
       case "sgate": r = { status: 200, body: await this.gate(a, now) }; break;
       case "slist": case "sread": r = await this.sessionRead(a); break;
       case "auth": r = { ok: await c.authenticate(a.pairingId, a.secret) }; break;
@@ -110,6 +117,7 @@ export class OwnerBell {
     }
     return Response.json(r);
   }
+  get open() { return (this._open ||= new OpenMailbox(this.ctx.storage)); }
   get sessions() { return (this._sessions ||= new SessionStore(this.ctx.storage)); }
   async sessionLog(a, now) {
     try {

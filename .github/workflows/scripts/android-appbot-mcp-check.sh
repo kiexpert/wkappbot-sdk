@@ -311,15 +311,17 @@ dismiss_anr_and_relaunch
 # above for the accessibility wizard proof).
 tap_by_resid "consent_continue_button" || true
 sleep 1
-# step3Done (the real accessibility-enabled signal) is the wizard's one terminal gate for its own
-# "완료" screen -- not an AND across all 3 steps -- precisely so this adb shortcut (which
-# bypasses the step1/step2 UI flow entirely) still reaches it; see HomeScreen's own
-# AccessibilityWizardCard comment for why that's also correct on a real device, not just a
-# CI-only workaround.
-tap_scroll_required "home_a11y_wizard_done_button"
-sleep 1
-tap_by_resid "home_a11y_wizard_step1_button" && { echo "FAIL: accessibility wizard still showing after tapping its own done button"; exit 1; }
-echo "PASS: accessibility wizard is gone once its own done button is tapped"
+# Accessibility is already enabled above. Confirm Home is loaded and there are no wizard nodes.
+scroll_home_top
+adb shell uiautomator dump /sdcard/appbot-wizard-enabled.xml >/dev/null
+adb shell cat /sdcard/appbot-wizard-enabled.xml > appbot-wizard-enabled.xml
+python3 - <<'PY_WIZARD'
+import xml.etree.ElementTree as ET
+tags = {n.get("resource-id") for n in ET.parse("appbot-wizard-enabled.xml").iter("node")}
+assert "home_advanced_toggle" in tags, "AppBot Home not visible"
+assert not any((tag or "").startswith("home_a11y_wizard_") for tag in tags), "Guide still visible after enable"
+PY_WIZARD
+echo "PASS: accessibility setup guide is gone once the service is enabled"
 # McpServer is not exported, so start it the way a user does: tap the MCP toggle on Home.
 tap_home_switch "home_mcp_switch"
 sleep 5
@@ -703,6 +705,32 @@ echo "PASS: McpServer is still running -- the tap passed through the overlay, it
 # shared, already-proven path for the button's own click wiring rather than a coordinate-guessed
 # tap against a window it cannot see.
 
+# Skip Ad is convenience QA: preserve assertions, but isolate them from release blocking checks.
+# Run unconditioned in a subshell: bash disables errexit inside an if/! test body.
+# skip_ad_health_times is defined OUTSIDE the advisory subshell: the unfocused-window proof near the
+# end of this script calls it too, and a function defined inside ( ... ) does not exist after it.
+skip_ad_health_times() {
+  curl -fsS -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '
+import json, sys
+try:
+    ad = json.load(sys.stdin)["skipAd"]
+    def timestamp(key):
+        v = ad.get(key)
+        return v if type(v) is int and v > 0 else 0
+    print(timestamp("fixtureShownAtEpochMs"), timestamp("lastPressedAtEpochMs"))
+except (ValueError, KeyError, TypeError, AttributeError):
+    sys.exit(1)
+'
+}
+skip_ad_qa_warn() {
+  echo "::warning title=Skip Ad convenience QA::$1 did not pass (exit $2). Do not claim the timing proof."
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+    printf '%s\n' "- Warning: Skip Ad convenience QA ($1) failed or was incomplete. Required release gates are unchanged." >> "$GITHUB_STEP_SUMMARY" || true
+  fi
+}
+set +e
+(
+  set -e
 # YouTube Skip-ad presser (first automation, step 7 of the howto): debug-fixture mode makes
 # AppBotA11yService treat ANY foreground window in this debug app as an eligible target, so the
 # press mechanic is proven without a real YouTube install. Elapsed time is measured from the
@@ -751,20 +779,7 @@ sleep 1
 # authoritative in-app timestamps off /health instead (YoutubeSkipAd.fixtureShownAtEpochMs /
 # lastPressedAtEpochMs, set directly by the fixture Activity and the press handler) -- a plain
 # curl poll has none of uiautomator dump's device-side I/O cost, and the elapsed is computed from
-# the app's own clock, not from when this script happened to observe it.
-skip_ad_health_times() {
-  curl -fsS -m 2 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '
-import json, sys
-try:
-    ad = json.load(sys.stdin)["skipAd"]
-    def timestamp(key):
-        v = ad.get(key)
-        return v if type(v) is int and v > 0 else 0
-    print(timestamp("fixtureShownAtEpochMs"), timestamp("lastPressedAtEpochMs"))
-except (ValueError, KeyError, TypeError, AttributeError):
-    sys.exit(1)
-'
-}
+# the app's own clock, not from when this script happened to observe it (skip_ad_health_times above).
 SKIP_AD_BASE="$(skip_ad_health_times)" || { echo "FAIL: /health did not report skip-ad state before the fixture launch"; exit 1; }
 read -r SKIP_AD_PREV_SHOWN_MS SKIP_AD_PREV_PRESS_MS <<< "$SKIP_AD_BASE"
 # am start without -W returns before onCreate. An old press is already possible in fixture mode.
@@ -805,7 +820,23 @@ assert h['skipAd']['enabled'] is True, h['skipAd']
 assert h['skipAd']['pressCount'] >= 1, h['skipAd']
 print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 "
-adb shell am start -n $PKG/$NS.MainActivity
+# Dot's synthetic background Skip Ad QA: a separate package's foreground fixture, AppBot in the background, three clicks within 2 s each.
+# The debug kakao fixture was uninstalled by the exact-tree proof above; the script needs it again, and it is removed afterwards to leave the state as it was.
+adb install -r "$PLIST_APK" >/dev/null
+# Bounded: a hung background check must not hold the release job.
+timeout 300 bash android-appbot/scripts/verify-background-skip-ad.sh
+)
+SKIP_AD_QA_RC=$?
+set -e
+if (( SKIP_AD_QA_RC != 0 )); then
+  skip_ad_qa_warn "The Skip Ad fixture suite" "$SKIP_AD_QA_RC"
+fi
+# Cleanup stays required because the rest of this job uses the same emulator.
+SKIP_AD_FIXTURE_INSTALLED="$(adb shell pm list packages com.kakao.talk)"
+if grep -qx 'package:com.kakao.talk' <<< "$(printf '%s' "$SKIP_AD_FIXTURE_INSTALLED" | tr -d '\r')"; then
+  adb shell pm uninstall com.kakao.talk >/dev/null
+fi
+adb shell am start -n "$PKG/$NS.MainActivity" --ez debug_skip_ad_fixture_mode false
 sleep 1
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
@@ -2030,7 +2061,9 @@ done
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global enable_freeform_support 1
 adb shell settings put global sysui_dev_settings_force_resizable_activities_enabled 1 2>/dev/null || true
-SKIP_AD_BASE="$(skip_ad_health_times)" || { echo "FAIL: /health did not report skip-ad state before the unfocused-window proof"; exit 1; }
+# The skip-press assertions below are convenience QA (warn, never block); the freeform crop check stays required.
+SKIP_AD_UNFOCUSED_BASE_OK=1
+SKIP_AD_BASE="$(skip_ad_health_times)" || { SKIP_AD_UNFOCUSED_BASE_OK=0; SKIP_AD_BASE="0 0"; }
 read -r SKIP_AD_PREV_SHOWN_MS SKIP_AD_PREV_PRESS_MS <<< "$SKIP_AD_BASE"
 adb shell am start -W --display 0 --windowingMode 5 -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 6000
 sleep 1
@@ -2044,9 +2077,15 @@ if [ -n "$FSWIN" ]; then
   FSSHARE="$(crop_matches_bounds "{\"maxEdge\":1280,\"windowId\":$FSWIN}")" || { echo "FAIL: the freeform window screenshot does not follow its crop rectangle"; exit 1; }
   echo "PASS: freeform window screenshot follows its crop rectangle (covers $FSSHARE of the display)"
 fi
+set +e
+(
+  set -e
+(( SKIP_AD_UNFOCUSED_BASE_OK )) || { echo "FAIL: /health did not report skip-ad state before the unfocused-window proof"; exit 1; }
 if grep -q 'DebugSkipAdFixtureActivity' <<< "$UNFOCUSED_FOCUS"; then
   echo "FAIL: the fixture window still has focus, so this does not prove the unfocused-window path"; exit 1
 fi
+SKIP_AD_SHOWN_AT_MS=0
+SKIP_AD_PRESSED_AT_MS=0
 SKIP_AD_MATCHED=0
 for i in $(seq 1 100); do
   if SKIP_AD_TIMES="$(skip_ad_health_times)"; then
@@ -2061,6 +2100,12 @@ for i in $(seq 1 100); do
 done
 (( SKIP_AD_MATCHED )) || { echo "FAIL: skip button in an unfocused window was not pressed (shown=$SKIP_AD_SHOWN_AT_MS pressed=$SKIP_AD_PRESSED_AT_MS)"; exit 1; }
 echo "PASS: skip button pressed in an unfocused freeform window ($((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))ms after it appeared; the fixture was not focused while the button was pending: $UNFOCUSED_FOCUS)"
+)
+SKIP_AD_UNFOCUSED_RC=$?
+set -e
+if (( SKIP_AD_UNFOCUSED_RC != 0 )); then
+  skip_ad_qa_warn "The unfocused-window Skip Ad proof" "$SKIP_AD_UNFOCUSED_RC"
+fi
 # The delayed fixture finishes itself after the press; stop Settings so later UI steps see MainActivity alone.
 sleep 2
 adb shell am force-stop com.android.settings

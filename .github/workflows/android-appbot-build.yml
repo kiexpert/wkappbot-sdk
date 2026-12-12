@@ -1119,6 +1119,17 @@ jobs:
           if [ "${#SHOTS[@]}" -gt 0 ]; then
             gh release upload "$TAG" "${SHOTS[@]}" --clobber
           fi
+          # One feature per release (owner order): besides the rolling tag the in-app updater follows, every merged build is kept as its OWN prerelease
+          # android-appbot-r<run number> with the same assets, so each feature's APK stays downloadable and verifiable after the next merge.
+          RTAG="android-appbot-r${{ github.run_number }}"
+          D_SHA="$(sha256sum apk/appbot-debug.apk | awk '{print $1}')"
+          R_SHA="$(sha256sum apk/appbot-release.apk | awk '{print $1}')"
+          RNOTES="Immutable per-run build of the WKAppBot Android app: CI run ${{ github.run_number }} (https://github.com/$GITHUB_REPOSITORY/actions/runs/${{ github.run_id }}), commit $GITHUB_SHA. appbot-release.apk sha256 $R_SHA; appbot-debug.apk sha256 $D_SHA. The rolling tag $TAG always carries the latest build."
+          if ! gh release view "$RTAG" >/dev/null 2>&1; then
+            gh release create "$RTAG" --prerelease --target "$GITHUB_SHA" --title "WKAppBot Android build ${{ github.run_number }}" --notes "$RNOTES"
+          fi
+          gh release upload "$RTAG" apk/appbot-debug.apk apk/appbot-release.apk apk/appbot-version.json apk/appbot-debug-version.json --clobber
+          echo "per-run release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$RTAG (release sha256 $R_SHA, debug sha256 $D_SHA)"
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
 
   emulator-core:
