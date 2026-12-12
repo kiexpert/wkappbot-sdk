@@ -40,7 +40,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CFLARE_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
-      BELL_ADMIN_KEY_SECRET: ${{ secrets.BELL_ADMIN_KEY }}
+      BELL_ADMIN_KEY: ${{ secrets.BELL_ADMIN_KEY }}
       BELL_WAKE_PAT: ${{ secrets.BELL_WAKE_PAT }}
     steps:
       - uses: actions/checkout@v4
@@ -54,20 +54,14 @@ jobs:
           account=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" https://api.cloudflare.com/client/v4/accounts | jq -er '.result | if length == 1 then .[0].id else error("Set account ID explicitly") end')
           echo "::add-mask::$account"
           echo "CLOUDFLARE_ACCOUNT_ID=$account" >> "$GITHUB_ENV"
-      - name: Ensure an independent BELL_ADMIN_KEY (the SDK secret, or a new random one stored as that secret; never derived from the Cloudflare credential)
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      - name: Ensure an independent BELL_ADMIN_KEY SDK secret (random, never derived from the Cloudflare credential)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY == ''
         env:
           T1: ${{ secrets.GH_LICENSE_TOKEN }}
           T2: ${{ secrets.WKAPPBOT_PAT }}
           T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
         run: |
           set -eu
-          if [ -n "${BELL_ADMIN_KEY_SECRET:-}" ]; then
-            k="$BELL_ADMIN_KEY_SECRET"; echo "::add-mask::$k"
-            echo "BELL_ADMIN_KEY=$k" >> "$GITHUB_ENV"
-            echo "BELL_ADMIN_KEY read from the SDK secret, sha256 prefix $(printf %s "$k" | sha256sum | cut -c1-8)"
-            exit 0
-          fi
           k=$(openssl rand -hex 32)
           echo "::add-mask::$k"
           done=false
@@ -77,7 +71,7 @@ jobs:
           done
           if $done; then
             echo "BELL_ADMIN_KEY=$k" >> "$GITHUB_ENV"
-            echo "BELL_ADMIN_KEY created as an SDK secret, sha256 prefix $(printf %s "$k" | sha256sum | cut -c1-8)"
+            echo "BELL_ADMIN_KEY created as an SDK secret, sha256 prefix $(printf %s "$k" | sha256sum | cut -c1-8); the next runs read it from the secret"
           else
             echo "no PAT could set the SDK secret BELL_ADMIN_KEY (needs Secrets: write): the bell is not deployed without an admin key"; exit 1
           fi
@@ -91,8 +85,8 @@ jobs:
       - name: Deployed bell smoke (two pairings, send-to-ack both ways)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.BELL_ADMIN_KEY != ''
         run: BELL_ADMIN_KEY="$BELL_ADMIN_KEY" node services/wksig/test/bell-live-smoke.mjs
-      - name: Live smoke test
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      - name: Live smoke test (the signaler; runs even when the bell smoke above failed)
+        if: ${{ always() && env.CLOUDFLARE_API_TOKEN != '' }}
         run: |
           set -euo pipefail
           curl --fail --retry 6 --retry-delay 5 --max-time 20 -sS https://wksig.kiexpert.workers.dev/health | jq -e '.wksig == true'
