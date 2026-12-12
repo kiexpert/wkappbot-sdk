@@ -18,6 +18,11 @@
             android:name=".DebugImeFixtureActivity"
             android:exported="true"
             android:label="IME Fixture" />
+        <!-- CI-only fixture for the clipboard / selection tools; see DebugClipboardFixtureActivity. -->
+        <activity
+            android:name=".DebugClipboardFixtureActivity"
+            android:exported="true"
+            android:label="Clipboard Fixture" />
         <!-- CI-only: lets the emulator test start the folder picker hop from adb. -->
         <activity
             android:name=".SafGrantActivity"

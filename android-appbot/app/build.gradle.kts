@@ -4,6 +4,30 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Explicit build-time opt-in. Never inferred from debug or emulator instrumentation.
+val ownerGitRelease = providers.gradleProperty("wkOwnerGitRelease").orNull == "true"
+val ownerGitReleaseLibDir = providers.gradleProperty("wkOwnerGitReleaseLibDir").orNull
+if (ownerGitRelease) {
+    check(!ownerGitReleaseLibDir.isNullOrBlank()) { "Owner Git requires independently verified release JNI binaries" }
+    check(System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull()?.let { it > 0 } == true) {
+        "Use the established official monotonic APK versionCode"
+    }
+}
+
+// Only public identifiers, never a token, app secret, or private key. Enable this only
+// after live Smart HTTP verification for this dedicated, restricted GitHub App.
+val githubOwnerSignInEnabled = providers.gradleProperty("wkGitHubOwnerSignIn").orNull == "true"
+fun ownerSignInValue(name: String, pattern: Regex): String {
+    if (!githubOwnerSignInEnabled) return ""
+    return providers.gradleProperty(name).orNull?.takeIf(pattern::matches)
+        ?: error("Missing or invalid public GitHub App setting: $name")
+}
+val githubOwnerClient = ownerSignInValue("wkGitHubOwnerClientId", Regex("[A-Za-z0-9.]{6,64}"))
+val githubOwnerApp = ownerSignInValue("wkGitHubOwnerAppId", Regex("[1-9][0-9]{0,17}"))
+val githubOwnerInstallation = ownerSignInValue("wkGitHubOwnerInstallationId", Regex("[1-9][0-9]{0,17}"))
+val githubOwnerRepositories = ownerSignInValue("wkGitHubOwnerRepositoryIds", Regex("[1-9][0-9]{0,17}(,[1-9][0-9]{0,17}){0,23}"))
+check(!githubOwnerSignInEnabled || ownerGitRelease) { "GitHub App sign-in requires the existing signed Owner Git release" }
+
 android {
     namespace = "kr.kivilab.appbot"
     compileSdk = 34
@@ -16,7 +40,16 @@ android {
         // strictly increasing versionCode (see android-appbot-build.yml, job build-release-apk);
         // a plain local build with no env var set still works, just always versionCode 1.
         versionCode = System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull() ?: 1
-        versionName = "0.1.0"
+        // versionName = the core version stamped by .github/workflows/scripts/android-core-version.sh into assets/core/manifest.json:
+        // <desktop base 7.13>.<patch>.<CI run number>, e.g. 7.13.178.574. A local build with the unstamped manifest keeps 1.0.0.
+        versionName = (groovy.json.JsonSlurper().parse(file("src/main/assets/core/manifest.json")) as Map<*, *>)["version"].toString()
+        buildConfigField("boolean", "OWNER_GIT_RELEASE", "false")
+        buildConfigField("String", "OWNER_GITHUB_CLIENT", "\"\"")
+        buildConfigField("String", "OWNER_GITHUB_APP", "\"\"")
+        buildConfigField("String", "OWNER_GITHUB_INSTALLATION", "\"\"")
+        buildConfigField("String", "OWNER_GITHUB_REPOSITORIES", "\"\"")
+        // false everywhere except the `play` build type below (Google Play distribution, see ../PLAY.md).
+        buildConfigField("boolean", "PLAY", "false")
     }
 
     // Release signing: present only when CI decodes ANDROID_RELEASE_KEYSTORE into this path
@@ -57,11 +90,27 @@ android {
             }
         }
         release {
+            buildConfigField("boolean", "OWNER_GIT_RELEASE", ownerGitRelease.toString())
+            buildConfigField("String", "OWNER_GITHUB_CLIENT", "\"$githubOwnerClient\"")
+            buildConfigField("String", "OWNER_GITHUB_APP", "\"$githubOwnerApp\"")
+            buildConfigField("String", "OWNER_GITHUB_INSTALLATION", "\"$githubOwnerInstallation\"")
+            buildConfigField("String", "OWNER_GITHUB_REPOSITORIES", "\"$githubOwnerRepositories\"")
             isMinifyEnabled = false
             if (releaseKeystorePath != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+    }
+
+    // The Google Play build: a build TYPE (not a flavor, so every debug/release task name and output path the CI relies on stays as is). Same code as
+    // release, with BuildConfig.PLAY=true and src/play/: no MANAGE_EXTERNAL_STORAGE / REQUEST_INSTALL_PACKAGES, no core OTA and no APK self-update
+    // (updates come via Play only), a prominent accessibility disclosure first, Play Billing, one explicit action per request. Unsigned here:
+    // Play app signing and the upload key belong to the owner.
+    buildTypes.create("play") {
+        initWith(buildTypes.getByName("release"))
+        matchingFallbacks += "release"
+        buildConfigField("boolean", "PLAY", "true")
+        signingConfig = null
     }
 
     compileOptions {
@@ -75,6 +124,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     // The bundled cloudflared binary (jniLibs/<abi>/libcloudflared.so, see
@@ -88,6 +138,11 @@ android {
 }
 
 dependencies {
+    // Play Billing: only the play build type links it (the direct build verifies a signed license key instead).
+    "playImplementation"("com.android.billingclient:billing:7.0.0")
+    testImplementation("junit:junit:4.13.2")
+    // A real org.json for the JVM unit tests (the Android jar only has throwing stubs).
+    testImplementation("org.json:json:20240303")
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     // Pinned below 2.10.0: that version onward is compiled against SDK 35 and refuses to link
@@ -111,4 +166,39 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.9.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+val guardProject = rootProject.projectDir.resolve("../android-local-runner")
+val packagedGuard = layout.buildDirectory.dir("generated/public-harness-assets")
+val preparePublicGuard by tasks.registering(Exec::class) {
+    val prepareScript = guardProject.resolve("prepare-harness.py")
+    inputs.file(prepareScript)
+    outputs.file(packagedGuard.map { it.file("wkharness-lite.sh") })
+    commandLine("python3", prepareScript, packagedGuard.get().asFile)
+}
+android.sourceSets.getByName("main").java.srcDir(guardProject.resolve("shared"))
+android.sourceSets.getByName("main").assets.srcDir(packagedGuard)
+tasks.named("preBuild") { dependsOn(preparePublicGuard) }
+
+if (System.getenv("WK_ANDROID_CORE_GUARD_PROOF") == "1") {
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.GuardedCoreInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(guardProject.resolve("core-proof"))
+}
+
+if (ownerGitRelease) {
+    val gitLibs = file(checkNotNull(ownerGitReleaseLibDir))
+    val gitNotices = file("${gitLibs.absolutePath}-notices")
+    check(listOf("SOURCE.txt", "libgit2-COPYING", "libgit2-AUTHORS", "mbedtls-LICENSE",
+        "everest-NOTICE.md", "p256-m-NOTICE.md").all { gitNotices.resolve("native-git/$it").isFile }) {
+        "Owner Git release requires the pinned native third-party notices and corresponding source pointers"
+    }
+    android.sourceSets.getByName("release").jniLibs.srcDir(gitLibs)
+    android.sourceSets.getByName("release").assets.srcDir(gitNotices)
+}
+
+
+if (providers.gradleProperty("wkGitHubLoginGuardProof").orNull == "true") {
+    check(System.getenv("WK_ANDROID_CORE_GUARD_PROOF") != "1") { "Select a single instrumentation proof" }
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.GitHubLoginGuardInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/github-login-android-proof"))
 }

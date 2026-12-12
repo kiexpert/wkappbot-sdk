@@ -13,9 +13,11 @@ using System.IO;
 internal static partial class AppBotPipe
 {
     /// <summary>
-    /// If <paramref name="exePath"/>.new.exe exists, rename it over <paramref name="exePath"/>.
-    /// Returns true if a rename happened (caller should re-resolve the exe path if it cached it).
-    /// Silently returns false on any failure -- caller proceeds with the existing binary.
+    /// If <paramref name="exePath"/>.new.exe exists and is a complete Windows exe, put it in place of <paramref name="exePath"/>
+    /// and keep the old one as <c>.bak</c> (File.Replace; if that fails the old exe is moved aside and moved back on any error,
+    /// so a failed swap never leaves the folder without an exe). A missing, still-being-written or corrupt .new.exe is left alone
+    /// (one WARN line for a corrupt one) and the old exe stays.
+    /// Returns true if a swap happened (caller should re-resolve the exe path if it cached it); false on any other outcome.
     /// </summary>
     public static bool PromoteNewExeIfPending(string exePath)
     {
@@ -28,15 +30,54 @@ internal static partial class AppBotPipe
             var newPath = Path.Combine(dir, name + ".new" + ext);
             if (!File.Exists(newPath)) return false;
 
-            // Windows cannot replace a locked file. Best-effort: delete existing first.
-            if (File.Exists(exePath))
+            var why = CheckExe(newPath);
+            if (why != null)
             {
-                try { File.Delete(exePath); } catch { return false; }
+                if (why != "busy") Console.Error.WriteLine($"[HOT-SWAP] WARN {Path.GetFileName(newPath)} is not a valid exe ({why}) -- no swap, keeping {Path.GetFileName(exePath)}");
+                return false;
             }
-            File.Move(newPath, exePath);
-            return true;
+            if (!File.Exists(exePath)) { File.Move(newPath, exePath); return true; }
+
+            var bak = exePath + ".bak";
+            try
+            {
+                File.Replace(newPath, exePath, bak, ignoreMetadataErrors: true);
+                return true;
+            }
+            catch (IOException)
+            {
+                // A running exe can be renamed but not overwritten: move it aside, put the new one in, undo on any failure.
+                try { if (File.Exists(bak)) File.Delete(bak); } catch { }
+                File.Move(exePath, bak);
+                try { File.Move(newPath, exePath); return true; }
+                catch { try { File.Move(bak, exePath); } catch { } throw; }
+            }
         }
-        catch { return false; }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[HOT-SWAP] WARN swap not done ({ex.GetType().Name}: {ex.Message}) -- keeping the current exe");
+            return false;
+        }
+    }
+
+    /// <summary>null = looks like a complete PE exe; "busy" = a writer still has it open; otherwise the reason it is rejected.</summary>
+    internal static string? CheckExe(string path)
+    {
+        try
+        {
+            using var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (f.Length < 64 * 1024) return $"only {f.Length} bytes";
+            var head = new byte[64];
+            if (f.Read(head, 0, 64) < 64 || head[0] != (byte)'M' || head[1] != (byte)'Z') return "no MZ header";
+            var pe = BitConverter.ToInt32(head, 0x3C);
+            if (pe < 64 || pe > f.Length - 4) return "bad PE offset";
+            f.Position = pe;
+            var sig = new byte[4];
+            if (f.Read(sig, 0, 4) < 4 || sig[0] != (byte)'P' || sig[1] != (byte)'E' || sig[2] != 0 || sig[3] != 0) return "no PE signature";
+            return null;
+        }
+        catch (IOException) { return "busy"; } // writer (installer/copy) still has it open
+        catch (UnauthorizedAccessException) { return "busy"; }
     }
 
     /// <summary>
