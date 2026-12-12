@@ -12,6 +12,8 @@ class FakeStorage {
   async delete(k) { this.m.delete(k); }
   async list({ prefix }) { return new Map([...this.m].filter(([k]) => k.startsWith(prefix)).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, v]) => [k, structuredClone(v)])); }
   async setAlarm(ms) { this.alarm = ms; }
+  async getAlarm() { return this.alarm; }
+  transaction(fn) { return fn(this); }
 }
 let count = 0;
 async function test(name, fn) { await fn(); count++; console.log("PASS " + name); }
