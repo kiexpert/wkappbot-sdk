@@ -50,18 +50,24 @@ async function mcp(request, env, me) {
     case "tools/list": return rpc({ tools: TOOLS });
     case "tools/call": {
       const a = msg.params?.arguments || {};
-      let r;
-      switch (msg.params?.name) {
-        case "notify_recipients": r = await ownerCall(env, me.ownerId, "recipients", { me }); break;
-        case "notify_send": r = await ownerCall(env, me.ownerId, "send", { me, body: { version: 1, requestId: a.requestId, to: { pairingId: a.recipientId }, kind: a.kind || "message", message: { d: a.text }, expiresInSeconds: a.expiresInSeconds } }); break;
-        case "notify_receive": r = await ownerCall(env, me.ownerId, "inbox", { me, q: { cursor: Number(a.cursor) || 0, limit: Number(a.max) || 16, wake: a.wake } }); break;
-        case "notify_ack": r = await ownerCall(env, me.ownerId, "ack", { me, eventId: String(a.eventId || a.messageId || "") }); break;
-        case "notify_status": r = await ownerCall(env, me.ownerId, "event", { me, eventId: String(a.eventId || a.messageId || "") }); break;
-        default: r = { status: 404, body: { error: "unknown_tool", message: "unknown tool: " + msg.params?.name } };
+      const mt = msg.params?._meta || {}, tool = msg.params?.name;
+      // the harness gate runs where the call lands: it records the tool_use row, then judges the call (harness-core) before anything runs
+      const g = await ownerCall(env, me.ownerId, "sgate", { me, header, id, tool, args: a, claudeSessionId: mt.claudeSessionId, claudeToolUseId: mt.claudeToolUseId ?? mt["claudecode/toolUseId"] }).then(x => x.body || { verdict: "allow" }, () => ({ verdict: "allow" }));
+      let result;
+      if (g.verdict === "block") result = { content: [{ type: "text", text: g.text || "blocked by harness" }], isError: true };
+      else {
+        let r;
+        switch (tool) {
+          case "notify_recipients": r = await ownerCall(env, me.ownerId, "recipients", { me }); break;
+          case "notify_send": r = await ownerCall(env, me.ownerId, "send", { me, body: { version: 1, requestId: a.requestId, to: { pairingId: a.recipientId }, kind: a.kind || "message", message: { d: a.text }, expiresInSeconds: a.expiresInSeconds } }); break;
+          case "notify_receive": r = await ownerCall(env, me.ownerId, "inbox", { me, q: { cursor: Number(a.cursor) || 0, limit: Number(a.max) || 16, wake: a.wake } }); break;
+          case "notify_ack": r = await ownerCall(env, me.ownerId, "ack", { me, eventId: String(a.eventId || a.messageId || "") }); break;
+          case "notify_status": r = await ownerCall(env, me.ownerId, "event", { me, eventId: String(a.eventId || a.messageId || "") }); break;
+          default: r = { status: 404, body: { error: "unknown_tool", message: "unknown tool: " + tool } };
+        }
+        result = { content: [{ type: "text", text: JSON.stringify(r.body) }], isError: r.status >= 400 };
       }
-      const result = { content: [{ type: "text", text: JSON.stringify(r.body) }], isError: r.status >= 400 };
-      const mt = msg.params?._meta || {};
-      await slog([{ kind: "use", id, name: msg.params?.name, args: a, claudeSessionId: mt.claudeSessionId, claudeToolUseId: mt.claudeToolUseId ?? mt["claudecode/toolUseId"] }, { kind: "result", id, result }]);
+      await slog([{ kind: "result", id, result }]);
       return rpc(result);
     }
     default: return json({ jsonrpc: "2.0", id, error: { code: -32601, message: "method not found" } });

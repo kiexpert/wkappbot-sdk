@@ -42,3 +42,7 @@ Android AppBot writes locally (schema: `src/session-log.js`, pinned by `docs/gui
   `GET /v1/admin/sessions?ownerId=...` and `/v1/admin/sessions/<id>.jsonl?ownerId=...`.
 - Recording is best effort: a recording failure never changes a tool's answer.
 - **Matching with the Claude VM transcript**: a Claude client may send its own session id in `initialize` (`params._meta.claudeSessionId` or `clientInfo._meta.claudeSessionId`) and per call (`params._meta.claudeSessionId`, `params._meta.claudeToolUseId`). The server writes `caller.claudeSessionId` on every row and `claudeToolUseId` on the `tool_use` block. Every `tool_use` carries `argsSha256`, the SHA-256 of the canonical JSON (sorted keys, no whitespace) of the arguments computed before redaction. Without ids, a matcher falls back to session + tool name + `argsSha256` + time. Fixture pair for the matcher: `docs/guide/claude-vm-match/` (`claude-vm.jsonl`, `wksig-log.jsonl`, `expected-matches.json`).
+
+### Harness gate
+
+`tools/call` runs `harness-core` (`src/harness-core.js`, a pure `decide({tool, args, caller, recentRows}) -> {verdict: allow|warn|block, text, skill}`) before the tool runs, with the pairing's recent session rows. `block` returns `isError` with the guard text and the tool does not run; `warn` and `block` are recorded as a `system`/`harness_verdict` row between the `tool_use` and `tool_result` rows. A recording or guard failure never blocks a call. The module in this repo is a stub (allows everything, plus one test-only block rule) until the extracted kih module replaces it.
