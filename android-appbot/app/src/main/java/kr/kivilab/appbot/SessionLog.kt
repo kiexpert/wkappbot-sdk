@@ -85,6 +85,12 @@ class SessionLog(private val root: File, private val appVersion: String, private
         lastUuid[key] = uuid
     }
 
+    /** The last [n] rows of this caller's active session file, for the guard. */
+    fun recent(c: Caller, sessionId: String, n: Int = 20): List<JSONObject> = runCatching {
+        val f = active(c, sessionId)
+        if (!f.exists()) emptyList() else f.readLines().filter { it.isNotBlank() }.takeLast(n).mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
+    }.getOrDefault(emptyList())
+
     fun recordInit(c: Caller, sessionId: String, protocolVersion: String, clientInfo: JSONObject?) =
         write(c, sessionId, "system", null, null, JSONObject().put("subtype", "init").put("protocolVersion", protocolVersion)
             .put("clientInfo", clientInfo?.let { Redact.json(it) } ?: JSONObject.NULL))

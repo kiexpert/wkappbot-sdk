@@ -1974,6 +1974,24 @@ print("session file: %d rows, %d matched tool_use/tool_result pairs, client=%s" 
 PYSES
 echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, redaction) and session_read pages it"
 
+# The harness gate (owner order): the phone's local MCP is the call site. harness-core judges every tools/call BEFORE it runs; a block answers
+# isError with the guard text, the tool does not run, and a harness_verdict row is written between the tool_use and tool_result rows.
+GATE="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4242,"method":"tools/call","params":{"name":"speak","arguments":{"text":"must not be spoken","__harness_test_block":true}}}' "$URL")"
+echo "gate -> $(printf '%s' "$GATE" | head -c 300)"
+printf '%s' "$GATE" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r' "a blocked call was not refused with the guard text"
+mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"maxBytes":262144}))' "$SES_CLIENT" "$SES_FILE")" > /tmp/session-page2.json
+python3 - <<'PYGATE'
+import json
+rows = [json.loads(l) for l in json.load(open("/tmp/session-page2.json"))["text"].splitlines() if l.strip()]
+v = [r for r in rows if r.get("subtype") == "harness_verdict" and r.get("toolUseId") == "4242"]
+assert len(v) == 1 and v[0]["verdict"] == "block" and v[0]["skill"] == "harness-test", v
+i = rows.index(v[0])
+assert rows[i-1]["type"] == "assistant" and any(b.get("name") == "speak" for b in rows[i-1]["message"]["content"] if b.get("type") == "tool_use"), rows[i-1]
+assert rows[i+1]["type"] == "user" and rows[i+1]["message"]["content"][0]["is_error"] is True, rows[i+1]
+print("gate rows: tool_use -> harness_verdict(block) -> tool_result(is_error)")
+PYGATE
+echo "PASS: harness gate refused a blocked call before it ran and wrote the verdict row"
+
 # Last UI proof before the reinstall legs: it leaves freeform windows behind, so no other UI step may follow it.
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true >/dev/null
 for i in $(seq 1 30); do

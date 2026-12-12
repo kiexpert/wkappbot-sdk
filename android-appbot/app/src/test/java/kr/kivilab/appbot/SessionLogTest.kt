@@ -177,3 +177,16 @@ class SessionFixtureTest {
         assertEquals("""{"a":[2,{"c":"설정\n\"q\"/","d":1}],"b":1}""", Canonical.json(o))
     }
 }
+
+class HarnessCoreTest {
+    @Test fun stubMatchesTheSharedHarnessFixture() {
+        val cases = JSONObject(java.io.File("../../docs/guide/harness-stub-fixture.json").readText()).getJSONArray("cases")
+        for (i in 0 until cases.length()) {
+            val c = cases.getJSONObject(i); val e = c.getJSONObject("expect")
+            val v = HarnessCore.decide(c.getString("tool"), c.getJSONObject("args"), Caller("t"), emptyList())
+            assertEquals("case $i", e.getString("verdict"), v.verdict)
+            assertEquals("case $i", e.getString("text"), v.text)
+            assertEquals("case $i", if (e.isNull("skill")) null else e.getString("skill"), v.skill)
+        }
+    }
+}

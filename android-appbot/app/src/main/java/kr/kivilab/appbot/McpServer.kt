@@ -405,12 +405,14 @@ class McpServer : Service() {
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, sessionHeader) }
         rec?.request()
-        val reply = dispatchCore(raw, token, ownerGitOAuth, publicBase)
+        // the harness gate: a block verdict answers here and the tool never runs
+        val reply = if (rec?.verdict?.blocks == true) result(parsed.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
+                    else dispatchCore(raw, token, ownerGitOAuth, publicBase)
         rec?.reply(reply)
         return reply
     }
 
-    private class SessionRec(val request: () -> Unit, val reply: (JSONObject?) -> Unit)
+    private class SessionRec(val request: () -> Unit, val reply: (JSONObject?) -> Unit, val verdict: HarnessVerdict = HarnessVerdict("allow"))
 
     private fun sessionRecorder(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?): SessionRec? {
         val method = req.optString("method")
@@ -431,9 +433,17 @@ class McpServer : Service() {
             "initialize" -> SessionRec({ runCatching { log.recordInit(caller, sid, params.optString("protocolVersion"), params.optJSONObject("clientInfo")) } }, {})
             else -> {
                 val name = params.optString("name")
-                if (name in SessionTools.NAMES || id == null) null // reading the log is not logged into the log
-                else SessionRec({ runCatching { log.recordToolUse(caller, sid, id, name, params.optJSONObject("arguments") ?: JSONObject(), claudeToolUseId) } },
-                    { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } })
+                if (id == null) null
+                else {
+                    val args = params.optJSONObject("arguments") ?: JSONObject()
+                    // 1. JUDGE FIRST: the guard never depends on the recorder working
+                    val v = HarnessCore.decide(name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
+                    if (name in SessionTools.NAMES) SessionRec({}, {}, v) // reading the log is not logged into the log
+                    else SessionRec({
+                        runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
+                        if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill) }
+                    }, { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
+                }
             }
         }
     }
