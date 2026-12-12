@@ -1454,9 +1454,7 @@ EXEC_OK="$(mcp_tool wkappbot_cli '{"args":["exec","bash","-c","echo exec-proof-$
 echo "exec -> $(printf '%s' "$EXEC_OK" | head -c 400)"
 printf '%s' "$EXEC_OK" | python3 -c '
 import json, sys
-r = json.load(sys.stdin)["result"]
-assert r["isError"] is False, r
-d = json.loads(r["content"][0]["text"])
+d = json.load(sys.stdin)  # mcp_tool already unwrapped the JSON-RPC result (first text block)
 assert d["ok"] is True and d["exitCode"] == 0, d
 assert "exec-proof-42" in d["stdout"] and "nested-bash" in d["stdout"], d
 assert d["workDir"], d
