@@ -7,11 +7,11 @@ import org.json.JSONObject
 import java.io.File
 import java.util.UUID
 
-/** Exact owner-enrolled GitHub test repository. No URL, credential or path is accepted from MCP. */
+/** Exact owner-enrolled GitHub repository. No URL, credential or checkout path is accepted from MCP. */
 internal object OwnerGitWorkspace {
     private val repositoryPattern = Regex("[A-Za-z0-9](?:[A-Za-z0-9_-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9_-]{0,78}[A-Za-z0-9])?")
-    private val branchPattern = Regex("[A-Za-z0-9](?:[A-Za-z0-9_-]{0,46}[A-Za-z0-9])?")
-    private val filePattern = Regex("[A-Za-z0-9](?:[A-Za-z0-9_-]{0,62}[A-Za-z0-9])?[.](md|txt)")
+    private const val EXACT_BRANCH = "exactBranch"
+    private const val LEGACY_CHECKOUT_BRANCH = "legacyCheckoutBranch"
     private val tokenPattern = Regex("github_pat_[A-Za-z0-9_]{20,240}")
     private val loaded by lazy { runCatching { System.loadLibrary("wk_git_android") }.isSuccess }
     private val lock = Any()
@@ -24,10 +24,10 @@ internal object OwnerGitWorkspace {
 
     fun enroll(ctx: Context, repository: String, branch: String, token: String): Boolean = synchronized(lock) {
         check(BuildConfig.OWNER_GIT_RELEASE) { "Owner Git is not enabled in this build" }
-        require(repositoryPattern.matches(repository) && branchPattern.matches(branch) &&
-            tokenPattern.matches(token)) { "Use owner/repo, a test branch slug, and a fine-grained GitHub token." }
+        require(repositoryPattern.matches(repository) && OwnerGitBranch.valid(branch) &&
+            tokenPattern.matches(token)) { "Use owner/repo, an exact Git branch name, and a fine-grained GitHub token." }
         prefs(ctx).edit().clear().putString("repo", repository).putString("branch", branch)
-            .putString("token", token).putString("lease", UUID.randomUUID().toString()).commit()
+            .putBoolean(EXACT_BRANCH, true).putString("token", token).putString("lease", UUID.randomUUID().toString()).commit()
     }
 
     val githubSignIn: GitHubOwnerAuth.Config? get() = if (BuildConfig.OWNER_GIT_RELEASE) {
@@ -50,15 +50,19 @@ internal object OwnerGitWorkspace {
             val state = prefs(ctx)
             val sameRepo = state.getLong("githubRepoId", 0L) == repo.id &&
                 state.getString("repo", null) == repo.fullName
-            val branch = state.getString("branch", null)?.takeIf { sameRepo && branchPattern.matches(it) }
-                ?: "owner-${UUID.randomUUID().toString().take(8)}"
+            val oldBranch = OwnerGitBranch.stored(state.getString("branch", null), state.getBoolean(EXACT_BRANCH, false))
+                ?.takeIf { sameRepo }
+            val legacy = state.getString(LEGACY_CHECKOUT_BRANCH, null)?.takeIf { sameRepo }
+                ?: oldBranch?.takeIf { !state.getBoolean(EXACT_BRANCH, false) }
+            val branch = oldBranch ?: "owner-${UUID.randomUUID().toString().take(8)}"
             val lease = state.getString("lease", null)?.takeIf { sameRepo } ?: UUID.randomUUID().toString()
             if (!GitHubOwnerAuth.isCurrent(session.issued, session.expires, System.currentTimeMillis())) return@synchronized null
             if (state.edit().clear().putString("repo", repo.fullName).putString("branch", branch)
+                    .putBoolean(EXACT_BRANCH, true).putString(LEGACY_CHECKOUT_BRANCH, legacy)
                     .putString("token", session.token).putString("lease", lease)
                     .putString("githubClient", config.clientId)
                     .putLong("githubRepoId", repo.id).putLong("issued", session.issued)
-                    .putLong("expires", session.expires).commit()) "appbot-test/$branch" else null
+                    .putLong("expires", session.expires).commit()) branch else null
         }
 
     fun revoke(ctx: Context): Boolean = synchronized(lock) {
@@ -67,31 +71,39 @@ internal object OwnerGitWorkspace {
     }
 
     /** Always called after the existing Android CLI gate, using a JSON argv list only. */
-    fun call(ctx: Context, argv: List<String>): JSONObject = synchronized(lock) {
+    fun call(ctx: Context, argv: List<String>, allowResolvedPush: (List<String>) -> Boolean): JSONObject = synchronized(lock) {
         fun bad(message: String) = JSONObject().put("ok", false).put("error", message)
         if (!BuildConfig.OWNER_GIT_RELEASE || !loaded) return bad("Native owner Git is not available in this build")
         val verb = argv.getOrNull(1)
         if (verb == "login") return if (argv.size == 2) login(ctx)
             else bad("usage: wkappbot git login (no token, path, or arguments)")
         val operation = when {
-            verb == "branch-create" && argv.size == 2 -> 0
+            verb == "branch-create" && argv.size in 2..3 -> 0
             verb == "file-write" && argv.size == 4 -> 1
             verb == "file-edit" && argv.size == 5 -> 2
             verb == "commit" && argv.size == 4 -> 3
-            verb == "push" && argv.size == 2 -> 4
-            else -> return bad("usage: wkappbot git login | branch-create | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push")
+            verb == "push" && argv.size in 2..3 -> 4
+            else -> return bad("usage: wkappbot git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]")
         }
-        val file = argv.getOrNull(2)
+        val selectedBranch = argv.getOrNull(2)?.takeIf { operation == 0 || operation == 4 }
+        if (selectedBranch != null && !OwnerGitBranch.valid(selectedBranch)) return bad("Invalid Git branch name")
+        val file = argv.getOrNull(2)?.takeIf { operation in 1..3 }
         val value = argv.getOrNull(3)
         val replace = argv.getOrNull(4)
-        if (file != null && !filePattern.matches(file)) return bad("Use a top-level .txt or .md fixture filename")
-        if (listOfNotNull(value, replace).any { '\u0000' in it || it.toByteArray(Charsets.UTF_8).size > 8192 })
+        if (file != null && !OwnerGitPath.valid(file)) return bad("Use a file path relative to the selected Git checkout")
+        if (listOfNotNull(value, replace).any { '\u0000' in it || it.toByteArray(Charsets.UTF_8).size > OwnerGitPath.TEXT_BYTE_LIMIT })
             return bad("Invalid or oversized text")
         try {
             val state = prefs(ctx)
             val repository = state.getString("repo", null)?.takeIf(repositoryPattern::matches)
-                ?: return bad("Run wkappbot git login to enroll a separate test repository")
-            val branch = state.getString("branch", null)?.takeIf(branchPattern::matches) ?: return bad("No test branch")
+                ?: return bad("Run wkappbot git login to connect the repository")
+            val exact = state.getBoolean(EXACT_BRANCH, false)
+            val previous = OwnerGitBranch.stored(state.getString("branch", null), exact)
+            val legacy = state.getString(LEGACY_CHECKOUT_BRANCH, null) ?: previous?.takeIf { !exact }
+            val branch = (selectedBranch ?: previous) ?: return bad("Select a branch with git branch-create BRANCH")
+            // The legacy two-argument push must be judged with the exact branch it will use.
+            if (operation == 4 && selectedBranch == null && !allowResolvedPush(listOf("git", "push", branch)))
+                return bad("WKAppBot harness refused the command or could not verify it.")
             val token = state.getString("token", null) ?: return bad("Run wkappbot git login to connect GitHub")
             if (GitHubOwnerAuth.isUserToken(token)) {
                 val config = githubSignIn ?: return bad("GitHub App sign-in is not provisioned in this build")
@@ -117,7 +129,9 @@ internal object OwnerGitWorkspace {
             val parent = File(root, "wk-owner-git")
             if ((!parent.isDirectory && !parent.mkdir()) || parent.canonicalFile != parent)
                 return bad("Private Git directory unavailable")
-            val checkout = File(parent, lease)
+            val legacyCheckout = File(parent, lease)
+            val checkout = if (branch == legacy && legacyCheckout.exists()) legacyCheckout
+                else File(parent, "$lease-${OwnerGitBranch.storageKey(branch)}")
             if (checkout.canonicalFile != checkout ||
                 (checkout.exists() && (File(checkout, ".git").canonicalFile != File(checkout, ".git") ||
                     !File(checkout, ".git").isDirectory))) return bad("Private checkout unavailable")
@@ -127,18 +141,22 @@ internal object OwnerGitWorkspace {
             val result = try { nativeOperation(operation, inputs) } finally { inputs[2]?.fill(0) }
             val code = result?.substringBefore(':')?.toIntOrNull() ?: 9
             if (code != 0) return bad(when (code) {
-                1 -> "Invalid test operation"
-                2 -> "Create the private test branch first"
-                3 -> "Checkout is not on the enrolled test branch"
-                4 -> "Private checkout already exists for this enrollment"
+                1 -> "Invalid Git operation"
+                2 -> "Select a branch with git branch-create first"
+                3 -> "Checkout does not match the selected branch"
+                4 -> "The existing checkout could not be opened"
                 5 -> "Git HTTPS, TLS trust or credential verification failed"
                 6 -> "File missing, not regular, or edit did not match exactly once"
                 7 -> "No changes for the selected file"
-                8 -> "Remote rejected the test update; no force push was attempted"
+                8 -> "Remote rejected the branch update; no force push was attempted"
                 else -> "Native Git operation failed"
             })
+            if (operation == 0 && (branch != previous || !exact)) {
+                if (!state.edit().putString("branch", branch).putBoolean(EXACT_BRANCH, true)
+                    .putString(LEGACY_CHECKOUT_BRANCH, legacy).commit()) return bad("Could not save the selected branch")
+            }
             JSONObject().put("ok", true).put("backend", "android-libgit2")
-                .put("branch", "appbot-test/$branch").put("operation", verb).apply {
+                .put("branch", branch).put("operation", verb).apply {
                     if (operation == 3) put("commit", result?.substringAfter(':'))
                 }
         } catch (_: Exception) {
@@ -154,9 +172,9 @@ internal object OwnerGitWorkspace {
         val config = githubSignIn
         val bound = runCatching {
             val repo = state?.getString("repo", "").orEmpty()
-            val branch = state?.getString("branch", "").orEmpty()
+            val branch = OwnerGitBranch.stored(state?.getString("branch", null), state?.getBoolean(EXACT_BRANCH, false) == true)
             val lease = state?.getString("lease", "").orEmpty()
-            repositoryPattern.matches(repo) && branchPattern.matches(branch) &&
+            repositoryPattern.matches(repo) && branch != null &&
                 UUID.fromString(lease).toString() == lease
         }.getOrDefault(false)
         val enrolled = bound && runCatching {

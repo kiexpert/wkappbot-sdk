@@ -1,4 +1,4 @@
-/* Official Git JNI. Accepts only the enrolled GitHub test namespace. */
+/* Official Git JNI. The authenticated caller supplies the enrolled GitHub repository. */
 #include <jni.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,7 +18,8 @@ Java_kr_kivilab_appbot_OwnerGitWorkspace_nativeOperation(JNIEnv *env, jobject se
         jbyteArray bytes = (*env)->GetObjectArrayElement(env, input, i);
         if (!bytes) continue;
         jsize size = (*env)->GetArrayLength(env, bytes);
-        if (size > 8192 || !(args[i] = calloc((size_t)size + 1, 1))) {
+        int max_size = i >= 6 ? WK_GIT_TEXT_LIMIT : 8192;
+        if (size > max_size || !(args[i] = calloc((size_t)size + 1, 1))) {
             (*env)->DeleteLocalRef(env, bytes);
             goto done;
         }
