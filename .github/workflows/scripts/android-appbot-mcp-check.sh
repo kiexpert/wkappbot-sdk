@@ -1271,17 +1271,33 @@ for i in $(seq 1 9); do
   adb shell input swipe 540 2100 540 500 300
 done
 [ -n "$ENABLED" ]
-mcp_tool apk_update_status '{}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["mcpInstallEnabled"] is True'
-mcp_tool apk_update_check '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+adb shell input keyevent KEYCODE_HOME
+update_foreground() {
+  adb shell dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([^}]*\)}.*/\1/p'
+}
+UPDATE_FOREGROUND=""
+for i in $(seq 1 10); do
+  UPDATE_FOREGROUND="$(update_foreground)"
+  if [ -n "$UPDATE_FOREGROUND" ] && [[ "$UPDATE_FOREGROUND" != "$PKG/"* ]]; then break; fi
+  sleep 1
+done
+[ -n "$UPDATE_FOREGROUND" ] && [[ "$UPDATE_FOREGROUND" != "$PKG/"* ]]
+check_update_stays_background() {
+  [ "$(update_foreground)" = "$UPDATE_FOREGROUND" ]
+}
+mcp_tool wkappbot_cli '{"args":["apk-update","status"]}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["mcpInstallEnabled"] is True'
+mcp_tool wkappbot_cli '{"args":["apk-update","check"]}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+check_update_stays_background
 for i in $(seq 1 15); do
   STATE="$(mcp_tool apk_update_status '{}')"
   if printf '%s' "$STATE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["installPhase"] == "IDLE" and d["latestVersionCode"] == int(sys.argv[1]) and d["latestSha256"] == sys.argv[2]' "$PROOF_CODE" "$PROOF_SHA"; then break; fi
   sleep 1
 done
 printf '%s' "$STATE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["installPhase"] == "IDLE" and d["latestVersionCode"] == int(sys.argv[1]) and d["latestSha256"] == sys.argv[2]' "$PROOF_CODE" "$PROOF_SHA"
-GOOD_REQUEST="{\"versionCode\":$PROOF_CODE,\"sha256\":\"$PROOF_SHA\"}"
-mcp_tool apk_update_request "$GOOD_REQUEST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
-adb shell input keyevent KEYCODE_HOME
+GOOD_REQUEST="{\"args\":[\"apk-update\",\"request\",\"$PROOF_CODE\",\"$PROOF_SHA\"]}"
+mcp_tool wkappbot_cli "$GOOD_REQUEST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+check_update_stays_background
+echo "PASS: connected MCP CLI checks and prepares the APK without taking focus"
 FOUND_NOTICE=""
 for i in $(seq 1 20); do
   adb shell cmd statusbar expand-notifications
