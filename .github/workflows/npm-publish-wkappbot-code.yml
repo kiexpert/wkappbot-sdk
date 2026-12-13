@@ -367,30 +367,17 @@ jobs:
           [ "$ok" = 1 ]
           HOME="$RUNNER_TEMP/iso-reg" USERPROFILE="$RUNNER_TEMP/iso-reg" XDG_CONFIG_HOME="$RUNNER_TEMP/iso-reg/.config" "$RUNNER_TEMP/reg/bin/$CLI" --help
 
-      - name: RED if any declared core package is missing from the registry after the publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: RED if a declared core package is missing from the registry after the publish (allow list: .github/npm-core-allowed-missing.txt)
         run: |
           set -u
           # Runs after the CLI is on the registry (a version that was skipped, or a name still on a Pages-only package, is not checked).
           # A core package that npm refused (the tolerated 403 spam-detection WARN above) leaves a silent hole: that platform installs
-          # wkappbot-code and falls back to the SDK release core. The run stays RED so the hole is seen; nothing is unpublished.
+          # wkappbot-code and falls back to the SDK release core. The check names every missing core and fails, except the names in the allow file
+          # (those are a ::warning:: with their reason). Nothing is unpublished. Logic and selftest: scripts/npm-core-registry-check.sh
           if [ "$PKG" != "wkappbot-code" ] && [ "$PKG" != "wkcode" ]; then echo "package is still named $PKG: no registry check"; exit 0; fi
           npm view "$PKG@$VER" version --prefer-online >/dev/null 2>&1 || { echo "$PKG@$VER is not on the registry: no core-package check"; exit 0; }
-          missing=""
-          for pair in $(tar -xzOf "$TGZ" package/package.json | node -p 'Object.entries(JSON.parse(require("fs").readFileSync(0,"utf8")).optionalDependencies||{}).filter(([k])=>k.startsWith("wkappbot-core-")).map(([k,v])=>k+"@"+String(v).replace(/^[^0-9]/,"")).join(" ")'); do
-            ok=0
-            for i in 1 2 3 4 5 6; do
-              if npm view "$pair" version --prefer-online >/dev/null 2>&1; then ok=1; break; fi
-              sleep 20
-            done
-            if [ "$ok" = 1 ]; then echo "REGISTRY OK $pair"; else echo "REGISTRY MISSING $pair"; missing="$missing $pair"; fi
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::core package(s) missing from the npm registry after the publish:$missing (see the Registry publish step: a tolerated npm 403 spam-detection WARN leaves that platform on the SDK-release fallback)"
-            exit 1
-          fi
-          echo "all declared core packages are on the registry"
+          tar -xzOf "$TGZ" package/package.json > "$RUNNER_TEMP/gated-package.json"
+          bash scripts/npm-core-registry-check.sh "$RUNNER_TEMP/gated-package.json" .github/npm-core-allowed-missing.txt
 
   # 5. pages: the web copy, started IN PARALLEL with the registry publish as soon as the gate passes (owner
   #    2026-11-12: start the web build early, in parallel). Both ship the same gated tgz. Run 43309568069 hit the
