@@ -174,7 +174,7 @@ export class OwnerBell {
       case "recipients": r = await c.recipients(a.me, now); break;
       case "send":
         r = await c.send(a.me, a.body, now);
-        if (r.status === 202 && !r.body.duplicate && a.body?.to?.pairingId) this.hub.publish(a.body.to.pairingId, r.body.eventId); // a hint, never the body
+        if (r.status === 202 && r.hint && !r.body.duplicate && a.body?.to?.pairingId) this.hub.publish(a.body.to.pairingId, r.body.eventId); // a hint, never the body
         break;
       case "inbox": r = await c.inbox(a.me, a.q || {}, now); break;
       case "ack": r = await c.ack(a.me, a.eventId, now); break;

@@ -253,6 +253,11 @@ await test("HTTP and MCP: /v1 and the notify_* wrappers are one-to-one, errors c
   assert.equal((await mcp(a.token, "notify_status", { eventId })).body.state, "acked");
   assert.equal((await mcp(b.token, "notify_status", { eventId })).isError, true);
   assert.equal((await mcp(a.token, "notify_nope", {})).body.error, "unknown_tool");
+  const self = await mcp(a.token, "notify_send", { recipientId: a.pairingId, text: CT(2), requestId: "poll-self", route: "poll" });
+  assert.equal(self.isError, false);
+  assert.equal(self.body.wake, "poll");
+  assert.ok(self.body.eventId);
+  assert.equal((await mcp(a.token, "notify_send", { recipientId: a.pairingId, text: CT(2), requestId: "poll-self", route: "sse" })).body.error, "request_id_conflict");
   assert.deepEqual(TOOLS.map(t => t.name), ["notify_recipients", "notify_send", "notify_receive", "notify_ack", "notify_status"]);
   const err = await call("/v1/events", { method: "POST", headers: h(a.token), body: JSON.stringify(ev(b.pairingId, "h2", "plain text secret")) });
   assert.equal(err.status, 400); assert.ok(!(await err.text()).includes("plain text secret"));
@@ -392,5 +397,39 @@ await test("cancelling an SSE response immediately frees its session slot", asyn
     await Promise.allSettled(readers.map(r => r.cancel()));
     if (bell.ticker) clearInterval(bell.ticker);
   }
+});
+await test("self-send defaults to quiet polling and ACK remains scoped", async () => {
+  const { log, owner, who: { A, B } } = await world(["A", "B"]);
+  await owner.inbox(A.me, { wake: "claude-pr" }, T0);
+  const sent = await owner.send(A.me, ev(A.pairingId, "quiet-self"), T0 + 1);
+  assert.equal(sent.status, 202);
+  assert.equal(sent.body.wake, "poll");
+  assert.equal(sent.hint, false);
+  assert.equal((await owner.inbox(B.me, {}, T0 + 2)).body.items.length, 0);
+  assert.equal((await owner.ack(B.me, sent.body.eventId, T0 + 3)).status, 404);
+  await owner.alarm(T0 + ACK_DEADLINE_MS + 200);
+  assert.deepEqual(log.wake, []);
+  assert.deepEqual(log.fallback, []);
+  assert.equal((await owner.inbox(A.me, {}, T0 + ACK_DEADLINE_MS + 210)).body.items[0].eventId, sent.body.eventId);
+  assert.equal((await owner.ack(A.me, sent.body.eventId, T0 + ACK_DEADLINE_MS + 211)).body.state, "acked");
+});
+await test("explicit route never changes targets, falls back, or emits an unintended SSE hint", async () => {
+  const { log, owner, who: { A, B } } = await world(["A", "B"]);
+  await owner.inbox(B.me, { wake: "claude-pr" }, T0);
+  assert.equal((await owner.send(A.me, ev(B.pairingId, "bad", CT(1), {route:"sse"}), T0 + 1)).body.error, "route_unavailable");
+  const pr = await owner.send(A.me, ev(B.pairingId, "pr", CT(1), {route:"pr_comment"}), T0 + 2);
+  assert.equal(pr.body.wake, "pr_comment");
+  assert.equal(pr.hint, false);
+  assert.equal((await owner.send(A.me, ev(B.pairingId, "pr", CT(1), {route:"poll"}), T0 + 3)).body.error, "request_id_conflict");
+  await owner.inbox(B.me, { wake: "phone-sse" }, T0 + 4);
+  const sse = await owner.send(A.me, ev(B.pairingId, "sse", CT(1), {route:"sse"}), T0 + 5);
+  assert.equal(sse.hint, true);
+  await owner.alarm(T0 + 6);
+  await owner.alarm(T0 + ACK_DEADLINE_MS + 500);
+  assert.deepEqual(log.wake, []);
+  assert.deepEqual(log.fallback, []);
+  assert.equal((await owner.getEvent(A.me, pr.body.eventId, T0)).body.routes.wake.state, "cancelled");
+  const msgs = (await owner.inbox(B.me, {}, T0 + ACK_DEADLINE_MS + 501)).body.items;
+  assert.deepEqual(msgs.map(m => m.eventId), [pr.body.eventId, sse.body.eventId]);
 });
 console.log(`RESULT ${count}/${count} bell-test`);
