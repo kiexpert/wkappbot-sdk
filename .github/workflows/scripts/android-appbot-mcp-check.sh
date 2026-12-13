@@ -1612,16 +1612,16 @@ assert "_budget" in o and o["_budget"]["cut"]["strings"] >= 1, o
 assert "end" in o["text"], "keep term lost"
 assert o["preview"] is True and o["truncated"] is True and "nextOffset" not in o
 d = text("TREE_DEF_TEXT")
-assert len(d.encode()) <= 6000 + ALLOW, ("default budget 6000 not applied", len(d.encode()))
+assert len(d.encode()) <= 48000 + ALLOW, ("default tree budget 48000 not applied", len(d.encode()))
 tree = text("TREE_JSON")
 assert len(tree.encode()) <= 1000 + ALLOW, ("a11y_tree budget 1000 returned", len(tree.encode()))
 full = text("TREE_FULL_JSON")
-print("budget: saf_read %dB (limit 1000), a11y_tree default %dB (limit 6000), a11y_tree %dB (limit 1000) vs full %dB" % (len(saf.encode()), len(d.encode()), len(tree.encode()), len(full.encode())))
+print("budget: saf_read %dB (limit 1000), a11y_tree default %dB (limit 48000), a11y_tree %dB (limit 1000) vs full %dB" % (len(saf.encode()), len(d.encode()), len(tree.encode()), len(full.encode())))
 assert len(full.encode()) >= len(tree.encode())
 if len(full.encode()) > 1000 + ALLOW:
     assert "dropped" in tree or "_budget" in tree or "budget" in tree, "a11y_tree was cut without a marker"
 PYBUD
-echo "PASS: read tools honour budget (1000 and the 6000 default), keep terms survive, a cut is marked and JSON stays JSON"
+echo "PASS: read tools honour budget (1000, the 6000 default and the 48000 a11y_tree default), keep terms survive, a cut is marked and JSON stays JSON"
 PERM_OUT="$(mcp_tool perm_status '{}')"
 printf '%s' "$PERM_OUT" | grep -q '"notifications"' || { echo "FAIL: perm_status lacks notifications: $PERM_OUT"; exit 1; }
 echo "PASS: perm_status lists runtime permissions"

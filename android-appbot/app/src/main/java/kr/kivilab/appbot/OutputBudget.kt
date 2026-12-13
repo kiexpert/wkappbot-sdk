@@ -11,6 +11,13 @@ import org.json.JSONObject
  */
 object OutputBudget {
     const val DEFAULT = 6000
+
+    /**
+     * A screen structure dump (a11y_tree) is cut by position in the core, so at 6000 bytes a nested Compose screen collapsed to its first-child
+     * chain of empty Panes with zeroed bounds (measured on the emulator, APK 716). dumpTree is already bounded by its own node budget; this default
+     * holds a whole screen (about 16 KB measured). An explicit budget still wins.
+     */
+    const val TREE_DEFAULT = 48_000
     const val MIN = 200
     const val MAX = 4_000_000
     const val MARKER_ALLOWANCE = 240
@@ -40,23 +47,30 @@ object OutputBudget {
         // including offset-only reads whose length is supplied by SafStore's default.
         val filePreview = tool == "saf_read"
         if (filePreview && (args.has("offset") || args.has("length") || (given == null && keep.isEmpty()))) return null
-        return Request((given ?: DEFAULT).coerceIn(MIN, MAX), keep, filePreview)
+        return Request((given ?: if (isTree(tool, args)) TREE_DEFAULT else DEFAULT).coerceIn(MIN, MAX), keep, filePreview)
     }
 
     private fun isInventory(tool: String, args: JSONObject): Boolean {
         if (tool == "a11y_windows" || tool == "a11y_window_tree") return true
-        if (tool != "wkappbot_cli") return false
+        return cliA11y(tool, args) in setOf("windows", "window_tree")
+    }
+
+    private fun isTree(tool: String, args: JSONObject): Boolean = tool == "a11y_tree" || cliA11y(tool, args) == "tree"
+
+    /** The verb of a `wkappbot_cli` call shaped `a11y <verb> ...`, else null. */
+    private fun cliA11y(tool: String, args: JSONObject): String? {
+        if (tool != "wkappbot_cli") return null
         val raw = args.opt("args")
         val first = when (raw) {
             is JSONArray -> (0 until minOf(raw.length(), 2)).map { raw.optString(it).lowercase() }
             is String -> raw.trim().lowercase().split(Regex("\\s+")).take(2)
             else -> emptyList()
         }
-        return first.size == 2 && first[0] == "a11y" && (first[1] == "windows" || first[1] == "window_tree")
+        return if (first.size == 2 && first[0] == "a11y") first[1] else null
     }
 
     fun schemaProps(): JSONObject = JSONObject()
-        .put("budget", JSONObject().put("type", "integer").put("description", "Output size in bytes the kept content may use (200..4000000, default 6000); the dropped marker is extra"))
+        .put("budget", JSONObject().put("type", "integer").put("description", "Output size in bytes the kept content may use (200..4000000, default 6000; 48000 for a11y_tree); the dropped marker is extra"))
         .put("keep", JSONObject().put("type", "array").put("items", JSONObject().put("type", "string"))
             .put("description", "Terms (case-insensitive) whose parts are kept first when the output is cut"))
 
