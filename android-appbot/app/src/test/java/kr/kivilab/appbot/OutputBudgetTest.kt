@@ -18,7 +18,7 @@ class OutputBudgetTest {
     }
 
     @Test fun defaultIs6000AndTheRangeIsClamped() {
-        assertEquals(6000, OutputBudget.take("a11y_tree", JSONObject())!!.budget)
+        assertEquals(6000, OutputBudget.take("a11y_find", JSONObject())!!.budget)
         assertEquals(200, OutputBudget.take("a11y_tree", JSONObject().put("budget", 3))!!.budget)
         assertEquals(4_000_000, OutputBudget.take("a11y_tree", JSONObject().put("budget", Int.MAX_VALUE))!!.budget)
     }
@@ -87,6 +87,20 @@ class OutputBudgetTest {
         assertNull(OutputBudget.take("wkappbot_cli", JSONObject().put("args", JSONArray().put("a11y").put("windows"))))
         assertNull(OutputBudget.take("wkappbot_cli", JSONObject().put("args", "a11y window_tree")))
         assertEquals(1000, OutputBudget.take("a11y_windows", JSONObject().put("budget", 1000))!!.budget)
-        assertEquals(6000, OutputBudget.take("wkappbot_cli", JSONObject().put("args", JSONArray().put("a11y").put("tree")))!!.budget)
+        assertEquals(OutputBudget.TREE_DEFAULT, OutputBudget.take("wkappbot_cli", JSONObject().put("args", JSONArray().put("a11y").put("tree")))!!.budget)
+        assertEquals(6000, OutputBudget.take("wkappbot_cli", JSONObject().put("args", JSONArray().put("a11y").put("find")))!!.budget)
+    }
+
+    /**
+     * Measured on the emulator (relay run 49057555372): with the 6000-byte default the core's JSON cutter kept a chain of empty Pane nodes
+     * and dropped every Text/Button of the HOME screen, so a plain a11y_tree call was useless. A screen structure dump is bounded by the
+     * node budget in dumpTree already; its default must hold one screen (about 16 KB in the measured shape), and an explicit budget still wins.
+     */
+    @Test fun aScreenTreeDefaultHoldsOneWholeScreen() {
+        assertEquals(OutputBudget.TREE_DEFAULT, OutputBudget.take("a11y_tree", JSONObject())!!.budget)
+        assertTrue("a screen dump is about 16 KB", OutputBudget.TREE_DEFAULT >= 32_000)
+        assertEquals(1000, OutputBudget.take("a11y_tree", JSONObject().put("budget", 1000))!!.budget)
+        assertEquals(6000, OutputBudget.take("a11y_find", JSONObject())!!.budget)
+        assertEquals(6000, OutputBudget.take("a11y_snapshot", JSONObject())!!.budget)
     }
 }
