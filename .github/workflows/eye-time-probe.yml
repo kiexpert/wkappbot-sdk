@@ -1,0 +1,75 @@
+name: eye-time-probe
+# Relay probe on windows-latest for WKAppBot PR 277 (EYE:TIME probe). Plain git, PAT masked and never persisted.
+# Only the [EYE:TIME] lines (prefixed "| ") and the launcher wall time of each call are printed.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/eye-time-probe.yml']
+permissions:
+  contents: read
+concurrency:
+  group: eye-time-probe-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  probe:
+    name: EYE:TIME probe on 277 head 803e4432
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: WKAppBot 277-probe head (plain git, token masked)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin 803e4432a86f519c515e1e324d785acc8180b3f1 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git config --local --unset-all http.https://github.com/.extraheader || true
+      - name: ripgrep for the NATIVE rg arm
+        shell: pwsh
+        run: |
+          if (-not (Get-Command rg -ErrorAction SilentlyContinue)) { choco install ripgrep -y --no-progress *> choco.log }
+          Write-Host ("rg present: {0}; git: {1}" -f [bool](Get-Command rg -ErrorAction SilentlyContinue), (git --version))
+      - name: Build core and launcher from the same head
+        if: always()
+        shell: pwsh
+        run: |
+          dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o out/head *> build-head.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD core: FAIL'; exit 1 }
+          dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o launcher-new *> build-ln.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
+          Copy-Item out/head/wkappbot-core.exe launcher-new/wkappbot-core.exe -Force
+          Write-Host 'BUILD core + launcher: PASS'
+      - name: 5 calls each through the launcher, eye started from the head core, pool off
+        if: always()
+        shell: pwsh
+        run: |
+          $env:WKAPPBOT_WARM_POOL = '0'
+          $core = (Resolve-Path out/head/wkappbot-core.exe).Path
+          $launcher = (Resolve-Path launcher-new/wkappbot.exe).Path
+          $eye = Start-Process -FilePath $core -ArgumentList 'eye' -WindowStyle Hidden -PassThru
+          Start-Sleep -Seconds 8
+          Push-Location (Resolve-Path head).Path
+          $sets = @(
+            @{ name = 'git';     args = @('git','rev-parse','HEAD') },
+            @{ name = 'skill';   args = @('skill','read','sdk-user-perspective-test-playbook') },
+            @{ name = 'version'; args = @('--version') }
+          )
+          foreach ($set in $sets) {
+            for ($i = 1; $i -le 5; $i++) {
+              $a = $set.args
+              $t0 = Get-Date
+              $out = & $launcher @a 2>&1 | ForEach-Object { "$_" }
+              $ms = [int]((Get-Date) - $t0).TotalMilliseconds
+              Write-Host ("| {0} call {1}: wall {2} ms" -f $set.name, $i, $ms)
+              foreach ($l in ($out | Where-Object { $_ -match '\[EYE:TIME\]' })) { Write-Host ("| {0} call {1}: {2}" -f $set.name, $i, ($l -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
+            }
+          }
+          Pop-Location
+          if (-not $eye.HasExited) { Stop-Process -Id $eye.Id -Force -ErrorAction SilentlyContinue }
+          exit 0
