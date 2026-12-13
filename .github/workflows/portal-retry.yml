@@ -1,0 +1,65 @@
+name: portal-retry
+# One macOS run of the portal selftest alone (the Harness QA portal-selftest leg), to tell a flake from a regression
+# without the 35-minute full Harness QA. The portal repo is found by sha256 prefix and never named; its name and every token are masked.
+# Only FAIL / summary / PORTAL-REF lines are printed, not the portal page text.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/portal-retry.yml']
+permissions:
+  contents: read
+concurrency:
+  group: portal-retry-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  portal-selftest:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    env:
+      TARGET_HASH: 754961bb6a5574dd
+      T1: ${{ secrets.WKAPPBOT_PAT }}
+      T2: ${{ secrets.GH_LICENSE_TOKEN }}
+      T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+    steps:
+      - name: Find the portal repo and a token that can reach it
+        shell: bash
+        run: |
+          set -u
+          h16() { if command -v sha256sum >/dev/null 2>&1; then printf %s "$1" | sha256sum | cut -c1-16; else printf %s "$1" | shasum -a 256 | cut -c1-16; fi; }
+          for t in "$T1" "$T2" "$T3"; do
+            [ -n "$t" ] && [ "$t" != "SET-ME" ] || continue
+            echo "::add-mask::$t"
+            names=$(GH_TOKEN="$t" gh repo list kiexpert --visibility private --limit 300 --json nameWithOwner -q '.[].nameWithOwner' 2>/dev/null || true)
+            for n in $names; do
+              if [ "$(h16 "$n")" = "$TARGET_HASH" ]; then
+                echo "::add-mask::$n"; echo "::add-mask::${n#*/}"
+                { echo "REPO=$n"; echo "TOK=$t"; } >> "$GITHUB_ENV"
+                echo "target found"; exit 0
+              fi
+            done
+          done
+          echo "no token reaches the portal repo"; exit 1
+      - name: Check out the portal
+        shell: bash
+        run: |
+          git clone -q --depth 1 "https://x-access-token:${TOK}@github.com/${REPO}.git" site
+          echo "PORTAL-REF CLONE head $(git -C site rev-parse --short HEAD) $(git -C site log -1 --format=%cI)"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install Chromium
+        shell: bash
+        run: |
+          npm i -s playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Portal selftest (FAIL lines and the summary only)
+        shell: bash
+        run: |
+          set +e
+          node site/poc-site/portal/selftest.js > selftest.log 2>&1
+          rc=$?
+          grep -E '^(FAIL|PASS) |^FAIL [0-9]+/[0-9]+|^PASS [0-9]+/[0-9]+|^\s+- waiting for|^\s+at .*selftest\.js|^Call log|Timeout' selftest.log | sed -E 's#/Users/[^ ]*/site/#<site>/#g' | cut -c1-240
+          echo "last line: $(tail -1 selftest.log | cut -c1-120)"
+          echo "SELFTEST rc=$rc; ok lines: $(grep -c '^ok ' selftest.log); fail lines: $(grep -c '^FAIL' selftest.log)"
+          exit $rc
