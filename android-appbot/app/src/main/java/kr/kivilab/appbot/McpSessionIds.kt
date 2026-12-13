@@ -23,18 +23,18 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
         internal fun isIssuedIdShape(id: String) = SHAPE.matches(id)
     }
 
-    private class Entry(val owner: String, val expiresAt: Long)
+    private class Entry(val owner: String, val expiresAt: Long, val local: Boolean)
     private val live = HashMap<String, Entry>()
     private val perOwner = HashMap<String, ArrayDeque<String>>()
 
     /** Mints a fresh id for [owner] (the caller's owner key); the oldest live ids beyond the cap are dropped. */
-    @Synchronized fun open(owner: String): String {
+    @Synchronized fun open(owner: String, local: Boolean = false): String {
         val bytes = ByteArray(16).also { rng.nextBytes(it) }
         val id = bytes.joinToString("") { "%02x".format(it) }
         val q = perOwner.getOrPut(owner) { ArrayDeque() }
         q.addLast(id)
         while (q.size > MAX_LIVE_PER_OWNER) live.remove(q.removeFirst())
-        live[id] = Entry(owner, clock() + TTL_MS)
+        live[id] = Entry(owner, clock() + TTL_MS, local)
         return id
     }
 
@@ -44,4 +44,7 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
         val e = live[id] ?: return false
         return e.owner == owner && e.expiresAt > clock()
     }
+    @Synchronized fun isLocal(owner: String, id: String): Boolean =
+        live[id]?.local == true && check(owner, id)
+
 }
