@@ -1047,6 +1047,9 @@ printf '%s' "$FORGED" | grep -q '"code":-32001' || { echo "FAIL: not-found body 
 printf '%s' "$FORGED" | grep -q 'harness' && { echo "FAIL: a forged id reached the harness gate"; exit 1; }
 echo "PASS: MCP session ids are server-minted at initialize, a client id on initialize is ignored, forged/malformed/cross-caller ids all get the same 404 before the harness, no header stays legacy"
 
+# Three independent MCP sessions, using the same AppBot credential and no WkSig pairing.
+APPBOT_TEST_LOCAL_TOKEN="$TOKEN" python3 android-appbot/scripts/local-ai-smoke.py
+
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
 SWIPE_FROM=500; SWIPE_TO=2100; REVERSED=""; PREV_SUM=""

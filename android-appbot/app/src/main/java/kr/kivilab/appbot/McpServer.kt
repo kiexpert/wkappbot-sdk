@@ -333,10 +333,14 @@ class McpServer : Service() {
             val owner = SessionLog.ownerKey(presented!!)
             val isInitialize = runCatching { JSONObject(requestBody).optString("method") == "initialize" }.getOrDefault(false)
             val presentedSession = headers["mcp-session-id"]
+            // A reverse bridge also arrives over loopback; that is not a direct local session.
+            val directLocal = !oauthAuthorized && tunnelBase == null &&
+                TunnelManager.state != TunnelManager.State.STARTING && TunnelManager.state != TunnelManager.State.RUNNING &&
+                !headers.containsKey("x-appbot-bridge-origin") && (host == "localhost" || host == "127.0.0.1")
             var sessionForCall: String? = null
             var mintedSession: String? = null
             if (isInitialize) {
-                mintedSession = sessionIds.open(owner) // a client-supplied id on initialize is ignored
+                mintedSession = sessionIds.open(owner, directLocal) // a client-supplied id on initialize is ignored
                 sessionForCall = mintedSession
             } else if (presentedSession != null) {
                 val ok = try { sessionIds.check(owner, presentedSession) } catch (_: Throwable) {
@@ -350,7 +354,7 @@ class McpServer : Service() {
             val callerPackage = callerUid?.let { CallerResolver.packageFor(this, it) }
             val reply = dispatch(requestBody, presented!!,
                 ownerGitOAuth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev",
-                publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = sessionForCall)
+                publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = sessionForCall, localTransport = directLocal)
             val sessionHeaders = mintedSession?.let { mapOf("Mcp-Session-Id" to it) } ?: emptyMap()
             if (reply == null) respond(writer, 202, "", headers = sessionHeaders) else respond(writer, 200, reply.toString(), "application/json", sessionHeaders)
         }
@@ -404,6 +408,7 @@ class McpServer : Service() {
     }
 
     private val sessionIds = McpSessionIds()
+    private val localAi = LocalAiTools(sessionIds::isLocal, { DeviceBridgeKeys.id(applicationContext).takeLast(8) })
 
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {
         val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; 503 -> "Service Unavailable"; else -> "Not Found" }
@@ -419,10 +424,13 @@ class McpServer : Service() {
      * for ClientSessions (step 7) -- never logged or echoed back, just used to key its session. */
     internal fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
                           publicBase: String? = null, callerUid: Int? = null, callerPackage: String? = null,
-                          sessionHeader: String? = null): JSONObject? {
+                          sessionHeader: String? = null, localTransport: Boolean = false): JSONObject? {
         // Record the conversation that passes through this app (the caller's turns that never reach a tool are invisible to it).
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
-        val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, sessionHeader) }
+        val owner = SessionLog.ownerKey(token)
+        val issuedLocal = sessionHeader?.takeIf { sessionIds.isLocal(owner, it) }
+        val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
+        val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, journalHeader) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
         val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
@@ -435,7 +443,7 @@ class McpServer : Service() {
         // the harness gate: a block verdict answers here and the tool never runs
         val reply = try {
             if (rec?.verdict?.blocks == true) result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
-            else dispatchCore(raw, token, ownerGitOAuth, publicBase)
+            else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport })
         } finally { if (playAction) Distribution.endAction() }
         rec?.reply(reply)
         return reply
@@ -467,7 +475,7 @@ class McpServer : Service() {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
                     // 1. JUDGE FIRST: the guard never depends on the recorder working
                     val v = HarnessCore.decide(applicationContext, name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
-                    if (name in SessionTools.NAMES) SessionRec({}, {}, v) // reading the log is not logged into the log
+                    if (name in SessionTools.NAMES || LocalAiTools.owns(name)) SessionRec({}, {}, v) // reading the log is not logged into the log
                     else SessionRec({
                         runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
                         if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
@@ -477,7 +485,7 @@ class McpServer : Service() {
         }
     }
 
-    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?): JSONObject? {
+    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?): JSONObject? {
         val req = try { JSONObject(raw) } catch (_: Exception) {
             return error(JSONObject.NULL, -32700, "parse error")
         }
@@ -493,6 +501,7 @@ class McpServer : Service() {
                 val selected = if (requested in versions) requested else "2025-11-25"
                 val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
                 ClientSessions.recordActivity(this, token, clientInfo)
+                localHeader?.let { localAi.register(SessionLog.ownerKey(token), it, clientInfo?.optString("name").orEmpty()) }
                 refreshNotification()
                 result(id, JSONObject()
                     .put("protocolVersion", selected)
@@ -502,7 +511,7 @@ class McpServer : Service() {
             "ping" -> result(id, JSONObject())
             "tools/list" -> {
                 ClientSessions.recordActivity(this, token)
-                result(id, JSONObject().put("tools", toolList())
+                result(id, JSONObject().put("tools", toolList().let { if (localHeader != null) LocalAiTools.addTools(it) else it })
                     .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json())))
             }
             "tools/call" -> {
@@ -517,7 +526,9 @@ class McpServer : Service() {
                 val rawArgs = args.opt("args")
                 val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
                     (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
-                val notification = if (notificationArgv.firstOrNull() == "ai-notification")
+                val localMessage = localAi.call(SessionLog.ownerKey(token), localHeader, name, args)
+                val notification = if (localMessage != null) localMessage
+                    else if (notificationArgv.firstOrNull() == "ai-notification")
                     AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv)
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
