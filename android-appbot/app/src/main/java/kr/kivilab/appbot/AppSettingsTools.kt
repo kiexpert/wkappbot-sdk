@@ -1,0 +1,65 @@
+package kr.kivilab.appbot
+
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** App-owned preferences only. Never opens Android settings or exports credentials. */
+internal object AppSettingsTools {
+    const val GET = "app_settings_get"
+    const val SET = "app_settings_set"
+    val names = setOf(GET, SET)
+
+    fun schemas(): List<JSONObject> = listOf(
+        schema(GET, "Read AppBot video ad automation and status overlay settings.", false),
+        schema(SET, "Enable or disable AppBot video ad automation or status overlay without opening the app. The overlay requires existing Android permission; poll app_settings_get for its actual state.", true)
+    )
+
+    private fun schema(name: String, description: String, write: Boolean): JSONObject {
+        val props = JSONObject()
+        if (write) props.put("setting", JSONObject().put("type", "string")
+            .put("enum", JSONArray(listOf("video_ad_skip", "eye_overlay"))))
+            .put("enabled", JSONObject().put("type", "boolean"))
+        val schema = JSONObject().put("type", "object").put("properties", props)
+            .put("additionalProperties", false)
+        if (write) schema.put("required", JSONArray(listOf("setting", "enabled")))
+        return JSONObject().put("name", name).put("description", description).put("inputSchema", schema)
+            .put("annotations", JSONObject().put("readOnlyHint", !write)
+                .put("destructiveHint", write).put("openWorldHint", false)
+                .put("idempotentHint", true))
+    }
+
+    private fun status(ctx: Context): JSONObject = JSONObject()
+        .put("videoAdSkip", YoutubeSkipAd.isEnabled(ctx))
+        .put("eyeOverlayShowing", EyeOverlayService.isShowing)
+        .put("eyeOverlayPermissionGranted", Settings.canDrawOverlays(ctx))
+
+    private fun error(ctx: Context, code: String) = status(ctx).put("error", code)
+
+    fun call(ctx: Context, name: String, args: JSONObject): JSONObject {
+        if (name == GET) return if (args.length() == 0) status(ctx) else error(ctx, "invalid_arguments")
+        val setting = args.opt("setting") as? String ?: return error(ctx, "invalid_arguments")
+        val enabled = args.opt("enabled") as? Boolean ?: return error(ctx, "invalid_arguments")
+        if (args.length() != 2) return error(ctx, "invalid_arguments")
+        when (setting) {
+            "video_ad_skip" -> YoutubeSkipAd.setEnabled(ctx, enabled)
+            "eye_overlay" -> {
+                if (enabled && !Settings.canDrawOverlays(ctx)) return error(ctx, "android_overlay_permission_required")
+                val target = Intent(ctx, EyeOverlayService::class.java)
+                try {
+                    if (enabled) {
+                        if (ctx.startService(target) == null) return error(ctx, "overlay_service_unavailable")
+                    } else ctx.stopService(target)
+                } catch (_: SecurityException) {
+                    return error(ctx, "android_overlay_permission_required")
+                } catch (_: IllegalStateException) {
+                    return error(ctx, "android_service_start_blocked")
+                }
+            }
+            else -> return error(ctx, "invalid_arguments")
+        }
+        return status(ctx).put("accepted", true).put("setting", setting).put("requestedEnabled", enabled)
+    }
+}
