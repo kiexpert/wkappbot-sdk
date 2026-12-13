@@ -48,12 +48,13 @@ on:
         required: false
         default: false
   push:
-    # Any branch, main included, so a README change to the web-install lines is proven on main as well.
+    # Any branch, main included. Docs-only changes do not start this run (README.md is not in the list: a version-bump README touch
+    # started the full ~35 min Windows + macOS run). A PR that edits the README web-install lines runs this workflow once by hand
+    # (workflow_dispatch) to prove them.
     paths:
       - '.github/workflows/harness-windows-qa.yml'
       - 'scripts/qa/ai-cli-cases.sh'
       - 'scripts/qa/eye-pipe-timing.sh'
-      - 'README.md'
 
 permissions:
   contents: read
