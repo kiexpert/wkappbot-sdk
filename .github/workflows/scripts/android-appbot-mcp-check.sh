@@ -670,7 +670,7 @@ echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
 # single-window hierarchy still showed only the Activity's own Compose tree -- a known limitation
 # of that tool with a second, separately-added WindowManager window, not a defect in the overlay
 # itself. The app's own measured state is the more trustworthy source here.
-mcp_tool app_settings_get '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["videoAdSkip"] is False and d["eyeOverlayShowing"] is False,d'
+mcp_tool app_settings_get '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["videoAdSkip"] is False and d["eyeOverlayShowing"] is False,d; s=d["videoAdDiagnostic"]; assert set(s)=={"accessibilityBound","pressCount","lastEvent","lastSecondaryScan"} and s["lastEvent"] is None and s["lastSecondaryScan"] is None,s'
 mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":"true"}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["error"]=="invalid_arguments" and not d["videoAdSkip"],d'
 mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":true}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] and d["videoAdSkip"],d'
 mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":false}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] and not d["videoAdSkip"],d'
@@ -845,6 +845,8 @@ SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))
 echo "skip-ad fixture: pressed, button-visible-to-pressed elapsed ${SKIP_AD_ELAPSED_MS}ms"
 [ "$SKIP_AD_ELAPSED_MS" -lt 1000 ] || { echo "FAIL: skip-ad press took ${SKIP_AD_ELAPSED_MS}ms after the button appeared, want <1000ms"; exit 1; }
 echo "PASS: YouTube Skip-ad fixture button pressed within one second of appearing (${SKIP_AD_ELAPSED_MS}ms)"
+mcp_tool app_settings_get '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin)["videoAdDiagnostic"]; assert d["pressCount"] >= 1 and set(d["lastEvent"]) == {"stage", "ageMs"} and d["lastEvent"]["ageMs"] >= 0,d'
+echo "PASS: authenticated skip settings report bounded diagnostic status"
 SKIP_AD_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
 printf '%s' "$SKIP_AD_HEALTH" | python3 -c "
 import json, sys
@@ -891,20 +893,24 @@ sys.exit(0 if s.get("fixtureDisplayId") == display and old < shown <= clicked an
 ' "$SKIP_AD_PRESSED_AT_MS" "$SKIP_DISPLAY"; then SECONDARY_PRESSED=1; break; fi
   sleep 0.2
 done
+SECONDARY_QA_RC=0
 if [ -z "$SECONDARY_PRESSED" ]; then
   echo "FAIL: no new Skip Ad fixture callback on secondary display $SKIP_DISPLAY within 1s"
   curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["skipAd"]))' || true
-  false
+  SECONDARY_QA_RC=1
+elif adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)'; then
+  echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused"
+else
+  echo "FAIL: display 0 did not retain focus during secondary Skip Ad test"
+  SECONDARY_QA_RC=1
 fi
-WINDOW_DUMP="$(adb shell dumpsys window)"
-grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
-echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused"
 
 # Dot's synthetic background Skip Ad QA: a separate package's foreground fixture, AppBot in the background, three clicks within 2 s each.
 # The debug kakao fixture was uninstalled by the exact-tree proof above; the script needs it again, and it is removed afterwards to leave the state as it was.
 adb install -r "$PLIST_APK" >/dev/null
 # Bounded: a hung background check must not hold the release job.
 timeout 300 bash android-appbot/scripts/verify-background-skip-ad.sh
+exit "$SECONDARY_QA_RC"
 )
 SKIP_AD_QA_RC=$?
 set -e

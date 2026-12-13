@@ -33,6 +33,7 @@ internal object AppSettingsTools {
 
     private fun status(ctx: Context): JSONObject = JSONObject()
         .put("videoAdSkip", YoutubeSkipAd.isEnabled(ctx))
+        .put("videoAdDiagnostic", YoutubeSkipAd.diagnosticStatus(ctx))
         .put("eyeOverlayShowing", EyeOverlayService.isShowing)
         .put("eyeOverlayPermissionGranted", Settings.canDrawOverlays(ctx))
 
