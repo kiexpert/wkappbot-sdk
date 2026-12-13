@@ -96,4 +96,19 @@ class AiMailboxTest {
         repeat(15) { assertTrue(box.send(null, to, "more", "other$it").ok) }
         assertEquals("mailbox_full", box.send(null, to, "overflow", "full").state)
     }
+
+    @Test fun browserReturnCanWaitForExactSessionWithoutExposingItToSharedPairingPeers() {
+        peer("alice"); peer("bob")
+        val id = box.controlReturned("alice", "opener", 4).id!!
+        assertEquals(0, box.pending("alice"))
+        assertEquals(0, box.pending("alice", "other-session"))
+        assertTrue(box.receive("alice").isEmpty())
+        assertTrue(box.receive("alice", "other-session").isEmpty())
+        assertTrue(box.receive("bob", "opener").isEmpty())
+        assertEquals(1, box.pending("alice", "opener"))
+        assertEquals(4, box.receive("alice", "opener").single().tabSlot)
+        assertEquals("not_found", box.ack("alice", id, "other-session").state)
+        assertEquals("delivered", box.ack("alice", id, "opener").state)
+        assertTrue(box.receive("alice", "opener").isEmpty())
+    }
 }

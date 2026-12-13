@@ -64,4 +64,24 @@ class BrowserOwnershipTest {
         assertTrue(o.accepts(o.epoch))
         assertFalse(o.resumeAgent())
     }
+
+    @Test fun returnGoesOnlyToTheOpenerAndOnlyAfterActualHandoff() {
+        val normal = BrowserOwnership()
+        val explicit = BrowserOwnership()
+        val seen = mutableListOf<String>()
+        normal.bindControlReturn { seen.add("normal-opener") }
+        explicit.bindControlReturn { seen.add("explicit-opener") }
+        assertFalse(normal.resumeAgent())
+        normal.takeOver("touch")
+        explicit.takeOver("login", explicit = true)
+        normal.bindControlReturn { seen.add("not-the-opener") }
+        assertTrue(BrowserOwnership.releaseTouchesOnAppSwitch(listOf(normal, explicit)))
+        assertFalse(BrowserOwnership.releaseTouchesOnAppSwitch(listOf(normal, explicit)))
+        assertEquals(listOf("normal-opener"), seen)
+        assertTrue(explicit.resumeAgent())
+        assertEquals(listOf("normal-opener", "explicit-opener"), seen)
+        explicit.takeOver("failed launch", explicit = true)
+        assertTrue(explicit.resumeAgent(notify = false))
+        assertEquals(2, seen.size)
+    }
 }

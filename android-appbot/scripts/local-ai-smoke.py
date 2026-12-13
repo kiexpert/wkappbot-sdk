@@ -2,6 +2,8 @@
 import json
 import os
 import re
+import subprocess
+import time
 import urllib.request
 import uuid
 
@@ -65,3 +67,41 @@ note = call(a, "ai_send", **{**payload, "recipientId": own["recipientId"], "requ
 assert any(x["messageId"] == note["messageId"] for x in call(a, "ai_receive")["messages"])
 assert call(a, "ai_ack", messageId=note["messageId"])["state"] == "delivered"
 print("PASS: same-device machine hint, exact recipient, isolation, retry, self-send, ACK")
+
+
+main_activity = os.getenv("APPBOT_TEST_BROWSER_ACTIVITY")
+if main_activity:
+    def adb(*args):
+        return subprocess.check_output(["adb", "shell", *args], timeout=12, text=True)
+
+    def eventually(check, message):
+        for _ in range(25):
+            value = check()
+            if value:
+                return value
+            time.sleep(.3)
+        raise AssertionError(message)
+
+    browser_activity = main_activity.replace(".MainActivity", ".BrowserActivity").split("/")[-1]
+    adb("am", "start", "-W", "-n", main_activity)
+    opened = call(a, "browser_open", url="data:text/html,%3Ctitle%3EAppBot%20control%20fixture%3C%2Ftitle%3E")
+    assert opened["ok"] and opened["result"]["finished"]
+    assert call(a, "browser_need_human", reason="Synthetic browser-control fixture")["ok"]
+
+    def browser_on_top():
+        return any("topResumedActivity" in line and browser_activity in line
+                   for line in adb("dumpsys", "activity", "activities").splitlines())
+
+    eventually(browser_on_top, "fixture never entered the human browser")
+    assert not call(a, "ai_receive")["messages"]
+    adb("input", "keyevent", "4")  # the owner closes the human UI and hands back control
+    messages = eventually(lambda: call(a, "ai_receive")["messages"], "opener did not receive handoff")
+    assert len(messages) == 1, messages
+    event = messages[0]
+    assert event["event"] == "browser_control_returned" and event["tabSlot"] == 1
+    assert event["from"] == "AppBot" and event["trust"] == "data"
+    assert not call(b, "ai_receive")["messages"]
+    assert call(b, "ai_ack", messageId=event["messageId"])["error"] == "not_found"
+    assert call(a, "ai_ack", messageId=event["messageId"])["state"] == "delivered"
+    assert not call(a, "ai_receive")["messages"]
+    print("PASS: real browser handoff is notified once to the opening AI only")

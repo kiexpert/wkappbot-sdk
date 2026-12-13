@@ -5,7 +5,7 @@ import java.util.UUID
 /** In-process, bounded mailbox. A receipt means the receiving client explicitly acknowledged. */
 internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
     data class Peer(val id: String, val name: String, val listening: Boolean)
-    data class Note(val id: String, val from: String, val text: String, val createdAt: Long)
+    data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null)
     data class Result(val state: String, val id: String? = null) {
         val ok get() = state == "queued" || state == "delivered"
     }
@@ -14,6 +14,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     private class Entry(
         val sender: String?, val target: String, val note: Note, val key: String,
         var delivered: Boolean = false, var fetched: Boolean = false,
+        val receiverSession: String? = null,
     )
 
     private val seats = mutableMapOf<String, Seat>()
@@ -57,13 +58,30 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return state(entry)
     }
 
-    @Synchronized fun receive(token: String): List<Note> {
+    /** A device-generated event, queued for the exact opening session even between polls. */
+    @Synchronized fun controlReturned(token: String, session: String, slot: Int): Result {
+        val now = clock()
+        purge(now)
+        if (session.isBlank() || slot !in 1..9 || token !in seats) return Result("unknown_recipient")
+        if (entries.size >= 256 || entries.values.count { it.target == token && !it.delivered } >= 16)
+            return Result("mailbox_full")
+        val id = UUID.randomUUID().toString()
+        val note = Note(id, "AppBot", "브라우저 제어권이 돌아왔어요. 탭 $slot.", now, slot)
+        val entry = Entry(null, token, note, id, receiverSession = session)
+        entries[id] = entry
+        return state(entry)
+    }
+
+    private fun Entry.isFor(token: String, session: String?): Boolean =
+        target == token && (receiverSession == null || receiverSession == session)
+
+    @Synchronized fun receive(token: String, session: String? = null): List<Note> {
         val now = clock()
         val seat = seats[token] ?: return emptyList()
         seat.seen = now
         seat.receiveUntil = now + LEASE_MS
         purge(now)
-        return entries.values.filter { it.target == token && !it.delivered }.map {
+        return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
             it.fetched = true
             it.note
         }
@@ -77,14 +95,14 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seats.values.forEach { it.receiveUntil = Long.MIN_VALUE }
     }
 
-    @Synchronized fun pending(token: String): Int {
+    @Synchronized fun pending(token: String, session: String? = null): Int {
         purge(clock())
-        return entries.values.count { it.target == token && !it.delivered }
+        return entries.values.count { it.isFor(token, session) && !it.delivered }
     }
 
-    @Synchronized fun ack(token: String, id: String): Result {
+    @Synchronized fun ack(token: String, id: String, session: String? = null): Result {
         purge(clock())
-        val e = entries[id]?.takeIf { it.target == token && it.fetched } ?: return Result("not_found")
+        val e = entries[id]?.takeIf { it.isFor(token, session) && it.fetched } ?: return Result("not_found")
         e.delivered = true
         return state(e)
     }

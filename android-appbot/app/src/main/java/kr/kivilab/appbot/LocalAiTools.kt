@@ -13,7 +13,7 @@ internal class LocalAiTools(
 ) {
     private data class Seat(val owner: String, val id: String, val name: String, var seen: Long)
     private data class Note(val from: String, val to: String, val text: String, val request: String,
-                            val id: String, val at: Long, var fetched: Boolean = false, var acked: Boolean = false)
+                            val id: String, val at: Long, var fetched: Boolean = false, var acked: Boolean = false, val tabSlot: Int? = null)
     private val seats = mutableMapOf<String, Seat>() // keyed by private authenticated MCP transport headers
     private val notes = linkedMapOf<String, Note>()
 
@@ -29,6 +29,17 @@ internal class LocalAiTools(
         seats.entries.removeAll { (id, seat) -> now - seat.seen >= TTL || !valid(seat.owner, id) }
         val live = seats.values.mapTo(HashSet()) { it.id }
         notes.values.removeAll { now - it.at >= TTL || it.to !in live }
+    }
+
+    @Synchronized fun controlReturned(owner: String, header: String, slot: Int) {
+        val now = clock()
+        purge(now)
+        val recipient = seats[header]?.takeIf { it.owner == owner } ?: return
+        if (slot !in 1..9 || notes.size >= 256 || notes.values.count { it.to == recipient.id && !it.acked } >= 16) return
+        val nonce = UUID.randomUUID().toString()
+        val note = Note("AppBot", recipient.id, "브라우저 제어권이 돌아왔어요. 탭 $slot.",
+            nonce, nonce, now, tabSlot = slot)
+        notes[note.id] = note
     }
 
     @Synchronized fun call(owner: String, header: String?, name: String, args: JSONObject): JSONObject? {
@@ -66,7 +77,9 @@ internal class LocalAiTools(
             }
             "ai_receive" -> ok().put("messages", JSONArray(notes.values.filter { it.to == seat.id && !it.acked }.map {
                 it.fetched = true
-                JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).put("trust", "data")
+                JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).put("trust", "data").apply {
+                    it.tabSlot?.let { slot -> put("event", "browser_control_returned").put("tabSlot", slot) }
+                }
             }))
             "ai_ack" -> notes[mid]?.takeIf { it.to == seat.id && it.fetched }?.let { it.acked = true; result(it) }
                 ?: fail("not_found")

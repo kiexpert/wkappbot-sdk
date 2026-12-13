@@ -8,6 +8,12 @@ internal class BrowserOwnership {
         private set
 
     private var explicitHandoff = false
+    private var controlReturn: (() -> Unit)? = null
+
+    fun bindControlReturn(callback: (() -> Unit)?) {
+        // Keep the recipient pinned while the owner is still holding the tab.
+        if (ownerReason == null) controlReturn = callback
+    }
 
     fun takeOver(reason: String, explicit: Boolean = false): Boolean {
         if (ownerReason != null) return false
@@ -17,11 +23,12 @@ internal class BrowserOwnership {
         return true
     }
 
-    fun resumeAgent(): Boolean {
+    fun resumeAgent(notify: Boolean = true): Boolean {
         if (ownerReason == null) return false
         ++epoch
         explicitHandoff = false
         ownerReason = null
+        if (notify) runCatching { controlReturn?.invoke() }
         return true
     }
 

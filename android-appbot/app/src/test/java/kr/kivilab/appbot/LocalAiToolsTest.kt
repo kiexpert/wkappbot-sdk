@@ -64,4 +64,17 @@ class LocalAiToolsTest {
         assertTrue(LocalAiTools.journalId(b).matches(Regex("local-[a-f0-9]{32}")))
         assertFalse(LocalAiTools.journalId(b).contains(b))
     }
+
+    @Test fun systemBrowserReturnUsesOnlyTheOpeningLocalSession() {
+        val a = open("A"); val b = open("B")
+        tools.controlReturned("wrong", a, 2)
+        assertEquals(0, call(a, "ai_receive").getJSONArray("messages").length())
+        tools.controlReturned("own", a, 2)
+        assertEquals(0, call(b, "ai_receive").getJSONArray("messages").length())
+        val note = call(a, "ai_receive").getJSONArray("messages").getJSONObject(0)
+        assertEquals("browser_control_returned", note.getString("event"))
+        assertEquals(2, note.getInt("tabSlot"))
+        assertFalse(call(b, "ai_ack", mid(note.getString("messageId"))).getBoolean("ok"))
+        assertTrue(call(a, "ai_ack", mid(note.getString("messageId"))).getBoolean("ok"))
+    }
 }
