@@ -765,7 +765,9 @@ class McpServer : Service() {
                 if (raw !is JSONArray || raw.length() !in 2..5 || (0 until raw.length()).any { raw.opt(it) !is String }) {
                     return textResult("Git changes require typed string argv", true)
                 }
-                val reply = OwnerGitWorkspace.call(applicationContext, argv)
+                val reply = OwnerGitWorkspace.call(applicationContext, argv) { resolved ->
+                    CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(resolved, null)) == null
+                }
                 return textResult(reply.toString(), !reply.optBoolean("ok"))
             }
             // Deliver exactly the guarded argv to the core; preserve an existing raw sh command unchanged.

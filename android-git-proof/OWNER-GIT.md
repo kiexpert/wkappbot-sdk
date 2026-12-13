@@ -1,22 +1,23 @@
 # Official Android owner Git slice
 
 Opt-in only, in the existing release package. No new package or port; no new bridge identity,
-authentication route, device credential or Android OS permission. The owner enrolls a separate
-pre-initialized GitHub test repository and one branch slug in the non-exported Settings screen.
+authentication route, device credential or Android OS permission. Use the owner-enrolled GitHub repository and explicit branch name via the existing login and harness.
 Persist only a fine-grained token in Android Keystore-backed storage. Do not paste it into a
 message, terminal or repository. The already-paired fixed Device Bridge OAuth session is required
 for mutations, independently of app enrollment and the existing command harness.
 
 Typed argv after `wkappbot`:
-- `["git","branch-create"]`
+- `["git","branch-create","feature/my-change"]`
 - `["git","file-write","proof.txt","initial"]`
 - `["git","file-edit","proof.txt","initial","updated"]`
 - `["git","commit","proof.txt","One fixture edit"]`
-- `["git","push"]`
+- `["git","push","feature/my-change"]`
 
-Only the selected top-level Markdown/text file can be committed. Push has one fixed matching
-`refs/heads/appbot-test/<slug>` refspec, no force, no deletion, no redirects and no remote from MCP.
-The owner can revoke enrollment in Settings. No public Git coverage beyond these verbs is claimed.
+Only the selected regular text file within the repository can be committed. Relative source paths are supported; traversal, Git metadata and symlink paths are not. Push uses the selected exact
+`refs/heads/<branch>`, no force, no deletion, no redirects and no remote from MCP.
+The existing harness checks the resolved push branch and GitHub applies its repository permissions
+and branch protections. An older enrollment initially retains its original branch; selecting
+another branch does not rename or overwrite the old checkout.
 
 ## Reproduce locally before signing
 

@@ -2,6 +2,9 @@
 
 #include <stddef.h>
 
+/* Matches the existing MCP body envelope; validate command-specific arguments separately. */
+#define WK_GIT_TEXT_LIMIT 1048576
+
 enum wk_git_result {
     WK_GIT_OK, WK_GIT_BAD_INPUT, WK_GIT_NO_REPO, WK_GIT_WRONG_BRANCH,
     WK_GIT_REPO_EXISTS, WK_GIT_AUTH_OR_TRANSPORT, WK_GIT_FILE_CONFLICT, WK_GIT_NO_CHANGES,

@@ -15,7 +15,7 @@ def git(*args, cwd=None):
 HOOK = '''#!/bin/sh
 set -eu
 while read -r old new ref; do
-  case "$ref" in refs/heads/appbot-test/*) ;; *) echo 'fixture: protected destination' >&2; exit 1 ;; esac
+  case "$ref" in refs/heads/main) echo 'fixture: protected destination' >&2; exit 1 ;; esac
   case "$new" in 0000000000000000000000000000000000000000) exit 1 ;; esac
   case "$old" in 0000000000000000000000000000000000000000) old=$(git rev-parse refs/heads/main) ;; esac
   git merge-base --is-ancestor "$old" "$new" || { echo 'fixture: non-fast-forward' >&2; exit 1; }

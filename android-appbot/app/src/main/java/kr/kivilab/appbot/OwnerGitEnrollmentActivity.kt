@@ -136,7 +136,7 @@ class OwnerGitEnrollmentActivity : Activity() {
                                                 post {
                                                     if (branch != null) {
                                                         handoffId?.let { GitHubOwnerPrompt.clear(applicationContext, it) }
-                                                        reset("GitHub에 연결했어요. 쓰기는 $branch 브랜치에만 허용돼요.")
+                                                        reset("GitHub에 연결했어요. 현재 작업 브랜치는 ${branch}예요.")
                                                     } else reset("저장소 권한을 확인하지 못했어요. 연결하지 않았어요.")
                                                 }
                                             }

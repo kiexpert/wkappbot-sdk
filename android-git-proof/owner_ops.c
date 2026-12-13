@@ -6,10 +6,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
-enum { WK_LIMIT = 8192 };
+enum { WK_LIMIT = WK_GIT_TEXT_LIMIT, WK_PATH = 1024, WK_SEGMENT = 255 };
 struct connection { const char *url, *token; int auth_used, rejected; };
 static int ascii_alnum(char x)
 {
@@ -35,16 +36,50 @@ int wk_git_is_github_remote(const char *remote)
 }
 static int path_ok(const char *path)
 {
-    if (!path) return 0;
-    const char *ext = strrchr(path, '.');
-    return ext && (!strcmp(ext, ".txt") || !strcmp(ext, ".md")) &&
-        name_atom(path, (size_t)(ext - path), 64);
+    if (!path || !*path || strlen(path) > WK_PATH) return 0;
+    const char *part = path;
+    for (const char *p = path;; ++p) {
+        const unsigned char c = (unsigned char)*p;
+        if (c && (c < 32 || c == 127 || c == 92)) return 0;
+        if (c == '/' || c == 0) {
+            const size_t n = (size_t)(p - part);
+            if (!n || n > WK_SEGMENT || (n == 1 && part[0] == '.') ||
+                (n == 2 && !strncmp(part, "..", 2)) ||
+                (n == 4 && !strncasecmp(part, ".git", 4))) return 0;
+            if (!c) return 1;
+            part = p + 1;
+        }
+    }
+}
+static int open_parent(const char *root, const char *path, char *leaf, int create_dirs)
+{
+    if (!root || !path_ok(path)) return -1;
+    int fd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+    if (fd < 0) return -1;
+    const char *part = path, *slash;
+    while ((slash = strchr(part, '/'))) {
+        char dir[WK_SEGMENT + 1];
+        const size_t n = (size_t)(slash - part);
+        memcpy(dir, part, n);
+        dir[n] = 0;
+        int next = openat(fd, dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+        if (next < 0 && errno == ENOENT && create_dirs &&
+            (mkdirat(fd, dir, 0700) == 0 || errno == EEXIST))
+            next = openat(fd, dir, O_RDONLY | O_DIRECTORY | O_NOFOLLOW);
+        close(fd);
+        if (next < 0) return -1;
+        fd = next;
+        part = slash + 1;
+    }
+    memcpy(leaf, part, strlen(part) + 1);
+    return fd;
 }
 static int owner_branch_ref(char *ref, size_t size, const char *branch)
 {
-    if (!branch || !name_atom(branch, strlen(branch), 48)) return 0;
-    int n = snprintf(ref, size, "refs/heads/appbot-test/%s", branch);
-    return n > 0 && (size_t)n < size;
+    if (!branch || !*branch || strlen(branch) > 200 || branch[0] == '-' || !strcmp(branch, "@")) return 0;
+    int n = snprintf(ref, size, "refs/heads/%s", branch);
+    int valid = 0;
+    return n > 0 && (size_t)n < size && !git_reference_name_is_valid(&valid, ref) && valid;
 }
 static int creds(git_credential **out, const char *url, const char *username, unsigned types, void *payload)
 {
@@ -91,16 +126,21 @@ static int edit(git_repository *repo, const char *file, const char *value, const
     int dirfd = -1, old = -1, tmp = -1, have_temp = 0, result = WK_GIT_FILE_CONFLICT;
     const char *temp = ".wk-appbot-edit-tmp";
     struct stat st;
-    char input[WK_LIMIT + 1], output[WK_LIMIT + 1];
+    char *input = NULL, *output = NULL;
+    char leaf[WK_SEGMENT + 1];
     if (!path_ok(file) || !value || strlen(value) > WK_LIMIT || (replace && (!*value || strlen(replace) > WK_LIMIT)))
         return WK_GIT_BAD_INPUT;
-    if (!root || (dirfd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)) < 0) goto end;
-    old = openat(dirfd, file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+    if ((dirfd = open_parent(root, file, leaf, !replace)) < 0) goto end;
+    old = openat(dirfd, leaf, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
     if (old < 0 && errno != ENOENT) goto end;
     if (old >= 0 && (fstat(old, &st) || !S_ISREG(st.st_mode) || st.st_nlink != 1)) goto end;
     if (replace) {
-        int original_length;
-        if (old < 0 || (original_length = read_current(old, input, sizeof(input))) < 0 ||
+        if (old < 0) goto end;
+        input = malloc(WK_LIMIT + 1);
+        output = malloc(WK_LIMIT + 1);
+        if (!input || !output) { result = WK_GIT_INTERNAL; goto end; }
+        const int original_length = read_current(old, input, WK_LIMIT + 1);
+        if (original_length < 0 ||
             memchr(input, '\0', (size_t)original_length)) goto end;
         input[original_length] = '\0';
         const char *hit = strstr(input, value);
@@ -116,8 +156,9 @@ static int edit(git_repository *repo, const char *file, const char *value, const
     tmp = openat(dirfd, temp, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0600);
     if (tmp < 0) goto end;
     have_temp = 1;
-    if (write_full(tmp, value, strlen(value)) || fsync(tmp)) goto end;
-    if (renameat(dirfd, temp, dirfd, file)) goto end;
+    if ((old >= 0 && (st.st_mode & S_IXUSR) && fchmod(tmp, 0700)) ||
+        write_full(tmp, value, strlen(value)) || fsync(tmp)) goto end;
+    if (renameat(dirfd, temp, dirfd, leaf)) goto end;
     have_temp = 0;
     result = WK_GIT_OK;
 end:
@@ -125,6 +166,8 @@ end:
     if (have_temp) unlinkat(dirfd, temp, 0);
     if (old >= 0) close(old);
     if (dirfd >= 0) close(dirfd);
+    free(input);
+    free(output);
     return result;
 }
 static int commit_selected(git_repository *repo, const git_reference *head, const char *file, const char *message,
@@ -135,6 +178,7 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
     git_tree *old_tree = NULL, *new_tree = NULL;
     git_index *index = NULL;
     git_signature *author = NULL;
+    char *data = NULL;
     git_oid tree_id, commit_id;
     if (!path_ok(file) || !message || !*message || strlen(message) > 240 || strpbrk(message, "\r\n")) return WK_GIT_BAD_INPUT;
     const git_oid *oid = git_reference_target(head);
@@ -142,18 +186,19 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
         git_index_new(&index) || git_index_read_tree(index, old_tree)) goto end;
     /* Explicitly stage only the regular file, with no worktree filters or external Git process. */
     const char *root = git_repository_workdir(repo);
-    int directory = root ? open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW) : -1;
-    int fd = directory >= 0 ? openat(directory, file, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) : -1;
+    char leaf[WK_SEGMENT + 1];
+    int directory = open_parent(root, file, leaf, 0);
+    int fd = directory >= 0 ? openat(directory, leaf, O_RDONLY | O_NOFOLLOW | O_NONBLOCK) : -1;
     struct stat st;
-    char data[WK_LIMIT + 1];
-    int n = (fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_nlink == 1)
-         ? read_current(fd, data, sizeof(data)) : -1;
+    data = malloc(WK_LIMIT + 1);
+    int n = (data && fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_nlink == 1)
+         ? read_current(fd, data, WK_LIMIT + 1) : -1;
     if (fd >= 0) close(fd);
     if (directory >= 0) close(directory);
     if (n < 0 || memchr(data, '\0', (size_t)n)) { rc = WK_GIT_FILE_CONFLICT; goto end; }
     git_index_entry entry = {0};
     entry.path = file;
-    entry.mode = GIT_FILEMODE_BLOB;
+    entry.mode = (st.st_mode & S_IXUSR) ? GIT_FILEMODE_BLOB_EXECUTABLE : GIT_FILEMODE_BLOB;
     if (git_blob_create_from_buffer(&entry.id, repo, data, (size_t)n) ||
         git_index_add(index, &entry) || git_index_write_tree_to(&tree_id, index, repo)) goto end;
     if (git_oid_equal(&tree_id, git_tree_id(old_tree))) { rc = WK_GIT_NO_CHANGES; goto end; }
@@ -168,6 +213,7 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
     git_reference_free(updated);
     rc = git_oid_tostr(out, out_size, &commit_id) ? WK_GIT_OK : WK_GIT_INTERNAL;
 end:
+    free(data);
     git_signature_free(author);
     git_index_free(index);
     git_tree_free(old_tree);
@@ -180,7 +226,7 @@ static int push(git_repository *repo, struct connection *c, const char *ref)
 {
     git_remote *remote = NULL;
     git_push_options opts;
-    char spec[220];
+    char spec[440];
     int n = snprintf(spec, sizeof(spec), "%s:%s", ref, ref);
     if (n < 0 || (size_t)n >= sizeof(spec) || git_push_options_init(&opts, GIT_PUSH_OPTIONS_VERSION))
         return WK_GIT_INTERNAL;
@@ -201,14 +247,19 @@ int wk_git_owner_call(const char *path, const char *remote, const char *token,
     const char *branch, const char *ca_file, const char *ca_dir, int operation,
     const char *file, const char *value, const char *replace, char *out, size_t out_size)
 {
-    char ref[96];
+    char ref[220];
     if (!path || !remote || strncmp(remote, "https://", 8) || !token || !*token ||
-        !out || out_size < 41 || !owner_branch_ref(ref, sizeof(ref), branch)) return WK_GIT_BAD_INPUT;
+        !out || out_size < 41) return WK_GIT_BAD_INPUT;
     out[0] = '\0';
     int result = WK_GIT_INTERNAL;
     if (git_libgit2_init() < 1) return result;
+    if (!owner_branch_ref(ref, sizeof(ref), branch)) {
+        git_libgit2_shutdown();
+        return WK_GIT_BAD_INPUT;
+    }
     git_repository *repo = NULL;
-    git_reference *head = NULL, *created = NULL;
+    git_reference *head = NULL, *created = NULL, *tracking = NULL;
+    git_object *tip = NULL;
     struct connection c = { remote, token, 0, 0 };
     if ((operation == 0 || operation == 4) &&
         (!(git_libgit2_features() & GIT_FEATURE_HTTPS) ||
@@ -218,17 +269,39 @@ int wk_git_owner_call(const char *path, const char *remote, const char *token,
     }
     if (operation == 0) {
         struct stat st;
-        if (lstat(path, &st) == 0 || errno != ENOENT) { result = WK_GIT_REPO_EXISTS; goto end; }
+        if (lstat(path, &st) == 0) {
+            // Idempotently return to that branch's own checkout; never switch or overwrite it.
+            result = !S_ISDIR(st.st_mode) || git_repository_open_ext(&repo, path, GIT_REPOSITORY_OPEN_NO_SEARCH, NULL) ||
+                git_repository_is_bare(repo) || git_repository_head(&head, repo) ||
+                strcmp(ref, git_reference_name(head)) ? WK_GIT_REPO_EXISTS : WK_GIT_OK;
+            goto end;
+        }
+        if (errno != ENOENT) { result = WK_GIT_REPO_EXISTS; goto end; }
         git_clone_options opts;
         if (git_clone_options_init(&opts, GIT_CLONE_OPTIONS_VERSION)) goto end;
-        opts.checkout_branch = "main";
         opts.fetch_opts.callbacks.credentials = creds;
         opts.fetch_opts.callbacks.payload = &c;
         opts.fetch_opts.follow_redirects = GIT_REMOTE_REDIRECT_NONE;
         opts.fetch_opts.proxy_opts.type = GIT_PROXY_NONE;
         if (git_clone(&repo, remote, path, &opts)) { result = WK_GIT_AUTH_OR_TRANSPORT; goto end; }
-        if (git_repository_head(&head, repo) || !git_reference_target(head) ||
-            git_reference_create(&created, repo, ref, git_reference_target(head), 0, "AppBot test branch") ||
+        if (git_repository_head(&head, repo) || !git_reference_target(head)) goto end;
+        if (!strcmp(ref, git_reference_name(head))) { result = WK_GIT_OK; goto end; }
+
+        // An existing remote branch starts at its own tip, a new branch at the remote default.
+        char tracking_name[228];
+        const int n = snprintf(tracking_name, sizeof(tracking_name), "refs/remotes/origin/%s", branch);
+        if (n <= 0 || (size_t)n >= sizeof(tracking_name)) goto end;
+        const int tracking_rc = git_reference_lookup(&tracking, repo, tracking_name);
+        const git_oid *start = git_reference_target(head);
+        if (!tracking_rc) {
+            git_checkout_options checkout;
+            if (git_reference_peel(&tip, tracking, GIT_OBJECT_COMMIT) ||
+                git_checkout_options_init(&checkout, GIT_CHECKOUT_OPTIONS_VERSION)) goto end;
+            checkout.checkout_strategy = GIT_CHECKOUT_SAFE;
+            if (git_checkout_tree(repo, tip, &checkout)) goto end;
+            start = git_object_id(tip);
+        } else if (tracking_rc != GIT_ENOTFOUND) goto end;
+        if (!start || git_reference_create(&created, repo, ref, start, 0, "AppBot branch") ||
             git_repository_set_head(repo, ref)) goto end;
         result = WK_GIT_OK;
         goto end;
@@ -247,6 +320,8 @@ int wk_git_owner_call(const char *path, const char *remote, const char *token,
         default: result = WK_GIT_BAD_INPUT; break;
     }
 end:
+    git_object_free(tip);
+    git_reference_free(tracking);
     git_reference_free(created);
     git_reference_free(head);
     git_repository_free(repo);
