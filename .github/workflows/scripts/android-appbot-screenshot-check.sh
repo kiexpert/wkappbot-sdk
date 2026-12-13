@@ -21,6 +21,8 @@ mkdir -p "$OUT"
 adb wait-for-device
 # shellcheck source=android-appbot-anr-guard.sh
 source "$(dirname "$0")/android-appbot-anr-guard.sh"
+# shellcheck source=android-appbot-guide-settings.sh
+source "$(dirname "$0")/android-appbot-guide-settings.sh"
 anr_guard_settle
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
@@ -118,13 +120,14 @@ for MODE_PAIR in "no light" "yes dark"; do
   dismiss_anr "adb shell am start -n $PKG/$NS.MainActivity"
   capture "home-$MODE.png"
 
-  tap_by_resid_required "home_settings_button"
+  open_home_settings
   sleep 1
   capture "settings-$MODE.png"
   # Scroll down twice so the token list and the connected-clients section (below the fold at 360dp) are visible too.
   adb shell input swipe 180 620 180 120 300; sleep 1
   adb shell input swipe 180 620 180 120 300; sleep 1
   capture "settings-scrolled-$MODE.png"
+  close_home_settings
 done
 
 echo "PASS: captured consent/home/settings (+ scrolled settings: tokens, connected clients) screens in light and dark mode at 360dp width -> $OUT"

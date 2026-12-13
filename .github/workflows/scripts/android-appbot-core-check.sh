@@ -35,6 +35,8 @@ wake_and_unlock() {
 adb wait-for-device
 # shellcheck source=android-appbot-anr-guard.sh
 source "$(dirname "$0")/android-appbot-anr-guard.sh"
+# shellcheck source=android-appbot-guide-settings.sh
+source "$(dirname "$0")/android-appbot-guide-settings.sh"
 anr_guard_settle
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
@@ -92,12 +94,10 @@ scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1
 # rest of the script expects is restored.
 tap_home_switch() {
   if tap_by_resid "$1"; then return 0; fi
-  tap_scroll_required "home_advanced_toggle"
-  sleep 2
-  tap_scroll_required "$1"
+  guide_advanced_set true
+  guide_tap "$1" down
   sleep 1
-  tap_scroll_resid "home_advanced_toggle" || true
-  scroll_home_top
+  close_home_settings
 }
 # dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
 # there 2026-11-29 (spokesman relay) since this script and android-appbot-dex-window-check.sh had

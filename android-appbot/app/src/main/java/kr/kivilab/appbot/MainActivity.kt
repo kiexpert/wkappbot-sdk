@@ -15,6 +15,8 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,14 +38,14 @@ import kr.kivilab.appbot.ui.PlayDisclosureScreen
 import kr.kivilab.appbot.ui.HomeScreen
 import kr.kivilab.appbot.ui.HomeSdkTabs
 import kr.kivilab.appbot.ui.SessionUi
-import kr.kivilab.appbot.ui.SettingsScreen
+import kr.kivilab.appbot.ui.appSettingsItems
 import kr.kivilab.appbot.ui.TokenUi
 import kr.kivilab.appbot.ui.theme.AppBotTheme
 import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
-    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, SETTINGS, AI_NOTIFICATIONS }
+    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, AI_NOTIFICATIONS }
 
     companion object {
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
@@ -116,6 +118,8 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            var advancedOpen by rememberSaveable { mutableStateOf(false) }
+            val guideListState = rememberLazyListState()
             AppBotTheme {
                 Surface(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                     when (screen) {
@@ -145,46 +149,50 @@ class MainActivity : ComponentActivity() {
                             updateLatestVersionName = updateLatestVersionName,
                             updateLastError = updateLastError,
                             onReviewConsent = { screen = Screen.CONSENT },
-                            onOpenSettings = { screen = Screen.SETTINGS },
-                        ) }
-                        Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(onBack = { screen = Screen.SETTINGS })
-                        Screen.SETTINGS -> SettingsScreen(
-                            onBack = { screen = Screen.HOME },
-                            onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },
-                            chatGptPairingCode = chatGptPairingCode,
-                            chatGptPairingSeconds = chatGptPairingSeconds,
-                            onGenerateChatGptCode = ::generateChatGptCode,
-                            onRevokeChatGpt = ::revokeChatGpt,
-                            deviceBridgeEnabled = deviceBridgeEnabled,
-                            deviceBridgeState = deviceBridgeState,
-                            deviceBridgeId = deviceBridgeId,
-                            deviceBridgeError = deviceBridgeError,
-                            onDeviceBridgeToggle = ::onDeviceBridgeToggle,
-                            onCopyDeviceBridgeKey = ::copyDeviceBridgeKey,
-                            endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
-                            eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
-                            tokens = tokens.map { TokenUi(it.token, it.name) },
-                            onCopyToken = ::copyToken,
-                            onAddToken = ::addToken,
-                            onRevokeToken = ::revokeToken,
-                            onRotateToken = ::rotateToken,
-                            sessions = sessions,
-                            skipAdEnabled = skipAdEnabled,
-                            skipAdPressCount = skipAdPressCount,
-                            onSkipAdToggle = ::onSkipAdToggle,
-                            installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),
-                            latestVersionCode = updateLatestVersionCode,
-                            updateInstallPhase = updateInstallPhase,
-                            updateDownloadPercent = updateDownloadPercent,
-                            updateErrorText = updateLastError,
-                            onInstallUpdate = ::onInstallUpdate,
-                            onRecheckUpdate = ::onRecheckUpdate,
-                            mcpInstallEnabled = mcpInstallEnabled,
-                            onMcpInstallChanged = { enabled ->
-                                UpdateManager.setMcpInstallEnabled(this@MainActivity, enabled)
-                                refreshAll()
+                            advancedOpen = advancedOpen,
+                            onAdvancedOpenChanged = { advancedOpen = it },
+                            listState = guideListState,
+                            settingsItems = {
+                                appSettingsItems(
+                                    onClose = { advancedOpen = false },
+                                    onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },
+                                    chatGptPairingCode = chatGptPairingCode,
+                                    chatGptPairingSeconds = chatGptPairingSeconds,
+                                    onGenerateChatGptCode = ::generateChatGptCode,
+                                    onRevokeChatGpt = ::revokeChatGpt,
+                                    deviceBridgeEnabled = deviceBridgeEnabled,
+                                    deviceBridgeState = deviceBridgeState,
+                                    deviceBridgeId = deviceBridgeId,
+                                    deviceBridgeError = deviceBridgeError,
+                                    onDeviceBridgeToggle = ::onDeviceBridgeToggle,
+                                    onCopyDeviceBridgeKey = ::copyDeviceBridgeKey,
+                                    endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
+                                    eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
+                                    tokens = tokens.map { TokenUi(it.token, it.name) },
+                                    onCopyToken = ::copyToken,
+                                    onAddToken = ::addToken,
+                                    onRevokeToken = ::revokeToken,
+                                    onRotateToken = ::rotateToken,
+                                    sessions = sessions,
+                                    skipAdEnabled = skipAdEnabled,
+                                    skipAdPressCount = skipAdPressCount,
+                                    onSkipAdToggle = ::onSkipAdToggle,
+                                    installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),
+                                    latestVersionCode = updateLatestVersionCode,
+                                    updateInstallPhase = updateInstallPhase,
+                                    updateDownloadPercent = updateDownloadPercent,
+                                    updateErrorText = updateLastError,
+                                    onInstallUpdate = ::onInstallUpdate,
+                                    onRecheckUpdate = ::onRecheckUpdate,
+                                    mcpInstallEnabled = mcpInstallEnabled,
+                                    onMcpInstallChanged = { enabled ->
+                                        UpdateManager.setMcpInstallEnabled(this@MainActivity, enabled)
+                                        refreshAll()
+                                    },
+                                )
                             },
-                        )
+                        ) }
+                        Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(onBack = { screen = Screen.HOME })
                     }
                 }
             }
