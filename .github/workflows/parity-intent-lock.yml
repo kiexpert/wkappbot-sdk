@@ -1,0 +1,42 @@
+name: parity-intent-lock
+# Relay measurement on windows-latest: the kih wkjs parity driver for the intent-lock guard alone, against the ps1 oracle on pwsh.
+# Read-only; plain git with the PAT masked and never persisted; only RESULT / MISMATCH / DETAIL lines are printed (paths masked, cut at 600 chars).
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/parity-intent-lock.yml']
+permissions:
+  contents: read
+concurrency:
+  group: parity-intent-lock-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  parity:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: kih at ec8e590b (plain git, token masked, never persisted)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q kih && cd kih && git remote add origin https://github.com/kiexpert/wkappbot-kih.git
+          git fetch -q origin ec8e590ba97fad258a65d4f7d4a12d3d4da88004 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          echo "KIH: $(git rev-parse --short=10 HEAD)"
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: parity driver, intent-lock alone, ps1 on pwsh (RESULT / MISMATCH / DETAIL only)
+        shell: bash
+        working-directory: kih
+        env:
+          WKJS_PARITY_VERBOSE: '1'
+          WKJS_PS_HOST: pwsh
+        run: |
+          out=$(node tools/wkjs/parity.js --guard intent-lock --against-ps1 --ps-host pwsh --event pre 2>&1 || true)
+          kept=$(printf '%s\n' "$out" | grep -E '^(RESULT|MISMATCH|DETAIL)' | sed -E 's#[A-Za-z]:[\\/][^ ]*#<path>#g' | cut -c1-700)
+          printf '%s\n' "$kept"
+          echo "KEPT $(printf '%s\n' "$kept" | grep -c .) lines, $(printf '%s' "$kept" | wc -c) chars; last line: $(printf '%s\n' "$kept" | tail -1 | cut -c1-200)"
