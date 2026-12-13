@@ -153,3 +153,5 @@
 1.0.20
 # 1.0.21: kih main d7b9532e8bdf42b71a5b75a8a11469beda76dbdc (PR 735 bump at pin 787b4ea0: wkappbot-code/package.json 1.0.20 to 1.0.21, one file; npm view latest 1.0.20; core pins stay 7.12.48 for this release, the 7.14 core move is a separate bump after SDK 908 ships). Owner standing order (green-gated npm releases pre-approved, owner 2026-11-08; "최적화 완성이면 엔피엠 배포하삼"), relayed by spokesman seat 1212 on 2026-12-12. The gate still publishes only when every packed-tgz OS leg passes.
 1.0.21
+# 1.0.22: kih main bbc96f9d5f1e87f216b5392f87afe54d94f1f771 (kih PR 737 at pin 673c8fa0: wkappbot-code/package.json 1.0.21 to 1.0.22, the four wkappbot-core-* pins 7.12.48 to 7.14.6; one file). SDK release v7.14.6-sdk (run 49046665815) carries the 7.14.6 core, so the publish workflow builds and ships the four core packages with wkappbot-code. Owner standing order (green-gated npm releases pre-approved, owner 2026-11-08), relayed by spokesman seat 1212 on 2026-12-13. The gate still publishes only when every packed-tgz OS leg passes.
+1.0.22
