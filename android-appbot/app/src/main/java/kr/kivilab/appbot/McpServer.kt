@@ -772,6 +772,29 @@ class McpServer : Service() {
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell ?: execRun?.command)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
+            // Reuse the host's APK tools when a client has not refreshed its named MCP tools.
+            // Keep the same signed channel, owner opt-in and Android installation confirmation.
+            if (argv.first() == "apk-update") {
+                val method = when (argv.getOrNull(1)) {
+                    "status" -> "apk_update_status"
+                    "check" -> "apk_update_check"
+                    "request" -> "apk_update_request"
+                    else -> null
+                }
+                val expectedSize = if (method == "apk_update_request") 4 else 2
+                if (method == null || argv.size != expectedSize || a.length() != 1) {
+                    return textResult("usage: apk-update status|check|request <versionCode> <sha256>", true)
+                }
+                val params = if (method == "apk_update_request") {
+                    val version = argv[2].toLongOrNull()
+                        ?: return textResult("invalid_arguments", true)
+                    if (version < 1 || !argv[3].matches(Regex("[0-9a-fA-F]{64}"))) {
+                        return textResult("invalid_arguments", true)
+                    }
+                    JSONObject().put("versionCode", version).put("sha256", argv[3])
+                } else JSONObject()
+                return callTool(method, params, ownerGitOAuth, callerKey, controlReturn)
+            }
             if (argv.getOrNull(0).equals("a11y", ignoreCase = true) &&
                 argv.getOrNull(1).equals("type", ignoreCase = true)) {
                 return cliTypeResult(argv)
@@ -915,7 +938,7 @@ class McpServer : Service() {
     }
 
     private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
-        "youtube skip, browser open|eval|screenshot|type|click|human, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec bash -c <command>, exec <pkg-or-label>, skill search|read|list, help, version"
+        "youtube skip, apk-update status|check|request <versionCode> <sha256>, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec bash -c <command>, exec <pkg-or-label>, skill search|read|list, help, version"
 
     /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
      *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
