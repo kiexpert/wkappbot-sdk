@@ -611,11 +611,11 @@ class McpServer : Service() {
         CoreHost.toolsListJson(applicationContext)?.let { cs -> runCatching { JSONArray(cs) }.getOrNull()?.let { arr ->
             for (i in arr.length() - 1 downTo 0) {
                 val name = arr.optJSONObject(i)?.optString("name")
-                if (name in windowInventoryTools || name in KakaoTools.NAMES || name in UPDATE_TOOLS) arr.remove(i)
+                if (name in windowInventoryTools || name in KakaoTools.NAMES || name in UPDATE_TOOLS || name in AppSettingsTools.names) arr.remove(i)
             }
             arr.put(inventory).put(windowTree)
             // APK update tools are host-owned; signed JS bundles cannot shadow them.
-            updateTools().forEach { arr.put(it) }
+            (updateTools() + AppSettingsTools.schemas()).forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
@@ -637,7 +637,7 @@ class McpServer : Service() {
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
-            .also { arr -> updateTools().forEach { arr.put(it) } }
+            .also { arr -> (updateTools() + AppSettingsTools.schemas()).forEach { arr.put(it) } }
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -743,6 +743,10 @@ class McpServer : Service() {
             val error = UpdateManager.requestFromMcp(ctx, version, hash)
             return textResult(UpdateManager.statusJson(ctx).put("accepted", error == null)
                 .put("requestError", error ?: JSONObject.NULL).toString(), error != null)
+        }
+        if (name in AppSettingsTools.names) {
+            val result = AppSettingsTools.call(applicationContext, name, a)
+            return textResult(result.toString(), result.has("error"))
         }
         if (name == "a11y_windows") {
             if (a.length() != 0) return textResult("a11y_windows takes no arguments", true)

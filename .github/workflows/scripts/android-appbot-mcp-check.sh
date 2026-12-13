@@ -340,7 +340,7 @@ COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(s
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
 [ "$COUNT" = "61" ] || { echo "FAIL: expected 61 tools, got $COUNT"; exit 1; }
-[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,apk_update_check,apk_update_request,apk_update_status,app_launch,app_list,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
+[ "$NAMES" = "a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,apk_update_check,apk_update_request,apk_update_status,app_launch,app_list,app_settings_get,app_settings_set,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli" ] || { echo "FAIL: unexpected tool names"; exit 1; }
 # desktop-parity table in tools/list: every desktop family has a row, a status and (for gaps) a reason
 printf '%s' "$OUT" | python3 -c '
 import json, sys
@@ -371,10 +371,10 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_recipients","ai_notification_status"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_recipients","ai_notification_status"))
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
-    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste","apk_update_request"):
+    if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste","apk_update_request","app_settings_set"):
         assert a["destructiveHint"] is True
     if tool["name"] == "open_portal":
         assert a["readOnlyHint"] is False and a["openWorldHint"] is True
@@ -668,7 +668,27 @@ echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
 # single-window hierarchy still showed only the Activity's own Compose tree -- a known limitation
 # of that tool with a second, separately-added WindowManager window, not a defect in the overlay
 # itself. The app's own measured state is the more trustworthy source here.
-adb shell appops set $PKG SYSTEM_ALERT_WINDOW allow
+mcp_tool app_settings_get '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["videoAdSkip"] is False and d["eyeOverlayShowing"] is False,d'
+mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":"true"}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["error"]=="invalid_arguments" and not d["videoAdSkip"],d'
+mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":true}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] and d["videoAdSkip"],d'
+mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":false}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] and not d["videoAdSkip"],d'
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW deny
+mcp_tool app_settings_set '{"setting":"eye_overlay","enabled":true}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["error"]=="android_overlay_permission_required" and not d["eyeOverlayShowing"],d'
+adb shell appops set "$PKG" SYSTEM_ALERT_WINDOW allow
+mcp_tool app_settings_set '{"setting":"eye_overlay","enabled":true}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["accepted"]'
+eye_remote_state() {
+  local expect="$1" state
+  for try in $(seq 1 10); do
+    state="$(mcp_tool app_settings_get '{}')"
+    if printf '%s' "$state" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["eyeOverlayShowing"] == (sys.argv[1]=="true"),d' "$expect"; then return 0; fi
+    sleep 1
+  done
+  return 1
+}
+eye_remote_state true
+mcp_tool app_settings_set '{"setting":"eye_overlay","enabled":false}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["accepted"]'
+eye_remote_state false
+echo "PASS: remote app settings toggle ad skip and the overlay, honoring Android permission"
 tap_home_switch "home_eye_overlay_switch"
 sleep 2
 EYE_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
