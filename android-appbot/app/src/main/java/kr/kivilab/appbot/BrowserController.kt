@@ -12,6 +12,7 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -194,7 +195,8 @@ object BrowserController {
         if (extra[id]?.owner?.takeOver("직접 조작") == true) updateDebugging()
     }
     internal fun resumeExtraTab(id: Int) = onMain {
-        if (extra[id]?.owner?.resumeAgent() == true) updateDebugging()
+        val page = extra[id] ?: return@onMain
+        if (page.owner.resumeAgent()) controlReturnedToAgent(page.view.context)
     }
     internal fun closeExtraTab(id: Int) = onMain {
         if (visibleExtra == id) visibleExtra = null
@@ -269,7 +271,7 @@ object BrowserController {
                 .putExtra("touchToTakeover", touchToTakeover)
             ctx.startActivity(intent)
         } catch (e: Exception) {
-            humanDone()
+            humanDone(notifyOwner = false)
             throw e
         }
         if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
@@ -287,11 +289,26 @@ object BrowserController {
         val keyguard = activity.getSystemService(android.app.KeyguardManager::class.java)
         if (power?.isInteractive != true || keyguard?.isKeyguardLocked != false) return@onMain
         if (BrowserOwnership.releaseTouchesOnAppSwitch(listOf(ownership) + extra.values.map { it.owner })) {
-            updateDebugging()
+            controlReturnedToAgent(activity)
         }
     }
 
-    fun humanDone() = onMain {
-        if (ownership.resumeAgent()) updateDebugging()
+    fun humanDone(notifyOwner: Boolean = true) = onMain {
+        if (ownership.resumeAgent()) {
+            controlReturnedToAgent(if (notifyOwner) web?.context else null)
+        }
+    }
+
+    /** Called once per actual return (including a batch of touched tabs on app switch). */
+    private fun controlReturnedToAgent(notifyContext: Context?) {
+        updateDebugging()
+        if (notifyContext != null) {
+            // A short on-device notice, not a persistent notification or a new permission.
+            Toast.makeText(
+                notifyContext.applicationContext,
+                R.string.browser_control_returned_to_ai,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 }
