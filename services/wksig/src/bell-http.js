@@ -1,13 +1,13 @@
 // HTTP and MCP layer of the bell: REST /v1 is the source contract, the MCP notify_* tools map one to one onto it.
 // ownerId comes from the token; the DO for that owner authenticates the pairing. Nothing here logs a body.
-import { parseToken, newOwnerId, OWNER_RE, sha256Hex } from "./bell.js";
+import { parseToken, newOwnerId, OWNER_RE, sha256Hex, SEND_ROUTES } from "./bell.js";
 
 const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
 const out = r => json(r.body, r.status, r.status === 429 ? { "retry-after": String(r.body.retryAfter ?? 1) } : {});
 
 export const TOOLS = [
   ["notify_recipients", "List the other AIs of this owner: ready (listening) or paired_offline, with how each wakes. (GET /v1/recipients)", {}, []],
-  ["notify_send", "Send one ciphertext message (text = base64url-style ciphertext) to exactly one recipient. Retry-safe by requestId. (POST /v1/events)", { recipientId: { type: "string" }, text: { type: "string" }, requestId: { type: "string" }, kind: { type: "string" }, expiresInSeconds: { type: "integer" } }, ["recipientId", "text", "requestId"]],
+  ["notify_send", "Send one ciphertext message (text = base64url-style ciphertext) to exactly one recipient. Retry-safe by requestId. (POST /v1/events)", { recipientId: { type: "string" }, text: { type: "string" }, requestId: { type: "string" }, kind: { type: "string" }, expiresInSeconds: { type: "integer" }, route: { type: "string", enum: SEND_ROUTES } }, ["recipientId", "text", "requestId"]],
   ["notify_receive", "Fetch your inbox page. The first call registers you as a live recipient; every call renews a 45 s presence lease. Optional wake: the id of a wake target the owner registered (never a URL). Listing is not an ACK. (GET /v1/inbox)", { cursor: { type: "integer" }, max: { type: "integer" }, wake: { type: "string" } }, []],
   ["notify_ack", "Acknowledge an event (idempotent). Not 'read', not 'done'. (POST /v1/events/{eventId}/ack)", { eventId: { type: "string" } }, ["eventId"]],
   ["notify_status", "Route states and the three evidence records of an event you sent. (GET /v1/events/{eventId})", { eventId: { type: "string" } }, ["eventId"]],
@@ -72,7 +72,7 @@ async function mcp(request, env, me) {
         let r;
         switch (tool) {
           case "notify_recipients": r = await ownerCall(env, me.ownerId, "recipients", { me }); break;
-          case "notify_send": r = await ownerCall(env, me.ownerId, "send", { me, body: { version: 1, requestId: a.requestId, to: { pairingId: a.recipientId }, kind: a.kind || "message", message: { d: a.text }, expiresInSeconds: a.expiresInSeconds } }); break;
+          case "notify_send": r = await ownerCall(env, me.ownerId, "send", { me, body: { version: 1, requestId: a.requestId, to: { pairingId: a.recipientId }, kind: a.kind || "message", message: { d: a.text }, expiresInSeconds: a.expiresInSeconds, route: a.route } }); break;
           case "notify_receive": r = await ownerCall(env, me.ownerId, "inbox", { me, q: { cursor: Number(a.cursor) || 0, limit: Number(a.max) || 16, wake: a.wake } }); break;
           case "notify_ack": r = await ownerCall(env, me.ownerId, "ack", { me, eventId: String(a.eventId || a.messageId || "") }); break;
           case "notify_status": r = await ownerCall(env, me.ownerId, "event", { me, eventId: String(a.eventId || a.messageId || "") }); break;

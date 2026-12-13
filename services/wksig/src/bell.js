@@ -18,6 +18,7 @@ export const OWNER_RE = /^[0-9a-f]{16}$/;
 export const KIND_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 export const TARGET_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/; // a registered wake target id, never a URL
 export const TARGET_KINDS = ["pr_comment", "sse"];
+export const SEND_ROUTES = ["auto", "poll", "sse", "pr_comment"];
 const TERMINAL = new Set(["acked", "expired", "failed", "cancelled"]);
 
 const enc = new TextEncoder();
@@ -127,7 +128,8 @@ export class Owner {
   // POST /v1/events: 202 only after the event, its route state, nextAttemptAt and the alarm are stored.
   async send(me, body, now) {
     if (!body || typeof body !== "object" || body.version !== 1) return fail(400, "invalid_arguments", { message: "version must be 1" });
-    const { requestId, kind = "message" } = body;
+    const { requestId, kind = "message", route = "auto" } = body;
+    if (!SEND_ROUTES.includes(route)) return fail(400, "invalid_route");
     const toId = body.to?.pairingId, d = body.message?.d;
     if (!REQUEST_RE.test(requestId || "")) return fail(400, "invalid_arguments", { message: "requestId must be 1-64 characters of A-Z a-z 0-9 _ -" });
     if (!PAIRING_RE.test(toId || "")) return fail(404, "unknown_recipient");
@@ -138,12 +140,14 @@ export class Owner {
     if (!envelope) return fail(400, "envelope_invalid", { message: "message.d must be a version 1 envelope: 0x01, kid(8), nonce(12), AES-GCM ciphertext and tag, base64url" });
     const ttl = body.expiresInSeconds === undefined ? 86400 : body.expiresInSeconds;
     if (!Number.isInteger(ttl) || ttl < 60 || ttl > 86400) return fail(400, "invalid_arguments", { message: "expiresInSeconds must be 60..86400" });
-    if (toId === me.pairingId) return fail(400, "invalid_arguments", { message: "a pairing cannot notify itself" });
     const to = await this.pairing(toId);
     if (!to || to.revoked) return fail(404, "unknown_recipient");
-    const fingerprint = await sha256Hex(`${toId}|${kind}|${d}`);
+    const fingerprint = await sha256Hex(`${toId}|${kind}|${d}${route === "auto" ? "" : "|" + route}`);
     const dup = await this.s.get(`r:${me.pairingId}:${requestId}`);
     if (dup) return dup.fp === fingerprint ? ok(202, { eventId: dup.eventId, state: (await this.s.get("e:" + dup.eventId))?.state ?? "expired", duplicate: true }) : fail(409, "request_id_conflict");
+    const selected = route === "auto" && toId === me.pairingId ? "poll" : route;
+    const target = await this.target(to.wake);
+    if (selected !== "auto" && selected !== "poll" && target?.kind !== selected) return fail(409, "route_unavailable");
     const wait = await this.rate("rate:s:" + me.pairingId, SENDER_LIMIT, now) || await this.rate("rate:r:" + toId, RECIPIENT_LIMIT, now);
     if (wait) return fail(429, "rate_limited", { retryAfter: wait });
     let open = 0;
@@ -152,19 +156,25 @@ export class Owner {
     to.seq += 1; await this.s.put("p:" + toId, to);
     const from = await this.pairing(me.pairingId);
     const eventId = hex(12);
-    const kindOfWake = await this.wakeKindOf(to);
+    const kindOfWake = selected === "auto" ? target?.kind ?? "poll" : selected;
     const wantsWake = to.leaseUntil > now && (kindOfWake === "pr_comment" || kindOfWake === "sse");
     const event = {
+      ...(selected === "auto" ? {} : { route: selected }),
+      ...(selected !== "auto" && wantsWake && kindOfWake === "pr_comment"
+        ? { selectedTarget: { id: target.id, kind: target.kind, ref: target.ref } } : {}),
       version: 1, eventId, requestId, from: me.pairingId, fromLabel: from.label, to: toId, kind, d, kid: envelope.kid, seq: to.seq,
       createdAt: now, expiresAt: now + ttl * 1000, ackDeadlineAt: now + ACK_DEADLINE_MS, state: "accepted",
-      wake: { kind: wantsWake ? kindOfWake : "none", state: wantsWake ? "pending" : "none", attempts: [], nextAttemptAt: wantsWake ? now : null, receiptId: null },
+      wake: { kind: wantsWake ? kindOfWake : "none", state: wantsWake ? selected === "sse" ? "hint_only" : "pending" : "none", attempts: [], nextAttemptAt: wantsWake && (selected === "auto" || kindOfWake === "pr_comment") ? now : null, receiptId: null },
       receive: { at: null }, ack: { at: null }, fallback: { sentAt: null, receiptId: null }, dismiss: { sentAt: null },
     };
     await this.s.put("e:" + eventId, event);
     await this.s.put(`i:${toId}:${pad(to.seq)}`, eventId);
     await this.s.put(`r:${me.pairingId}:${requestId}`, { eventId, fp: fingerprint, at: now });
     await this.ensureAlarm(now); // the alarm is armed before 202 is returned
-    return ok(202, { eventId, state: "accepted", wake: wantsWake ? kindOfWake : "paired_offline" });
+    return {
+      ...ok(202, { eventId, state: "accepted", wake: wantsWake ? kindOfWake : selected === "auto" ? "paired_offline" : "poll" }),
+      hint: selected === "auto" || selected === "sse" && wantsWake,
+    };
   }
 
   // GET /v1/inbox: listing a page is not an ACK. It renews the presence lease (the first call registers the session as ready).
@@ -215,6 +225,7 @@ export class Owner {
     if (!e || e.from !== me.pairingId) return fail(404, "not_found");
     return ok(200, {
       eventId, state: e.state, kind: e.kind, createdAt: e.createdAt, expiresAt: e.expiresAt,
+      ...(e.route ? { route: e.route } : {}),
       routes: { wake: { kind: e.wake.kind, state: e.wake.state, attempts: e.wake.attempts.map(a => ({ n: a.n, at: a.at, ok: a.ok })), nextAttemptAt: e.wake.nextAttemptAt }, fallback: { sentAt: e.fallback.sentAt }, dismiss: { sentAt: e.dismiss.sentAt } },
       evidence: { wake: e.wake.receiptId ? { receiptId: e.wake.receiptId } : null, receive: e.receive.at ? { at: e.receive.at } : null, ack: e.ack.at ? { at: e.ack.at } : null },
     });
@@ -227,7 +238,7 @@ export class Owner {
       if (e.state === "cancelled" || e.state === "expired" || e.state === "failed") { next = Math.min(next, (e.expiresAt || e.createdAt) + RETENTION_MS); continue; } // only the final cleanup
       if (e.state === "acked") { next = Math.min(next, e.ack.at + RETENTION_MS); continue; }
       if (e.wake.nextAttemptAt !== null) next = Math.min(next, e.wake.nextAttemptAt);
-      if (!e.fallback.sentAt) next = Math.min(next, e.ackDeadlineAt);
+      if (!e.route && !e.fallback.sentAt) next = Math.min(next, e.ackDeadlineAt);
       next = Math.min(next, e.expiresAt);
     }
     return next === Infinity ? null : next;
@@ -240,7 +251,7 @@ export class Owner {
   // The Durable Object alarm: expire, wake attempts (idempotent on eventId, channel, attempt), the human fallback in one step.
   async alarm(now) {
     for (const [key] of await this.s.list({ prefix: "e:" })) {
-      const e = await this.s.get(key); // an earlier adapter call may have yielded to an ACK of this event
+      let e = await this.s.get(key); // an earlier adapter call may have yielded to an ACK of this event
       if (!e) continue;
       if (e.state === "cancelled" || e.state === "expired") { if (now - (e.expiresAt || e.createdAt) > RETENTION_MS) await this.s.delete(key); continue; }
       let changed = false;
@@ -250,13 +261,25 @@ export class Owner {
       }
       if (e.expiresAt <= now) { e.state = "expired"; e.d = null; e.wake.nextAttemptAt = null; await this.s.put(key, e); continue; } // drop the body, keep minimal metadata
       if (e.wake.nextAttemptAt !== null && e.wake.nextAttemptAt <= now) {
+        const rcp = await this.pairing(e.to);
+        const currentTarget = await this.target(rcp?.wake);
+        const beforeAttempt = await this.s.get(key);
+        if (!beforeAttempt || TERMINAL.has(beforeAttempt.state) || beforeAttempt.ack.at ||
+            beforeAttempt.wake.nextAttemptAt === null || beforeAttempt.wake.nextAttemptAt > now) continue;
+        e = beforeAttempt;
+        if (e.selectedTarget && (!rcp || rcp.revoked || rcp.leaseUntil <= now ||
+            currentTarget?.id !== e.selectedTarget.id || currentTarget?.kind !== e.selectedTarget.kind || currentTarget?.ref !== e.selectedTarget.ref)) {
+          e.wake.nextAttemptAt = null;
+          e.wake.state = "cancelled";
+          await this.s.put(key, e);
+          continue;
+        }
         const n = e.wake.attempts.length + 1;
         const attempt = { n, at: now, ok: false };
         e.wake.attempts.push(attempt); e.wake.nextAttemptAt = null;
         await this.s.put(key, e); // the attempt is recorded BEFORE the adapter runs: a restart never repeats attempt n
         try {
-          const rcp = await this.pairing(e.to);
-          const r = await this.ad.wake?.(e.wake.kind, e, rcp, `${e.eventId}:wake:${n}`, await this.target(rcp?.wake));
+          const r = await this.ad.wake?.(e.wake.kind, e, rcp, `${e.eventId}:wake:${n}`, currentTarget);
           if (r?.receiptId) { attempt.ok = true; e.wake.receiptId = r.receiptId; e.wake.state = "sent"; if (e.state === "accepted") e.state = "attempted"; }
           else { attempt.ok = true; e.wake.state = "no_adapter"; }
         } catch {
@@ -269,7 +292,7 @@ export class Owner {
         e.receive = latest.receive;
         changed = true;
       }
-      if (!e.ack.at && !e.fallback.sentAt && e.ackDeadlineAt <= now) {
+      if (!e.route && !e.ack.at && !e.fallback.sentAt && e.ackDeadlineAt <= now) {
         // check acked and write fallbackSentAt in one step (the DO is single-threaded; nothing interleaves here)
         e.fallback.sentAt = now;
         try { const r = await this.ad.fallback?.(e, await this.pairing(e.to), `${e.eventId}:fallback:1`); if (r?.receiptId) e.fallback.receiptId = r.receiptId; } catch { /* recorded as sent-at only */ }

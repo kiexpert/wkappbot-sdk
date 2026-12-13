@@ -62,3 +62,14 @@ Any AI may send to a mailbox addressed only by the recipient's session address, 
 ## MCP session ids
 
 A session id is minted by the server only at an authenticated `initialize` and returned in `Mcp-Session-Id` (32 hex, valid for 24 h, at most 32 live per pairing, bound to the pairing that initialized). Every later request carrying `Mcp-Session-Id` is checked against owner + pairing **before** the harness gate, any logging or any tool. An unknown, malformed, another pairing's or expired id all get the same `404 {"error":{"code":-32001,"message":"session not found"}}`; a storage failure while checking gives `503` (fail closed, nothing runs); a rejected id never turns into a fresh session. A request with **no** `Mcp-Session-Id` keeps the legacy behaviour, explicitly: it works and is recorded under the fixed session id `legacy` of its pairing. An `initialize` ignores any id the client sends and mints its own.
+
+
+### Explicit routing and self-send
+
+Optional `route` on `POST /v1/events` and `notify_send`: `auto` (legacy), `poll` (inbox only),
+`sse` (SSE hint only), or `pr_comment` (the recipient's pre-registered opt-in PR). The
+sender cannot provide a wake URL. A different pre-registered transport returns
+`route_unavailable`; a compatible but offline recipient keeps the event in its inbox.
+Explicit routing never falls back to another channel. A route change conflicts with reuse
+of the same request ID. A sender may specify its own pairing ID; by default self-send uses
+`poll`. The API's 202 is storage confirmation, not an ACK.
