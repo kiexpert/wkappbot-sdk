@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
-      - name: WKAppBot 262 head 201d4e9e (plain git, token masked)
+      - name: WKAppBot 262 head 9c2aa511 (plain git, token masked)
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
@@ -28,7 +28,7 @@ jobs:
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
-          git fetch -q origin 201d4e9e645aa135e82c37e00e178b919f22a1f3 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git fetch -q origin 9c2aa511e923144405127744d68c1d65a7161031 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
           git config --local --unset-all http.https://github.com/.extraheader || true
       - name: ripgrep for the NATIVE rg arm
         shell: pwsh
@@ -53,30 +53,4 @@ jobs:
           $rc = $LASTEXITCODE
           $o | Where-Object { $_ -match '^(PASS|FAIL|RESULT|\||MATCH|DIFF)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
           Write-Host "NOGIT rc=$rc"
-          exit 0
-      - name: 2. inproc-bench.ps1 -Runs 20 with the warm pool OFF (WKAPPBOT_WARM_POOL=0)
-        if: always()
-        shell: pwsh
-        run: |
-          $env:WKAPPBOT_WARM_POOL = '0'
-          $o = pwsh head/.github/scripts/inproc-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Launcher (Resolve-Path launcher-new/wkappbot.exe).Path -Repo (Resolve-Path head).Path -Runs 20 *>&1 | ForEach-Object { "$_" }
-          $rc = $LASTEXITCODE
-          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|MATCH|DIFF)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
-          Write-Host "BENCH rc=$rc (pool off)"
-          exit 0
-      - name: 3. one raw sample, launcher git rev-parse HEAD with the eye up (stdout+stderr, paths removed)
-        if: always()
-        shell: pwsh
-        run: |
-          $env:WKAPPBOT_WARM_POOL = '0'
-          $core = (Resolve-Path out/head/wkappbot-core.exe).Path
-          $launcher = (Resolve-Path launcher-new/wkappbot.exe).Path
-          $eye = Start-Process -FilePath $core -ArgumentList 'eye' -WindowStyle Hidden -PassThru
-          Start-Sleep -Seconds 8
-          Push-Location (Resolve-Path head).Path
-          foreach ($i in 1..2) { $out = & $launcher git rev-parse HEAD 2>&1 | ForEach-Object { "$_" }; foreach ($l in $out) { Write-Host ("RAW#{0} {1}" -f $i, ($l -replace '[A-Za-z]:[\\/][^ ]*','<path>')) } }
-          $env:WKAPPBOT_PIPE_TRACE = '1'
-          $out = & $core git rev-parse HEAD 2>&1 | ForEach-Object { "$_" }; foreach ($l in $out) { Write-Host ("CORE-TRACE {0}" -f ($l -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
-          Pop-Location
-          if (-not $eye.HasExited) { Stop-Process -Id $eye.Id -Force -ErrorAction SilentlyContinue }
           exit 0
