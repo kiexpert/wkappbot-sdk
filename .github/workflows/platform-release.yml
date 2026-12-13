@@ -62,7 +62,8 @@ env:
   CORE_REPO: kiexpert/WKAppBot
   # 2026-11-10: core main cc38653 (WKAppBot PR 195): a ".wkappbot-code-install" marker beside the exe = npm install (licensed).
   # 2026-12-02: v7.13.0-sdk pinned to core main f33a6081 (WKAppBot PR 225: Eye top-right placement + reflex card, on top of PR 222 and PR 221).
-  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '562cfcfc8929a7e3e6ee6c6b8359beaeb7841cd7' }}  # 2026-12-11: core 7.13.17 (v7.13.17-sdk); run 48802850836 rebuilt old pin 7.13.2 over latest and kih bin
+  # (older notes below are history) 2026-12-12: v7.14 pinned to WKAppBot main 89ac9430 (core 7.14.N; on top of the 7.14 bump 76e4d4ed: PR 273 native eye client, PR 274 version bump, #265, #268, #275, #263 and #261 warm core pool, #276 Windows default pool of 2).
+  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '89ac9430dfe6bb56e48f9da02aa4ef0f0f9c4eaf' }}  # 2026-12-11: core 7.13.17 (v7.13.17-sdk); run 48802850836 rebuilt old pin 7.13.2 over latest and kih bin
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 

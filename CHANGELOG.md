@@ -22,6 +22,26 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.0-sdk] - 2026-12-12
+
+### Aligned with WKAppBot core v7.14: eye pipe hardening, a faster eye client, smaller core
+
+From v7.13 to v7.14 the eye pipe was stress-tested on Linux, macOS and Windows and the defects found are fixed. A forwarded call is now faster than a direct one on macOS and Linux, and the core got smaller.
+
+- **Upgrade note: restart the eye.** The name of the eye's socket changed in this release. A running eye from an older version must be restarted after upgrading (`wkappbot eye stop`, then `wkappbot eye start`). Until it is, commands do not use the old eye and fall back to running directly, which is correct but slower.
+- **Eye hardened on Linux and macOS.** 32 parallel clients no longer lose calls, one silent client no longer blocks the others, a client gets a reply timeout (default 120 s, `WKAPPBOT_EYE_REPLY_TIMEOUT_MS`) that ends with exit code 3, and `eye stop` finishes in-flight replies first.
+- **No client crash when the eye dies mid-call.** A read-only command with no output yet runs locally; anything else exits 3 and a write is never re-run.
+- **`--raw` and `--budget` now reach the eye's output limiter.** `file read --limit 100000 --raw` returns the full output through the eye (it was cut to about 7 KB).
+- **Faster than a direct call.** On macOS the eye path measured 99 ms against 108 ms direct (it was 120 ms vs 96 before). The `[PIPE]` trace line now ends with `client=native`, `client=managed` or `client=local`. `WKAPPBOT_EYE_NATIVE=0` selects the old client.
+- **Eye hot-swap guard and in-process `rg`.** A debounced, version-checked swap of the core with `[eye] hotswap <old> -> <new>` lines; `wkappbot rg` runs inside the eye; the launcher prints why it started a core (`eye unavailable: <reason>`).
+- **Smaller core.** The Slack feature was removed, the whisper plugin moved out of the core, an unused reporting reference was dropped, and only English framework resources ship (about 22 MB smaller).
+- **`a11y inspect --format html`.** A page that looks like the window, steered by `--keep` and `--budget`.
+- **`phone:` grap and a viewer** for a connected Android phone.
+- **Eye follows the caller window; portable eye tick and read-only git** served by the eye.
+- **Known gaps:** on Windows, 32 parallel clients can still lose a few calls to connect timeouts, and a concurrency bug in the in-process step profiler is not fixed in this release.
+
+---
+
 ## [7.13.2-sdk] - 2026-12-02
 
 ### Aligned with WKAppBot core v7.13 (v7.12 rolled up into this release)
