@@ -321,7 +321,15 @@ class McpServer : Service() {
                     respond(writer, 401, "", headers = challenge)
                     return
                 }
-                handleSse(c, writer, presented!!, publicBase)
+                val eventToken = presented!!
+                val eventOwner = SessionLog.ownerKey(eventToken)
+                val eventSession = headers["mcp-session-id"]
+                if (eventSession != null) {
+                    val valid = runCatching { sessionIds.check(eventOwner, eventSession) }.getOrNull()
+                    if (valid == null) { respond(writer, 503, McpSessionIds.UNAVAILABLE_BODY, "application/json"); return }
+                    if (!valid) { respond(writer, 404, McpSessionIds.NOT_FOUND_BODY, "application/json"); return }
+                }
+                handleSse(c, writer, eventToken, publicBase, eventSession)
                 return
             }
             if (method == "GET" && path == "/mcp") {
@@ -378,7 +386,7 @@ class McpServer : Service() {
      * is ever written into this stream; the caller (handle()) already validated it before this
      * call, same as every other authenticated route.
      */
-    private fun handleSse(c: Socket, writer: BufferedWriter, token: String, publicBase: String?) {
+    private fun handleSse(c: Socket, writer: BufferedWriter, token: String, publicBase: String?, session: String?) {
         writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
         writer.flush()
         ClientSessions.recordActivity(this, token)
@@ -393,7 +401,8 @@ class McpServer : Service() {
                 val event = buildEventsJson(this)
                 // Only the named bearer on this stream gets its mailbox count. Do not add text to SSE or /health.
                 AiNotificationTools.withCaller(this, token, publicBase) { pairing ->
-                    event.put("aiNotificationsPending", AiNotificationTools.mailbox.pending(pairing.id))
+                    val key = session?.takeIf { sessionIds.check(SessionLog.ownerKey(token), it) }?.let(LocalAiTools::journalId)
+                    event.put("aiNotificationsPending", AiNotificationTools.mailbox.pending(pairing.id, key))
                 }
                 val payload = event.toString()
                 val now = System.currentTimeMillis()
@@ -436,7 +445,8 @@ class McpServer : Service() {
         // Record the conversation that passes through this app (the caller's turns that never reach a tool are invisible to it).
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val owner = SessionLog.ownerKey(token)
-        val issuedLocal = sessionHeader?.takeIf { sessionIds.isLocal(owner, it) }
+        val verifiedSession = sessionHeader?.takeIf { sessionIds.check(owner, it) }
+        val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
         val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, journalHeader) }
         rec?.request()
@@ -451,7 +461,7 @@ class McpServer : Service() {
         // the harness gate: a block verdict answers here and the tool never runs
         val reply = try {
             if (rec?.verdict?.blocks == true) result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
-            else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport })
+            else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession)
         } finally { if (playAction) Distribution.endAction() }
         rec?.reply(reply)
         return reply
@@ -493,7 +503,7 @@ class McpServer : Service() {
         }
     }
 
-    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?): JSONObject? {
+    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?): JSONObject? {
         val req = try { JSONObject(raw) } catch (_: Exception) {
             return error(JSONObject.NULL, -32700, "parse error")
         }
@@ -534,13 +544,19 @@ class McpServer : Service() {
                 val rawArgs = args.opt("args")
                 val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
                     (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
-                val localMessage = localAi.call(SessionLog.ownerKey(token), localHeader, name, args)
+                val ownerKey = SessionLog.ownerKey(token)
+                val sessionKey = verifiedSession?.let(LocalAiTools::journalId)
+                val opensBrowser = name == "browser_open" || notificationArgv.take(2) == listOf("cdp", "open") ||
+                    notificationArgv.take(2) == listOf("browser", "open")
+                val controlReturn = if (opensBrowser)
+                    browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
+                val localMessage = localAi.call(ownerKey, localHeader, name, args)
                 val notification = if (localMessage != null) localMessage
                     else if (notificationArgv.firstOrNull() == "ai-notification")
-                    AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv)
-                    else AiNotificationTools.call(applicationContext, token, publicBase, name, args)
+                    AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv, sessionKey)
+                    else AiNotificationTools.call(applicationContext, token, publicBase, name, args, sessionKey)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
-                    else callTool(name, args, ownerGitOAuth, SessionLog.ownerKey(token))
+                    else callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
                 if (budget != null) OutputBudget.apply(budget, r) { CoreHost.budget(applicationContext, it) }
                 lastToolCallError = if (r.optBoolean("isError", false)) {
                     r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
@@ -549,6 +565,22 @@ class McpServer : Service() {
                 result(id, r)
             }
             else -> error(id, -32601, "method not found: $method")
+        }
+    }
+
+    // Bind an existing authenticated notification inbox, not a caller-supplied recipient/display name.
+    private fun browserControlReturn(token: String, base: String?, owner: String,
+                                     session: String?, localHeader: String?): ((Int) -> Unit)? {
+        if (session == null) return null // never guess which stateless client opened the tab
+        if (localHeader != null) return { slot -> localAi.controlReturned(owner, localHeader, slot) }
+        val target = AiNotificationTools.withCaller(applicationContext, token, base) { pairing ->
+            AiNotificationTools.observe(pairing)
+            pairing.id
+        } ?: return null
+        val recipientSession = LocalAiTools.journalId(session)
+        return { slot ->
+            if (sessionIds.check(owner, session))
+                AiNotificationTools.mailbox.controlReturned(target, recipientSession, slot)
         }
     }
 
@@ -689,7 +721,7 @@ class McpServer : Service() {
                 .put("destructiveHint", request).put("openWorldHint", name != "apk_update_status"))
     }
 
-    private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String): JSONObject {
+    private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
         if (name in UPDATE_TOOLS) {
@@ -746,7 +778,7 @@ class McpServer : Service() {
                     return textResult("사용법: wkappbot cdp open <http(s) or data:text/html URL> [--tab 0..9 | --new-tab [0..9]] (typed argv)", true)
                 }
                 return runCatching {
-                    val result = BrowserController.openCdp(applicationContext, route)
+                    val result = BrowserController.openCdp(applicationContext, route, controlReturn)
                     textResult(result.toString(), result.has("error"))
                 }.getOrElse { textResult(it.message ?: "브라우저를 열지 못했어요.", true) }
             }
@@ -791,7 +823,7 @@ class McpServer : Service() {
         if (name == "a11y_type" && !a.has("ref") && NodeTextWrite.parse(a) != null) return guardedNodeWrite(a)
 
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
-        BrowserTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        BrowserTools.call(applicationContext, name, a, controlReturn)?.let { return textResult(it, it.contains("\"ok\":false")) }
         KakaoTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         // app_list / app_launch / intent and speak are host tools the signed core does not know: they must answer before it does.
         AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
@@ -816,7 +848,7 @@ class McpServer : Service() {
             }
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
-                "browser" -> return BrowserTools.cli(applicationContext, argv).let { textResult(it, it.contains("\"ok\":false")) }
+                "browser" -> return BrowserTools.cli(applicationContext, argv, controlReturn).let { textResult(it, it.contains("\"ok\":false")) }
                 // exec bash -c "<cmd>" (harness-gated above) and exec <package|label>: host-run, the core answers "unsupported command" for exec
                 "exec" -> return execCli(argv)
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
@@ -832,7 +864,7 @@ class McpServer : Service() {
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli" && argvOf(a.opt("args")).getOrNull(0)?.lowercase() == "browser")
-            return BrowserTools.cli(applicationContext, argvOf(a.opt("args"))).let { textResult(it, it.contains("\"ok\":false")) }
+            return BrowserTools.cli(applicationContext, argvOf(a.opt("args")), controlReturn).let { textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
