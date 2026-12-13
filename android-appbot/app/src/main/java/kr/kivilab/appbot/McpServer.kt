@@ -840,6 +840,8 @@ class McpServer : Service() {
             val argv = argvOf(a.opt("args"))
             if (argv == listOf("a11y", "windows")) return windowInventoryResult()
             if (argv == listOf("ime", "status")) return imeStatusResult()
+            // TEMPORARY: help, file and app list are not in the core yet, so the app answers them; replace with routing once the core implements them
+            if (HostCliRoute.isAppHandled(argv)) return hostCliResult(argv)
             if (argv == listOf("version") || argv == listOf("--version")) {
                 val version = CoreCommandGate.readVersion(applicationContext)
                     ?: return textResult("Unable to read the guarded core version.", true)
@@ -859,14 +861,7 @@ class McpServer : Service() {
                 }
             }
         }
-        CoreHost.callTool(applicationContext, name, coreArgs.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { r ->
-            // The core answers first. TEMPORARY: help, file and app list fall back to the app only when the core says "unsupported command".
-            if (name == "wkappbot_cli") {
-                val cliArgv = argvOf(coreArgs.opt("args"))
-                if (HostCliRoute.useAppFallback(cliArgv, r)) return hostCliResult(cliArgv)
-            }
-            return r
-        } }
+        CoreHost.callTool(applicationContext, name, coreArgs.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
@@ -920,8 +915,8 @@ class McpServer : Service() {
     private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
         "youtube skip, file list|read|write|glob [--label name], app list|launch <pkg-or-label>, exec bash -c <command>, exec <pkg-or-label>, skill search|read|list, help, version"
 
-    /** TEMPORARY app fallback for the verbs HostCliRoute names, used only after the core answered "unsupported command";
-     *  delete each branch when the core implements that verb. None of them needs the accessibility service. */
+    /** TEMPORARY app implementations of the verbs HostCliRoute names (the core does not implement them yet); when the core
+     *  implements a verb, delete its branch here and in HostCliRoute so it routes to the core. None needs the accessibility service. */
     private fun hostCliResult(argv: List<String>): JSONObject {
         when (argv[0].lowercase()) {
             "help" -> return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
