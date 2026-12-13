@@ -13,7 +13,7 @@ on:
     inputs:
       core_ref:
         description: 'WKAppBot ref (sha, branch) to prove'
-        default: 'f56e7c904c5452b9e07d92bf54b4cf16ce1f4084'
+        default: '4f25dff0622819f3005d1173ce2ed5b297578a02'
   schedule:
     - cron: '*/15 * * * *'
 
@@ -44,7 +44,7 @@ jobs:
             case "$INPUT_REF" in (*[!0-9A-Za-z._/-]*|"") echo "bad core_ref"; exit 1;; esac
             sha=$(gh api "repos/$core/commits/$INPUT_REF" --jq .sha 2>/dev/null || true)
           elif [ "$EVENT" = "push" ]; then
-            sha=f56e7c904c5452b9e07d92bf54b4cf16ce1f4084
+            sha=4f25dff0622819f3005d1173ce2ed5b297578a02
           else
             # poll: open PRs whose head lives in the core repo itself (never a fork), first one with no sdk-relay status
             for s in $(gh api "repos/$core/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$core"'") | .head.sha' 2>/dev/null || true); do
