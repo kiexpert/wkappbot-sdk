@@ -840,6 +840,8 @@ class McpServer : Service() {
             val argv = argvOf(a.opt("args"))
             if (argv == listOf("a11y", "windows")) return windowInventoryResult()
             if (argv == listOf("ime", "status")) return imeStatusResult()
+            // help, file and app list: the core answers "unsupported command" for them, so the host must answer first
+            if (HostCliRoute.isHostOnly(argv)) return hostCliResult(argv)
             if (argv == listOf("version") || argv == listOf("--version")) {
                 val version = CoreCommandGate.readVersion(applicationContext)
                     ?: return textResult("Unable to read the guarded core version.", true)
@@ -911,7 +913,20 @@ class McpServer : Service() {
     }
 
     private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
-        "youtube skip, browser open|eval|screenshot|type|click|human, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec bash -c <command>, exec <pkg-or-label>, skill search|read|list, help, version"
+        "youtube skip, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec bash -c <command>, exec <pkg-or-label>, skill search|read|list, help, version"
+
+    /** The wkappbot_cli verbs HostCliRoute keeps from the core; none of them needs the accessibility service. */
+    private fun hostCliResult(argv: List<String>): JSONObject {
+        when (argv[0].lowercase()) {
+            "help" -> return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
+            "app" -> {
+                val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
+                return textResult(out, out.contains("\"ok\":false"))
+            }
+        }
+        val verb = argv.getOrNull(1)?.lowercase() ?: return textResult("usage: file list|read|write|glob <path> [--label name]", true)
+        return fileCliResult(verb, argv)
+    }
 
     /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
      *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
