@@ -155,4 +155,5 @@
     <string name="ai_notify_failed">보내지 못했어요. 받는 AI의 연결 상태를 확인해 주세요.</string>
     <string name="ai_pairing_rotate">연결 키 바꾸기</string>
     <string name="ai_pairing_rotate_detail">이전 키로는 접속할 수 없어요. 새 키로 다시 연결해도 AI의 받을 주소는 그대로예요.</string>
+    <string name="browser_control_returned_to_ai">브라우저 제어권이 지능에게 돌아갔어요.</string>
 </resources>
