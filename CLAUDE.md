@@ -11,6 +11,9 @@
 Reuse its Android, DeX, Inspector, embedded Git, and iPhone recipes before adding
 a new test. Add reproducible successes with exact evidence as mobile work lands.
 
+**Before editing Android agent identity, pairing, or notifications, read the [AI notification and pairing spec](./docs/guide/android-ai-notifications.md).**
+The spec separates the unpublished prototype from release requirements and test evidence.
+
 ## Repo Main Work -- STANDING MANDATE (owner 2026-09-28)
 
 This is a PUBLIC repository. Every root/session here carries two ALWAYS-ON main-work duties, in code as reflexes, not just when asked:
