@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
-      - name: WKAppBot 262 head 0b466741 (plain git, token masked)
+      - name: WKAppBot 262 head c77097dd (plain git, token masked)
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
@@ -28,7 +28,7 @@ jobs:
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
-          git fetch -q origin 0b46674149f85c34d277c35d435abde0383ff559 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git fetch -q origin c77097dd8a2970a025a4b8a1a48b666b01b86047 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
           git config --local --unset-all http.https://github.com/.extraheader || true
       - name: ripgrep for the NATIVE rg arm
         shell: pwsh
@@ -62,4 +62,27 @@ jobs:
           $rc = $LASTEXITCODE
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|MATCH|DIFF)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
           Write-Host "BENCH rc=$rc (pool off)"
+          exit 0
+      - name: 3. route trace, 5 calls each of git rev-parse HEAD and rg -n -F PhoneTree through the launcher with WKAPPBOT_PIPE_TRACE=1
+        if: always()
+        shell: pwsh
+        run: |
+          $env:WKAPPBOT_WARM_POOL = '0'
+          $env:WKAPPBOT_PIPE_TRACE = '1'
+          $core = (Resolve-Path out/head/wkappbot-core.exe).Path
+          $launcher = (Resolve-Path launcher-new/wkappbot.exe).Path
+          $repo = (Resolve-Path head).Path
+          $eye = Start-Process -FilePath $core -ArgumentList 'eye' -WindowStyle Hidden -PassThru
+          Start-Sleep -Seconds 8
+          Push-Location $repo
+          foreach ($call in @(@('git','rev-parse','HEAD'), @('rg','-n','-F','PhoneTree'))) {
+            for ($i = 1; $i -le 5; $i++) {
+              $t0 = Get-Date
+              $out = & $launcher @call 2>&1 | ForEach-Object { "$_" }
+              $ms = [int]((Get-Date) - $t0).TotalMilliseconds
+              $out | Where-Object { $_ -match '\[PIPE\]' } | ForEach-Object { Write-Host ("TRACE {0} #{1} {2} ms: {3}" -f ($call -join ' '), $i, $ms, ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>')) }
+            }
+          }
+          Pop-Location
+          if (-not $eye.HasExited) { Stop-Process -Id $eye.Id -Force -ErrorAction SilentlyContinue }
           exit 0
