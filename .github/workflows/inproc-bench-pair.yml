@@ -1,0 +1,64 @@
+name: inproc-bench-pair
+# Relay bench pair on windows-latest for WKAppBot PR 277 (stacked on 262): BEFORE = the 262 head, AFTER = the 277 head, same job shape.
+# Plain git with the PAT masked, never persisted. Only table / PASS / FAIL lines are printed (paths masked).
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/inproc-bench-pair.yml']
+permissions:
+  contents: read
+concurrency:
+  group: inproc-bench-pair-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  bench:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: BEFORE-262, sha: aba8de152199d4961d3984929e6193c795912528 }
+          - { label: AFTER-277, sha: 339026e838535eba6c2500120fa38c432e6d0050 }
+    name: bench ${{ matrix.label }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: WKAppBot ${{ matrix.label }} head (plain git, token masked)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin ${{ matrix.sha }} && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git config --local --unset-all http.https://github.com/.extraheader || true
+      - name: ripgrep for the NATIVE rg arm
+        shell: pwsh
+        run: |
+          if (-not (Get-Command rg -ErrorAction SilentlyContinue)) { choco install ripgrep -y --no-progress *> choco.log }
+          Write-Host ("rg present: {0}; git: {1}" -f [bool](Get-Command rg -ErrorAction SilentlyContinue), (git --version))
+      - name: Build core and launcher from the same head
+        if: always()
+        shell: pwsh
+        run: |
+          dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o out/head *> build-head.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD core: FAIL'; exit 1 }
+          dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o launcher-new *> build-ln.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
+          Copy-Item out/head/wkappbot-core.exe launcher-new/wkappbot-core.exe -Force
+          Write-Host 'BUILD core + launcher: PASS'
+      - name: inproc-bench.ps1 -Runs 20, warm pool OFF
+        if: always()
+        shell: pwsh
+        run: |
+          $env:WKAPPBOT_WARM_POOL = '0'
+          Write-Host "LABEL ${{ matrix.label }} head $(git -C head rev-parse --short=10 HEAD)"
+          $o = pwsh head/.github/scripts/inproc-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Launcher (Resolve-Path launcher-new/wkappbot.exe).Path -Repo (Resolve-Path head).Path -Runs 20 *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|MATCH|DIFF)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
+          Write-Host "BENCH rc=$rc (pool off)"
+          exit 0
