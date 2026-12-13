@@ -1,0 +1,49 @@
+name: warm-qa-281
+# Relay on windows-latest: WKAppBot PR 281 head, warm-pool-qa.ps1 only. Plain git, PAT masked and never persisted; only PASS/FAIL/TIMING lines are printed.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/warm-qa-281.yml']
+permissions:
+  contents: read
+concurrency:
+  group: warm-qa-281-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  warm:
+    name: warm pool QA on 281 head 80cef82f
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: WKAppBot 281 head (plain git, token masked)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          SHA: 80cef82f91c79b6256ae9cb14abe493874b8d352
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
+          if [ ${#SHA} -lt 40 ]; then git fetch -q origin main && git -c advice.detachedHead=false checkout -q --detach "$SHA"; else git fetch -q origin "$SHA" && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD; fi && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git config --local --unset-all http.https://github.com/.extraheader || true
+      - name: Publish the core, second core = the same core plus one trailing zero byte
+        shell: pwsh
+        run: |
+          dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o out/head *> build-head.log
+          if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD core: FAIL'; exit 1 }
+          New-Item -ItemType Directory out/second | Out-Null
+          Copy-Item out/head/wkappbot-core.exe out/second/wkappbot-core.exe
+          $fs = [IO.File]::Open('out/second/wkappbot-core.exe', 'Append'); $fs.WriteByte(0); $fs.Close()
+          Write-Host 'BUILD core + second core: PASS'
+      - name: warm-pool-qa.ps1 (W1-W4, PASS/FAIL/TIMING lines only)
+        shell: pwsh
+        run: |
+          $o = pwsh head/.github/scripts/warm-pool-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/second/wkappbot-core.exe).Path *>&1 | ForEach-Object { "$_" }
+          $rc = $LASTEXITCODE
+          $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|TIMING|W[1-4])' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
+          Write-Host "POOL2 rc=$rc"
+          exit 0
