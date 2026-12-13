@@ -18,7 +18,7 @@ jobs:
       matrix:
         include:
           - { label: BEFORE-262, sha: b62451009af2fdd065c5ebd34f2bb531ae05551d }
-          - { label: AFTER-277, sha: 796122ab84914eefd3c760e0aadf23f459899503 }
+          - { label: AFTER-277, sha: bd76530b219b8e07dfdf94063c2554a5d66a206d }
     name: bench ${{ matrix.label }}
     runs-on: windows-latest
     timeout-minutes: 60
@@ -35,6 +35,8 @@ jobs:
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
           git fetch -q origin ${{ matrix.sha }} && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          cd .. && git init -q scr && cd scr && git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin bd76530b219b8e07dfdf94063c2554a5d66a206d && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE script (277 head): $(git rev-parse --short=12 HEAD)"
           git config --local --unset-all http.https://github.com/.extraheader || true
       - name: ripgrep for the NATIVE rg arm
         shell: pwsh
@@ -57,7 +59,7 @@ jobs:
         run: |
           $env:WKAPPBOT_WARM_POOL = '0'
           Write-Host "LABEL ${{ matrix.label }} head $(git -C head rev-parse --short=10 HEAD)"
-          $o = pwsh head/.github/scripts/inproc-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Launcher (Resolve-Path launcher-new/wkappbot.exe).Path -Repo (Resolve-Path head).Path -Runs 20 *>&1 | ForEach-Object { "$_" }
+          $o = pwsh scr/.github/scripts/inproc-bench.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Launcher (Resolve-Path launcher-new/wkappbot.exe).Path -Repo (Resolve-Path head).Path -Runs 20 *>&1 | ForEach-Object { "$_" }
           $rc = $LASTEXITCODE
           $o | Where-Object { $_ -match '^(\||PASS|FAIL|RESULT|MATCH|DIFF)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:[\\/][^ ]*','<path>') }
           Write-Host "BENCH rc=$rc (pool off)"
