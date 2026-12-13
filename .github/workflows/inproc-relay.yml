@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
-      - name: WKAppBot 262 head aba8de15 (plain git, token masked)
+      - name: WKAppBot 262 head b6245100 (plain git, token masked)
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
@@ -28,7 +28,7 @@ jobs:
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
-          git fetch -q origin aba8de152199d4961d3984929e6193c795912528 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          git fetch -q origin b62451009af2fdd065c5ebd34f2bb531ae05551d && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
           git config --local --unset-all http.https://github.com/.extraheader || true
       - name: ripgrep for the NATIVE rg arm
         shell: pwsh

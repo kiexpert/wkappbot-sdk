@@ -17,8 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: BEFORE-262, sha: aba8de152199d4961d3984929e6193c795912528 }
-          - { label: AFTER-277, sha: 339026e838535eba6c2500120fa38c432e6d0050 }
+          - { label: BEFORE-262, sha: b62451009af2fdd065c5ebd34f2bb531ae05551d }
+          - { label: AFTER-277, sha: 796122ab84914eefd3c760e0aadf23f459899503 }
     name: bench ${{ matrix.label }}
     runs-on: windows-latest
     timeout-minutes: 60
