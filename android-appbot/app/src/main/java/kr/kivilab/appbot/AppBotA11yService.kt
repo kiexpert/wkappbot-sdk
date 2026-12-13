@@ -16,6 +16,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityWindowInfo
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -34,8 +35,12 @@ class AppBotA11yService : AccessibilityService() {
     }
 
     private val youtubeRotation by lazy { YoutubeRotationRecovery(this) }
+    private val secondarySkip by lazy { YoutubeSecondarySkipPoller(this) }
 
-    internal fun updateYoutubeRotationRecovery() { youtubeRotation.configure() }
+    internal fun updateYoutubeRotationRecovery() {
+        youtubeRotation.configure()
+        secondarySkip.refresh()
+    }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -49,6 +54,7 @@ class AppBotA11yService : AccessibilityService() {
         }
         AppReplacedReceiver.finishRelaunchFromA11y(applicationContext)
         instance = this
+        secondarySkip.start()
         updateYoutubeRotationRecovery()
     }
 
@@ -59,19 +65,23 @@ class AppBotA11yService : AccessibilityService() {
         // Skip-ad is the one thing driven by the event stream itself, not polled on demand: the
         // button must be pressed the moment it appears, not whenever an AI next happens to call
         // a11y_tree.
-        if (YoutubeSkipAd.targetPackageMatches(this, event?.packageName?.toString())) {
-            YoutubeSkipAd.maybeSkip(this, this, event?.packageName?.toString())
+        event ?: return
+        val packageName = event.packageName?.toString() ?: return
+        if (YoutubeSkipAd.targetPackageMatches(this, packageName)) {
+            YoutubeSkipAd.maybeSkip(this, this, packageName, event.windowId)
         }
     }
 
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        secondarySkip.stop()
         youtubeRotation.stop()
         super.onDestroy()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        secondarySkip.stop()
         youtubeRotation.stop()
         instance = null
         return super.onUnbind(intent)
@@ -244,6 +254,61 @@ class AppBotA11yService : AccessibilityService() {
         return n?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
     }
 
+    /** Secondary displays can expose interactive windows without delivering a content event. */
+    internal fun scanSecondarySkipAds() {
+        if (Build.VERSION.SDK_INT < 30 || !YoutubeSkipAd.isEnabled(this)) return
+        val snapshot = windowsOnAllDisplays
+        var visibleTargetWindow = false
+        for (i in 0 until snapshot.size()) {
+            if (!YoutubeSecondarySkipPolicy.isSecondary(snapshot.keyAt(i))) continue
+            for (window in snapshot.valueAt(i)) {
+                if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+                val root = window.root ?: continue
+                val pkg = root.packageName?.toString() ?: continue
+                if (root.windowId != window.id || !YoutubeSkipAd.targetPackageMatches(this, pkg)) continue
+                visibleTargetWindow = true
+                // Reuses the exact-window, visible node and refresh checks. Never switches focus.
+                YoutubeSkipAd.maybeSkip(this, this, pkg, window.id)
+            }
+        }
+        if (!visibleTargetWindow) YoutubeSkipAd.noteFixtureRoute(this, packageName, "secondary_no_exposed_target_window")
+    }
+
+    /** Automatic presses are bound to the exact window, never a coordinate or a focused fallback. */
+    fun clickSkipAdForEvent(packageName: String, windowId: Int): Boolean {
+        if (!YoutubeSkipAd.targetPackageMatches(this, packageName)) return false
+        fun stopped(stage: String): Boolean {
+            YoutubeSkipAd.noteFixtureRoute(this, packageName, stage)
+            return false
+        }
+        if (windowId < 0) return stopped("event_without_window")
+        fun matches(node: AccessibilityNodeInfo) =
+            node.windowId == windowId && node.packageName?.toString() == packageName
+
+        // The default Android screen can still be handled when only the active root is available.
+        val active = rootInActiveWindow?.takeIf(::matches)
+        val root = active ?: allWindows()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.id == windowId }
+            .singleOrNull()?.root?.takeIf(::matches) ?: return stopped("source_root_unavailable")
+
+        // Bind the action to one accessible control. No screen-coordinate or containing-bounds
+        // fallback: those can reach the wrong monitor or window after a focus change.
+        val hits = matchNodes(root, "", 2) {
+            matches(it) && it.isVisibleToUser && it.isEnabled &&
+                YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName)
+        }
+        val hit = hits.singleOrNull() ?: return stopped(if (hits.isEmpty()) "no_visible_target" else "ambiguous_target")
+        val control = if (hit.isClickable) hit else
+            hit.parent?.takeIf { matches(it) && it.isVisibleToUser && it.isEnabled && it.isClickable }
+                ?: return stopped("target_not_clickable")
+        // Check again immediately before pressing; losing identity/visibility fails closed.
+        if (!control.refresh() || !matches(control) || !control.isVisibleToUser ||
+            !control.isEnabled || !control.isClickable) return stopped("target_changed")
+        if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
+        YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")
+        return true
+    }
+
     /**
      * Press YouTube's skip-ad control. The button is often a non-clickable text/desc view inside the
      * player overlay, so: (1) the matching node itself, (2) its clickable ancestor, (3) any clickable
@@ -270,6 +335,7 @@ class AppBotA11yService : AccessibilityService() {
         // Start from the window of the event's package, not the focused one: on DeX / split / freeform
         // the active window is often another app while YouTube plays unfocused.
         val root = (pkg?.let { skipAdRootOf(it) } ?: rootInActiveWindow) ?: return null
+        if (!YoutubeSkipAd.targetPackageMatches(this, root.packageName?.toString())) return null
         val hit = matchNodes(root, "", 400) { YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName) }
             .firstOrNull() ?: return null
         if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"

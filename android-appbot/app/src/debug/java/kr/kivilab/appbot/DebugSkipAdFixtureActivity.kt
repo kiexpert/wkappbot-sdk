@@ -18,7 +18,7 @@ class DebugSkipAdFixtureActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val button = TextView(this).apply {
-            contentDescription = "skip_ad_fixture_button"
+            contentDescription = "Synthetic advertisement control"
             text = "Skip Ad"
             textSize = 24f
             setTextColor(Color.WHITE)
@@ -27,7 +27,12 @@ class DebugSkipAdFixtureActivity : Activity() {
             isClickable = true
             // After the press the fixture closes itself: a lingering window labelled "Skipped" still matches the
             // skip label and would be re-clicked from the other windows the service now searches.
-            setOnClickListener { text = "Done"; postDelayed({ finish() }, 300) }
+            setOnClickListener {
+                isClickable = false
+                YoutubeSkipAd.markFixtureClicked(this@DebugSkipAdFixtureActivity, display?.displayId ?: -1)
+                text = "Done"
+                postDelayed({ finish() }, 300)
+            }
         }
         val container = LinearLayout(this).apply { setBackgroundColor(Color.BLACK) }
         setContentView(container)
@@ -36,7 +41,7 @@ class DebugSkipAdFixtureActivity : Activity() {
         val delay = intent.getLongExtra("delay_ms", 0L)
         val show = Runnable {
             container.addView(button)
-            YoutubeSkipAd.markFixtureShown(this)
+            YoutubeSkipAd.markFixtureShown(this, container.display?.displayId ?: -1)
         }
         if (delay > 0) container.postDelayed(show, delay) else show.run()
     }

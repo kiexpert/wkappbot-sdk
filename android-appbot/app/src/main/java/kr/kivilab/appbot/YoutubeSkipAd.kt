@@ -3,8 +3,8 @@ package kr.kivilab.appbot
 import android.content.Context
 
 /**
- * First automation (kih skill android-appbot-a11y-mcp-app-howto step 7): while YouTube is the
- * foreground app and this is switched on, press its "Skip ad" button through the accessibility
+ * First automation (kih skill android-appbot-a11y-mcp-app-howto step 7): while a YouTube window is
+ * interactive and this is switched on, press its "Skip ad" button through the accessibility
  * tree the moment it appears. AppBotA11yService calls [maybeSkip] from onAccessibilityEvent;
  * everything else here is just the persisted toggle, press counter, and the debug-only fixture
  * override CI uses to prove the one-second press latency without a real YouTube install.
@@ -35,8 +35,15 @@ object YoutubeSkipAd {
     // I/O round-trip, not AppBotA11yService's reaction speed. These two in-app timestamps are the
     // authoritative source instead, same reasoning as reading /health for the Eye overlay's own
     // proof rather than a UI dump that can't see a second WindowManager window.
+    data class FixtureProof(val displayId: Int, val shownAtEpochMs: Long, val clickedAtEpochMs: Long? = null)
+
     @Volatile
-    var fixtureShownAtEpochMs: Long? = null
+    var fixtureProof: FixtureProof? = null
+        private set
+    val fixtureShownAtEpochMs: Long? get() = fixtureProof?.shownAtEpochMs
+
+    @Volatile
+    var fixtureRoute: String? = null
         private set
 
     @Volatile
@@ -44,9 +51,24 @@ object YoutubeSkipAd {
         private set
 
     /** Debug builds only: DebugSkipAdFixtureActivity calls this the moment its button is shown. */
-    fun markFixtureShown(ctx: Context) {
-        if (!DeviceChecks.isDebugBuild(ctx)) return
-        fixtureShownAtEpochMs = System.currentTimeMillis()
+    fun markFixtureShown(ctx: Context, displayId: Int) {
+        if (!debugFixtureMode(ctx)) return
+        fixtureRoute = "awaiting_event"
+        fixtureProof = FixtureProof(displayId, System.currentTimeMillis())
+    }
+
+    fun markFixtureClicked(ctx: Context, displayId: Int) {
+        if (!debugFixtureMode(ctx)) return
+        val proof = fixtureProof ?: return
+        if (proof.displayId == displayId && proof.clickedAtEpochMs == null) {
+            fixtureProof = proof.copy(clickedAtEpochMs = System.currentTimeMillis())
+        }
+    }
+
+    internal fun noteFixtureRoute(ctx: Context, pkg: String, stage: String) {
+        if (pkg == ctx.packageName && debugFixtureMode(ctx) && fixtureProof?.clickedAtEpochMs == null) {
+            fixtureRoute = stage
+        }
     }
 
     private fun recordPress(ctx: Context) {
@@ -55,8 +77,7 @@ object YoutubeSkipAd {
     }
 
     /**
-     * Debug builds only: when set, [targetPackageMatches] accepts ANY foreground package, not
-     * just YouTube's. Lets CI prove the press mechanic against a small fixture Activity inside
+     * Debug builds only: when set, [targetPackageMatches] also accepts this debug app's own package and the debug kakao fixture package (never any other). Lets CI prove the press mechanic against a small fixture Activity inside
      * this very (debug) app, since the real YouTube app isn't installed on the CI emulator image.
      * DeviceChecks.isDebugBuild gates this off entirely in a release build, same pattern as
      * UpdateManager's own debug base-url override.
@@ -70,12 +91,14 @@ object YoutubeSkipAd {
         DeviceChecks.isDebugBuild(ctx) && prefs(ctx).getBoolean(KEY_DEBUG_FIXTURE_MODE, false)
 
     fun targetPackageMatches(ctx: Context, packageName: String?): Boolean =
-        packageName == YOUTUBE_PACKAGE || debugFixtureMode(ctx)
+        packageName == YOUTUBE_PACKAGE ||
+            // Debug fixture mode: this debug app and the debug kakao fixture APK (background Skip Ad QA) only, not any package.
+            (debugFixtureMode(ctx) && (packageName == ctx.packageName || packageName == KakaoTools.PKG))
 
-    /** Scans the active window for a clickable "skip ad" node and clicks it. True if one was pressed. */
-    fun maybeSkip(ctx: Context, service: AppBotA11yService, pkg: String? = null): Boolean {
+    /** Scans the event's exact window for a clickable "skip ad" node and clicks it. True if one was pressed. */
+    fun maybeSkip(ctx: Context, service: AppBotA11yService, packageName: String, windowId: Int): Boolean {
         if (!isEnabled(ctx)) return false
-        val pressed = service.clickSkipAd(pkg) != null
+        val pressed = service.clickSkipAdForEvent(packageName, windowId)
         if (pressed) recordPress(ctx)
         return pressed
     }
