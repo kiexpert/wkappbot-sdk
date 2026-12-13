@@ -17,8 +17,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: BEFORE-262, sha: b62451009af2fdd065c5ebd34f2bb531ae05551d }
-          - { label: AFTER-277, sha: bd76530b219b8e07dfdf94063c2554a5d66a206d }
+          - { label: BEFORE-main, sha: fb257330 }
+          - { label: AFTER-277, sha: 908e28a5b3596b8a65628980654a7ae98a519c69 }
     name: bench ${{ matrix.label }}
     runs-on: windows-latest
     timeout-minutes: 60
@@ -29,14 +29,15 @@ jobs:
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          SHA: ${{ matrix.sha }}
         run: |
           b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           git init -q head && cd head && git remote add origin https://github.com/kiexpert/WKAppBot.git
-          git fetch -q origin ${{ matrix.sha }} && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+          if [ ${#SHA} -lt 40 ]; then git fetch -q origin main && git -c advice.detachedHead=false checkout -q --detach "$SHA"; else git fetch -q origin "$SHA" && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD; fi && echo "CLONE head: $(git rev-parse --short=12 HEAD)"
           cd .. && git init -q scr && cd scr && git remote add origin https://github.com/kiexpert/WKAppBot.git
-          git fetch -q origin bd76530b219b8e07dfdf94063c2554a5d66a206d && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE script (277 head): $(git rev-parse --short=12 HEAD)"
+          git fetch -q origin 908e28a5b3596b8a65628980654a7ae98a519c69 && git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD && echo "CLONE script (277 head): $(git rev-parse --short=12 HEAD)"
           git config --local --unset-all http.https://github.com/.extraheader || true
       - name: ripgrep for the NATIVE rg arm
         shell: pwsh
