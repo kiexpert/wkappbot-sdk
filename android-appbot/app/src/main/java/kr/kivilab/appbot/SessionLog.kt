@@ -48,8 +48,9 @@ object CallerResolver {
  * One append-only JSONL per caller session, in Claude Code's transcript shape so the harness readers (wkhippo and friends) read it unchanged:
  *   files/sessions/<package-or-client>/<sessionId>.jsonl, one JSON object per line, type user|assistant|system, uuid, parentUuid chain,
  *   message {role, content[]} with tool_use / tool_result / text blocks, plus appbotClient {name, version, package, uid}.
- * Secrets are redacted before anything is written. The app records only what passes through ITS tools: a client's turns that never reach
- * a tool are invisible to it. At [maxBytes] the file is renamed to <sessionId>.<n>.jsonl and a new <sessionId>.jsonl continues the chain.
+ * Rows are written as recorded: secrets are masked at push time only, by the harness (kih `wkhippo push-guard`, wk_hist_mask), never here.
+ * The files stay in this app's private storage and session_read serves them only to their owner. The app records only what passes through
+ * ITS tools: a client's turns that never reach a tool are invisible to it. At [maxBytes] the file is renamed to <sessionId>.<n>.jsonl and a new <sessionId>.jsonl continues the chain.
  */
 class SessionLog(private val root: File, private val appVersion: String, private val maxBytes: Long = 5L * 1024 * 1024,
                  private val clock: () -> Long = { System.currentTimeMillis() },
@@ -107,15 +108,15 @@ class SessionLog(private val root: File, private val appVersion: String, private
 
     fun recordInit(c: Caller, sessionId: String, protocolVersion: String, clientInfo: JSONObject?) =
         write(c, sessionId, "system", null, null, JSONObject().put("subtype", "init").put("protocolVersion", protocolVersion)
-            .put("clientInfo", clientInfo?.let { Redact.json(it) } ?: JSONObject.NULL))
+            .put("clientInfo", clientInfo ?: JSONObject.NULL))
 
     /** An incoming tools/call: an assistant row with a tool_use block (the caller is the one speaking). */
     fun recordToolUse(c: Caller, sessionId: String, rpcId: String, name: String, args: JSONObject, claudeToolUseId: String? = null) {
-        // argsSha256 = sha256 of the canonical JSON of the args BEFORE redaction (same as the Worker), so a matcher can compare without seeing a secret.
-        val block = JSONObject().put("type", "tool_use").put("id", rpcId).put("name", name).put("input", Redact.json(args)).put("argsSha256", sha(Canonical.json(args)))
+        // argsSha256 = sha256 of the canonical JSON of the args as called (the Worker hashes before its own redaction), so a matcher pairs the two logs.
+        val block = JSONObject().put("type", "tool_use").put("id", rpcId).put("name", name).put("input", args).put("argsSha256", sha(Canonical.json(args)))
         claudeToolUseId?.takeIf { it.isNotEmpty() }?.let { block.put("claudeToolUseId", it) }
         write(c, sessionId, "assistant", "assistant", JSONArray().put(block))
-        bodyText(args)?.let { write(c, sessionId, "assistant", "assistant", JSONArray().put(JSONObject().put("type", "text").put("text", Redact.string(it)))) }
+        bodyText(args)?.let { write(c, sessionId, "assistant", "assistant", JSONArray().put(JSONObject().put("type", "text").put("text", it))) }
     }
 
     /** Its reply: a user row with the matching tool_result block. */
@@ -123,16 +124,16 @@ class SessionLog(private val root: File, private val appVersion: String, private
         val texts = result.optJSONArray("content")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("text")?.takeIf { s -> s.isNotEmpty() } } } ?: emptyList()
         val text = if (texts.isNotEmpty()) texts.joinToString("\n") else result.toString()
         write(c, sessionId, "user", "user", JSONArray().put(JSONObject().put("type", "tool_result").put("tool_use_id", rpcId)
-            .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", Redact.string(text)))).put("is_error", result.optBoolean("isError", false))))
+            .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text))).put("is_error", result.optBoolean("isError", false))))
     }
 
     fun recordText(c: Caller, sessionId: String, role: String, text: String) =
-        write(c, sessionId, role, role, JSONArray().put(JSONObject().put("type", "text").put("text", Redact.string(text))))
+        write(c, sessionId, role, role, JSONArray().put(JSONObject().put("type", "text").put("text", text)))
 
     /** One harness-core guard decision, recorded next to the call it judged. */
     fun recordVerdict(c: Caller, sessionId: String, rpcId: String, verdict: String, text: String, skill: String?, verdictSource: String? = null, coreVersion: String? = null) =
         write(c, sessionId, "system", null, null, JSONObject().put("subtype", "harness_verdict").put("toolUseId", rpcId).put("verdict", verdict)
-            .put("text", Redact.string(text)).put("skill", skill ?: JSONObject.NULL)
+            .put("text", text).put("skill", skill ?: JSONObject.NULL)
             .also { o -> verdictSource?.let { o.put("verdictSource", it) }; coreVersion?.let { o.put("coreVersion", it) } })
 
     /** The notify body or prompt text of a call, when the tool carries one. */
@@ -173,25 +174,6 @@ object Canonical {
         }
         sb.append('"')
     }
-}
-
-/** Redaction: a secret never reaches the file; it becomes `sha256:<12 hex>` so two rows can still be matched. */
-object Redact {
-    private val secretKey = Regex("(?i)(token|authorization|password|passwd|secret|api[_-]?key|bearer|credential|cookie|private[_-]?key)")
-    private val bearer = Regex("(?i)(bearer\\s+)([A-Za-z0-9._~+/=-]{8,})")
-    private val longHex = Regex("\\b[0-9a-fA-F]{40,}\\b")
-    private fun tag(s: String) = "sha256:" + SessionLog.sha(s).take(12)
-    fun string(s: String): String = s.replace(bearer) { it.groupValues[1] + tag(it.groupValues[2]) }.replace(longHex) { tag(it.value) }
-    fun json(v: Any?): Any? = when (v) {
-        is JSONObject -> JSONObject().also { o -> v.keys().forEach { k ->
-            val x = v.get(k)
-            o.put(k, if (x is String && secretKey.containsMatchIn(k)) tag(x) else json(x))
-        } }
-        is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(json(v.get(i))) }
-        is String -> string(v)
-        else -> v
-    }
-    fun json(o: JSONObject): JSONObject = json(o as Any?) as JSONObject
 }
 
 /** session_list / session_read: own app only (files/sessions), paged, no path can leave that folder. */
