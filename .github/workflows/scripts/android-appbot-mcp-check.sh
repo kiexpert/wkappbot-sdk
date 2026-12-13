@@ -1271,17 +1271,33 @@ for i in $(seq 1 9); do
   adb shell input swipe 540 2100 540 500 300
 done
 [ -n "$ENABLED" ]
-mcp_tool apk_update_status '{}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["mcpInstallEnabled"] is True'
-mcp_tool apk_update_check '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+adb shell input keyevent KEYCODE_HOME
+update_foreground() {
+  adb shell dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([^}]*\)}.*/\1/p'
+}
+UPDATE_FOREGROUND=""
+for i in $(seq 1 10); do
+  UPDATE_FOREGROUND="$(update_foreground)"
+  if [ -n "$UPDATE_FOREGROUND" ] && [[ "$UPDATE_FOREGROUND" != "$PKG/"* ]]; then break; fi
+  sleep 1
+done
+[ -n "$UPDATE_FOREGROUND" ] && [[ "$UPDATE_FOREGROUND" != "$PKG/"* ]]
+check_update_stays_background() {
+  [ "$(update_foreground)" = "$UPDATE_FOREGROUND" ]
+}
+mcp_tool wkappbot_cli '{"args":["apk-update","status"]}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["mcpInstallEnabled"] is True'
+mcp_tool wkappbot_cli '{"args":["apk-update","check"]}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+check_update_stays_background
 for i in $(seq 1 15); do
   STATE="$(mcp_tool apk_update_status '{}')"
   if printf '%s' "$STATE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["installPhase"] == "IDLE" and d["latestVersionCode"] == int(sys.argv[1]) and d["latestSha256"] == sys.argv[2]' "$PROOF_CODE" "$PROOF_SHA"; then break; fi
   sleep 1
 done
 printf '%s' "$STATE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["installPhase"] == "IDLE" and d["latestVersionCode"] == int(sys.argv[1]) and d["latestSha256"] == sys.argv[2]' "$PROOF_CODE" "$PROOF_SHA"
-GOOD_REQUEST="{\"versionCode\":$PROOF_CODE,\"sha256\":\"$PROOF_SHA\"}"
-mcp_tool apk_update_request "$GOOD_REQUEST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
-adb shell input keyevent KEYCODE_HOME
+GOOD_REQUEST="{\"args\":[\"apk-update\",\"request\",\"$PROOF_CODE\",\"$PROOF_SHA\"]}"
+mcp_tool wkappbot_cli "$GOOD_REQUEST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+check_update_stays_background
+echo "PASS: connected MCP CLI checks and prepares the APK without taking focus"
 FOUND_NOTICE=""
 for i in $(seq 1 20); do
   adb shell cmd statusbar expand-notifications
@@ -1367,8 +1383,25 @@ sleep 2
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
-tap_by_resid "home_settings_button" || { adb shell input keyevent KEYCODE_BACK; sleep 1; tap_by_resid "home_settings_button" || true; }
-sleep 1
+# Confirm the transition before scrolling: a tap can be delivered while Home is still settling.
+ensure_app_focus || exit 1
+ON_UPDATE_SETTINGS=""
+for _ in $(seq 1 6); do
+  adb shell rm -f /sdcard/appbot-update-settings.xml
+  if adb shell uiautomator dump /sdcard/appbot-update-settings.xml >/dev/null 2>&1 &&
+     adb pull /sdcard/appbot-update-settings.xml ui.xml >/dev/null 2>&1 &&
+     grep -q 'resource-id="settings_back_button"' ui.xml; then
+    ON_UPDATE_SETTINGS=1
+    break
+  fi
+  if grep -q 'resource-id="home_settings_button"' ui.xml; then
+    tap_by_resid "home_settings_button" || true
+  else
+    adb shell input swipe 540 2060 540 660 300
+  fi
+  sleep 1
+done
+[ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not reach app Settings after canceling the installer"; exit 1; }
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
 BUTTON_ENABLED_AFTER_CHECK=""
