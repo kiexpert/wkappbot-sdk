@@ -136,8 +136,8 @@ object BrowserController {
         listOf(1 to web?.url) + extra.values.map { it.tab.id to it.view.url }
     }
 
-    internal fun openCdp(ctx: Context, route: BrowserOpenRoute): JSONObject {
-        if (route.slot == 1) return open(ctx, route.url).put("tabId", "sdk").put("slot", 1).put("created", false)
+    internal fun openCdp(ctx: Context, route: BrowserOpenRoute, controlReturn: ((Int) -> Unit)? = null): JSONObject {
+        if (route.slot == 1) return open(ctx, route.url, controlReturn).put("tabId", "sdk").put("slot", 1).put("created", false)
         return onMain {
             val id = BrowserTabSlots.select(route.slot, extra.values.map {
                 BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
@@ -146,6 +146,7 @@ object BrowserController {
             val current = extra[id]
             if (current != null) {
                 current.view.loadUrl(route.url)
+                current.owner.bindControlReturn(controlReturn?.let { callback -> { callback(id) } })
                 current.lastUsed = ++tabClock
                 current.tab = tab
                 _extraTabs[_extraTabs.indexOfFirst { it.id == id }] = tab
@@ -167,7 +168,8 @@ object BrowserController {
                 page.destroy()
                 throw e
             }
-            extra[id] = ExtraPage(tab, page, BrowserOwnership(), ++tabClock)
+            val tabOwnership = BrowserOwnership().apply { bindControlReturn(controlReturn?.let { callback -> { callback(id) } }) }
+            extra[id] = ExtraPage(tab, page, tabOwnership, ++tabClock)
             val insertion = _extraTabs.indexOfFirst { it.id > id }
             if (insertion < 0) _extraTabs.add(tab) else _extraTabs.add(insertion, tab)
             JSONObject().put("tabId", "web-$id").put("slot", id).put("created", true).put("finished", false)
@@ -209,7 +211,7 @@ object BrowserController {
     }
 
     /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
-    fun open(ctx: Context, url: String): JSONObject {
+    fun open(ctx: Context, url: String, controlReturn: ((Int) -> Unit)? = null): JSONObject {
         require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
         val latch = CountDownLatch(1)
         onMain {
@@ -217,6 +219,7 @@ object BrowserController {
             loadError = null
             loadLatch = latch
             view(ctx).loadUrl(url)
+            ownership.bindControlReturn(controlReturn?.let { callback -> { callback(1) } })
             hasRequestedNavigation = true
         }
         val finished = latch.await(45, TimeUnit.SECONDS)
@@ -269,7 +272,7 @@ object BrowserController {
                 .putExtra("touchToTakeover", touchToTakeover)
             ctx.startActivity(intent)
         } catch (e: Exception) {
-            humanDone()
+            humanDone(notify = false)
             throw e
         }
         if (touchToTakeover) "브라우저 열기를 요청했어요. 페이지를 터치하면 직접 조작할 수 있어요."
@@ -291,7 +294,7 @@ object BrowserController {
         }
     }
 
-    fun humanDone() = onMain {
-        if (ownership.resumeAgent()) updateDebugging()
+    fun humanDone(notify: Boolean = true) = onMain {
+        if (ownership.resumeAgent(notify)) updateDebugging()
     }
 }
