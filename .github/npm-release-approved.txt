@@ -157,3 +157,4 @@
 1.0.22
 # 1.0.23: kih main af4ef9f8b3c0ab126f5b1a477b324f6ec766e003 (approval line from scripts/npm-approve-line.sh)
 1.0.23
+# 1.0.23 re-gate: kih main 066e981e994f8f3f44a696cd89b538bde7ffad78 (PR 759: the harness manifest ships diet-score.js, rowmode.js, the seat-archive and ccr-import hippo modules and wk-hippo-push-guard.sh; run 49100106768 refused the pack bake). Same approved version, comment only, pushed to start the gate now.
