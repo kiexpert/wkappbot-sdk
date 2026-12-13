@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import worker, { OwnerBell } from "../src/index.js";
-import { signedBytes, keyIdOf, SENDER_LIMIT, MAILBOX_LIMIT } from "../src/open-mailbox.js";
+import { OpenMailbox, signedBytes, keyIdOf, SENDER_LIMIT, MAILBOX_LIMIT } from "../src/open-mailbox.js";
 import { sha256Hex } from "../src/bell.js";
 import { OpenWake, armEarliest } from "../src/open-wake.js";
 
@@ -240,5 +240,19 @@ await test("open wake has a durable daily cap and never delays an earlier paired
   assert.equal(await store.getAlarm(), day + 86_400_000);
   await wake.alarm(day + 86_400_000);
   assert.equal(sent.length, 25);
+});
+await test("rolling quota, legacy migration, and simultaneous reservations", async () => {
+  const storage = new FakeStorage();
+  const mailbox = new OpenMailbox(storage);
+  const quota = { limit: 2, windowMs: 60_000 };
+  assert.equal(await mailbox.rate("fixture", quota, 58_000), 0);
+  assert.equal(await mailbox.rate("fixture", quota, 59_000), 0);
+  assert.equal(await mailbox.rate("fixture", quota, 61_000), 57);
+  assert.equal(await mailbox.rate("fixture", quota, 118_000), 0);
+  await storage.put("legacy-fixture", { w: 0, n: 2 });
+  assert.equal(await mailbox.rate("legacy-fixture", quota, 61_000), 59);
+  assert.equal(await mailbox.rate("legacy-fixture", quota, 119_999), 0);
+  const results = await Promise.all([0, 1, 2, 3].map(() => mailbox.rate("parallel", quota, 80_000)));
+  assert.deepEqual(results.sort((a, b) => a - b), [0, 0, 60, 60]);
 });
 console.log(`RESULT ${count}/${count} open-mailbox-test`);

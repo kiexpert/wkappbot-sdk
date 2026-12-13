@@ -195,6 +195,10 @@ export class Owner {
     if (!e.ack.at) {
       e.ack.at = now;
       if (e.state !== "expired") e.state = "acked";
+      if (e.wake.state === "pending" || e.wake.state === "retrying") {
+        e.wake.nextAttemptAt = null;
+        e.wake.state = "cancelled";
+      }
       if (e.fallback.sentAt && !e.dismiss.sentAt) {
         e.dismiss.sentAt = now;
         try { await this.ad.dismiss?.(e, await this.pairing(e.to), `${eventId}:dismiss:1`); } catch { /* recorded; not a failure */ }
@@ -235,11 +239,16 @@ export class Owner {
 
   // The Durable Object alarm: expire, wake attempts (idempotent on eventId, channel, attempt), the human fallback in one step.
   async alarm(now) {
-    for (const [key, e] of await this.s.list({ prefix: "e:" })) {
+    for (const [key] of await this.s.list({ prefix: "e:" })) {
+      const e = await this.s.get(key); // an earlier adapter call may have yielded to an ACK of this event
+      if (!e) continue;
       if (e.state === "cancelled" || e.state === "expired") { if (now - (e.expiresAt || e.createdAt) > RETENTION_MS) await this.s.delete(key); continue; }
       let changed = false;
-      if (e.state === "acked" && now - e.ack.at >= RETENTION_MS) { await this.s.delete(key); continue; }
-      if (e.state !== "acked" && e.expiresAt <= now) { e.state = "expired"; e.d = null; e.wake.nextAttemptAt = null; await this.s.put(key, e); continue; } // drop the body, keep minimal metadata
+      if (e.state === "acked") {
+        if (now - e.ack.at >= RETENTION_MS) await this.s.delete(key);
+        continue;
+      }
+      if (e.expiresAt <= now) { e.state = "expired"; e.d = null; e.wake.nextAttemptAt = null; await this.s.put(key, e); continue; } // drop the body, keep minimal metadata
       if (e.wake.nextAttemptAt !== null && e.wake.nextAttemptAt <= now) {
         const n = e.wake.attempts.length + 1;
         const attempt = { n, at: now, ok: false };
@@ -254,6 +263,10 @@ export class Owner {
           if (n < WAKE_BACKOFF_MS.length + 1) { e.wake.nextAttemptAt = now + WAKE_BACKOFF_MS[n - 1]; e.wake.state = "retrying"; }
           else e.wake.state = "failed";
         }
+        // The adapter can yield to inbox/ACK/revoke; never overwrite newer terminal state or receipt evidence.
+        const latest = await this.s.get(key);
+        if (!latest || latest.ack.at || TERMINAL.has(latest.state)) continue;
+        e.receive = latest.receive;
         changed = true;
       }
       if (!e.ack.at && !e.fallback.sentAt && e.ackDeadlineAt <= now) {

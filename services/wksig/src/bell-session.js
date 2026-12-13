@@ -52,8 +52,9 @@ export class SessionStore {
     const idx = (await this.s.get("sidx")) || [];
     let page = meta.pages ? meta.pages - 1 : 0;
     let ent = idx.find(e => e.pid === me.pairingId && e.sid === sessionId && e.page === page);
-    let cur = ent ? ((await this.s.get(`sp:${me.pairingId}:${sessionId}:${pad6(page)}`)) || "") : "";
-    if (ent && ent.bytes + size > this.pageBytes) { page++; ent = null; cur = ""; }
+    // GC removes pages by first-row time. A fresh row must not be appended to an aged page.
+    if (ent && (ent.bytes + size > this.pageBytes || now - ent.at > this.maxAgeMs)) { page++; ent = null; }
+    const cur = ent ? ((await this.s.get(`sp:${me.pairingId}:${sessionId}:${pad6(page)}`)) || "") : "";
     if (!ent) { ent = { pid: me.pairingId, sid: sessionId, page, at: now, bytes: 0 }; idx.push(ent); }
     await this.s.put(`sp:${me.pairingId}:${sessionId}:${pad6(page)}`, cur + text2);
     ent.bytes += size;

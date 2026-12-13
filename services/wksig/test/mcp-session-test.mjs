@@ -90,4 +90,18 @@ await test("live ids per pairing are capped: the oldest are dropped and then ref
   for (let i = 0; i < 32; i++) await init(D.token);
   assert.equal((await rpc(D.token, "tools/call", { name: "notify_recipients", arguments: {} }, first)).status, 404);
 });
+await test("a fresh MCP tool call survives pruning the previous page", async () => {
+  const sid = (await init(A.token)).headers.get("mcp-session-id");
+  const st = store(A.ownerId);
+  const idx = await st.get("sidx");
+  const page = idx.find(row => row.pid === A.pairingId && row.sid === sid);
+  assert.ok(page);
+  page.at = Date.now() - 100 * 24 * 3600_000;
+  await st.put("sidx", idx);
+  const r = await rpc(A.token, "tools/call", { name: "notify_recipients", arguments: {} }, sid);
+  assert.equal(r.status, 200);
+  assert.ok((await sessionsOf(A.token)).find(row => row.sessionId === sid));
+  const kept = await st.list({ prefix: `sp:${A.pairingId}:${sid}:` });
+  assert.equal([...kept.values()].flatMap(body => body.trim().split("\n")).length, 2);
+});
 console.log(`RESULT ${count}/${count} mcp-session-test`);

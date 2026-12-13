@@ -6,6 +6,11 @@ import { sha256Hex } from "../src/bell.js";
 
 class FakeStorage {
   constructor() { this.m = new Map(); }
+  transaction(fn) {
+    const job = (this.queue ?? Promise.resolve()).then(() => fn(this));
+    this.queue = job.catch(() => {});
+    return job;
+  }
   async get(k) { return structuredClone(this.m.get(k)); }
   async put(k, v) { this.m.set(k, structuredClone(v)); }
   async delete(k) { this.m.delete(k); }

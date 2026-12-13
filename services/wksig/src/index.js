@@ -112,8 +112,29 @@ export class OwnerBell {
     const sink = { write: str => w.write(enc.encode(str)), close: () => w.close() };
     const sub = this.hub.subscribe(pid, sink);
     if (!sub.ok) return new Response(JSON.stringify({ error: "rate_limited", retryAfter: sub.retryAfter }), { status: 429, headers: { "content-type": "application/json", "retry-after": String(sub.retryAfter) } });
-    request.signal?.addEventListener("abort", () => { sub.unsubscribe(); w.close().catch(() => {}); });
-    if (!this.ticker) { this.ticker = setInterval(() => { this.hub.keepalive(); if (!this.hub.total()) { clearInterval(this.ticker); this.ticker = null; } }, KEEPALIVE_MS); this.ticker?.unref?.(); }
+    const stopTickerIfIdle = () => {
+      if (this.ticker && !this.hub.total()) {
+        clearInterval(this.ticker);
+        this.ticker = null;
+      }
+    };
+    const cleanup = () => {
+      request.signal?.removeEventListener("abort", onAbort);
+      sub.unsubscribe();
+      stopTickerIfIdle();
+    };
+    const onAbort = () => {
+      cleanup();
+      w.abort(request.signal.reason).catch(() => {});
+    };
+    // A response reader can cancel without aborting the internal DO request.
+    void w.closed.then(cleanup, cleanup);
+    request.signal?.addEventListener("abort", onAbort, { once: true });
+    if (!this.ticker) {
+      this.ticker = setInterval(() => { this.hub.keepalive(); stopTickerIfIdle(); }, KEEPALIVE_MS);
+      this.ticker?.unref?.();
+    }
+    if (request.signal?.aborted) onAbort();
     return new Response(readable, { headers: STREAM_HEADERS });
   }
   async fetch(request) {

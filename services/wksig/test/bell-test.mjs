@@ -120,6 +120,40 @@ await test("wake attempts are idempotent and bounded: a failing adapter backs of
   assert.deepEqual([...new Set(log.wake)].length, log.wake.length); // every (eventId, channel, attempt) key was used once
   assert.equal(log.wake[0], `${s.body.eventId}:wake:1`);
 });
+await test("ACK cancels a queued wake and survives an in-flight wake failure without a retry", async () => {
+  const { owner, log, who: { A, B } } = await world(["A", "B"]);
+  await owner.inbox(B.me, { wake: "phone-sse" }, T0);
+  const canceled = await owner.send(A.me, ev(B.pairingId, "ack-queued"), T0 + 1);
+  await owner.ack(B.me, canceled.body.eventId, T0 + 2);
+  const inflight = await owner.send(A.me, ev(B.pairingId, "ack-inflight"), T0 + 3);
+  let entered, finish;
+  const started = new Promise(resolve => { entered = resolve; });
+  const held = new Promise(resolve => { finish = resolve; });
+  owner.ad.wake = async (_kind, _e, _recipient, key) => {
+    log.wake.push(key);
+    entered();
+    await held;
+    throw new Error("fixture adapter failed");
+  };
+  const alarm = owner.alarm(T0 + 3);
+  try {
+    await started;
+    assert.deepEqual(log.wake, [inflight.body.eventId + ":wake:1"]);
+    assert.equal((await owner.ack(B.me, inflight.body.eventId, T0 + 4)).body.state, "acked");
+  } finally {
+    finish();
+    await alarm;
+  }
+  for (const event of [canceled, inflight]) {
+    const status = (await owner.getEvent(A.me, event.body.eventId, T0 + 5)).body;
+    assert.equal(status.state, "acked");
+    assert.equal(status.routes.wake.state, "cancelled");
+    assert.equal(status.routes.wake.nextAttemptAt, null);
+    assert.ok(status.evidence.ack);
+  }
+  await owner.alarm(T0 + 10_000);
+  assert.equal(log.wake.length, 1);
+});
 await test("ACK deadline 2 min + 15 s: the fallback is sent once; a late ACK is recorded and sends a dismiss, not a failure", async () => {
   const { log, owner, who: { A, B } } = await world(["A", "B"]);
   const s = await owner.send(A.me, ev(B.pairingId, "f1"), T0);
@@ -333,5 +367,30 @@ await test("client-held secrets: a pairing registered from the SHA-256 of a secr
   const token = `${body.ownerId}.${body.pairingId}.${secret}`;
   assert.equal((await call("/v1/recipients", { headers: { authorization: "Bearer " + token } })).status, 200);
   assert.equal((await call("/v1/admin/pairings", { method: "POST", headers: { "x-bell-admin": "k" }, body: JSON.stringify({ ownerId: "0123456789abcdef", label: "dot", secretHash: hash }) })).status, 200); // idempotent
+});
+await test("cancelling an SSE response immediately frees its session slot", async () => {
+  const bell = new OwnerBell({ storage: new FakeStorage() }, {});
+  const request = () => new Request("https://fixture.invalid/stream", { headers: { "x-bell-pairing": "a".repeat(32) } });
+  const readers = [];
+  try {
+    for (let i = 0; i < MAX_STREAMS_PER_PAIRING; i++) {
+      const response = await bell.fetch(request());
+      assert.equal(response.status, 200);
+      const reader = response.body.getReader();
+      readers.push(reader);
+      await reader.read();
+    }
+    assert.equal((await bell.fetch(request())).status, 429);
+    await readers[0].cancel();
+    const reconnect = await bell.fetch(request());
+    assert.equal(reconnect.status, 200);
+    readers.push(reconnect.body.getReader());
+    await Promise.all(readers.map(r => r.cancel()));
+    assert.equal(bell.hub.total(), 0);
+    assert.equal(bell.ticker, null);
+  } finally {
+    await Promise.allSettled(readers.map(r => r.cancel()));
+    if (bell.ticker) clearInterval(bell.ticker);
+  }
 });
 console.log(`RESULT ${count}/${count} bell-test`);
