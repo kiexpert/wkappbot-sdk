@@ -41,7 +41,7 @@ object OutputBudget {
             is JSONArray -> (0 until keepRaw.length()).mapNotNull { keepRaw.optString(it).takeIf { s -> s.isNotBlank() } }
             else -> emptyList()
         }.filter { it.isNotEmpty() }.take(32)
-        // Window inventory is a machine contract (ids, flags, structure): it is cut only when the caller asks for a budget or keep terms.
+        // Window and app inventory is a machine contract (ids, flags, structure): it is cut only when the caller asks for a budget or keep terms.
         if (isInventory(tool, args) && given == null && keep.isEmpty()) return null
         // A byte cursor is only valid for an intact page. Preserve the old exact-read contract,
         // including offset-only reads whose length is supplied by SafStore's default.
@@ -51,7 +51,8 @@ object OutputBudget {
     }
 
     private fun isInventory(tool: String, args: JSONObject): Boolean {
-        if (tool == "a11y_windows" || tool == "a11y_window_tree") return true
+        // app_list is an inventory too: a position cut dropped the packageName of later apps, and app_launch needs that id.
+        if (tool == "a11y_windows" || tool == "a11y_window_tree" || tool == "app_list") return true
         return cliA11y(tool, args) in setOf("windows", "window_tree")
     }
 

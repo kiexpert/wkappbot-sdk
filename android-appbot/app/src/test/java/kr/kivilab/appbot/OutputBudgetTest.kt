@@ -87,6 +87,8 @@ class OutputBudgetTest {
         assertNull(OutputBudget.take("wkappbot_cli", JSONObject().put("args", JSONArray().put("a11y").put("windows"))))
         assertNull(OutputBudget.take("wkappbot_cli", JSONObject().put("args", "a11y window_tree")))
         assertEquals(1000, OutputBudget.take("a11y_windows", JSONObject().put("budget", 1000))!!.budget)
+        assertNull(OutputBudget.take("app_list", JSONObject()))
+        assertEquals(1000, OutputBudget.take("app_list", JSONObject().put("budget", 1000))!!.budget)
         assertEquals(OutputBudget.TREE_DEFAULT, OutputBudget.take("wkappbot_cli", JSONObject().put("args", JSONArray().put("a11y").put("tree")))!!.budget)
         assertEquals(6000, OutputBudget.take("wkappbot_cli", JSONObject().put("args", JSONArray().put("a11y").put("find")))!!.budget)
     }
