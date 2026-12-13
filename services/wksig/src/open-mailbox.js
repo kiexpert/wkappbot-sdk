@@ -33,11 +33,24 @@ export class OpenMailbox {
   constructor(storage) { this.s = storage; }
 
   async rate(key, { limit, windowMs }, now) {
-    const w = Math.floor(now / windowMs);
-    const cur = (await this.s.get(key)) || { w, n: 0 };
-    const rec = cur.w === w ? cur : { w, n: 0 };
-    if (rec.n >= limit) return Math.max(1, Math.ceil(((w + 1) * windowMs - now) / 1000));
-    rec.n++; await this.s.put(key, rec); return 0;
+    return this.s.transaction(async store => {
+      const cur = await store.get(key);
+      const cutoff = now - windowMs;
+      // The old bucket cannot tell us when within it requests occurred. Count them
+      // through their latest possible expiry rather than resetting quota on rollout.
+      const legacy = Number.isSafeInteger(cur?.w) && Number.isSafeInteger(cur?.n)
+        ? Array(Math.max(0, Math.min(limit, cur.n))).fill((cur.w + 1) * windowMs - 1)
+        : [];
+      const times = (Array.isArray(cur?.times) ? cur.times : legacy)
+        .filter(t => Number.isFinite(t) && t > cutoff)
+        .sort((a, b) => a - b);
+      if (times.length >= limit) {
+        return Math.max(1, Math.ceil((times[times.length - limit] + windowMs - now) / 1000));
+      }
+      times.push(now);
+      await store.put(key, { times });
+      return 0;
+    });
   }
 
   // Frees a slot when the table is full, so strangers can never lock an owner out for good. Order: every box idle past RETENTION_MS
