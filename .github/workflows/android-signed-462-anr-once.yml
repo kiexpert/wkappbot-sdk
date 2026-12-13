@@ -1,0 +1,172 @@
+name: One-shot signed Android 462 launch diagnostics
+on:
+  pull_request:
+    types: [opened]
+    paths:
+      - '.github/workflows/android-signed-462-anr-once.yml'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  observe-existing-apk:
+    if: github.repository == 'kiexpert/wkappbot-sdk' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'diag/signed-462-launch-anr-once'
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 59eb9e0d679d1bfdea2cfc891a99a077f3085efe
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48662594797
+          name: android-appbot-release-apk
+          path: signed-apk-to-verify
+      - name: Verify exact existing APK bytes and enable KVM
+        run: |
+          set -euo pipefail
+          echo 'faa3cfe55d1186ef195c2bde1bc2e3497919d87e33abac9ecb569c64ec4e3dc7  signed-apk-to-verify/app-release.apk' | sha256sum -c -
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Prepare bounded on-failure collection (no raw UI or device log output)
+        run: |
+          cat > "$RUNNER_TEMP/collect-signed-anr.py" <<'PY'
+          import re
+          import subprocess
+          import xml.etree.ElementTree as ET
+
+          def adb(*args):
+              try:
+                  p = subprocess.run(["adb", *args], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                     timeout=9, encoding="utf-8", errors="replace")
+                  return p.stdout if p.returncode == 0 else ""
+              except (subprocess.TimeoutExpired, OSError):
+                  return ""
+
+          package = r"[A-Za-z0-9_.]+(?::[A-Za-z0-9_.]+)?"
+          process = re.compile(r"^" + package + r"$")
+          categories = (
+              ("input-dispatch timeout", ("input dispatching timed out", "input dispatch timed out")),
+              ("broadcast timeout", ("broadcast of intent", "broadcast timeout")),
+              ("service timeout", ("executing service", "foregroundservice")),
+              ("provider timeout", ("contentprovider", "content provider")),
+              ("no focused window", ("no focused window",)),
+          )
+          def reason(s):
+              answer = [name for name, terms in categories if any(t in s.lower() for t in terms)]
+              return ", ".join(answer) if answer else "[reason omitted: not a recognized category]"
+
+          # Show only fixed ANR title patterns, not arbitrary UI/editor/provider text.
+          try:
+              tree = ET.fromstring(adb("exec-out", "cat", "/sdcard/wkcore-qa.xml"))
+              ids = {n.get("resource-id", "") for n in tree.iter("node")}
+              dialog = {"android:id/aerr_wait", "android:id/aerr_close"} <= ids
+              print("ANR dialog IDs present:", dialog)
+              if dialog:
+                  for n in tree.iter("node"):
+                      if n.get("resource-id") != "android:id/alertTitle":
+                          continue
+                      title = n.get("text", "")
+                      m = re.fullmatch(r"([A-Za-z0-9 ._-]{1,55}) (?:isn't responding|is not responding|isn’t responding)", title)
+                      print("ANR dialog title:", m.group(0) if m and (
+                          m.group(1) in {"WKAppBot", "AppBot", "System UI", "Android System", "Pixel Launcher",
+                                         "Google Play services", "Settings", "Launcher", "Android System WebView"} or
+                          ("." in m.group(1) and process.fullmatch(m.group(1)))
+                      ) else "[unrecognized title omitted]")
+                      break
+          except ET.ParseError:
+              print("Last smoke window XML unavailable")
+
+          last = adb("shell", "dumpsys", "activity", "lastanr")
+          events = adb("logcat", "-d", "-b", "events", "-t", "500", "-s", "am_anr:I")
+          system = adb("logcat", "-d", "-b", "system", "-t", "400", "-s", "ActivityManager:I", "InputDispatcher:I")
+          targets = set()
+          for line in events.splitlines():
+              m = re.search(r"am_anr\s*:\s*\[\d+,(\d+),(" + package + r"),[^,]*,(.*)\]", line)
+              if m:
+                  targets.add(m.group(2))
+                  print("events am_anr: pid=" + m.group(1) + " package=" + m.group(2) + " " + reason(m.group(3)))
+          for source, raw in [("lastanr", last), ("system log", system)]:
+              last_target = None
+              for line in raw.splitlines():
+                  m = re.search(r"\bANR in\s+(" + package + r")\b", line)
+                  if m:
+                      last_target = m.group(1)
+                      targets.add(last_target)
+                      print(source + ": ANR in " + last_target)
+                  if last_target and re.search(r"\bReason:", line):
+                      print(source + " for " + last_target + ": " + reason(line))
+                      last_target = None
+                  elif "InputDispatcher" in line and "timed out" in line.lower():
+                      print(source + ": InputDispatcher " + reason(line))
+          if not targets:
+              print("No process-specific ANR metadata available from recent events/lastanr")
+
+          target_set = targets or {"kr.kivilab.appbot"}
+          # Read the public emulator shell's existing diagnostics only; no adb root or permission changes.
+          stack_frame = re.compile(r"^\s*at ([A-Za-z0-9_.$<>/-]+\([A-Za-z0-9_.$: -]+\))\s*$")
+          state = re.compile(r"^\s*\"main\"(?:\s+daemon)?\s+prio=\d+\s+tid=\d+\s+([A-Za-z]+)")
+          pid_line = re.compile(r"^----- pid \d+ at ")
+          cmd_line = re.compile(r"^(?:Cmd line|Process):\s*(" + package + r")\s*$")
+          def main_frames(raw, origin):
+              found = 0
+              current = None
+              in_main = False
+              frame_count = 0
+              for line in raw.splitlines():
+                  if pid_line.match(line):
+                      current, in_main, frame_count = None, False, 0
+                  cmd = cmd_line.fullmatch(line)
+                  if cmd:
+                      current, in_main, frame_count = cmd.group(1), False, 0
+                  m = state.match(line)
+                  if m and current in target_set and found < 4:
+                      in_main = True
+                      found += 1
+                      print(origin + ": main thread process=" + current + " state=" + m.group(1))
+                  elif in_main and line.startswith('"'):
+                      in_main = False
+                  elif in_main and frame_count < 24:
+                      m = stack_frame.fullmatch(line)
+                      if m:
+                          print("  at " + m.group(1))
+                          frame_count += 1
+              return found
+
+          traces = main_frames(last, "lastanr")
+          if not traces:
+              files = [p for p in adb("shell", "ls", "-1t", "/data/anr").splitlines()
+                       if re.fullmatch(r"anr_[0-9._-]+", p)]
+              for p in files[:2]:
+                  traces += main_frames(adb("shell", "cat", "/data/anr/" + p), "ANR trace")
+          if not traces:
+              for tag in ("data_app_anr", "system_app_anr", "system_server_anr"):
+                  traces += main_frames(adb("shell", "dumpsys", "dropbox", "--print", tag), tag)
+          if not traces:
+              print("Main-thread trace unavailable from lastanr, readable /data/anr, or DropBox")
+          PY
+          cat > "$RUNNER_TEMP/reproduce-signed-anr.sh" <<'SH'
+          #!/usr/bin/env bash
+          set -uo pipefail
+          bash .github/workflows/scripts/android-appbot-signed-core-check.sh signed-apk-to-verify kr.kivilab.appbot
+          status=$?
+          if [[ "$status" != "0" ]]; then
+            echo "=== Sanitized startup diagnostics (original smoke still failed) ==="
+            python3 "$RUNNER_TEMP/collect-signed-anr.py" || echo "Diagnostic collector unavailable"
+          fi
+          exit "$status"
+          SH
+          bash -n "$RUNNER_TEMP/reproduce-signed-anr.sh"
+      - name: Run unchanged settings smoke once; collect only on failure
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash "$RUNNER_TEMP/reproduce-signed-anr.sh"
