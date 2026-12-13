@@ -834,7 +834,7 @@ object A11yLlmTools {
     private fun find(svc: AppBotA11yService, a: JSONObject): JSONObject {
         val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId"))
             ?: return err("no_window", "No readable window for that package or windowId.")
-        val q = a.optString("query", "")
+        val q = argStr(a, "query") ?: return err("invalid_arguments", "Give a non-empty query (text, desc or id).")
         val list = findMatches(root, q, a.optBoolean("exact", false), 50)
         val arr = JSONArray()
         for ((ref, n) in list) {
