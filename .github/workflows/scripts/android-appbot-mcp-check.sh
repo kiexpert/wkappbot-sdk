@@ -1383,8 +1383,25 @@ sleep 2
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
-tap_by_resid "home_settings_button" || { adb shell input keyevent KEYCODE_BACK; sleep 1; tap_by_resid "home_settings_button" || true; }
-sleep 1
+# Confirm the transition before scrolling: a tap can be delivered while Home is still settling.
+ensure_app_focus || exit 1
+ON_UPDATE_SETTINGS=""
+for _ in $(seq 1 6); do
+  adb shell rm -f /sdcard/appbot-update-settings.xml
+  if adb shell uiautomator dump /sdcard/appbot-update-settings.xml >/dev/null 2>&1 &&
+     adb pull /sdcard/appbot-update-settings.xml ui.xml >/dev/null 2>&1 &&
+     grep -q 'resource-id="settings_back_button"' ui.xml; then
+    ON_UPDATE_SETTINGS=1
+    break
+  fi
+  if grep -q 'resource-id="home_settings_button"' ui.xml; then
+    tap_by_resid "home_settings_button" || true
+  else
+    adb shell input swipe 540 2060 540 660 300
+  fi
+  sleep 1
+done
+[ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not reach app Settings after canceling the installer"; exit 1; }
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
 BUTTON_ENABLED_AFTER_CHECK=""
