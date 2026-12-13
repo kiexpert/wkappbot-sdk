@@ -367,7 +367,7 @@ jobs:
           [ "$ok" = 1 ]
           HOME="$RUNNER_TEMP/iso-reg" USERPROFILE="$RUNNER_TEMP/iso-reg" XDG_CONFIG_HOME="$RUNNER_TEMP/iso-reg/.config" "$RUNNER_TEMP/reg/bin/$CLI" --help
 
-      - name: RED if a declared core package is missing from the registry after the publish (allow list: .github/npm-core-allowed-missing.txt)
+      - name: RED if a declared core package is missing from the registry after the publish (allow list in .github/npm-core-allowed-missing.txt)
         run: |
           set -u
           # Runs after the CLI is on the registry (a version that was skipped, or a name still on a Pages-only package, is not checked).
