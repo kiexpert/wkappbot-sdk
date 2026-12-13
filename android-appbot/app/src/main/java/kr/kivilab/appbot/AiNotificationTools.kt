@@ -41,7 +41,7 @@ internal object AiNotificationTools {
         ClientSessions.withNamed(ctx, token, task)
             ?: base?.let { ChatGptOAuth.withPairing(ctx, token, it, task) }
 
-    fun cli(ctx: Context, token: String, base: String?, argv: List<String>): JSONObject {
+    fun cli(ctx: Context, token: String, base: String?, argv: List<String>, session: String? = null): JSONObject {
         val tool = when (argv.getOrNull(1)) {
             "list" -> LIST
             "send" -> SEND
@@ -54,10 +54,10 @@ internal object AiNotificationTools {
         if (argv.size != keys.size + 2) return failure("invalid_arguments")
         val args = JSONObject()
         keys.zip(argv.drop(2)).forEach { (key, value) -> args.put(key, value) }
-        return call(ctx, token, base, tool, args) ?: failure("invalid_arguments")
+        return call(ctx, token, base, tool, args, session) ?: failure("invalid_arguments")
     }
 
-    fun call(ctx: Context, token: String, base: String?, name: String, args: JSONObject): JSONObject? {
+    fun call(ctx: Context, token: String, base: String?, name: String, args: JSONObject, session: String? = null): JSONObject? {
         if (name !in names) return null
         if (withCaller(ctx, token, base) { true } != true) return failure("pairing_required")
         val keys = specs.first { it.first == name }.third
@@ -79,10 +79,12 @@ internal object AiNotificationTools {
                 SEND -> result(mailbox.send(callerId, args.getString("recipientId"), args.getString("text"),
                     args.getString("requestId")))
                 RECEIVE -> JSONObject().put("ok", true).put("leaseSeconds", 45)
-                    .put("messages", JSONArray(mailbox.receive(callerId).map {
-                        JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text)
+                    .put("messages", JSONArray(mailbox.receive(callerId, session).map {
+                        JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).apply {
+                            it.tabSlot?.let { slot -> put("event", "browser_control_returned").put("tabSlot", slot).put("trust", "data") }
+                        }
                     }))
-                ACK -> result(mailbox.ack(callerId, args.getString("messageId")))
+                ACK -> result(mailbox.ack(callerId, args.getString("messageId"), session))
                 else -> result(mailbox.status(callerId, args.getString("messageId")))
             }
         } ?: failure("pairing_required")
