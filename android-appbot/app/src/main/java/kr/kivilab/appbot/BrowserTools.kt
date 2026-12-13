@@ -26,12 +26,12 @@ object BrowserTools {
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
     val DESTRUCTIVE: Set<String> = NAMES - "browser_screenshot"
 
-    fun call(ctx: Context, name: String, a: JSONObject): String? {
+    fun call(ctx: Context, name: String, a: JSONObject, controlReturn: ((Int) -> Unit)? = null): String? {
         if (name !in NAMES) return null
         return try {
             val b = BrowserController
             val data: Any = when (name) {
-                "browser_open" -> b.open(ctx, a.optString("url"))
+                "browser_open" -> b.open(ctx, a.optString("url"), controlReturn)
                 "browser_eval" -> b.eval(ctx, a.optString("js"))
                 "browser_screenshot" -> b.screenshot(ctx)
                 "browser_type" -> b.type(ctx, a.optString("selector"), a.optString("text"))
@@ -45,7 +45,7 @@ object BrowserTools {
     }
 
     /** `browser open|eval|screenshot|type|click|human ...` -> the same tools via wkappbot_cli. */
-    fun cli(ctx: Context, argv: List<String>): String {
+    fun cli(ctx: Context, argv: List<String>, controlReturn: ((Int) -> Unit)? = null): String {
         val v = argv.getOrNull(1)?.lowercase().orEmpty()
         val a = JSONObject()
         val tool = when (v) {
@@ -58,6 +58,6 @@ object BrowserTools {
             "human" -> "browser_need_human".also { a.put("reason", argv.drop(2).joinToString(" ").ifEmpty { "login / captcha / SMS code" }) }
             else -> return "{\"ok\":false,\"error\":\"usage: browser open <url>|eval <js>|screenshot|type <selector> <text>|click <selector>|human <reason>\"}"
         }
-        return call(ctx, tool, a)!!
+        return call(ctx, tool, a, controlReturn)!!
     }
 }
