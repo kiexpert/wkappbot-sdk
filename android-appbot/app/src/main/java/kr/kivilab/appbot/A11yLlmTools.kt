@@ -145,7 +145,7 @@ object A11yLlmTools {
         val pool = if (displayId != null) svc.windowsOfDisplay(displayId) else svc.allWindows()
         if (pkg != null) {
             if (displayId == null) return svc.rootOfPackage(pkg)
-            for (w in pool) { val r = w.root ?: continue; if (r.packageName?.toString() == pkg) return r }
+            for (w in pool) { val r = w.root ?: continue; if (r.packageName?.toString() == pkg && svc.isLive(r)) return r }
             return null
         }
         val apps = pool.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }
@@ -320,8 +320,16 @@ object A11yLlmTools {
         runGesture(svc, Path().apply { moveTo(x, y) }, durationMs)
 
     private fun inDisplay(svc: AccessibilityService, x: Int, y: Int): Boolean {
-        val m = svc.resources.displayMetrics
-        return x in 0 until m.widthPixels && y in 0 until m.heightPixels
+        // The service context's resources can describe another size than the screen (rotation, fold, cover display,
+        // the area without system bars): a point on the screen was refused as out_of_display. Use the display's real size.
+        val size = android.graphics.Point()
+        val real = (svc.getSystemService(android.content.Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager)
+            ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.also { it.getRealSize(size) }
+        if (real == null || size.x <= 0 || size.y <= 0) {
+            val m = svc.resources.displayMetrics
+            return x in 0 until m.widthPixels && y in 0 until m.heightPixels
+        }
+        return x in 0 until size.x && y in 0 until size.y
     }
 
     /**

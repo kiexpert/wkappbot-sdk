@@ -2410,6 +2410,21 @@ mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); P=[
 mcp_tool app_launch '{"label":"Sett"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found", d; assert "com.android.settings" in [c["package"] for c in d["candidates"]], d' "a label miss did not return not_found with candidates"
 mcp_tool app_launch '{"label":"zzz no such label zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found" and d["candidates"]==[], d' "an unknown label did not return not_found with an empty candidate list"
 echo "PASS: app_list lists apps and app_launch answers its own result (host tools are reached past the core)"
+# duet-reported defects: the ai verbs answer from a command string, a point inside the real screen is not out_of_display,
+# a backgrounded app answers no_window (not its cached nodes), and the server says its tool list can change
+mcp_tool wkappbot_cli '{"args":"ai list"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and "recipients" in d, d' "wkappbot_cli ai list (string form) did not reach the notification verbs"
+INIT_CAPS="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"caps-proof","version":"1"}}}' "$URL")"
+printf '%s' "$INIT_CAPS" | llm_check 'import json,sys; d=json.load(sys.stdin)["result"]; assert d["capabilities"]["tools"].get("listChanged") is True, d' "initialize did not advertise tools.listChanged"
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' "$URL" | llm_check 'import json,sys; m=json.load(sys.stdin)["result"]["_meta"]; assert m.get("wkappbot/toolsRevision"), m' "tools/list has no toolsRevision"
+SCREEN="$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)"; SCR_W="${SCREEN%x*}"; SCR_H="${SCREEN#*x}"
+EDGE_TAP="$(mcp_tool a11y_tap "{\"x\":$((SCR_W-2)),\"y\":$((SCR_H-2))}")"
+echo "a11y_tap near the bottom-right corner ($((SCR_W-2)),$((SCR_H-2))) -> $(printf '%s' "$EDGE_TAP" | head -c 200)"
+printf '%s' "$EDGE_TAP" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("error")!="out_of_display", d' "a point inside the real screen was refused as out_of_display"
+adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 2
+adb shell input keyevent KEYCODE_HOME; sleep 3
+mcp_tool a11y_snapshot '{"package":"com.android.settings"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_window", d' "a backgrounded app still answered its cached nodes instead of no_window"
+adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
+echo "PASS: ai verbs from a command string, real-screen bounds for taps, no_window for a backgrounded app, tools.listChanged advertised"
 # speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
 # answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text
 SPK="$(curl -s -m 100 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello from the phone","wait":true}}}' "$URL")"

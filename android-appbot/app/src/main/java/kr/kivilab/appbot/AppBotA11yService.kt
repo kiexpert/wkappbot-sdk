@@ -119,13 +119,19 @@ class AppBotA11yService : AccessibilityService() {
      */
     /** Root of the first window of [pkg] this service can read: the active window when it matches, else any window on any display. */
     fun rootOfPackage(pkg: String): AccessibilityNodeInfo? {
-        rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg }?.let { return it }
+        rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg && isLive(it) }?.let { return it }
         for (w in allWindows()) {
             val r = w.root ?: continue
-            if (r.packageName?.toString() == pkg) return r
+            if (r.packageName?.toString() == pkg && isLive(r)) return r
         }
         return null
     }
+
+    /**
+     * A root still on screen, not a cached node of an app that went back: it must refresh and be visible. Without this a
+     * snapshot of a backgrounded app answered its old nodes instead of no_window, and a click on them failed.
+     */
+    fun isLive(root: AccessibilityNodeInfo): Boolean = root.refresh() && root.isVisibleToUser
 
     /**
      * The window the no-target verbs act on: the active window, else the topmost readable application window of any

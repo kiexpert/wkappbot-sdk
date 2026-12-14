@@ -388,6 +388,8 @@ class McpServer : Service() {
      */
     private fun handleSse(c: Socket, writer: BufferedWriter, token: String, publicBase: String?, session: String?) {
         writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
+        // A client that (re)connects after an app update may hold the tool list of the old build: tell it to list again.
+        writer.write("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n")
         writer.flush()
         ClientSessions.recordActivity(this, token)
         var lastPayload: String? = null
@@ -526,13 +528,15 @@ class McpServer : Service() {
                 result(id, JSONObject()
                     .put("protocolVersion", selected)
                     .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", DeviceChecks.appVersionName(applicationContext)))
-                    .put("capabilities", JSONObject().put("tools", JSONObject())))
+                    .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", true))))
             }
             "ping" -> result(id, JSONObject())
             "tools/list" -> {
                 ClientSessions.recordActivity(this, token)
                 result(id, JSONObject().put("tools", toolList().let { if (localHeader != null) LocalAiTools.addTools(it) else it })
-                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json())))
+                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json())
+                        // changes with every app build: a client that cached an older list can see it is stale
+                        .put("wkappbot/toolsRevision", DeviceChecks.appVersionName(applicationContext))))
             }
             "tools/call" -> {
                 ClientSessions.recordActivity(this, token)
@@ -544,8 +548,9 @@ class McpServer : Service() {
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
                 val rawArgs = args.opt("args")
-                val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
-                    (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
+                // `ai ...` reaches the notification verbs with an argv array or one command string ("ai list")
+                val notificationArgv = if (name == "wkappbot_cli" && ((rawArgs is JSONArray &&
+                    (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) || rawArgs is String)) argvOf(rawArgs) else emptyList()
                 val ownerKey = SessionLog.ownerKey(token)
                 val sessionKey = verifiedSession?.let(LocalAiTools::journalId)
                 val opensBrowser = name == "browser_open" || notificationArgv.take(2) == listOf("cdp", "open") ||

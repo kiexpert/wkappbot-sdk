@@ -89,7 +89,7 @@ object AppLaunchTools {
         // The globally active root must belong to the target, not just a background window
         // with per-display focus. Require Android's exact focused window to match that root.
         if (AppBotA11yService.instance !== svc) return null
-        val root = svc.rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg && it.isVisibleToUser }
+        val root = svc.rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg && it.isVisibleToUser && svc.isLive(it) }
             ?: return null
         val matches = WindowInventory.displays(svc).flatMap { (display, windows) ->
             windows.filter {
@@ -97,7 +97,15 @@ object AppLaunchTools {
                     it.isFocused && it.root == root
             }.map { ForegroundWindow(display, it.id) }
         }
-        return matches.singleOrNull()
+        val found = matches.singleOrNull() ?: return null
+        // Focus alone is not "in front": another app's window above the target (split, popup, a launcher over it) means the
+        // target is not the foreground, so foregroundVerified stays false. Compare layers on the target's display.
+        val windows = WindowInventory.displays(svc).firstOrNull { it.first == found.displayId }?.second.orEmpty()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val own = windows.firstOrNull { it.id == found.windowId } ?: return null
+        val covered = windows.any { it.id != own.id && it.layer > own.layer && it.root?.packageName?.toString() != pkg &&
+            it.root?.isVisibleToUser == true }
+        return if (covered) null else found
     }
 
     private fun refused(code: String, detail: String, requested: Boolean = false): String =
