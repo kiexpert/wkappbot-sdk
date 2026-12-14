@@ -35,8 +35,9 @@ def rpc(token, method, params=None):
         return json.load(resp)["result"]
 
 
-def tool(token, name, **args):
-    r = rpc(token, "tools/call", {"name": name, "arguments": args})
+def tool(token, tool_name, /, **args):
+    # Positional-only, so a tool argument may itself be called `name`.
+    r = rpc(token, "tools/call", {"name": tool_name, "arguments": args})
     return json.loads(r["content"][0]["text"])
 
 
