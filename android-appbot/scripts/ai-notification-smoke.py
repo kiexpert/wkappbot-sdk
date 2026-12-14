@@ -18,6 +18,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+if not (os.getenv("APPBOT_TEST_SENDER") and os.getenv("APPBOT_TEST_RECEIVER")):
+    print("SKIP: sender/receiver fixture tokens not provided; emulator-only smoke")
+    sys.exit(0)
 A = os.environ["APPBOT_TEST_SENDER"]
 B = os.environ["APPBOT_TEST_RECEIVER"]
 assert A != B, "Use distinct named pairings"
