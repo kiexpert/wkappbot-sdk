@@ -97,7 +97,7 @@ wkappbot a11y read "Chrome#example.com"        # a browser tab: CDP first, UIA f
 npm i -g wkappbot-code && wkcode install   # Node 18+; also installs the command alias wk-appbot-code
 ```
 
-Then run `wkcode install` (the same as `wkappbot-code install`, idempotent) before you start any agent; the first `wkappbot-code` run also finishes the setup once, but Claude Code alone never triggers it. Health check: `wkcode doctor` (one PASS / WARN / FAIL / SKIP row per part).
+`wkcode install` (the same as `wkappbot-code install`) is safe to re-run; let it finish before you start any agent. The first `wkappbot-code` run also finishes the setup once, but Claude Code alone never triggers it. Health check: `wkcode doctor` (one PASS / WARN / FAIL / SKIP row per part).
 
 `install` takes `--no-npm`, `--no-bin`, `--no-harness`, `--no-skills`, `--web-harness`, `--config-dir DIR`. An existing `~/.config/opencode/opencode.json` is backed up (`opencode.json.bak-<stamp>`) and only the plugin entry is merged in; every other key you set stays. A config that is not plain JSON is left untouched, and `wkappbot-code.json` is written beside it for you to merge by hand.
 
