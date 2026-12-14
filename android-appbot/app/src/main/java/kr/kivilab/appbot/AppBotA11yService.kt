@@ -128,10 +128,11 @@ class AppBotA11yService : AccessibilityService() {
     }
 
     /**
-     * A root still on screen, not a cached node of an app that went back: it must refresh and be visible. Without this a
+     * A root that Android still knows, not a cached node of an app that went back: it must refresh. Without this a
      * snapshot of a backgrounded app answered its old nodes instead of no_window, and a click on them failed.
+     * Visibility is not required here: right after a click the next screen's root is briefly not visible.
      */
-    fun isLive(root: AccessibilityNodeInfo): Boolean = root.refresh() && root.isVisibleToUser
+    fun isLive(root: AccessibilityNodeInfo): Boolean = root.refresh()
 
     /**
      * The window the no-target verbs act on: the active window, else the topmost readable application window of any
