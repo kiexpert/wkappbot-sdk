@@ -176,25 +176,25 @@ class AiMailboxTest {
     }
 
     @Test fun headerlessNamedCallerGetsItsOwnSeatOnTheSameToken() {
-        val plain = peer("기본")
+        val plain = peer("default")
         val duet = AiNotificationTools.seatOf(null, "Duet")
         assertEquals("name:Duet", duet)
         assertEquals("local-x", AiNotificationTools.seatOf("local-x", "Duet"))
         assertNull(AiNotificationTools.seatOf(null, null))
-        box.receive("기본")
-        box.receive("기본", duet, "기본 · Duet")
-        val named = box.peers().single { it.name.startsWith("기본 · Duet (") }
+        box.receive("default")
+        box.receive("default", duet, "default · Duet")
+        val named = box.peers().single { it.name.startsWith("default · Duet (") }
         assertTrue(named.listening)
         assertNotEquals(plain, named.id)
         // A message to the named seat reaches it alone, and only that seat can acknowledge it.
-        val id = box.send("기본", named.id, "hi", "r1").id!!
-        assertTrue(box.receive("기본").isEmpty())
-        assertEquals("not_found", box.ack("기본", id).state)
-        assertEquals("hi", box.receive("기본", duet).single().text)
-        assertEquals("delivered", box.ack("기본", id, duet).state)
+        val id = box.send("default", named.id, "hi", "r1").id!!
+        assertTrue(box.receive("default").isEmpty())
+        assertEquals("not_found", box.ack("default", id).state)
+        assertEquals("hi", box.receive("default", duet).single().text)
+        assertEquals("delivered", box.ack("default", id, duet).state)
         // Its sends carry its name and skip itself, while the plain seat receives them.
-        box.send("기본", plain, "back", "r2", duet)
-        assertEquals(named.name, box.receive("기본").single().from)
-        assertTrue(box.receive("기본", duet).isEmpty())
+        box.send("default", plain, "back", "r2", duet)
+        assertEquals(named.name, box.receive("default").single().from)
+        assertTrue(box.receive("default", duet).isEmpty())
     }
 }
