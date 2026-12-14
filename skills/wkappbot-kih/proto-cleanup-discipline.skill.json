@@ -1,0 +1,66 @@
+{
+  "id": "proto-cleanup-discipline",
+  "app": "wkappbot-kih",
+  "title": "Proto-source cleanup discipline (<=2 unconnected, ROOT deletes, connect-then-delete)",
+  "title_ko": null,
+  "desc": "The standard for sandbox proto/-prove/-model source files: keep <=2 unconnected per folder, ROOT (never an agent) deletes, connect verified logic to canonical BEFORE removing the file, clean junk BEFORE delegating, and the pace-exempt git method for gitignored protos.",
+  "steps": [
+    "RULE: keep 2 or fewer UNCONNECTED proto-suffix sources per folder. ROAD: keep the proto count under 2 to avoid sprawl. A cheap-model sandbox file MUST end with -proto or -probe right before the extension (a model name goes before it: wk-bomfix-haiku-probe.cmd); a bad name escapes the automated sandbox-mark sweep. A proto that defines the same function name as its canonical must NOT sit in a folder the live path dot-sources (the duplicate silently wins): keep protos under .tmp. //why:will follow: rule keep 2 unconnected proto //why:will follow: rule keep 2 unconnected proto //why:will follow: rule keep 2 unconnected proto //why:ruled the sonnet suffix files today //why:proto gather file read before edit //why:seat 1128 execwrap proto lives in tmp until promoted //why:brief staged proto write before selftest //why:staged singlewrite proto kept under tmp //why:seat 1129 ps1 probe lives under tmp only //why:read the skill before the write //why:lite wired proto stays under tmp until the canonical edit lands //why:probe stays under tmp until verified //why:module proto stays under tmp until wired //why:proto kept under tmp until verified //why:this oracle draft stays under tmp until verified //why:stall oracle proto kept in scratch //why:proto cleanup discipline //why:a proto gets one of three verdicts //why:read before writing the probe file //why:Studylock proto stays under tmp until verified //why:keeping scratch proto folder clean //why:proto source cleanup discipline //why:proto cleanup discipline rule //why:will follow: rule keep two unconnected //why:Single scratch proto, one file only. //why:will follow: keep unconnected protos limited //why:proto cleanup rule enforced //why:my unconnected sources were called by an outside workflow folder //why:proto cleanup enforcement discipline //why:proto-cleanup harness-install //why:will follow: rule keep 2 or fewer unconnected proto //why:will follow: rule keep 2 or fewer unconnected proto //why:will follow: rule: keep 2 or",
+    "DECISION: ROOT DELETES, NEVER delegate deletion. Road: a sector writes a PASS or KEEP verdict per file (a read-only sector that recommends deletion must not be obeyed on its ownership verdict), ROOT re-checks the two riskiest names with the Grep tool over the whole tree, then deletes in one PR whose body prints the caller grep and the deleted line count; when git rm is refused hand the branch and path list to the spokesman. Connect verified logic to canonical BEFORE removing the file; clean junk protos BEFORE delegating. //why:probe copy under tmp is not deleted by a sector //why:root deletes and sectors never do-unknown //why:protos live under tmp until verified-unknown //why:probe copy under tmp is not deleted by a sector-unknown //why:proto stays under tmp until verified //why:seam proto kept under tmp //why:sector never deletes; root owns connect-then-delete //why:pays the like debt before write //why:Root owns deletion, sectors never delete //why:paid before writing the stall proto //why:scratch probe stays under tmp unpromoted //why:paid after reading the cleanup rule for the oracle draft //why:Proto sprawl rule read so the scratch copy stays under tmp //why:probe kept under tmp until verified //why:paid before writing the wiring proto //why:root deletes so sectors never remove //why:connect before deleting, root owns the deletion //why:Read before writing corpus proto rows //why:owner wants cleanup run as improvement without asking //why:proto file cleanup deletion rules",
+    "DECISION: every proto gets one of three verdicts: PROMOTED with its commit, REJECTED with its reason (often ROOT rejecting its own work, so record it while the reason is in your head), or BLOCKED with the exact command that clears it, never a silence. Read the DIRECTION of a diff, not its size (18 of 25 protos were superseded by canonical): run git log -S on a distinctive symbol to see whether canonical already moved past the proto. A hunk count lies when line endings differ (use wksplit-smart). //why:gather proto promoted after root diff check",
+    "RULE: PROMOTION is git mv of the .tmp proto onto the canonical path; the harness blocks git mv from .tmp unless the source name contains -proto or -probe, so rename within .tmp first. git clean is BLOCKED here: use the sanctioned sweep with -e for preserved work (gitignored protos are not git-recoverable, so verify the dry-run list). Promote-then-blocked ring: when a content gate (non-ASCII, stale proto header) refuses the commit and clean-baseline refuses the fixing delegation, fix the gate-flagged bytes yourself in one wkappbot file edit, then commit by pathspec.",
+    "RULE: the enforcement layer is the PRE-PUSH DANGER-SCAN, not a CLAUDE.md study-lock (a lock fires only where the wkharness hook runs and does not scale). When a wired fix turns out wrong, revert the live file to its last good commit, git clean the superseded scratch files in the SAME turn, then record root cause and next step. Run a self-test yourself and paste its RESULT line before reporting it passed; a self-test never run is reported as not run, with the reason. KILL ONLY YOUR OWN RECORDED PIDs, never by name, class or tree match. ROAD seat 1210: cleanup is pre-approved; a temp tool greps callers, git rm drops 0-caller rows; merging that delete back needs WHOLE-FILE-REWRITE-OK. ROAD seat 1201: ROOT removes a sector's audit worktree with git worktree remove once its report is read, e.g. /home/user/audit516 after the PR 516 audit; remove a measurement or audit worktree once its PR merged (audit516c after PR 516, audit517 after PR 517 merged as 0e19b708) (pr506wt seeded 55 skill sync conflicts). //why:seat 1210 cleanup git rm dropped zero-caller ps1",
+    "RULE: record the verified CALL SITE in the file itself as a one-line comment naming the caller and its line (the reachability audit then becomes a read; one audit cost 84k tokens); budget for skill-currency and fat-source-growth refusing that comment. A .pyc or __pycache__ entry is never a proto. Abandoned-work gate residue: promote, name it in the letter with blocker and clearing command, or report it to the spokesman; your own wired-protos at descent follow the same three verdicts. //why:stall module call site recorded where the hub seam reaches it",
+    "TODO: a delegation guard blocking dispatch when 3 or more proto-suffix files sit in the target folder (WARN first, grandfather the existing pile; deletion is ROOT-direct git so no deadlock); a dirty-tree ownership audit (git diff --stat per modified file, classify stray untracked fragments). NAVIGATION: foundation-is-roots-charge-not-a-chore (ROOT owns deletion), opus-self-reflection (CONNECT is the third job), wkgc-tmp, wkareyouready. Full text of every step above: git show 86cf616~1:skills/wkappbot-kih/proto-cleanup-discipline.skill.json",
+    "RULE: the enforcement layer is the PRE-PUSH DANGER-SCAN, not a CLAUDE.md study-lock (a lock fires only where the wkharness hook runs and does not scale). When a wired fix turns out wrong, revert the live file to its last good commit, git clean the superseded scratch files in the SAME turn, then record root cause and next step. Run a self-test yourself and paste its RESULT line before reporting it passed; a self-test never run is reported as not run, with the reason. KILL ONLY YOUR OWN RECORDED PIDs, never by name, class or tree match. ROAD seat 1210: a deletion sweep starts from a caller-grep table that ends with ls of its report file. ROAD seat 1201: ROOT removes a sector's audit worktree with git worktree remove once its report is read, e.g. /home/user/audit516 after the PR 516 audit; remove a measurement or audit worktree once its PR merged (audit516c after PR 516, audit517 after PR 517 merged as 0e19b708) (pr506wt seeded 55 skill sync conflicts)."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read proto-cleanup-discipline",
+      "expect": "CONNECT-THEN-DELETE",
+      "prompt": null
+    },
+    {
+      "cmd": "git clean -nx -- tools/*-proto.ps1",
+      "expect": "Would remove",
+      "prompt": null
+    },
+    {
+      "cmd": "git rm --ignore-unmatch tools/*-proto.ps1",
+      "expect": "removes tracked protos without erroring on untracked",
+      "prompt": null
+    },
+    {
+      "cmd": "echo origin: HQ/wkappbot-kih/proto-cleanup-discipline",
+      "expect": "origin: HQ/wkappbot-kih/proto-cleanup-discipline",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "proto",
+    "cleanup",
+    "sprawl",
+    "root-deletes",
+    "connect-then-delete",
+    "gitignore",
+    "git-clean",
+    "delegation",
+    "discipline",
+    "core",
+    "shadowing",
+    "프로토",
+    "정리",
+    "잔해",
+    "그림자",
+    "중복정의",
+    "샌드박스",
+    "삭제규칙"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-06-26T06:19:51.1859286Z",
+  "updated": "2026-12-14T09:48:03.8032721Z",
+  "version": "1.241"
+}

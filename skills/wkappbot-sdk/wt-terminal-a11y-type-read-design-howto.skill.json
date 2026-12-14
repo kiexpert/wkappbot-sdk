@@ -7,7 +7,7 @@
   "steps": [
     "NAVIGATION: this is the T2 procedure tier for wt-terminal-a11y-type-read-design. Core decision rules live in the parent; dated incidents live in wt-terminal-a11y-type-read-design-ref. Read the parent first, come here for the exact command sequences.",
     "@@",
-    "HOWTO -- READ A TERMINAL BUFFER INCLUDING SCROLLBACK. WHEN: you need console output that has already scrolled off the visible viewport -- a long build, a wkdoctor run, or verifying that a keystroke actually landed. HOW: run wkappbot a11y read against the terminal window's grap; bare returns the LAST 500 lines, --tail N bounds it to the last N, --content returns the whole buffer unbounded, and --raw bypasses elision entirely for a machine consumer that needs whole units. Terminal targets fire automatically with no flag at all. WHY: a screenshot or OCR can only ever show the viewport, while the Windows Terminal DocumentRange spans the full text buffer including history rows, so this is the ONLY path to output that has already scrolled away.",
+    "HOWTO -- READ A TERMINAL BUFFER INCLUDING SCROLLBACK. WHEN: you need console output that has already scrolled off the visible viewport -- a long build, a wkdoctor run, or verifying that a keystroke actually landed. HOW: run wkappbot a11y read against the terminal window's grap; bare returns the LAST 500 lines, --tail N bounds it to the last N, --content returns the whole buffer unbounded, and --raw bypasses elision entirely for a machine consumer that needs whole units. Terminal targets fire automatically with no flag at all. WHY: a screenshot or OCR can only ever show the viewport, while the Windows Terminal DocumentRange spans the full text buffer including history rows, so this is the ONLY path to output that has already scrolled away. //why:git budget seam reuses this raw name instead of inventing full //why:output format discrimination raw vs formatted",
     "@@",
     "HOWTO -- RESOLVE THE RIGHT HWND, WHICH IS NEVER THE ONE YOUR GRAP LANDS ON. WHEN: IsTerminalWindow returns false and the whole path silently yields an empty string, which is indistinguishable from \"this is not a terminal\". HOW: walk GetAncestor(GA_ROOT) from the element handle BEFORE the class test -- the element a grap resolves to is typically a child of Windows.UI.Input.InputSite.WindowClass, not the CASCADIA_HOSTING_WINDOW_CLASS host itself. WHY: this is the same shape as the Chrome render-widget-versus-frame trap, and testing the first handle you find is the single most common cause of a silent empty read on this path.",
     "@@",
@@ -52,6 +52,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-09-05T05:54:38.046229Z",
-  "updated": "2026-09-05T05:54:38.0462378Z",
-  "version": "1.0"
+  "updated": "2026-12-14T11:12:21.303258Z",
+  "version": "1.6"
 }

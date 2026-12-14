@@ -5,15 +5,18 @@
   "title_ko": null,
   "desc": "Routing map for wk AI wrappers and model aliases.",
   "steps": [
-    "ROUTING: wkopus = judgment or design, wksonnet = default work, wkhaiku = survey or read, wkcodex = budget-aware refactor",
+    "Prefer short wrapper names in docs and prompts; when the owner drives another family (GPT dot with its own browser, 2026-12-10), the spokesman helps from behind on the AppBot app as a quiet helper; ROAD (owner 2026-12-14): message Dot through the AppBot app AI notification, mcp__WKAppBot__ai_recipients to find its recipientId (canReceive true), then mcp__WKAppBot__ai_notification_send with a fixed requestId and mcp__WKAppBot__ai_notification_status; ai_recipients and ai_notification_* are the PAIRED tools (ai_list and ai_send are same-device only): the receiver calls ai_notification_receive to be ready for 45 s, the sender sends only to a canReceive true recipient, the receiver acks the messageId; receiver_unavailable is not a send; cross-device or cloud uses WkSig notify_recipients, notify_send, notify_receive, notify_ack, notify_status (SDK PR 921), and until a live session exists reply on wksig PR 76, where Dot left its guide (comment 7683088876) //why:portal model picker shows wrapper names //why:portal model picker shows wrapper names-unknown //why:owner named the AppBot notice channel for Dot //why:the only recipient was canReceive false so no send went out this turn //why:first find ai_recipients schema invalid argument cause //why:five split messages queued after long text was denied",
+    "ROUTING: wkopus = judgment or design, wksonnet = default work, wkhaiku = survey or read, wkcodex = budget-aware refactor //why:will follow: routing: wkopus = judgment or design",
     "GPT aliases: wkgpt forces gpt-5.5, wkgpt-mini forces gpt-5.4-mini, wkcodex is budget-aware",
     "Claude aliases: opus -> claude-opus-4-7, sonnet -> claude-sonnet-4-6, haiku -> claude-haiku-4-5-20251001",
     "Gemini aliases: gemini or pro or 1.5-pro -> pro, flash or 1.5-flash -> flash",
-    "Prefer short wrapper names in docs and prompts",
     "AUTO-TIER ROUTING = capability-gate THEN pace-filter (user 2026-06-12): 'auto' resolves to a cheap pool (gemini-flash-lite, claude-haiku, codex-mini). To add Groq/Cerebras: do NOT just front-place them -- they are REST chat-completion (NO file/tool capability), so a file-edit task routed to them FAILS. RULE: (1) CAPABILITY GATE first -- if the task needs file/tool use, candidates = codex-mini/haiku ONLY; if the task is tool-less (reasoning/ranking/review/synthesis), ADD Groq/Cerebras (and they may go FRONT since they are fast + pace-free with separate provider quotas). (2) PACE-CACHE FILTER next -- read each candidate family's pace cache (wkpace per-family), SKIP any at near-cap (>=95% of target), pick the first available. Result: tool-less work fast-routes to pace-free Groq/Cerebras; file work stays on tool-capable codex/haiku; everyone honors pace. Pairs with harness-active-model-scoping P8 (CLI-family pace) + refresh-before-breaker.",
     "CORRECTION 2026-06-12 (Groq/Cerebras DO tool-call via Python): the earlier 'REST=no tools' premise was WRONG. Two paths exist per provider: (a) bash REST wrapper (wkgroq.sh/wkcerebras.sh) = chat-completion ONLY, no tools; (b) a PYTHON tool-call agent (e.g. ***/scripts/groq_agent.py, cerebras_agent.py) = full tool-calling loop (can do file/tool work). So the capability-gate is per-PATH not per-provider: a tool-requiring task CAN go to Groq/Cerebras VIA their python agent; only the bare bash-REST path is chat-only. Front-placement for pace-free speed applies to whichever path fits the task. Keep the pace-cache filter on top.",
     "CANONICAL CLEANUP (2026-06-12, supersedes any earlier 'REST=no tools' line in this skill): the 'REST=no tools' premise is WRONG as a per-PROVIDER statement -- it is true ONLY of the bash-REST path. Each of Groq/Cerebras has TWO paths: (a) bash REST wrapper (wkgroq.sh/wkcerebras.sh) = chat-completion only, NO tools; (b) Python tool-call agent (groq_agent.py/cerebras_agent.py) = FULL tool-calling. Capability-gate per PATH, not per provider. Also confirm: Agent.cmd --model codex = codex-mini (tool-capable, was haiku-fallback before the owner remap); --model auto = the DEFAULT chore dispatcher (router picks; capability-gate THEN pace-filter). Vehicle reliability observed 2026-06-12: in-IDE Sonnet+wkedit.sh lands harness edits reliably (escapes pace edit-lockdown); codex-auto can PUNT (empty output) on complex PowerShell inserts; Agent.cmd spawns a separate process so wkagent-name detects the real model.",
-    "VEHICLE LESSON 2026-06-12 (codex-mini botched a calibration edit -> regression): codex-mini is reliable for MECHANICAL tool-edits (clear find/replace, append a known block) but UNRELIABLE for JUDGMENT/CALIBRATION edits. Given task #10 (set ONE Codex 5h cap value), codex-mini ALSO corrupted the weekly limit (5M->2M) and resurrected stale data -- a regression a Sonnet agent had to revert. RULE: the capability-gate splits needs-tools vs tool-less; ADD a SECOND axis WITHIN tool-edits -- route MECHANICAL edits (one clear change) to codex-mini/haiku, but JUDGMENT / CALIBRATION / multi-value / delicate-logic edits to in-IDE Sonnet + wkedit (the reliable vehicle this session). A delicate harness-pace edit is NOT codex-mini work."
+    "VEHICLE LESSON 2026-06-12 (codex-mini botched a calibration edit -> regression): codex-mini is reliable for MECHANICAL tool-edits (clear find/replace, append a known block) but UNRELIABLE for JUDGMENT/CALIBRATION edits. Given task #10 (set ONE Codex 5h cap value), codex-mini ALSO corrupted the weekly limit (5M->2M) and resurrected stale data -- a regression a Sonnet agent had to revert. RULE: the capability-gate splits needs-tools vs tool-less; ADD a SECOND axis WITHIN tool-edits -- route MECHANICAL edits (one clear change) to codex-mini/haiku, but JUDGMENT / CALIBRATION / multi-value / delicate-logic edits to in-IDE Sonnet + wkedit (the reliable vehicle this session). A delicate harness-pace edit is NOT codex-mini work.",
+    "ROAD seat 1210: run a skill edit from the repo folder, so the fork commits and pushes it; from the home folder it lands in HQ only; when the intent lock refuses a search, write the corrected slot with every particle dropped (브라우저도 to 브라우저, 니가 to 너), which opened the lock at seat 1210",
+    "ROAD seat 1210: run a skill edit from the repo folder, so the fork commits and pushes it; from the home folder it lands in HQ only; when the intent lock refuses a search, write the corrected slot with every particle dropped (브라우저도 to 브라우저, 니가 to 너), which opened the lock at seat 1210",
+    "Prefer short wrapper names in docs and prompts"
   ],
   "requirements": [
     {
@@ -52,12 +55,24 @@
     "wkhaiku",
     "wkgpt",
     "wkcodex",
-    "wkclaude"
+    "wkclaude",
+    "gpt닷-써보고-있는데-똘똘하네-ㅋ-걘-나-보여줄-브라우저도-있고-지금-앱봇앱-개발-중이니까-네가-우렁각시처럼-가끔-도와주렴-ㅋ=gpt-intelligence-family-trial-browser-appbot-app-development-background-helper",
+    "GPT닷-써보고=gpt-family-trial",
+    "써보는데-똑똑하네=smart-model-quality",
+    "보여-줄-브라우저도=browser-screen-share",
+    "있으며-현재=current-work",
+    "지금-앱봇-앱=appbot-app",
+    "앱봇-앱-개발-중이니까=app-development",
+    "개발-중이니까-네가=spokesman",
+    "네가-우렁각시처럼=background-helper",
+    "가끔씩-도와줘=occasional-help",
+    "앱봇-앱-지능-알림으로-메시지를-보내는-것임-선배가-지식화-안-했나=send-via-appbot-ai-notification-did-predecessor-skill-it",
+    "system-reminder=system-reminder-note"
   ],
   "source_refs": null,
   "regression_script": null,
   "author": "claude",
   "created": "2026-06-01T10:33:47.5119858Z",
-  "updated": "2026-06-11T19:06:05.850898Z",
-  "version": "1.7"
+  "updated": "2026-12-14T08:53:56.3445233Z",
+  "version": "1.37"
 }

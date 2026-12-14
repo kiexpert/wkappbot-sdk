@@ -1,0 +1,169 @@
+{
+  "id": "spokesman-root-command-constitution",
+  "app": "wkappbot-workflow",
+  "title": "Spokesman constitution: Opus commands family ROOTs through wkroot",
+  "title_ko": null,
+  "desc": "T1 core. Owner directive 2026-09-25: Opus is the owner spokesman; a ROOT of any family launched by wkroot runs the repo, Opus speaks only on escalation or owner command, so token cost stays with the cheap tier. How to launch, watch, answer, verify and keep the letter current.",
+  "steps": [
+    "REPORT REFLEX (owner 2026-10-02): the owner reads only OUTCOMES OF WHAT HE ORDERED. LINT FIRST, FROM THE FIRST REPORT OF A SEAT (owner 2026-11-14): write the draft to .tmp/draft.txt, run pwsh -NoProfile -File tools/wkharness-claude-stop/wk-stop-lint.ps1 -DraftFile .tmp/draft.txt -SessionId SID, fix every listed paragraph (quote the owner words literally, cite core skills only, like each cited skill once), and after LINT CLEAN run NO other command and send the draft byte for byte, never reflowed into bullets. Report against the order line by line: done with proof (commit hash plus origin line, green run id) or blocked with the verbatim refusal and the fix; no board rows, pids or telemetry; if nothing changed, one line naming what is awaited. Orders to roots name the file, command and proof line wanted (ROAD: say what Android forbids, then build the nearest path; ROAD: assert only what CI can prove, WARN the rest; ROAD: recount a deleted step after edits on other skills; ROAD: probe a new subcommand by its exit code when absent; ROAD: chase a late publish by its last bin sha). A red whose source lives in a repo this session lacks goes to the root that owns that repo, never to a local sector. Before telling a root to merge, read the PR per file, listing each non-skill file with its added and deleted counts (seat 1129: a merge-on-green go for SDK PR 661 was sent before that read; the road is to ask the root for git diff --numstat origin/main...HEAD in the same message as the go; ROAD: put the numstat request inside the merge go itself); a merge report is checked on main (ROAD: relay proof with its run line; a root asking for a go is answered the same turn). A proof run order names the exact ref to test (harness-ref SHA). SDK main changes go through a PR, never a direct owner-token push. A root that descends with its letter parked off main is replaced at once with create_session, landing that letter its first order; at omega tier the spokesman pushes the QA trigger itself. (dated cases: git show d901fa8~1:skills/wkappbot-workflow/spokesman-root-command-constitution.skill.json) //why:predecessor handover PRs were checked against the origin main log //why:windows summon leg reported with its RESULT line, never summarized away //why:seat branch landed on kih main as squash PR 393 //why:seat branch landed on kih main as squash PR 393-unknown //why:seat branch landed on kih main as squash PR 393-unknown //why:windows summon leg reported with its RESULT line, never summarized away-unknown //why:seat 1129 first report states outcomes per mission //why:patrol report lists SDK ROOT items with run ids pending //why:sent 668 and 669 go, then numstat condition right after //why:668 and 669 go needed a second numstat message //why:668 merge report will be read on main //why:overlay proof relayed with run 46264077702 line //why:ANR boot fix sent to SDK ROOT for PR 668 //why:ANR order reached SDK ROOT after 668 merged //why:owner asked for the app link again; asset and signer pending //why:late core publish for a6884185 chased with WKAppBot root, not a local sector //why:eye placement order named spec file, selftest and RESULT line wanted //why:PR 555 report lists CLAUDE.md and SPOKESMAN.md counts first //why:relayed six token bugs to 1204e; each merge report gets checked on main //why:checked 562 and 563 numstat via merge-base //why:patrol report lists only outcomes the owner ordered //why:compaction reset likes so stop lint refused //why:patrol report keeps only ordered outcomes for owner //why:idle root report names order and blocker each //why:no new order sent to idle 1210k without proof line //why:summary lists main head 3d64a69fe0 as landed proof //why:numstat reported with every post flip landing report //why:relay rewritten as plain English intent fact //why:my bullets reflow broke the draft byte match twice",
+    "VERIFY EVERY ESCALATION: before you act on a root escalation, read its dated entry and re-run the check it claims from the canonical path; a sector refused by busy-fleet on its own read is a harness defect, sent to the repo root with file and line. ROAD seat 1129: relay an owner order to a root as the corrected sentence from the intent search, never his raw words (1130, 1203: send the corrected slot of the search chain). ROAD 1202: rerun each new head selftest on this seat before merge; an approval file line is the owner act. One repo, ONE root, whole scope in its first prompt, launched as an order opens (owner 2026-12-10; a live root takes a second order by send_message, never a new create_session). //why:census counts read before Trash approval //why:APK asset URL and signer requested from SDK ROOT first //why:npm release relay refused for raw owner words //why:SDK root asked to show publish run conclusion //why:patrol reread npm view myself before relaying 1130a hold claim //why:seat 1130 handover asked by owner order //why:seat 1202 reran PR 530 order selftest itself //why:root 1203a asked a skip-signal ruling; spokesman refused the caller-settable gate //why:my selftest run died at the background limit, so the new head reruns it //why:seat 1210 rechecked stale npm handover line //why:stuck seat rechecked blocked lines before relaying help //why:stuck seat rechecked blocked lines before relaying help //why:stuck seat rechecked blocked lines before relaying help //why:1210k sent no escalation, origin main unchanged //why:pre fallback order went to 1213i //why:reran the bake myself instead of trusting sector //why:the duet session already existed, so send_message carried the relay",
+    "TAKE-BACK REFLEX (owner 2026-11-18: what a root struggles with, the spokesman takes back and speeds up with sectors). ROAD 1203 patrol: a root that handed over at its context limit is archived, then the next root starts on its handover branch (1203b to 1203c); a patrol reads the red run log own MISSING line and lands that one-line fix itself (PR 545). ROAD 1203: relay the owner intent in plain English, never his raw typed words. ROAD 1203: gate a merge only on its own selftests, never on a sibling deliverable (PR 225 placement fix went ahead without the kih card writer). ROAD 1203: when a root merge is classifier-denied and a sector is stuck on its own intent lock, the spokesman merges by pinned sha from its seat (gh api PUT pulls/225/merge with sha, f33a608). ROAD 1203: when a permission classifier refuses a root's publish push, the root opens a PR and the spokesman merges it by pinned sha once the owner orders the merge (SDK PR 694 merged as b5949e3; owner 1203: halting such an improvement is an order violation). ROAD seat 1129: an owner delete order with an open scope goes to the root as Trash-only moves with a keep list and a dry-run census first, and any other bulk sender is listed for the owner, not deleted; the spokesman approves Trash only after reading the census keep and trash counts (run 46236455277: keep 28, trash 78); an owner correction of scope replaces the earlier guess in the next relay, word for word (seat 1129: GitHub mail only). WHEN: a root reports a blocker or sits idle on one. HOW: read get_session needs_action, take that item back, run it as haiku sectors, never re-sent; a root launch names model claude-sonnet-5-5. ROAD 1203: a protected release PR waiting on a merge click is taken back too: dispatch one measuring sector to open the busy-fleet window, then PUT pulls/N/merge with the reviewed head sha (SDK 694 to b5949e3, 688 to 40f1871). An UNJUST BLOCK is the same item (owner 2026-11-24): the spokesman collects the grievances (refusal text, guard file and line, the call it blocked), writes the FINAL CODE as OLD and NEW text into a .tmp brief file, and hands that file to a sector that applies it and runs the selftests; seat 1124 example: .tmp/s1124/final-code-lint.md carried three guard fixes in one sector. ROAD 1210: DONE via origin; quiet root: no ping; fence release dirs; read root PR before merge; 1213: new seat answers old seat's root asks. //why:SDK ROOT 1128c sat blocked on add_repo; I answered it by send_message //why:SDK ROOT idle with unpushed work, re-ordered with three items //why:sent PR 667 concrete steps instead of repeating //why:diagnosed ANR dialog fix for stuck SDK CI //why:seat 1130 landed idle predecessor branch itself //why:1130a approval line refusals were taken back into one allowed script //why:WKAppBot root 1201w answered eye placement fix in PR 224 quickly //why:will follow: merged PR 694 by pinned sha b5949e3 //why:child root idled six hours, archived and replaced //why:patrol found 1204g stopped with item six open //why:pages rerun handed to SDK root 1204s with evidence //why:seat 1209 merged PR 656 and 657 pinned //why:took back 1208f parity blocker and landed PR 658 //why:patrol found 1210i working, no blocker //why:idle root told to push before archive //why:root struggled with the twin count, I ruled it //why:hourly patrol found no change, one line report //why:idle root 1210k got the remaining orders //why:relay-raw-owner refused my thanks relay to 1212 //why:archived 1211a at 690K context, launched sonnet 1213a //why:merged SDK 918 by pinned sha after secret scans passed //why:took back 260 merge after classifier refused root 1213a //why:seat 1212 key lost, claude-r2 secret alive here instead //why:1213i handed post flip over at its limit today //why:1214a took over the 1213i post-twin handover branches",
+    "DECISION: GitHub Actions failure mail is the spokesman's to clear (owner 2026-11-28). WHEN: a GitHub mail reports a failed or cancelled workflow run in any repo the spokesman commands. HOW: read the run's jobs and the failed step log yourself (get_job_logs), fix the cause or hand it to the root that owns the repo, confirm the next run of that workflow is green, then delete the mail; where this seat has no mail access, say so in the report and leave the deletion to a seat that has it. WHY: an unread failure mail is a red nobody owns, and a mail kept after its fix buries the next real failure (seat 1128: a cancelled npm publish run hid an npm staged hold, cleared on the owner's npmjs.com approval). //why:failed MCP step log read and handed to dot owner",
+    "SPOKESMAN REFLEXES (quant seat 2026-09-28): (1) BUILD THE INSTRUMENT BEFORE THE THEORY: a leak or loss question is answered by a wk-logdb query, never by a root prose verdict; a report without per-row numbers is rejected. (2) READ ARM B SOURCE LINE BEFORE BELIEVING ANY A/B: replays run the LOCAL tree only and a version comparison is a feature switch on one source. (3) A HAIKU ROOT CANNOT RUN PYTHON: give measurements and self-test runs to foreground Agent sectors, give roots the commanding and gh/log reading. Send a stop report only once git status is clean. (4) wkroot -resume needs the FULL session UUID. (5) When grepping roots -json for alive roots, match the escaped repo path. (6) A haiku root awaiting authorization for pre-authorized work gets the order, not a question. (7) ROAD seat 1125: address the owner as 주인님, never 사장님, and never ask about a fix or improvement (RULE ONE; ordered scope is no owner decision): decide, do, report in past tense; an unjust block is collected by the spokesman himself and fixed through sectors, with the FINAL CODE written into a .tmp brief file and the sector building only the proto and the RED then GREEN selftest. (ROAD: read git status -sb before ending; TODOs: -howto) //why:unpushed merge commit caught by stop hook",
+    "RESULT: an owner UI complaint goes to the owning root with the spec doc lines named. WHEN: the owner says a WKAppBot window looks wrong or stale. HOW: run wkappbot skill read verify-tool-or-guard-synthetic-live-static, quote the spec lines (1203: Eye card still the old Kro card, wkappbot-sdk docs/APPBOT_EYE_GLOBAL.md 11-17) and ask the root for the file:line that builds it before any fix; a stale card is redesigned only after its builder line comes back (1203: old Kro card). WHY: a cloud VM cannot see his Windows screen, so the spec line is the only shared ground. //why:display merge decoupled from writer seat today"
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read wkroot",
+      "expect": "prints the wkroot usage core",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read spokesman-root-command-constitution",
+      "expect": "contains VERIFY EVERY ESCALATION",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill search spokesman",
+      "expect": "lists spokesman-root-command-constitution",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wk-intelligence-constitution",
+      "expect": "ARTICLE 1 -- PURPOSE (intelligence-governance constitution the spokesman commands under)",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read exec-console-binding-constitution",
+      "expect": "fated to its own console (exec constitution every launched child and tool must obey)",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read senior-letter-constitution",
+      "expect": "computable handoff constitution (the letter rules every child descent must pass)",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read family-settings-file-is-the-harness-gate-no-yolo-no-blanket-allow-no-permanent-approval",
+      "expect": "no yolo, no blanket allow (settings posture every family ROOT runs under)",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read proto-to-live-wiring",
+      "expect": "git mv promotion (the only way the spokesman lands a sector fix)",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read cdp-tab-sovereignty-no-cross-agent-interference",
+      "expect": "no cross-agent interference (webbot tab rule for every child that drives Chrome)",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read invoke-wk-emergency-edit-door",
+      "expect": "the door that repairs the guard refusing you (the spokesman route for an unjust block on itself or a commanded ROOT)",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wkappbot-build-verify-workflow",
+      "expect": "WKAppBot build + verify workflow",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read suggest-workflow",
+      "expect": "Suggest Workflow",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wk-gg-main-script",
+      "expect": "wk-gg-main-script",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read spokesman-hippo-advanced",
+      "expect": "ROOT STATUS",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read hippo-indexer-master",
+      "expect": "STORES AND WHO USES THEM",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-cmd",
+      "expect": "dispatch work through Agent.cmd when needed",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read root-wk-tool-delegation-gate",
+      "expect": "distinguish conduct from execution",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read wk-tool-sub-1s-response-time-mandate",
+      "expect": "SLOW-BLOCK TRACE REFLEX",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-brief-standard-template",
+      "expect": "the ten-part brief shape",
+      "prompt": null
+    },
+    {
+      "cmd": "echo origin: HQ/wkappbot-workflow/spokesman-root-command-constitution",
+      "expect": "origin: HQ/wkappbot-workflow/spokesman-root-command-constitution",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "spokesman",
+    "wkroot",
+    "root",
+    "sonnet",
+    "escalation",
+    "lease",
+    "token-efficiency",
+    "daebyeonin",
+    "대변인",
+    "대변인지휘",
+    "지휘스킬",
+    "지휘법",
+    "루트지휘",
+    "루트",
+    "섹터",
+    "섹터지휘",
+    "에스컬레이션",
+    "패트롤",
+    "순찰",
+    "하이쿠루트",
+    "반사수리",
+    "반사신경",
+    "스탑훅",
+    "대변인엠디",
+    "디센트",
+    "편지",
+    "인수인계",
+    "하산",
+    "대변인책임",
+    "새내기대변인",
+    "반사궤적",
+    "선배대변인",
+    "인수인계법",
+    "너의-반사궤적을-정리해서-지혜반사체가-어떻게-임무를-성공적으로-이끌고-생을-마무리하는지-성공스토리로-작성해서-md와-스킬로-남겨볼까=reflex-trajectory-success-story-wisdom-kernel-descent-skill-markdown",
+    "대변인-시작하시오=spokesman-start",
+    "1209-대변인=seat-1209-spokesman",
+    "1209-시작하시오=begin-seat-1209",
+    "남은-일-이어가기=continue-remaining-work",
+    "종합-보고-하시오=spokesman-report-outcomes-summary-order-status",
+    "닷앱도-문서-레포에서-일하는-중이니-인사하고-무슨-일을-했는지-묻고-체크해-주시오=greet-dot-app-in-docs-repo-ask-its-work-and-verify-it",
+    "아름다운-삼자-공조에-감동했어-캬캬캬캬=three-session-collaboration-duet-dot-spokesman-review-praise",
+    "역할에-맞게-닷앱-일은-닷에게-맡기세요-지금처럼=by-role-leave-dot-app-work-to-dot-spokesman-reviews-only",
+    "대변인-지휘-스킬에도-방법까지-지식화하세요=spokesman-command-skill-engrave-review-method-too"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-09-24T19:20:53.2795034Z",
+  "updated": "2026-12-14T11:36:47.814794Z",
+  "version": "1.923"
+}

@@ -1,0 +1,42 @@
+{
+  "id": "emergency9-guard-howto",
+  "app": "wkappbot-kih",
+  "title": "emergency9-guard-howto",
+  "title_ko": null,
+  "desc": "THE governing guard skill for tools/wkharness-guards-emergency9.ps1 (guard name: emergency9, E1-E9 destructive-command classes, E3-harness-self-destruct). Spec for what each class blocks and the E3 sandbox-exemption scope.",
+  "steps": [
+    "GUARD IDENTITY: this is the T2 howto for the emergency9 guard hub (tools/wkharness-guards-emergency9.ps1), which implements E1 through E9, nine classes of destructive-command interception, run inside Test-WkEmergency9. E3-harness-self-destruct is the class this skill's spec below concerns.;SPEC 2026-09-15, owner directive: E3-harness-self-destruct blocks any destroy-verb (rm/Remove-Item/mv/Move-Item/Rename-Item/ren/cp/Copy-Item/Clear-Content/truncate/del/erase/unlink) targeting a harness-critical path (tools/wkharness*.ps1, tools/Agent.*, a family settings/hooks/config file, .githooks/*, CLAUDE.md, HANDOFF.md). THIS CORE LIST NEVER GETS A RENAME/DELETE ESCAPE, by design -- a self-destruct guard whose own remedy can rename its protected files is not a guard.;EXEMPTION SCOPE, CORRECTED 2026-09-15 (superseding the first version of this spec, kept only for the two class definitions): the same two disposable-by-convention classes are checked before the WkE9ProtectedPathRx match -- (1) any path containing a .tmp/ segment, (2) a -proto or -probe suffixed filename of ANY extension. Test-WkE9SandboxExempt (module tools/emergency9-sandbox-exempt/Test-WkE9SandboxExempt.ps1) still classifies WHICH files are in this disposable class. BUT membership in the class no longer means an instant delete. TWO-STEP CONFIRMATION, SHIPPED 2026-09-15 (commit landing wkharness-guards-emergency9.ps1 + tools/emergency9-quarantine/Invoke-WkE9SandboxQuarantine.ps1): a first destroy-verb attempt on a disposable-class file that does NOT already end in the literal suffix -freedelete.txt is BLOCKED, and the file is RENAMED to <name>-freedelete.txt as a side effect, with the caller told the new name (message prefix [emergency9:E3-sandbox-quarantine]). A second attempt whose target path already ends in -freedelete.txt is allowed (ROAD seat 1210: before widening the suffix list, run git ls-files with the new pattern and list every live match with its caller count) through immediately, no further confirmation (IN FLIGHT seat 1210: outside .tmp the second delete was refused, because effects.js line 53 and Invoke-WkE9SandboxQuarantine.ps1 line 22 test the proto regex on the name with -freedelete.txt still attached; the fix strips that suffix before the test). VERIFIED LIVE 2026-09-15, full end-to-end: creating a real .tmp/*-probe.ps1 file, a first rm attempt renamed it and printed the BLOCKED message, a second rm against the -freedelete.txt path silently succeeded (file gone), and a control rm against tools/wkharness-guards.ps1 stayed pure hard-block with no rename (core list untouched by this feature). Self-test 7/7, both from .tmp and re-run from canonical. WHY: a single repeated command must never silently delete something even inside the disposable class -- the renamed marker forces a deliberate, DIFFERENT second command. Ambiguous targets (multi-file, unresolvable, not a destroy verb) get NO ACTION from this check and fall through to the OLDER Test-WkE9SandboxExempt behavior as a fail-safe.;WHY NOT THE REePLACE-BY-RENAME ALTERNATIVE (a first-attempt-renames-to-freedelete-suffix, second-attempt-frees pattern, considered and rejected same session): applying a rename-on-first-block escape to the CORE list would let the guard's own remedy rename away a harness-critical file, which is exactly the self-destruct act E3 exists to prevent -- if that pattern is ever built, scope it to NON-core candidates only, never as a substitute for the hard block on the core list.;IMPLEMENTATION: the hub dot-sources the module near its param block with -ErrorAction SilentlyContinue (an absent module fails toward the OLD narrower .ps1-only behavior, never toward no-check-at-all) and calls it via Get-Command-guarded invocation in place of the old .ps1-only proto/probe regex. Self-test: tools/emergency9-sandbox-exempt/Test-WkE9SandboxExempt-selftest.ps1, 6 cases (3 exempt, 2 core-still-blocked inversion controls, 1 empty-input) -- run it from the canonical path, never .tmp.;VERIFY BOTH DIRECTIONS LIVE: 'rm tools/wkharness-guards.ps1' must still print [emergency9:E3-harness-self-destruct] BLOCKED (path pattern alone triggers it, file need not exist); 'rm .tmp/anything' or 'rm anything-probe.ext' must pass through with no harness block message. //why:named scratch file deletes through the two step rename //why:emergency9 E3 quarantine confirmed: rename-to-freedelete-txt safety pattern-haiku //why:emergency9 E3 quarantine confirmed: rename-to-freedelete-txt safety pattern-haiku //why:named scratch file deletes through the two step rename-unknown //why:core list never gets rename escape, disposable class two step //why:promoted D5 proto deleted in two steps //why:named scratch file deletes through two step rename //why:sandbox suffix list widened with sonnet opus haiku digits //why:widened quarantine suffixes still keep the core list hard-blocked //why:caught thirteen live sonnet matches today //why:core list files cannot be deleted so escalate the six-file delete //why:second delete command targets the renamed freedelete path //why:proto removal uses the freedelete second step //why:haiku sector executed emergency9 sandbox quarantine guard read",
+    "RESULT (guard-probe 8/8, .tmp/sens/guard-probe.txt): E7 secret-exfil matches *** without the file carrying that literal (owner 2026-11-06: the public harness bake greps .githooks/lib/private-skill-markers.txt over every non-skill file). WHEN: any edit to the E7 regex in tools/wkharness-guards-emergency9.ps1. HOW: run wkappbot skill read verify-tool-or-guard-synthetic-live-static-howto, write the token as GH_PA[T] (same match), then live-fire Test-WkEmergency9 on the canonical copy and on the pre-change .bak copy with three command strings: *** plus curl must return E7-secret-exfil, *** alone and curl alone must not; evidence .tmp/sens/guard-probe.txt. WHY: a guard is judged by what it refuses, so equal verdicts on both copies prove the char class changed nothing.",
+    "DONE: CD-RULE judges cd and the chain operator only outside quotes (spokesman 1204 order 6, 2026-12-03; PR 554 aed246a, parity 109/109 with and without --against-ps1). WHEN: one wkappbot call carries a quoted --find with a semicolon and the word cd in it and is refused as a cd chain. HOW: run wkappbot skill read verify-tool-or-guard-synthetic-live-static-howto, then blank quoted spans before the CD-RULE regex in classes.js cdJudgedText and the ps1 line 206 the same way, keep the raw text for a bash -lc / sh -c / pwsh -Command wrapper, and prove it with corpus rows emergency9-s1204a1..a4 via parity.js --guard emergency9 with and without --against-ps1. WHY: a guard that reads quoted data as a command refuses the skill edits that record its own fixes."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read emergency9-guard-howto",
+      "expect": "shows GUARD IDENTITY, SPEC, EXEMPTION SCOPE",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill search emergency9 guard",
+      "expect": "lists emergency9-guard-howto",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot file grep Test-WkE9SandboxExempt --path tools/wkharness-guards-emergency9.ps1",
+      "expect": "shows the call site inside Test-WkEmergency9",
+      "prompt": null
+    },
+    {
+      "cmd": "echo origin: HQ/wkappbot-kih/emergency9-guard-howto",
+      "expect": "origin: HQ/wkappbot-kih/emergency9-guard-howto",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-09-14T16:57:28.2098362Z",
+  "updated": "2026-12-14T12:26:37.5028008Z",
+  "version": "1.34"
+}

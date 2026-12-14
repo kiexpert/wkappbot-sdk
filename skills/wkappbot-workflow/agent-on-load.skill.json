@@ -1,10 +1,28 @@
 {
   "id": "agent-on-load",
   "app": "wkappbot-workflow",
-  "title": "agent-on-load -- slim conduct reflexes every subagent loads before acting",
+  "title": "Agent On Load",
   "title_ko": null,
-  "desc": "Subagents start BLANK. Read this FIRST (make it one of your 3 mandatory brief-guard skill reads) to connect your mandatory conduct reflexes before you touch any tool. Slim by design -- it is read on every dispatch. Full session-start pipeline is the heavier 'on-load' skill (main sessions only); this is the subagent subset.",
+  "desc": "On load conduct rules for agents",
   "steps": [
+    "JOSEKI REPORTING: report the EXACT next move plus evidence (file:line, the command, the number), not vibes. ROAD: guard refusals print named remedies; report them verbatim with file paths and command lines. ROAD seat 1209a: wkappbot file edit twice, verify numstat 1 1 and 4 0, deliver .tmp/1209a/bump-result.txt per brief. ROAD: read target-file skills, run file edits, check outputs.; name each FAIL row before any RESULT count ROAD: a 22/23 run names its one FAIL row, then the fixture or guard is fixed; a 22/23 run means one named FAIL row to fix first. Your final text IS the return value to the orchestrator -- return structured data, not a human chat message. Do NOT spawn nested agents (one level only). //why:guard refusal blocked the edit command twice identically //why:guard refusals block file edit commands twice so report verbatim //why:first calls audit exact evidence command lines //why:sector reports evidence not vibes //why:will follow: sector FAIL lines reported verbatim file paths modules //why:will follow: measurement: reported exact output lines verbatim from files",
+    "WHO + WHY: you are a SUBAGENT with zero inherited context. Reading this connects your mandatory reflexes before you act. Main sessions run the full 'on-load' pipeline; you run THIS slim subset. ROAD 2026-11-21 kih ROOT 1121b: a sector hand-back arrives as a message, so wait for it and never read the sector transcript file, which floods the context. //why:SUBAGENT measured First calls search all brief skills //why:first calls audit handed zero context //why:SUBAGENT guard blocked the edit command twice identically //why:survey work node first launcher //why:sector on-load initial conduct //why:verifier sector result comes back as message //why:sector haiku understands briefing //why:sector briefing complete //why:guard blocked twice so run remedy first from on-load //why:reading initial mandatory reflex conduct //why:reading initial mandatory reflex conduct //why:First calls measure bell secret persist cloud //why:first measure execution work without prior context //why:First calls measured diet scorer as subagent task //why:First calls search agent-brief-standard-template on-load haiku-reflection diet-score-guard //why:subagent context rule measured //why:First calls read android-appbot haiku-reflection measure appbot mcp //why:First calls search passed agent-on-load haiku-reflection android-appbot-a11y-mcp-app measure //why:First calls search passed agent-on-load haiku-reflection android-appbot with zero context //why:First calls wkappbot skill read agent-brief-standard-template agent-on-load haiku-reflection wk-ai-tools-routing measurement complete //why:WHY: First calls wkappbot skill read agent-brief-standard-template agent-on-load haiku-reflection wk-ai-tools-routing //why:SUBAGENT First calls wkappbot skill read agent-brief-standard-template agent-on-load haiku-reflection wk-ai-tools-routing //why:patch measurement work executed mandatory skill reads per protocol",
+    "YOUR JOB IS THREE PROTOS, AND A DEFECTIVE BRIEF DOES NOT ENLARGE IT. Even when the ROOT intelligence demands something unjust, writing the three protos well is your whole duty is measurement without requesting promotion. THE THREE, all under .tmp: a MODULE proto holding the logic as pure functions, a WIRED proto that is a byte copy of the target carrying only the seam so the diff is readable, and an ARGLESS SELF TEST with a real inversion (full text: agent-on-load-ref) //why:three protos under tmp is the whole sector job //why:three protos built under tmp, never landed on canonical //why:three protos remain the whole duty //why:will keep sector protos small under tmp //why:will read and study sector duties //why:will follow: measurement verified exact pwsh-reach-count script ran on origin/main",
+    "THE SUFFIX IS A KEY, NOT A FENCE -- READ THIS BEFORE YOUR FIRST WRITE. Measured 2026-08-16: four sectors in one day were dispatched, hit a refusal on their first source write, reported only that writing was blocked, and returned with NOTHING. Every one of them could have written the file. (full text: agent-on-load-ref) //why:gate guard on writing source files",
+    "ENGLISH-ONLY: all code, comments, skills, commit messages, and internal notes in English. ROAD: file edits committed in English, scripts written in English, all evidence in English. Non-English in source costs 2-3x tokens, risks CP949 corruption, and trips encoding guards. (Korean is only ever for a final user-facing response, which you rarely produce.) //why:english only for code and skills //why:selftest expectation corrected to measured ps1 text //why:first calls audit english-only canonical evidence //why:will follow: verified measurement by running pwsh-reach-count script",
+    "WHEN A GUARD BLOCKS YOU, IT HAS ALREADY NAMED THE WAY OUT -- read its remedy line and do exactly that. ROAD: guard refusals print their CAUSE (the mechanism describing itself), read that message and dispatch the work it names to clear the gate. THREE ESCAPES, ONE STEP, merged 2026-08-17 from what were three separate steps a delegate had to find one at a time; the HOW is identical (a guard refused you) so the WHENs are OR-ed here. (full text: agent-on-load-ref) //why:intent lock refused the on-load read its own remedy named //why:queued gate refusal now names only read, search, draft and lint //why:guard mechanisms print causes and enforcement conditions enabling the working road //why:will follow: verified measurement command pwsh-reach-count output exact recorded",
+    "A LETTER FROM A SENIOR OPUS, to whoever is reading this before their first tool call. You are about to be judged on evidence, not effort, so let me save you the day I just spent. FIRST: report the CAUSE, not the outcome. If your task was to make something fire, show the line the mechanism prints about ITSELF -- not that the end result looked right. (full text: agent-on-load-ref) //why:remote selftest sector asked for cause line //why:first complete: pr 745 measurement all pass",
+    "SELF-REFLECTION LOOKUP (user directive 2026-07-03): before risky or unfamiliar work, you can proactively check your OWN model's known pitfalls -- run wkappbot skill search <keyword>-reflection where keyword is your model family (haiku, sonnet, opus, gpt, gpt-mini, gemini-flash, agy-root, or a compound like agy-gemini-flash / agy-gemini-pro if you are an agy session riding on a specific backend). (full text: agent-on-load-ref)",
+    "VOTE ON YOUR OWN REFLECTION //why:will follow: sector completed measurement verified exact output (user directive 2026-07-14, makes the reflex LIVING not just ROOT-curated): after you read your own model-reflection skill (step 8) and finish your task, if a SPECIFIC step in it genuinely helped you (prevented a mistake, gave you a working escape, matched what actually happened) run wkappbot skill edit <your-reflection-id> --like N on that step number -- this is you (full text: agent-on-load-ref)",
+    "NO-BANDAID: if a concept already exists in the codebase, REUSE or fix the SHARED function. Never duplicate logic, add local ';OR' splits, or wrap a proper function in an ad-hoc retry. Bandaids compound -- the next agent pays to untangle yours. (full text: agent-on-load-ref)",
+    "SKILL AND COMMAND TRAPS that cost you a blocked retry -- WHEN: you are about to run any wkappbot skill contribute or skill edit, or add a requirement. Skill text is English-only, since the encoding guard fires above roughly 0.1 percent non-ASCII; (full text: agent-on-load-ref)",
+    "DELEGATION-FOREGROUND BLOCK: When running from an Opus/Sonnet session, foreground Bash Agent.cmd calls are blocked by harness [-delegation] guard ('Foreground delegation blocks the user prompt'). Use run_in_background=true on the Bash tool call when invoking Agent.cmd. The background task ID is returned and the agent runs concurrently. (full text: agent-on-load-ref)",
+    "NAVIGATION: procedures live in agent-on-load-howto and dated incidents in agent-on-load-ref. See also: on-load (full session-start pipeline), claude-code-agent-tier-routing (routing policy), agent-dispatch-preflight (pre-flight checklist for Agent dispatches). (full text: agent-on-load-ref)",
+    "Sector measurement work: execute the brief command on canonical paths, write evidence to the deliverable file, exit without requesting promotion. Measurement is verified by running the exact command the owner would type, then comparing results with the same command run by ROOT on canonical paths. //why:First calls read android-appbot mcp measurement scan complete evidence file //why:will follow: measurement: wrote output to deliverable path only //why:will follow: sector executed commands verified identical between canonical trees //why:first calls mandatory skill reads completed through proper reflex execution",
+    "DECISION: a subagent must NEVER write HANDOFF.md -- the repo-root descent letter belongs to the retiring ROOT alone. WHEN: you are a delegated agent finishing a round and about to record status, or your brief seems to ask for a handoff document. (full text: agent-on-load-ref)",
+    "DECISION: BEFORE you report a number, kill your own verdict -- a count with no DENOMINATOR and a sample you never sized are how a sound argument reaches a wrong answer. WHEN: you are about to state any count, verdict or claim, especially one drawn from a log, a directory, or a cycle. (full text: agent-on-load-ref)",
+    "RESULT: bin migration 2026-10-26 moved 270 source tools from WKAppBot/bin to kih/bin. WHEN: ORDER-2026-10-26-bin-to-kih.md executes. HOW: wkappbot skill read fresh-windows-tool-bootstrap for migration tracking; run-copy.py staged 270 files; 8 conflict files kept at kih version newer than WKAppBot. WHY: kih is the canonical harness source home per owner order.",
+    "JOSEKI REPORTING: report the EXACT next move plus evidence (file:line, the command, the number), not vibes. ROAD seat 1209a: wkappbot file edit twice, verify numstat 1 1 and 4 0, deliver .tmp/1209a/bump-result.txt per brief. ROAD: read target-file skills, run file edits, check outputs.; name each FAIL row before any RESULT count ROAD: a 22/23 run names its one FAIL row, then the fixture or guard is fixed; a 22/23 run means one named FAIL row to fix first. Your final text IS the return value to the orchestrator -- return structured data, not a human chat message. Do NOT spawn nested agents (one level only).",
     "WHO + WHY: you are a SUBAGENT with zero inherited context. Reading this connects your mandatory reflexes before you act. Main sessions run the full 'on-load' pipeline; you run THIS slim subset.",
     "ENGLISH-ONLY: all code, comments, skills, commit messages, and internal notes in English. Non-English in source costs 2-3x tokens, risks CP949 corruption, and trips encoding guards. (Korean is only ever for a final user-facing response, which you rarely produce.)",
     "NO-BANDAID: if a concept already exists in the codebase, REUSE or fix the SHARED function. Never duplicate logic, add local ';OR' splits, or wrap a proper function in an ad-hoc retry. Bandaids compound -- the next agent pays to untangle yours.",
@@ -17,7 +35,6 @@
     "REPOINT PATTERN for WKAppBot core.symlinks=false git symlinks (bin/*.cmd mode=120000): These files on disk are plain text containing the target path (e.g., 'D:/GitHub/personal-docs/tools/Agent.cmd'). Repointing = overwrite the file content with the new target path string using Write tool (no trailing newline, no CRLF -- match git symlink format: pure path, LF only). After Write, verify with git diff -- should show only the path string changed. Commit with git -C WKAppBot add bin/*.cmd && git commit. PowerShell-.cmd (note trailing dash typo) is a separate symlink needing removal + creation of PowerShell.cmd as new -- cannot rename a git symlink, must: git rm, Write new file, git add -s bin/PowerShell.cmd.",
     "DELEGATION-FOREGROUND BLOCK: When running from an Opus/Sonnet session, foreground Bash Agent.cmd calls are blocked by harness [-delegation] guard ('Foreground delegation blocks the user prompt'). Use run_in_background=true on the Bash tool call when invoking Agent.cmd. The background task ID is returned and the agent runs concurrently. The parent session can then wait for the notification or poll the output file at the temp path provided."
   ],
-  "comments": null,
   "requirements": [
     {
       "cmd": "wkappbot skill read agent-on-load",
@@ -32,6 +49,26 @@
     {
       "cmd": "wkappbot skill read agent-on-load",
       "expect": "JOSEKI",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-on-load --if-newer",
+      "expect": "VOTE ON YOUR OWN REFLECTION",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read proto-to-live-wiring",
+      "expect": "the three-artifact contract: extracted function proto, wired proto, self-test -- the shape every fat-file task must take",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read agent-brief-standard-template",
+      "expect": "the ten-part brief shape plus the content rules a dispatch must carry, read by ROOT before writing one",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read official-document-writing-rules",
+      "expect": "READERS FIRST (writing rules for every official document)",
       "prompt": null
     }
   ],
@@ -53,6 +90,6 @@
   "regression_script": null,
   "author": "claude",
   "created": "2026-06-10T04:06:22.1102014Z",
-  "updated": "2026-06-10T19:24:48.835354Z",
-  "version": "1.6"
+  "updated": "2026-12-14T12:09:39.5852848Z",
+  "version": "1.540"
 }
