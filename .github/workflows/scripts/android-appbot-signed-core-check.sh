@@ -11,6 +11,8 @@ adb install -r "$apk"
 # a slow emulator boot can park an "isn't responding" dialog on top of the app: settle the launcher first, as every other emulator check does
 # shellcheck source=android-appbot-anr-guard.sh
 source "$(dirname "$0")/android-appbot-anr-guard.sh"
+# shellcheck source=android-appbot-guide-settings.sh
+source "$(dirname "$0")/android-appbot-guide-settings.sh"
 anr_guard_settle
 adb shell am start -W -n "$pkg/kr.kivilab.appbot.MainActivity"
 
@@ -57,9 +59,10 @@ for attempt in {1..12}; do
     adb shell am start -W -n "$pkg/kr.kivilab.appbot.MainActivity"
     continue
   fi
-  coords="$(location_for home_settings_button)"
-  if [[ -n "$coords" ]]; then
-    adb shell input tap $coords
+  if [[ -n "$(location_for home_advanced_toggle)" ]]; then
+    [[ -z "$(location_for home_settings_button)" ]] || { echo "FAIL: legacy toolbar Settings button is still shown"; exit 1; }
+    open_home_settings
+    guide_seek core_versions_text down
     settings_opened=1
     break
   fi
@@ -67,7 +70,7 @@ for attempt in {1..12}; do
 done
 if [[ "$settings_opened" != 1 ]]; then
   all_ids
-  echo "FAIL: normal WKAppBot home Settings button not visible"
+  echo "FAIL: normal WKAppBot Guide Advanced disclosure not visible"
   exit 1
 fi
 

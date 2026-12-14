@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material3.CardDefaults
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -30,6 +28,8 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -63,7 +63,10 @@ fun HomeScreen(
     updateLatestVersionName: String?,
     updateLastError: String?,
     onReviewConsent: () -> Unit,
-    onOpenSettings: () -> Unit,
+    advancedOpen: Boolean,
+    onAdvancedOpenChanged: (Boolean) -> Unit,
+    listState: LazyListState,
+    settingsItems: LazyListScope.() -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -74,21 +77,11 @@ fun HomeScreen(
                         Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall)
                     }
                 },
-                actions = {
-                    TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings_button")) {
-                        Text(stringResource(R.string.home_settings_button))
-                    }
-                },
             )
         },
     ) { padding ->
-        var advancedOpen by rememberSaveable { mutableStateOf(false) }
-        val listState = rememberLazyListState()
-        // Opening Advanced scrolls it into view: its rows must be composed for the setup scripts and the owner alike.
+        val scope = rememberCoroutineScope()
         val wizardShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !a11yEnabled
-        LaunchedEffect(advancedOpen, wizardShown) {
-            if (advancedOpen) listState.animateScrollToItem(advancedItemIndex(wizardShown))
-        }
         val pending = checklistRows.filter {
             !it.done && it.buttonLabel != null && !(wizardShown && (it.testTag == "checklist_button_1" || it.testTag == "checklist_button_2"))
         }
@@ -111,8 +104,14 @@ fun HomeScreen(
             }
             item {
                 TextButton(
-                    onClick = { advancedOpen = !advancedOpen },
-                    modifier = Modifier.fillMaxWidth().testTag("home_advanced_toggle"),
+                    onClick = {
+                        onAdvancedOpenChanged(!advancedOpen)
+                        if (!advancedOpen) scope.launch {
+                            // Scroll to the disclosure itself, which is already in the list while closed.
+                            listState.animateScrollToItem(advancedItemIndex(wizardShown) - 1)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("home_advanced_toggle").semantics { selected = advancedOpen },
                 ) {
                     Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
                 }
@@ -133,6 +132,7 @@ fun HomeScreen(
                         Text(stringResource(R.string.home_consent_review_button))
                     }
                 }
+                settingsItems(this)
                 item { VersionFooter(versionName, updateLatestVersionName, updateLastError) }
             }
         }

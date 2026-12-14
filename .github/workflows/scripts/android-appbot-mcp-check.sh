@@ -39,6 +39,8 @@ wake_and_unlock() {
 adb wait-for-device
 # shellcheck source=android-appbot-anr-guard.sh
 source "$(dirname "$0")/android-appbot-anr-guard.sh"
+# shellcheck source=android-appbot-guide-settings.sh
+source "$(dirname "$0")/android-appbot-guide-settings.sh"
 anr_guard_settle
 adb install -r "$APK"
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
@@ -157,12 +159,10 @@ scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1
 # rest of the script expects is restored.
 tap_home_switch() {
   if tap_by_resid "$1"; then return 0; fi
-  tap_scroll_required "home_advanced_toggle"
-  sleep 2
-  tap_scroll_required "$1"
+  guide_advanced_set true
+  guide_tap "$1" down
   sleep 1
-  tap_scroll_resid "home_advanced_toggle" || true
-  scroll_home_top
+  close_home_settings
 }
 # dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
 # there 2026-11-29 (spokesman relay) since this script and android-appbot-dex-window-check.sh had
@@ -319,6 +319,7 @@ python3 - <<'PY_WIZARD'
 import xml.etree.ElementTree as ET
 tags = {n.get("resource-id") for n in ET.parse("appbot-wizard-enabled.xml").iter("node")}
 assert "home_advanced_toggle" in tags, "AppBot Home not visible"
+assert "home_settings_button" not in tags, "Legacy Settings toolbar button still present"
 assert not any((tag or "").startswith("home_a11y_wizard_") for tag in tags), "Guide still visible after enable"
 PY_WIZARD
 echo "PASS: accessibility setup guide is gone once the service is enabled"
@@ -613,10 +614,11 @@ echo "PASS: 401 without token, 31 tools with token, /health ok and token-free"
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
 # Never print the temporary code, OAuth access/refresh tokens or browser redirect code.
-tap_by_resid_required "home_settings_button"
+open_home_settings
 sleep 1
 # Settings shows the guarded version autonomously. Compare it with both read-only
 # MCP version paths using the existing emulator connection; never start a new service.
+guide_seek core_versions_text down
 UI_CORE_VERSION=""
 for _ in $(seq 1 6); do
   adb shell uiautomator dump /sdcard/appbot-core-version-ui.xml >/dev/null
@@ -639,7 +641,7 @@ MCP_CLI_VERSION="$(mcp_tool wkappbot_cli '{"args":["version"]}')"
   echo "FAIL: Settings and authenticated MCP disagree about the running core"; exit 1;
 }
 echo "PASS: Settings, core_status, and guarded MCP version agree: $UI_CORE_VERSION"
-tap_by_resid_required "chatgpt_generate_code"
+guide_tap chatgpt_generate_code down
 sleep 1
 adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
 PAIRING_CODE="$(adb shell cat /sdcard/appbot-oauth-ui.xml | python3 -c '
@@ -655,7 +657,7 @@ for item in root.iter("node"):
 [ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
 APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
 unset PAIRING_CODE
-tap_by_resid_required "settings_back_button"
+close_home_settings
 echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
 
 # AppBot Eye floating overlay: grant SYSTEM_ALERT_WINDOW the same way other ungrantable-by-dialog
@@ -704,31 +706,12 @@ if [ "$EYE_SHOWING" != "True" ]; then
 fi
 echo "PASS: AppBot Eye overlay started after the Home toggle (SYSTEM_ALERT_WINDOW granted, no exception)"
 
-# Real product bug, found via this script's own earlier runs and fixed properly rather than
-# worked around: a single overlay window covering both the status line and the stop button
-# swallowed every tap anywhere on it, including the status line (nothing to click there) --
-# on the owner's own phone this would have blocked his own taps on whatever sits underneath,
-# the same way it blocked home_settings_button here. EyeOverlayService now splits the overlay
-# into two separate windows: the status line carries FLAG_NOT_TOUCHABLE (every tap passes
-# straight through it), and only the small, separate stop-button window is actually touchable.
-# Proof: leave the overlay ON (do not toggle it off first) and tap Home's own Settings button
-# straight through it -- landing on Settings is the proof that only the stop button's own small
-# footprint is touchable now, not the whole overlay. tap_by_resid itself performs the tap, so the
-# same call that confirms arrival on Settings (finding settings_back_button) also navigates back
-# to Home, leaving the rest of this script exactly where it expects to start.
-tap_by_resid_required "home_settings_button"
-FOUND_SETTINGS_WITH_OVERLAY_ON=""
-for i in $(seq 1 5); do
-  if tap_by_resid "settings_back_button"; then
-    FOUND_SETTINGS_WITH_OVERLAY_ON=1
-    break
-  fi
-  sleep 1
-done
-[ -n "$FOUND_SETTINGS_WITH_OVERLAY_ON" ] || { echo "FAIL: tapping home_settings_button with the Eye overlay on did not reach the Settings screen (still touch-blocked)"; exit 1; }
-echo "PASS: tapped through the Eye overlay to reach Settings (only the stop button's own footprint is touchable now)"
-curl -s -m 2 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer stopped unexpectedly -- the tap likely landed on the overlay's stop button instead of passing through"; exit 1; }
-echo "PASS: McpServer is still running -- the tap passed through the overlay, it did not hit the stop button"
+# Inline settings remain usable while Eye is running. This location no longer overlaps
+# the top-right Eye status window, so do not claim a physical pass-through proof here.
+open_home_settings
+close_home_settings
+curl -s -m 2 http://127.0.0.1:8765/health >/dev/null
+echo "PASS: Guide settings opened and closed while Eye and MCP stayed active"
 
 # The overlay's own "tap to stop" button is a direct, 3-line OnClickListener that sends
 # McpServer's own ACTION_STOP Intent -- the exact same stop path already proven via the MCP
@@ -772,33 +755,10 @@ set +e
 adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_ad_fixture_mode true
 sleep 1
 # settings_skip_ad_switch lives on the Settings screen; navigate there first if Home is showing.
-# Real failure, PR 667's own run 46259644942: waiting longer never helped (still not found after
-# 5 retries over ~20s) -- not a transition-timing issue. The Settings screen is a LazyColumn, which
-# never composes an item outside its viewport; the new Automations card (with the skip-ad switch)
-# sits below the fold on a 2400px-tall screen once Connection info + token + session cards are
-# above it, so uiautomator's dump genuinely never contains it until the list is scrolled. Swipe up
-# (scrolls content down) between retries instead of just waiting.
-if ! tap_by_resid "settings_skip_ad_switch"; then
-  tap_by_resid_required "home_settings_button"
-  sleep 1
-  FOUND_SKIP_AD_SWITCH=""
-  for i in $(seq 1 6); do
-    if tap_by_resid "settings_skip_ad_switch"; then
-      FOUND_SKIP_AD_SWITCH=1
-      break
-    fi
-    adb shell input swipe 540 2100 540 500 300
-    sleep 1
-  done
-  if [ -z "$FOUND_SKIP_AD_SWITCH" ]; then
-    echo "FAIL: settings_skip_ad_switch not found on Settings screen even after scrolling -- diagnostics follow"
-    echo "--- resource-ids present in the last dump ---"
-    grep -o 'resource-id="[^"]*"' ui.xml | sort -u
-    echo "--- end resource-ids ---"
-    exit 1
-  fi
-  tap_by_resid_required "settings_back_button"
-fi
+# The ad switch is part of the same inline disclosure.
+open_home_settings
+guide_tap settings_skip_ad_switch down
+close_home_settings
 sleep 1
 # Real failure, PR 667's own run 46261076351: measuring from the `am start` command itself
 # included Activity cold-launch overhead (2493ms total) having nothing to do with how fast
@@ -927,15 +887,9 @@ sleep 1
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
 # An earlier (advisory) proof can leave the app on another screen: one Back returns to Home.
-tap_by_resid "home_settings_button" || { adb shell input keyevent KEYCODE_BACK; sleep 1; tap_by_resid_required "home_settings_button"; }
+open_home_settings
 sleep 1
-FOUND_ADD_FIELD=""
-for i in $(seq 1 7); do
-  if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; break; fi
-  adb shell input swipe 540 2100 540 500 300
-  sleep 1
-done
-[ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
+guide_tap settings_add_token_field down
 # The token is written with commit() (synchronous), so a miss here means the UI taps did not take (the red run 48963651134 of PR 870: focus on MainActivity,
 # no crash, no token). The same run steps passed on main's run 48955524190. Type + tap is retried up to 3 times, each followed by a 6 s poll of the prefs.
 TOKEN2=""
@@ -990,7 +944,7 @@ notify_smoke() {
   APPBOT_TEST_SENDER="$TOKEN" APPBOT_TEST_RECEIVER="$TOKEN2" python3 android-appbot/scripts/ai-notification-smoke.py "$@"
 }
 notify_smoke
-tap_by_resid_required "settings_ai_notifications_button"
+guide_tap settings_ai_notifications_button up
 notify_smoke ui-ready
 tap_by_resid_required "ai_notification_recipient"
 tap_if_present "proof-second · 수신 가능" || { echo "FAIL: paired receiver not selectable in Settings"; exit 1; }
@@ -1040,12 +994,9 @@ done
 
 PAIRING_BEFORE="$(notify_smoke pairing-id)"
 tap_by_resid_required "ai_notification_back"
-ROTATE_FOUND=""
-for i in $(seq 1 12); do
-  if tap_by_resid "token_rotate_proof-second"; then ROTATE_FOUND=1; break; fi
-  adb shell input swipe 540 1570 540 850 280
-done
-[ -n "$ROTATE_FOUND" ] || { echo "FAIL: named credential rotation control not visible"; exit 1; }
+guide_seek home_advanced_toggle up
+[[ "$GUIDE_HIT" == "true "* ]] || { echo "FAIL: Guide did not preserve expanded settings after AI notifications"; exit 1; }
+guide_tap token_rotate_proof-second down
 CONFIRM_FOUND=""
 for i in $(seq 1 6); do
   if tap_by_resid "token_rotate_confirm_proof-second"; then CONFIRM_FOUND=1; break; fi
@@ -1171,7 +1122,7 @@ done
 [ "$UPDATE_BUTTON_ENABLED" = "true" ] || { echo "FAIL: manual reinstall should be enabled even with no newer release, enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
 echo "PASS: settings_update_install_button permits deliberate reinstall of the latest version"
 
-tap_by_resid_required "settings_back_button"
+close_home_settings
 sleep 1
 
 # Public remote connectivity is served by the fixed Cloudflare Worker + owner-initiated
@@ -1286,7 +1237,7 @@ with open(sys.argv[1], "w") as f:
 MCPJSON
 adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/mcp.json" --ez debug_update_metadata_only true
 dismiss_anr_and_relaunch
-tap_by_resid_required "home_settings_button"
+open_home_settings
 ENABLED=""
 for i in $(seq 1 9); do
   if tap_by_resid "settings_mcp_update_switch"; then ENABLED=1; break; fi
@@ -1405,25 +1356,9 @@ sleep 2
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
-# Confirm the transition before scrolling: a tap can be delivered while Home is still settling.
+# The update check must start from the inline settings, not an open installer.
 ensure_app_focus || exit 1
-ON_UPDATE_SETTINGS=""
-for _ in $(seq 1 6); do
-  adb shell rm -f /sdcard/appbot-update-settings.xml
-  if adb shell uiautomator dump /sdcard/appbot-update-settings.xml >/dev/null 2>&1 &&
-     adb pull /sdcard/appbot-update-settings.xml ui.xml >/dev/null 2>&1 &&
-     grep -q 'resource-id="settings_back_button"' ui.xml; then
-    ON_UPDATE_SETTINGS=1
-    break
-  fi
-  if grep -q 'resource-id="home_settings_button"' ui.xml; then
-    tap_by_resid "home_settings_button" || true
-  else
-    adb shell input swipe 540 2060 540 660 300
-  fi
-  sleep 1
-done
-[ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not reach app Settings after canceling the installer"; exit 1; }
+open_home_settings
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
 BUTTON_ENABLED_AFTER_CHECK=""

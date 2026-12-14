@@ -2,26 +2,22 @@ package kr.kivilab.appbot.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -55,10 +51,8 @@ data class SessionUi(
     val lastToolCallAtEpochMs: Long?,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SettingsScreen(
-    onBack: () -> Unit,
+internal fun LazyListScope.appSettingsItems(
+    onClose: () -> Unit,
     onOpenAiNotifications: () -> Unit,
     chatGptPairingCode: String?,
     chatGptPairingSeconds: Long,
@@ -91,62 +85,52 @@ fun SettingsScreen(
     mcpInstallEnabled: Boolean,
     onMcpInstallChanged: (Boolean) -> Unit,
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
-                actions = {
-                    TextButton(onClick = onOpenAiNotifications, modifier = Modifier.testTag("settings_ai_notifications_button")) {
-                        Text(stringResource(R.string.ai_notify_title))
-                    }
-                },
-                navigationIcon = {
-                    TextButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
-                        Text(stringResource(R.string.settings_back))
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+    item("inline_settings_header") {
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag("settings_inline_start"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            item { ConnectionInfoCard(endpoint, eventsEndpoint) }
-            item { CoreCard() }
-            item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
-            item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
-            item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
-            items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken, onRotateToken) }
-            item { AddTokenCard(onAddToken) }
-            item { Text(stringResource(R.string.settings_sessions_title), style = MaterialTheme.typography.titleMedium) }
-            if (sessions.isEmpty()) {
-                item { Text(stringResource(R.string.settings_sessions_empty), style = MaterialTheme.typography.bodySmall) }
-            } else {
-                items(sessions) { SessionCard(it) }
-            }
-            item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
-            item {
-                VideoAdCard(
-                    skipEnabled = skipAdEnabled,
-                    skipPressCount = skipAdPressCount,
-                    onSkipToggle = onSkipAdToggle,
-                )
-            }
-            item {
-                UpdateCard(
-                    installedVersionCode = installedVersionCode,
-                    latestVersionCode = latestVersionCode,
-                    installPhase = updateInstallPhase,
-                    downloadPercent = updateDownloadPercent,
-                    errorText = updateErrorText,
-                    onInstall = onInstallUpdate,
-                    onRecheck = onRecheckUpdate,
-                    mcpInstallEnabled = mcpInstallEnabled,
-                    onMcpInstallChanged = onMcpInstallChanged,
-                )
+            Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.titleMedium)
+            TextButton(onClick = onClose, modifier = Modifier.testTag("settings_back_button")) {
+                Text(stringResource(R.string.home_advanced_close))
             }
         }
+    }
+    item {
+        TextButton(onClick = onOpenAiNotifications, modifier = Modifier.testTag("settings_ai_notifications_button")) {
+            Text(stringResource(R.string.ai_notify_title))
+        }
+    }
+    item { Text(stringResource(R.string.settings_automations_title), style = MaterialTheme.typography.titleMedium) }
+    item {
+        VideoAdCard(skipEnabled = skipAdEnabled, skipPressCount = skipAdPressCount, onSkipToggle = onSkipAdToggle)
+    }
+    item {
+        UpdateCard(
+            installedVersionCode = installedVersionCode,
+            latestVersionCode = latestVersionCode,
+            installPhase = updateInstallPhase,
+            downloadPercent = updateDownloadPercent,
+            errorText = updateErrorText,
+            onInstall = onInstallUpdate,
+            onRecheck = onRecheckUpdate,
+            mcpInstallEnabled = mcpInstallEnabled,
+            onMcpInstallChanged = onMcpInstallChanged,
+        )
+    }
+    item { ConnectionInfoCard(endpoint, eventsEndpoint) }
+    item { CoreCard() }
+    item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
+    item { DeviceBridgeCard(deviceBridgeEnabled, deviceBridgeState, deviceBridgeId, deviceBridgeError, onDeviceBridgeToggle, onCopyDeviceBridgeKey) }
+    item { Text(stringResource(R.string.settings_tokens_title), style = MaterialTheme.typography.titleMedium) }
+    items(tokens) { TokenCard(it, canRevoke = tokens.size > 1, onCopyToken, onRevokeToken, onRotateToken) }
+    item { AddTokenCard(onAddToken) }
+    item { Text(stringResource(R.string.settings_sessions_title), style = MaterialTheme.typography.titleMedium) }
+    if (sessions.isEmpty()) {
+        item { Text(stringResource(R.string.settings_sessions_empty), style = MaterialTheme.typography.bodySmall) }
+    } else {
+        items(sessions) { SessionCard(it) }
     }
 }
 
