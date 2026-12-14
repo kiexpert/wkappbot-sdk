@@ -18,6 +18,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+if "APPBOT_TEST_SENDER" not in os.environ or "APPBOT_TEST_RECEIVER" not in os.environ:
+    # The changed-script self-test runs every script bare; this one needs the emulator fixture that
+    # .github/workflows/scripts/android-appbot-mcp-check.sh starts, and it always sets both variables.
+    print("Scope: syntax only here; android-appbot-mcp-check.sh runs this against a disposable emulator fixture.")
+    sys.exit(0)
 A = os.environ["APPBOT_TEST_SENDER"]
 B = os.environ["APPBOT_TEST_RECEIVER"]
 assert A != B, "Use distinct named pairings"
