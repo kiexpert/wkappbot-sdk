@@ -19,14 +19,19 @@ Use a dedicated, initialized test repository with default branch `main`; protect
 Never enable the classic OAuth App `repo` scope, bundle a client secret or app private key,
 or ask an owner to paste a PAT, token, or temporary code into MCP or chat.
 
-Once the maintainers have approved and verified the app, pass these non-secret values
-to the existing signed Owner Git release job:
+Once the maintainers have approved and verified the app, configure these non-secret
+GitHub Actions repository variables for the signed Owner Git release job:
 
-- `-PwkGitHubOwnerSignIn=true`
-- `-PwkGitHubOwnerClientId=...` (public GitHub App client ID)
-- `-PwkGitHubOwnerAppId=...` (numeric GitHub App ID)
-- `-PwkGitHubOwnerInstallationId=...` (numeric selected-repositories installation ID)
-- `-PwkGitHubOwnerRepositoryIds=...` (comma-separated approved immutable test repository IDs)
+| Variable | Value |
+| --- | --- |
+| `WK_GITHUB_OWNER_CLIENT_ID` | Public GitHub App client ID |
+| `WK_GITHUB_OWNER_APP_ID` | Numeric GitHub App ID |
+| `WK_GITHUB_OWNER_INSTALLATION_ID` | Numeric selected-repositories installation ID |
+| `WK_GITHUB_OWNER_REPOSITORY_IDS` | Comma-separated approved immutable test repository IDs |
+| `WK_GITHUB_OWNER_SIGN_IN` | Set to `true` last, after live provider verification |
+
+Without the last setting, the signed APK is unchanged. With it enabled, Gradle rejects
+missing or malformed identifiers rather than producing a silently unprovisioned APK.
 
 GitHub's [device flow](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
 does not need a client secret; the phone opens the official browser authorization URL.
