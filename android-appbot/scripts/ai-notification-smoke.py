@@ -28,17 +28,29 @@ B = os.environ["APPBOT_TEST_RECEIVER"]
 assert A != B, "Use distinct named pairings"
 
 
-def rpc(token, method, params=None):
+def post(token, method, params=None, session=None):
     payload = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}}
-    req = urllib.request.Request(f"{BASE}/mcp", json.dumps(payload).encode(), {
-        "Authorization": "Bearer " + token, "Content-Type": "application/json",
-    })
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if session:
+        headers["Mcp-Session-Id"] = session
+    req = urllib.request.Request(f"{BASE}/mcp", json.dumps(payload).encode(), headers)
     with OPENER.open(req, timeout=8) as resp:
-        return json.load(resp)["result"]
+        return resp.headers.get("Mcp-Session-Id"), json.load(resp)["result"]
 
 
-def tool(token, name, **args):
-    r = rpc(token, "tools/call", {"name": name, "arguments": args})
+def rpc(token, method, params=None, session=None):
+    return post(token, method, params, session)[1]
+
+
+def open_session(token):
+    session, _ = post(token, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                            "clientInfo": {"name": "ai-notification-smoke", "version": "1"}})
+    assert session, "initialize returned no Mcp-Session-Id"
+    return session
+
+
+def tool(token, name, session=None, **args):
+    r = rpc(token, "tools/call", {"name": name, "arguments": args}, session)
     return json.loads(r["content"][0]["text"])
 
 
@@ -134,3 +146,21 @@ assert via_cli(B, "ack", fan["messageId"], "smoke-two")["state"] == "delivered"
 assert not tool(B, "ai_notification_receive", subscriber="smoke-two")["messages"]
 assert tool(B, "ai_notification_receive", subscriber="bad name")["error"] == "invalid_subscriber"
 print("PASS: subscribers sharing one pairing each receive and acknowledge")
+
+# One MCP session holds a name while it receives; another session is told so instead of splitting its messages.
+s1, s2 = open_session(B), open_session(B)
+assert tool(B, "ai_notification_receive", s1, subscriber="smoke-held")["ok"]
+clash = tool(B, "ai_notification_receive", s2, subscriber="smoke-held")
+assert clash["error"] == "subscriber_in_use" and 1 <= clash["retryAfterSeconds"] <= 45, clash
+assert tool(B, "ai_notification_receive", s1, subscriber="smoke-held")["ok"]
+listed = next(p for p in tool(A, "ai_recipients")["recipients"] if p["recipientId"] == args["recipientId"])
+assert {"smoke-one", "smoke-two", "smoke-held"} <= {s["name"] for s in listed["subscribers"]}, listed
+# A sender can address one of those subscribers; nobody else on the pairing gets it.
+assert tool(A, "ai_notification_send", recipientId=args["recipientId"], text="fixture typo",
+            requestId=str(uuid.uuid4()), subscriber="smoke-nobody")["error"] == "unknown_subscriber"
+direct = tool(A, "ai_notification_send", recipientId=args["recipientId"], text="fixture direct",
+              requestId=str(uuid.uuid4()), subscriber="smoke-two")
+assert not tool(B, "ai_notification_receive", subscriber="smoke-one")["messages"]
+assert [m["messageId"] for m in tool(B, "ai_notification_receive", subscriber="smoke-two")["messages"]] == [direct["messageId"]]
+assert tool(B, "ai_notification_ack", messageId=direct["messageId"], subscriber="smoke-two")["state"] == "delivered"
+print("PASS: a subscriber name is held by one session, and a sender can address one subscriber")

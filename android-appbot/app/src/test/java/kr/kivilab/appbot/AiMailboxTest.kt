@@ -253,9 +253,12 @@ class AiMailboxTest {
                         when (rnd.nextInt(8)) {
                             0 -> shared.sync(names.shuffled(rnd).take(1 + rnd.nextInt(names.size)))
                             1 -> listOf(null, "duet", "spokesman")[rnd.nextInt(3)].let { sub ->
-                                shared.receive(me, subscriber = sub).forEach { if (rnd.nextBoolean()) shared.ack(me, it.id, subscriber = sub) }
+                                val session = "w$worker".takeIf { rnd.nextBoolean() }
+                                shared.inbox(me, session, sub).notes.forEach {
+                                    if (rnd.nextBoolean()) shared.ack(me, it.id, session, sub) }
                             }
-                            2 -> shared.send(me, to, "w$worker s$step", "w${worker}s$step")
+                            2 -> shared.send(me, to, "w$worker s$step", "w${worker}s$step",
+                                listOf(null, "duet")[rnd.nextInt(2)])
                             3 -> shared.send(null, to, "owner $step", "o${worker}s$step")
                             4 -> shared.peers(me).let { list -> check(list.count { it.self } <= 1) }
                             5 -> shared.status(me, java.util.UUID.randomUUID().toString())
@@ -305,17 +308,62 @@ class AiMailboxTest {
         assertEquals(listOf(waiting, fresh), box.receive("shared", subscriber = "late").map { it.id })
     }
 
-    @Test fun subscribersPerPairingStayBounded() {
+    @Test fun subscribersPerPairingStayBoundedAndOnlyIdleNamesAreDropped() {
         val shared = peer("shared")
         peer("dot")
-        box.receive("shared", subscriber = "first")
-        repeat(8) { now += 1; box.receive("shared", subscriber = "other$it") }
-        val id = box.send("dot", shared, "after eviction", "e1").id!!
-        box.receive("shared", subscriber = "other7")
-        box.ack("shared", id, subscriber = "other7")
+        repeat(8) { now += 1; box.receive("shared", subscriber = "ai$it") }
+        // All eight are inside their lease: a ninth name is refused, nobody is silently pushed out.
+        val full = box.inbox("shared", subscriber = "ninth")
+        assertEquals("too_many_subscribers", full.error)
+        assertTrue(full.retryAfterSeconds in 1..45)
+        now += AiMailbox.LEASE_MS
+        box.receive("shared", subscriber = "ai7")
         now += 1
-        // "first" was the least recently seen of nine and was dropped, so it rejoins after the ack.
-        assertTrue(box.receive("shared", subscriber = "first").isEmpty())
-        assertEquals("not_found", box.ack("shared", id, subscriber = "first").state)
+        assertNull(box.inbox("shared", subscriber = "ninth").error) // the quietest idle name made room
+        assertEquals(8, box.peers().single { it.id == shared }.subscribers.size)
+        assertFalse(box.peers().single { it.id == shared }.subscribers.any { it.name == "ai0" })
+    }
+
+    @Test fun aNameInUseByAnotherSessionIsRefusedUntilItsHolderGoesQuiet() {
+        val shared = peer("shared")
+        peer("dot")
+        val id = box.send("dot", shared, "hi", "c1").id!!
+        assertEquals(listOf(id), box.inbox("shared", "duet-session", "duet").notes.map { it.id })
+        now += 10_000
+        val clash = box.inbox("shared", "other-session", "duet")
+        assertEquals("subscriber_in_use", clash.error)
+        assertEquals(35, clash.retryAfterSeconds)
+        assertTrue(clash.notes.isEmpty())
+        assertEquals("subscriber_in_use", box.ack("shared", id, "other-session", "duet").state)
+        assertEquals("subscriber_in_use", box.inbox("shared", null, "duet").error) // no session can't take it either
+        // The holder itself carries on, and a different name on the same pairing is free.
+        assertNull(box.inbox("shared", "duet-session", "duet").error)
+        assertNull(box.inbox("shared", "other-session", "spokesman").error)
+        assertEquals("delivered", box.ack("shared", id, "duet-session", "duet").state)
+        // After one quiet lease the name can move, e.g. when the same AI reconnects with a new session.
+        now += AiMailbox.LEASE_MS
+        assertNull(box.inbox("shared", "new-session", "duet").error)
+        assertEquals("subscriber_in_use", box.inbox("shared", "duet-session", "duet").error)
+    }
+
+    @Test fun aSenderCanAddressOneSubscriberOfASharedPairing() {
+        val shared = peer("shared", "Default")
+        peer("dot", "Dot")
+        box.receive("shared", "s1", "duet")
+        box.receive("shared", "s2", "spokesman")
+        assertEquals(listOf("duet", "spokesman"), box.peers().single { it.id == shared }.subscribers.map { it.name })
+        assertTrue(box.peers().single { it.id == shared }.subscribers.all { it.listening })
+        assertEquals("unknown_subscriber", box.send("dot", shared, "typo", "t0", "duett").state)
+        val id = box.send("dot", shared, "only you", "t1", "duet").id!!
+        assertEquals("request_id_reused", box.send("dot", shared, "only you", "t1", "spokesman").state)
+        assertEquals("queued", box.send("dot", shared, "only you", "t1", "duet").state) // exact retry
+        assertTrue(box.receive("shared", "s2", "spokesman").isEmpty())
+        assertTrue(box.receive("shared").isEmpty()) // an unnamed reader does not see it either
+        assertEquals("not_found", box.ack("shared", id).state)
+        assertEquals(listOf(id), box.receive("shared", "s1", "duet").map { it.id })
+        assertEquals("delivered", box.ack("shared", id, "s1", "duet").state)
+        assertEquals("delivered", box.status("dot", id).state)
+        now += AiMailbox.LEASE_MS
+        assertFalse(box.peers().single { it.id == shared }.subscribers.single { it.name == "duet" }.listening)
     }
 }

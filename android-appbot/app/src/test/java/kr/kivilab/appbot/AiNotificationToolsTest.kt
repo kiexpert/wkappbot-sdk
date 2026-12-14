@@ -21,10 +21,12 @@ class AiNotificationToolsTest {
         assertTrue(text.contains("fromId"))
         assertTrue(text.contains("isSelf"))
         assertTrue(text.contains("new unique requestId"))
+        assertTrue(text.contains("subscriber_in_use"))
+        assertTrue(text.contains("subscribers lists"))
     }
 
     @Test fun receiveAndAckTakeAnOptionalSubscriberName() {
-        for (name in listOf("ai_notification_receive", "ai_notification_ack")) {
+        for (name in listOf("ai_notification_receive", "ai_notification_ack", "ai_notification_send")) {
             val tool = (0 until tools.length()).map { tools.getJSONObject(it) }.single { it.getString("name") == name }
             val input = tool.getJSONObject("inputSchema")
             val required = input.getJSONArray("required").let { r -> (0 until r.length()).map(r::getString) }
