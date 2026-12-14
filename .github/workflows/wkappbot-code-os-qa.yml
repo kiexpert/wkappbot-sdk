@@ -56,6 +56,7 @@ on:
     paths:
       - .github/workflows/wkappbot-code-os-qa.yml
       - scripts/qa/wkappbot-code-e2e.mjs
+      - scripts/qa/wkappbot-code-hooks-first.mjs
       - scripts/qa/ai-cli-cases.sh
       - scripts/win-python-store-stub.ps1
   # Re-run after every publish of the package, and daily, so a registry release is QA'd on every OS.
@@ -213,8 +214,11 @@ jobs:
             if [ "$(printf '%s\n0.3.13\n' "$v" | sort -V | head -1)" != 0.3.13 ]; then EXTRA="--no-bin"; fi
             echo "windows install of $v: ${EXTRA:-with the core (win-x64 acquire from the SDK release)}"
           fi
+          t0=$SECONDS
           wkappbot-code install $EXTRA 2>&1 | tee "$RUNNER_TEMP/install.log"; rc=${PIPESTATUS[0]}
-          echo "install rc=$rc"; exit $rc
+          echo "install rc=$rc in $((SECONDS - t0)) s"
+          echo "- ${{ matrix.leg }}: \`wkappbot-code install\` took $((SECONDS - t0)) s (rc $rc)" >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
 
       - name: Was the install failure the network? (5xx / unreachable downloads respawn the leg)
         if: failure() && env.NET_DOWN != '1' && (steps.npmi.outcome == 'failure' || steps.inst.outcome == 'failure')
@@ -445,6 +449,67 @@ jobs:
 
   # Proof of the respawn road (branches qa/respawn-a-* and qa/respawn-b-* only): the REAL resolver and the REAL gate
   # judge linux-x64 from this run's results, exactly as npm-publish-wkappbot-code does before a publish.
+  # HOOKS FIRST (owner 2026-12-14: "하네스 훅설정을 맨먼저 해야겠구만? 중간에 작업중단해도 작동하게"). On a slow office PC
+  # the full install ran for hours; stopping it and running `install --no-npm` still did not lay the hooks down. This
+  # job replays that road on a fresh HOME: a full install stopped at the npm stage, `doctor` as the next command, then
+  # `install --no-npm`, which must finish within the budget without waiting for the background setup and leave
+  # ~/.claude/settings.json running the harness hooks (scripts/qa/wkappbot-code-hooks-first.mjs).
+  hooks-first:
+    needs: plan
+    if: inputs.leg == '' && inputs.skip_install != '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, leg: linux-x64, plat: linux-x64 }
+          - { os: windows-latest, leg: win-x64, plat: win32-x64 }
+    runs-on: ${{ matrix.os }}
+    name: hooks first after a stopped install (${{ matrix.leg }})
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/qa
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fresh HOME and npm prefix
+        run: |
+          set -eu
+          H="$RUNNER_TEMP/home"; P="$RUNNER_TEMP/prefix"; mkdir -p "$H" "$P"
+          { echo "HOME=$H"; echo "USERPROFILE=$H"; echo "XDG_CONFIG_HOME=$H/.config"; echo "npm_config_prefix=$P"; } >> "$GITHUB_ENV"
+          if [ "$RUNNER_OS" = Windows ]; then echo "$P" >> "$GITHUB_PATH"; else echo "$P/bin" >> "$GITHUB_PATH"; fi
+          echo "$H/.local/bin" >> "$GITHUB_PATH"
+          git config --global user.email qa@example.invalid; git config --global user.name qa
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        if: inputs.tgz_artifact != '' && inputs.tgz_run_id == ''
+        with:
+          name: ${{ inputs.tgz_artifact }}
+          path: ${{ runner.temp }}/tgz
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        if: inputs.tgz_artifact != '' && inputs.tgz_run_id != ''
+        with:
+          name: ${{ inputs.tgz_artifact }}
+          path: ${{ runner.temp }}/tgz
+          run-id: ${{ inputs.tgz_run_id }}
+          github-token: ${{ github.token }}
+      - name: npm i -g wkappbot-code (packed tgz before publish, else the registry)
+        run: |
+          set -eu
+          src=wkappbot-code; core=""
+          if [ -n "${{ inputs.tgz_artifact }}" ]; then
+            src="$(ls "$RUNNER_TEMP"/tgz/*.tgz | head -1)"
+            core="$(ls "$RUNNER_TEMP"/tgz/core/wkappbot-core-${{ matrix.plat }}-*.tgz 2>/dev/null | head -1 || true)"
+          fi
+          npm i -g "$src" $core
+          npm ls -g --depth=0 | grep -F wkappbot-code@
+      - name: A stopped install, then install --no-npm must lay the hooks down first, and the prompt hook must stay fast on a long session
+        run: node scripts/qa/wkappbot-code-hooks-first.mjs --budget 300 --hook-budget 3 --summary "$GITHUB_STEP_SUMMARY"
+
   gate-proof:
     needs: qa
     if: always() && (startsWith(github.ref_name, 'qa/respawn-a-') || startsWith(github.ref_name, 'qa/respawn-b-')) && inputs.leg == ''
