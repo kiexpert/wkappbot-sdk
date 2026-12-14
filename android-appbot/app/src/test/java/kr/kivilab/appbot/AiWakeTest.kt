@@ -5,15 +5,19 @@ import org.junit.Test
 
 class AiWakeTest {
     private val own = "kr.kivilab.appbot.debug"
-    private fun target(app: String? = "com.example.duet", input: String? = "input_box", send: String? = "send_btn",
+    private fun target(app: String? = "com.anthropic.aibo", input: String? = "input_box", send: String? = "send_btn",
                        text: String? = "지능수신 확인") = WakeTarget.parse(app, input, send, text, own)
 
     @Test fun targetNeedsAllFieldsAndNeverTheOwnApp() {
-        assertEquals(WakeTarget("com.example.duet", "input_box", "send_btn", "지능수신 확인"), target())
+        assertEquals(WakeTarget("com.anthropic.aibo", "input_box", "send_btn", "지능수신 확인"), target())
         assertNull(target(app = null))
         assertNull(target(text = null))
         assertNull(target(app = own))
         assertNull(target(app = "not a package"))
+        // only allow-listed apps: a caller cannot aim the phone's typing at a messenger, a bank or Settings
+        assertNull(target(app = "com.android.settings"))
+        assertNull(target(app = "com.kakao.talk"))
+        assertNotNull(target(app = "com.anthropic.claude"))
         assertNull(target(input = "bad id with spaces"))
     }
 

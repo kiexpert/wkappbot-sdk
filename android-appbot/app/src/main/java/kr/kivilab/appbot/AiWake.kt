@@ -12,12 +12,14 @@ internal data class WakeTarget(val app: String, val input: String, val send: Str
         private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
         private val ID = Regex("[A-Za-z0-9_.:/\\-]{1,128}")
         const val MAX_TEXT = 40
+        /** Apps a registered caller may have woken. A caller can never point the phone's typing at any other app. */
+        val ALLOWED_APPS = setOf("com.anthropic.aibo", "com.anthropic.claude")
 
-        /** Null when any field is missing or malformed; the app is never AppBot itself. */
+        /** Null when any field is missing or malformed, or the app is not in [ALLOWED_APPS] (never AppBot itself). */
         fun parse(app: String?, input: String?, send: String?, text: String?, own: String): WakeTarget? {
             if (app == null || input == null || send == null || text == null) return null
             val phrase = text.trim()
-            if (!app.matches(PACKAGE) || app.length > 250 || app == own) return null
+            if (!app.matches(PACKAGE) || app.length > 250 || app == own || app !in ALLOWED_APPS) return null
             if (!input.matches(ID) || !send.matches(ID)) return null
             if (phrase.length !in 1..MAX_TEXT || phrase.any { it.isISOControl() }) return null
             return WakeTarget(app, input, send, phrase)
@@ -25,6 +27,7 @@ internal data class WakeTarget(val app: String, val input: String, val send: Str
     }
 }
 
+/** The registration lives in memory only: it is lost when the app restarts, and the recipient registers again with its next ai_recv. */
 /** At most one wake per recipient per interval (clock in ms); a refused wake leaves the queue untouched. */
 internal class WakeDebounce(private val clock: () -> Long = { System.nanoTime() / 1_000_000L },
                             private val intervalMs: Long = INTERVAL_MS) {
