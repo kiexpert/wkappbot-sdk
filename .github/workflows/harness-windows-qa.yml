@@ -1087,7 +1087,7 @@ jobs:
         # kih post-parity.js runs the post twins against their ps1 originals through the leg PowerShell host and prints
         # RESULT n/n and one INTENDED line per recorded difference. spokesperson-recall differs on pwsh 7 (DateTime vs
         # DateTimeOffset throws); on powershell 5.1 it must agree, so this leg is the proof (second run tests the kih windows path fixes).
-        if: (matrix.ps != 'none') && env.LEG_OFF != '1'
+        if: always() && (matrix.ps != 'none') && env.LEG_OFF != '1'
         working-directory: kih
         continue-on-error: true
         env:
