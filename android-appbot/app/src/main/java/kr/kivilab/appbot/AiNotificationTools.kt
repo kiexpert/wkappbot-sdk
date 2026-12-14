@@ -37,6 +37,13 @@ internal object AiNotificationTools {
 
     fun observe(pairing: AiPairing) = mailbox.seen(pairing.id, pairing.name, pairing.id)
 
+    /**
+     * Lists every pairing registered on this phone, not only the ones that called in the last few minutes.
+     * Never call it while holding ClientSessions' or ChatGptOAuth's lock: it takes each in turn.
+     */
+    fun syncRegistered(ctx: Context) = mailbox.sync(
+        ClientSessions.list(ctx).map { AiPairing(it.pairingId, it.name) } + ChatGptOAuth.pairings(ctx))
+
     fun <T> withCaller(ctx: Context, token: String, base: String?, task: (AiPairing) -> T): T? =
         ClientSessions.withNamed(ctx, token, task)
             ?: base?.let { ChatGptOAuth.withPairing(ctx, token, it, task) }
@@ -69,6 +76,8 @@ internal object AiNotificationTools {
             if (CoreCommandGate.validate(ctx, CoreCommandGate.cliLine(argv, null)) != null)
                 return failure("harness_denied")
         }
+        // Outside withCaller: it holds ClientSessions' or ChatGptOAuth's lock, and syncRegistered takes both.
+        syncRegistered(ctx)
         return withCaller(ctx, token, base) { pairing ->
             observe(pairing)
             val callerId = pairing.id

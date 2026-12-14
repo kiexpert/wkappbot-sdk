@@ -28,11 +28,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.AiMailbox
 import kr.kivilab.appbot.AiNotificationTools
 import kr.kivilab.appbot.McpServer
@@ -68,13 +71,17 @@ internal fun AiNotificationsScreen(onBack: () -> Unit) {
 @Composable
 internal fun AiNotificationCard(draft: AiNotificationDraft) {
     val mailbox = AiNotificationTools.mailbox
+    val context = LocalContext.current
     var peers by remember { mutableStateOf(mailbox.peers()) }
     var opened by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(McpServer.instance?.running == true) }
     val statusId = draft.result?.id
     LaunchedEffect(statusId) {
+        var tick = 0
         while (true) {
             running = McpServer.instance?.running == true
+            // Reads both pairing stores; keep it off the main thread and refresh it every few seconds only.
+            if (tick++ % 4 == 0) withContext(Dispatchers.IO) { runCatching { AiNotificationTools.syncRegistered(context) } }
             peers = mailbox.peers()
             if (statusId != null) draft.result = mailbox.status(null, statusId)
             delay(750)

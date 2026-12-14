@@ -4,7 +4,7 @@
 
 ## Product contract
 
-- The owner can open **설정 → AI에 알림 보내기**, see AI pairings recently seen on this phone, pick exactly one recipient, send text, and check delivery. Show paired/offline, recently connected but not listening, and ready as separate states where known; a valid credential alone is not a live connection.
+- The owner can open **설정 → AI에 알림 보내기**, see every AI pairing registered on this phone (named connections and live OAuth pairings, listed even before or long after their last call), pick exactly one recipient, send text, and check delivery. Show paired/offline, recently connected but not listening, and ready as separate states where known; a valid credential alone is not a live connection.
 - MCP exposes the same directory, send, and sender-status operations. UI and MCP call one mailbox implementation. UI send is an explicit owner action; MCP send passes the existing AppBot harness before committing anything. Harness denial returns a structured error, without an extra approval popup or a fallback channel.
 - The receiving connector opts into notifications. Merely connecting an MCP client does not grant it a receive capability or mean an AI can be awakened. This feature does not open Claude or ChatGPT web pages, read chat histories, or send through an unrelated account.
 
