@@ -412,4 +412,17 @@ class AiMailboxTest {
         assertEquals(AiMailbox.Result("delivered", plain), box.send("dot", shared, "plain", "keep2"))
         assertTrue(box.receive("shared").isEmpty())
     }
+
+    @Test fun aRetryAfterAMessageLeftIsMatchedOnItsTextNotItsHashCode() {
+        assertEquals("Aa".hashCode(), "BB".hashCode())
+        val shared = peer("shared")
+        peer("dot")
+        box.receive("shared")
+        val sent = box.send("dot", shared, "Aa", "same").id!!
+        box.receive("shared"); box.ack("shared", sent)
+        now += AiMailbox.RETAIN_MS
+        box.receive("shared")
+        assertEquals("request_id_reused", box.send("dot", shared, "BB", "same").state)
+        assertEquals(AiMailbox.Result("delivered", sent), box.send("dot", shared, "Aa", "same"))
+    }
 }

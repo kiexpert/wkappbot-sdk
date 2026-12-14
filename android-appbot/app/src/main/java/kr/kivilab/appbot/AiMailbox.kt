@@ -1,5 +1,6 @@
 package kr.kivilab.appbot
 
+import java.security.MessageDigest
 import java.util.UUID
 
 /** In-process, bounded mailbox. A receipt means the receiving client explicitly acknowledged. */
@@ -37,9 +38,9 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     /** What a sender or receiver still needs to know about a message after it left the mailbox. */
     private class Gone(val sender: String?, val target: String, val state: String, val key: String,
-                       val textHash: Int, val toSubscriber: String?) {
+                       val textDigest: String, val toSubscriber: String?) {
         constructor(e: Entry, state: String) :
-            this(e.sender, e.target, state, e.key, e.note.text.hashCode(), e.toSubscriber)
+            this(e.sender, e.target, state, e.key, digest(e.note.text), e.toSubscriber)
     }
 
     private val seats = mutableMapOf<String, Seat>()
@@ -99,7 +100,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
                 else Result("request_id_reused")
         }
         gone.entries.firstOrNull { it.value.sender == sender && it.value.key == key }?.let { (id, g) ->
-            return if (g.target == target.key && g.textHash == text.hashCode() && g.toSubscriber == subscriber)
+            return if (g.target == target.key && g.textDigest == digest(text) && g.toSubscriber == subscriber)
                 Result(g.state, id) else Result("request_id_reused")
         }
         if (subscriber != null && subscriber !in target.value.subscribers) return Result("unknown_subscriber")
@@ -259,6 +260,12 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         /** In Unicode code points, the unit JSON Schema's maxLength counts, so the tool schema and this check agree. */
         const val MAX_TEXT = 1000
         private const val MAX_GONE = 512
+
+        /** SHA-256 of the text, so a retry is matched on the text itself and not on a 32-bit hashCode. */
+        private fun digest(text: String): String =
+            MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+
         private const val MAX_PENDING = 16
         private const val MAX_SUBSCRIBERS = 8
         private val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
