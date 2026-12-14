@@ -93,6 +93,15 @@ class SessionLogTest {
         assertEquals("argsSha256 still hashes the args as called", SessionLog.sha(Canonical.json(args)), use.getString("argsSha256"))
     }
 
+    @Test fun sessionFilesNeverLeaveThePhoneInABackupOrATransfer() {
+        // rows hold secrets as recorded, so files/sessions is excluded from adb/full backup, cloud backup and device transfer
+        val backup = java.io.File("src/main/res/xml/appbot_backup.xml").readText()
+        assertTrue(backup.contains("<exclude domain=\"file\" path=\"sessions/\" />"))
+        val extraction = java.io.File("src/main/res/xml/appbot_data_extraction.xml").readText()
+        for (section in listOf("cloud-backup", "device-transfer"))
+            assertTrue(section, extraction.substringAfter("<$section>").substringBefore("</$section>").contains("<exclude domain=\"file\" path=\"sessions/\" />"))
+    }
+
     @Test fun aRestartKeepsAppendingAndTheChainContinues() {
         log().apply { recordInit(claudeA, "s3", "2025-11-25", null); recordToolUse(claudeA, "s3", "1", "a11y_tree", JSONObject()) }
         val l2 = log() // a new process: nothing cached
