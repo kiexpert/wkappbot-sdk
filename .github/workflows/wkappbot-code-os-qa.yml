@@ -507,8 +507,8 @@ jobs:
           fi
           npm i -g "$src" $core
           npm ls -g --depth=0 | grep -F wkappbot-code@
-      - name: A stopped install, then install --no-npm must lay the hooks down first
-        run: node scripts/qa/wkappbot-code-hooks-first.mjs --budget 300 --summary "$GITHUB_STEP_SUMMARY"
+      - name: A stopped install, then install --no-npm must lay the hooks down first, and the prompt hook must stay fast on a long session
+        run: node scripts/qa/wkappbot-code-hooks-first.mjs --budget 300 --hook-budget 3 --summary "$GITHUB_STEP_SUMMARY"
 
   gate-proof:
     needs: qa

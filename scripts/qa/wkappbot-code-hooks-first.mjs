@@ -5,11 +5,15 @@
 //   1. start `wkappbot-code install`, and stop it (the whole process tree) once it reaches the npm stage
 //      (OpenCode or the AI CLIs), the way a user presses Ctrl+C on a long install;
 //   2. run `wkappbot-code doctor` in the background, the next command a user types, which may start the background setup;
-//   3. time `wkappbot-code install --no-npm`.
-// PASS needs all of: step 3 exits 0, it never waits for the background setup, it finishes within the budget, and
-// ~/.claude/settings.json then runs the harness hooks. Prints one PASS/FAIL line per check and the timings; exits 1 on a FAIL.
+//   3. time `wkappbot-code install --no-npm`;
+//   4. (owner 2026-12-14: the office seat's UserPromptSubmit hook always timed out) feed every UserPromptSubmit hook in
+//      ~/.claude/settings.json one prompt of a LONG session (a ~32 MB transcript with create_session and patrol rows, the
+//      shape that makes a guard reading the whole transcript slow) and time it.
+// PASS needs all of: step 3 exits 0, it never waits for the background setup, it finishes within the budget,
+// ~/.claude/settings.json then runs the harness hooks, and each prompt hook answers within --hook-budget seconds.
+// Prints one PASS/FAIL line per check and the timings; exits 1 on a FAIL.
 //
-// Usage: node scripts/qa/wkappbot-code-hooks-first.mjs [--budget SECONDS] [--summary FILE]
+// Usage: node scripts/qa/wkappbot-code-hooks-first.mjs [--budget SECONDS] [--hook-budget SECONDS] [--summary FILE]
 // Run bare (no wkappbot-code on PATH) it says so and exits 0, so a selftest of changed scripts stays green.
 import fs from "node:fs";
 import os from "node:os";
@@ -20,6 +24,7 @@ const IS_WIN = process.platform === "win32";
 const HOME = os.homedir();
 const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : d; };
 const BUDGET_S = Number(arg("--budget", "300"));
+const HOOK_BUDGET_S = Number(arg("--hook-budget", "3"));
 const SUMMARY = arg("--summary", "");
 const STATE = path.join(HOME, ".wkappbot-code");
 const SETTINGS = path.join(HOME, ".claude", "settings.json");
@@ -89,6 +94,38 @@ check("install --no-npm exited 0", rc3 === 0, "rc " + rc3);
 check("install --no-npm did not wait for the background setup", !WAITED.test(out3),
   WAITED.test(out3) ? "it printed: " + (out3.match(/.*waiting for the background setup.*/i) || [""])[0].trim() : "");
 check("~/.claude/settings.json runs the harness hooks", /wkharness/.test(settings));
+
+// 4. Every UserPromptSubmit hook, on one prompt of a long session.
+{
+  let cmds = [];
+  try {
+    const j = JSON.parse(settings.replace(/^\uFEFF/, ""));
+    for (const g of [].concat((j.hooks && j.hooks.UserPromptSubmit) || []))
+      for (const h of (g && g.hooks) || []) if (h && typeof h.command === "string") cmds.push(h.command);
+  } catch {}
+  check("~/.claude/settings.json has a UserPromptSubmit hook", cmds.length > 0);
+  if (cmds.length) {
+    const tp = path.join(os.tmpdir(), "hooks-first-long-session.jsonl");
+    const filler = "x".repeat(4000);
+    const row = (i, name) => JSON.stringify({ type: "assistant", timestamp: new Date(Date.now() - (100000 - i) * 1000).toISOString(),
+      message: { role: "assistant", content: [{ type: "text", text: filler }, { type: "tool_use", id: "t" + i, name, input: {} }] } });
+    const fd = fs.openSync(tp, "w");
+    for (let i = 0; i < 8000; i++) fs.writeSync(fd, row(i, i % 50 === 0 ? "mcp__claude-code-remote__create_session" : i % 7 === 0 ? "mcp__claude-code-remote__list_sessions" : "Bash") + "\n");
+    fs.closeSync(fd);
+    const mb = (fs.statSync(tp).size / 1048576).toFixed(0);
+    const input = JSON.stringify({ session_id: "qa-long-session", transcript_path: tp, cwd: HOME, hook_event_name: "UserPromptSubmit", prompt: "check the hooks on a long session" });
+    for (const cmd of cmds) {
+      spawnSync("bash", ["-c", cmd], { input, encoding: "utf8", timeout: 60000 });   // warm-up: the first run of a fresh seat pays one-time setup
+      const t0 = Date.now();
+      const r = spawnSync("bash", ["-c", cmd], { input, encoding: "utf8", timeout: 60000 });
+      const s = (Date.now() - t0) / 1000;
+      timings.push(["UserPromptSubmit on a " + mb + " MB session: " + cmd.slice(-60), s.toFixed(1)]);
+      check("UserPromptSubmit hook answers within " + HOOK_BUDGET_S + " s on a " + mb + " MB session", s <= HOOK_BUDGET_S && !r.error,
+        s.toFixed(1) + " s, rc " + r.status + (r.error ? ", " + r.error.code : "") + ": " + cmd);
+    }
+    fs.rmSync(tp, { force: true });
+  }
+}
 
 // Leave nothing running for the next steps of the job.
 stopTree(doctor.pid);
