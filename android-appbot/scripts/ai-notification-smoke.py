@@ -120,3 +120,17 @@ assert tool(A, "ai_notification_ack", messageId=pong["messageId"])["state"] == "
 assert tool(A, "ai_notification_send", recipientId=args["recipientId"], text="fixture",
             requestId="not.a.valid:id")["error"] == "invalid_request_id"
 print("PASS: isSelf, reply by fromId, named request ID error")
+
+# Two AIs sharing receiver B's credential each name a subscriber; one ack no longer hides it from the other.
+for sub in ("smoke-one", "smoke-two"):
+    assert not tool(B, "ai_notification_receive", subscriber=sub)["messages"]
+fan = tool(A, "ai_notification_send", recipientId=args["recipientId"], text="fixture fan-out", requestId=str(uuid.uuid4()))
+one = tool(B, "ai_notification_receive", subscriber="smoke-one")["messages"]
+assert [m["messageId"] for m in one] == [fan["messageId"]]
+assert tool(B, "ai_notification_ack", messageId=fan["messageId"], subscriber="smoke-one")["state"] == "delivered"
+two = via_cli(B, "receive", "smoke-two")["messages"]
+assert [m["messageId"] for m in two] == [fan["messageId"]], "First subscriber's ack hid the message from the second"
+assert via_cli(B, "ack", fan["messageId"], "smoke-two")["state"] == "delivered"
+assert not tool(B, "ai_notification_receive", subscriber="smoke-two")["messages"]
+assert tool(B, "ai_notification_receive", subscriber="bad name")["error"] == "invalid_subscriber"
+print("PASS: subscribers sharing one pairing each receive and acknowledge")

@@ -13,13 +13,20 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val ok get() = state == "queued" || state == "delivered"
     }
 
+    /** A named reader of one pairing: AIs that share a credential each keep their own read position. */
+    private class Subscriber(val joined: Long, var seen: Long)
     private class Seat(val id: String, var name: String, var seen: Long, var receiveUntil: Long = Long.MIN_VALUE,
-                       var registered: Boolean = false)
+                       var registered: Boolean = false) {
+        val subscribers = linkedMapOf<String, Subscriber>()
+    }
     private class Entry(
         val sender: String?, val target: String, val note: Note, val key: String,
         var delivered: Boolean = false, var fetched: Boolean = false,
         val receiverSession: String? = null,
-    )
+    ) {
+        val fetchedBy = mutableSetOf<String>()
+        val ackedBy = mutableSetOf<String>()
+    }
 
     /** What a sender or receiver still needs to know about a message after it left the mailbox. */
     private class Gone(val sender: String?, val target: String, val state: String)
@@ -103,17 +110,38 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     private fun Entry.isFor(token: String, session: String?): Boolean =
         target == token && (receiverSession == null || receiverSession == session)
 
-    @Synchronized fun receive(token: String, session: String? = null): List<Note> {
+    /**
+     * Without [subscriber], a message is pending until anyone on the pairing acknowledges it. A named subscriber
+     * sees every message it has not acknowledged itself, so one AI's ack never hides a message from another AI
+     * that shares the same credential. A message someone already acknowledged before this subscriber first
+     * appeared is not replayed to it. The name is a label, not authentication: anyone holding the credential can
+     * use any name, and senders still address only the pairing.
+     */
+    @Synchronized fun receive(token: String, session: String? = null, subscriber: String? = null): List<Note> {
         val now = clock()
         val seat = seats[token] ?: return emptyList()
         seat.seen = now
         seat.receiveUntil = now + LEASE_MS
         purge(now)
-        return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
+        val sub = subscriber?.let { join(seat, it, now) }
+        return entries.values.filter { it.isFor(token, session) && it.pendingFor(subscriber, sub) }.map {
             it.fetched = true
+            subscriber?.let(it.fetchedBy::add)
             it.note
         }
     }
+
+    private fun join(seat: Seat, name: String, now: Long): Subscriber {
+        val sub = seat.subscribers.getOrPut(name) { Subscriber(now, now) }
+        sub.seen = now
+        while (seat.subscribers.size > MAX_SUBSCRIBERS)
+            seat.subscribers.remove(seat.subscribers.minByOrNull { it.value.seen }!!.key)
+        return sub
+    }
+
+    private fun Entry.pendingFor(name: String?, sub: Subscriber?): Boolean =
+        if (name == null || sub == null) !delivered
+        else name !in ackedBy && (!delivered || note.createdAt >= sub.joined)
 
     @Synchronized fun disconnect(pairingId: String) {
         seats[pairingId]?.receiveUntil = Long.MIN_VALUE
@@ -128,11 +156,12 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return entries.values.count { it.isFor(token, session) && !it.delivered }
     }
 
-    @Synchronized fun ack(token: String, id: String, session: String? = null): Result {
+    @Synchronized fun ack(token: String, id: String, session: String? = null, subscriber: String? = null): Result {
         purge(clock())
-        val e = entries[id]?.takeIf { it.isFor(token, session) && it.fetched }
+        val e = entries[id]?.takeIf { it.isFor(token, session) && (subscriber?.let(it.fetchedBy::contains) ?: it.fetched) }
             ?: return gone[id]?.takeIf { it.target == token }?.let { Result(it.state, id) } ?: Result("not_found")
         e.delivered = true
+        subscriber?.let(e.ackedBy::add)
         return state(e)
     }
 
@@ -163,12 +192,15 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         /** In Unicode code points, the unit JSON Schema's maxLength counts, so the tool schema and this check agree. */
         const val MAX_TEXT = 1000
         private const val MAX_GONE = 512
+        private const val MAX_SUBSCRIBERS = 8
         private val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
         const val REQUEST_ID_PATTERN = "^[A-Za-z0-9_-]{1,64}$"
 
         fun textLength(text: String) = text.codePointCount(0, text.length)
         fun validText(text: String) = text.isNotBlank() && textLength(text) <= MAX_TEXT && '\u0000' !in text
         fun validRequestId(key: String) = REQUEST_ID.matches(key)
+        /** Subscriber names follow the request ID rule. */
+        fun validSubscriber(name: String) = REQUEST_ID.matches(name)
         internal const val LEASE_MS = 45_000L
         internal const val RETAIN_MS = 86_400_000L
         private const val PEER_MS = 300_000L

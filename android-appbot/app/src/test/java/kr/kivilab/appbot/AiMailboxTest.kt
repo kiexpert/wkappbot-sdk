@@ -252,7 +252,9 @@ class AiMailboxTest {
                         val to = names[rnd.nextInt(names.size)].id
                         when (rnd.nextInt(8)) {
                             0 -> shared.sync(names.shuffled(rnd).take(1 + rnd.nextInt(names.size)))
-                            1 -> shared.receive(me).forEach { if (rnd.nextBoolean()) shared.ack(me, it.id) }
+                            1 -> listOf(null, "duet", "spokesman")[rnd.nextInt(3)].let { sub ->
+                                shared.receive(me, subscriber = sub).forEach { if (rnd.nextBoolean()) shared.ack(me, it.id, subscriber = sub) }
+                            }
                             2 -> shared.send(me, to, "w$worker s$step", "w${worker}s$step")
                             3 -> shared.send(null, to, "owner $step", "o${worker}s$step")
                             4 -> shared.peers(me).let { list -> check(list.count { it.self } <= 1) }
@@ -268,5 +270,52 @@ class AiMailboxTest {
         assertTrue("deadlock or stall", pool.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(failures.joinToString { it.toString() }, failures.isEmpty())
         names.forEach { assertTrue(shared.pending(it.id) <= 16) }
+    }
+
+    @Test fun aiSharingOnePairingEachGetAndAcknowledgeTheirOwnCopy() {
+        val shared = peer("shared", "Default")
+        peer("dot", "Dot")
+        box.receive("shared", subscriber = "duet")
+        box.receive("shared", subscriber = "spokesman")
+        val id = box.send("dot", shared, "ping", "p1").id!!
+        assertEquals(listOf(id), box.receive("shared", subscriber = "duet").map { it.id })
+        assertEquals("not_found", box.ack("shared", id, subscriber = "spokesman").state) // not fetched by it yet
+        assertEquals("delivered", box.ack("shared", id, subscriber = "duet").state)
+        assertEquals("delivered", box.status("dot", id).state)
+        assertTrue(box.receive("shared", subscriber = "duet").isEmpty())
+        // The first ack no longer hides the message from the other AI on the same credential.
+        assertEquals(listOf(id), box.receive("shared", subscriber = "spokesman").map { it.id })
+        assertEquals("delivered", box.ack("shared", id, subscriber = "spokesman").state)
+        assertTrue(box.receive("shared", subscriber = "spokesman").isEmpty())
+        assertTrue(box.receive("shared").isEmpty()) // an unnamed reader keeps the old meaning: anyone's ack
+    }
+
+    @Test fun aNewSubscriberIsNotFloodedWithMessagesOthersAlreadyHandled() {
+        val shared = peer("shared")
+        peer("dot")
+        box.receive("shared")
+        val handled = box.send("dot", shared, "old", "o1").id!!
+        val waiting = box.send("dot", shared, "unread", "o2").id!!
+        box.receive("shared")
+        box.ack("shared", handled)
+        now += 1
+        assertEquals(listOf(waiting), box.receive("shared", subscriber = "late").map { it.id })
+        val fresh = box.send("dot", shared, "new", "o3").id!!
+        box.ack("shared", fresh.also { box.receive("shared") })
+        assertEquals(listOf(waiting, fresh), box.receive("shared", subscriber = "late").map { it.id })
+    }
+
+    @Test fun subscribersPerPairingStayBounded() {
+        val shared = peer("shared")
+        peer("dot")
+        box.receive("shared", subscriber = "first")
+        repeat(8) { now += 1; box.receive("shared", subscriber = "other$it") }
+        val id = box.send("dot", shared, "after eviction", "e1").id!!
+        box.receive("shared", subscriber = "other7")
+        box.ack("shared", id, subscriber = "other7")
+        now += 1
+        // "first" was the least recently seen of nine and was dropped, so it rejoins after the ack.
+        assertTrue(box.receive("shared", subscriber = "first").isEmpty())
+        assertEquals("not_found", box.ack("shared", id, subscriber = "first").state)
     }
 }
