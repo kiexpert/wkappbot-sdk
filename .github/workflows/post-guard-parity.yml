@@ -98,6 +98,7 @@ jobs:
             echo "PD_RUN=node" >> "$GITHUB_ENV"
           fi
       - name: Post guard selftests (node only)
+        if: ${{ !contains(github.event.head_commit.message, 'probe-only') }}
         working-directory: kih
         run: |
           set +e
@@ -122,20 +123,26 @@ jobs:
           cat > "$RUNNER_TEMP/probe/probe.js" <<'JS'
           const cp = require('child_process'), fs = require('fs'), path = require('path');
           const d = process.argv[2], ps = path.join(d, 'p.ps1');
-          const launch = (out) => `const c=require('child_process').spawn('powershell.exe',['-NoProfile','-File',${JSON.stringify(ps)},'-Out',${JSON.stringify(out)}],{detached:true,stdio:'ignore',windowsHide:true});c.on('error',e=>console.error('ERR '+e.message));c.unref();`;
+          const launch = (out, o) => `const fs=require('fs');const o=${JSON.stringify(o||{})};const a=['-NoProfile'].concat(o.bypass?['-ExecutionPolicy','Bypass']:[],['-File',${JSON.stringify(ps)},'-Out',${JSON.stringify(out)}]);let st='ignore';if(o.errf){const f=fs.openSync(o.errf,'w');st=['ignore',f,f];}const env=Object.assign({},process.env,o.env||{});const c=require('child_process').spawn('powershell.exe',a,{detached:o.detached!==false,stdio:st,windowsHide:true,env});c.on('error',e=>console.error('ERR '+e.message));c.unref();`;
           const out = (k) => path.join(d, k + '.txt');
-          // A: the hub alone (its parent is this probe); B: hub under spawnSync with file stdio and a stdin pipe, as post-diff runs it;
-          // C: as B with HOME, USERPROFILE and TEMP moved to a scratch folder, as post-diff's env does.
-          cp.spawnSync(process.execPath, ['-e', launch(out('A'))], { stdio: 'inherit' });
           const fo = fs.openSync(path.join(d, 'o'), 'w');
-          cp.spawnSync(process.execPath, ['-e', launch(out('B'))], { input: '{}', stdio: ['pipe', fo, fo] });
           const scratch = path.join(d, 'home'); fs.mkdirSync(scratch, { recursive: true });
-          cp.spawnSync(process.execPath, ['-e', launch(out('C'))], { input: '{}', stdio: ['pipe', fo, fo], env: Object.assign({}, process.env, { HOME: scratch, USERPROFILE: scratch, TEMP: scratch, TMP: scratch }) });
+          const run = (k, o, env) => cp.spawnSync(process.execPath, ['-e', launch(out(k), o)], { input: '{}', stdio: ['pipe', fo, fo], env: Object.assign({}, process.env, env || {}) });
+          // A: as root-beat.js launches it today. B: same, stderr kept. C: -ExecutionPolicy Bypass. D: PSExecutionPolicyPreference=Bypass
+          // in the env (what a pwsh -ExecutionPolicy Bypass parent hands its children). E: not detached.
+          run('A', {});
+          run('B', { errf: path.join(d, 'B.err') });
+          run('C', { bypass: true });
+          run('D', { env: { PSExecutionPolicyPreference: 'Bypass' } });
+          run('E', { detached: false });
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25000);
-          for (const k of ['A', 'B', 'C']) console.log('PROBE ' + k + ' ' + (fs.existsSync(out(k)) ? 'ran' : 'did-not-run'));
+          for (const k of ['A', 'B', 'C', 'D', 'E']) console.log('PROBE ' + k + ' ' + (fs.existsSync(out(k)) ? 'ran' : 'did-not-run'));
+          try { console.log('PROBE B.err ' + JSON.stringify(fs.readFileSync(path.join(d, 'B.err'), 'utf8').slice(0, 400))); } catch (_) {}
+          console.log('PROBE policy ' + cp.execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-ExecutionPolicy -List | % { $_.Scope.ToString() + "=" + $_.ExecutionPolicy }'], { encoding: 'utf8' }).replace(/\r?\n/g, ' '));
           JS
           node "$RUNNER_TEMP/probe/probe.js" "$d"
       - name: post-diff (ps1 vs js, every case)
+        if: ${{ !contains(github.event.head_commit.message, 'probe-only') }}
         working-directory: kih
         env:
           POSTDIFF_BATCHES: handoff-post-diff/cases-batch1.txt,handoff-post-diff/cases-batch2.txt,handoff-post-diff/cases-sectorA-1214.txt
@@ -154,7 +161,7 @@ jobs:
             | perl -MDigest::SHA=sha256_hex -pe 's{([^\s"'"'"'():,]*[/\\][^\s"'"'"'():,]*)}{my $n=$1; $n=~m{^[\d./]+$} ? $n : "<sha256:".substr(sha256_hex($n),0,8).">"}ge'
           true
       - name: post-diff mutate (which row each case proves)
-        if: ${{ !contains(github.event.head_commit.message, 'skip-mutate') }}
+        if: ${{ !contains(github.event.head_commit.message, 'skip-mutate') && !contains(github.event.head_commit.message, 'probe-only') }}
         working-directory: kih
         env:
           POSTDIFF_BATCHES: handoff-post-diff/cases-batch1.txt,handoff-post-diff/cases-batch2.txt,handoff-post-diff/cases-sectorA-1214.txt
@@ -188,6 +195,7 @@ jobs:
 
   hippo-786:
     # Extra: kih PR #786 (hippo ps1 -> Python, sector D) selftests on Windows, pwsh 7 on PATH for the PARITY cases.
+    if: ${{ !contains(github.event.head_commit.message, 'probe-only') }}
     name: hippo PR 786 selftests (windows-latest)
     runs-on: windows-latest
     timeout-minutes: 60
