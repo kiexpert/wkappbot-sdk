@@ -554,7 +554,7 @@ class McpServer : Service() {
                     browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
                 val localMessage = localAi.call(ownerKey, localHeader, name, args)
                 val notification = if (localMessage != null) localMessage
-                    else if (notificationArgv.firstOrNull() == "ai-notification")
+                    else if (notificationArgv.firstOrNull() == "ai")
                     AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv, sessionKey)
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args, sessionKey)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))

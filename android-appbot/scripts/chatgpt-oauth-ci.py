@@ -134,7 +134,7 @@ def mcp(token=None, method="tools/list", params=None):
 
 
 def oauth_pairing_id(token):
-    status, _, body = mcp(token, "tools/call", {"name": "ai_recipients", "arguments": {}})
+    status, _, body = mcp(token, "tools/call", {"name": "ai_list", "arguments": {}})
     if status != 200:
         return None
     result = json.loads(json.loads(body)["result"]["content"][0]["text"])
@@ -153,7 +153,7 @@ expected_tools = set("""
     saf_grant saf_list saf_read saf_revoke saf_stat saf_write wkappbot_cli
     a11y_snapshot a11y_tap a11y_long_press a11y_swipe a11y_wait a11y_scroll_to a11y_screenshot ime_action
     app_list app_launch app_settings_get app_settings_set intent a11y_inspect a11y_select a11y_copy a11y_cut a11y_paste speak
-    ai_recipients ai_notification_send ai_notification_receive ai_notification_ack ai_notification_status
+    ai_list ai_send ai_recv ai_ack ai_status
     session_list session_pull session_read
     apk_update_check apk_update_request apk_update_status
 """.split())

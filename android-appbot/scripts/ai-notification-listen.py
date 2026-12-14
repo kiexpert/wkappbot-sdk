@@ -32,7 +32,7 @@ def main():
     def call(*argv):
         req = urllib.request.Request(args.endpoint, json.dumps({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": "wkappbot_cli", "arguments": {"args": ["ai-notification", *argv]}},
+            "params": {"name": "wkappbot_cli", "arguments": {"args": ["ai", *argv]}},
         }).encode(), {"Authorization": "Bearer " + token, "Content-Type": "application/json"})
         with opener.open(req, timeout=10) as response:
             result = json.loads(json.load(response)["result"]["content"][0]["text"])
@@ -44,7 +44,7 @@ def main():
     while True:
         now = time.monotonic()
         seen = {k: t for k, t in seen.items() if now - t < 600}
-        for msg in call("receive")["messages"]:
+        for msg in call("recv")["messages"]:
             mid = msg["messageId"]
             if mid not in seen:
                 print(json.dumps({"messageId": mid, "from": msg["from"], "text": msg["text"]},
