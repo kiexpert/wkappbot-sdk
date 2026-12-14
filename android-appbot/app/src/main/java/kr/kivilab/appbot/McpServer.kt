@@ -388,9 +388,6 @@ class McpServer : Service() {
      */
     private fun handleSse(c: Socket, writer: BufferedWriter, token: String, publicBase: String?, session: String?) {
         writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
-        // A client that (re)connects after an app update may hold the tool list of the old build: tell it to list again.
-        writer.write("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n")
-        writer.flush()
         ClientSessions.recordActivity(this, token)
         var lastPayload: String? = null
         var lastSentAtMs = 0L
