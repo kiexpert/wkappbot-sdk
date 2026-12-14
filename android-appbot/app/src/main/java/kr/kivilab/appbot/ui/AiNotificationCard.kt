@@ -115,7 +115,7 @@ internal fun AiNotificationCard(draft: AiNotificationDraft) {
                 }
                 OutlinedTextField(
                     value = draft.text,
-                    onValueChange = { if (it.length <= AiMailbox.MAX_TEXT) draft.text = it },
+                    onValueChange = { if (AiMailbox.textLength(it) <= AiMailbox.MAX_TEXT) draft.text = it },
                     modifier = Modifier.fillMaxWidth().testTag("ai_notification_text"),
                     label = { Text(stringResource(R.string.ai_notify_message)) },
                     maxLines = 4,
@@ -137,7 +137,7 @@ internal fun AiNotificationCard(draft: AiNotificationDraft) {
                 val message = when (record.state) {
                     "queued" -> R.string.ai_notify_queued
                     "delivered" -> R.string.ai_notify_delivered
-                    "not_found" -> R.string.ai_notify_expired
+                    "not_found", "expired" -> R.string.ai_notify_expired
                     "mailbox_full" -> R.string.ai_notify_full
                     else -> R.string.ai_notify_failed
                 }

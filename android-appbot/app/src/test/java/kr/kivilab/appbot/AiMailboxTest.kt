@@ -58,7 +58,7 @@ class AiMailboxTest {
         assertFalse(box.peers().single().listening)
         assertEquals("queued", box.send(null, before, "new", "next").state)
         now += AiMailbox.RETAIN_MS
-        assertEquals("not_found", box.status(null, id).state)
+        assertEquals("expired", box.status(null, id).state)
         assertTrue(box.receive("alice").isEmpty())
         box.revoke("alice")
         assertEquals("unknown_recipient", box.send(null, before, "new", "next").state)
@@ -154,5 +154,119 @@ class AiMailboxTest {
         box.sync(listOf(dot))
         assertEquals(listOf(dot.id), box.peers().map { it.id })
         assertEquals("queued", box.status(null, id).state)
+    }
+
+    @Test fun receivedMessageCarriesTheSenderAddressSoTheReceiverCanReply() {
+        val alice = peer("alice")
+        val claude = peer("claude", "Claude")
+        box.receive("alice")
+        box.receive("claude")
+        box.send(null, alice, "from the owner", "o1")
+        val fromOwner = box.receive("alice").single()
+        assertNull(fromOwner.fromId)
+        box.ack("alice", fromOwner.id)
+        box.send("claude", alice, "ping", "p1")
+        val got = box.receive("alice").single()
+        assertEquals(claude, got.fromId)
+        assertEquals("queued", box.send("alice", got.fromId!!, "pong", "p2").state)
+        val reply = box.receive("claude").single()
+        assertEquals("pong", reply.text)
+        assertEquals(alice, reply.fromId)
+    }
+
+    @Test fun recipientListMarksOnlyTheCallersOwnEntry() {
+        val first = peer("first", "Claude")
+        box.seen("second", "Claude")
+        assertEquals(listOf(first), box.peers("first").filter { it.self }.map { it.id })
+        assertEquals(1, box.peers("second").count { it.self })
+        assertNotEquals(first, box.peers("second").single { it.self }.id)
+        assertTrue(box.peers().none { it.self })
+    }
+
+    @Test fun aMessageKeepsItsFinalStateAfterRetentionInsteadOfVanishing() {
+        val to = peer("alice")
+        peer("sender")
+        box.receive("alice")
+        val acked = box.send("sender", to, "one", "a").id!!
+        val missed = box.send("sender", to, "two", "b").id!!
+        box.receive("alice")
+        box.ack("alice", acked)
+        now += AiMailbox.RETAIN_MS
+        assertEquals("delivered", box.status("sender", acked).state)
+        assertEquals("expired", box.status("sender", missed).state)
+        assertEquals("expired", box.ack("alice", missed).state)
+        assertEquals("not_found", box.status("alice", missed).state) // only the sender learns the state
+        assertEquals("not_found", box.ack("sender", missed).state) // only the receiver can acknowledge
+        box.revoke("sender")
+        assertEquals("not_found", box.ack("alice", missed).state)
+    }
+
+    @Test fun finishedMessageRecordsStayBounded() {
+        val to = peer("alice")
+        peer("sender")
+        val ids = (1..600).map {
+            box.receive("alice")
+            box.send("sender", to, "n$it", "k$it").id!!.also { now += AiMailbox.RETAIN_MS }
+        }
+        box.receive("alice")
+        assertEquals("not_found", box.status("sender", ids.first()).state)
+        assertEquals("expired", box.status("sender", ids.last()).state)
+    }
+
+    @Test fun aBadRequestIdIsNamedAsSuchAndMatchesTheAdvertisedPattern() {
+        val to = peer("alice")
+        box.receive("alice")
+        val schema = Regex(AiMailbox.REQUEST_ID_PATTERN)
+        for (bad in listOf("a.b", "a:b", "한글", "x".repeat(65))) {
+            assertEquals(bad, "invalid_request_id", box.send(null, to, "fine", bad).state)
+            assertFalse(schema.containsMatchIn(bad))
+        }
+        for (good in listOf("a-b_C9", java.util.UUID.randomUUID().toString())) {
+            assertTrue(schema.containsMatchIn(good))
+            assertTrue(box.send(null, to, "fine $good", good).ok)
+        }
+    }
+
+    @Test fun textLimitCountsCharactersTheWayTheToolSchemaDoes() {
+        val to = peer("alice")
+        box.receive("alice")
+        val emoji = "\uD83D\uDE00"
+        assertEquals("queued", box.send(null, to, emoji.repeat(AiMailbox.MAX_TEXT), "e1").state)
+        assertEquals("invalid_message", box.send(null, to, emoji.repeat(AiMailbox.MAX_TEXT + 1), "e2").state)
+        assertEquals("queued", box.send(null, to, "가".repeat(AiMailbox.MAX_TEXT), "e3").state)
+    }
+
+    @Test fun concurrentCallsFromEveryEntryPointNeitherDeadlockNorBreakTheBounds() {
+        val clock = java.util.concurrent.atomic.AtomicLong()
+        val shared = AiMailbox { clock.get() }
+        val names = (0 until 4).map { AiPairing(AiPairing.newId(), "AI $it") }
+        names.forEach { shared.seen(it.id, it.name, it.id) }
+        val pool = Executors.newFixedThreadPool(8)
+        val failures = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
+        repeat(8) { worker ->
+            pool.submit {
+                val rnd = java.util.Random(worker.toLong())
+                repeat(3000) { step ->
+                    try {
+                        val me = names[rnd.nextInt(names.size)].id
+                        val to = names[rnd.nextInt(names.size)].id
+                        when (rnd.nextInt(8)) {
+                            0 -> shared.sync(names.shuffled(rnd).take(1 + rnd.nextInt(names.size)))
+                            1 -> shared.receive(me).forEach { if (rnd.nextBoolean()) shared.ack(me, it.id) }
+                            2 -> shared.send(me, to, "w$worker s$step", "w${worker}s$step")
+                            3 -> shared.send(null, to, "owner $step", "o${worker}s$step")
+                            4 -> shared.peers(me).let { list -> check(list.count { it.self } <= 1) }
+                            5 -> shared.status(me, java.util.UUID.randomUUID().toString())
+                            6 -> clock.addAndGet(rnd.nextInt(30_000).toLong())
+                            else -> shared.pending(me)
+                        }
+                    } catch (t: Throwable) { failures.add(t) }
+                }
+            }
+        }
+        pool.shutdown()
+        assertTrue("deadlock or stall", pool.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS))
+        assertTrue(failures.joinToString { it.toString() }, failures.isEmpty())
+        names.forEach { assertTrue(shared.pending(it.id) <= 16) }
     }
 }
