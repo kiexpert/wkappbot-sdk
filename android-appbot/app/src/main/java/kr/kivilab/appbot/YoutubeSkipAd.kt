@@ -105,14 +105,32 @@ object YoutubeSkipAd {
 
     private val SKIP_WORDS = listOf("skip ad", "skip ads", "skip", "건너뛰기", "광고 건너뛰기")
 
-    /** True for YouTube's skip control: text/desc starting with Skip / 건너뛰기, or a *skip_ad_button / *skip_button view id. Pure, so fixture-testable. */
+    /**
+     * True for YouTube's skip control: text/desc starting with Skip (or its Korean label), or a skip button view id
+     * (*skip_ad_button, *skip_ads_button, *skip_button, *skip_ad_button_text, *modern_skip_ad_text).
+     * A label with a digit is the countdown ("Skip in 5" or its Korean form), not the button. Pure, so
+     * fixture-testable.
+     */
     fun isSkipLabel(text: CharSequence?, desc: CharSequence?, viewId: String?): Boolean {
         // Specific ids only: a broad "skip_ad" match also hits AppBot's own settings_skip_ad_switch and turns the feature off.
         val id = viewId?.lowercase().orEmpty()
-        if (id.endsWith("skip_ad_button") || id.endsWith("skip_ads_button") || id.endsWith("skip_button")) return true
-        return listOf(text, desc).any { c ->
+        val labels = listOf(text, desc)
+        if (labels.any { c -> c?.any { it.isDigit() } == true }) return false
+        if (SKIP_IDS.any { id.endsWith(it) }) return true
+        return labels.any { c ->
             val t = c?.toString()?.trim()?.lowercase().orEmpty()
-            t.isNotEmpty() && t.length <= 40 && SKIP_WORDS.any { t.startsWith(it) } && !t.startsWith("skip navigation")
+            t.isNotEmpty() && t.length <= 40 &&
+                SKIP_WORDS.any { t.startsWith(it) } && !t.startsWith("skip navigation")
         }
     }
+
+    private val SKIP_IDS = listOf(
+        "skip_ad_button", "skip_ads_button", "skip_button", "skip_ad_button_text", "modern_skip_ad_text"
+    )
+
+    /** Fully qualified YouTube ids for the framework's own id lookup. */
+    val youtubeSkipViewIds: List<String> = SKIP_IDS.map { "$YOUTUBE_PACKAGE:id/$it" }
+
+    /** Words for the framework's own text lookup (case-insensitive contains); isSkipLabel filters the result. */
+    val skipSearchWords: List<String> = listOf("skip", "건너뛰기")
 }

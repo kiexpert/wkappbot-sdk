@@ -29,6 +29,9 @@ internal const val NO_ACTIVE_A11Y_WINDOW = "No active accessibility window. Open
 class AppBotA11yService : AccessibilityService() {
 
     companion object {
+        /** Labelled nodes gathered per skip attempt: enough for a button, its label and a stray match. */
+        private const val MAX_SKIP_HITS = 8
+
         @Volatile
         var instance: AppBotA11yService? = null
             private set
@@ -207,6 +210,7 @@ class AppBotA11yService : AccessibilityService() {
         root: AccessibilityNodeInfo,
         query: String,
         limit: Int,
+        maxDepth: Int = 32,
         extra: (AccessibilityNodeInfo) -> Boolean = { true }
     ): List<AccessibilityNodeInfo> {
         val q = query.lowercase()
@@ -222,7 +226,7 @@ class AppBotA11yService : AccessibilityService() {
                 extra(node)) {
                 out.add(node)
             }
-            if (depth >= 32) return
+            if (depth >= maxDepth) return
             for (i in 0 until node.childCount) {
                 if (remaining[0] <= 0 || out.size >= limit) return
                 node.getChild(i)?.let { walk(it, depth + 1) }
@@ -286,27 +290,53 @@ class AppBotA11yService : AccessibilityService() {
             node.windowId == windowId && node.packageName?.toString() == packageName
 
         // The default Android screen can still be handled when only the active root is available.
+        // firstOrNull, not singleOrNull: on DeX the all-displays snapshot can list the same window
+        // more than once, and the old singleOrNull then reported source_root_unavailable.
         val active = rootInActiveWindow?.takeIf(::matches)
         val root = active ?: allWindows()
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.id == windowId }
-            .singleOrNull()?.root?.takeIf(::matches) ?: return stopped("source_root_unavailable")
+            .firstNotNullOfOrNull { it.root?.takeIf(::matches) } ?: return stopped("source_root_unavailable")
 
+        fun actionable(node: AccessibilityNodeInfo) =
+            matches(node) && node.isVisibleToUser && node.isEnabled && node.isClickable
         // Bind the action to one accessible control. No screen-coordinate or containing-bounds
         // fallback: those can reach the wrong monitor or window after a focus change.
-        val hits = matchNodes(root, "", 2) {
-            matches(it) && it.isVisibleToUser && it.isEnabled &&
-                YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName)
+        val pick = YoutubeSkipTarget.pick(
+            skipLabelNodes(root, ::matches),
+            parentOf = { n -> n.parent?.takeIf(::matches) },
+            actionable = ::actionable
+        )
+        val control = when (pick) {
+            is YoutubeSkipTarget.Pick.Press -> pick.control
+            is YoutubeSkipTarget.Pick.Stop -> return stopped(pick.stage)
         }
-        val hit = hits.singleOrNull() ?: return stopped(if (hits.isEmpty()) "no_visible_target" else "ambiguous_target")
-        val control = if (hit.isClickable) hit else
-            hit.parent?.takeIf { matches(it) && it.isVisibleToUser && it.isEnabled && it.isClickable }
-                ?: return stopped("target_not_clickable")
         // Check again immediately before pressing; losing identity/visibility fails closed.
-        if (!control.refresh() || !matches(control) || !control.isVisibleToUser ||
-            !control.isEnabled || !control.isClickable) return stopped("target_changed")
+        if (!control.refresh() || !actionable(control)) return stopped("target_changed")
         if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
         YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")
         return true
+    }
+
+    /**
+     * Visible, enabled, skip-labelled nodes of [root]'s window. The framework's own id and text
+     * lookups run inside the app and are not bound by our walk's depth and node budget (YouTube's
+     * player overlay can sit deeper than 32 levels under the watch page); the bounded walk is kept as
+     * the fallback for labels those lookups miss.
+     */
+    private fun skipLabelNodes(
+        root: AccessibilityNodeInfo,
+        sameWindow: (AccessibilityNodeInfo) -> Boolean
+    ): List<AccessibilityNodeInfo> {
+        fun eligible(n: AccessibilityNodeInfo) = sameWindow(n) && n.isVisibleToUser && n.isEnabled &&
+            YoutubeSkipAd.isSkipLabel(n.text, n.contentDescription, n.viewIdResourceName)
+        val found = ArrayList<AccessibilityNodeInfo>()
+        fun add(nodes: List<AccessibilityNodeInfo>?) {
+            nodes?.forEach { n -> if (found.size < MAX_SKIP_HITS && eligible(n) && found.none { it == n }) found.add(n) }
+        }
+        for (id in YoutubeSkipAd.youtubeSkipViewIds) runCatching { add(root.findAccessibilityNodeInfosByViewId(id)) }
+        for (word in YoutubeSkipAd.skipSearchWords) runCatching { add(root.findAccessibilityNodeInfosByText(word)) }
+        if (found.isNotEmpty()) return found
+        return matchNodes(root, "", MAX_SKIP_HITS, maxDepth = 64, extra = ::eligible)
     }
 
     /**
