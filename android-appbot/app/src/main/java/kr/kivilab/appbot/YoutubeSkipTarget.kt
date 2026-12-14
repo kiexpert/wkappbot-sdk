@@ -83,6 +83,27 @@ internal object YoutubeSkipTarget {
         return false
     }
 
+    /**
+     * One press per skip button. A content event and the secondary-display poll can both see the same
+     * button in the ~100 ms before YouTube hides it; the second press would land on whatever YouTube
+     * shows next. The same control is not pressed again within [windowMs]; another control (the next
+     * ad's button, a new fixture) is pressed at once. Record only presses that were dispatched.
+     */
+    class PressGuard(private val windowMs: Long = 1500L) {
+        private var lastKey: Any? = null
+        private var lastAtMs = 0L
+
+        @Synchronized
+        fun recentlyPressed(key: Any, nowMs: Long): Boolean =
+            key == lastKey && nowMs - lastAtMs in 0 until windowMs
+
+        @Synchronized
+        fun notePressed(key: Any, nowMs: Long) {
+            lastKey = key
+            lastAtMs = nowMs
+        }
+    }
+
     private fun <N> nearestActionable(node: N, parentOf: (N) -> N?, actionable: (N) -> Boolean): N? {
         var n: N? = node
         var steps = 0

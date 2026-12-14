@@ -102,6 +102,43 @@ class YoutubeSkipTargetTest {
         assertFalse(YoutubeSkipTarget.inPlayer(IdNode("com.example.player:id/row"), { it.parent }, { it.id }))
     }
 
+    // The skippable ad captured on the real phone (2026-12-14, DeX display 192, window 12677).
+    private class AdNode(
+        val id: String?, val text: String? = null, val desc: String? = null,
+        val clickable: Boolean = false, val parent: AdNode? = null
+    ) { override fun toString() = id ?: "node" }
+
+    private fun yt(id: String) = "com.google.android.youtube:id/$id"
+
+    @Test fun liveYoutubeAdTreePressesSkipAdButtonOnce() {
+        val root = AdNode(null)
+        val player = AdNode(yt("watch_player"), desc = "동영상 플레이어", parent = root)
+        val overlays = AdNode(yt("player_overlays"), clickable = true, parent = player)
+        val button = AdNode(yt("skip_ad_button"), clickable = true, parent = overlays)
+        val container = AdNode(yt("skip_ad_button_container"), desc = "광고 건너뛰기", parent = button)
+        val text = AdNode(yt("skip_ad_button_text"), text = "건너뛰기", parent = container)
+        val progress = AdNode(yt("ad_progress_text"), text = "스폰서 · 1/2 · 0:18", clickable = true, parent = overlays)
+        val learnMore = AdNode(yt("player_learn_more_button"), text = "광고주 페이지 방문", clickable = true, parent = overlays)
+        val all = listOf(root, player, overlays, button, container, text, progress, learnMore)
+
+        // The same filter the service applies to every visible, enabled node of the window.
+        val hits = all.filter {
+            YoutubeSkipAd.isSkipLabel(it.text, it.desc, it.id) &&
+                (YoutubeSkipAd.isSkipViewId(it.id) || YoutubeSkipTarget.inPlayer(it, { n -> n.parent }, { n -> n.id }))
+        }
+        assertEquals(listOf(button, container, text), hits)
+        val pick = YoutubeSkipTarget.pick(hits, parentOf = { it.parent }, actionable = { it.clickable })
+        assertSame(button, (pick as YoutubeSkipTarget.Pick.Press).control)
+
+        // One press: the poll or a second event for the same button inside the window is not pressed.
+        val guard = YoutubeSkipTarget.PressGuard(1500L)
+        assertFalse(guard.recentlyPressed(button, 10_000L))
+        guard.notePressed(button, 10_000L)
+        assertTrue(guard.recentlyPressed(button, 10_100L))
+        assertFalse(guard.recentlyPressed(progress, 10_100L))
+        assertFalse(guard.recentlyPressed(button, 11_600L))
+    }
+
     @Test fun skipLabelsMatchTheButtonNotTheCountdown() {
         assertTrue(YoutubeSkipAd.isSkipLabel("Skip", null, null))
         assertTrue(YoutubeSkipAd.isSkipLabel(null, "Skip ad", null))

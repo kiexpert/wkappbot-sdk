@@ -14,6 +14,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -39,6 +40,7 @@ class AppBotA11yService : AccessibilityService() {
 
     private val youtubeRotation by lazy { YoutubeRotationRecovery(this) }
     private val secondarySkip by lazy { YoutubeSecondarySkipPoller(this) }
+    private val skipPressGuard = YoutubeSkipTarget.PressGuard()
 
     internal fun updateYoutubeRotationRecovery() {
         youtubeRotation.configure()
@@ -312,9 +314,11 @@ class AppBotA11yService : AccessibilityService() {
             is YoutubeSkipTarget.Pick.Press -> pick.control
             is YoutubeSkipTarget.Pick.Stop -> return stopped(pick.stage)
         }
+        if (skipPressGuard.recentlyPressed(control, SystemClock.elapsedRealtime())) return stopped("already_pressed")
         // Check again immediately before pressing; losing identity/visibility fails closed.
         if (!control.refresh() || !actionable(control)) return stopped("target_changed")
         if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
+        skipPressGuard.notePressed(control, SystemClock.elapsedRealtime())
         YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")
         return true
     }
