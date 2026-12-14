@@ -2388,6 +2388,16 @@ mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); P=[
 mcp_tool app_launch '{"label":"Sett"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found", d; assert "com.android.settings" in [c["package"] for c in d["candidates"]], d' "a label miss did not return not_found with candidates"
 mcp_tool app_launch '{"label":"zzz no such label zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found" and d["candidates"]==[], d' "an unknown label did not return not_found with an empty candidate list"
 echo "PASS: app_list lists apps and app_launch answers its own result (host tools are reached past the core)"
+# wkappbot_cli verbs a phone client needs for real work: help lists the verbs (who answers each), app list and file answer
+# even though the core refuses them as "unsupported command" (a core that implements a verb answers it first)
+CLI_HELP="$(mcp_tool wkappbot_cli '{"args":["help"]}')"
+echo "wkappbot_cli help -> $(printf '%s' "$CLI_HELP" | head -c 400)"
+printf '%s' "$CLI_HELP" | llm_check 'import sys; t=sys.stdin.read(); assert "unsupported command" not in t, t; assert "host:" in t and "core:" in t and "file list" in t and "app list" in t and "exec bash -c" in t, t; assert "harness gate" in t, t' "wkappbot_cli help did not list the verbs"
+mcp_tool wkappbot_cli '{"args":["app","list"]}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and "'$PKG'" in [a["package"] for a in d["apps"]], d' "wkappbot_cli app list did not answer the app list"
+CLI_FILE="$(mcp_tool wkappbot_cli '{"args":["file","list",""]}')"
+echo "wkappbot_cli file list -> $(printf '%s' "$CLI_FILE" | head -c 300)"
+printf '%s' "$CLI_FILE" | llm_check 'import sys; t=sys.stdin.read(); assert "unsupported command" not in t, t' "wkappbot_cli file list was refused as unsupported by the core"
+echo "PASS: wkappbot_cli help, app list and file answer from the host when the core refuses them as unsupported"
 # speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
 # answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text
 SPK="$(curl -s -m 100 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello from the phone","wait":true}}}' "$URL")"
