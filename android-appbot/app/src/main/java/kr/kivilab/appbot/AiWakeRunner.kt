@@ -43,6 +43,7 @@ internal object AiWakeRunner {
                 svc.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             }
             val input = awaitInput(svc, t) ?: return "input_not_found"
+            if (!wakeInputIsFree(input.text, input.isShowingHintText)) return "input_has_draft"
             val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t.text) }
             if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "type_rejected"
             val send = awaitNode(svc, t, t.send) ?: return "send_not_found"

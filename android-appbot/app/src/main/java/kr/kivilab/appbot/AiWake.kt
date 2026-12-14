@@ -45,6 +45,9 @@ internal class WakeDebounce(private val clock: () -> Long = { System.nanoTime() 
     companion object { const val INTERVAL_MS = 60_000L }
 }
 
+/** The wake phrase goes only into an empty input: a draft the user (or the app) already has there is never overwritten. */
+internal fun wakeInputIsFree(text: CharSequence?, showingHint: Boolean): Boolean = showingHint || text.isNullOrBlank()
+
 internal enum class WakeAction { SKIP_LOCKED, TYPE_IN_PLACE, LAUNCH_THEN_TYPE, SKIP_USER_ACTIVE }
 
 internal object WakePolicy {

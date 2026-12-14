@@ -28,6 +28,14 @@ class AiWakeTest {
         assertNotNull(target(text = "x".repeat(WakeTarget.MAX_TEXT)))
     }
 
+    @Test fun phraseGoesOnlyIntoAnEmptyInput() {
+        assertTrue(wakeInputIsFree(null, false))
+        assertTrue(wakeInputIsFree("", false))
+        assertTrue(wakeInputIsFree("   ", false))
+        assertTrue(wakeInputIsFree("메시지를 입력하세요", true)) // the hint text of an empty field
+        assertFalse(wakeInputIsFree("half-written draft", false))
+    }
+
     @Test fun debounceAllowsOneWakePerRecipientPerMinute() {
         var now = 0L
         val d = WakeDebounce({ now }, 60_000)
