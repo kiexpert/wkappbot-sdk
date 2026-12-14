@@ -33,7 +33,7 @@ internal object AiWakeRunner {
         attempt(ctx.applicationContext, recipientId, target, 1)
     }
 
-    private fun attempt(app: Context, recipientId: String, target: WakeTarget, n: Int) = pool.execute {
+    private fun attempt(app: Context, recipientId: String, target: WakeTarget, n: Int): Unit = pool.execute {
         val outcome = runCatching { run(app, target) }.getOrElse { "error ${it.javaClass.simpleName}" }
         outcomes[recipientId] = outcome
         Log.i(TAG, "wake ${target.app} try $n: $outcome")
