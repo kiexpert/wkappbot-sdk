@@ -113,14 +113,14 @@ class AiMailboxTest {
     }
 
     @Test fun registeredPairingIsListedBeforeItCallsAndAfterItGoesQuiet() {
-        val dot = AiPairing(AiPairing.newId(), "닷앱")
-        val duet = AiPairing(AiPairing.newId(), "기본")
+        val dot = AiPairing(AiPairing.newId(), "Dot")
+        val duet = AiPairing(AiPairing.newId(), "Default")
         box.sync(listOf(duet, dot))
-        assertEquals(listOf("기본", "닷앱"), box.peers().map { it.name })
+        assertEquals(listOf("Default", "Dot"), box.peers().map { it.name })
         assertFalse(box.peers().single { it.id == dot.id }.listening)
         now += 60 * 60_000L // an hour without a single call
         box.sync(listOf(duet, dot))
-        assertEquals(dot.id, box.peers().single { it.name == "닷앱" }.id)
+        assertEquals(dot.id, box.peers().single { it.name == "Dot" }.id)
         // Listed is not ready: no lease, nothing is queued.
         assertEquals("receiver_unavailable", box.send(duet.id, dot.id, "ping", "r1").state)
         assertEquals(0, box.pending(dot.id))
@@ -129,13 +129,13 @@ class AiMailboxTest {
         assertTrue(box.peers().single { it.id == dot.id }.listening)
         val sent = box.send(duet.id, dot.id, "ping", "r1")
         assertEquals("queued", sent.state)
-        assertEquals("기본", box.receive(dot.id).single().from)
+        assertEquals("Default", box.receive(dot.id).single().from)
         assertEquals("delivered", box.ack(dot.id, sent.id!!).state)
         assertEquals("delivered", box.status(duet.id, sent.id!!).state)
     }
 
     @Test fun registeredPairingSurvivesARestartWithTheSameAddress() {
-        val dot = AiPairing(AiPairing.newId(), "닷앱")
+        val dot = AiPairing(AiPairing.newId(), "Dot")
         box.sync(listOf(dot))
         val restarted = AiMailbox { now }
         restarted.sync(listOf(dot))
@@ -143,15 +143,15 @@ class AiMailboxTest {
     }
 
     @Test fun syncKeepsLeaseAndQueueAndDropsUnregisteredPairings() {
-        val dot = AiPairing(AiPairing.newId(), "닷앱")
-        val gone = AiPairing(AiPairing.newId(), "지운 AI")
+        val dot = AiPairing(AiPairing.newId(), "Dot")
+        val gone = AiPairing(AiPairing.newId(), "Removed AI")
         box.sync(listOf(dot, gone))
         box.seen(dot.id, dot.name, dot.id)
         box.receive(dot.id)
         val id = box.send(null, dot.id, "keep", "k").id!!
-        box.sync(listOf(AiPairing(dot.id, "닷앱 개발용"), gone))
+        box.sync(listOf(AiPairing(dot.id, "Dot dev"), gone))
         assertTrue(box.peers().single { it.id == dot.id }.listening)
-        assertEquals("닷앱 개발용", box.peers().single { it.id == dot.id }.name)
+        assertEquals("Dot dev", box.peers().single { it.id == dot.id }.name)
         assertEquals(1, box.pending(dot.id))
         box.sync(listOf(dot))
         assertEquals(listOf(dot.id), box.peers().map { it.id })
