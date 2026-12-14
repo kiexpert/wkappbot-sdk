@@ -272,7 +272,7 @@ class AiMailboxTest {
         pool.shutdown()
         assertTrue("deadlock or stall", pool.awaitTermination(60, java.util.concurrent.TimeUnit.SECONDS))
         assertTrue(failures.joinToString { it.toString() }, failures.isEmpty())
-        names.forEach { assertTrue(shared.pending(it.id) <= 16) }
+        names.forEach { assertTrue(shared.pending(it.id) <= 32) } // 16 for the pairing, 16 addressed to "duet"
     }
 
     @Test fun aiSharingOnePairingEachGetAndAcknowledgeTheirOwnCopy() {
@@ -365,5 +365,24 @@ class AiMailboxTest {
         assertEquals("delivered", box.status("dot", id).state)
         now += AiMailbox.LEASE_MS
         assertFalse(box.peers().single { it.id == shared }.subscribers.single { it.name == "duet" }.listening)
+    }
+
+    @Test fun mailToASubscriberThatWentAwayNeverBlocksTheRestOfThePairing() {
+        val shared = peer("shared")
+        peer("dot")
+        box.receive("shared", "s1", "gone")
+        val addressed = (1..16).map { box.send("dot", shared, "for gone $it", "g$it", "gone").id!! }
+        assertEquals("mailbox_full", box.send("dot", shared, "one more", "g17", "gone").state)
+        // The pairing's own queue is untouched by the stuck addressed mail.
+        assertEquals("queued", box.send("dot", shared, "for everyone", "all1").state)
+        assertEquals("queued", box.controlReturned("shared", "s1", 1).state)
+        // When the name is dropped to make room, its unread mail reads expired instead of waiting a day.
+        repeat(8) { now += 1; box.receive("shared", "x$it", "ai$it") }
+        now += AiMailbox.LEASE_MS
+        repeat(7) { box.receive("shared", "x$it", "ai$it") }
+        assertNull(box.inbox("shared", "x8", "newcomer").error)
+        assertFalse(box.peers().single { it.id == shared }.subscribers.any { it.name == "gone" })
+        addressed.forEach { assertEquals("expired", box.status("dot", it).state) }
+        assertEquals("queued", box.send("dot", shared, "after", "g18", "ai0").state)
     }
 }

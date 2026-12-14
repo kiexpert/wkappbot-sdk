@@ -95,7 +95,10 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         }
         // Email-like (owner 2026-12-12): a recipient that is not polling right now still gets the
         // message queued; it is fetched on its next receive. Readiness is shown, never a refusal.
-        if (entries.size >= 256 || entries.values.count { it.target == target.key && !it.delivered } >= 16)
+        // Mail addressed to one subscriber has its own 16 slots, so a subscriber that went away can
+        // fill only its own queue and never block mail to the rest of the pairing.
+        if (entries.size >= 256 || entries.values.count {
+                it.target == target.key && !it.delivered && it.toSubscriber == subscriber } >= MAX_PENDING)
             return Result("mailbox_full")
         val note = Note(UUID.randomUUID().toString(), sender?.let { seats[it]?.name } ?: "기기 소유자", text, now,
             fromId = sender?.let { seats[it]?.id })
@@ -109,7 +112,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val now = clock()
         purge(now)
         if (session.isBlank() || slot !in 1..9 || token !in seats) return Result("unknown_recipient")
-        if (entries.size >= 256 || entries.values.count { it.target == token && !it.delivered } >= 16)
+        if (entries.size >= 256 || entries.values.count {
+                it.target == token && !it.delivered && it.toSubscriber == null } >= MAX_PENDING)
             return Result("mailbox_full")
         val id = UUID.randomUUID().toString()
         val note = Note(id, "AppBot", "브라우저 제어권이 돌아왔어요. 탭 $slot.", now, slot)
@@ -169,8 +173,21 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
             val idle = seat.subscribers.entries.filter { now - it.value.seen >= LEASE_MS }.minByOrNull { it.value.seen }
                 ?: return null
             seat.subscribers.remove(idle.key)
+            expireAddressedTo(seat, idle.key)
         }
         return Subscriber(now, now, session).also { seat.subscribers[name] = it }
+    }
+
+    /** Mail only a dropped subscriber could have read now reads "expired" to its sender instead of waiting 24 h. */
+    private fun expireAddressedTo(seat: Seat, name: String) {
+        val token = seats.entries.firstOrNull { it.value === seat }?.key ?: return
+        val it = entries.values.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (e.target != token || e.toSubscriber != name || e.delivered) continue
+            it.remove()
+            gone[e.note.id] = Gone(e.sender, e.target, "expired")
+        }
     }
 
     private fun Entry.pendingFor(name: String?, sub: Subscriber?): Boolean =
@@ -232,6 +249,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         /** In Unicode code points, the unit JSON Schema's maxLength counts, so the tool schema and this check agree. */
         const val MAX_TEXT = 1000
         private const val MAX_GONE = 512
+        private const val MAX_PENDING = 16
         private const val MAX_SUBSCRIBERS = 8
         private val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
         const val REQUEST_ID_PATTERN = "^[A-Za-z0-9_-]{1,64}$"
