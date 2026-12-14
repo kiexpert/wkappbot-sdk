@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copies the ONE-source Worker modules services/wksig/src/{harness-core,harness-review,budget-core}.js into the signed JS core between their markers, with `export ` removed.
+"""Copies the ONE-source Worker modules services/wksig/src/{harness-core,harness-review,harness-trail,budget-core}.js into the signed JS core between their markers, with `export ` removed.
 `--check` exits 1 when core.js is out of sync (the unit tests and CI use it). Run without flags after editing a source."""
 import pathlib, re, sys
 root = pathlib.Path(__file__).resolve().parents[2]
@@ -7,6 +7,7 @@ core_path = root / "android-appbot/app/src/main/assets/core/core.js"
 core = core_path.read_text(encoding="utf-8")
 # (module file stem, JS variable, exported function, version constant)
 MODULES = [("harness-core", "harnessCore", "decide", "HARNESS_CORE_VERSION"), ("harness-review", "harnessReview", "review", "HARNESS_REVIEW_VERSION"),
+           ("harness-trail", "harnessTrail", "gate", "HARNESS_TRAIL_VERSION"),
            ("budget-core", "budgetCore", "budget", "BUDGET_CORE_VERSION")]
 anchor = "var core = {"
 for stem, var, fn, ver in MODULES:
@@ -23,4 +24,4 @@ new = core
 if "--check" in sys.argv:
     sys.exit(0 if new == core_path.read_text(encoding="utf-8") else 1)
 core_path.write_text(new, encoding="utf-8")
-print("harness-core + harness-review + budget-core synced into core.js")
+print("harness-core + harness-review + harness-trail + budget-core synced into core.js")

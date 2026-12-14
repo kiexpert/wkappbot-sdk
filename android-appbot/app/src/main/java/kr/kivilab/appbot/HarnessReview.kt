@@ -6,13 +6,18 @@ import java.io.File
 import java.io.RandomAccessFile
 
 /**
- * The past-call review (owner order 2026-12-14, prototype: WARN ONLY). Each time an AI calls the AppBot MCP, the harness looks back over that caller's
- * earlier tool-call records and, when one matches a harness block or warn rule, the MCP answer gets a warning. Nothing is blocked and nobody is disciplined.
+ * The harness gate on AppBot MCP calls (owner orders 2026-12-14). Each time an AI calls the AppBot MCP, BEFORE the requested tool runs, the harness judges
+ * that caller's reflex trajectory (every user message, assistant text turn and tool call it can reach, in order) and the incoming call itself against
+ * the harness's block and warn rules, and measures each closed turn (stop-blocking, intent-lock planning; warn only). MODE "warn" (the default) puts the
+ * warning at the top of the answer and lets the tool run; MODE "block" refuses the call before the tool runs when a block rule matched, shows the
+ * harness's block message verbatim, and keeps refusing until each guard skill it names was read and liked.
+ * The mode is the device's own setting (files/harness/review.json, `{"mode":"block"}`); no caller can change it.
  *
- * The rules and the matching live in the signed JS core (core.review, from services/wksig/src/harness-review.js): this file only ROUTES there. It reads
- * the records, remembers per record stream the offset it last evaluated (persisted next to the session file, so a restart never re-evaluates or
- * re-warns), sends only the rows after that offset, and attaches the core's warning text to the answer. With no core (or a core without review) nothing
- * is evaluated and the offset stays where it was, so those rows are reviewed once a core can.
+ * Roles: the trajectory is RECORDED, stored and pushed under the hippo tool's control (wkhippo in wkappbot-kih; masking happens at its push step).
+ * The signed JS core (core.review: services/wksig/src/harness-trail.js + harness-review.js) is the JUDGE: it reads the trajectory streams through the
+ * read-only `trail.*` host ops below, keeps only its own judge state (one file per caller session), and answers. This file only ROUTES: it scopes the
+ * host ops to the caller session in flight and passes the incoming call through. With no core (or a core without review) nothing is judged and nothing
+ * is refused.
  */
 
 /** Where the review stands in one record stream: segment n (1-based: the rotated `<base>.1.jsonl`, `<base>.2.jsonl`, ..., then the active `<base>.jsonl`) and the byte offset in it. */
@@ -77,60 +82,91 @@ class SegmentedJsonlSource(override val id: String, private val dir: File, priva
     }
 }
 
-/** The saved offsets of one caller session: `{"v":1,"streams":{"<source id>":{"segment":n,"offset":o}}}`, replaced atomically. */
-class ReviewOffsets(private val file: File) {
-    fun load(): MutableMap<String, ReviewCursor> {
-        val out = HashMap<String, ReviewCursor>()
-        val s = runCatching { JSONObject(file.readText()).optJSONObject("streams") }.getOrNull() ?: return out
-        s.keys().forEach { k -> ReviewCursor.from(s.optJSONObject(k))?.let { out[k] = it } }
-        return out
-    }
-    fun save(m: Map<String, ReviewCursor>) {
-        val streams = JSONObject(); m.forEach { (k, v) -> streams.put(k, v.json()) }
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(JSONObject().put("v", 1).put("streams", streams).toString())
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+/**
+ * The caller session in flight, as the core sees it through the `trail.*` host ops: its hippo-format record [sources] (read only) and the file of the
+ * core's judge state. Ops (each answers {"text": JSON, "isError"}):
+ *   trail.streams                          -> ["<stream id>", ...]
+ *   trail.read {stream, cursor, maxBytes}  -> {"rows":[...], "cursor":{"segment":n,"offset":o}}   (cursor null: from the start)
+ *   trail.state.get                        -> the saved judge state object, or null
+ *   trail.state.put {state}                -> writes it atomically
+ * There is no write op for records: the core never keeps a copy of the trajectory.
+ */
+class TrailScope(val sources: List<ReviewSource>, private val stateFile: File) {
+    fun op(op: String, a: JSONObject): Pair<String, Boolean> = when (op) {
+        "trail.streams" -> JSONArray(sources.map { it.id }).toString() to false
+        "trail.read" -> {
+            val s = sources.firstOrNull { it.id == a.optString("stream") }
+            if (s == null) "unknown stream" to true
+            else {
+                val max = a.optLong("maxBytes", HarnessReview.MAX_BYTES_PER_CALL).coerceIn(1L, HarnessReview.MAX_BYTES_PER_CALL)
+                val (rows, c) = s.readSince(ReviewCursor.from(a.optJSONObject("cursor")), max)
+                JSONObject().put("rows", JSONArray(rows)).put("cursor", c.json()).toString() to false
+            }
+        }
+        "trail.state.get" -> (runCatching { JSONObject(stateFile.readText()) }.getOrNull()?.toString() ?: "null") to false
+        "trail.state.put" -> {
+            val st = a.optJSONObject("state")
+            if (st == null) "state must be an object" to true
+            else {
+                stateFile.parentFile?.mkdirs()
+                val tmp = File(stateFile.parentFile, stateFile.name + ".tmp")
+                tmp.writeText(st.toString())
+                if (!tmp.renameTo(stateFile)) { stateFile.delete(); tmp.renameTo(stateFile) }
+                "" to false
+            }
+        }
+        else -> "unknown host op: $op" to true
     }
 }
 
-/** What one review found: the core's warning text ("" when nothing matched) and its warnings, for the harness_review row. */
-data class ReviewOutcome(val evaluated: Int, val text: String, val warnings: JSONArray)
+/** The incoming call the gate judges before its tool runs. [streamId] is the record stream its row goes to; [recorded] is false for calls never written to it. */
+data class GateCall(val streamId: String, val id: String, val name: String, val input: JSONObject, val recorded: Boolean = true, val claudeToolUseId: String? = null) {
+    fun json(): JSONObject = JSONObject().put("stream", streamId).put("id", id).put("name", name).put("input", input).put("recorded", recorded)
+        .also { o -> claudeToolUseId?.let { o.put("claudeToolUseId", it) } }
+}
+
+/** What one gate run found: the core's text ("" when nothing matched), its warnings, and whether the call is refused ([block] only ever true in block mode). */
+data class ReviewOutcome(val evaluated: Int, val text: String, val warnings: JSONArray, val mode: String = "warn", val block: Boolean = false,
+                         val measure: JSONObject? = null)
 
 object HarnessReview {
-    /** At most this many bytes of new records per call; the rest is reviewed on the next calls. */
+    /** At most this many bytes of new records per stream and call; the rest is judged on the next calls. */
     const val MAX_BYTES_PER_CALL = 512L * 1024
     /** Extra rule files on the device (any `## harness:<type> <regex>` lines), added to the core's default rules. */
     private const val MAX_RULE_BYTES = 256 * 1024
 
-    private fun hasToolUse(row: JSONObject): Boolean {
-        val c = row.optJSONObject("message")?.optJSONArray("content") ?: return false
-        return (0 until c.length()).any { c.optJSONObject(it)?.optString("type") == "tool_use" }
-    }
+    /** The gate's mode on this device: "block" only when [file] says `{"mode":"block"}`; anything else (missing, unreadable, other) is "warn". */
+    fun mode(file: File): String = if (runCatching { JSONObject(file.readText()).optString("mode") }.getOrNull() == "block") "block" else "warn"
 
     /**
-     * Reviews the rows of [sources] after their saved offsets with [evaluate] (the core: input JSON -> answer JSON, or null when no core can).
-     * Saves the new offsets only after the core answered, so an unevaluated row is never skipped and an evaluated one is never evaluated again.
-     * Never throws: any failure means no warning.
+     * The gate: passes the incoming [current] call, the [mode] and the device's rule texts to [evaluate] (the core, with the host ops scoped to the
+     * caller session in flight: input JSON -> answer JSON, or null when no core can). The core reads the trajectory and keeps its judge state itself.
+     * Never throws: any failure, or an empty answer, means no warning and no refusal (the gate fails open, as the harness core gate does).
      */
     @Synchronized
-    fun run(sources: List<ReviewSource>, offsets: ReviewOffsets, ruleTexts: List<String>, maxBytes: Long = MAX_BYTES_PER_CALL,
-            evaluate: (JSONObject) -> JSONObject?): ReviewOutcome? = runCatching {
-        val saved = offsets.load()
-        val next = HashMap(saved)
-        val rows = JSONArray()
-        for (s in sources) {
-            val (r, c) = s.readSince(saved[s.id], maxBytes)
-            r.filter(::hasToolUse).forEach { rows.put(it) }
-            next[s.id] = c
-        }
-        if (next == saved) return@runCatching null // nothing new in any stream
-        if (rows.length() == 0) { offsets.save(next); return@runCatching null } // only rows with no tool call (init, results, verdicts): nothing to judge
-        val answer = evaluate(JSONObject().put("rows", rows).put("ruleTexts", JSONArray(ruleTexts)).put("platform", "android"))
-            ?: return@runCatching null // no core decided: keep the offsets, review these rows later
-        offsets.save(next)
-        ReviewOutcome(answer.optInt("evaluated", 0), answer.optString("text"), answer.optJSONArray("warnings") ?: JSONArray())
+    fun run(current: GateCall?, mode: String, ruleTexts: List<String>, now: String, evaluate: (JSONObject) -> JSONObject?): ReviewOutcome? = runCatching {
+        val input = JSONObject().put("ruleTexts", JSONArray(ruleTexts)).put("platform", "android").put("mode", mode).put("now", now)
+            .put("maxBytes", MAX_BYTES_PER_CALL)
+        current?.let { input.put("current", it.json()) }
+        val answer = evaluate(input) ?: return@runCatching null
+        if (!answer.has("mode")) return@runCatching null // the core's gate failed open
+        ReviewOutcome(answer.optInt("evaluated", 0), answer.optString("text"), answer.optJSONArray("warnings") ?: JSONArray(), mode,
+            mode == "block" && answer.optBoolean("block", false), answer.optJSONObject("measure")) // warn mode never refuses, whatever an answer says
     }.getOrNull()
+
+    /** The trajectory streams of one caller session on this device: its own AppBot record, then each hippo-format copy of its Claude session
+     *  ([claudeSessionId]) that reached the device for this owner: Worker-pulled files (files/sessions/wksig-<label>/<id>.jsonl, session_pull) and
+     *  hippo's deliveries (files/hippo/<id>.jsonl). Only files whose owner sidecar names [callerKey] are read. */
+    fun sources(own: ReviewSource, sessionsRoot: File, hippoRoot: File, claudeSessionId: String?, callerKey: String?): List<ReviewSource> {
+        val out = arrayListOf(own)
+        val sid = claudeSessionId?.let { Caller.sanitize(it) }?.takeIf { it.isNotEmpty() } ?: return out
+        val dirs = (sessionsRoot.listFiles()?.filter { it.isDirectory && it.name.startsWith("wksig-") }?.sortedBy { it.name } ?: emptyList()) + listOf(hippoRoot)
+        dirs.forEach { d ->
+            val f = File(d, "$sid.jsonl")
+            if (f.isFile && SessionTools.ownedBy(f, callerKey)) out.add(SegmentedJsonlSource(d.name + "/" + sid, d, sid))
+        }
+        return out
+    }
 
     /** The device's extra rule texts: every `*.md` under [dir], sorted by name, up to [MAX_RULE_BYTES] in all. */
     fun ruleTexts(dir: File): List<String> {
@@ -140,11 +176,14 @@ object HarnessReview {
         }
     }
 
-    /** The JSON-RPC reply with the warning appended as one more text block of its result. A reply with no result (an error) is left as it is. */
+    /** The JSON-RPC reply with the gate's text as the FIRST text block of its result, before the tool's own output. A reply with no result (an error) is left as it is. */
     fun attach(reply: JSONObject?, text: String): JSONObject? {
         if (reply == null || text.isEmpty()) return reply
-        val content = reply.optJSONObject("result")?.optJSONArray("content") ?: return reply
-        content.put(JSONObject().put("type", "text").put("text", text))
+        val result = reply.optJSONObject("result") ?: return reply
+        val content = result.optJSONArray("content") ?: return reply
+        val out = JSONArray().put(JSONObject().put("type", "text").put("text", text))
+        for (i in 0 until content.length()) out.put(content.get(i))
+        result.put("content", out)
         return reply
     }
 }

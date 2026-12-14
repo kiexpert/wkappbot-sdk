@@ -83,12 +83,14 @@ class CoreRuntime(val bundle: CoreBundle, private val host: HostApi) {
         }
     }
 
-    /** The past-call review inside this core (core.review): JSON {evaluated,matched,warnings,text,reviewVersion}, or null when this core has none (an older core: no review). */
-    fun review(inputJson: String): String? {
+    /** The pre-call harness gate inside this core (core.review), with the trail.* host ops scoped to [scope] while it runs: its JSON answer, "{}" when
+     *  the gate failed open, or null when this core has none (an older core: no review). */
+    fun review(inputJson: String, scope: TrailScope?): String? {
         return try {
             onThread {
                 host.pending = arrayOf(inputJson, "")
-                js?.evaluate("core.review(host.arg(0))", "review") as? String
+                host.trail = scope
+                try { js?.evaluate("core.review(host.arg(0))", "review") as? String } finally { host.trail = null }
             }
         } catch (e: Throwable) {
             null

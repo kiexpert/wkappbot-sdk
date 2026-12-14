@@ -47,15 +47,22 @@ Android AppBot writes locally (schema: `src/session-log.js`, pinned by `docs/gui
 
 `tools/call` runs `harness-core` (`src/harness-core.js`, a pure `decide({tool, args, caller, recentRows}) -> {verdict: allow|warn|block, text, skill}`) before the tool runs, with the pairing's recent session rows. `block` returns `isError` with the guard text and the tool does not run; `warn` and `block` are recorded as a `system`/`harness_verdict` row between the `tool_use` and `tool_result` rows. A recording or guard failure never blocks a call. The module in this repo is a stub (allows everything, plus one test-only block rule) until the extracted kih module replaces it.
 
-### Past-call review (warn only, prototype)
+### Pre-call harness gate (warn by default, block mode ready)
 
-`src/harness-review.js` is a pure `review({rows, ruleTexts, platform}) -> {evaluated, matched, warnings, text}`: it looks back over a caller's earlier
-`tool_use` rows and reports the ones that match a harness rule, using the harness's own `## harness:<type> <regex>` rule lines and matching them the
-way the harness rule engine does (`Tool(arg)` text, first `allow` stops, first `block` decides, `warn` collects). A match is only a warning: nothing is
-blocked. `scripts/sync-harness-core.py` embeds it in the AppBot signed core as `core.review`; on every `tools/call` the app sends the rows recorded after
-the offset it saved for that record stream (`<session>.review.json`, so a restart never re-evaluates or re-warns), appends the warning text as one more
-text block of the answer, and records a `system`/`harness_review` row. The Worker's bell endpoint does not run it yet.
-Tests: `node --experimental-default-type=module test/review-test.mjs`.
+`src/harness-review.js` is a pure `review({rows, current, mode, debt, ruleTexts, platform})`: it judges a caller's `tool_use` rows and the incoming call
+with the harness's own `## harness:<type> <regex>` rule lines, matched the way the harness rule engine does (`Tool(arg)` text, first `allow` stops,
+first `block` decides, `warn` collects). Warn mode only reports. Block mode refuses a call that matched a block rule, quoting the rule's message
+verbatim, and opens a debt: every later call is refused until each guard skill the message names (`wkappbot skill read ID` or `-> ID`) was read and
+liked; `wkappbot skill ...` and `wkappbot file read` calls still run.
+
+`src/harness-trail.js` is the pure `gate(io, input, review)` around it: it reads the caller session's hippo-format record streams after a cursor per
+stream through `io` (read only), merges them into one trajectory in time order (deduped by Claude tool_use id), judges it, and measures each closed
+turn at warn level: stop-blocking (ended on a failed call, a question, a promise, an owed skill or with no report) and intent-lock planning (0 to
+100). It keeps only its judge state (cursors, judged call ids, open debt, the open turn as counts and flags, never text); recording, storing and
+pushing the trajectory is the hippo tool's job (wkhippo), with secrets masked at its push step. Any `io` failure fails open.
+`scripts/sync-harness-core.py` embeds both in the AppBot signed core as `core.review`, which the app calls before every `tools/call` with the
+read-only `trail.*` host ops scoped to that caller session. The Worker's bell endpoint does not run it yet.
+Tests: `node --experimental-default-type=module test/review-test.mjs` and `test/trail-test.mjs`.
 
 ## Open mailbox (`/v1/open`)
 

@@ -5,10 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
-### AppBot (Android): harness past-call review, warn only (prototype)
+### AppBot (Android): pre-call harness gate (warn by default, block mode ready)
 
-- Every AppBot MCP `tools/call` answer can carry one extra text block starting `[harness:review]` when an earlier tool call of the same caller session matched a harness block or warn rule. It is a warning only: the call runs and its result is unchanged.
-- The rules and the matching are in the signed JS core (`core.review`, from `services/wksig/src/harness-review.js`); the app keeps the last evaluated offset per record stream, so each record is evaluated once.
+- Every AppBot MCP `tools/call` is judged BEFORE the tool runs: the caller's reflex trajectory (its tool calls, and, where a hippo-format copy of its Claude session is on the device, its messages and assistant text) plus the incoming call itself, against the harness's block and warn rules. In warn mode (the default) the finding is the FIRST text block of the answer, starting `[harness:review]`, and the call runs unchanged.
+- Block mode (the device's own `files/harness/review.json`: `{"mode":"block"}`; no caller can set it) refuses a call that matched a block rule before the tool runs, shows the harness's block message verbatim, and keeps refusing every call until each guard skill that message names was read and liked (`wkappbot skill ...` and `wkappbot file read` calls still run).
+- Each closed turn is measured (warn only, `[harness:measure]`): stop-blocking (a turn that ended on a failed call, a question, a promise, an owed skill or with no report) and intent-lock planning (0 to 100: intent stated, plan, intent-lock skill search before acting).
+- The signed JS core is the judge (`core.review`: `services/wksig/src/harness-trail.js` + `harness-review.js`); it reads the trajectory through read-only `trail.*` host ops and keeps only its judge state. Recording, storing and pushing the trajectory belongs to the hippo tool (wkhippo).
 
 ### wkappbot-code (npm) 0.3.56 and 0.3.57
 

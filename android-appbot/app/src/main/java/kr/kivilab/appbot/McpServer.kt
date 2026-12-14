@@ -449,9 +449,15 @@ class McpServer : Service() {
         val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
         val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, journalHeader) }
-        // the past-call review (warn only): the caller's EARLIER records, read before this call's own rows are written
+        // the harness gate, BEFORE the tool runs: the caller's earlier records (read before this call's own rows are written) and this call itself
         val review = rec?.review?.invoke()?.takeIf { it.text.isNotEmpty() }
         rec?.request()
+        if (review?.block == true) { // block mode and a block rule matched: refuse here, the tool never runs
+            val refused = result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(review.text, true))
+            rec.reply(refused)
+            runCatching { rec.recordReview(review) }
+            return refused
+        }
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
         val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
         val playAction = Distribution.PLAY && tool.isNotEmpty() && Distribution.isAction(tool)
@@ -469,7 +475,7 @@ class McpServer : Service() {
         return withReview(rec, review, reply)
     }
 
-    /** A review that found something is recorded as a harness_review row and appended to the answer as one more text block; the call itself is unchanged. */
+    /** A gate run that found something (warn) is recorded as a harness_review row and put at the top of the answer, before the tool's own output. */
     private fun withReview(rec: SessionRec?, review: ReviewOutcome?, reply: JSONObject?): JSONObject? {
         if (rec == null || review == null) return reply
         runCatching { rec.recordReview(review) }
@@ -503,15 +509,23 @@ class McpServer : Service() {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
                     // 1. JUDGE FIRST: the guard never depends on the recorder working
                     val v = HarnessCore.decide(applicationContext, name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
-                    // 2. the past-call review: the core judges this caller's records after the saved offset (warn only, never blocks)
+                    // 2. the harness gate: the core judges this caller's trajectory (read-only, through the trail.* host ops) and this call itself before
+                    //    the tool runs (warn by default; block mode refuses). The app only routes: it scopes the ops to this caller session.
+                    val unlogged = name in SessionTools.NAMES || LocalAiTools.owns(name)
+                    val source = log.reviewSource(caller, sid)
                     val review = {
-                        HarnessReview.run(listOf(log.reviewSource(caller, sid)), log.reviewOffsets(caller, sid),
-                            HarnessReview.ruleTexts(java.io.File(applicationContext.filesDir, "harness/rules"))) { input ->
-                            CoreHost.review(applicationContext, input.toString())?.let { JSONObject(it) }
+                        val files = applicationContext.filesDir
+                        val harness = java.io.File(files, "harness")
+                        val scope = TrailScope(HarnessReview.sources(source, java.io.File(files, "sessions"), java.io.File(files, "hippo"), caller.claudeSessionId,
+                            caller.ownerKey), log.reviewState(caller, sid))
+                        HarnessReview.run(GateCall(source.id, id, name, args, recorded = !unlogged, claudeToolUseId = claudeToolUseId),
+                            HarnessReview.mode(java.io.File(harness, "review.json")), HarnessReview.ruleTexts(java.io.File(harness, "rules")),
+                            java.time.Instant.now().toString()) { input ->
+                            CoreHost.review(applicationContext, input.toString(), scope)?.let { JSONObject(it) }
                         }
                     }
                     val recordReview = { o: ReviewOutcome -> log.recordReview(caller, sid, id, o) }
-                    if (name in SessionTools.NAMES || LocalAiTools.owns(name)) SessionRec({}, {}, v, review, recordReview) // reading the log is not logged into the log
+                    if (unlogged) SessionRec({}, {}, v, review, recordReview) // reading the log is not logged into the log
                     else SessionRec({
                         runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
                         if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }

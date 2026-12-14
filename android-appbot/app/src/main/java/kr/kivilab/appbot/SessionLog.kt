@@ -135,13 +135,14 @@ class SessionLog(private val root: File, private val appVersion: String, private
             .put("text", Redact.string(text)).put("skill", skill ?: JSONObject.NULL)
             .also { o -> verdictSource?.let { o.put("verdictSource", it) }; coreVersion?.let { o.put("coreVersion", it) } })
 
-    /** The past-call review's view of this caller session: its own record stream (rotated segments included) and the file of its saved review offsets. */
+    /** The harness gate's view of this caller session: its own record stream (rotated segments included) and the file of the core's judge state. */
     fun reviewSource(c: Caller, sessionId: String): ReviewSource = SegmentedJsonlSource("appbot-session", dir(c), effId(c, sessionId))
-    fun reviewOffsets(c: Caller, sessionId: String): ReviewOffsets = ReviewOffsets(File(dir(c), effId(c, sessionId) + ".review.json"))
+    fun reviewState(c: Caller, sessionId: String): File = File(dir(c), effId(c, sessionId) + ".review.json")
 
-    /** One past-call review that found something (warn only), recorded next to the call whose answer carried the warning. */
+    /** One gate run that found something, recorded next to the call it judged: verdict "block" when it refused the call, else "warn". */
     fun recordReview(c: Caller, sessionId: String, rpcId: String, outcome: ReviewOutcome) =
-        write(c, sessionId, "system", null, null, JSONObject().put("subtype", "harness_review").put("toolUseId", rpcId).put("verdict", "warn")
+        write(c, sessionId, "system", null, null, JSONObject().put("subtype", "harness_review").put("toolUseId", rpcId)
+            .put("verdict", if (outcome.block) "block" else "warn").put("mode", outcome.mode)
             .put("evaluated", outcome.evaluated).put("matched", outcome.warnings.length()).put("warnings", Redact.json(outcome.warnings as Any?))
             .put("text", Redact.string(outcome.text)))
 
