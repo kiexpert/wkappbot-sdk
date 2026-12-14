@@ -35,6 +35,20 @@ def tool_inventory(specs):
     )[:512] or "empty"
 
 
+def advertised_tools(payload):
+    # Responses Lite supplies developer tool declarations as the first input item.
+    raw = payload.get("tools")
+    if isinstance(raw,list) and raw:
+        return "top-level",raw
+    inputs = payload.get("input")
+    if isinstance(inputs,list) and inputs and isinstance(inputs[0],dict):
+        first = inputs[0]
+        if (first.get("type") == "additional_tools" and first.get("role") == "developer"
+                and isinstance(first.get("tools"),list)):
+            return "responses-lite",first["tools"]
+    return ("missing" if "tools" not in payload else "invalid-or-empty"),raw
+
+
 def fixture_call(specs):
     if not isinstance(specs,list):
         return None
@@ -63,6 +77,20 @@ def fixture_call(specs):
             if ns is not None:
                 item["namespace"]=ns
             return item
+    for t in specs:
+        if not isinstance(t,dict):
+            continue
+        ns=None
+        inner=[t]
+        if t.get("type")=="namespace" and t.get("name")=="functions" and isinstance(t.get("tools"),list):
+            ns="functions"
+            inner=t["tools"]
+        if any(isinstance(x,dict) and x.get("type")=="custom" and x.get("name")=="exec" for x in inner):
+            item={"id":"fc_qa_1","type":"custom_tool_call","status":"completed","call_id":"call_qa_1",
+                  "name":"exec","input":"text((await tools.exec_command({cmd:"+json.dumps(COMMAND)+"})).output);"}
+            if ns:
+                item["namespace"]=ns
+            return item
     return None
 
 
@@ -86,6 +114,7 @@ class ScriptedServer(ThreadingHTTPServer):
         self.received=0
         self.rejected=[]
         self.accepted=[]
+        self.output_type=None
         self.mutex=threading.Lock()
 
     @property
@@ -131,12 +160,15 @@ class Handler(BaseHTTPRequestHandler):
             if MARK in self.headers.get("Authorization", "") or MARK in json.dumps(payload):
                 self.reject(400, "fixture marker leaked before tool execution")
                 return
-            item = fixture_call(payload.get("tools"))
+            source,specs = advertised_tools(payload)
+            item = fixture_call(specs)
             if item is None:
-                self.reject(400,"CLI did not advertise a supported shell function: " + tool_inventory(payload.get("tools")))
+                self.reject(400,"unsupported shell tool inventory ("+source+"): " + tool_inventory(specs))
                 return
+            self.server.output_type=item["type"]+"_output"
+            print(f"Scripted provider selected {source}/{item['type']}:{item.get('namespace','')}.{item['name']}",flush=True)
         else:
-            results=[x for x in inputs if x.get("type")=="function_call_output" and x.get("call_id")=="call_qa_1"]
+            results=[x for x in inputs if isinstance(x,dict) and x.get("type")==self.server.output_type and x.get("call_id")=="call_qa_1"]
             if len(results)!=1 or MARK not in json.dumps(results[0].get("output")):
                 self.reject(400,"fixture read-back not observed")
                 return
@@ -151,7 +183,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def http_selftest(url):
+def http_selftest(url, lite=False):
     def post(obj):
         with urlopen(Request(url+"/responses",json.dumps(dict(obj,model=MODEL)).encode(),
                              {"Content-Type":"application/json"}),timeout=4) as res:
@@ -159,11 +191,23 @@ def http_selftest(url):
     shell=lambda key: {"type":"function","name":"exec_command","parameters":{"properties":{key:{"type":"string"}}}}
     direct=fixture_call([shell("command")])
     assert json.loads(direct["arguments"])=={"command":COMMAND} and "namespace" not in direct
-    assert fixture_call([{"type":"custom","name":"exec"}]) is None
+    assert fixture_call([{"type":"custom","name":"unexpected"}]) is None
+    tool={"type":"namespace","name":"functions","tools":[{"type":"custom","name":"exec"}]}
+    untrusted={"type":"additional_tools","role":"user","tools":[tool]}
+    assert advertised_tools({"input":[untrusted]})==("missing",None)
     assert fixture_call([shell("unrecognized")]) is None
-    first=post({"tools":[{"type":"namespace","name":"functions","tools":[shell("cmd")]}],"input":[]})
+    if lite:
+        first=post({"input":[dict(untrusted,role="developer")]})
+    else:
+        first=post({"tools":[{"type":"namespace","name":"functions","tools":[shell("cmd")]}],"input":[]})
     call=first[-1]["response"]["output"][0]
-    assert call["namespace"]=="functions" and json.loads(call["arguments"])=={"cmd":COMMAND}
+    assert call["namespace"]=="functions"
+    if lite:
+        assert call["type"]=="custom_tool_call" and COMMAND in call["input"]
+        output_type="custom_tool_call_output"
+    else:
+        assert json.loads(call["arguments"])=={"cmd":COMMAND}
+        output_type="function_call_output"
     assert first[-1]["response"]["output"][0]["call_id"]=="call_qa_1"
     def must_reject(inputs):
         try:
@@ -172,9 +216,9 @@ def http_selftest(url):
             assert e.code == 400
         else:
             raise AssertionError("unexpectedly accepted a bad tool result or extra turn")
-    must_reject([{"type":"function_call_output","call_id":"wrong","output":MARK}])
-    must_reject([{"type":"function_call_output","call_id":"call_qa_1","output":"wrong value"}])
-    last=post({"input":[{"type":"function_call_output","call_id":"call_qa_1","output":MARK}]})
+    must_reject([{"type":output_type,"call_id":"wrong","output":MARK}])
+    must_reject([{"type":output_type,"call_id":"call_qa_1","output":"wrong value"}])
+    last=post({"input":[{"type":output_type,"call_id":"call_qa_1","output":MARK}]})
     must_reject([])
     assert last[-1]["response"]["output"][0]["content"][0]["text"]==MARK
     assert last[-1]["response"]["usage"]["total_tokens"]==0
@@ -274,9 +318,15 @@ def main():
         t.start()
         try:
             if a.selftest:
-                http_selftest(server.url)
-                assert (server.received,len(server.rejected),len(server.accepted))==(5,3,2)
-                print("PASS request counters: 5 received, 3 rejected, 2 accepted",flush=True)
+                for lite in (False, True):
+                    with server.mutex:
+                        server.received=0
+                        server.rejected.clear()
+                        server.accepted.clear()
+                        server.output_type=None
+                    http_selftest(server.url,lite=lite)
+                    assert (server.received,len(server.rejected),len(server.accepted))==(5,3,2)
+                    print("PASS request counters: 5 received, 3 rejected, 2 accepted",flush=True)
                 return
             if a.fixture:
                 passed=cli_attempt(server.url,a.fixture,fixture=True)
