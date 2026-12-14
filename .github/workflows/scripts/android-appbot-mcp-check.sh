@@ -2123,7 +2123,7 @@ kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
 
 # --- LLM-shaped a11y tools (owner order 2026-12-11): open Settings, read the compact tree, click a row by ref, wait for the
-# new screen, scroll to a row, and check the gesture tools answer (canPerformGestures is off: gestures_disabled). Same reads and actions a ChatGPT MCP client makes.
+# new screen, scroll to a row, and check the gesture tools answer (a gesture or, on an old binding, gestures_disabled). Same reads and actions a ChatGPT MCP client makes.
 llm_check() { python3 -c "$1" || { echo "FAIL: a11y LLM tools: $2"; exit 1; }; }
 SET_PKG=com.android.settings
 adb shell input keyevent KEYCODE_HOME; sleep 1
@@ -2163,8 +2163,8 @@ printf '%s' "$W4" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d
 SCR="$(mcp_tool a11y_scroll_to "{\"text\":\"About\",\"package\":\"$SET_PKG\",\"maxScrolls\":25}")"
 echo "a11y_scroll_to -> $SCR"
 printf '%s' "$SCR" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["found"] and re.match(r"^0(\.[0-9]+)*$", d["ref"]), d' "scroll_to did not find the About row"
-# a coordinate swipe is a gesture: with canPerformGestures="false" (shipped default) it answers a structured
-# gestures_disabled refusal; the list is then brought back with the node-based a11y_scroll instead
+# a coordinate swipe is a gesture: canPerformGestures="true" ships now, so it performs; a service still bound
+# with the old flag answers gestures_disabled. The list is then brought back with the node-based a11y_scroll
 SW="$(mcp_tool a11y_swipe "{\"direction\":\"down\",\"package\":\"$SET_PKG\",\"durationMs\":250}")"
 echo "a11y_swipe -> $(printf '%s' "$SW" | head -c 400)"
 printf '%s' "$SW" | llm_check 'import json,sys; d=json.load(sys.stdin); assert (d["ok"] and d["performed"]=="gesture") or d.get("error")=="gestures_disabled", d' "swipe answered neither a gesture nor gestures_disabled"

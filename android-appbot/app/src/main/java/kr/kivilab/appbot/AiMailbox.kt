@@ -66,7 +66,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         entries.values.firstOrNull { it.sender == sender && it.key == key }?.let {
             return if (it.target == target.key && it.note.text == text) state(it) else Result("request_id_reused")
         }
-        if (target.value.receiveUntil <= now) return Result("receiver_unavailable")
+        // Email-like (owner 2026-12-12): a recipient that is not polling right now still gets the
+        // message queued; it is fetched on its next receive. Readiness is shown, never a refusal.
         if (entries.size >= 256 || entries.values.count { it.target == target.key && !it.delivered } >= 16)
             return Result("mailbox_full")
         val note = Note(UUID.randomUUID().toString(), sender?.let { seats[it]?.name } ?: "기기 소유자", text, now)
@@ -135,7 +136,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     companion object {
         const val MAX_TEXT = 1000
         internal const val LEASE_MS = 45_000L
-        internal const val RETAIN_MS = 600_000L
+        internal const val RETAIN_MS = 86_400_000L
         private const val PEER_MS = 300_000L
     }
 }

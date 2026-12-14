@@ -16,8 +16,7 @@ class AiMailboxTest {
     @Test fun ownerSendsAndOnlyRecipientCanAcknowledgeFetchedMessage() {
         val to = peer("alice")
         peer("bob")
-        assertEquals("receiver_unavailable", box.send(null, to, "안녕하세요", "key").state)
-        assertTrue(box.receive("alice").isEmpty())
+        assertFalse(box.peers().first { it.id == to }.listening)
         val sent = box.send(null, to, "안녕하세요", "key")
         val id = sent.id!!
         assertEquals("queued", sent.state)
@@ -57,7 +56,7 @@ class AiMailboxTest {
         val id = box.send(null, before, "old", "key").id!!
         now += AiMailbox.LEASE_MS
         assertFalse(box.peers().single().listening)
-        assertEquals("receiver_unavailable", box.send(null, before, "new", "next").state)
+        assertEquals("queued", box.send(null, before, "new", "next").state)
         now += AiMailbox.RETAIN_MS
         assertEquals("not_found", box.status(null, id).state)
         assertTrue(box.receive("alice").isEmpty())
