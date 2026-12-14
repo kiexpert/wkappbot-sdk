@@ -36,7 +36,11 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     }
 
     /** What a sender or receiver still needs to know about a message after it left the mailbox. */
-    private class Gone(val sender: String?, val target: String, val state: String)
+    private class Gone(val sender: String?, val target: String, val state: String, val key: String,
+                       val textHash: Int, val toSubscriber: String?) {
+        constructor(e: Entry, state: String) :
+            this(e.sender, e.target, state, e.key, e.note.text.hashCode(), e.toSubscriber)
+    }
 
     private val seats = mutableMapOf<String, Seat>()
     private val entries = linkedMapOf<String, Entry>()
@@ -88,11 +92,17 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (!validRequestId(key)) return Result("invalid_request_id")
         if (sender != null && sender !in seats) return Result("unsupported_identity")
         val target = seats.entries.singleOrNull { it.value.id == to } ?: return Result("unknown_recipient")
-        if (subscriber != null && subscriber !in target.value.subscribers) return Result("unknown_subscriber")
+        // An exact retry answers with the original message and its state, also after it left the mailbox,
+        // so a retry of an expired or delivered message is never queued a second time.
         entries.values.firstOrNull { it.sender == sender && it.key == key }?.let {
             return if (it.target == target.key && it.note.text == text && it.toSubscriber == subscriber) state(it)
                 else Result("request_id_reused")
         }
+        gone.entries.firstOrNull { it.value.sender == sender && it.value.key == key }?.let { (id, g) ->
+            return if (g.target == target.key && g.textHash == text.hashCode() && g.toSubscriber == subscriber)
+                Result(g.state, id) else Result("request_id_reused")
+        }
+        if (subscriber != null && subscriber !in target.value.subscribers) return Result("unknown_subscriber")
         // Email-like (owner 2026-12-12): a recipient that is not polling right now still gets the
         // message queued; it is fetched on its next receive. Readiness is shown, never a refusal.
         // Mail addressed to one subscriber has its own 16 slots, so a subscriber that went away can
@@ -186,7 +196,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
             val e = it.next()
             if (e.target != token || e.toSubscriber != name || e.delivered) continue
             it.remove()
-            gone[e.note.id] = Gone(e.sender, e.target, "expired")
+            gone[e.note.id] = Gone(e, "expired")
         }
     }
 
@@ -239,7 +249,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
             val e = it.next()
             if (now - e.note.createdAt < RETAIN_MS) continue
             it.remove()
-            gone[e.note.id] = Gone(e.sender, e.target, if (e.delivered) "delivered" else "expired")
+            gone[e.note.id] = Gone(e, if (e.delivered) "delivered" else "expired")
         }
         while (gone.size > MAX_GONE) gone.remove(gone.keys.first())
     }

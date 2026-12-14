@@ -385,4 +385,31 @@ class AiMailboxTest {
         addressed.forEach { assertEquals("expired", box.status("dot", it).state) }
         assertEquals("queued", box.send("dot", shared, "after", "g18", "ai0").state)
     }
+
+    @Test fun anExactRetryAfterAMessageLeftTheMailboxReturnsTheOriginalNotANewCopy() {
+        val shared = peer("shared")
+        peer("dot")
+        box.receive("shared", "s1", "gone")
+        val first = box.send("dot", shared, "for gone", "keep1", "gone").id!!
+        // Drop "gone" to make room; its unread mail expires.
+        repeat(7) { now += 1; box.receive("shared", "x$it", "ai$it") }
+        now += AiMailbox.LEASE_MS
+        repeat(7) { box.receive("shared", "x$it", "ai$it") }
+        box.receive("shared", "x8", "newcomer")
+        assertEquals("expired", box.status("dot", first).state)
+        // Before and after the name comes back, the retry names the original message and its state.
+        assertEquals(AiMailbox.Result("expired", first), box.send("dot", shared, "for gone", "keep1", "gone"))
+        now += AiMailbox.LEASE_MS
+        assertNull(box.inbox("shared", "s1", "gone").error) // the name is back
+        assertEquals(AiMailbox.Result("expired", first), box.send("dot", shared, "for gone", "keep1", "gone"))
+        assertTrue(box.receive("shared", "s1", "gone").isEmpty())
+        assertEquals("request_id_reused", box.send("dot", shared, "other text", "keep1", "gone").state)
+        // The same holds after normal retention ends.
+        box.receive("shared")
+        val plain = box.send("dot", shared, "plain", "keep2").id!!
+        box.receive("shared"); box.ack("shared", plain)
+        now += AiMailbox.RETAIN_MS
+        assertEquals(AiMailbox.Result("delivered", plain), box.send("dot", shared, "plain", "keep2"))
+        assertTrue(box.receive("shared").isEmpty())
+    }
 }

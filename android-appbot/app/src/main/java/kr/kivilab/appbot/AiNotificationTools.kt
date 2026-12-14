@@ -88,9 +88,7 @@ internal object AiNotificationTools {
         val subscriber = args.optString(SUBSCRIBER).ifEmpty { null }
         if (subscriber != null && !AiMailbox.validSubscriber(subscriber)) return failure("invalid_subscriber")
         if (name == SEND) {
-            val argv = listOf("ai-notification", "send", args.getString("recipientId"),
-                args.getString("text"), args.getString("requestId"))
-            if (CoreCommandGate.validate(ctx, CoreCommandGate.cliLine(argv, null)) != null)
+            if (CoreCommandGate.validate(ctx, CoreCommandGate.cliLine(sendArgv(args), null)) != null)
                 return failure("harness_denied")
         }
         // Outside withCaller: it holds ClientSessions' or ChatGptOAuth's lock, and syncRegistered takes both.
@@ -119,6 +117,11 @@ internal object AiNotificationTools {
             }
         } ?: failure("pairing_required")
     }
+
+    /** The exact command the harness checks for a send: every argument the mailbox will act on, optional ones too. */
+    internal fun sendArgv(args: JSONObject): List<String> = listOf("ai-notification", "send",
+        args.getString("recipientId"), args.getString("text"), args.getString("requestId")) +
+        listOfNotNull(args.optString(SUBSCRIBER).ifEmpty { null })
 
     private fun result(r: AiMailbox.Result): JSONObject = if (!r.ok) failure(r.state)
         else JSONObject().put("ok", true).put("messageId", r.id).put("state", r.state)

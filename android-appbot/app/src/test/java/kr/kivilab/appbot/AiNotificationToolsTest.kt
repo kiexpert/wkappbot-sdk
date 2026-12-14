@@ -37,4 +37,11 @@ class AiNotificationToolsTest {
         assertTrue(AiMailbox.validSubscriber("duet-1"))
         assertFalse(AiMailbox.validSubscriber("duet 1"))
     }
+
+    @Test fun theHarnessChecksTheSameSendItWillRun() {
+        val base = org.json.JSONObject().put("recipientId", "r").put("text", "hi").put("requestId", "q1")
+        assertEquals(listOf("ai-notification", "send", "r", "hi", "q1"), AiNotificationTools.sendArgv(base))
+        assertEquals(listOf("ai-notification", "send", "r", "hi", "q1", "duet"),
+            AiNotificationTools.sendArgv(org.json.JSONObject(base.toString()).put("subscriber", "duet")))
+    }
 }
