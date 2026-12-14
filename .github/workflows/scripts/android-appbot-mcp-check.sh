@@ -1660,6 +1660,28 @@ saf_grant_via_picker
 SAF_AGAIN="$(mcp_tool saf_read '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 printf '%s' "$SAF_AGAIN" | grep -q 'saf proof ok' || { echo "FAIL: regrant did not restore access: $SAF_AGAIN"; exit 1; }
 echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-grants"
+# wkappbot_cli verbs the JS core answers (file, suggest, help) and the app-answered app list, on the live grant above
+cli() { mcp_tool wkappbot_cli "$(python3 -c 'import json,sys; print(json.dumps({"args":sys.argv[1:]}))' "$@")"; }
+CLI_HELP="$(cli help)"
+for want in "file list" "suggest <text>" "reflex <words>" "verbs the app answers itself" "app list" "owner Git"; do
+  printf '%s' "$CLI_HELP" | grep -qF "$want" || { echo "FAIL: wkappbot_cli help lacks '$want': $CLI_HELP"; exit 1; }
+done
+printf '%s' "$CLI_HELP" | grep -q 'unsupported command' && { echo "FAIL: help was refused: $CLI_HELP"; exit 1; }
+printf '%s' "$CLI_HELP" | grep -q 'exec bash' && { echo "FAIL: help advertises a raw shell (exec bash -c)"; exit 1; }
+cli app list | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["apps"], d'
+cli file write appbot/cli-proof.txt "cli proof" ok >/dev/null
+[ "$(cli file read appbot/cli-proof.txt)" = "cli proof ok" ] || { echo "FAIL: file read did not return what file write wrote"; exit 1; }
+adb shell cat /sdcard/Documents/appbot/cli-proof.txt | grep -qx 'cli proof ok' || { echo "FAIL: file write did not reach the device"; exit 1; }
+cli file list appbot | grep -q 'cli-proof.txt' || { echo "FAIL: file list does not show the written file"; exit 1; }
+cli file glob 'appbot/cli-*.txt' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert [e["name"] for e in d["entries"]]==["cli-proof.txt"], d'
+cli file grep 'PROOF\s+ok' appbot | grep -qF 'appbot/cli-proof.txt:1: cli proof ok' || { echo "FAIL: file grep did not find the line"; exit 1; }
+cli file read appbot/nope.txt | grep -q 'not found' || { echo "FAIL: a missing file must say not found"; exit 1; }
+SUG="$(cli suggest "cli proof: a phone suggestion")"
+printf '%s' "$SUG" | grep -q 'suggestion 1 added' || { echo "FAIL: suggest did not add: $SUG"; exit 1; }
+cli suggest list | grep -qF '1. [' || { echo "FAIL: suggest list does not show the suggestion"; exit 1; }
+adb shell cat /sdcard/Documents/wkappbot.hq/suggestions.jsonl | python3 -c 'import json,sys; r=[json.loads(l) for l in sys.stdin if l.strip()]; assert len(r)==1 and r[0]["from"]=="android" and r[0]["status"]=="pending" and r[0]["text"]=="cli proof: a phone suggestion", r'
+cli git status | grep -q 'answered by the app' || { echo "FAIL: git without a phone verb must name the phone git verbs"; exit 1; }
+echo "PASS: wkappbot_cli help, file list|read|write|glob|grep, suggest and app list answer on the phone"
 # saf_read pages: a file bigger than one 256 KiB read comes back whole through offset/length (odd lengths hit the middle of Korean characters).
 python3 -c '
 import sys

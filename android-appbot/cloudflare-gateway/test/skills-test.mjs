@@ -8,6 +8,8 @@ const SKILLS = {
   "skills/wkappbot-workflow/wkedit-howto.skill.json": { id: "wkedit-howto", title: "howto", desc: "wkedit regex", steps: [] },
   "skills/wkappbot/wkedit-shell-distortion-recovery-ref.skill.json": { id: "wkedit-shell-distortion-recovery-ref", title: "ref", desc: "regex", steps: [] },
   "skills/wkappbot-sdk/appbot-mcp-gateway.skill.json": { id: "appbot-mcp-gateway", title: "AppBot MCP gateway", desc: "android phone mcp", steps: ["x"] },
+  "skills/wkappbot-workflow/git-push-guard.skill.json": { id: "git-push-guard", title: "git push guard", desc: "push rules", steps: [
+    "Fetch before you push", "ROOT session: land files with ONE push command from the repo root", "Never force push a shared branch, it's a push that rewrites"] },
 };
 let treeCalls = 0, rawCalls = 0;
 globalThis.fetch = async (u) => {
@@ -59,6 +61,33 @@ await test("skill read and list", async () => {
   const bad = await (await rpc("/skills/mcp", cli("skill read ../../etc"))).json();
   assert.equal(bad.result.isError, true);
 });
+await test("skill read --keep shows only the matching steps, numbered as in the skill", async () => {
+  const r = await (await rpc("/skills/mcp", cli(["skill", "read", "git-push-guard", "--keep", "force push"]))).json();
+  const t = r.result.content[0].text;
+  assert.match(t, /\(--keep: 1 of 3 steps\)\n3\. Never force push/);
+  assert.ok(!t.includes("1. Fetch"), t);
+  const two = (await (await rpc("/skills/mcp", cli(["skill", "read", "git-push-guard", "--keep", "fetch,ROOT"]))).json()).result.content[0].text;
+  assert.match(two, /1\. Fetch[\s\S]*2\. ROOT/);
+  const none = (await (await rpc("/skills/mcp", cli(["skill", "read", "git-push-guard", "--keep", "zzz"]))).json()).result.content[0].text;
+  assert.match(none, /matched no step; all steps shown\)\n1\. Fetch/);
+});
+await test("reflex finds the steps carrying the words and answers the recall read", async () => {
+  const r = await (await rpc("/skills/mcp", cli("reflex push root"))).json();
+  assert.equal(r.result.isError, false);
+  const t = r.result.content[0].text;
+  assert.equal(t, "git-push-guard #2: ROOT session: land files with ONE push command from the repo root\n" +
+    "  -> wkappbot skill read git-push-guard --keep 'ROOT session: land files with ONE push command from the repo'"); // fragment: first 60 chars
+  const q = (await (await rpc("/skills/mcp", cli("reflex force push"))).json()).result.content[0].text;
+  assert.match(q, /--keep 'Never force push a shared branch, its a push that rewrites'/); // quote dropped so the read stays one shell word
+  const miss = (await (await rpc("/skills/mcp", cli("reflex qqqq"))).json()).result.content[0].text;
+  assert.equal(miss, "no reflex step matches: qqqq");
+  assert.equal((await (await rpc("/skills/mcp", cli("reflex"))).json()).result.isError, true);
+});
+await test("skill edit says it is not on the phone yet", async () => {
+  const r = await (await rpc("/skills/mcp", cli("skill edit git-push-guard --add-step x"))).json();
+  assert.equal(r.result.isError, true);
+  assert.match(r.result.content[0].text, /skill edit is not available on the phone yet/);
+});
 await test("non-skill commands refused offline; unknown tool errors", async () => {
   const r = await (await rpc("/skills/mcp", cli("a11y tree"))).json();
   assert.equal(r.result.isError, true);
@@ -72,6 +101,10 @@ await test("/mcp answers skill calls only with bearer; others go to the phone", 
   assert.ok(withAuth.result.content[0].text.startsWith("wkedit "));
   const noAuth = await (await req({})).json();
   assert.equal(noAuth.result, "phone");
+  const rf = await gateway.fetch(new Request(BASE + "/mcp", { method: "POST", headers: { Authorization: "Bearer t" }, body: JSON.stringify(cli("reflex push root")) }), env);
+  assert.match((await rf.json()).result.content[0].text, /^git-push-guard #2/);
+  const file = await gateway.fetch(new Request(BASE + "/mcp", { method: "POST", headers: { Authorization: "Bearer t" }, body: JSON.stringify(cli("file list")) }), env);
+  assert.equal((await file.json()).result, "phone");
 });
 await test("API 403 falls back to bundled index", async () => {
   resetSkillCache();

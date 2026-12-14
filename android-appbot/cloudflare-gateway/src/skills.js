@@ -95,16 +95,51 @@ export async function searchSkills(env, query, limit = 8) {
   return detailed.filter(d => d.score > 0).slice(0, limit);
 }
 
-export async function readSkill(env, id) {
+// `--keep FRAGMENT` (repeatable; a comma splits keywords inside one value, as on the desktop) keeps only the steps
+// that contain one of the terms, numbered as in the skill; with no matching step every step is shown.
+export async function readSkill(env, id, keep = []) {
   if (!ID_RE.test(id)) throw new Error("invalid skill id");
   const entries = await skillTree(env);
   const hit = entries.find(e => e.id === id) || entries.find(e => e.id.toLowerCase() === id.toLowerCase());
   if (!hit) throw new Error("skill not found: " + id + " (try: skill search " + id + ")");
   const sk = await fetchSkill(hit.path);
-  const steps = (sk.steps || []).map((s, i) => `${i + 1}. ${s}`).join("\n");
-  return `# ${sk.id} (${hit.app})\n${sk.title || ""}\n\n${sk.desc || ""}\n\n## Steps\n${steps}\n` +
+  const all = (sk.steps || []).map((s, i) => [i + 1, String(s)]);
+  const terms = keep.flatMap(k => k.includes(",") ? k.split(",") : [k]).map(k => k.trim().toLowerCase()).filter(Boolean);
+  const kept = terms.length ? all.filter(([, s]) => terms.some(t => s.toLowerCase().includes(t))) : all;
+  const shown = kept.length ? kept : all;
+  const note = terms.length ? (kept.length ? `(--keep: ${kept.length} of ${all.length} steps)\n` : "(--keep matched no step; all steps shown)\n") : "";
+  const steps = shown.map(([n, s]) => `${n}. ${s}`).join("\n");
+  return `# ${sk.id} (${hit.app})\n${sk.title || ""}\n\n${sk.desc || ""}\n\n## Steps\n${note}${steps}\n` +
     (sk.primary_cmd ? `\nprimary_cmd: ${sk.primary_cmd}\n` : "") +
     (sk.tags?.length ? `tags: ${sk.tags.join(", ")}\n` : "");
+}
+
+// Reflex lookup: a reflex is one skill step. Finds the steps that carry the query words across the best-matching
+// skills and answers each with the read that recalls it (`skill read <id> --keep '<fragment>'`, the Liked-reflexes form).
+export async function findReflexes(env, query, limit = 10) {
+  const qw = words(query);
+  if (!qw.length) throw new Error("usage: reflex <words>");
+  const skills = await searchSkills(env, query, 12);
+  const found = [];
+  for (const h of skills) {
+    let sk;
+    try { sk = await fetchSkill(h.path); } catch { continue; }
+    (sk.steps || []).forEach((step, i) => {
+      const s = String(step);
+      const ls = s.toLowerCase();
+      const hits = qw.filter(w => ls.includes(w)).length;
+      if (hits) found.push({ id: h.id, n: i + 1, step: s, hits, rank: h.score });
+    });
+  }
+  const best = Math.max(0, ...found.map(f => f.hits));
+  const top = found.filter(f => f.hits === best).sort((a, b) => b.rank - a.rank || a.n - b.n).slice(0, limit);
+  return top.map(f => {
+    const one = f.step.replace(/\s+/g, " ").trim();
+    // first 60 characters, ending on a whole word; quotes dropped so the read stays one shell word
+    const cut = one.length > 60 && /\S/.test(one[60]) ? one.slice(0, 60).replace(/\s+\S*$/, "") : one.slice(0, 60);
+    const frag = cut.trim().replace(/'/g, "");
+    return `${f.id} #${f.n}: ${one.length > 200 ? one.slice(0, 200) + "..." : one}\n  -> wkappbot skill read ${f.id} --keep '${frag}'`;
+  });
 }
 
 export async function listSkills(env, app) {
@@ -137,9 +172,29 @@ export function toArgv(args) {
   return [];
 }
 
-// Returns {text,isError} when argv is a `skill ...` command, else null.
-export async function runSkillCommand(env, argv) {
-  if (!argv.length || argv[0].toLowerCase() !== "skill") return null;
+// Takes `--keep VALUE` pairs out of argv: [rest, keepValues].
+function takeKeep(argv) {
+  const rest = [], keep = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i].toLowerCase() === "--keep" && i + 1 < argv.length) keep.push(argv[++i]);
+    else rest.push(argv[i]);
+  }
+  return [rest, keep];
+}
+
+// Gateway verbs of wkappbot_cli: `skill search|read|list` and `reflex <words>`.
+export const isGatewayVerb = (argv) => argv.length > 0 && ["skill", "reflex"].includes(argv[0].toLowerCase());
+
+// Returns {text,isError} when argv is a `skill ...` or `reflex ...` command, else null.
+export async function runSkillCommand(env, argvIn) {
+  if (!isGatewayVerb(argvIn)) return null;
+  const [argv, keep] = takeKeep(argvIn);
+  if (argv[0].toLowerCase() === "reflex") {
+    try {
+      const lines = await findReflexes(env, argv.slice(1).join(" "));
+      return { text: lines.length ? lines.join("\n") : "no reflex step matches: " + argv.slice(1).join(" "), isError: false };
+    } catch (e) { return { text: String(e.message || e), isError: true }; }
+  }
   const sub = (argv[1] || "").toLowerCase();
   try {
     if (sub === "search" || sub === "find") {
@@ -147,14 +202,15 @@ export async function runSkillCommand(env, argv) {
       if (!hits.length) return { text: "no matching skills", isError: false };
       return { text: hits.map(h => `${h.id}  [${h.app}]  score=${h.score}\n  ${h.title}\n  ${String(h.desc).slice(0, 200)}`).join("\n"), isError: false };
     }
-    if (sub === "read" || sub === "show") return { text: await readSkill(env, argv[2] || ""), isError: false };
+    if (sub === "read" || sub === "show") return { text: await readSkill(env, argv[2] || "", keep), isError: false };
     if (sub === "list" || sub === "ls") return { text: await listSkills(env, argv[2]), isError: false };
   } catch (e) { return { text: String(e.message || e), isError: true }; }
-  return { text: "usage: skill search <topic> | skill read <id> | skill list [app]", isError: true };
+  return { text: "usage: skill search <topic> | skill read <id> [--keep FRAGMENT] | skill list [app] | reflex <words>" +
+    (sub === "edit" ? " (skill edit is not available on the phone yet: the public skills are read-only here)" : ""), isError: true };
 }
 
 const CLI_TOOL = { name: "wkappbot_cli",
-  description: "Run a wkappbot command line (everything after `wkappbot`), e.g. `a11y tree`, `a11y click \"Settings\"`, `skill search android a11y mcp`, `skill read wkedit`. Accepts a string or an argv array.",
+  description: "Run a wkappbot command line (everything after `wkappbot`), e.g. `a11y tree`, `a11y click \"Settings\"`, `skill search android a11y mcp`, `skill read wkedit`, `reflex push branch`. Accepts a string or an argv array.",
   inputSchema: { type: "object", properties: { args: { oneOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] } }, required: ["args"] },
   annotations: { readOnlyHint: false, openWorldHint: true } };
 export const SKILLS_TOOLS = [CLI_TOOL];
@@ -175,7 +231,7 @@ export async function handleSkillsRpc(env, msg) {
       if (p.name !== "wkappbot_cli") return bad(-32602, "unknown tool: " + p.name);
       const argv = toArgv(p.arguments?.args ?? p.arguments?.command);
       const r = await runSkillCommand(env, argv);
-      if (!r) return ok({ content: [{ type: "text", text: "Phone offline endpoint: only `skill search|read|list` is available here. Connect via /mcp for a11y commands." }], isError: true });
+      if (!r) return ok({ content: [{ type: "text", text: "Phone offline endpoint: only `skill search|read|list` and `reflex <words>` are available here. Connect via /mcp for a11y commands." }], isError: true });
       return ok({ content: [{ type: "text", text: r.text }], isError: r.isError });
     }
     default: return msg?.id === undefined ? null : bad(-32601, "method not found: " + msg?.method);
@@ -204,6 +260,6 @@ export async function interceptMcpSkill(body, env) {
   let msg; try { msg = JSON.parse(body); } catch { return null; }
   if (msg?.method !== "tools/call" || msg.params?.name !== "wkappbot_cli" || msg.id === undefined) return null;
   const argv = toArgv(msg.params.arguments?.args ?? msg.params.arguments?.command);
-  if (!argv.length || argv[0].toLowerCase() !== "skill") return null;
+  if (!isGatewayVerb(argv)) return null;
   return Response.json(await handleSkillsRpc(env, msg), { headers: { "Cache-Control": "no-store" } });
 }
