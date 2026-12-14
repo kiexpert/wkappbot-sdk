@@ -272,8 +272,13 @@ jobs:
             selftest_rc=$?
             python3 scripts/qa/npm-codex-scripted.py
             turn_rc=$?
-            echo "Codex QA: discovery=$discover_rc selftest=$selftest_rc turn=$turn_rc"
-            [ "$discover_rc" = 0 ] && [ "$selftest_rc" = 0 ] && [ "$turn_rc" = 0 ]
+            hook_rc=skipped
+            if [ "$discover_rc" = 0 ] && [ "$turn_rc" = 0 ]; then
+              python3 scripts/qa/npm-codex-scripted.py --ci-installed-hook-fixture "$HOME/.wk-harness/tools/wkharness-lite.sh"
+              hook_rc=$?
+            fi
+            echo "Codex QA: discovery=$discover_rc selftest=$selftest_rc turn=$turn_rc hooks=$hook_rc"
+            [ "$discover_rc" = 0 ] && [ "$selftest_rc" = 0 ] && [ "$turn_rc" = 0 ] && [ "$hook_rc" = 0 ]
           } 2>&1 | tee "$report"
           rc=${PIPESTATUS[0]}
           grep "^Codex QA:" "$report" >> "$GITHUB_STEP_SUMMARY"

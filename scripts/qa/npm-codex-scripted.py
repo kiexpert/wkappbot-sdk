@@ -5,6 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 import re
+import queue
+import time
 from pathlib import Path
 import shutil
 import shlex
@@ -254,17 +256,100 @@ def verify_hooks(root):
     if not all(event in names for event in EVENTS): return False
     return names.index("PreToolUse")<names.index("PostToolUse")<names.index("Stop")
 
-def cli_attempt(url,root,fixture=False):
+def review_fixture_hooks(codex,env,root):
+    profile=root/"profile"
+    hook_path=profile/"hooks.json"
+    hooks=json.loads(hook_path.read_text())["hooks"]
+    wires={"PreToolUse":"preToolUse","PostToolUse":"postToolUse","Stop":"stop"}
+    expected={wires[event]:hooks[event][0]["hooks"][0]["command"] for event in EVENTS}
+    work=root/"work"
+    with subprocess.Popen([codex,"app-server","--listen","stdio://"],cwd=work,env=env,
+                          stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                          text=True,bufsize=1) as p:
+        inbox=queue.Queue()
+        def read():
+            try:
+                for line in p.stdout:
+                    inbox.put(json.loads(line))
+            finally:
+                inbox.put(None)
+        threading.Thread(target=read,daemon=True).start()
+        def send(obj):
+            p.stdin.write(json.dumps(obj)+"\n")
+            p.stdin.flush()
+        def rpc(id,method,params):
+            send({"id":id,"method":method,"params":params})
+            deadline=time.monotonic()+12
+            while True:
+                reply=inbox.get(timeout=max(0,deadline-time.monotonic()))
+                if reply is None:
+                    raise RuntimeError("Codex app-server exited before "+method)
+                if reply.get("id")==id:
+                    if "result" not in reply:
+                        raise RuntimeError(f"{method} failed: {reply.get('error',{}).get('code','unknown')}")
+                    return reply["result"]
+        def inventory(id):
+            rows=rpc(id,"hooks/list",{"cwds":[str(work)]})["data"]
+            if len(rows)!=1 or rows[0]["errors"]:
+                raise RuntimeError("Unexpected hook inventory or configuration error")
+            reviewed={}
+            states={}
+            for hook in rows[0]["hooks"]:
+                event=hook["eventName"]
+                key=hook["key"]
+                current_hash=hook["currentHash"]
+                if (event not in expected or event in states or key in reviewed
+                    or hook["sourcePath"]!=str(hook_path) or hook["handlerType"]!="command"
+                    or hook["command"]!=expected[event] or not hook["enabled"]
+                    or hook["isManaged"] or not isinstance(current_hash,str) or not current_hash):
+                    raise RuntimeError("Unexpected hook in disposable profile; no trust granted")
+                reviewed[key]={"trusted_hash":current_hash}
+                states[event]=hook["trustStatus"]
+            if set(states)!=set(expected):
+                raise RuntimeError("Missing fixture hooks; no trust granted")
+            return reviewed,states
+        try:
+            rpc(1,"initialize",{"clientInfo":{"name":"wk-hook-fixture-qa","version":"1"},
+                                  "capabilities":{"experimentalApi":True}})
+            send({"method":"initialized"})
+            reviewed,states=inventory(2)
+            if set(states.values())!={"untrusted"}:
+                raise RuntimeError("Fixture must start with no trusted hooks")
+            rpc(3,"config/batchWrite",{"edits":[{"keyPath":"hooks.state","value":reviewed,"mergeStrategy":"upsert"}],
+                                      "filePath":str(profile/"config.toml"),"reloadUserConfig":True})
+            after,states=inventory(4)
+            if after!=reviewed or set(states.values())!={"trusted"}:
+                raise RuntimeError("Codex did not confirm trust for the three exact fixture hooks")
+            print("PASS Codex verified per-hook trust for disposable QA profile (3/3)",flush=True)
+        finally:
+            p.terminate()
+            try:
+                p.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+
+
+def cli_attempt(url,root,fixture=False,review_created=False):
     codex=shutil.which("codex")
     if not codex: raise RuntimeError("Codex CLI not found")
     home,profile,work,runtime=(root/x for x in ("home","profile","work","runtime"))
     for d in (home,profile,work,runtime): d.mkdir(mode=0o700,exist_ok=fixture)
     (work/"probe.txt").write_text(MARK+"\n")
-    (profile/"config.toml").write_text(
+    config=profile/"config.toml"
+    prior=config.read_text() if fixture else ""
+    model_config=(
         'model = "'+MODEL+'"\nmodel_provider = "qa_loopback"\nweb_search = "disabled"\n'
         '[model_providers.qa_loopback]\nname = "Scripted QA"\nbase_url = "'+url+'"\n'
         'wire_api = "responses"\nrequest_max_retries = 0\nstream_max_retries = 0\n'
-        + ('\n[features]\nhooks = true\n' if fixture else ''))
+        )
+    if fixture and prior.startswith('model = "'):
+        if not prior.startswith(model_config.split('[model_providers.',1)[0]):
+            raise RuntimeError("Fixture model changed; prepare a fresh profile")
+        prior=re.sub(r'(?m)^base_url = "http://127[.]0[.]0[.]1:[0-9]+/v1"$',
+                     'base_url = "'+url+'"',prior,count=1)
+        config.write_text(prior)
+    else:
+        config.write_text(model_config+("\n"+prior if fixture else ""))
     node=shutil.which("node")
     bins=[str(Path(codex).parent)]+([str(Path(node).parent)] if node else [])
     env={"PATH":os.pathsep.join(bins+["/usr/local/bin","/usr/bin","/bin"]),
