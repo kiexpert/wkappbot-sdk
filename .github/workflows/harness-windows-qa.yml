@@ -1083,6 +1083,21 @@ jobs:
           echo "GUARDS registered=$want reported=$got" | tee -a "$out_f"
           [ "$want" = "$got" ] || { echo "GUARD COUNT MISMATCH"; [ "$rc" = 0 ] && rc=1; }
           exit $rc
+      - name: Post parity run (spokesperson-recall positive control on Windows PowerShell 5.1)
+        # kih post-parity.js runs the post twins against their ps1 originals through the leg PowerShell host and prints
+        # RESULT n/n and one INTENDED line per recorded difference. spokesperson-recall differs on pwsh 7 (DateTime vs
+        # DateTimeOffset throws); on powershell 5.1 it must agree, so this leg is the proof.
+        if: (matrix.ps != 'none') && env.LEG_OFF != '1'
+        working-directory: kih
+        continue-on-error: true
+        env:
+          WKJS_PS_HOST: ${{ matrix.ps }}
+        run: |
+          set +e
+          out=$(node tools/wkjs/guards/post/post-parity.js 2>&1); rc=$?
+          printf '%s\n' "$out" | grep -E '^(RESULT|INTENDED|MISMATCH|FAIL|PSHOST)|spokesperson' | cut -c1-400
+          echo "POST-PARITY ${{ runner.os }}/${{ matrix.ps }} rc=$rc"
+          exit $rc
       - name: Upload RESULT table
         if: (always()) && env.LEG_OFF != '1'
         uses: actions/upload-artifact@v4
