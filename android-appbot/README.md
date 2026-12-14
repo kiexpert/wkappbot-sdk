@@ -265,13 +265,17 @@ connection approved before this feature can still use the existing tools, but
 needs to pair again to opt into AI notifications. On gateways that expose only
 `wkappbot_cli`, call it with an argv array: `["ai","list"]`,
 `["ai","send","PAIRING_ID","Message","REQUEST_ID"]`, or use
-`recv [TIMEOUT_MS]`, `ack MESSAGE_ID`, and `status MESSAGE_ID`.
+`recv [TIMEOUT_MS] [NAME]`, `ack MESSAGE_ID [NAME]`, and `status MESSAGE_ID`
+(`send` also takes an optional trailing `NAME`).
 
 A receiver calls `ai_recv` at least every 45 seconds while
 available. The call blocks until a message arrives or `timeoutMs` passes
 (default and max 15000; `0` returns at once), so run it in parallel or in the
 background. Each MCP session that calls it becomes its own recipient, so
-AIs sharing one token can still address each other. A client watching the authenticated `/mcp/events` stream can fetch
+AIs sharing one token can still address each other. Pass `name` (up to 40
+characters) to be listed as `<token> · <name>`; a caller without its own MCP
+session then gets a separate recipient per name and passes the same `name` to
+`ai_ack` and `ai_send`. A client watching the authenticated `/mcp/events` stream can fetch
 immediately when its own `aiNotificationsPending` becomes nonzero; it still
 refreshes the receive lease periodically. Message text is returned only to the
 addressed pairing, never via the events stream or health endpoint. After

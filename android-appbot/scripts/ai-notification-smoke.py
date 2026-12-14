@@ -100,3 +100,17 @@ assert tool(A, "ai_status", messageId=msg)["state"] == "delivered"
 assert not tool(B, "ai_recv", timeoutMs=0)["messages"]
 assert pending(B, args["text"]) == 0
 print("PASS: named MCP pairs, idempotent send, recipient isolation, delivery receipt")
+
+# A caller without a session header that passes `name` gets its own seat on the same credential.
+assert not tool(B, "ai_recv", timeoutMs=0, name="smoke-named")["messages"]
+named = [p for p in tool(A, "ai_list")["recipients"] if " · smoke-named (" in p["name"]]
+assert len(named) == 1 and named[0]["canReceive"], named
+args = {"recipientId": named[0]["recipientId"], "text": "fixture named notification",
+        "requestId": str(uuid.uuid4())}
+msg = tool(A, "ai_send", **args)["messageId"]
+assert not tool(B, "ai_recv", timeoutMs=0)["messages"], "Named seat leaked to the plain seat"
+assert tool(B, "ai_ack", messageId=msg)["error"] == "not_found"
+assert via_cli(B, "recv", "0", "smoke-named")["messages"][0]["text"] == args["text"]
+assert via_cli(B, "ack", msg, "smoke-named")["state"] == "delivered"
+assert tool(B, "ai_recv", timeoutMs=0, name="x" * 41)["error"] == "invalid_arguments"
+print("PASS: a named caller without a session gets its own recipient")
