@@ -77,14 +77,13 @@ internal object AiWakeRunner {
 
     private fun findInput(svc: AppBotA11yService, t: WakeTarget) = findNode(svc, t.app, t.input) { it.isEditable }
 
-    /** A visible, enabled node of [pkg] whose resource id is [id] (full id, or the part after `:id/`); never a password field. */
+    /** A visible, enabled node of [pkg] whose resource id is [id] (full id, or the part after `:id/`). What Android does with the write is the answer. */
     internal fun findNode(svc: AppBotA11yService, pkg: String, id: String, accept: (AccessibilityNodeInfo) -> Boolean = { true }): AccessibilityNodeInfo? {
         var left = 3000
         fun walk(n: AccessibilityNodeInfo?, depth: Int): AccessibilityNodeInfo? {
             if (n == null || left-- <= 0 || depth > 40) return null
             val rid = n.viewIdResourceName
-            if (rid != null && (rid == id || rid.substringAfter(":id/") == id) && n.isVisibleToUser && n.isEnabled &&
-                !n.isPassword && accept(n)) return n
+            if (rid != null && (rid == id || rid.substringAfter(":id/") == id) && n.isVisibleToUser && n.isEnabled && accept(n)) return n
             for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)?.let { return it }
             return null
         }
