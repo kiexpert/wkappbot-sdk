@@ -111,4 +111,50 @@ class AiMailboxTest {
         assertEquals("delivered", box.ack("alice", id, "opener").state)
         assertTrue(box.receive("alice", "opener").isEmpty())
     }
+
+    @Test fun registeredPairingIsListedBeforeItCallsAndAfterItGoesQuiet() {
+        val dot = AiPairing(AiPairing.newId(), "닷앱")
+        val duet = AiPairing(AiPairing.newId(), "기본")
+        box.sync(listOf(duet, dot))
+        assertEquals(listOf("기본", "닷앱"), box.peers().map { it.name })
+        assertFalse(box.peers().single { it.id == dot.id }.listening)
+        now += 60 * 60_000L // an hour without a single call
+        box.sync(listOf(duet, dot))
+        assertEquals(dot.id, box.peers().single { it.name == "닷앱" }.id)
+        // Listed is not ready: no lease, nothing is queued.
+        assertEquals("receiver_unavailable", box.send(duet.id, dot.id, "ping", "r1").state)
+        assertEquals(0, box.pending(dot.id))
+        box.seen(dot.id, dot.name, dot.id)
+        assertTrue(box.receive(dot.id).isEmpty())
+        assertTrue(box.peers().single { it.id == dot.id }.listening)
+        val sent = box.send(duet.id, dot.id, "ping", "r1")
+        assertEquals("queued", sent.state)
+        assertEquals("기본", box.receive(dot.id).single().from)
+        assertEquals("delivered", box.ack(dot.id, sent.id!!).state)
+        assertEquals("delivered", box.status(duet.id, sent.id!!).state)
+    }
+
+    @Test fun registeredPairingSurvivesARestartWithTheSameAddress() {
+        val dot = AiPairing(AiPairing.newId(), "닷앱")
+        box.sync(listOf(dot))
+        val restarted = AiMailbox { now }
+        restarted.sync(listOf(dot))
+        assertEquals(listOf(dot.id), restarted.peers().map { it.id })
+    }
+
+    @Test fun syncKeepsLeaseAndQueueAndDropsUnregisteredPairings() {
+        val dot = AiPairing(AiPairing.newId(), "닷앱")
+        val gone = AiPairing(AiPairing.newId(), "지운 AI")
+        box.sync(listOf(dot, gone))
+        box.seen(dot.id, dot.name, dot.id)
+        box.receive(dot.id)
+        val id = box.send(null, dot.id, "keep", "k").id!!
+        box.sync(listOf(AiPairing(dot.id, "닷앱 개발용"), gone))
+        assertTrue(box.peers().single { it.id == dot.id }.listening)
+        assertEquals("닷앱 개발용", box.peers().single { it.id == dot.id }.name)
+        assertEquals(1, box.pending(dot.id))
+        box.sync(listOf(dot))
+        assertEquals(listOf(dot.id), box.peers().map { it.id })
+        assertEquals("queued", box.status(null, id).state)
+    }
 }

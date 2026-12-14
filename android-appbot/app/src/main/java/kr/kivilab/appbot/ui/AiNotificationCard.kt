@@ -28,6 +28,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -68,6 +69,7 @@ internal fun AiNotificationsScreen(onBack: () -> Unit) {
 @Composable
 internal fun AiNotificationCard(draft: AiNotificationDraft) {
     val mailbox = AiNotificationTools.mailbox
+    val context = LocalContext.current
     var peers by remember { mutableStateOf(mailbox.peers()) }
     var opened by remember { mutableStateOf(false) }
     var running by remember { mutableStateOf(McpServer.instance?.running == true) }
@@ -75,6 +77,7 @@ internal fun AiNotificationCard(draft: AiNotificationDraft) {
     LaunchedEffect(statusId) {
         while (true) {
             running = McpServer.instance?.running == true
+            runCatching { AiNotificationTools.syncRegistered(context) }
             peers = mailbox.peers()
             if (statusId != null) draft.result = mailbox.status(null, statusId)
             delay(750)

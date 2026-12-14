@@ -10,7 +10,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val ok get() = state == "queued" || state == "delivered"
     }
 
-    private class Seat(val id: String, var name: String, var seen: Long, var receiveUntil: Long = Long.MIN_VALUE)
+    private class Seat(val id: String, var name: String, var seen: Long, var receiveUntil: Long = Long.MIN_VALUE,
+                       var registered: Boolean = false)
     private class Entry(
         val sender: String?, val target: String, val note: Note, val key: String,
         var delivered: Boolean = false, var fetched: Boolean = false,
@@ -27,6 +28,22 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seat.name = name
     }
 
+    /**
+     * Every pairing the owner has registered on this phone (named connections and OAuth pairings) is a
+     * recipient, whether or not it has called since the app process started. Without this, an AI that was
+     * quiet for five minutes, or any AI after an app restart or update, silently left the directory.
+     * Being listed never means ready: canReceive still needs the recipient's own live receive lease.
+     */
+    @Synchronized fun sync(registered: List<AiPairing>) {
+        val ids = registered.associateBy { it.id }
+        seats.forEach { (key, seat) -> seat.registered = key in ids }
+        for ((id, pairing) in ids) {
+            val seat = seats.getOrPut(id) { Seat(id, pairing.name, clock() - PEER_MS, registered = true) }
+            seat.name = pairing.name
+            seat.registered = true
+        }
+    }
+
     @Synchronized fun revoke(token: String) {
         seats.remove(token)
         entries.values.removeAll { it.target == token || it.sender == token }
@@ -34,7 +51,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     @Synchronized fun peers(): List<Peer> {
         val now = clock()
-        return seats.values.filter { now - it.seen < PEER_MS }.map {
+        return seats.values.filter { it.registered || now - it.seen < PEER_MS }.map {
             Peer(it.id, it.name, it.receiveUntil > now)
         }.sortedWith(compareBy({ it.name }, { it.id }))
     }
