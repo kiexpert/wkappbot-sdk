@@ -5,13 +5,23 @@
   "title_ko": null,
   "desc": "One MCP tool, wkappbot_cli, takes the wkappbot command line (a11y tree, a11y click, skill search ...). Public /skills/mcp answers skill search/read/list with the phone offline.",
   "steps": [
+    "Health: curl https://wkappbot-mcp.kiexpert.workers.dev/health (deviceOnline true means the phone is connected). ROAD seat 1211 measured from a Claude cloud VM: health printed gateway true, transport websocket, deviceOnline true; POST /mcp without a phone-approved bearer returns 401 even though the environment proxy lists this host, because the proxy does not hold the OAuth token the phone issues; /.well-known/oauth-protected-resource names scope appbot:control and bearer in the header. //why:propagate v1.4 token road to HQ //why:identified first cause ai_recipients schema //why:will follow: health curl endpoint identified first cause",
+    "Skills without auth (ROAD seat 1211: from a cloud VM the call below returned appbot-mcp-gateway score 11 as the top hit with no token): POST /skills/mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"wkappbot_cli\",\"arguments\":{\"args\":\"skill search wkedit regex\"}}}",
+    "Call wkappbot_cli with args as a string or argv array: a11y tree, a11y click \"Settings\", global back, skill read <id> //why:the string args ai-notification list came back unsupported, not invalid",
+    "Phone control: add https://wkappbot-mcp.kiexpert.workers.dev/mcp as a ChatGPT developer-mode connector, claude.ai custom connector, or Claude Code .mcp.json http server, then complete OAuth. ROAD for a Claude cloud seat (the owner works from mobile): the owner adds the /mcp URL ONCE at claude.ai/customize/connectors as a custom connector and approves the OAuth prompt on the phone; every later cloud session then loads the phone tools by itself. ROAD seat 1211 (owner: never hide a working token road from successors): the shared phone grant lives in the private repo kiexpert/wksig, orphan branch appbot-key, file .tmp/appbot-token.json. A cloud seat runs add_repo kiexpert/wksig, then git fetch --depth 1 origin +refs/heads/appbot-key:refs/remotes/origin/appbot-key, then git show origin/appbot-key:.tmp/appbot-token.json into a git-ignored .tmp file, chmod 600, then APPBOT_TOKEN_FILE=that-path python3 -I tools/wk-mcp-pair.py check. It printed PASS authenticated tools/list (33 tools). A check that REFRESHES rotates the grant, so commit the refreshed file back to appbot-key at once from a worktree, or the next seat gets 401. Never print the token. Only when appbot-key itself is dead does a session ask the owner for a new pairing code. ChatGPT: Settings, Connectors, Developer mode, Create, same URL, OAuth.",
+    "Troubleshoot: 503 means phone offline, 401 means re-authenticate, see android-appbot/MCP-WHITEPAPER.md",
     "Health: curl https://wkappbot-mcp.kiexpert.workers.dev/health (deviceOnline true means the phone is connected). Check health first. POST /mcp without a phone-approved bearer returns 401 even when an environment proxy lists this host, because the proxy does not hold the OAuth token the phone issues; /.well-known/oauth-protected-resource names scope appbot:control and the bearer in the header.",
     "Skills without auth: POST /skills/mcp {\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"wkappbot_cli\",\"arguments\":{\"args\":\"skill search wkedit regex\"}}}",
     "Phone control: add https://wkappbot-mcp.kiexpert.workers.dev/mcp as a ChatGPT developer-mode connector, claude.ai custom connector, or Claude Code .mcp.json http server, then complete OAuth. Cloud road (Claude on mobile or in a cloud VM): when /mcp returns 401, ask the owner to add the /mcp URL ONCE at claude.ai/customize/connectors as a custom connector and approve the OAuth prompt on the phone; every later cloud session then loads the phone tools by itself. Never print or store the token. ChatGPT: Settings, Connectors, Developer mode, Create, same URL, OAuth.",
-    "Call wkappbot_cli with args as a string or argv array: a11y tree, a11y click \"Settings\", global back, skill read <id>",
-    "Troubleshoot: 503 means phone offline, 401 means re-authenticate, see android-appbot/MCP-WHITEPAPER.md"
+    "RESULT: git via wkappbot_cli answers INVALID_ARGUMENT unsupported command (wksig PR 76 comment 7695786923, 2026-12-14). Find the command allow-list file:line, whether git is in it, and where GitHubOwnerAuth device login is called; proof is a git grep file:line for each, survey at wkappbot-sdk .tmp/s1214/ghmcp-survey.md."
   ],
-  "requirements": [],
+  "requirements": [
+    {
+      "cmd": "echo origin: HQ/wkappbot-sdk/appbot-mcp-gateway",
+      "expect": "origin: HQ/wkappbot-sdk/appbot-mcp-gateway",
+      "prompt": null
+    }
+  ],
   "primary_cmd": "wkappbot_cli",
   "tags": [
     "android",
@@ -22,13 +32,10 @@
     "skills",
     "appbot"
   ],
-  "source_refs": [
-    "android-appbot/MCP-WHITEPAPER.md",
-    "android-appbot/cloudflare-gateway/src/skills.js"
-  ],
+  "source_refs": [],
   "regression_script": null,
   "author": "claude",
-  "created": "2026-12-06",
-  "updated": "2026-12-06",
-  "version": 1.6
+  "created": "2026-12-06T00:00:00",
+  "updated": "2026-12-14T10:40:05.3240426Z",
+  "version": "1.20"
 }

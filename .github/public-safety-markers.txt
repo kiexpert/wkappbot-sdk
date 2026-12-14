@@ -10,3 +10,6 @@ wavevault
 GH_PAT
 SLACK_BOT_TOKEN
 kivilab
+clush
+skhy
+hynix

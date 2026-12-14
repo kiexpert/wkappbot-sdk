@@ -2174,6 +2174,26 @@ for _ in 1 2 3 4 5 6 7 8; do
   printf '%s' "$W5" | grep -q '"found":true' && break
 done
 printf '%s' "$W5" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "the list did not scroll back up"
+# one a11y_scroll answers the fresh compact tree, a flag saying its refs are usable, and how far the list moved;
+# a ref taken from that very answer clicks at once (no stale_ref). The click only has to be accepted or fail for another reason.
+SCRF="$(mcp_tool a11y_scroll "{\"forward\":true,\"package\":\"$SET_PKG\"}")"
+echo "a11y_scroll (forward) -> $(printf '%s' "$SCRF" | head -c 500)"
+printf '%s' "$SCRF" | llm_check 'import json,re,sys; d=json.load(sys.stdin); assert d["ok"] and d["refsFresh"] is True, d; L=d["lines"]; assert len(L)>=3 and all(re.match(r"^0(\.[0-9]+)* ", l) for l in L), L[:5]; assert isinstance(d.get("movedPx"), int) and d["movedPx"]>0, ("movedPx", d.get("movedPx"))' "a11y_scroll did not return lines, refsFresh and a positive movedPx"
+SCR_REF="$(printf '%s' "$SCRF" | python3 -c '
+import json,re,sys
+L=json.load(sys.stdin)["lines"]
+hit=[l for l in L if re.search(r"Storage|Display|Sound|Battery|Apps|Security|Privacy|Location|Accessibility|System|About|Notifications", l)] or L
+print(hit[0].split(" ",1)[0])')"
+SCRCLK="$(mcp_tool a11y_click "{\"ref\":\"$SCR_REF\",\"package\":\"$SET_PKG\"}")"
+echo "a11y_click (ref from the scroll answer $SCR_REF) -> $(printf '%s' "$SCRCLK" | head -c 300)"
+printf '%s' "$SCRCLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("error")!="stale_ref", d' "a ref from the scroll answer was stale_ref"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+for _ in 1 2 3 4 5 6 7 8; do
+  mcp_tool a11y_scroll "{\"forward\":false,\"package\":\"$SET_PKG\"}" >/dev/null
+  W6="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":1500}")"
+  printf '%s' "$W6" | grep -q '"found":true' && break
+done
+echo "PASS: a11y_scroll returns fresh lines, refsFresh and movedPx, and a ref from its answer clicks without stale_ref"
 # a tap by x,y goes through a gesture too; off-screen is refused
 OFF="$(mcp_tool a11y_tap '{"x":99999,"y":5}')"
 printf '%s' "$OFF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="out_of_display", d' "an off-screen tap was not refused"
@@ -2362,6 +2382,11 @@ adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
 # app_list / app_launch / intent are host tools the signed core does not know: they were advertised but answered "unknown tool"
 mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is not False, d; assert "com.android.settings" in json.dumps(d), "app_list lacks Settings"' "app_list did not answer a list of apps (unknown tool?)"
 mcp_tool app_launch '{"packageName":"no.such.package.zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="not_launchable", d' "app_launch of a missing package did not answer its own refusal"
+# package visibility: a user-installed launcher app (AppBot itself) is listed, not only system apps
+mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); P=[a["package"] for a in d["apps"]]; assert "'$PKG'" in P, ("user-installed launcher app missing", P)' "app_list omitted a non-system launcher app (package visibility)"
+# a label miss answers app_label_not_found with candidates (a label that only contains the text is a candidate, never launched)
+mcp_tool app_launch '{"label":"Sett"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found", d; assert "com.android.settings" in [c["package"] for c in d["candidates"]], d' "a label miss did not return not_found with candidates"
+mcp_tool app_launch '{"label":"zzz no such label zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found" and d["candidates"]==[], d' "an unknown label did not return not_found with an empty candidate list"
 echo "PASS: app_list lists apps and app_launch answers its own result (host tools are reached past the core)"
 # speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
 # answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text

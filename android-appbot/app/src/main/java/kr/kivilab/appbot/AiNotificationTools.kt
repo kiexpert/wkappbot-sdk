@@ -66,8 +66,9 @@ internal object AiNotificationTools {
         if (name == SEND) {
             val argv = listOf("ai-notification", "send", args.getString("recipientId"),
                 args.getString("text"), args.getString("requestId"))
-            if (CoreCommandGate.validate(ctx, CoreCommandGate.cliLine(argv, null)) != null)
-                return failure("harness_denied")
+            // Keep the gate's own reason: a refusal, a hook timeout and a missing shell are different repairs.
+            CoreCommandGate.validate(ctx, CoreCommandGate.cliLine(argv, null))
+                ?.let { return failure("harness_denied").put("detail", it.take(300)) }
         }
         return withCaller(ctx, token, base) { pairing ->
             observe(pairing)

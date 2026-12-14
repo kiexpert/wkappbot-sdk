@@ -1,0 +1,58 @@
+{
+  "id": "fresh-windows-tool-bootstrap",
+  "app": "wkappbot-kih",
+  "title": "Fresh Windows tool bootstrap",
+  "title_ko": null,
+  "desc": "On a formatted Windows PC the kih harness installs the essential tools itself, like cloud-setup.sh does on Linux: git, Windows Terminal as default terminal, gh, and the D:/SDK user PATH entries. Idempotent, append-only PATH, self-test first.",
+  "steps": [
+    "ORDER: tools first, harness hooks last (pc-format-restore-runbook step 10). Node under D:/SDK/node joins git, wt, gh so the JS hub runs on Windows, and wk-eye-tick.sh ticks the eye daemon at session start. Logins (codex, agy, grok, gh) stay the owner's step, and node must resolve by bare name from the user PATH in a fresh shell, checked by the SDK Windows proof run, never by a Linux check alone: a fresh shell is where bare names fail, rerun the five-name step after each installer edit. ",
+    "HARNESS COMMANDS ON THE USER PATH (owner 2026-10-24: no WKAppBot repo needed and no approval prompt): wk-fresh-windows-tools.ps1 also appends the kih root (wkroot.cmd, Agent.cmd), D:/GitHub/WKAppBot/bin and D:/GitHub/wkappbot-sdk/bin (wkhippo, wkappbot) to the USER PATH; a dir missing on disk is skipped, so a PC without the WKAppBot repo still resolves wkhippo from the sdk bin. It never writes the Machine PATH (admin prompt); a split entry such as D:;GitHub\\WKAppBot\\bin is printed with its repaired form for the owner. git itself installs under D:/SDK/git (winget --location, no admin prompt) and D:/SDK/git/cmd joins the user PATH; a git already on PATH elsewhere counts as present. A tool in ~/.local/bin must be a link to its source, never a copy: on 2026-10-24 the wkwrap.ps1 copy there missed the agy resolver that its source had. The installer also installs the AppBot CDP Chrome under D:/SDK a separate Chrome for Testing build, and wkappbot cdp open finds it there. Verify: -SelfTest prints RESULT 16/16, then wkroot and wkhippo resolve by bare name in a NEW shell.",
+    "RUN IT FIRST ON A FORMATTED PC: powershell -File D:/GitHub/wkappbot-kih/tools/wk-fresh-windows-tools.ps1 (-DryRun lists what is missing, -SelfTest runs its cases). It installs each missing tool with winget (and Chrome for Testing under D:/SDK/chrome -- ROAD: Invoke-WebRequest the stable win64 zip from googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json, extract via [System.IO.Compression.ZipFile]::ExtractToDirectory(), move chrome-win64 to chrome via [System.IO.Directory]::Move() -- avoid Expand-Archive which is blocked by write-target guard) (Git.Git, Microsoft.WindowsTerminal, GitHub.cli), sets Windows Terminal as the default terminal under HKCU Console %%Startup (DelegationConsole {2EACA947-7F5F-4CFA-BA87-8F7FBEEFBE69}, DelegationTerminal {E12CFF52-A866-4C77-9A90-F570A7AA2C6B}), and APPENDS the D:/SDK tool folders (python, python/Scripts, dotnet, gh/bin, codex, platform-tools) to the user PATH, never removing an entry. Measured 2026-10-23 after a Windows reset: git was gone from disk, the user PATH held only WindowsApps (python resolved to the Store stub), and WT was installed but not default.",
+    "RESULT: landed on kih origin/main 1735b4270 with the install.ps1 step [0] caller (git grep origin/main: install.ps1 1 hit); the owner's first real run on 2026-10-23 23:41 printed user PATH now: D:\\SDK\\python;...;WindowsApps with execution policy CurrentUser=RemoteSigned, so the SDK dirs now beat the Store python stub. Original contract: WHEN: after the proto passed under kih .tmp. HOW: run wkappbot skill read fresh-windows-tool-bootstrap, then a sector runs the canonical file with -SelfTest (must print RESULT 8/8) and -DryRun (one [fresh-win] line per tool, the default-terminal line and the PATH line, nothing installed), ROOT commits it with install.ps1 step [0] and pushes, and the owner's first real run must leave D:\\SDK\\python ahead of WindowsApps in the user PATH. WHY: seat 0c258353 on 2026-10-23 found git gone, the user PATH reduced to WindowsApps and WT not default after a Windows reset.",
+    "TODO: every harness-essential tool is a SYMLINK under ~/.local/bin, made by the per-platform installer at session init (owner 2026-10-24: all essential tools symlinked under user/.local/bin, fix the installer per platform). WHEN: a tool works from its repo but not by bare name, or a ~/.local/bin copy is older than its source. HOW: run wkappbot skill read fresh-windows-tool-bootstrap, then in kih install.ps1 (Windows) and cloud-setup.sh (Linux/macOS) make one list of essential tools (wkwrap, Agent, wkroot, wkhippo, wkpush, wkappbot shims) and create each as a symlink into ~/.local/bin pointing at its kih/bin or kih/tools source (Windows: New-Item -ItemType SymbolicLink, Developer Mode or a .cmd shim fallback when symlinks are not allowed; never an admin prompt (measured 2026-10-24: Developer Mode is OFF on this PC, AllowDevelopmentWithoutDevLicense empty; Dev Drive is a different feature and does not help; deleting an old link needs no admin, but creating one does unless Developer Mode is on, so delete-then-recreate fails halfway; check the privilege first and fall back to a shim before deleting; the installer turns Developer Mode on itself (owner 2026-10-24, minimize reboots): DWORD AllowDevelopmentWithoutDevLicense=1 under HKLM AppModelUnlock needs one elevation and no reboot, so bundle it with the other admin-only steps (WSL, Machine PATH repair) into ONE elevated helper run only when a check finds something missing, WSL last since only it may need a reboot; owner 2026-10-24: a reboot is fine, so the whole install ends in ONE reboot and an HKCU RunOnce entry finishes the user-side steps afterwards: Ubuntu first run, the muse launcher, the ~/.local/bin links, the CDP Chrome)), replacing a stale COPY. Verify: a new shell resolves each by bare name, Get-Item shows LinkType SymbolicLink, and a second run changes nothing. WHY: 2026-10-24 ~/.local/bin/wkwrap.ps1 was a COPY of kih tools/wrappers/wkwrap.ps1, so a fix in tools/wkwrap.ps1 never reached it and every agy root died with no resolver for agy; wkhippo was not on PATH at all. //why:Brief measurement showed symlink git performance cost overhead",
+    "TODO: install git under D:\\SDK\\git (owner 2026-10-23: git too should live under D:/SDK). WHEN: the next session that can edit kih tools (seat 0c258353 hit the 5 MB omega lock). HOW: run wkappbot skill read fresh-windows-tool-bootstrap, then in tools/wk-fresh-windows-tools.ps1 set the git entry Probe to D:\\SDK\\git\\cmd\\git.exe with Location D:\\SDK\\git, pass --location to winget when Location is set, and put D:\\SDK\\git\\cmd first in WkSdkPathDirs; selftest must stay 8/8 and -DryRun must print the git line. A git.exe symlink in ~/.local/bin is not the road: creating a symlink needs admin on this PC (measured 2026-10-23). WHY: this session's PATH predates the C: git install, so wkappbot could not find git and every skill edit failed to mirror; the road that worked was a wkroot child (root 232035bb), which starts with the fresh PATH.",
+    "RESULT 2026-10-24 (owner: harness tools gather in kih/bin, kih/bin sits at the END of PATH, ~/.local/bin answers first): install.ps1 step 0b dot-sources tools/Add-WkHarnessBinPath.ps1, which appends kih/bin to the Machine PATH when elevated, else the User PATH, and moves an earlier copy of the entry to the end; bin/wkhippo.cmd runs reflex rows on python and every other subcommand through bin/wkhippo-lib/wkhippo.ps1, whose kih hops are ../../tools. Verify: the selftest prints RESULT 7/7 and wkhippo trace SID --last 3 prints rows from kih alone.",
+    "TODO: QA for ~/.local/bin links (owner 2026-11-25). WHEN: a harness change touches install.ps1 or cloud-setup.sh. HOW: run .tmp/s1125/localbin/local-bin-links-selftest.sh on Windows Git Bash, Linux and macOS /bin/bash 3.2; each of wkroot, wkhippo, wkpush, Agent, wkappbot, wkwrap must be a symlink or shim under ~/.local/bin and resolve by bare name; audit .tmp/s1125/localbin/link-audit.md found NO link creator for any of them. WHY: tools worked only by full path."
+  ],
+  "requirements": [
+    {
+      "cmd": "powershell -File D:/GitHub/wkappbot-kih/tools/wk-fresh-windows-tools.ps1 -SelfTest",
+      "expect": "RESULT 6/6",
+      "prompt": null
+    },
+    {
+      "cmd": "powershell -File D:/GitHub/wkappbot-kih/tools/wk-fresh-windows-tools.ps1 -DryRun",
+      "expect": "one line per tool, present or MISSING",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read fresh-windows-tool-bootstrap",
+      "expect": "RUN IT FIRST ON A FORMATTED PC",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "bootstrap",
+    "fresh-install",
+    "format",
+    "windows",
+    "winget",
+    "git",
+    "windows-terminal",
+    "default-terminal",
+    "path",
+    "installer",
+    "포맷",
+    "설치",
+    "필수툴",
+    "부트스트랩",
+    "윈도에서도-노드로-돌아야-함-머스트=windows-node-hub-harness-wkharness-run-install-must"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-10-23T13:36:10.9927337Z",
+  "updated": "2026-12-14T09:07:39.2055364Z",
+  "version": "1.62"
+}

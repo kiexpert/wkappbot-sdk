@@ -1,0 +1,56 @@
+{
+  "id": "skill-store-one-home-per-skill-spec",
+  "app": "wkappbot-core",
+  "title": "Skill store: one home per skill, repo-name ownership, install = publish to the SDK",
+  "title_ko": null,
+  "desc": "Owner design 2026-10-21. A skill lives in one repo file: the repo its App names, else the private home. skill install publishes it to the public wkappbot-sdk, where the harness can refuse private content. HQ is a read-only cache.",
+  "steps": [
+    "HOME CHOICE (owner 2026-10-21): (1) SIBLING RULE: only when the App equals the folder name of a sibling checkout (a repo beside the current one under the same parent), compared after lowercasing and dropping '-', '_' and '.', is the skill created in that sibling's skills/ -- App wkappbot-sdk with ../wkappbot-sdk -> wkappbot-sdk; App wkappbot or wk-appbot with ../WKAppBot -> WKAppBot. Two siblings that normalize to the same name make the App ambiguous, so it stays in the current repo; (2) CREATION (owner 2026-10-21): skill contribute with no App, or any App that is not exactly a sibling repo name creates the skill in the CURRENT repo's skills/; an edit writes the skill's existing home. The PRIVATE HOME is only the fallback when the current directory is no git repo, or when it is the public SDK and the content matches the marker list. INSTALL = PUBLISH: wkappbot skill install <id> moves a skill from its home into wkappbot-sdk/skills/ (public, shipped with the SDK); it is the ONLY road into the public repo, and the harness may refuse it there -- the CLI pre-checks the marker list and the public-skill gate blocks the commit and the push. Example: wkedit and on-load go to the SDK; wk-gg-main stays in kih. An ambiguous skill that is NOT public (it fails PUBLIC SAFETY but belongs to no single repo) is owned by the core repo, kiexpert/WKAppBot (private) (owner 2026-10-21). Example: a cross-repo rule that names the *** token lives in WKAppBot/skills, never the SDK. //why:bake masks non-skill code with --code mode //why:public SDK branch held back because marker list words remain",
+    "PUBLIC SAFETY: wkappbot-sdk is a PUBLIC repo. A skill that names trading, accounts, tokens, brokerage, customers, credentials or the owner's private rules NEVER moves to the SDK, even when its home is ambiguous; it stays in its private repo. Before a move, grep the skill for ***, ***, token, account, .env, password, PIN and owner names; any hit keeps it private. Every private word needs ALL its spellings on the list, Korean included (ROAD 2026-11-08: a clean npm install shipped the customer name in Korean inside the tags of reflex-nervous-system-model, because SCRUB in tools/wk-harness-min-copy.sh held only the English spellings; adding the Korean ones made wk-public-mask.sh --check on the installed skills report the file, hits 0 to 1). ENFORCED by .githooks/lib/public-skill-gate.sh in pre-commit and pre-push (every pusher, root included): a skill file with a private marker or those names is refused for kiexpert/wkappbot-sdk. To mark a skill repo-only on purpose, add the field ***. //why:private *** notes must never reach a public pages site wholesale //why:closed portal PR kept *** pages out of the SDK //why:installer lays public skills as a readonly HQ copy without any push remote //why:Test-WkStopGates repo list now discovered so the public bundle names no private repo //why:family native skill migration must land in private home not public sdk //why:family native skill migration must land in private home not public sdk-unknown //why:bundle plan keeps kih private skills out of npm //why:public SDK commit cleared after a private-word check",
+    "EDIT LANDS IN THE HOME REPO: skill edit writes the home file, then auto-commits only that file in its home repo and auto-pushes it minimally (SkillCommand.Edit.AutoCommit.cs TryAutoPushSkillCommit). --move-to writes two homes and commits each in its own repo. //why:probe showed edit cannot target a stale duplicate copy //why:the TODO edit must commit into repo a //why:auto-commit must find the home repo, not cwd",
+    "RESOLVER ORDER (no install): skill read/search/edit resolve an id by (1) the cwd repo skills/, (2) wkappbot-sdk skills/ (env WKAPPBOT_SDK_ROOT, else the sibling checkout, else the copy bundled beside the CLI), (3) other sibling checkouts listed in WKAPPBOT_SKILL_REPOS. First hit wins and is the file edit writes. read and edit always resolve the SAME file. //why:remote cache fills the third resolver slot now //why:remote cache fills the third resolver slot now-unknown //why:owner asked core versus harness skill resolver parity check, sent to 1203b //why:from /home/user an edit resolved the SAME file as HQ fork, not the repo file //why:TODO edit must land in the cwd repo copy",
+    "ONE HOME PER SKILL (owner 2026-10-21): every skill id lives in exactly ONE file, <home-repo>/skills/<app>/<id>.skill.json. No copy anywhere else (the same holds for a project site: its pages live in the project repo and a public repo carries only the Actions that publish them; 2026-10-30 a portal copy in the public SDK was closed as PR 358 and the pages moved back to the private repo; when a daemon or relay is needed, the public repo's workflow clones the private repo at run time and runs it there, so no page or source is copied into the public repo). A second copy is the split-brain this spec retires (kih-only steps of commanded-root-reflexes were overwritten by the HQ mirror on 2026-10-21). Example: harness-stop-guard lives only in wkappbot-kih/skills/. //why:the portal pages went back to the private *** repo today //why:measured three duplicate ids against this rule",
+    "HQ BECOMES A CACHE: wkappbot.hq/skills is a read-only search index rebuilt from the homes (key: path + size + mtime). It is never a write target and never mirrored down into a repo. Delete the HQ->fork File.Copy and the peer-repo sync once the resolver above is live.",
+    "MIGRATION ROAD: (1) script lists every id with its copies (HQ + each repo) and the diverging ones (reuse SkillDedupHasUniqueSteps); (2) for each id pick the home by the HOME CHOICE rule, union-merge unique steps of all copies into the home file; (3) delete the other copies in one commit per repo; (4) switch the resolver; (5) prove: for 5 ids, skill read from three different cwd repos prints the same version and step count. //why:PR 546 merge numstat matched the migration road report",
+    "PRIVATE HOME, AUTOMATIC (owner 2026-10-21): ambiguous skills appear while skills are improved, and an SDK user has no WKAppBot core repo, so the CLI routes them itself, never by hand. When skill contribute or edit would write a skill that matches .githooks/lib/private-skill-markers.txt (the ONE marker list the public-skill gate also reads) into a PUBLIC home (wkappbot-sdk) or into no repo at all, it writes it to the PRIVATE HOME instead and prints one line [SKILL:PRIVATE-HOME] routed <id> -> <path>. PRIVATE HOME order: (1) env WKAPPBOT_PRIVATE_SKILL_REPO; (2) the WKAppBot core checkout when present (the owner); (3) ~/.wkappbot/private-skills, created on first use as a local git repo with no remote (an SDK user), pushed only to a remote the user adds and only when that remote is not the public SDK. The resolver searches the private home right after the cwd repo, so a routed skill is found again with no install. The public-skill gate stays as the backstop when routing is skipped. Example: skill edit wkedit adding a step that names the *** token, run by an SDK user -> written to ~/.wkappbot/private-skills/skills/wkappbot-core/wkedit.skill.json, the SDK copy untouched.",
+    "TODO (2026-11-09, core v7.12.34, measured on a fresh user install): skill contribute writes skills/APP/ID.skill.json under the CURRENT folder (HOME/skills from HOME, USER-REPO/skills inside a user's own git repo) and auto-commits it into that user repo; HOME/.wkappbot/private-skills is never created. Fix in the core resolver: an app that names no repo goes to the private home, and no auto-commit into a repo the skill does not belong to. TODO: dedupe skill ids that live in two app folders of kih skills (harness-busy-fleet-guard under personal-docs is junk), then make cloud-setup.sh step 6 skip a file HQ already holds newer. WHEN: a cloud VM reseeds HQ with cp -r. HOW: list every id in 2+ app folders with version and bytes into .tmp/dup-skill-ids.md, keep the copy with more steps, delete the other. WHY: an id in two folders resolves ambiguously and a reseed can roll HQ back.",
+    "TODO: REMOTE-ONLY SKILLS (owner 2026-11-13). WHEN: a skill lives in a repo the session can reach but has not cloned. HOW: node tools/wkjs/skill-remote/remote-cache.js sync fetches only skills/**/*.skill.json blobs via gh api into ~/.wkharness/skill-remote-cache/OWNER/REPO/skills keyed by blob sha, records the push probe in .meta.json, and env prints the WKAPPBOT_SKILL_REPOS value that feeds search and read; guards/pre/skill-remote-readonly.js refuses skill edit on a cached id with the line read-only: no push permission on O/R. WHY: resolver step 4 only sees checked-out folders. Proof: remote-cache.selftest.js RESULT skill-remote 24/24.",
+    "DONE parity (PR 544): edit from a non-repo cwd writes only ~/.wk-harness and HQ-SYNC later mirrors HQ over a repo fork that holds unique steps (sonnet-reflection bak-20261203T104231Z). TODO (2026-11-09, core v7.12.34, measured on a fresh user install): skill contribute writes skills/APP/ID.skill.json under the CURRENT folder (HOME/skills from HOME, USER-REPO/skills inside a user's own git repo) and auto-commits it into that user repo; HOME/.wkappbot/private-skills is never created. BLOCKED until a seat with a core build (1203d cloud has no dotnet). Fix in the core resolver: an app that names no repo goes to the private home, and no auto-commit into a repo the skill does not belong to. TODO: dedupe skill ids that live in two app folders of kih skills (harness-busy-fleet-guard under personal-docs is junk), then make cloud-setup.sh step 3 skip a file HQ already holds newer. WHEN: a cloud VM reseeds HQ with cp -r. HOW: list every id in 2+ app folders with version and bytes into .tmp/dup-skill-ids.md, keep the copy with more steps, delete the other. WHY: an id in two folders resolves ambiguously and a reseed can roll HQ back."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read skill-store-one-home-per-skill-spec",
+      "expect": "ONE HOME PER SKILL",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read skill-store-one-home-per-skill-spec",
+      "expect": "PUBLIC SAFETY",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read skill-store-one-home-per-skill-spec",
+      "expect": "RESOLVER ORDER",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "skill",
+    "store",
+    "split-brain",
+    "sdk",
+    "resolver",
+    "HQ",
+    "스킬",
+    "혼선",
+    "분산저장",
+    "공개-스킬일-텐데-커밋해도-된다-비밀-스킬이나-민감어일-때만-검토하고=public-skill-commit-secret-hygiene-sensitive-review"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "claude",
+  "created": "2026-10-21T10:05:50.6576882Z",
+  "updated": "2026-12-14T12:31:44.3260193Z",
+  "version": "1.51"
+}
