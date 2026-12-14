@@ -122,7 +122,7 @@ internal fun AiNotificationCard(draft: AiNotificationDraft) {
                             if (sent.ok) draft.text = ""
                         }
                     },
-                    enabled = running && peer?.listening == true && draft.text.isNotBlank(),
+                    enabled = running && peer != null && draft.text.isNotBlank(),
                     modifier = Modifier.testTag("ai_notification_send"),
                 ) { Text(stringResource(R.string.ai_notify_send)) }
             }
