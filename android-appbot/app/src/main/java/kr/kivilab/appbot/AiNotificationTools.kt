@@ -22,6 +22,9 @@ internal object AiNotificationTools {
     )
     private val names = specs.map { it.first }.toSet()
 
+    /** ai_list/ai_send/ai_ack/ai_status are also the local-session mailbox names; only a local session gets those. */
+    fun owns(name: String) = name in names
+
     /** clientInfo name per verified MCP session (display only, bounded). */
     private val sessionClients = object : LinkedHashMap<String, String>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?) = size > 128

@@ -552,7 +552,9 @@ class McpServer : Service() {
                     notificationArgv.take(2) == listOf("browser", "open")
                 val controlReturn = if (opensBrowser)
                     browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
-                val localMessage = localAi.call(ownerKey, localHeader, name, args)
+                // The local mailbox shares the short ai_* names; a caller without a local session gets the pairing tools.
+                val localMessage = if (localHeader == null && AiNotificationTools.owns(name)) null
+                    else localAi.call(ownerKey, localHeader, name, args)
                 val notification = if (localMessage != null) localMessage
                     else if (notificationArgv.firstOrNull() == "ai")
                     AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv, sessionKey)

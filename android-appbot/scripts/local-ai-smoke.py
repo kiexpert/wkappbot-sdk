@@ -50,7 +50,9 @@ row = next(x for x in peers["recipients"] if x["recipientId"] == target)
 assert row["route"] == "local" and row["machineIdHint"] == own["machineIdHint"]
 assert re.fullmatch(r"[0-9a-f]{8}", row["machineIdHint"])
 assert not any(k in json.dumps(peers) for k in (a, b, c))
-assert call(None, "ai_list")["error"] == "local_session_required"
+assert call(None, "ai_receive")["error"] == "local_session_required"
+# Without a local session the shared ai_* names reach the pairing tools, not the local mailbox.
+assert "self" not in call(None, "ai_list")
 payload = dict(route="local", recipientId=target, text="synthetic local proof", requestId=uuid.uuid4().hex)
 sent = call(a, "ai_send", **payload)
 assert sent["state"] == "queued" and call(a, "ai_send", **payload) == sent
