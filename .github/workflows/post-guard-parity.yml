@@ -135,8 +135,14 @@ jobs:
           run('C', { bypass: true });
           run('D', { env: { PSExecutionPolicyPreference: 'Bypass' } });
           run('E', { detached: false });
+          // S: the same command run synchronously (does the script itself work?). W: detached, but the hub stays to report the exit code.
+          const s = cp.spawnSync('powershell.exe', ['-NoProfile', '-File', ps, '-Out', out('S')], { encoding: 'utf8' });
+          console.log('PROBE S status=' + s.status + ' err=' + JSON.stringify(String(s.stderr || '').slice(0, 300)) + ' out=' + JSON.stringify(String(s.stdout || '').slice(0, 200)));
+          const w = cp.spawnSync(process.execPath, ['-e', `const c=require('child_process').spawn('powershell.exe',['-NoProfile','-File',${JSON.stringify(ps)},'-Out',${JSON.stringify(out('W'))}],{detached:true,stdio:'ignore',windowsHide:true});c.on('error',e=>console.log('ERR '+e.message));c.on('exit',(code,sig)=>console.log('exit '+code+' '+sig));`], { encoding: 'utf8', timeout: 60000 });
+          console.log('PROBE W hub=' + JSON.stringify(String(w.stdout || '') + String(w.stderr || '')).slice(0, 300));
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25000);
-          for (const k of ['A', 'B', 'C', 'D', 'E']) console.log('PROBE ' + k + ' ' + (fs.existsSync(out(k)) ? 'ran' : 'did-not-run'));
+          for (const k of ['A', 'B', 'C', 'D', 'E', 'S', 'W']) console.log('PROBE ' + k + ' ' + (fs.existsSync(out(k)) ? 'ran' : 'did-not-run'));
+          try { console.log('PROBE hubout ' + JSON.stringify(fs.readFileSync(path.join(d, 'o'), 'utf8').slice(0, 400))); } catch (_) {}
           try { console.log('PROBE B.err ' + JSON.stringify(fs.readFileSync(path.join(d, 'B.err'), 'utf8').slice(0, 400))); } catch (_) {}
           console.log('PROBE policy ' + cp.execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-ExecutionPolicy -List | % { $_.Scope.ToString() + "=" + $_.ExecutionPolicy }'], { encoding: 'utf8' }).replace(/\r?\n/g, ' '));
           JS
