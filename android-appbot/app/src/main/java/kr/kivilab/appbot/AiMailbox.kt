@@ -4,8 +4,11 @@ import java.util.UUID
 
 /** In-process, bounded mailbox. A receipt means the receiving client explicitly acknowledged. */
 internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
-    data class Peer(val id: String, val name: String, val listening: Boolean)
-    data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null)
+    /** [self] marks the caller's own entry, so an AI can tell itself apart from same-named pairings. */
+    data class Peer(val id: String, val name: String, val listening: Boolean, val self: Boolean = false)
+    /** [fromId] is the sender's recipientId, so a receiver can reply; null for the owner and device events. */
+    data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null,
+                    val fromId: String? = null)
     data class Result(val state: String, val id: String? = null) {
         val ok get() = state == "queued" || state == "delivered"
     }
@@ -18,8 +21,12 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val receiverSession: String? = null,
     )
 
+    /** What a sender or receiver still needs to know about a message after it left the mailbox. */
+    private class Gone(val sender: String?, val target: String, val state: String)
+
     private val seats = mutableMapOf<String, Seat>()
     private val entries = linkedMapOf<String, Entry>()
+    private val gone = linkedMapOf<String, Gone>()
 
     @Synchronized fun seen(token: String, name: String, address: String = UUID.randomUUID().toString()) {
         val now = clock()
@@ -47,20 +54,22 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun revoke(token: String) {
         seats.remove(token)
         entries.values.removeAll { it.target == token || it.sender == token }
+        gone.values.removeAll { it.target == token || it.sender == token }
     }
 
-    @Synchronized fun peers(): List<Peer> {
+    /** [self] is the caller's own key, or null for the owner's screen. */
+    @Synchronized fun peers(self: String? = null): List<Peer> {
         val now = clock()
-        return seats.values.filter { it.registered || now - it.seen < PEER_MS }.map {
-            Peer(it.id, it.name, it.receiveUntil > now)
+        return seats.filter { (_, it) -> it.registered || now - it.seen < PEER_MS }.map { (key, it) ->
+            Peer(it.id, it.name, it.receiveUntil > now, key == self)
         }.sortedWith(compareBy({ it.name }, { it.id }))
     }
 
     @Synchronized fun send(sender: String?, to: String, text: String, key: String): Result {
         val now = clock()
         purge(now)
-        if (text.isBlank() || text.length > MAX_TEXT || '\u0000' in text ||
-            !key.matches(Regex("[A-Za-z0-9_-]{1,64}"))) return Result("invalid_message")
+        if (!validText(text)) return Result("invalid_message")
+        if (!validRequestId(key)) return Result("invalid_request_id")
         if (sender != null && sender !in seats) return Result("unsupported_identity")
         val target = seats.entries.singleOrNull { it.value.id == to } ?: return Result("unknown_recipient")
         entries.values.firstOrNull { it.sender == sender && it.key == key }?.let {
@@ -69,7 +78,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (target.value.receiveUntil <= now) return Result("receiver_unavailable")
         if (entries.size >= 256 || entries.values.count { it.target == target.key && !it.delivered } >= 16)
             return Result("mailbox_full")
-        val note = Note(UUID.randomUUID().toString(), sender?.let { seats[it]?.name } ?: "기기 소유자", text, now)
+        val note = Note(UUID.randomUUID().toString(), sender?.let { seats[it]?.name } ?: "기기 소유자", text, now,
+            fromId = sender?.let { seats[it]?.id })
         val entry = Entry(sender, target.key, note, key)
         entries[note.id] = entry
         return state(entry)
@@ -119,21 +129,45 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     @Synchronized fun ack(token: String, id: String, session: String? = null): Result {
         purge(clock())
-        val e = entries[id]?.takeIf { it.isFor(token, session) && it.fetched } ?: return Result("not_found")
+        val e = entries[id]?.takeIf { it.isFor(token, session) && it.fetched }
+            ?: return gone[id]?.takeIf { it.target == token }?.let { Result(it.state, id) } ?: Result("not_found")
         e.delivered = true
         return state(e)
     }
 
+    /**
+     * A message keeps its final state after retention ends: a delivered one stays "delivered", and one nobody
+     * acknowledged in time reads "expired" instead of looking as if it never existed.
+     */
     @Synchronized fun status(sender: String?, id: String): Result {
         purge(clock())
-        return entries[id]?.takeIf { it.sender == sender }?.let(::state) ?: Result("not_found")
+        return entries[id]?.takeIf { it.sender == sender }?.let(::state)
+            ?: gone[id]?.takeIf { it.sender == sender }?.let { Result(it.state, id) }
+            ?: Result("not_found")
     }
 
-    private fun purge(now: Long) { entries.values.removeAll { now - it.note.createdAt >= RETAIN_MS } }
+    private fun purge(now: Long) {
+        val it = entries.values.iterator()
+        while (it.hasNext()) {
+            val e = it.next()
+            if (now - e.note.createdAt < RETAIN_MS) continue
+            it.remove()
+            gone[e.note.id] = Gone(e.sender, e.target, if (e.delivered) "delivered" else "expired")
+        }
+        while (gone.size > MAX_GONE) gone.remove(gone.keys.first())
+    }
     private fun state(e: Entry) = Result(if (e.delivered) "delivered" else "queued", e.note.id)
 
     companion object {
+        /** In Unicode code points, the unit JSON Schema's maxLength counts, so the tool schema and this check agree. */
         const val MAX_TEXT = 1000
+        private const val MAX_GONE = 512
+        private val REQUEST_ID = Regex("[A-Za-z0-9_-]{1,64}")
+        const val REQUEST_ID_PATTERN = "^[A-Za-z0-9_-]{1,64}$"
+
+        fun textLength(text: String) = text.codePointCount(0, text.length)
+        fun validText(text: String) = text.isNotBlank() && textLength(text) <= MAX_TEXT && '\u0000' !in text
+        fun validRequestId(key: String) = REQUEST_ID.matches(key)
         internal const val LEASE_MS = 45_000L
         internal const val RETAIN_MS = 600_000L
         private const val PEER_MS = 300_000L

@@ -97,3 +97,21 @@ assert tool(A, "ai_notification_status", messageId=msg)["state"] == "delivered"
 assert not tool(B, "ai_notification_receive")["messages"]
 assert pending(B, args["text"]) == 0
 print("PASS: named MCP pairs, idempotent send, recipient isolation, delivery receipt")
+
+# Round trip: each side finds itself in the list and replies to the address a message carries.
+mine = [p for p in tool(A, "ai_recipients")["recipients"] if p.get("isSelf")]
+assert len(mine) == 1 and mine[0]["recipientId"] != args["recipientId"], "Caller must see exactly its own entry"
+assert not [p for p in tool(B, "ai_recipients")["recipients"] if p.get("isSelf") and p["recipientId"] == mine[0]["recipientId"]]
+ping = tool(A, "ai_notification_send", recipientId=args["recipientId"], text="fixture ping", requestId=str(uuid.uuid4()))
+got = tool(B, "ai_notification_receive")["messages"]
+assert [m["messageId"] for m in got] == [ping["messageId"]] and got[0]["fromId"] == mine[0]["recipientId"]
+assert tool(B, "ai_notification_ack", messageId=ping["messageId"])["state"] == "delivered"
+assert not tool(A, "ai_notification_receive")["messages"]
+pong = tool(B, "ai_notification_send", recipientId=got[0]["fromId"], text="fixture pong", requestId=str(uuid.uuid4()))
+assert pong.get("state") == "queued", pong.get("error", "unexpected state")
+back = tool(A, "ai_notification_receive")["messages"]
+assert [(m["text"], m["fromId"]) for m in back] == [("fixture pong", args["recipientId"])]
+assert tool(A, "ai_notification_ack", messageId=pong["messageId"])["state"] == "delivered"
+assert tool(A, "ai_notification_send", recipientId=args["recipientId"], text="fixture",
+            requestId="not.a.valid:id")["error"] == "invalid_request_id"
+print("PASS: isSelf, reply by fromId, named request ID error")
