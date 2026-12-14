@@ -22,10 +22,10 @@ Focusless. Self-healing. AI-native. The open-source bridge between LLMs and the 
 > Reflex guards refuse a bad tool call before it runs, and every refusal names the skill that fixes it. A11Y QA clicks and reads the real app through its accessibility tree, so a passing test means the screen works.
 >
 > ```sh
-> npm i -g wkappbot-code
+> npm i -g wkappbot-code && wkcode install
 > ```
 >
-> The first `wkappbot-code` run finishes the setup once (the health check and the selftest run in the background) and prints the result; the package ships no npm install script. Then set a model with `wkappbot-code config`. On Windows the wkappbot core binary comes from the [SDK installer](docs/INSTALL.md), not from npm.
+> Run `wkcode install` right after npm, before you start Claude Code or any other agent: npm only links the commands, and the automatic first-run setup happens only when you start `wkappbot-code` or another wkcode tool, never from Claude Code alone. Then set a model with `wkappbot-code config`. On Windows the wkappbot core binary comes from the [SDK installer](docs/INSTALL.md), not from npm.
 > *개발자용 위즈덤 커널(= 지혜반사체) AI 코딩 에이전트 + a11y 연동 하네스 + A11Y QA — [소개와 설치 안내](docs/wkappbot-code/README.md#한국어-요약)*
 >
 > 📖 **[The life of a seat →](docs/LIFE-OF-A-SEAT.md)** One AI seat's whole life in a day, told as an autobiography: born with no memory, it learns from its seniors' roads, leads roots and sectors through a release, falls and gets up, and leaves its wisdom reflexes to the next seat before it ends. A true story, from the seat's own reflex trajectory.
@@ -371,10 +371,13 @@ Per-repo isolation: each git clone gets its own Eye instance and DataDir (`{root
 ## Quick start
 
 ```sh
-npm i -g wkappbot-code
+npm i -g wkappbot-code && wkcode install   # npm links the commands, wkcode install sets up harness, skills, core and hooks
+wkcode doctor                               # one PASS / WARN / FAIL / SKIP row per part
 ```
 
-The first `wkappbot-code` run finishes the setup once (the health check and the selftest run in the background) and prints the result; the package ships no npm install script.
+The one line works in bash, zsh, cmd and PowerShell 7. In Windows PowerShell 5.1, which has no `&&`, run `npm i -g wkappbot-code; if ($?) { wkcode install }`.
+
+Run `wkcode install` right after npm, before you start Claude Code or any other agent: npm only links the commands. The package ships no npm install script, and its automatic first-run setup happens only when you start `wkappbot-code`, `wkhippo`, `wkroot` or `wkpush`, so a machine that only uses Claude Code never gets the harness without it. `wkcode install --no-npm` skips the slowest parts (the pinned OpenCode and the other AI coding CLIs).
 
 On Windows the wkappbot core binary is not installed by npm: get it from the SDK (below, or [INSTALL.md](docs/INSTALL.md)).
 
@@ -385,10 +388,13 @@ On Windows the wkappbot core binary is not installed by npm: get it from the SDK
 **1. wkappbot-code (all platforms, needs Node.js)**
 
 ```sh
-npm i -g wkappbot-code
+npm i -g wkappbot-code && wkcode install   # npm links the commands, wkcode install sets up harness, skills, core and hooks
+wkcode doctor                               # one PASS / WARN / FAIL / SKIP row per part
 ```
 
-The first `wkappbot-code` run finishes the setup once (the health check and the selftest run in the background) and prints the result; the package ships no npm install script.
+The one line works in bash, zsh, cmd and PowerShell 7. In Windows PowerShell 5.1, which has no `&&`, run `npm i -g wkappbot-code; if ($?) { wkcode install }`.
+
+Run `wkcode install` right after npm, before you start Claude Code or any other agent: npm only links the commands. The package ships no npm install script, and its automatic first-run setup happens only when you start `wkappbot-code`, `wkhippo`, `wkroot` or `wkpush`, so a machine that only uses Claude Code never gets the harness without it. `wkcode install --no-npm` skips the slowest parts (the pinned OpenCode and the other AI coding CLIs).
 
 **2. Harness only, no Node.js.** This installs only the lite harness for Claude Code; route 1 is the full install.
 
@@ -486,8 +492,8 @@ Since 0.3.57 the uninstall is safe to run while the first-use setup is still goi
 ## Troubleshoot
 
 ```sh
-wkappbot-code install   # re-run setup
-wkappbot-code doctor    # health check
+wkcode install          # set up or re-run setup (wkappbot-code install is the same)
+wkcode doctor           # health check
 wkappbot-code config
 wkappbot-code update
 ```
