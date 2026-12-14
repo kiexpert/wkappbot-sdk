@@ -20,6 +20,11 @@
     <!-- Exact target for the owner-requested launch workflow; no broad package visibility. -->
     <queries>
         <package android:name="com.kakao.talk" />
+        <!-- app_list and app_launch: every app with a launcher icon (without this Android 11+ shows only system apps). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <!-- Android 11+ package visibility: the text-to-speech engines the speak tool can bind to. -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />

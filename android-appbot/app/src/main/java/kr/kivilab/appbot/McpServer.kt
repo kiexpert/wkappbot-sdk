@@ -648,7 +648,7 @@ class McpServer : Service() {
             .put(tool("a11y_click", "Click the first clickable node matching text", JSONObject()
                 .put("query", JSONObject().put("type", "string"))))
             .put(guardedTypeTool())
-            .put(tool("a11y_scroll", "Scroll the first scrollable node", JSONObject()
+            .put(tool("a11y_scroll", "Scroll the first scrollable node (or ref) one step; returns the fresh compact tree with usable refs and movedPx", JSONObject()
                 .put("forward", JSONObject().put("type", "boolean"))))
             .put(tool("global_action", "System action: back, home, recents, notifications, quick_settings, power_dialog, lock_screen", JSONObject()
                 .put("name", JSONObject().put("type", "string").put("enum", JSONArray(GLOBAL_ACTIONS)))))

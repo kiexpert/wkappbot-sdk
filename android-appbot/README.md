@@ -319,7 +319,7 @@ switch and in `/health`.
 | `a11y_click` | Click the first clickable match |
 | `a11y_type` | Set text on an editable node |
 | `ime_status` | Inspect accessibility editor-session state without reading text, passing input, or changing keyboards |
-| `a11y_scroll` | Scroll forward or backward |
+| `a11y_scroll` | Scroll forward or backward; the answer carries the fresh compact tree (refs usable at once) and `movedPx`, how far the list moved |
 | `global_action` | `back`, `home`, `recents`, `notifications`, `quick_settings`, `power_dialog`, `lock_screen` |
 | `browser_open` | Open an http(s) URL in the in-app browser (offscreen Chromium WebView, logins persist); returns status, title, `hasTextarea` |
 | `browser_eval` | Run JavaScript in the in-app browser page |
