@@ -43,10 +43,6 @@ object KakaoTools {
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
 
-    // The virtual display and its surface live as long as the app does: closing them would end the tasks on it.
-    private var vdisplay: VirtualDisplay? = null
-    private var reader: ImageReader? = null
-
     fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
         "kakao_rooms" -> withWindow(a) { rooms(it, a.optInt("limit", 50).coerceIn(1, 200)) }
         "kakao_read" -> withWindow(a) { read(it, a.optInt("pages", 0).coerceIn(0, 5)) }
@@ -62,14 +58,7 @@ object KakaoTools {
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         var refused: String
         try {
-            if (vdisplay == null) {
-                val ir = ImageReader.newInstance(1080, 2400, PixelFormat.RGBA_8888, 2)
-                val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-                val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-                vdisplay = dm.createVirtualDisplay("appbot-offscreen", 1080, 2400, 420, ir.surface, flags)
-                reader = ir
-            }
-            val id = vdisplay?.display?.displayId ?: throw IllegalStateException("virtual display has no id")
+            val id = OffscreenDisplay.displayId(ctx)
             val opts = ActivityOptions.makeBasic().setLaunchDisplayId(id)
             ctx.startActivity(launch, opts.toBundle())
             var selected: KakaoWindow<AccessibilityNodeInfo>? = null

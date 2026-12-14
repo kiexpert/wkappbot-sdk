@@ -21,7 +21,8 @@ object AppLaunchTools {
         Triple("app_list", "List launchable apps (label, package)", JSONObject()),
         Triple("app_launch", "Launch an app by exact package name or unique visible label; verify its foreground window", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
-            .put("label", str("Visible app label to match when packageName is not given"))),
+            .put("label", str("Visible app label to match when packageName is not given"))
+            .put("offscreen", JSONObject().put("type", "boolean").put("description", "Open the app on the off-screen virtual display instead of the phone screen, so it can be read (a11y_snapshot with packageName and displayId) without covering what the user sees. Android's refusal is returned as is; nothing opens on the main screen instead."))),
         Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras", JSONObject()
             .put("action", str("e.g. android.intent.action.VIEW, android.intent.action.DIAL"))
             .put("data", str("A URI, e.g. https://..., tel:..., geo:..."))
@@ -33,7 +34,7 @@ object AppLaunchTools {
 
     fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
         "app_list" -> list(ctx)
-        "app_launch" -> launch(ctx, a.optString("packageName"), a.optString("label"))
+        "app_launch" -> launch(ctx, a.optString("packageName"), a.optString("label"), a.optBoolean("offscreen", false))
         "intent" -> fireIntent(ctx, a.optString("action"), a.optString("data"), a.optJSONObject("extras"))
         else -> null
     }
@@ -52,7 +53,7 @@ object AppLaunchTools {
         return JSONObject().put("ok", true).put("apps", out).toString()
     }
 
-    private fun launch(ctx: Context, packageName: String, label: String): String {
+    private fun launch(ctx: Context, packageName: String, label: String, offscreen: Boolean = false): String {
         val pkg = when {
             packageName.isNotBlank() -> packageName
             label.isNotBlank() -> {
@@ -69,6 +70,7 @@ object AppLaunchTools {
         }
         if (!pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) || pkg.length > 250)
             return refused("invalid_target", "supply an exact Android package name")
+        if (offscreen) return OffscreenDisplay.open(ctx, pkg)
         val svc = AppBotA11yService.instance
             ?: return refused("accessibility_unavailable", "cannot verify the foreground window")
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
