@@ -201,7 +201,7 @@ jobs:
           if-no-files-found: ignore
 
   hippo-786:
-    # Extra: kih PR #786 (hippo ps1 -> Python, sector D) selftests on Windows, pwsh 7 on PATH for the PARITY cases.
+    # Extra: kih PR #786 (hippo ps1 -> Python, sector D) selftests on Windows, pwsh 7 on PATH for the PARITY cases (rerun 43c626d).
     if: ${{ !contains(github.event.head_commit.message, 'probe-only') }}
     name: hippo PR 786 selftests (windows-latest)
     runs-on: windows-latest
