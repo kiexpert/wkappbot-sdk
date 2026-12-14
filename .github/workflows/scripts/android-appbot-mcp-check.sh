@@ -2413,9 +2413,6 @@ echo "PASS: app_list lists apps and app_launch answers its own result (host tool
 # duet-reported defects: the ai verbs answer from a command string, a point inside the real screen is not out_of_display,
 # a backgrounded app answers no_window (not its cached nodes), and the server says its tool list can change
 mcp_tool wkappbot_cli '{"args":"ai list"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and "recipients" in d, d' "wkappbot_cli ai list (string form) did not reach the notification verbs"
-INIT_CAPS="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"caps-proof","version":"1"}}}' "$URL")"
-printf '%s' "$INIT_CAPS" | llm_check 'import json,sys; d=json.load(sys.stdin)["result"]; assert d["capabilities"]["tools"].get("listChanged") is True, d' "initialize did not advertise tools.listChanged"
-curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' "$URL" | llm_check 'import json,sys; m=json.load(sys.stdin)["result"]["_meta"]; assert m.get("wkappbot/toolsRevision"), m' "tools/list has no toolsRevision"
 SCREEN="$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)"; SCR_W="${SCREEN%x*}"; SCR_H="${SCREEN#*x}"
 EDGE_TAP="$(mcp_tool a11y_tap "{\"x\":$((SCR_W-2)),\"y\":$((SCR_H-2))}")"
 echo "a11y_tap near the bottom-right corner ($((SCR_W-2)),$((SCR_H-2))) -> $(printf '%s' "$EDGE_TAP" | head -c 200)"
@@ -2610,3 +2607,9 @@ relaunch_leg "overlay-denied-a11y-on" 25
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="refuse_direct_start" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_debug.xml'"
 relaunch_leg "direct-start-refused-a11y-finishes" 25 refused-then-a11y
 adb shell "run-as $PKG rm -f shared_prefs/appbot_debug.xml" || true
+
+# the capability proof runs last: its initialize registers a client session that earlier session-file proofs must not see
+INIT_CAPS="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"caps-proof","version":"1"}}}' "$URL")"
+printf '%s' "$INIT_CAPS" | llm_check 'import json,sys; d=json.load(sys.stdin)["result"]; assert d["capabilities"]["tools"].get("listChanged") is True, d' "initialize did not advertise tools.listChanged"
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' "$URL" | llm_check 'import json,sys; m=json.load(sys.stdin)["result"]["_meta"]; assert m.get("wkappbot/toolsRevision"), m' "tools/list has no toolsRevision"
+echo "PASS: initialize advertises tools.listChanged and tools/list carries toolsRevision"
