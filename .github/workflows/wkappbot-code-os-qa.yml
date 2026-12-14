@@ -57,6 +57,8 @@ on:
       - .github/workflows/wkappbot-code-os-qa.yml
       - scripts/qa/wkappbot-code-e2e.mjs
       - scripts/qa/ai-cli-cases.sh
+      - scripts/qa/npm-codex-hooks.py
+      - scripts/qa/npm-codex-scripted.py
       - scripts/win-python-store-stub.ps1
   # Re-run after every publish of the package, and daily, so a registry release is QA'd on every OS.
   # ...and after every farm run, which refreshes releases/latest (the core asset the npm install downloads).
@@ -83,7 +85,7 @@ jobs:
     steps:
       - id: m
         env:
-          LEG: ${{ inputs.leg }}
+          LEG: ${{ inputs.leg || (github.ref_name == 'qa/aicli-codex-scripted' && 'linux-x64') || '' }}
         run: |
           set -eu
           all='[{"os":"ubuntu-latest","mode":"full","leg":"linux-x64"},{"os":"ubuntu-latest","mode":"lite","leg":"linux-x64-lite"},{"os":"macos-latest","mode":"full","leg":"osx-arm64"},{"os":"macos-15-intel","mode":"full","leg":"osx-x64"},{"os":"windows-latest","mode":"full","leg":"win-x64"},{"os":"windows-latest","mode":"nopy","leg":"win-x64-nopy"}]'
@@ -252,6 +254,33 @@ jobs:
         if: always() && env.NET_DOWN != '1'
         shell: bash
         run: bash scripts/qa/ai-cli-cases.sh 2>&1 | tee "$RUNNER_TEMP/ai-cli-cases.log"; exit "${PIPESTATUS[0]}"
+
+      - name: Codex scripted turn and installed-hook discovery (zero model tokens)
+        id: codexscript
+        # Start on one POSIX runner. This has not yet earned release-gate status.
+        if: steps.inst.outcome == 'success' && steps.aiclis.outcome == 'success' && matrix.leg == 'linux-x64'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          set +e
+          report="$RUNNER_TEMP/codex-scripted.log"
+          export WK_QA_ROOT="$RUNNER_TEMP"
+          {
+            python3 scripts/qa/npm-codex-hooks.py --installed-home "$HOME"
+            discover_rc=$?
+            python3 scripts/qa/npm-codex-scripted.py --selftest
+            selftest_rc=$?
+            python3 scripts/qa/npm-codex-scripted.py
+            turn_rc=$?
+            echo "Codex QA: discovery=$discover_rc selftest=$selftest_rc turn=$turn_rc"
+            [ "$discover_rc" = 0 ] && [ "$selftest_rc" = 0 ] && [ "$turn_rc" = 0 ]
+          } 2>&1 | tee "$report"
+          rc=${PIPESTATUS[0]}
+          grep "^Codex QA:" "$report" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" != 0 ]; then
+            echo "::warning::Codex scripted QA failed; see codex-scripted.log. Not release-blocking during rollout."
+          fi
+          exit "$rc"
 
       - name: wkappbot-code doctor
         if: env.NET_DOWN != '1'

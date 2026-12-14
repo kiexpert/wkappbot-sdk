@@ -71,15 +71,45 @@ def discover(codex, env, work):
                 p.kill()
 
 
+def check_existing_install(home, codex):
+    """Assert this QA leg's actual install is visible to the actual Codex binary."""
+    home = home.resolve(strict=True)
+    profile = home / ".codex"
+    hooks = profile / "hooks.json"
+    harness = home / ".wk-harness/tools/wkharness-lite.sh"
+    require(harness.is_file() and hooks.is_file(), "actual QA install missing its harness or hooks.json")
+    node = shutil.which("node")
+    bins = [str(Path(codex).parent)] + ([str(Path(node).parent)] if node else [])
+    with tempfile.TemporaryDirectory(prefix="wk-codex-discovery-", dir=os.environ.get("WK_QA_ROOT")) as temp:
+        env = {"HOME": str(home), "CODEX_HOME": str(profile), "XDG_RUNTIME_DIR": temp,
+               "PATH": os.pathsep.join(bins + ["/usr/local/bin", "/usr/bin", "/bin"])}
+        rows = discover(codex, env, Path(temp))
+    for event, (arm, wire, _) in EVENTS.items():
+        command = f'sh "{harness}" {arm}'
+        found = [row for row in rows if row["eventName"] == wire and row.get("command") == command
+                 and row.get("enabled") is True and row.get("sourcePath") == str(hooks)]
+        require(len(found) == 1, f"actual QA install: missing or duplicate enabled {event} hook")
+        print(f"PASS installed {event} discovered (trust: {found[0].get('trustStatus', 'unknown')})", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tarball", type=Path, help="exact npm pack artifact")
-    parser.add_argument("--version", required=True, help="expected wkappbot-code version")
+    parser.add_argument("tarball", type=Path, nargs="?", help="exact npm pack artifact")
+    parser.add_argument("--version", help="expected wkappbot-code version")
+    parser.add_argument("--installed-home", type=Path, help="existing isolated QA home; report hook discovery without invoking hooks")
     args = parser.parse_args()
-    package = args.tarball.resolve(strict=True)
     require(os.name == "posix", "This QA currently covers POSIX lite hooks, not Windows")
     npm, codex = map(shutil.which, ("npm", "codex"))
-    require(npm and codex, "npm and Codex CLI must be on PATH")
+    require(codex, "Codex CLI must be on PATH")
+    if args.installed_home:
+        if args.tarball or args.version:
+            parser.error("--installed-home is separate from tarball QA")
+        check_existing_install(args.installed_home, codex)
+        return
+    if args.tarball is None or args.version is None:
+        parser.error("tarball and --version are required unless using --installed-home")
+    package = args.tarball.resolve(strict=True)
+    require(npm, "npm must be on PATH")
     with tempfile.TemporaryDirectory(prefix="wk-npm-codex-", dir=os.environ.get("WK_QA_ROOT")) as tmp:
         root=Path(tmp).resolve()
         home, work, prefix, runtime, xdg = (root / x for x in ("home","work","prefix","runtime","xdg"))
