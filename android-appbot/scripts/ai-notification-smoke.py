@@ -18,6 +18,9 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+if not (os.getenv("APPBOT_TEST_SENDER") and os.getenv("APPBOT_TEST_RECEIVER")):
+    print("SKIP: sender/receiver fixture tokens not provided; emulator-only smoke")
+    sys.exit(0)
 A = os.environ["APPBOT_TEST_SENDER"]
 B = os.environ["APPBOT_TEST_RECEIVER"]
 assert A != B, "Use distinct named pairings"
@@ -28,17 +31,18 @@ def rpc(token, method, params=None):
     req = urllib.request.Request(f"{BASE}/mcp", json.dumps(payload).encode(), {
         "Authorization": "Bearer " + token, "Content-Type": "application/json",
     })
-    with OPENER.open(req, timeout=8) as resp:
+    with OPENER.open(req, timeout=25) as resp:
         return json.load(resp)["result"]
 
 
-def tool(token, name, **args):
-    r = rpc(token, "tools/call", {"name": name, "arguments": args})
+def tool(token, tool_name, /, **args):
+    # Positional-only, so a tool argument may itself be called `name`.
+    r = rpc(token, "tools/call", {"name": tool_name, "arguments": args})
     return json.loads(r["content"][0]["text"])
 
 
 def via_cli(token, *argv):
-    return tool(token, "wkappbot_cli", args=["ai-notification", *argv])
+    return tool(token, "wkappbot_cli", args=["ai", *argv])
 
 
 def pending(token, forbidden_text):
@@ -52,17 +56,17 @@ def pending(token, forbidden_text):
 
 
 if sys.argv[1:] == ["pairing-id"]:
-    peers = tool(B, "ai_recipients")["recipients"]
+    peers = tool(B, "ai_list")["recipients"]
     print(next(p["recipientId"] for p in peers if p["name"] == "proof-second"))
     sys.exit(0)
 if sys.argv[1:] == ["ui-ready"]:
-    assert tool(B, "ai_notification_receive")["ok"]
+    assert tool(B, "ai_recv", timeoutMs=0)["ok"]
     sys.exit(0)
 if sys.argv[1:] == ["ui-verify"]:
-    msgs = tool(B, "ai_notification_receive")["messages"]
+    msgs = tool(B, "ai_recv")["messages"]
     assert len(msgs) == 1
     assert msgs[0]["text"] == "android-ui-fixture"
-    assert tool(B, "ai_notification_ack", messageId=msgs[0]["messageId"])["state"] == "delivered"
+    assert tool(B, "ai_ack", messageId=msgs[0]["messageId"])["state"] == "delivered"
     print("PASS: Android Settings sent a message to the selected paired receiver")
     sys.exit(0)
 if sys.argv[1:]:
@@ -72,28 +76,42 @@ for token in (A, B):
     rpc(token, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                               "clientInfo": {"name": "disposable notification smoke", "version": "1"}})
 tools = {t["name"] for t in rpc(A, "tools/list")["tools"]}
-assert {"ai_recipients", "ai_notification_send", "ai_notification_receive",
-        "ai_notification_ack", "ai_notification_status"} <= tools
+assert {"ai_list", "ai_send", "ai_recv",
+        "ai_ack", "ai_status"} <= tools
 # Receiver and sender fixtures must have fresh, exclusively assigned pairings.
-assert not tool(B, "ai_notification_receive")["messages"]
-peers = [p for p in tool(A, "ai_recipients")["recipients"] if p["canReceive"]]
+assert not tool(B, "ai_recv", timeoutMs=0)["messages"]
+peers = [p for p in tool(A, "ai_list")["recipients"] if p["canReceive"]]
 assert len(peers) == 1, "Fixture must have exactly one receiver"
-assert via_cli(A, "list")["recipients"] == tool(A, "ai_recipients")["recipients"]
+assert via_cli(A, "list")["recipients"] == tool(A, "ai_list")["recipients"]
 args = {"recipientId": peers[0]["recipientId"], "text": "fixture notification",
         "requestId": str(uuid.uuid4())}
-sent = tool(A, "ai_notification_send", **args)
+sent = tool(A, "ai_send", **args)
 assert sent.get("state") == "queued", sent.get("error", "unexpected state")
 msg = sent["messageId"]
 assert via_cli(A, "send", args["recipientId"], args["text"], args["requestId"]) == sent
 assert pending(A, args["text"]) == 0
 assert pending(B, args["text"]) == 1
-assert not tool(A, "ai_notification_receive")["messages"], "Cross-recipient leak"
-assert tool(B, "ai_notification_status", messageId=msg)["error"] == "not_found"
-assert tool(B, "ai_notification_ack", messageId=msg)["error"] == "not_found"
-assert tool(B, "ai_notification_receive")["messages"][0]["text"] == args["text"]
-assert tool(A, "ai_notification_status", messageId=msg)["state"] == "queued"
-assert tool(B, "ai_notification_ack", messageId=msg)["state"] == "delivered"
-assert tool(A, "ai_notification_status", messageId=msg)["state"] == "delivered"
-assert not tool(B, "ai_notification_receive")["messages"]
+assert not tool(A, "ai_recv", timeoutMs=0)["messages"], "Cross-recipient leak"
+assert tool(B, "ai_status", messageId=msg)["error"] == "not_found"
+assert tool(B, "ai_ack", messageId=msg)["error"] == "not_found"
+assert tool(B, "ai_recv")["messages"][0]["text"] == args["text"]
+assert tool(A, "ai_status", messageId=msg)["state"] == "queued"
+assert tool(B, "ai_ack", messageId=msg)["state"] == "delivered"
+assert tool(A, "ai_status", messageId=msg)["state"] == "delivered"
+assert not tool(B, "ai_recv", timeoutMs=0)["messages"]
 assert pending(B, args["text"]) == 0
 print("PASS: named MCP pairs, idempotent send, recipient isolation, delivery receipt")
+
+# A caller without a session header that passes `name` gets its own seat on the same credential.
+assert not tool(B, "ai_recv", timeoutMs=0, name="smoke-named")["messages"]
+named = [p for p in tool(A, "ai_list")["recipients"] if " · smoke-named (" in p["name"]]
+assert len(named) == 1 and named[0]["canReceive"], named
+args = {"recipientId": named[0]["recipientId"], "text": "fixture named notification",
+        "requestId": str(uuid.uuid4())}
+msg = tool(A, "ai_send", **args)["messageId"]
+assert not tool(B, "ai_recv", timeoutMs=0)["messages"], "Named seat leaked to the plain seat"
+assert tool(B, "ai_ack", messageId=msg)["error"] == "not_found"
+assert via_cli(B, "recv", "0", "smoke-named")["messages"][0]["text"] == args["text"]
+assert via_cli(B, "ack", msg, "smoke-named")["state"] == "delivered"
+assert tool(B, "ai_recv", timeoutMs=0, name="x" * 41)["error"] == "invalid_arguments"
+print("PASS: a named caller without a session gets its own recipient")

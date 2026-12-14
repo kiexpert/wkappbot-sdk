@@ -5,8 +5,12 @@ import re
 import subprocess
 import time
 import urllib.request
+import sys
 import uuid
 
+if not os.getenv("APPBOT_TEST_LOCAL_TOKEN"):
+    print("SKIP: local fixture token not provided; emulator-only smoke")
+    sys.exit(0)
 TOKEN = os.environ["APPBOT_TEST_LOCAL_TOKEN"]
 PORT = int(os.getenv("APPBOT_SMOKE_PORT", "8765"))
 assert 1 <= PORT <= 65535
@@ -50,7 +54,9 @@ row = next(x for x in peers["recipients"] if x["recipientId"] == target)
 assert row["route"] == "local" and row["machineIdHint"] == own["machineIdHint"]
 assert re.fullmatch(r"[0-9a-f]{8}", row["machineIdHint"])
 assert not any(k in json.dumps(peers) for k in (a, b, c))
-assert call(None, "ai_list")["error"] == "local_session_required"
+assert call(None, "ai_receive")["error"] == "local_session_required"
+# Without a local session the shared ai_* names reach the pairing tools, not the local mailbox.
+assert "self" not in call(None, "ai_list")
 payload = dict(route="local", recipientId=target, text="synthetic local proof", requestId=uuid.uuid4().hex)
 sent = call(a, "ai_send", **payload)
 assert sent["state"] == "queued" and call(a, "ai_send", **payload) == sent
