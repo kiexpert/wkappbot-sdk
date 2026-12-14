@@ -33,6 +33,10 @@ class HostApi(private val ctx: Context) : HostBridge {
     @Volatile
     var pending: Array<String> = emptyArray()
 
+    /** The caller session the harness gate is judging right now (set by CoreRuntime.review around core.review, null otherwise): the trail.* ops. */
+    @Volatile
+    var trail: TrailScope? = null
+
     override fun apiVersion(): Int = HOST_API_VERSION
 
     override fun arg(i: Int): String = pending.getOrElse(i) { "" }
@@ -57,6 +61,11 @@ class HostApi(private val ctx: Context) : HostBridge {
         if (op.startsWith("a11y.")) return a11y(op, a)
         if (op.startsWith("ime.")) return ime(op, a)
         if (op.startsWith("core.")) return core(op, a)
+        if (op.startsWith("trail.")) {
+            val scope = trail ?: return reply("no harness gate in flight", true)
+            val (text, isError) = scope.op(op, a)
+            return reply(text, isError)
+        }
         val tool = STORAGE_TOOL_OF[op] ?: return reply("unknown host op: $op", true)
         val out = StorageTools.call(ctx, tool, a) ?: return reply("unknown host op: $op", true)
         return reply(out, out.contains("\"ok\":false"))
