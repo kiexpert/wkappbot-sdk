@@ -118,9 +118,13 @@ jobs:
           POSTDIFF_BATCHES: handoff-post-diff/cases-batch1.txt,handoff-post-diff/cases-batch2.txt,handoff-post-diff/cases-sectorA-1214.txt
           PD_PSHOST: ${{ matrix.ps }}
           POSTDIFF_WHY: '6000'
+          POSTDIFF_DUMP: '1'
         run: |
           set +e
           export POSTDIFF_REPO="$PWD" NODE_OPTIONS="--require $RUNNER_TEMP/pd-shim.js"
+          # Scratch trees under a long path: the runner TEMP is an 8.3 short name (RUNNER~1) that PowerShell expands and node does not.
+          pdt="$RUNNER_TEMP/pdtmp"; mkdir -p "$pdt"; pdt=$(cygpath -w "$pdt" 2>/dev/null || echo "$pdt"); export TEMP="$pdt" TMP="$pdt" TMPDIR="$pdt"
+          [ "$RUNNER_OS" = Windows ] && export POSTDIFF_BEAT_MS=30000
           "$PD_RUN" handoff-post-diff/post-diff.js --model claude-sonnet-5-5 > "$RUNNER_TEMP/postdiff.txt" 2>&1; rc=$?
           echo "rc=$rc"
           grep -E '^(RESULT|MISMATCH|INTENDED|batch load)' "$RUNNER_TEMP/postdiff.txt" | sed 's/ :: .*//' \
@@ -136,6 +140,9 @@ jobs:
         run: |
           set +e
           export POSTDIFF_REPO="$PWD" NODE_OPTIONS="--require $RUNNER_TEMP/pd-shim.js"
+          # Scratch trees under a long path: the runner TEMP is an 8.3 short name (RUNNER~1) that PowerShell expands and node does not.
+          pdt="$RUNNER_TEMP/pdtmp"; mkdir -p "$pdt"; pdt=$(cygpath -w "$pdt" 2>/dev/null || echo "$pdt"); export TEMP="$pdt" TMP="$pdt" TMPDIR="$pdt"
+          [ "$RUNNER_OS" = Windows ] && export POSTDIFF_BEAT_MS=30000
           "$PD_RUN" handoff-post-diff/post-diff.js --model claude-sonnet-5-5 > "$RUNNER_TEMP/mutate.txt" 2>&1; rc=$?
           echo "rc=$rc"
           grep -E '^(PROVEN|UNPROVEN)' "$RUNNER_TEMP/mutate.txt" | awk '{n=0; if (index($0," <- ")) n=split(substr($0,index($0," <- ")+4),a,", "); print $1, $2, "cases=" n}'
