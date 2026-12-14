@@ -367,6 +367,13 @@ object A11yLlmTools {
         val waited = settle()
         val out = JSONObject().put("ok", true).put("performed", how).put("settledMs", waited)
         var root = resolveRoot(svc, pkg, windowId, displayId)
+        // A click that opens a new screen can leave no readable window for a moment while the next one is
+        // drawn: look again for up to 1.5 s before reporting that nothing is readable.
+        val t0 = SystemClock.uptimeMillis()
+        while (root == null && SystemClock.uptimeMillis() - t0 < 1500) {
+            Thread.sleep(150)
+            root = resolveRoot(svc, pkg, windowId, displayId)
+        }
         if (root == null) return out.put("screen", JSONObject.NULL).put("note", "no readable window after the action")
         var now = snapshotLines(root, 400)
         // A transition can start after the event lull settle() saw: while the screen still equals the "before"
