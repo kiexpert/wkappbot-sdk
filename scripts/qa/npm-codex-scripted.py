@@ -21,6 +21,51 @@ MARK="WK_CODEX_QA_OK_" + secrets.token_hex(12)
 COMMAND="cat probe.txt"
 
 
+def tool_inventory(specs):
+    def ident(value):
+        return value if isinstance(value,str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,48}",value) else "?"
+    if not isinstance(specs,list):
+        return "invalid"
+    return ",".join(
+        f"{ident(t.get('type'))}:{ident(t.get('name'))}" + (
+            "[" + ",".join(f"{ident(x.get('type'))}:{ident(x.get('name'))}"
+                           for x in t["tools"][:16] if isinstance(x,dict)) + "]"
+            if t.get("type")=="namespace" and isinstance(t.get("tools"),list) else "")
+        for t in specs[:16] if isinstance(t,dict)
+    )[:512] or "empty"
+
+
+def fixture_call(specs):
+    if not isinstance(specs,list):
+        return None
+    candidates=[]
+    for spec in specs:
+        if not isinstance(spec,dict):
+            continue
+        if spec.get("type")=="function":
+            candidates.append((None,spec))
+        if spec.get("type")=="namespace" and isinstance(spec.get("tools"),list):
+            ns=spec.get("name")
+            if isinstance(ns,str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,48}",ns):
+                candidates.extend((ns,t) for t in spec["tools"]
+                                  if isinstance(t,dict) and t.get("type")=="function")
+    for name in ("exec_command","shell_command","shell"):
+        for ns,spec in candidates:
+            if spec.get("name")!=name:
+                continue
+            params=spec.get("parameters",{})
+            props=params.get("properties",{}) if isinstance(params,dict) else {}
+            key=next((k for k in ("cmd","command") if k in props and props[k].get("type")=="string"),None)
+            if key is None:
+                continue
+            item={"id":"fc_qa_1","type":"function_call","status":"completed","call_id":"call_qa_1",
+                  "name":name,"arguments":json.dumps({key:COMMAND})}
+            if ns is not None:
+                item["namespace"]=ns
+            return item
+    return None
+
+
 def encode_stream(turn, item):
     rid=f"resp_qa_{turn}"
     resp={"id":rid,"object":"response","status":"in_progress","model":MODEL,"output":[]}
@@ -86,13 +131,10 @@ class Handler(BaseHTTPRequestHandler):
             if MARK in self.headers.get("Authorization", "") or MARK in json.dumps(payload):
                 self.reject(400, "fixture marker leaked before tool execution")
                 return
-            names={x.get("name") for x in payload.get("tools",[]) if x.get("type")=="function"}
-            shell=next((n for n in ("exec_command","shell_command","shell") if n in names),None)
-            if shell is None:
-                self.reject(400,"CLI did not advertise its shell function")
+            item = fixture_call(payload.get("tools"))
+            if item is None:
+                self.reject(400,"CLI did not advertise a supported shell function: " + tool_inventory(payload.get("tools")))
                 return
-            item={"id":"fc_qa_1","type":"function_call","status":"completed","call_id":"call_qa_1",
-                  "name":shell,"arguments":json.dumps({"command":COMMAND,"max_output_tokens":128})}
         else:
             results=[x for x in inputs if x.get("type")=="function_call_output" and x.get("call_id")=="call_qa_1"]
             if len(results)!=1 or MARK not in json.dumps(results[0].get("output")):
@@ -114,7 +156,14 @@ def http_selftest(url):
         with urlopen(Request(url+"/responses",json.dumps(dict(obj,model=MODEL)).encode(),
                              {"Content-Type":"application/json"}),timeout=4) as res:
             return [(json.loads(line[6:])) for line in res.read().decode().splitlines() if line.startswith("data: ")]
-    first=post({"tools":[{"type":"function","name":"exec_command"}],"input":[]})
+    shell=lambda key: {"type":"function","name":"exec_command","parameters":{"properties":{key:{"type":"string"}}}}
+    direct=fixture_call([shell("command")])
+    assert json.loads(direct["arguments"])=={"command":COMMAND} and "namespace" not in direct
+    assert fixture_call([{"type":"custom","name":"exec"}]) is None
+    assert fixture_call([shell("unrecognized")]) is None
+    first=post({"tools":[{"type":"namespace","name":"functions","tools":[shell("cmd")]}],"input":[]})
+    call=first[-1]["response"]["output"][0]
+    assert call["namespace"]=="functions" and json.loads(call["arguments"])=={"cmd":COMMAND}
     assert first[-1]["response"]["output"][0]["call_id"]=="call_qa_1"
     def must_reject(inputs):
         try:
