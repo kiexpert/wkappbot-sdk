@@ -44,6 +44,45 @@ internal object YoutubeSkipTarget {
         return inner.singleOrNull()?.let { Pick.Press(it) } ?: Pick.Stop("ambiguous_target")
     }
 
+    /**
+     * Root of the event's own window. The active root is only a shortcut: on DeX YouTube plays in an
+     * inactive, unfocused window on the external display while another app (seen live: Claude Duet on
+     * display 0) is active, so the window list of every display is searched by the event's window id.
+     * The same window may be listed more than once there, so the first match wins.
+     */
+    fun <W, R> eventRoot(
+        activeRoot: R?,
+        windows: List<W>,
+        windowId: Int,
+        idOf: (W) -> Int,
+        isApplication: (W) -> Boolean,
+        rootOf: (W) -> R?,
+        matches: (R) -> Boolean
+    ): R? {
+        if (activeRoot != null && matches(activeRoot)) return activeRoot
+        return windows.asSequence()
+            .filter { idOf(it) == windowId && isApplication(it) }
+            .mapNotNull { rootOf(it)?.takeIf(matches) }
+            .firstOrNull()
+    }
+
+    /**
+     * YouTube's skip control lives in the player. A text or description match outside any node whose
+     * id names a player (watch_player, player_overlays, ...) is page content, such as a comment
+     * starting with the skip word, and pressing its row would open it. Matches by the skip button's
+     * own view id are kept wherever they are.
+     */
+    fun <N> inPlayer(node: N, parentOf: (N) -> N?, idOf: (N) -> String?): Boolean {
+        var n: N? = node
+        var steps = 0
+        while (n != null && steps < 64) {
+            if (idOf(n)?.substringAfterLast('/')?.contains("player") == true) return true
+            n = parentOf(n)
+            steps++
+        }
+        return false
+    }
+
     private fun <N> nearestActionable(node: N, parentOf: (N) -> N?, actionable: (N) -> Boolean): N? {
         var n: N? = node
         var steps = 0

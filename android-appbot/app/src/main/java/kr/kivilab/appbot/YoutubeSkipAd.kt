@@ -113,10 +113,9 @@ object YoutubeSkipAd {
      */
     fun isSkipLabel(text: CharSequence?, desc: CharSequence?, viewId: String?): Boolean {
         // Specific ids only: a broad "skip_ad" match also hits AppBot's own settings_skip_ad_switch and turns the feature off.
-        val id = viewId?.lowercase().orEmpty()
         val labels = listOf(text, desc)
         if (labels.any { c -> c?.any { it.isDigit() } == true }) return false
-        if (SKIP_IDS.any { id.endsWith(it) }) return true
+        if (isSkipViewId(viewId)) return true
         return labels.any { c ->
             val t = c?.toString()?.trim()?.lowercase().orEmpty()
             t.isNotEmpty() && t.length <= 40 &&
@@ -127,6 +126,12 @@ object YoutubeSkipAd {
     private val SKIP_IDS = listOf(
         "skip_ad_button", "skip_ads_button", "skip_button", "skip_ad_button_text", "modern_skip_ad_text"
     )
+
+    /** True for the skip button's own view ids (any package prefix). */
+    fun isSkipViewId(viewId: String?): Boolean {
+        val id = viewId?.lowercase().orEmpty()
+        return SKIP_IDS.any { id.endsWith(it) }
+    }
 
     /** Fully qualified YouTube ids for the framework's own id lookup. */
     val youtubeSkipViewIds: List<String> = SKIP_IDS.map { "$YOUTUBE_PACKAGE:id/$it" }

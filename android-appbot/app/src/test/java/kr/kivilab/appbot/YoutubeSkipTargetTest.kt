@@ -57,6 +57,51 @@ class YoutubeSkipTargetTest {
         assertEquals("no_visible_target", stage(pick()))
     }
 
+    // Window list shaped like the live phone read on 2026-12-14: Claude Duet active and focused on
+    // display 0, YouTube inactive and unfocused on the DeX display 192.
+    private data class Win(val id: Int, val display: Int, val pkg: String, val app: Boolean = true)
+
+    private fun eventRoot(active: String?, windows: List<Win>, windowId: Int, pkg: String) =
+        YoutubeSkipTarget.eventRoot(
+            active?.let { windows.first { w -> w.pkg == it } }, windows, windowId,
+            idOf = { it.id }, isApplication = { it.app }, rootOf = { it },
+            matches = { it.id == windowId && it.pkg == pkg }
+        )
+
+    @Test fun inactiveYoutubeWindowOnDexDisplayIsTheEventRoot() {
+        val duet = Win(12592, 0, "com.anthropic.aibo")
+        val bar = Win(12666, 192, "com.android.systemui")
+        val yt = Win(12677, 192, YoutubeSkipAd.YOUTUBE_PACKAGE)
+        val launcher = Win(12664, 192, "com.sec.android.app.launcher")
+        val windows = listOf(duet, bar, yt, launcher)
+        assertSame(yt, eventRoot("com.anthropic.aibo", windows, 12677, YoutubeSkipAd.YOUTUBE_PACKAGE))
+        // The same window listed twice (DeX snapshot) is still found; PR 799's singleOrNull lost it.
+        assertSame(yt, eventRoot("com.anthropic.aibo", windows + yt, 12677, YoutubeSkipAd.YOUTUBE_PACKAGE))
+        // Another app's event never resolves to YouTube's window.
+        assertNull(eventRoot("com.anthropic.aibo", windows, 12592, YoutubeSkipAd.YOUTUBE_PACKAGE))
+        // A non-application window with that id is not a target.
+        assertNull(eventRoot(null, listOf(yt.copy(app = false)), 12677, YoutubeSkipAd.YOUTUBE_PACKAGE))
+    }
+
+    @Test fun secondaryPollerRunsForTheDexDisplay() {
+        assertTrue(YoutubeSecondarySkipPolicy.shouldRun(true, intArrayOf(0, 192)))
+    }
+
+    private class IdNode(val id: String?, val parent: IdNode? = null)
+
+    @Test fun textMatchesCountOnlyInsideThePlayer() {
+        // Ids seen live: watch_player > player_overlays; page content sits in watch_list.
+        val root = IdNode(null)
+        val player = IdNode("com.google.android.youtube:id/watch_player", root)
+        val overlays = IdNode("com.google.android.youtube:id/player_overlays", player)
+        val skipText = IdNode(null, IdNode(null, overlays))
+        val comment = IdNode(null, IdNode("com.google.android.youtube:id/watch_list", root))
+        assertTrue(YoutubeSkipTarget.inPlayer(skipText, { it.parent }, { it.id }))
+        assertFalse(YoutubeSkipTarget.inPlayer(comment, { it.parent }, { it.id }))
+        // The package part is ignored: "youtube" in it is not a player id.
+        assertFalse(YoutubeSkipTarget.inPlayer(IdNode("com.example.player:id/row"), { it.parent }, { it.id }))
+    }
+
     @Test fun skipLabelsMatchTheButtonNotTheCountdown() {
         assertTrue(YoutubeSkipAd.isSkipLabel("Skip", null, null))
         assertTrue(YoutubeSkipAd.isSkipLabel(null, "Skip ad", null))

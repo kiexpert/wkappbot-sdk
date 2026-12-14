@@ -289,13 +289,15 @@ class AppBotA11yService : AccessibilityService() {
         fun matches(node: AccessibilityNodeInfo) =
             node.windowId == windowId && node.packageName?.toString() == packageName
 
-        // The default Android screen can still be handled when only the active root is available.
-        // firstOrNull, not singleOrNull: on DeX the all-displays snapshot can list the same window
-        // more than once, and the old singleOrNull then reported source_root_unavailable.
-        val active = rootInActiveWindow?.takeIf(::matches)
-        val root = active ?: allWindows()
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.id == windowId }
-            .firstNotNullOfOrNull { it.root?.takeIf(::matches) } ?: return stopped("source_root_unavailable")
+        // Active root first, then the event's window on any display (DeX: YouTube inactive on the
+        // external display). First match, not singleOrNull: a window can be listed more than once.
+        val root = YoutubeSkipTarget.eventRoot(
+            rootInActiveWindow, allWindows(), windowId,
+            idOf = { it.id },
+            isApplication = { it.type == AccessibilityWindowInfo.TYPE_APPLICATION },
+            rootOf = { it.root },
+            matches = ::matches
+        ) ?: return stopped("source_root_unavailable")
 
         fun actionable(node: AccessibilityNodeInfo) =
             matches(node) && node.isVisibleToUser && node.isEnabled && node.isClickable
@@ -327,8 +329,13 @@ class AppBotA11yService : AccessibilityService() {
         root: AccessibilityNodeInfo,
         sameWindow: (AccessibilityNodeInfo) -> Boolean
     ): List<AccessibilityNodeInfo> {
-        fun eligible(n: AccessibilityNodeInfo) = sameWindow(n) && n.isVisibleToUser && n.isEnabled &&
-            YoutubeSkipAd.isSkipLabel(n.text, n.contentDescription, n.viewIdResourceName)
+        fun eligible(n: AccessibilityNodeInfo): Boolean {
+            if (!sameWindow(n) || !n.isVisibleToUser || !n.isEnabled ||
+                !YoutubeSkipAd.isSkipLabel(n.text, n.contentDescription, n.viewIdResourceName)) return false
+            if (n.packageName?.toString() != YoutubeSkipAd.YOUTUBE_PACKAGE) return true
+            return YoutubeSkipAd.isSkipViewId(n.viewIdResourceName) ||
+                YoutubeSkipTarget.inPlayer(n, { it.parent?.takeIf(sameWindow) }, { it.viewIdResourceName })
+        }
         val found = ArrayList<AccessibilityNodeInfo>()
         fun add(nodes: List<AccessibilityNodeInfo>?) {
             nodes?.forEach { n -> if (found.size < MAX_SKIP_HITS && eligible(n) && found.none { it == n }) found.add(n) }
