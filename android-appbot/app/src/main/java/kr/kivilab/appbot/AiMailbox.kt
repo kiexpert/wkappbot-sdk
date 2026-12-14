@@ -16,14 +16,14 @@ import java.util.UUID
  * (same pairing and same session), so an AI never fetches its own note back.
  */
 internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
-    data class Peer(val id: String, val name: String, val listening: Boolean)
+    data class Peer(val id: String, val name: String, val listening: Boolean, val wake: Boolean = false)
     data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null)
     data class Result(val state: String, val id: String? = null) {
         val ok get() = state == "queued" || state == "delivered"
     }
 
     private class Seat(val id: String, val owner: String, val session: String?, var name: String, var seen: Long,
-                       var receiveUntil: Long = Long.MIN_VALUE)
+                       var receiveUntil: Long = Long.MIN_VALUE, var wake: WakeTarget? = null)
     private class Entry(
         val sender: String?, val target: String, val note: Note, val key: String,
         var delivered: Boolean = false, var fetched: Boolean = false,
@@ -57,10 +57,11 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun peers(): List<Peer> {
         val now = clock()
         val listening = seats.values.filter { it.receiveUntil > now }.map { it.owner }.toSet()
-        return seats.values.filter { now - it.seen < PEER_MS }.map {
+        // A seat with a wake target stays listed after it stops polling: it can be reached by typing into its app.
+        return seats.values.filter { now - it.seen < PEER_MS || (it.wake != null && now - it.seen < RETAIN_MS) }.map {
             // A pairing seat is fetched by any receiver on that pairing, so any live lease there counts.
             val ready = if (it.session == null) it.owner in listening else it.receiveUntil > now
-            Peer(it.id, it.name, ready)
+            Peer(it.id, it.name, ready, it.wake != null)
         }.sortedWith(compareBy({ it.name }, { it.id }))
     }
 
@@ -115,17 +116,17 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
      * the call blocks until a message for it arrives or the wait ends (long poll, capped at
      * [MAX_WAIT_MS]); callers may keep several such calls in flight.
      */
-    fun receive(token: String, session: String? = null, label: String? = null, waitMs: Long = 0): List<Note> {
+    fun receive(token: String, session: String? = null, label: String? = null, waitMs: Long = 0, wake: WakeTarget? = null): List<Note> {
         val deadline = clock() + waitMs.coerceIn(0, MAX_WAIT_MS)
         while (true) {
-            val notes = fetch(token, session, label) ?: return emptyList()
+            val notes = fetch(token, session, label, wake) ?: return emptyList()
             val left = deadline - clock()
             if (notes.isNotEmpty() || left <= 0) return notes
             synchronized(arrivals) { arrivals.wait(left.coerceAtMost(WAIT_SLICE_MS)) }
         }
     }
 
-    @Synchronized private fun fetch(token: String, session: String?, label: String?): List<Note>? {
+    @Synchronized private fun fetch(token: String, session: String?, label: String?, wake: WakeTarget?): List<Note>? {
         val now = clock()
         val pairing = seats[token] ?: return null
         pairing.seen = now
@@ -135,6 +136,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (seat !== pairing && (label != null || seat.name.isEmpty())) seat.name = subscriberName(label ?: pairing.name, seat.id)
         seat.seen = now
         seat.receiveUntil = now + LEASE_MS
+        if (wake != null) seat.wake = wake
         purge(now)
         return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
             it.fetched = true
@@ -165,6 +167,15 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun status(sender: String?, id: String): Result {
         purge(clock())
         return entries[id]?.takeIf { it.sender == sender }?.let(::state) ?: Result("not_found")
+    }
+
+    /** The wake target of recipient [to] when it exists and the recipient is not polling right now, else null. */
+    @Synchronized fun wakeFor(to: String): WakeTarget? {
+        val seat = seats.values.singleOrNull { it.id == to } ?: return null
+        val target = seat.wake ?: return null
+        val now = clock()
+        val ready = if (seat.session == null) seats.values.any { it.owner == seat.owner && it.receiveUntil > now } else seat.receiveUntil > now
+        return if (ready) null else target
     }
 
     private fun wake() = synchronized(arrivals) { arrivals.notifyAll() }

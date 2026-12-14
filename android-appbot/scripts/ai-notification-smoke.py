@@ -115,3 +115,19 @@ assert via_cli(B, "recv", "0", "smoke-named")["messages"][0]["text"] == args["te
 assert via_cli(B, "ack", msg, "smoke-named")["state"] == "delivered"
 assert tool(B, "ai_recv", timeoutMs=0, name="x" * 41)["error"] == "invalid_arguments"
 print("PASS: a named caller without a session gets its own recipient")
+
+# A recipient that only reads inside its own app registers a wake target with ai_recv; it stays listed with wake=true.
+# The phrase is the recipient's own text; a bad or partial target is refused, and AppBot's own app is never a target.
+WAKE = dict(wakeApp="com.anthropic.aibo", wakeInput="wake_input_fixture", wakeSend="wake_send_fixture", wakeText="wake-fixture-phrase")
+assert tool(B, "ai_recv", timeoutMs=0, name="smoke-wake", wakeApp=WAKE["wakeApp"])["error"] == "invalid_wake_target"
+for bad in ("kr.kivilab.appbot.debug", "com.android.settings", "com.kakao.talk"):
+    assert tool(B, "ai_recv", timeoutMs=0, name="smoke-wake", **{**WAKE, "wakeApp": bad})["error"] == "invalid_wake_target", bad
+assert tool(B, "ai_recv", timeoutMs=0, name="smoke-wake", **{**WAKE, "wakeText": "two\nlines"})["error"] == "invalid_wake_target"
+assert tool(B, "ai_recv", timeoutMs=0, name="smoke-wake", **WAKE)["ok"]
+woken = [p for p in tool(A, "ai_list")["recipients"] if " · smoke-wake (" in p["name"]]
+assert len(woken) == 1 and woken[0].get("wake") is True, woken
+assert tool(A, "ai_send", recipientId=woken[0]["recipientId"], text="body never typed", requestId=str(uuid.uuid4()))["state"] == "queued"
+assert via_cli(B, "recv", "0", "smoke-wake2", "--wake-app", WAKE["wakeApp"], "--wake-input", WAKE["wakeInput"],
+               "--wake-send", WAKE["wakeSend"], "--wake-text", WAKE["wakeText"])["ok"]
+assert any(" · smoke-wake2 (" in p["name"] and p.get("wake") for p in tool(A, "ai_list")["recipients"])
+print("PASS: a recipient registers a wake target with ai_recv (MCP args and CLI flags), stays listed, bad targets are refused")
