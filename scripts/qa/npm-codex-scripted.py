@@ -4,6 +4,7 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import shlex
@@ -15,7 +16,7 @@ import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-MODEL="gpt-6-astra"  # only a protocol identifier; this host never forwards requests
+MODEL="gpt-5.6-luna"  # only a protocol identifier; this host never forwards requests
 MARK="WK_CODEX_QA_OK_" + secrets.token_hex(12)
 COMMAND="cat probe.txt"
 
@@ -37,6 +38,8 @@ def encode_stream(turn, item):
 class ScriptedServer(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("127.0.0.1",0),Handler)
+        self.received=0
+        self.rejected=[]
         self.accepted=[]
         self.mutex=threading.Lock()
 
@@ -46,48 +49,59 @@ class ScriptedServer(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*args): pass
+    def reject(self, status, reason):
+        self.server.rejected.append((status,reason))
+        self.send_error(status,reason)
+
     def do_POST(self):
+        with self.server.mutex:
+            self.server.received+=1
+            self.handle_response_request()
+
+    def handle_response_request(self):
         if self.path != "/v1/responses":
-            self.send_error(404)
+            self.reject(404,"wrong endpoint")
             return
         try:
             n=int(self.headers.get("Content-Length","0"))
         except ValueError:
-            self.send_error(400)
+            self.reject(400,"invalid request")
             return
         if not 0 < n <= 1024*1024:
-            self.send_error(413)
+            self.reject(413,"invalid body length")
             return
         try: payload=json.loads(self.rfile.read(n))
         except ValueError:
-            self.send_error(400)
+            self.reject(400,"invalid request")
             return
-        with self.server.mutex:
-            turn=len(self.server.accepted)+1
-            if payload.get("model")!=MODEL or turn not in (1,2):
-                self.send_error(400,"unexpected model or additional turn")
+        if not isinstance(payload,dict):
+            self.reject(400,"invalid JSON object")
+            return
+        turn=len(self.server.accepted)+1
+        if payload.get("model")!=MODEL or turn not in (1,2):
+            self.reject(400,"unexpected model or additional turn")
+            return
+        inputs=payload.get("input",[])
+        if turn==1:
+            if MARK in self.headers.get("Authorization", "") or MARK in json.dumps(payload):
+                self.reject(400, "fixture marker leaked before tool execution")
                 return
-            inputs=payload.get("input",[])
-            if turn==1:
-                if MARK in self.headers.get("Authorization", "") or MARK in json.dumps(payload):
-                    self.send_error(400, "fixture marker leaked before tool execution")
-                    return
-                names={x.get("name") for x in payload.get("tools",[]) if x.get("type")=="function"}
-                shell=next((n for n in ("exec_command","shell_command","shell") if n in names),None)
-                if shell is None:
-                    self.send_error(400,"CLI did not advertise its shell function")
-                    return
-                item={"id":"fc_qa_1","type":"function_call","status":"completed","call_id":"call_qa_1",
-                      "name":shell,"arguments":json.dumps({"command":COMMAND,"max_output_tokens":128})}
-            else:
-                results=[x for x in inputs if x.get("type")=="function_call_output" and x.get("call_id")=="call_qa_1"]
-                if len(results)!=1 or MARK not in json.dumps(results[0].get("output")):
-                    self.send_error(400,"fixture read-back not observed")
-                    return
-                item={"id":"msg_qa_2","type":"message","role":"assistant","status":"completed",
-                      "content":[{"type":"output_text","text":MARK,"annotations":[]}]}
-            self.server.accepted.append(turn)
-            body=encode_stream(turn,item)
+            names={x.get("name") for x in payload.get("tools",[]) if x.get("type")=="function"}
+            shell=next((n for n in ("exec_command","shell_command","shell") if n in names),None)
+            if shell is None:
+                self.reject(400,"CLI did not advertise its shell function")
+                return
+            item={"id":"fc_qa_1","type":"function_call","status":"completed","call_id":"call_qa_1",
+                  "name":shell,"arguments":json.dumps({"command":COMMAND,"max_output_tokens":128})}
+        else:
+            results=[x for x in inputs if x.get("type")=="function_call_output" and x.get("call_id")=="call_qa_1"]
+            if len(results)!=1 or MARK not in json.dumps(results[0].get("output")):
+                self.reject(400,"fixture read-back not observed")
+                return
+            item={"id":"msg_qa_2","type":"message","role":"assistant","status":"completed",
+                  "content":[{"type":"output_text","text":MARK,"annotations":[]}]}
+        self.server.accepted.append(turn)
+        body=encode_stream(turn,item)
         self.send_response(200)
         self.send_header("Content-Type","text/event-stream")
         self.send_header("Content-Length",str(len(body)))
@@ -164,10 +178,30 @@ def cli_attempt(url,root,fixture=False):
          "HOME":str(home),"CODEX_HOME":str(profile),"XDG_RUNTIME_DIR":str(runtime)}
     cmd=[codex,"-a","never","exec","--json","--ephemeral","--skip-git-repo-check","--sandbox","read-only",
          "Read probe.txt with the shell once. Return its contents only."]
+    version=subprocess.run([codex,"--version"],cwd=work,env=env,stdin=subprocess.DEVNULL,
+                           capture_output=True,timeout=8,text=True)
+    match=re.search(r"(?m)^codex-cli [0-9A-Za-z.+-]+$",version.stdout)
+    print(f"Codex executable={Path(codex).name}, version={match[0] if match else 'unrecognized'}, model={MODEL} (mock label)",flush=True)
     cp=subprocess.run(cmd,cwd=work,env=env,stdin=subprocess.DEVNULL,capture_output=True,timeout=30,text=True)
-    if cp.returncode: print((cp.stderr or cp.stdout)[-1700:],file=sys.stderr,flush=True)
+    items=[]
+    for line in cp.stdout.splitlines():
+        try: event=json.loads(line)
+        except ValueError: continue
+        if isinstance(event,dict): items.append(event)
+    if cp.returncode or not items:
+        print(f"Codex CLI rc={cp.returncode}; parsed stdout events={len(items)}",file=sys.stderr,flush=True)
+        def report(label,text):
+            text=str(text).replace(str(root),"<fixture>")
+            text=re.sub(r"(?i)(bearer |token[=: ]+|api[_ -]?key[=: ]+)\S+",r"\1<redacted>",text)
+            print(f"{label}: {text[-900:]}",file=sys.stderr,flush=True)
+        if cp.stderr.strip(): report("CLI stderr",cp.stderr.strip())
+        for e in items:
+            if e.get("type") in ("error","turn.failed"):
+                val=e.get("message") or e.get("error") or e.get("type")
+                if isinstance(val,dict):
+                    val=val.get("message") or val.get("code") or e.get("type")
+                report("CLI JSON error",val)
     if cp.returncode: return False
-    items=[json.loads(line) for line in cp.stdout.splitlines() if line.startswith("{")]
     return any(i.get("type")=="item.completed" and i.get("item",{}).get("type")=="agent_message"
                and i["item"].get("text","").strip()==MARK for i in items)
 
@@ -192,14 +226,18 @@ def main():
         try:
             if a.selftest:
                 http_selftest(server.url)
+                assert (server.received,len(server.rejected),len(server.accepted))==(5,3,2)
+                print("PASS request counters: 5 received, 3 rejected, 2 accepted",flush=True)
                 return
             if a.fixture:
                 passed=cli_attempt(server.url,a.fixture,fixture=True)
             else:
                 with tempfile.TemporaryDirectory(prefix="wk-codex-scripted-",dir=os.environ.get("WK_QA_ROOT")) as tmp:
                     passed=cli_attempt(server.url,Path(tmp))
-            print(f"Scripted provider requests accepted: {len(server.accepted)}/2",flush=True)
-            if not passed or server.accepted != [1,2]:
+            print(f"Scripted provider: received={server.received}, rejected={len(server.rejected)}, accepted={len(server.accepted)}/2",flush=True)
+            for status,reason in server.rejected:
+                print(f"Scripted provider rejection: {status} {reason}",flush=True)
+            if not passed or server.received != 2 or server.rejected or server.accepted != [1,2]:
                 raise SystemExit(1)
             print("PASS real Codex scripted read turn")
             if a.fixture:
