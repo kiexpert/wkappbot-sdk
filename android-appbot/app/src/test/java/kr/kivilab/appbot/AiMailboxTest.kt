@@ -16,8 +16,7 @@ class AiMailboxTest {
     @Test fun ownerSendsAndOnlyRecipientCanAcknowledgeFetchedMessage() {
         val to = peer("alice")
         peer("bob")
-        assertEquals("receiver_unavailable", box.send(null, to, "안녕하세요", "key").state)
-        assertTrue(box.receive("alice").isEmpty())
+        assertFalse(box.peers().first { it.id == to }.listening)
         val sent = box.send(null, to, "안녕하세요", "key")
         val id = sent.id!!
         assertEquals("queued", sent.state)
@@ -57,7 +56,7 @@ class AiMailboxTest {
         val id = box.send(null, before, "old", "key").id!!
         now += AiMailbox.LEASE_MS
         assertFalse(box.peers().single().listening)
-        assertEquals("receiver_unavailable", box.send(null, before, "new", "next").state)
+        assertEquals("queued", box.send(null, before, "new", "next").state)
         now += AiMailbox.RETAIN_MS
         assertEquals("expired", box.status(null, id).state)
         assertTrue(box.receive("alice").isEmpty())
@@ -121,15 +120,14 @@ class AiMailboxTest {
         now += 60 * 60_000L // an hour without a single call
         box.sync(listOf(duet, dot))
         assertEquals(dot.id, box.peers().single { it.name == "Dot" }.id)
-        // Listed is not ready: no lease, nothing is queued.
-        assertEquals("receiver_unavailable", box.send(duet.id, dot.id, "ping", "r1").state)
-        assertEquals(0, box.pending(dot.id))
-        box.seen(dot.id, dot.name, dot.id)
-        assertTrue(box.receive(dot.id).isEmpty())
-        assertTrue(box.peers().single { it.id == dot.id }.listening)
+        // Listed but not listening: like email, the message waits for the quiet AI's next receive.
+        box.seen(duet.id, duet.name, duet.id)
         val sent = box.send(duet.id, dot.id, "ping", "r1")
         assertEquals("queued", sent.state)
+        assertEquals(1, box.pending(dot.id))
+        box.seen(dot.id, dot.name, dot.id)
         assertEquals("Default", box.receive(dot.id).single().from)
+        assertTrue(box.peers().single { it.id == dot.id }.listening)
         assertEquals("delivered", box.ack(dot.id, sent.id!!).state)
         assertEquals("delivered", box.status(duet.id, sent.id!!).state)
     }

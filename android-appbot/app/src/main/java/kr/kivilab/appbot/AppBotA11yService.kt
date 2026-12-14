@@ -354,10 +354,8 @@ class AppBotA11yService : AccessibilityService() {
         // Never synthesize a tap on AppBot's own screens: in debug fixture mode its own package is a
         // target, and Settings text like "광고 건너뛰기와 ..." would be tapped for real.
         if (hit.packageName?.toString() == packageName) return null
-        // DEAD UNTIL ENABLED: a11y_config.xml keeps canPerformGestures="false". PR 830's first CI runs with the
-        // flag true lost the Kakao fixture window in the emulator job, but a later run with the flag false hit the
-        // same step too (an intermittent wait problem, fixed in PR 841), so the flag's effect is UNPROVEN either way.
-        // Enabling it needs its own PR that measures it over several runs.
+        // canPerformGestures is on again (owner 2026-12-14: remove restrictions he never ordered). The Kakao
+        // fixture loss once blamed on it also happened with the flag off and was fixed in PR 841.
         // Last resort: tap the node's centre with a gesture (needs canPerformGestures).
         val path = android.graphics.Path().apply { moveTo(cx.toFloat(), cy.toFloat()) }
         val builder = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50))

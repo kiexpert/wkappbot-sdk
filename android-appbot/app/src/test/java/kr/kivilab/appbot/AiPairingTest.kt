@@ -23,7 +23,8 @@ class AiPairingTest {
         box.seen(id, "Claude", id)
         assertEquals(id, box.peers().single().id)
         assertFalse(box.peers().single().listening)
-        assertEquals("receiver_unavailable", box.send(null, id, "hello", "key").state)
+        assertEquals("queued", box.send(null, id, "hello", "key").state)
+        assertEquals("hello", box.receive(id).single().text)
     }
 
     @Test fun credentialRotationDisconnectsListenerButPreservesItsAddressAndQueue() {
