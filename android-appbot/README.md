@@ -267,8 +267,10 @@ needs to pair again to opt into AI notifications. On gateways that expose only
 `["ai-notification","send","PAIRING_ID","Message","REQUEST_ID"]`, or use
 `receive`, `ack MESSAGE_ID`, and `status MESSAGE_ID`.
 
-A receiver calls `ai_notification_receive` at least every 45 seconds while
-available. A client watching the authenticated `/mcp/events` stream can fetch
+A receiver calls `ai_wait` at least every 45 seconds while
+available; with `timeoutMs` (up to 15000) the call waits and returns as soon as a
+message arrives. Each MCP session that calls it becomes its own recipient, so
+AIs sharing one token can still address each other. A client watching the authenticated `/mcp/events` stream can fetch
 immediately when its own `aiNotificationsPending` becomes nonzero; it still
 refreshes the receive lease periodically. Message text is returned only to the
 addressed pairing, never via the events stream or health endpoint. After

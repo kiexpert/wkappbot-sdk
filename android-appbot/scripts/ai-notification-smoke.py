@@ -56,10 +56,10 @@ if sys.argv[1:] == ["pairing-id"]:
     print(next(p["recipientId"] for p in peers if p["name"] == "proof-second"))
     sys.exit(0)
 if sys.argv[1:] == ["ui-ready"]:
-    assert tool(B, "ai_notification_receive")["ok"]
+    assert tool(B, "ai_wait")["ok"]
     sys.exit(0)
 if sys.argv[1:] == ["ui-verify"]:
-    msgs = tool(B, "ai_notification_receive")["messages"]
+    msgs = tool(B, "ai_wait")["messages"]
     assert len(msgs) == 1
     assert msgs[0]["text"] == "android-ui-fixture"
     assert tool(B, "ai_notification_ack", messageId=msgs[0]["messageId"])["state"] == "delivered"
@@ -72,10 +72,10 @@ for token in (A, B):
     rpc(token, "initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
                               "clientInfo": {"name": "disposable notification smoke", "version": "1"}})
 tools = {t["name"] for t in rpc(A, "tools/list")["tools"]}
-assert {"ai_recipients", "ai_notification_send", "ai_notification_receive",
+assert {"ai_recipients", "ai_notification_send", "ai_wait",
         "ai_notification_ack", "ai_notification_status"} <= tools
 # Receiver and sender fixtures must have fresh, exclusively assigned pairings.
-assert not tool(B, "ai_notification_receive")["messages"]
+assert not tool(B, "ai_wait")["messages"]
 peers = [p for p in tool(A, "ai_recipients")["recipients"] if p["canReceive"]]
 assert len(peers) == 1, "Fixture must have exactly one receiver"
 assert via_cli(A, "list")["recipients"] == tool(A, "ai_recipients")["recipients"]
@@ -87,13 +87,13 @@ msg = sent["messageId"]
 assert via_cli(A, "send", args["recipientId"], args["text"], args["requestId"]) == sent
 assert pending(A, args["text"]) == 0
 assert pending(B, args["text"]) == 1
-assert not tool(A, "ai_notification_receive")["messages"], "Cross-recipient leak"
+assert not tool(A, "ai_wait")["messages"], "Cross-recipient leak"
 assert tool(B, "ai_notification_status", messageId=msg)["error"] == "not_found"
 assert tool(B, "ai_notification_ack", messageId=msg)["error"] == "not_found"
-assert tool(B, "ai_notification_receive")["messages"][0]["text"] == args["text"]
+assert tool(B, "ai_wait")["messages"][0]["text"] == args["text"]
 assert tool(A, "ai_notification_status", messageId=msg)["state"] == "queued"
 assert tool(B, "ai_notification_ack", messageId=msg)["state"] == "delivered"
 assert tool(A, "ai_notification_status", messageId=msg)["state"] == "delivered"
-assert not tool(B, "ai_notification_receive")["messages"]
+assert not tool(B, "ai_wait")["messages"]
 assert pending(B, args["text"]) == 0
 print("PASS: named MCP pairs, idempotent send, recipient isolation, delivery receipt")

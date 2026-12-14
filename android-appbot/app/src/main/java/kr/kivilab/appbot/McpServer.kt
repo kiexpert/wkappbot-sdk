@@ -519,6 +519,8 @@ class McpServer : Service() {
                 val selected = if (requested in versions) requested else "2025-11-25"
                 val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
                 ClientSessions.recordActivity(this, token, clientInfo)
+                // Display label of this session's notification seat: clients sharing one token each get their own.
+                verifiedSession?.let { AiNotificationTools.rememberClient(LocalAiTools.journalId(it), clientInfo?.optString("name")) }
                 localHeader?.let { localAi.register(SessionLog.ownerKey(token), it, clientInfo?.optString("name").orEmpty()) }
                 refreshNotification()
                 result(id, JSONObject()
