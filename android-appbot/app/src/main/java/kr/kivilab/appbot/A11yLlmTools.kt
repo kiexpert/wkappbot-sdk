@@ -618,7 +618,25 @@ object A11yLlmTools {
         val action = if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         val was = before(root)
         if (!node.performAction(action)) return err("scroll_failed", "The container did not scroll (already at the end?).")
-        return after(svc, pkg, win, disp, was, "scroll")
+        val out = after(svc, pkg, win, disp, was, "scroll")
+        // Refs are tree positions, so a scroll renumbers rows: return the whole fresh tree so every ref in the
+        // answer is usable at once, and say how far the list moved so a caller can tell a page from a jump.
+        val now = resolveRoot(svc, pkg, win, disp)?.let { snapshotLines(it, 400) } ?: return out
+        out.put("lines", JSONArray(now.lines.take(120)))
+        if (now.lines.size > 120 || now.truncated) out.put("truncated", true)
+        out.put("refsFresh", true)
+        if (was != null) scrollDelta(was.lines, now.lines)?.let { out.put("movedPx", it) }
+        return out
+    }
+
+    /** Median vertical shift of rows seen before and after (positive = content moved up); null when none overlap. */
+    private fun scrollDelta(before: List<String>, after: List<String>): Int? {
+        fun top(line: String) = line.substringAfterLast(" [").split(',').getOrNull(1)?.trim()?.toIntOrNull()
+        val was = before.groupBy { sig(it) }.filterValues { it.size == 1 }.mapValues { top(it.value[0]) }
+        val shifts = after.groupBy { sig(it) }.filterValues { it.size == 1 }.mapNotNull { (k, v) ->
+            val a = was[k]; val b = top(v[0]); if (a != null && b != null && a != b) a - b else null
+        }.sorted()
+        return if (shifts.isEmpty()) null else shifts[shifts.size / 2]
     }
 
     private fun firstScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -800,7 +818,7 @@ object A11yLlmTools {
             "a11y_find" -> hasAny(a, "package", "windowId", "displayId", "exact", "nth")
             "a11y_click" -> hasAny(a, "ref", "nth", "exact", "package", "windowId", "displayId")
             "a11y_type" -> true // an undirected call types into the unique match of the active window (several matches: asks for a ref); the exact-identity write is routed before this
-            "a11y_scroll" -> hasAny(a, "ref", "package", "windowId", "displayId")
+            "a11y_scroll" -> true // every scroll answers with fresh refs and the distance moved, not a bare boolean
             else -> false
         }
         if (!handled) return null
