@@ -113,7 +113,7 @@ jobs:
             [ "$rc" = 0 ] || bad=$((bad+1))
           done
           echo "SELFTEST failing=$bad"
-      - name: root-beat launch probe (Windows; does a node-detached powershell.exe run? 1214 finding: it exits 0 without running the script)
+      - name: root-beat launch probe (Windows; does a node-detached powershell.exe run - 1214 finding, it exits 0 without running the script)
         if: runner.os == 'Windows'
         working-directory: kih
         run: |
