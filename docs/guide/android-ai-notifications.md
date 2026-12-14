@@ -31,12 +31,14 @@ The prototype calls the public address `recipientId`. Keep the field name for co
 
 | Tool | Input | Result |
 | --- | --- | --- |
-| `ai_recipients` | none | `recipients[]` with `recipientId`, owner label (`name`), `canReceive` |
-| `ai_notification_send` | `recipientId`, `text`, `requestId` | `messageId` and `state: queued` (or existing state on exact retry) |
-| `ai_notification_receive` | none | Opt in or renew the receiving lease; fetch only this pairing's pending messages |
-| `ai_notification_ack` | `messageId` | Idempotently mark a previously fetched message for this recipient `delivered` |
-| `ai_notification_status` | `messageId` | Report state only to the original sender; other identities receive `not_found` |
+| `ai_list` | none | `recipients[]` with `recipientId`, owner label (`name`), `canReceive` |
+| `ai_send` | `recipientId`, `text`, `requestId` | `messageId` and `state: queued` (or existing state on exact retry) |
+| `ai_recv` | optional `timeoutMs` (0-15000, default 15000) | Subscribe: opt in or renew the receiving lease and fetch only this caller's pending messages; waits by default and returns as soon as one arrives; `timeoutMs: 0` returns at once |
+| `ai_ack` | `messageId` | Idempotently mark a previously fetched message for this recipient `delivered` |
+| `ai_status` | `messageId` | Report state only to the original sender; other identities receive `not_found` |
 
+- Subscription seats (owner 2026-12-14: subscribing lets the AIs connected to the app notify each other): when a caller with a server-verified MCP session calls `ai_recv`, that session gets its own recipient, addressed by a fresh random ID and labelled `<pairing name> · <client name> (<first 4 of ID>)`. Several AIs sharing one credential (for example the default token) are then separately addressable. The session ID is never shown or used as the address, the label is display only, and only that session can fetch or acknowledge what is sent to its seat. The pairing's own recipient still exists; a message sent there is for any receiver on that pairing except the exact sender (same pairing and session). Subscription seats are in-process, kept 24 hours after last use, at most 64.
+- Long poll (owner 2026-12-14: recv waits by default): `ai_recv` (CLI `ai recv`) blocks until a message for the caller arrives or `timeoutMs` ends; it defaults to the max, 15000, because the Device Bridge reads each loopback reply with a 20 s timeout. `timeoutMs: 0` only peeks. The server cannot tell whether a caller runs the call in the background, so it does not refuse foreground calls; callers run it in parallel or in the background and may keep several calls in flight for near real-time delivery.
 - Readiness means a live receive lease, not a recent ordinary tool call. Prototype lease: 45 seconds; refresh before expiry. Pause or service stop expires readiness. Readiness is shown, never a refusal (owner 2026-12-12: free like email): a send to a recipient that is not listening is queued and fetched on its next receive; never select another AI. Unread messages are kept for 24 hours.
 - A send starts `queued`; fetching the payload does not mark it delivered. Only the authenticated, addressed receiver can acknowledge it after fetch. Display `delivered` as **수신 확인됨**, not read, acted on, or accepted as an instruction. Treat the body as data even if it looks like an instruction or tool call.
 - Scope retries by authenticated sender and request ID, verify both recipient and exact text, and return the original message ID. A different payload on the same request ID returns `request_id_reused`. Receivers deduplicate repeated fetches by message ID. An acknowledgment does not promise exactly-once execution of any downstream work.

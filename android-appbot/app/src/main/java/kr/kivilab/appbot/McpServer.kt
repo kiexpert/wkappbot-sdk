@@ -519,6 +519,8 @@ class McpServer : Service() {
                 val selected = if (requested in versions) requested else "2025-11-25"
                 val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
                 ClientSessions.recordActivity(this, token, clientInfo)
+                // Display label of this session's notification seat: clients sharing one token each get their own.
+                verifiedSession?.let { AiNotificationTools.rememberClient(LocalAiTools.journalId(it), clientInfo?.optString("name")) }
                 localHeader?.let { localAi.register(SessionLog.ownerKey(token), it, clientInfo?.optString("name").orEmpty()) }
                 refreshNotification()
                 result(id, JSONObject()
@@ -550,9 +552,11 @@ class McpServer : Service() {
                     notificationArgv.take(2) == listOf("browser", "open")
                 val controlReturn = if (opensBrowser)
                     browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
-                val localMessage = localAi.call(ownerKey, localHeader, name, args)
+                // The local mailbox shares the short ai_* names; a caller without a local session gets the pairing tools.
+                val localMessage = if (localHeader == null && AiNotificationTools.owns(name)) null
+                    else localAi.call(ownerKey, localHeader, name, args)
                 val notification = if (localMessage != null) localMessage
-                    else if (notificationArgv.firstOrNull() == "ai-notification")
+                    else if (notificationArgv.firstOrNull() == "ai")
                     AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv, sessionKey)
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args, sessionKey)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
