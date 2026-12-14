@@ -112,6 +112,29 @@ jobs:
             [ "$rc" = 0 ] || bad=$((bad+1))
           done
           echo "SELFTEST failing=$bad"
+      - name: root-beat launch probe (Windows; does a node-detached powershell.exe run?)
+        if: runner.os == 'Windows'
+        working-directory: kih
+        run: |
+          set +e
+          d="$(cygpath -w "$RUNNER_TEMP/probe")"; mkdir -p "$RUNNER_TEMP/probe"
+          printf 'param($Out)\nSet-Content -LiteralPath $Out -Value ok\n' > "$RUNNER_TEMP/probe/p.ps1"
+          cat > "$RUNNER_TEMP/probe/probe.js" <<'JS'
+          const cp = require('child_process'), fs = require('fs'), path = require('path');
+          const d = process.argv[2], ps = path.join(d, 'p.ps1');
+          const launch = (out) => `const c=require('child_process').spawn('powershell.exe',['-NoProfile','-File',${JSON.stringify(ps)},'-Out',${JSON.stringify(out)}],{detached:true,stdio:'ignore',windowsHide:true});c.on('error',e=>console.error('ERR '+e.message));c.unref();`;
+          const out = (k) => path.join(d, k + '.txt');
+          // A: the hub alone (its parent is this probe); B: hub under spawnSync with file stdio and a stdin pipe, as post-diff runs it;
+          // C: as B with HOME, USERPROFILE and TEMP moved to a scratch folder, as post-diff's env does.
+          cp.spawnSync(process.execPath, ['-e', launch(out('A'))], { stdio: 'inherit' });
+          const fo = fs.openSync(path.join(d, 'o'), 'w');
+          cp.spawnSync(process.execPath, ['-e', launch(out('B'))], { input: '{}', stdio: ['pipe', fo, fo] });
+          const scratch = path.join(d, 'home'); fs.mkdirSync(scratch, { recursive: true });
+          cp.spawnSync(process.execPath, ['-e', launch(out('C'))], { input: '{}', stdio: ['pipe', fo, fo], env: Object.assign({}, process.env, { HOME: scratch, USERPROFILE: scratch, TEMP: scratch, TMP: scratch }) });
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25000);
+          for (const k of ['A', 'B', 'C']) console.log('PROBE ' + k + ' ' + (fs.existsSync(out(k)) ? 'ran' : 'did-not-run'));
+          JS
+          node "$RUNNER_TEMP/probe/probe.js" "$d"
       - name: post-diff (ps1 vs js, every case)
         working-directory: kih
         env:
@@ -162,3 +185,56 @@ jobs:
           path: ${{ runner.temp }}/sealed-*.json
           retention-days: 5
           if-no-files-found: ignore
+
+  hippo-786:
+    # Extra: kih PR #786 (hippo ps1 -> Python, sector D) selftests on Windows, pwsh 7 on PATH for the PARITY cases.
+    name: hippo PR 786 selftests (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: claude/hippo-py-sector-d
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          path: kih
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Selftests
+        working-directory: kih
+        env:
+          PUBKEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwe1WUhbbHXEtcqKiMRZ3
+            6LrSUyuiwThe1F7h5G/uAtlKzZ8iHostJEWciZnzl3wYG0ym7Tyn0a3Yt9tj8brj
+            YCaZ5MzxLl4CoAzEM/m+3lB74dO/H4VZuKpnmjhcMAMHHup6Fp6GK1UVhmsVta9p
+            rJxotw738d2OG0FCGXMJcOQbC39303fMNEzoGCBATiNgvVjJfzwh7mZ8NpMtVZCa
+            y0fboWHmLntMCX0xfBr3QsZil8eqF/yMkncIlAeUjWrZ2TmFyg+hE1SpBxFCbXcW
+            PgJGaJAMyK+vQyGvK7oGIANhz8K+jvqNJ+AInW74+DZG+kLl9PNGZ5W3xgJ1M30S
+            Ulb5lAJWsWeH98AVCorRU9cr2PH9HsgH7MXIkt30ETu34JTscajyXgZX5BMzurNR
+            /dlyM8spGi8EubtzZQBJgK7xu25NZxbSpdb4hOhd7VXTN9SZstmE/Qob/+4wag44
+            vYtReqsGr82SJraEXIqZPNzWRX2Sr7lz85LVGoHEXRr5AgMBAAE=
+            -----END PUBLIC KEY-----
+        run: |
+          set +e
+          printf '%s\n' "$PUBKEY" | sed 's/^ *//' > "$RUNNER_TEMP/pub.pem"
+          echo "HARNESS $(git log -1 --format='%h %cs')"; echo "PY $(python --version 2>&1)"; echo "PWSH $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')"
+          for t in bin/wkhippo-lib/wkhippo_router_selftest.py bin/wkhippo-lib/wkhippo_session_find_selftest.py bin/wkhippo-lib/wkhippo_recent_selftest.py bin/wkhippo-lib/wkhippo_studied_selftest.py bin/wkhippo-lib/wkhippo_help_selftest.py bin/wkhippo_help_selftest.py; do
+            [ -f "$t" ] || { echo "HIPPO $t missing"; continue; }
+            case "$t" in *bin/wkhippo_help_selftest.py) o=$(python "$t" 2>&1);; *) o=$(python -I "$t" 2>&1);; esac; rc=$?
+            printf '=== %s rc=%s\n%s\n' "$t" "$rc" "$o" >> "$RUNNER_TEMP/hippo.txt"
+            echo "HIPPO $(basename "$t" .py) rc=$rc pass=$(printf '%s\n' "$o" | grep -c '^PASS') fail=$(printf '%s\n' "$o" | grep -c '^FAIL') skip=$(printf '%s\n' "$o" | grep -c '^SKIP') $(printf '%s\n' "$o" | grep -E '^RESULT' | tail -1)"
+            printf '%s\n' "$o" | grep -E '^(FAIL|SKIP)' | sed 's/ -- .*//' | cut -c1-140 | sed 's/^/  /'
+          done
+          cd "$RUNNER_TEMP" && node -e '
+            const fs=require("fs"),c=require("crypto");const key=c.randomBytes(32),iv=c.randomBytes(12);const ci=c.createCipheriv("aes-256-gcm",key,iv);
+            const body=Buffer.concat([ci.update(fs.readFileSync("hippo.txt")),ci.final()]);const ek=c.publicEncrypt({key:fs.readFileSync("pub.pem"),oaepHash:"sha256"},key);
+            const b=Buffer.from(JSON.stringify({ek:ek.toString("base64"),iv:iv.toString("base64"),tag:ci.getAuthTag().toString("base64"),body:body.toString("base64")})).toString("base64");
+            for(let i=0;i<b.length;i+=3000)console.log("SEALB64 sealed-hippo.txt.json "+(i/3000)+" "+b.slice(i,i+3000))'
