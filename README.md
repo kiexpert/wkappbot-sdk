@@ -22,8 +22,7 @@ Focusless. Self-healing. AI-native. The open-source bridge between LLMs and the 
 > Reflex guards refuse a bad tool call before it runs, and every refusal names the skill that fixes it. A11Y QA clicks and reads the real app through its accessibility tree, so a passing test means the screen works.
 >
 > ```sh
-> npm i -g wkappbot-code
-> wkcode install
+> npm i -g wkappbot-code && wkcode install
 > ```
 >
 > Run `wkcode install` right after npm, before you start Claude Code or any other agent: npm only links the commands, and the automatic first-run setup happens only when you start `wkappbot-code` or another wkcode tool, never from Claude Code alone. Then set a model with `wkappbot-code config`. On Windows the wkappbot core binary comes from the [SDK installer](docs/INSTALL.md), not from npm.
@@ -372,10 +371,11 @@ Per-repo isolation: each git clone gets its own Eye instance and DataDir (`{root
 ## Quick start
 
 ```sh
-npm i -g wkappbot-code
-wkcode install       # harness, skills, core and hooks; safe to re-run
-wkcode doctor        # one PASS / WARN / FAIL / SKIP row per part
+npm i -g wkappbot-code && wkcode install   # npm links the commands, wkcode install sets up harness, skills, core and hooks
+wkcode doctor                               # one PASS / WARN / FAIL / SKIP row per part
 ```
+
+The one line works in bash, zsh, cmd and PowerShell 7. In Windows PowerShell 5.1, which has no `&&`, run `npm i -g wkappbot-code; if ($?) { wkcode install }`.
 
 Run `wkcode install` right after npm, before you start Claude Code or any other agent: npm only links the commands. The package ships no npm install script, and its automatic first-run setup happens only when you start `wkappbot-code`, `wkhippo`, `wkroot` or `wkpush`, so a machine that only uses Claude Code never gets the harness without it. `wkcode install --no-npm` skips the slowest parts (the pinned OpenCode and the other AI coding CLIs).
 
@@ -388,10 +388,11 @@ On Windows the wkappbot core binary is not installed by npm: get it from the SDK
 **1. wkappbot-code (all platforms, needs Node.js)**
 
 ```sh
-npm i -g wkappbot-code
-wkcode install       # harness, skills, core and hooks; safe to re-run
-wkcode doctor        # one PASS / WARN / FAIL / SKIP row per part
+npm i -g wkappbot-code && wkcode install   # npm links the commands, wkcode install sets up harness, skills, core and hooks
+wkcode doctor                               # one PASS / WARN / FAIL / SKIP row per part
 ```
+
+The one line works in bash, zsh, cmd and PowerShell 7. In Windows PowerShell 5.1, which has no `&&`, run `npm i -g wkappbot-code; if ($?) { wkcode install }`.
 
 Run `wkcode install` right after npm, before you start Claude Code or any other agent: npm only links the commands. The package ships no npm install script, and its automatic first-run setup happens only when you start `wkappbot-code`, `wkhippo`, `wkroot` or `wkpush`, so a machine that only uses Claude Code never gets the harness without it. `wkcode install --no-npm` skips the slowest parts (the pinned OpenCode and the other AI coding CLIs).
 
