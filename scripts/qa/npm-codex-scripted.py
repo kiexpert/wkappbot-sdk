@@ -21,6 +21,11 @@ from urllib.request import Request, urlopen
 MODEL="gpt-5.6-luna"  # only a protocol identifier; this host never forwards requests
 MARK="WK_CODEX_QA_OK_" + secrets.token_hex(12)
 COMMAND="cat probe.txt"
+# The installed Stop hook expects an evidence paragraph. Cite only the file read in this turn.
+REFLEX_NOTE="Reflex-reinforce: verified the read-back from probe.txt."
+
+def final_text(with_hooks=False):
+    return MARK+("\n\n"+REFLEX_NOTE if with_hooks else "")
 
 
 def tool_inventory(specs):
@@ -117,6 +122,7 @@ class ScriptedServer(ThreadingHTTPServer):
         self.rejected=[]
         self.accepted=[]
         self.output_type=None
+        self.with_hooks=False
         self.mutex=threading.Lock()
 
     @property
@@ -175,7 +181,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reject(400,"fixture read-back not observed")
                 return
             item={"id":"msg_qa_2","type":"message","role":"assistant","status":"completed",
-                  "content":[{"type":"output_text","text":MARK,"annotations":[]}]}
+                  "content":[{"type":"output_text","text":final_text(self.server.with_hooks),"annotations":[]}]}
         self.server.accepted.append(turn)
         body=encode_stream(turn,item)
         self.send_response(200)
@@ -222,7 +228,7 @@ def http_selftest(url, lite=False):
     must_reject([{"type":output_type,"call_id":"call_qa_1","output":"wrong value"}])
     last=post({"input":[{"type":output_type,"call_id":"call_qa_1","output":MARK}]})
     must_reject([])
-    assert last[-1]["response"]["output"][0]["content"][0]["text"]==MARK
+    assert last[-1]["response"]["output"][0]["content"][0]["text"]==final_text(lite)
     assert last[-1]["response"]["usage"]["total_tokens"]==0
     print("PASS scripted HTTP stream: tool request → checked read-back → final text",flush=True)
 
@@ -252,7 +258,9 @@ def verify_hooks(root):
     log=root/"events.jsonl"
     if not log.is_file(): return False
     events=[tuple(json.loads(line)) for line in log.read_text().splitlines()]
-    names=[name for name,rc in events if rc==0]
+    if any(rc != 0 for _,rc in events):
+        return False
+    names=[name for name,rc in events]
     if not all(event in names for event in EVENTS): return False
     return names.index("PreToolUse")<names.index("PostToolUse")<names.index("Stop")
 
@@ -357,7 +365,8 @@ def cli_attempt(url,root,fixture=False,review_created=False):
     if review_created:
         review_fixture_hooks(codex,env,root)
     cmd=[codex,"-a","never","exec","--json","--ephemeral","--skip-git-repo-check","--sandbox","read-only",
-         "Read probe.txt with the shell once. Return its contents only."]
+         ("Read probe.txt with the shell once and return its contents. End with a Reflex-reinforce paragraph citing probe.txt."
+          if fixture else "Read probe.txt with the shell once. Return its contents only.")]
     version=subprocess.run([codex,"--version"],cwd=work,env=env,stdin=subprocess.DEVNULL,
                            capture_output=True,timeout=8,text=True)
     match=re.search(r"(?m)^codex-cli [0-9A-Za-z.+-]+$",version.stdout)
@@ -383,7 +392,7 @@ def cli_attempt(url,root,fixture=False,review_created=False):
                 report("CLI JSON error",val)
     if cp.returncode: return False
     return any(i.get("type")=="item.completed" and i.get("item",{}).get("type")=="agent_message"
-               and i["item"].get("text","").strip()==MARK for i in items)
+               and i["item"].get("text","").strip()==final_text(fixture) for i in items)
 
 
 def main():
@@ -415,10 +424,12 @@ def main():
                         server.rejected.clear()
                         server.accepted.clear()
                         server.output_type=None
+                        server.with_hooks=lite
                     http_selftest(server.url,lite=lite)
                     assert (server.received,len(server.rejected),len(server.accepted))==(5,3,2)
                     print("PASS request counters: 5 received, 3 rejected, 2 accepted",flush=True)
                 return
+            server.with_hooks=bool(a.ci_installed_hook_fixture or a.fixture)
             hook_proof=None
             if a.ci_installed_hook_fixture:
                 if os.environ.get("GITHUB_ACTIONS")!="true" or not os.environ.get("RUNNER_TEMP"):
