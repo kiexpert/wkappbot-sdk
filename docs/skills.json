@@ -6568,7 +6568,8 @@
       "락",
       "저렴지능",
       "섹터",
-      "루트"
+      "루트",
+      "필요없는-브랜치는-지우세요=git-branch-cleanup-delete-stale-local-remote"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run git-blocked-land-it",
