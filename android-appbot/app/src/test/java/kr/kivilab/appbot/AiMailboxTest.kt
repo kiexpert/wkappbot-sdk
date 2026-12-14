@@ -120,15 +120,14 @@ class AiMailboxTest {
         now += 60 * 60_000L // an hour without a single call
         box.sync(listOf(duet, dot))
         assertEquals(dot.id, box.peers().single { it.name == "Dot" }.id)
-        // Listed is not ready: no lease, nothing is queued.
-        assertEquals("receiver_unavailable", box.send(duet.id, dot.id, "ping", "r1").state)
-        assertEquals(0, box.pending(dot.id))
-        box.seen(dot.id, dot.name, dot.id)
-        assertTrue(box.receive(dot.id).isEmpty())
-        assertTrue(box.peers().single { it.id == dot.id }.listening)
+        // Listed but not listening: like email, the message waits for the quiet AI's next receive.
+        box.seen(duet.id, duet.name, duet.id)
         val sent = box.send(duet.id, dot.id, "ping", "r1")
         assertEquals("queued", sent.state)
+        assertEquals(1, box.pending(dot.id))
+        box.seen(dot.id, dot.name, dot.id)
         assertEquals("Default", box.receive(dot.id).single().from)
+        assertTrue(box.peers().single { it.id == dot.id }.listening)
         assertEquals("delivered", box.ack(dot.id, sent.id!!).state)
         assertEquals("delivered", box.status(duet.id, sent.id!!).state)
     }
