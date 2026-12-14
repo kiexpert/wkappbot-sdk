@@ -28,7 +28,7 @@ GitHub Actions repository variables for the signed Owner Git release job:
 | `WK_GITHUB_OWNER_APP_ID` | Numeric GitHub App ID |
 | `WK_GITHUB_OWNER_INSTALLATION_ID` | Numeric selected-repositories installation ID |
 | `WK_GITHUB_OWNER_REPOSITORY_IDS` | Comma-separated approved immutable test repository IDs |
-| `WK_GITHUB_OWNER_SIGN_IN` | Set to `true` last, after live provider verification |
+| `WK_GITHUB_OWNER_SIGN_IN` | Set to exactly lowercase `true` last, after live provider verification |
 
 Without the last setting, the signed APK is unchanged. With it enabled, Gradle rejects
 missing or malformed identifiers rather than producing a silently unprovisioned APK.
