@@ -28,12 +28,31 @@ class AiWakeTest {
         assertNotNull(target(text = "x".repeat(WakeTarget.MAX_TEXT)))
     }
 
-    @Test fun phraseGoesOnlyIntoAnEmptyInput() {
-        assertTrue(wakeInputIsFree(null, false))
-        assertTrue(wakeInputIsFree("", false))
-        assertTrue(wakeInputIsFree("   ", false))
-        assertTrue(wakeInputIsFree("메시지를 입력하세요", true)) // the hint text of an empty field
-        assertFalse(wakeInputIsFree("half-written draft", false))
+    @Test fun draftIsWhatTheUserTypedNotTheHint() {
+        assertEquals("", wakeDraftOf(null, false))
+        assertEquals("", wakeDraftOf("메시지를 입력하세요", true)) // the hint text of an empty field
+        assertEquals("half-written draft", wakeDraftOf("half-written draft", false))
+    }
+
+    @Test fun failedWakeIsRetriedExceptAfterThePhraseWasSent() {
+        assertTrue(WakeRetry.retryable("skip_locked"))
+        assertTrue(WakeRetry.retryable("send_not_found"))
+        assertTrue(WakeRetry.retryable("draft_clear_failed"))
+        assertFalse(WakeRetry.retryable("sent"))
+        assertFalse(WakeRetry.retryable("draft_restore_failed")) // retrying would send the phrase twice
+    }
+
+    @Test fun pendingIsTrueUntilTheRecipientAcknowledges() {
+        val box = AiMailbox { 0L }
+        box.seen("duet", "Duet")
+        box.receive("duet", "local-s1", "듀엣", 0, target()!!)
+        val id = box.peers().single { it.wake }.id
+        assertFalse(box.hasPending(id))
+        val m = box.send(null, id, "hello", "req1")
+        assertTrue(box.hasPending(id))
+        box.receive("duet", "local-s1", "듀엣", 0)
+        box.ack("duet", m.id!!, "local-s1")
+        assertFalse(box.hasPending(id))
     }
 
     @Test fun debounceAllowsOneWakePerRecipientPerMinute() {

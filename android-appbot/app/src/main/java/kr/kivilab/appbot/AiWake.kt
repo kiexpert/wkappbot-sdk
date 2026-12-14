@@ -45,8 +45,18 @@ internal class WakeDebounce(private val clock: () -> Long = { System.nanoTime() 
     companion object { const val INTERVAL_MS = 60_000L }
 }
 
-/** The wake phrase goes only into an empty input: a draft the user (or the app) already has there is never overwritten. */
-internal fun wakeInputIsFree(text: CharSequence?, showingHint: Boolean): Boolean = showingHint || text.isNullOrBlank()
+/** What the user already typed into the input ("" for an empty field, whose hint text is not content). */
+internal fun wakeDraftOf(text: CharSequence?, showingHint: Boolean): String = if (showingHint) "" else text?.toString().orEmpty()
+
+/**
+ * A wake that did not send is tried again later, never dropped: the queue stays and the reason is listed on the recipient
+ * (`wakeStatus` in ai_list). Only a failure after the phrase went out is final, since another try would send it twice.
+ */
+internal object WakeRetry {
+    const val MAX_ATTEMPTS = 5
+    const val DELAY_MS = 60_000L
+    fun retryable(outcome: String): Boolean = outcome != "sent" && outcome != "draft_restore_failed"
+}
 
 internal enum class WakeAction { SKIP_LOCKED, TYPE_IN_PLACE, LAUNCH_THEN_TYPE, SKIP_USER_ACTIVE }
 
