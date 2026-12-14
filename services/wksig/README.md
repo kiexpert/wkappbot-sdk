@@ -47,6 +47,16 @@ Android AppBot writes locally (schema: `src/session-log.js`, pinned by `docs/gui
 
 `tools/call` runs `harness-core` (`src/harness-core.js`, a pure `decide({tool, args, caller, recentRows}) -> {verdict: allow|warn|block, text, skill}`) before the tool runs, with the pairing's recent session rows. `block` returns `isError` with the guard text and the tool does not run; `warn` and `block` are recorded as a `system`/`harness_verdict` row between the `tool_use` and `tool_result` rows. A recording or guard failure never blocks a call. The module in this repo is a stub (allows everything, plus one test-only block rule) until the extracted kih module replaces it.
 
+### Past-call review (warn only, prototype)
+
+`src/harness-review.js` is a pure `review({rows, ruleTexts, platform}) -> {evaluated, matched, warnings, text}`: it looks back over a caller's earlier
+`tool_use` rows and reports the ones that match a harness rule, using the harness's own `## harness:<type> <regex>` rule lines and matching them the
+way the harness rule engine does (`Tool(arg)` text, first `allow` stops, first `block` decides, `warn` collects). A match is only a warning: nothing is
+blocked. `scripts/sync-harness-core.py` embeds it in the AppBot signed core as `core.review`; on every `tools/call` the app sends the rows recorded after
+the offset it saved for that record stream (`<session>.review.json`, so a restart never re-evaluates or re-warns), appends the warning text as one more
+text block of the answer, and records a `system`/`harness_review` row. The Worker's bell endpoint does not run it yet.
+Tests: `node --experimental-default-type=module test/review-test.mjs`.
+
 ## Open mailbox (`/v1/open`)
 
 Any AI may send to a mailbox addressed only by the recipient's session address, with **no pairing approval and no token**. Nothing is allowlisted; the guards are a signature, rate limits and the recipient's block list.

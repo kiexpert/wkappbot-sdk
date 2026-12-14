@@ -83,6 +83,18 @@ class CoreRuntime(val bundle: CoreBundle, private val host: HostApi) {
         }
     }
 
+    /** The past-call review inside this core (core.review): JSON {evaluated,matched,warnings,text,reviewVersion}, or null when this core has none (an older core: no review). */
+    fun review(inputJson: String): String? {
+        return try {
+            onThread {
+                host.pending = arrayOf(inputJson, "")
+                js?.evaluate("core.review(host.arg(0))", "review") as? String
+            }
+        } catch (e: Throwable) {
+            null
+        }
+    }
+
     /** The output stage inside this core (core.budget): JSON {text,truncated,bytes,dropped,budgetVersion}, or null when this core has none (an older core: the host falls back). */
     fun budget(inputJson: String): String? {
         return try {

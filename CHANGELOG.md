@@ -5,6 +5,11 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### AppBot (Android): harness past-call review, warn only (prototype)
+
+- Every AppBot MCP `tools/call` answer can carry one extra text block starting `[harness:review]` when an earlier tool call of the same caller session matched a harness block or warn rule. It is a warning only: the call runs and its result is unchanged.
+- The rules and the matching are in the signed JS core (`core.review`, from `services/wksig/src/harness-review.js`); the app keeps the last evaluated offset per record stream, so each record is evaluated once.
+
 ### wkappbot-code (npm) 0.3.56 and 0.3.57
 
 The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers the `wkappbot-code` npm package published from this repository's `npm-publish-wkappbot-code` workflow.

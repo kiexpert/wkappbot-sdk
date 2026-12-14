@@ -449,6 +449,8 @@ class McpServer : Service() {
         val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
         val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, journalHeader) }
+        // the past-call review (warn only): the caller's EARLIER records, read before this call's own rows are written
+        val review = rec?.review?.invoke()?.takeIf { it.text.isNotEmpty() }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
         val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
@@ -456,7 +458,7 @@ class McpServer : Service() {
         if (playAction && !Distribution.beginAction()) {
             val busy = result(parsed!!.opt("id") ?: JSONObject.NULL, textResult("The Google Play build runs one action at a time; wait for the previous action to finish.", true))
             rec?.reply(busy)
-            return busy
+            return withReview(rec, review, busy)
         }
         // the harness gate: a block verdict answers here and the tool never runs
         val reply = try {
@@ -464,10 +466,18 @@ class McpServer : Service() {
             else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession)
         } finally { if (playAction) Distribution.endAction() }
         rec?.reply(reply)
-        return reply
+        return withReview(rec, review, reply)
     }
 
-    private class SessionRec(val request: () -> Unit, val reply: (JSONObject?) -> Unit, val verdict: HarnessVerdict = HarnessVerdict("allow"))
+    /** A review that found something is recorded as a harness_review row and appended to the answer as one more text block; the call itself is unchanged. */
+    private fun withReview(rec: SessionRec?, review: ReviewOutcome?, reply: JSONObject?): JSONObject? {
+        if (rec == null || review == null) return reply
+        runCatching { rec.recordReview(review) }
+        return HarnessReview.attach(reply, review.text)
+    }
+
+    private class SessionRec(val request: () -> Unit, val reply: (JSONObject?) -> Unit, val verdict: HarnessVerdict = HarnessVerdict("allow"),
+                             val review: () -> ReviewOutcome? = { null }, val recordReview: (ReviewOutcome) -> Unit = {})
 
     private fun sessionRecorder(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?): SessionRec? {
         val method = req.optString("method")
@@ -493,11 +503,19 @@ class McpServer : Service() {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
                     // 1. JUDGE FIRST: the guard never depends on the recorder working
                     val v = HarnessCore.decide(applicationContext, name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
-                    if (name in SessionTools.NAMES || LocalAiTools.owns(name)) SessionRec({}, {}, v) // reading the log is not logged into the log
+                    // 2. the past-call review: the core judges this caller's records after the saved offset (warn only, never blocks)
+                    val review = {
+                        HarnessReview.run(listOf(log.reviewSource(caller, sid)), log.reviewOffsets(caller, sid),
+                            HarnessReview.ruleTexts(java.io.File(applicationContext.filesDir, "harness/rules"))) { input ->
+                            CoreHost.review(applicationContext, input.toString())?.let { JSONObject(it) }
+                        }
+                    }
+                    val recordReview = { o: ReviewOutcome -> log.recordReview(caller, sid, id, o) }
+                    if (name in SessionTools.NAMES || LocalAiTools.owns(name)) SessionRec({}, {}, v, review, recordReview) // reading the log is not logged into the log
                     else SessionRec({
                         runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
                         if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
-                    }, { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
+                    }, { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } }, v, review, recordReview)
                 }
             }
         }

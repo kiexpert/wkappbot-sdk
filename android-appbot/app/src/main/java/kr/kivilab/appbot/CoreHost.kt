@@ -62,6 +62,9 @@ object CoreHost {
         return rt.harness(inputJson)?.let { it to rt.bundle.version }
     }
 
+    /** The active core's past-call review: its JSON answer, or null when no core (or an older core without core.review) can review. */
+    fun review(ctx: Context, inputJson: String): String? = runtime(ctx)?.review(inputJson)
+
     /** The active core's output budget stage: its JSON answer, or null when no core (or an older core) has one. */
     fun budget(ctx: Context, inputJson: String): String? = runtime(ctx)?.budget(inputJson)
 
