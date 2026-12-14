@@ -107,7 +107,8 @@ jobs:
             o=$(node "$f" 2>&1); rc=$?
             printf '=== %s rc=%s\n%s\n' "$f" "$rc" "$o" >> "$RUNNER_TEMP/selftests.txt"
             echo "SELFTEST $(basename "$f" .js) rc=$rc $(printf '%s\n' "$o" | grep -E '^RESULT' | tail -1)"
-            printf '%s\n' "$o" | grep -E '^FAIL' | sed 's/ -- .*//' | sed "s/^/  $(basename "$f" .selftest.js) /"
+            printf '%s\n' "$o" | grep -E '^FAIL' | cut -c1-200 | sed "s/^/  $(basename "$f" .selftest.js) /" \
+              | perl -MDigest::SHA=sha256_hex -pe 's{([A-Za-z]:\\[^\s"'"'"',]*|/(?:Users|home|tmp|var|private)/[^\s"'"'"',]*)}{"<sha256:".substr(sha256_hex($1),0,8).">"}ge'
             [ "$rc" = 0 ] || bad=$((bad+1))
           done
           echo "SELFTEST failing=$bad"
@@ -145,6 +146,8 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP"; for f in selftest-all.txt selftests.txt postdiff.txt mutate.txt; do [ -f "$f" ] || continue; node seal.js pub.pem "$f" "sealed-$f.json"; done; ls sealed-* 2>/dev/null
+          # The sealed files also go into the log, base64 in short lines: only the holder of the private key can read them.
+          for f in sealed-*.json; do [ -f "$f" ] && node -e 'const b=require("fs").readFileSync(process.argv[1]).toString("base64");for(let i=0;i<b.length;i+=3000)console.log("SEALB64 "+process.argv[1]+" "+(i/3000)+" "+b.slice(i,i+3000))' "$f"; done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
