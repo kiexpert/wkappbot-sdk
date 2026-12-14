@@ -1,0 +1,152 @@
+name: Post guard parity (ps1 vs js, Windows + macOS)
+# Trigger-only QA for the wkappbot-kih PowerShell -> Node port of the post guards (registry events.post).
+# It runs kih's own differential handoff-post-diff/post-diff.js: the real ps1 post hook vs the JS hub with every post row
+# forced to js, per case; then POSTDIFF_MUTATE, which switches each post row off in turn and names the cases that break,
+# so every row is shown PROVEN or UNPROVEN by these cases. Plus every post guard selftest on the same runner.
+# The log is public: it prints only counts, row names and case names (path-like tokens hashed). The full output is
+# encrypted to an RSA key held outside GitHub and uploaded as an artifact.
+on:
+  push:
+    branches: ['qa/post-guard-parity-**']
+    paths: ['.github/workflows/post-guard-parity.yml']
+  workflow_dispatch:
+    inputs:
+      harness_ref:
+        description: 'wkappbot-kih branch or sha to test'
+        default: 'claude/kih-active-session-model-1214'
+permissions:
+  contents: read
+jobs:
+  post-diff:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, ps: pwsh, host: node }
+          - { os: windows-latest, ps: pwsh, host: claude }
+          - { os: windows-latest, ps: powershell, host: claude }
+          - { os: macos-latest, ps: pwsh, host: node }
+    name: post-diff (${{ matrix.os }}, ${{ matrix.ps }}, ${{ matrix.host }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 170
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout harness repo
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ inputs.harness_ref || 'claude/kih-active-session-model-1214' }}
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          path: kih
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Hosts, shim and output key
+        working-directory: kih
+        env:
+          PUBKEY: |
+            -----BEGIN PUBLIC KEY-----
+            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwe1WUhbbHXEtcqKiMRZ3
+            6LrSUyuiwThe1F7h5G/uAtlKzZ8iHostJEWciZnzl3wYG0ym7Tyn0a3Yt9tj8brj
+            YCaZ5MzxLl4CoAzEM/m+3lB74dO/H4VZuKpnmjhcMAMHHup6Fp6GK1UVhmsVta9p
+            rJxotw738d2OG0FCGXMJcOQbC39303fMNEzoGCBATiNgvVjJfzwh7mZ8NpMtVZCa
+            y0fboWHmLntMCX0xfBr3QsZil8eqF/yMkncIlAeUjWrZ2TmFyg+hE1SpBxFCbXcW
+            PgJGaJAMyK+vQyGvK7oGIANhz8K+jvqNJ+AInW74+DZG+kLl9PNGZ5W3xgJ1M30S
+            Ulb5lAJWsWeH98AVCorRU9cr2PH9HsgH7MXIkt30ETu34JTscajyXgZX5BMzurNR
+            /dlyM8spGi8EubtzZQBJgK7xu25NZxbSpdb4hOhd7VXTN9SZstmE/Qob/+4wag44
+            vYtReqsGr82SJraEXIqZPNzWRX2Sr7lz85LVGoHEXRr5AgMBAAE=
+            -----END PUBLIC KEY-----
+        run: |
+          echo "HARNESS $(git log -1 --format='%h %cs')"
+          echo "NODE $(node --version)"
+          echo "PWSH $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()' 2>/dev/null || echo none)"
+          [ "$RUNNER_OS" = Windows ] && echo "WINPS $(powershell -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')"
+          printf '%s\n' "$PUBKEY" | sed 's/^ *//' > "$RUNNER_TEMP/pub.pem"
+          # Runner-copy shim, loaded only into post-diff.js itself: a directory symlink falls back to a junction on
+          # Windows, and PD_PSHOST swaps the hard-coded pwsh for Windows PowerShell 5.1 on that leg.
+          cat > "$RUNNER_TEMP/pd-shim.js" <<'JS'
+          if (/post-diff\.js$/.test(process.argv[1] || '')) {
+            const fs = require('fs'), cp = require('child_process');
+            const sl = fs.symlinkSync;
+            fs.symlinkSync = function (t, p, type) { try { return sl.call(fs, t, p, type); } catch (e) { if (process.platform === 'win32') return sl.call(fs, t, p, 'junction'); throw e; } };
+            const host = process.env.PD_PSHOST;
+            if (host && host !== 'pwsh') { const ss = cp.spawnSync; cp.spawnSync = function (c, ...a) { return ss.call(cp, c === 'pwsh' ? host : c, ...a); }; }
+            // The scratch repo has no skills/, so the ps1 side prints one environment warning that a seat never prints;
+            // drop that one line from the captured ps1 stderr (sector B's run of 2026-12-14 did the same).
+            const rf = fs.readFileSync, W = '[Get-WkSkillStoreRoots] WARNING: repo-local skills directory not found in filtered store roots';
+            fs.readFileSync = function (p, ...a) { const r = rf.call(fs, p, ...a); if (typeof r === 'string' && /pd-o-[^\\/]*\.e$/.test(String(p))) return r.split(/\r?\n/).filter((l) => l.trim() !== W).join('\n'); return r; };
+          }
+          JS
+          cat > "$RUNNER_TEMP/seal.js" <<'JS'
+          const fs = require('fs'), c = require('crypto');
+          const [pub, inp, out] = process.argv.slice(2);
+          const key = c.randomBytes(32), iv = c.randomBytes(12);
+          const ci = c.createCipheriv('aes-256-gcm', key, iv);
+          const body = Buffer.concat([ci.update(fs.readFileSync(inp)), ci.final()]);
+          const ek = c.publicEncrypt({ key: fs.readFileSync(pub), oaepHash: 'sha256' }, key);
+          fs.writeFileSync(out, JSON.stringify({ ek: ek.toString('base64'), iv: iv.toString('base64'), tag: ci.getAuthTag().toString('base64'), body: body.toString('base64') }));
+          JS
+          # claude host: post-diff runs under a copy of node named claude, with a --model flag, so the ps1 resolver and
+          # the JS twin both see a Claude Code ancestor (active-session writes a record only then).
+          if [ "${{ matrix.host }}" = claude ]; then
+            mkdir -p "$RUNNER_TEMP/claudehost"; ext=""; [ "$RUNNER_OS" = Windows ] && ext=.exe
+            cp "$(command -v node)" "$RUNNER_TEMP/claudehost/claude$ext"
+            echo "PD_RUN=$RUNNER_TEMP/claudehost/claude$ext" >> "$GITHUB_ENV"
+          else
+            echo "PD_RUN=node" >> "$GITHUB_ENV"
+          fi
+      - name: Post guard selftests (node only)
+        working-directory: kih
+        run: |
+          set +e
+          bad=0
+          node tools/wkjs/selftest.js > "$RUNNER_TEMP/selftest-all.txt" 2>&1; echo "SELFTEST wkjs/selftest rc=$? $(grep -E '^RESULT' "$RUNNER_TEMP/selftest-all.txt" | tail -1)"
+          for f in tools/wkjs/guards/post/*.selftest.js; do
+            o=$(node "$f" 2>&1); rc=$?
+            printf '=== %s rc=%s\n%s\n' "$f" "$rc" "$o" >> "$RUNNER_TEMP/selftests.txt"
+            echo "SELFTEST $(basename "$f" .js) rc=$rc $(printf '%s\n' "$o" | grep -E '^RESULT' | tail -1)"
+            [ "$rc" = 0 ] || bad=$((bad+1))
+          done
+          echo "SELFTEST failing=$bad"
+      - name: post-diff (ps1 vs js, every case)
+        working-directory: kih
+        env:
+          POSTDIFF_BATCHES: handoff-post-diff/cases-batch1.txt,handoff-post-diff/cases-batch2.txt,handoff-post-diff/cases-sectorA-1214.txt
+          PD_PSHOST: ${{ matrix.ps }}
+          POSTDIFF_WHY: '6000'
+        run: |
+          set +e
+          export POSTDIFF_REPO="$PWD" NODE_OPTIONS="--require $RUNNER_TEMP/pd-shim.js"
+          "$PD_RUN" handoff-post-diff/post-diff.js --model claude-sonnet-5-5 > "$RUNNER_TEMP/postdiff.txt" 2>&1; rc=$?
+          echo "rc=$rc"
+          grep -E '^(RESULT|MISMATCH|INTENDED|batch load)' "$RUNNER_TEMP/postdiff.txt" | sed 's/ :: .*//' \
+            | perl -MDigest::SHA=sha256_hex -pe 's{([^\s"'"'"'():,]*[/\\][^\s"'"'"'():,]*)}{my $n=$1; $n=~m{^[\d./]+$} ? $n : "<sha256:".substr(sha256_hex($n),0,8).">"}ge'
+          true
+      - name: post-diff mutate (which row each case proves)
+        working-directory: kih
+        env:
+          POSTDIFF_BATCHES: handoff-post-diff/cases-batch1.txt,handoff-post-diff/cases-batch2.txt,handoff-post-diff/cases-sectorA-1214.txt
+          PD_PSHOST: ${{ matrix.ps }}
+          POSTDIFF_MUTATE: '1'
+        run: |
+          set +e
+          export POSTDIFF_REPO="$PWD" NODE_OPTIONS="--require $RUNNER_TEMP/pd-shim.js"
+          "$PD_RUN" handoff-post-diff/post-diff.js --model claude-sonnet-5-5 > "$RUNNER_TEMP/mutate.txt" 2>&1; rc=$?
+          echo "rc=$rc"
+          grep -E '^(PROVEN|UNPROVEN)' "$RUNNER_TEMP/mutate.txt" | awk '{n=0; if (index($0," <- ")) n=split(substr($0,index($0," <- ")+4),a,", "); print $1, $2, "cases=" n}'
+          grep -E '^RESULT' "$RUNNER_TEMP/mutate.txt"
+          echo "BASELINE-DIFFERING $(grep -E '^BASELINE' "$RUNNER_TEMP/mutate.txt" | sed 's/^[^:]*: *//' | tr ',' '\n' | grep -c .)"
+          true
+      - name: Seal full output
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP"; for f in selftest-all.txt selftests.txt postdiff.txt mutate.txt; do [ -f "$f" ] || continue; node seal.js pub.pem "$f" "sealed-$f.json"; done; ls sealed-* 2>/dev/null
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: post-parity-${{ runner.os }}-${{ matrix.ps }}-${{ matrix.host }}
+          path: ${{ runner.temp }}/sealed-*.json
+          retention-days: 5
+          if-no-files-found: ignore
