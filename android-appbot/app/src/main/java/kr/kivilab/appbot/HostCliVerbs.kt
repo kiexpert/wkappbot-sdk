@@ -10,7 +10,6 @@ internal object HostCliVerbs {
         "version",
         "a11y windows | ime status",
         "app list | app launch <package-or-label> | exec <package-or-label>",
-        "exec bash -c <command>   (the harness judges the command text)",
         "browser open <url>|eval <js>|screenshot|type <selector> <text>|click <selector>|human <reason>",
         "cdp open <url> [--tab 0..9 | --new-tab] | " + CdpAdapter.USAGE.removePrefix("usage: "),
         "youtube skip",

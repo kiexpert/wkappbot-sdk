@@ -1667,6 +1667,7 @@ for want in "file list" "suggest <text>" "reflex <words>" "verbs the app answers
   printf '%s' "$CLI_HELP" | grep -qF "$want" || { echo "FAIL: wkappbot_cli help lacks '$want': $CLI_HELP"; exit 1; }
 done
 printf '%s' "$CLI_HELP" | grep -q 'unsupported command' && { echo "FAIL: help was refused: $CLI_HELP"; exit 1; }
+printf '%s' "$CLI_HELP" | grep -q 'exec bash' && { echo "FAIL: help advertises a raw shell (exec bash -c)"; exit 1; }
 cli app list | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["apps"], d'
 cli file write appbot/cli-proof.txt "cli proof" ok >/dev/null
 [ "$(cli file read appbot/cli-proof.txt)" = "cli proof ok" ] || { echo "FAIL: file read did not return what file write wrote"; exit 1; }
