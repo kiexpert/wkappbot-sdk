@@ -100,6 +100,176 @@ function argvOf(raw) {
 // name -> function(args) returning {text, isError}. A core update adds a tool here, or replaces one.
 var HANDLERS = {};
 
+// The CLI surface the core answers, one line per verb, for `help`. Verbs the app answers itself come from host op cli.verbs.
+var CORE_CLI_VERBS = [
+  "a11y tree|find <text>|click <text>|type <text> [target]|scroll [back]",
+  "global <back|home|recents|notifications|quick_settings|power_dialog|lock_screen>",
+  "portal <url>",
+  "file list [dir] | read <path> | write <path> <text> | glob <pattern> | grep <regex> <file-or-dir>   [--label name, default documents]",
+  "suggest <text> | suggest list   (pending suggestions in documents/wkappbot.hq/suggestions.jsonl)",
+  "git <verb>   (owner Git and Actions are answered by the app; see their usage with `git`)",
+  "skill search <words> | read <id> [--keep FRAGMENT] | list [app]   (answered by the gateway)",
+  "reflex <words>   (reflex lookup over skill steps; answered by the gateway)",
+  "help, version"
+];
+
+var HQ_LABEL = "documents";
+var SUGGEST_PATH = "wkappbot.hq/suggestions.jsonl";
+var READ_CAP = 4 * 1024 * 1024;
+
+function hostJson(op, args) {
+  var r = fromHost(op, args);
+  var j = null;
+  try { j = JSON.parse(r.text); } catch (e) { j = null; }
+  return { r: r, j: j };
+}
+
+// Whole text of one file through saf.read pages; {text} or {error} (the saf answer as text, needsGrant kept).
+function readAll(label, path) {
+  var out = "";
+  var offset = 0;
+  for (var guard = 0; guard < 64; guard++) {
+    var h = hostJson("saf.read", { label: label, path: path, offset: offset });
+    if (!h.j || h.j.ok !== true) return { error: h.r.text };
+    out += h.j.text || "";
+    if (h.j.truncated !== true || out.length > READ_CAP) return { text: out, cut: h.j.truncated === true };
+    offset = h.j.nextOffset;
+  }
+  return { text: out, cut: true };
+}
+
+// `--label name` anywhere in argv: returns {label, rest} with the flag removed.
+function takeLabel(argv) {
+  var rest = [];
+  var label = HQ_LABEL;
+  for (var i = 0; i < argv.length; i++) {
+    if (argv[i].toLowerCase() === "--label" && i + 1 < argv.length) { label = argv[i + 1].toLowerCase(); i++; }
+    else rest.push(argv[i]);
+  }
+  return { label: label, rest: rest };
+}
+
+function globRegex(pattern) {
+  var s = "^";
+  for (var i = 0; i < pattern.length; i++) {
+    var ch = pattern.charAt(i);
+    if (ch === "*") s += ".*";
+    else if (ch === "?") s += ".";
+    else s += ch.replace(/[.+^${}()|[\]\\\/-]/g, "\\$&");
+  }
+  return new RegExp(s + "$", "i");
+}
+
+function splitDir(p) {
+  var i = p.lastIndexOf("/");
+  return i >= 0 ? { dir: p.substring(0, i), name: p.substring(i + 1) } : { dir: "", name: p };
+}
+
+function grepText(re, path, text, hits) {
+  var lines = text.split(/\r?\n/);
+  for (var i = 0; i < lines.length && hits.length < 500; i++) {
+    if (re.test(lines[i])) hits.push(path + ":" + (i + 1) + ": " + lines[i]);
+  }
+}
+
+var FILE_USAGE = "usage: file list [dir] | read <path> | write <path> <text> | glob <pattern> | grep <regex> <file-or-dir>   [--label name]";
+
+function fileCli(argv) {
+  var t = takeLabel(argv.slice(1));
+  var verb = (t.rest[0] || "").toLowerCase();
+  var a = t.rest.slice(1);
+  var label = t.label;
+  if (verb === "list") return fromHost("saf.list", { label: label, path: a[0] || "" });
+  if (verb === "read") {
+    if (!a[0]) return reply(FILE_USAGE, true);
+    var rd = readAll(label, a[0]);
+    if (rd.error !== undefined) return reply(rd.error, true);
+    return reply(rd.cut ? rd.text + "\n[file cut at " + READ_CAP + " characters]" : rd.text, false);
+  }
+  if (verb === "write") {
+    if (!a[0] || a.length < 2) return reply(FILE_USAGE, true);
+    return fromHost("saf.write", { label: label, path: a[0], text: a.slice(1).join(" ") });
+  }
+  if (verb === "glob") {
+    if (!a[0]) return reply(FILE_USAGE, true);
+    var g = splitDir(a[0]);
+    var ls = hostJson("saf.list", { label: label, path: g.dir });
+    if (!ls.j || ls.j.ok !== true) return reply(ls.r.text, true);
+    var re = globRegex(g.name);
+    var matched = (ls.j.entries || []).filter(function (e) { return re.test(e.name || ""); });
+    return reply(JSON.stringify({ ok: true, label: label, path: g.dir, pattern: g.name, entries: matched }), false);
+  }
+  if (verb === "grep") {
+    if (!a[0] || !a[1]) return reply(FILE_USAGE, true);
+    var rx;
+    try { rx = new RegExp(a[0], "i"); } catch (e) { return reply("bad regex: " + e.message, true); }
+    var hits = [];
+    var dir = hostJson("saf.list", { label: label, path: a[1] });
+    if (dir.j && dir.j.ok === true) {
+      var files = (dir.j.entries || []).filter(function (e) { return e.dir !== true; }).slice(0, 50);
+      for (var i = 0; i < files.length; i++) {
+        var p = a[1].replace(/\/+$/, "") + "/" + files[i].name;
+        var f = readAll(label, p);
+        if (f.text !== undefined) grepText(rx, p, f.text, hits);
+      }
+    } else {
+      var one = readAll(label, a[1]);
+      if (one.error !== undefined) return reply(one.error, true);
+      grepText(rx, a[1], one.text, hits);
+    }
+    return reply(hits.length ? hits.join("\n") : "no match", false);
+  }
+  return reply(FILE_USAGE, true);
+}
+
+function suggestRows() {
+  var rd = readAll(HQ_LABEL, SUGGEST_PATH);
+  if (rd.error !== undefined) {
+    var j = null;
+    try { j = JSON.parse(rd.error); } catch (e) { j = null; }
+    // A missing file is an empty list; a missing grant or any other failure is reported as it is.
+    if (j && j.needsGrant !== true && /not found|no such|missing|does not exist/i.test(String(j.error || ""))) return { rows: [], raw: "" };
+    return { error: rd.error };
+  }
+  var rows = [];
+  var lines = rd.text.split(/\r?\n/);
+  for (var i = 0; i < lines.length; i++) {
+    if (!lines[i].trim()) continue;
+    try { rows.push(JSON.parse(lines[i])); } catch (e) { /* a broken line is kept in the file, skipped here */ }
+  }
+  return { rows: rows, raw: rd.text };
+}
+
+function pending(rows) {
+  return rows.filter(function (r) { return r && r.status !== "done" && r.status !== "archived" && r.review_status !== "done"; });
+}
+
+function suggestCli(argv) {
+  var sub = (argv[1] || "").toLowerCase();
+  if (argv.length < 2) return reply("usage: suggest <text> | suggest list", true);
+  var s = suggestRows();
+  if (s.error !== undefined) return reply(s.error, true);
+  if (argv.length === 2 && (sub === "list" || sub === "ls")) {
+    var p = pending(s.rows);
+    if (!p.length) return reply("no pending suggestions", false);
+    return reply(p.map(function (r, i) { return (i + 1) + ". [" + (r.ts || "?") + "] " + String(r.text || "").split("\n")[0]; }).join("\n"), false);
+  }
+  var text = argv.slice(1).join(" ").trim();
+  if (!text) return reply("usage: suggest <text> | suggest list", true);
+  var row = JSON.stringify({ ts: new Date().toISOString(), from: "android", text: text, status: "pending" });
+  var body = s.raw && !/\n$/.test(s.raw) ? s.raw + "\n" + row + "\n" : s.raw + row + "\n";
+  var w = hostJson("saf.write", { label: HQ_LABEL, path: SUGGEST_PATH, text: body });
+  if (!w.j || w.j.ok !== true) return reply(w.r.text, true);
+  return reply("suggestion " + (pending(s.rows).length + 1) + " added to " + HQ_LABEL + "/" + SUGGEST_PATH, false);
+}
+
+function helpText() {
+  var host = fromHost("cli.verbs", {});
+  var lines = ["wkappbot_cli verbs (the core):"].concat(CORE_CLI_VERBS.map(function (l) { return "  " + l; }));
+  if (!host.isError && host.text) lines = lines.concat(["verbs the app answers itself:"], host.text.split("\n").map(function (l) { return "  " + l; }));
+  return lines.join("\n");
+}
+
 HANDLERS.wkappbot_cli = function (args) {
   var argv = argvOf(args.args);
   var a0 = (argv[0] || "").toLowerCase();
@@ -117,10 +287,16 @@ HANDLERS.wkappbot_cli = function (args) {
   if (a0 === "a11y" && a1 === "scroll") return fromHost("a11y.scroll", { forward: (argv[2] || "").toLowerCase() !== "back" });
   if (a0 === "global" && argv[1] !== undefined) return fromHost("a11y.global", { name: argv[1] });
   if (a0 === "portal" && argv[1] !== undefined) return fromHost("a11y.portal", { url: argv[1] });
-  if (a0 === "skill") {
-    return reply("skill search|read|list is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this.", true);
+  if (a0 === "file") return fileCli(argv);
+  if (a0 === "suggest") return suggestCli(argv);
+  if (a0 === "help" || a0 === "--help" || a0 === "-h") return reply(helpText(), false);
+  if (a0 === "git") {
+    return reply("git on the phone is answered by the app: git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH] (owner Git, after owner opt-in), git actions status|wait kiexpert/wkappbot-sdk RUN_ID [--expect-sha SHA]. Not on the phone: " + argv.join(" "), true);
   }
-  return reply("unsupported command: " + argv.join(" ") + ". Supported: a11y tree|find|click|type|scroll, global <action>, portal <url>, skill ...", true);
+  if (a0 === "skill" || a0 === "reflex") {
+    return reply(a0 + " is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this.", true);
+  }
+  return reply("unsupported command: " + argv.join(" ") + ". Run `help` for the verb list.", true);
 };
 
 // BEGIN harness-core (generated by scripts/sync-harness-core.py from services/wksig/src/harness-core.js; do not edit here)

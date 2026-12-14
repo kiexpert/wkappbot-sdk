@@ -165,6 +165,9 @@ jobs:
           print("PASS: 16 YouTube rotation policy cases, including confirmed ad-end transitions")
           PY
 
+      - name: Test the JS core's wkappbot_cli verbs (help, file, suggest) against a mock host
+        run: node scripts/core-cli-test.mjs
+
       - name: Build debug APK
         env:
           ANDROID_RELEASE_KEYSTORE_PATH: ${{ github.ref == 'refs/heads/main' && format('{0}/release.keystore', runner.temp) || '' }}

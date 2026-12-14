@@ -823,6 +823,10 @@ class McpServer : Service() {
                 if (argv.size != 3) return textResult("usage: app launch <package-or-label>", true)
                 return appLaunchCliResult(argv[2])
             }
+            if (argv == listOf("app", "list")) {
+                val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
+                return textResult(out, out.contains("\"ok\":false"))
+            }
             if (argv.take(2) == listOf("git", "actions")) {
                 val reply = PublicSdkActions.call(argv)
                 return textResult(reply.toString(), !reply.optBoolean("ok"))
@@ -937,74 +941,6 @@ class McpServer : Service() {
         return out
     }
 
-    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
-        "youtube skip, apk-update status|check|request <versionCode> <sha256>, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec bash -c <command>, exec <pkg-or-label>, skill search|read|list, help, version"
-
-    /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
-     *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
-     *  grant answers needsGrant exactly like a direct saf_list/saf_read/saf_write call would. */
-    private fun fileCliResult(verb: String, argv: List<String>): JSONObject {
-        var rest = argv.drop(2)
-        var label = "documents"
-        val li = rest.indexOfFirst { it.equals("--label", ignoreCase = true) }
-        if (li >= 0 && li + 1 < rest.size) {
-            label = rest[li + 1].lowercase()
-            rest = rest.subList(0, li) + rest.subList(li + 2, rest.size)
-        }
-        val a = JSONObject().put("label", label)
-        return when (verb) {
-            "list" -> {
-                val out = StorageTools.call(applicationContext, "saf_list", a.put("path", rest.getOrNull(0).orEmpty()))!!
-                textResult(out, out.contains("\"ok\":false"))
-            }
-            "read" -> {
-                val out = StorageTools.call(applicationContext, "saf_read", a.put("path", rest.getOrNull(0).orEmpty()))!!
-                textResult(out, out.contains("\"ok\":false"))
-            }
-            "write" -> {
-                val out = StorageTools.call(applicationContext, "saf_write",
-                    a.put("path", rest.getOrNull(0).orEmpty()).put("text", rest.drop(1).joinToString(" ")))!!
-                textResult(out, out.contains("\"ok\":false"))
-            }
-            "glob" -> fileGlobResult(label, rest.getOrNull(0).orEmpty())
-            else -> textResult("unsupported file verb: $verb. Supported: file list|read|write|glob", true)
-        }
-    }
-
-    /** `*` = any run of characters, `?` = exactly one; everything else matched literally, case-insensitive. */
-    private fun globToRegex(pattern: String): Regex {
-        val sb = StringBuilder("^")
-        for (ch in pattern) when (ch) {
-            '*' -> sb.append(".*")
-            '?' -> sb.append(".")
-            else -> sb.append(Regex.escape(ch.toString()))
-        }
-        sb.append("$")
-        return Regex(sb.toString(), RegexOption.IGNORE_CASE)
-    }
-
-    /** Single directory only (same scope as saf_list itself): splits the pattern on the last '/',
-     *  lists that directory, and keeps entries whose name matches the glob suffix ('*'/'?'), case-
-     *  insensitively. Not recursive; a '**' or a pattern spanning several directories is not supported. */
-    private fun fileGlobResult(label: String, pattern: String): JSONObject {
-        if (pattern.isBlank()) return textResult("usage: file glob <pattern> [--label name]", true)
-        val slash = pattern.lastIndexOf('/')
-        val dir = if (slash >= 0) pattern.substring(0, slash) else ""
-        val namePattern = if (slash >= 0) pattern.substring(slash + 1) else pattern
-        val listing = StorageTools.call(applicationContext, "saf_list", JSONObject().put("label", label).put("path", dir)) ?: return textResult("saf_list unavailable", true)
-        val parsed = try { JSONObject(listing) } catch (_: Exception) { return textResult(listing, true) }
-        if (!parsed.optBoolean("ok", false)) return textResult(listing, true)
-        val regex = globToRegex(namePattern)
-        val entries = parsed.optJSONArray("entries") ?: JSONArray()
-        val matched = JSONArray()
-        for (i in 0 until entries.length()) {
-            val e = entries.optJSONObject(i) ?: continue
-            if (regex.matches(e.optString("name"))) matched.put(e)
-        }
-        return textResult(JSONObject().put("ok", true).put("label", label).put("path", dir)
-            .put("pattern", namePattern).put("entries", matched).toString(), false)
-    }
-
     /** The shell command text after a leading "sh" verb, taken verbatim (not re-tokenised by
      *  argvOf) so the command's own quoting/pipes/redirects survive -- or null when `raw` is not
      *  an "sh ..." call. A JSONArray form still has each element rejoined with one space, same as
@@ -1065,17 +1001,8 @@ class McpServer : Service() {
                 return textResult(if (how != null) "{\"ok\":true,\"pressed\":\"$how\"}" else "{\"ok\":false,\"error\":\"no skip-ad button in the active window\"}", how == null)
             }
             "app" to "launch" -> return appLaunchCliResult(argv.getOrNull(2).orEmpty())
-            "app" to "list" -> {
-                val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
-                return textResult(out, out.contains("\"ok\":false"))
-            }
         }
         if (head == "exec") return appLaunchCliResult(argv.getOrNull(1).orEmpty())
-        if (head == "file") {
-            val verb = argv.getOrNull(1)?.lowercase() ?: return textResult("usage: file list|read|write|glob <path> [--label name]", true)
-            return fileCliResult(verb, argv)
-        }
-        if (head == "help") return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
         val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)
@@ -1083,7 +1010,7 @@ class McpServer : Service() {
             else -> return textResult(
                 if (head == "skill")
                     "skill search|read|list is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this."
-                else "unsupported command: ${argv.joinToString(" ")}. Supported: $CLI_VERBS", true)
+                else "unsupported command: ${argv.joinToString(" ")} (the core is not loaded). The app answers: ${HostCliVerbs.LINES.joinToString("; ")}", true)
         }
         return textResult(ok.toString(), false)
     }
