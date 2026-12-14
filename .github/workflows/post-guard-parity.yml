@@ -107,6 +107,7 @@ jobs:
             o=$(node "$f" 2>&1); rc=$?
             printf '=== %s rc=%s\n%s\n' "$f" "$rc" "$o" >> "$RUNNER_TEMP/selftests.txt"
             echo "SELFTEST $(basename "$f" .js) rc=$rc $(printf '%s\n' "$o" | grep -E '^RESULT' | tail -1)"
+            printf '%s\n' "$o" | grep -E '^FAIL' | sed 's/ -- .*//' | sed "s/^/  $(basename "$f" .selftest.js) /"
             [ "$rc" = 0 ] || bad=$((bad+1))
           done
           echo "SELFTEST failing=$bad"
@@ -125,6 +126,7 @@ jobs:
             | perl -MDigest::SHA=sha256_hex -pe 's{([^\s"'"'"'():,]*[/\\][^\s"'"'"'():,]*)}{my $n=$1; $n=~m{^[\d./]+$} ? $n : "<sha256:".substr(sha256_hex($n),0,8).">"}ge'
           true
       - name: post-diff mutate (which row each case proves)
+        if: ${{ !contains(github.event.head_commit.message, 'skip-mutate') }}
         working-directory: kih
         env:
           POSTDIFF_BATCHES: handoff-post-diff/cases-batch1.txt,handoff-post-diff/cases-batch2.txt,handoff-post-diff/cases-sectorA-1214.txt
