@@ -180,7 +180,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(results)!=1 or MARK not in json.dumps(results[0].get("output")):
                 self.reject(400,"fixture read-back not observed")
                 return
-            item={"id":"msg_qa_2","type":"message","role":"assistant","status":"completed",
+            item={"id":"msg_qa_2","type":"message","role":"assistant","status":"completed","phase":"final_answer",
                   "content":[{"type":"output_text","text":final_text(self.server.with_hooks),"annotations":[]}]}
         self.server.accepted.append(turn)
         body=encode_stream(turn,item)
@@ -243,7 +243,15 @@ def prepare_fixture(root,harness):
     wrapper.write_text(
         "import json,sys,subprocess\n"
         "event, script, arm, log = sys.argv[1:]\n"
-        "result = subprocess.run(['/bin/sh', script, arm], input=sys.stdin.buffer.read(), timeout=20)\n"
+        "payload = sys.stdin.buffer.read()\n"
+        "result = subprocess.run(['/bin/sh', script, arm], input=payload, stderr=subprocess.PIPE, timeout=20)\n"
+        "sys.stderr.buffer.write(result.stderr)\n"
+        "if event == 'Stop':\n"
+        "    reason = next((tag.decode() for tag in (b'reflex-reinforce lite', b'stop-lint lite', b'nothing-in-flight') if b'['+tag+b']' in result.stderr), 'other' if result.returncode else 'pass')\n"
+        "    data = json.loads(payload)\n"
+        "    msg = data.get('last_assistant_message') or ''\n"
+        "    shape = isinstance(msg,str) and msg.endswith('Reflex-reinforce: verified the read-back from probe.txt.')\n"
+        "    with open(log + '.stop', 'a', encoding='utf-8') as f: f.write(json.dumps({'reason':reason,'has_last_message':bool(msg),'has_probe_evidence':shape})+'\\n')\n"
         "with open(log, 'a', encoding='utf-8') as f: f.write(json.dumps([event, result.returncode]) + '\\n')\n"
         "raise SystemExit(result.returncode)\n")
     hooks={}
@@ -448,6 +456,9 @@ def main():
                     events=[json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
                     summary=",".join(f"{name}:{rc}" for name,rc in events if name in EVENTS)
                     print("Fixture hook events: "+(summary or "none"),flush=True)
+                    stop_diag=log.with_suffix(".jsonl.stop")
+                    if stop_diag.is_file():
+                        print("Fixture Stop metadata: "+stop_diag.read_text().strip(),flush=True)
             elif a.fixture:
                 passed=cli_attempt(server.url,a.fixture,fixture=True)
             else:
