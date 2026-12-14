@@ -354,6 +354,8 @@ def cli_attempt(url,root,fixture=False,review_created=False):
     bins=[str(Path(codex).parent)]+([str(Path(node).parent)] if node else [])
     env={"PATH":os.pathsep.join(bins+["/usr/local/bin","/usr/bin","/bin"]),
          "HOME":str(home),"CODEX_HOME":str(profile),"XDG_RUNTIME_DIR":str(runtime)}
+    if review_created:
+        review_fixture_hooks(codex,env,root)
     cmd=[codex,"-a","never","exec","--json","--ephemeral","--skip-git-repo-check","--sandbox","read-only",
          "Read probe.txt with the shell once. Return its contents only."]
     version=subprocess.run([codex,"--version"],cwd=work,env=env,stdin=subprocess.DEVNULL,
@@ -389,7 +391,11 @@ def main():
     p.add_argument("--selftest",action="store_true")
     p.add_argument("--prepare-hooks", nargs=2, metavar=("NEW_FIXTURE_DIR","INSTALLED_LITE_SCRIPT"),type=Path)
     p.add_argument("--fixture",type=Path,help="previously prepared fixture; normal Codex hook trust required")
+    p.add_argument("--ci-installed-hook-fixture",type=Path,
+                   help="CI-only run of the installed lite harness in a fresh Codex profile")
     a=p.parse_args()
+    if a.ci_installed_hook_fixture and (a.fixture or a.prepare_hooks or a.selftest):
+        p.error("CI hook fixture is a separate mode")
     if a.prepare_hooks:
         root,harness=a.prepare_hooks
         prepare_fixture(root.resolve(),harness.resolve(strict=True))
@@ -413,7 +419,25 @@ def main():
                     assert (server.received,len(server.rejected),len(server.accepted))==(5,3,2)
                     print("PASS request counters: 5 received, 3 rejected, 2 accepted",flush=True)
                 return
-            if a.fixture:
+            hook_proof=None
+            if a.ci_installed_hook_fixture:
+                if os.environ.get("GITHUB_ACTIONS")!="true" or not os.environ.get("RUNNER_TEMP"):
+                    p.error("CI hook fixture requires a GitHub Actions runner")
+                runner=Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
+                harness=a.ci_installed_hook_fixture.resolve(strict=True)
+                if (not harness.is_file() or not harness.is_relative_to(runner)
+                    or harness.name!="wkharness-lite.sh"):
+                    p.error("expected the CI-installed lite harness under RUNNER_TEMP")
+                with tempfile.TemporaryDirectory(prefix="wk-codex-verified-hooks-",dir=runner) as tmp:
+                    root=Path(tmp)/"fixture"
+                    prepare_fixture(root,harness)
+                    passed=cli_attempt(server.url,root,fixture=True,review_created=True)
+                    hook_proof=verify_hooks(root)
+                    log=root/"events.jsonl"
+                    events=[json.loads(line) for line in log.read_text().splitlines()] if log.is_file() else []
+                    summary=",".join(f"{name}:{rc}" for name,rc in events if name in EVENTS)
+                    print("Fixture hook events: "+(summary or "none"),flush=True)
+            elif a.fixture:
                 passed=cli_attempt(server.url,a.fixture,fixture=True)
             else:
                 with tempfile.TemporaryDirectory(prefix="wk-codex-scripted-",dir=os.environ.get("WK_QA_ROOT")) as tmp:
@@ -424,8 +448,8 @@ def main():
             if not passed or server.received != 2 or server.rejected or server.accepted != [1,2]:
                 raise SystemExit(1)
             print("PASS real Codex scripted read turn")
-            if a.fixture:
-                if not verify_hooks(a.fixture):
+            if hook_proof is not None or a.fixture:
+                if not (hook_proof if hook_proof is not None else verify_hooks(a.fixture)):
                     raise SystemExit("FAIL missing or unordered successful PreToolUse, PostToolUse, Stop evidence")
                 print("PASS actual harness callbacks: PreToolUse → PostToolUse → Stop")
         finally:
