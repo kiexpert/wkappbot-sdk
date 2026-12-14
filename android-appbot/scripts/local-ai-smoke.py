@@ -5,8 +5,12 @@ import re
 import subprocess
 import time
 import urllib.request
+import sys
 import uuid
 
+if not os.getenv("APPBOT_TEST_LOCAL_TOKEN"):
+    print("SKIP: local fixture token not provided; emulator-only smoke")
+    sys.exit(0)
 TOKEN = os.environ["APPBOT_TEST_LOCAL_TOKEN"]
 PORT = int(os.getenv("APPBOT_SMOKE_PORT", "8765"))
 assert 1 <= PORT <= 65535
