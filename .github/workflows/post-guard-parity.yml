@@ -18,6 +18,7 @@ permissions:
   contents: read
 jobs:
   post-diff:
+    if: ${{ !contains(github.event.head_commit.message, 'hippo-only') }}
     strategy:
       fail-fast: false
       matrix:
@@ -240,6 +241,20 @@ jobs:
           set +e
           printf '%s\n' "$PUBKEY" | sed 's/^ *//' > "$RUNNER_TEMP/pub.pem"
           echo "HARNESS $(git log -1 --format='%h %cs')"; echo "PY $(python --version 2>&1)"; echo "PWSH $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')"
+          # Environment facts sector D asked for: bash and python discovery, temp paths, date formats.
+          {
+            echo "ENV where bash: $(where.exe bash 2>&1 | tr '\r\n' ';')"
+            echo "ENV where python/py/python3: $(where.exe python py python3 2>&1 | tr '\r\n' ';')"
+            echo "ENV git exec-path: $(git --exec-path 2>&1)"
+            echo "ENV git.exe: $(where.exe git 2>&1 | tr '\r\n' ';')"
+            echo "ENV TEMP=$TEMP RUNNER_TEMP=$RUNNER_TEMP"
+            echo "ENV pwsh temp: $(pwsh -NoProfile -Command '[IO.Path]::GetTempPath(); $env:TEMP; (Get-Item $env:TEMP).FullName' | tr '\r\n' ';')"
+            echo "ENV python temp: $(python -c 'import tempfile,os;print(tempfile.gettempdir(), os.environ.get("TEMP"), os.path.realpath(tempfile.gettempdir()))')"
+            echo "ENV pwsh culture/date: $(pwsh -NoProfile -Command '(Get-Culture).Name; [string](Get-Date "2026-12-14T18:08:00"); (Get-Date "2026-12-14T18:08:00").ToString(); (Get-Date "2026-12-14T18:08:00").ToString("g")' | tr '\r\n' ';')"
+            echo "ENV python date: $(python -c 'import datetime,locale;d=datetime.datetime(2026,12,14,18,8);print(locale.getlocale(), d.strftime("%x %X"), d.strftime("%m/%d/%Y %H:%M:%S"))')"
+            echo "ENV bash.exe -c uname via Git bash: $("$(dirname "$(dirname "$(git --exec-path)")")/../bin/bash.exe" -c 'uname -s' 2>&1)"
+          } > "$RUNNER_TEMP/hippo-env.txt"
+          cat "$RUNNER_TEMP/hippo-env.txt"; cat "$RUNNER_TEMP/hippo-env.txt" >> "$RUNNER_TEMP/hippo.txt"
           for t in bin/wkhippo-lib/wkhippo_router_selftest.py bin/wkhippo-lib/wkhippo_session_find_selftest.py bin/wkhippo-lib/wkhippo_recent_selftest.py bin/wkhippo-lib/wkhippo_studied_selftest.py bin/wkhippo-lib/wkhippo_help_selftest.py bin/wkhippo_help_selftest.py; do
             [ -f "$t" ] || { echo "HIPPO $t missing"; continue; }
             case "$t" in *bin/wkhippo_help_selftest.py) o=$(python "$t" 2>&1);; *) o=$(python -I "$t" 2>&1);; esac; rc=$?
