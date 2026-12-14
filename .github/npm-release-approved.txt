@@ -160,3 +160,5 @@
 # 1.0.23 re-gate: kih main 066e981e994f8f3f44a696cd89b538bde7ffad78 (PR 759: the harness manifest ships diet-score.js, rowmode.js, the seat-archive and ccr-import hippo modules and wk-hippo-push-guard.sh; run 49100106768 refused the pack bake). Same approved version, comment only, pushed to start the gate now.
 # 1.0.24: kih main 40dc9f0c1a7ebf54e9795e3441f976bd698e4f66 (PR 779: hooks before the npm part, install --no-npm no worker wait, prompt hook no fetch), owner order 2026-12-14 06:30 relayed by the spokesman.
 1.0.24
+# 1.0.25: kih main 053d0e2cf803e658ae2c4f1b4b9b5162cb60bd3d (approval line from scripts/npm-approve-line.sh)
+1.0.25
