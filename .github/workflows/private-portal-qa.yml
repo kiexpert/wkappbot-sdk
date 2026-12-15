@@ -2,7 +2,8 @@ name: private-portal-qa
 
 # Runs the private portal's own selftests, probes how far its in-browser Linux really runs, and
 # takes demo screenshots, so a release or a demo rehearsal can be judged by eye and by numbers
-# instead of by a green tick. It opens no port and runs no tunnel.
+# instead of by a green tick.
+# Test-branch marker qa-video/daebon-test-12150252: comment only, no behaviour change. It opens no port and runs no tunnel.
 # The target repo is found by a sha256 prefix, never named; its name and every token are masked.
 # The portal selftest drives Playwright itself, so chromium is installed BEFORE it runs.
 # The probe reads the runtime base URL OUT OF the portal source: a hardcoded copy measured the old
