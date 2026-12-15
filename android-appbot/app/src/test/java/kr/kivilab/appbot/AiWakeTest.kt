@@ -8,14 +8,14 @@ class AiWakeTest {
     private fun target(app: String? = "com.anthropic.aibo", input: String? = "input_box", send: String? = "send_btn",
                        text: String? = "지능수신 확인") = WakeTarget.parse(app, input, send, text, own)
 
-    @Test fun targetNeedsAllFieldsAndNeverTheOwnApp() {
+    @Test fun targetNeedsAllFieldsAndOnlyFormatIsChecked() {
         assertEquals(WakeTarget("com.anthropic.aibo", "input_box", "send_btn", "지능수신 확인"), target())
         assertNull(target(app = null))
         assertNull(target(text = null))
         assertNotNull(target(app = own)) // no refusal rule beyond format
         assertNull(target(app = "not a package"))
         assertNotNull(target(app = "com.android.settings")) // no package allow list: any app can be a target
-        assertNull(target(input = "bad id with spaces"))
+        assertNotNull(target(input = "id with spaces")) // controls may be named by visible text
     }
 
     @Test fun controlsCanBeNamedByVisibleTextWithHangulAndSpaces() {
