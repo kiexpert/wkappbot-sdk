@@ -1,6 +1,5 @@
 package kr.kivilab.appbot
 
-import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,7 +19,7 @@ object AppLaunchTools {
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("app_list", "List launchable apps (label, package)", JSONObject()),
-        Triple("app_launch", "Launch an app by exact package name or unique visible label; verify its foreground window", JSONObject()
+        Triple("app_launch", "Launch an external app by exact package name or unique visible label; AppBot itself stays in the background", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
             .put("label", str("Visible app label to match when packageName is not given"))),
         Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras", JSONObject()
@@ -70,54 +69,26 @@ object AppLaunchTools {
         }
         if (!pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) || pkg.length > 250)
             return refused("invalid_target", "supply an exact Android package name")
+        // The request is already running inside AppBot's Android service. Do not touch
+        // its tasks or focus, even when a caller uses app_launch for its own package.
+        if (pkg == ctx.packageName) return JSONObject().put("ok", true).put("package", pkg)
+            .put("action", "background_service").put("foregroundVerified", false)
+            .put("launchRequested", false).toString()
         val svc = AppBotA11yService.instance
             ?: return refused("accessibility_unavailable", "cannot verify the foreground window")
-        val own = pkg == ctx.packageName
-        if (own) focusedWindow(svc, pkg)?.let { return verified(pkg, it, "already_foreground") }
-        val existing = if (own) {
-            try {
-                val tasks = ctx.getSystemService(ActivityManager::class.java).appTasks.orEmpty()
-                val known = tasks.mapNotNull { task -> task.taskInfo?.baseIntent?.component?.let { it to task } }
-                val ownerAuth = known.firstOrNull { (component, _) ->
-                    component.packageName == pkg && component.className == OwnerGitEnrollmentActivity::class.java.name
-                }?.second
-                val main = known.firstOrNull { (component, _) ->
-                    component.packageName == pkg && component.className == MainActivity::class.java.name
-                }?.second
-                (if (GitHubOwnerPrompt.request.value != null) ownerAuth ?: main else main)
-                    ?: known.firstOrNull { it.first.packageName == pkg }?.second
-                    ?: if (tasks.isEmpty()) null else return refused("existing_task_unconfirmed",
-                        "AppBot already has tasks; refusing to relaunch over an unconfirmed screen")
-            } catch (_: Exception) {
-                return refused("existing_task_unconfirmed", "Could not inspect AppBot's existing tasks; no launcher request was sent")
-            }
-        } else null
-        val action = if (existing != null) {
-            try {
-                // Android foregrounds our own task without sending a launcher Intent to singleTask MainActivity.
-                existing.moveToFront()
-            } catch (_: Exception) {
-                return refused("resume_rejected", "Android did not restore the existing AppBot task; it was not relaunched")
-            }
-            "resumed_existing"
-        } else {
-            val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
-                ?: return refused("not_launchable", "Android has no visible launcher activity for the package")
-            try {
-                svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            } catch (_: Exception) {
-                return refused("launch_rejected", "Android rejected the launcher request")
-            }
-            "launched"
+        val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
+            ?: return refused("not_launchable", "Android has no visible launcher activity for the package")
+        try {
+            // Only the normal OS launcher intent. No coordinate guess, URL, or access bypass.
+            svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: Exception) {
+            return refused("launch_rejected", "Android rejected the launcher request")
         }
         val window = awaitVerifiedForeground(poll = { focusedWindow(svc, pkg) }, pause = { Thread.sleep(250) })
-            ?: return refused("foreground_unconfirmed", "$action requested; no focused target window was observed", requested = true)
-        return verified(pkg, window, action)
+            ?: return refused("foreground_unconfirmed", "launcher request was sent; no focused target window was observed", requested = true)
+        return JSONObject().put("ok", true).put("package", pkg).put("foregroundVerified", true)
+            .put("displayId", window.displayId).put("windowId", window.windowId).toString()
     }
-
-    private fun verified(pkg: String, window: ForegroundWindow, action: String): String =
-        JSONObject().put("ok", true).put("package", pkg).put("foregroundVerified", true)
-            .put("action", action).put("displayId", window.displayId).put("windowId", window.windowId).toString()
 
     private fun focusedWindow(svc: AppBotA11yService, pkg: String): ForegroundWindow? {
         // The globally active root must belong to the target, not just a background window
