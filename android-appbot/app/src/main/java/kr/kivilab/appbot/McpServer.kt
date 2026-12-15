@@ -391,6 +391,7 @@ class McpServer : Service() {
         writer.flush()
         ClientSessions.recordActivity(this, token)
         var lastPayload: String? = null
+        var toolsAnnounced = false
         var lastSentAtMs = 0L
         val minPushIntervalMs = 1_000L
         val keepaliveIntervalMs = 45_000L
@@ -408,6 +409,12 @@ class McpServer : Service() {
                 val now = System.currentTimeMillis()
                 if (payload != lastPayload && now - lastSentAtMs >= minPushIntervalMs) {
                     writer.write("data: $payload\n\n")
+                    // After the first state event (readers of the stream take that one), tell the client the tool list may have changed
+                    // since it last listed (this is what a reconnect after an app update needs); sent once per stream.
+                    if (!toolsAnnounced) {
+                        writer.write("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n")
+                        toolsAnnounced = true
+                    }
                     writer.flush()
                     lastPayload = payload
                     lastSentAtMs = now

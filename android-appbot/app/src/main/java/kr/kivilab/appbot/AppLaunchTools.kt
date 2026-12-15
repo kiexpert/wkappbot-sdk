@@ -103,8 +103,15 @@ object AppLaunchTools {
         val windows = WindowInventory.displays(svc).firstOrNull { it.first == found.displayId }?.second.orEmpty()
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
         val own = windows.firstOrNull { it.id == found.windowId } ?: return null
-        val covered = windows.any { it.id != own.id && it.layer > own.layer && it.root?.packageName?.toString() != pkg &&
-            it.root?.isVisibleToUser == true }
+        // Covered means another app's window above the target actually overlaps most of it (split screen and PiP do not).
+        val mine = android.graphics.Rect().also { own.getBoundsInScreen(it) }
+        val covered = windows.any { other ->
+            if (other.id == own.id || other.layer <= own.layer || other.root?.packageName?.toString() == pkg ||
+                other.root?.isVisibleToUser != true) return@any false
+            val o = android.graphics.Rect().also { other.getBoundsInScreen(it) }
+            val inter = android.graphics.Rect()
+            inter.setIntersect(mine, o) && inter.width().toLong() * inter.height() * 2 >= mine.width().toLong() * mine.height()
+        }
         return if (covered) null else found
     }
 

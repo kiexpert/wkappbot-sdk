@@ -303,33 +303,39 @@ object A11yLlmTools {
     private fun gesturesDisabledError() = err("gestures_disabled",
         "Coordinate gestures are switched off in this build (canPerformGestures=false). Use a11y_click with a ref, or a11y_scroll.")
 
-    private fun runGesture(svc: AccessibilityService, path: Path, durationMs: Long): Boolean {
+    private fun runGesture(svc: AccessibilityService, path: Path, durationMs: Long, displayId: Int = 0): Boolean {
         val done = AtomicBoolean(false)
         val latch = CountDownLatch(1)
         val cb = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) { done.set(true); latch.countDown() }
             override fun onCancelled(gestureDescription: GestureDescription?) { latch.countDown() }
         }
-        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build()
+        val gb = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+        // The gesture goes to the display the target is on (DeX, secondary display), not always the phone's own.
+        if (android.os.Build.VERSION.SDK_INT >= 30) gb.setDisplayId(displayId)
+        val g = gb.build()
         if (!svc.dispatchGesture(g, cb, null)) return false
         latch.await(durationMs + 2000, TimeUnit.MILLISECONDS)
         return done.get()
     }
 
-    private fun tapAt(svc: AccessibilityService, x: Float, y: Float, durationMs: Long = 50): Boolean =
-        runGesture(svc, Path().apply { moveTo(x, y) }, durationMs)
+    private fun tapAt(svc: AccessibilityService, x: Float, y: Float, durationMs: Long = 50, displayId: Int = 0): Boolean =
+        runGesture(svc, Path().apply { moveTo(x, y) }, durationMs, displayId)
 
-    private fun inDisplay(svc: AccessibilityService, x: Int, y: Int): Boolean {
-        // The service context's resources can describe another size than the screen (rotation, fold, cover display,
-        // the area without system bars): a point on the screen was refused as out_of_display. Use the display's real size.
-        val size = android.graphics.Point()
-        val real = (svc.getSystemService(android.content.Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager)
-            ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)?.also { it.getRealSize(size) }
-        if (real == null || size.x <= 0 || size.y <= 0) {
-            val m = svc.resources.displayMetrics
-            return x in 0 until m.widthPixels && y in 0 until m.heightPixels
+    /** The display the resolved target window is on: the displayId argument, else the display of the root's window, else the phone. */
+    private fun displayOf(svc: AppBotA11yService, root: AccessibilityNodeInfo?, disp: Int?): Int =
+        disp ?: root?.let { r -> svc.allWindows().firstOrNull { it.id == r.windowId }?.let(svc::displayOf) } ?: 0
+
+    /** Inside the real size of display [displayId] (rotation and fold aware), not the service context's resources. */
+    private fun inDisplay(svc: AccessibilityService, x: Int, y: Int, displayId: Int = 0): Boolean {
+        val d = (svc.getSystemService(android.content.Context.DISPLAY_SERVICE) as? android.hardware.display.DisplayManager)?.getDisplay(displayId)
+        if (d != null) {
+            val size = android.graphics.Point()
+            d.getRealSize(size)
+            if (size.x > 0 && size.y > 0) return x in 0 until size.x && y in 0 until size.y
         }
-        return x in 0 until size.x && y in 0 until size.y
+        val m = svc.resources.displayMetrics
+        return x in 0 until m.widthPixels && y in 0 until m.heightPixels
     }
 
     /**
@@ -358,7 +364,8 @@ object A11yLlmTools {
             true
         }
         if (best[0]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return "bounds"
-        return if (inDisplay(svc, cx, cy) && tapAt(svc, cx.toFloat(), cy.toFloat())) "gesture" else null
+        val did = displayOf(svc, root, null)
+        return if (inDisplay(svc, cx, cy, did) && tapAt(svc, cx.toFloat(), cy.toFloat(), displayId = did)) "gesture" else null
     }
 
     // ---- action result: settle, then what changed --------------------------------------------------------------------
@@ -467,12 +474,14 @@ object A11yLlmTools {
             x = argInt(a, "x") ?: return err("invalid_arguments", "Give ref, or x and y.")
             y = argInt(a, "y") ?: return err("invalid_arguments", "Give ref, or x and y.")
         }
-        if (!inDisplay(svc, x, y)) return err("out_of_display", "($x,$y) is outside the display.")
-        val was = before(resolveRoot(svc, pkg, win, disp))
+        val target = resolveRoot(svc, pkg, win, disp)
+        val did = displayOf(svc, target, disp)
+        if (!inDisplay(svc, x, y, did)) return err("out_of_display", "($x,$y) is outside display $did.")
+        val was = before(target)
         val how: String = if (long && node != null && node.isLongClickable && node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) "node"
         else {
             if (!gesturesEnabled(svc)) return gesturesDisabledError()
-            val ok = if (long) runGesture(svc, Path().apply { moveTo(x.toFloat(), y.toFloat()) }, 700) else tapAt(svc, x.toFloat(), y.toFloat())
+            val ok = if (long) runGesture(svc, Path().apply { moveTo(x.toFloat(), y.toFloat()) }, 700, did) else tapAt(svc, x.toFloat(), y.toFloat(), displayId = did)
             if (!ok) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
             "gesture"
         }
@@ -503,11 +512,13 @@ object A11yLlmTools {
             }
         }
         if (x1 == null || y1 == null || x2 == null || y2 == null) return err("invalid_arguments", "Give x1,y1,x2,y2 or a direction.")
-        if (!inDisplay(svc, x1, y1) || !inDisplay(svc, x2, y2)) return err("out_of_display", "The swipe leaves the display.")
-        val was = before(resolveRoot(svc, pkg, win, disp))
+        val target = resolveRoot(svc, pkg, win, disp)
+        val did = displayOf(svc, target, disp)
+        if (!inDisplay(svc, x1, y1, did) || !inDisplay(svc, x2, y2, did)) return err("out_of_display", "The swipe leaves display $did.")
+        val was = before(target)
         val path = Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }
         if (!gesturesEnabled(svc)) return gesturesDisabledError()
-        if (!runGesture(svc, path, dur)) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
+        if (!runGesture(svc, path, dur, did)) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
         return after(svc, pkg, win, disp, was, "gesture")
     }
 
