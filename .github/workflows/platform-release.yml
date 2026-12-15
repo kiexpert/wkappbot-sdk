@@ -369,10 +369,14 @@ jobs:
           fail=""
           tick canonical; [ "$ok" = yes ] || fail="the AppBot eye did not come up within 30 s of wkappbot eye tick (eye=$ok)"
           stop
-          mv -f bin/wkappbot-core.exe bin/wkappbot-core.new.exe
-          tick newonly; filled=no; [ -f bin/wkappbot-core.exe ] && filled=yes
-          echo "newonly: wkappbot-core.exe filled=$filled"; ls -la bin | grep -i 'wkappbot-core'
-          if [ "$ok" != yes ] || [ $filled != yes ]; then fail="${fail:+$fail; }with only wkappbot-core.new.exe on disk eye tick did not fill wkappbot-core.exe and bring the Eye up (eye=$ok filled=$filled)"; fi
+          if mv -f bin/wkappbot-core.exe bin/wkappbot-core.new.exe && [ ! -f bin/wkappbot-core.exe ] && [ -f bin/wkappbot-core.new.exe ]; then
+            tick newonly; filled=no; [ -f bin/wkappbot-core.exe ] && filled=yes
+            echo "newonly: wkappbot-core.exe filled=$filled"; ls -la bin | grep -i 'wkappbot-core'
+            if [ "$ok" != yes ] || [ $filled != yes ]; then fail="${fail:+$fail; }with only wkappbot-core.new.exe on disk eye tick did not fill wkappbot-core.exe and bring the Eye up (eye=$ok filled=$filled)"; fi
+          else
+            ls -la bin | grep -i 'wkappbot-core'
+            fail="${fail:+$fail; }could not set up the new-exe-only case: moving bin/wkappbot-core.exe to bin/wkappbot-core.new.exe failed"
+          fi
           stop
           [ -f bin/wkappbot-core.exe ] || mv -f bin/wkappbot-core.new.exe bin/wkappbot-core.exe
           rm -f bin/wkappbot-core.new.exe
