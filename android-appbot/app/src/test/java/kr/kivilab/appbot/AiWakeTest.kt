@@ -4,15 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AiWakeTest {
-    private val own = "kr.kivilab.appbot.debug"
     private fun target(app: String? = "com.anthropic.aibo", input: String? = "input_box", send: String? = "send_btn",
-                       text: String? = "지능수신 확인") = WakeTarget.parse(app, input, send, text, own)
+                       text: String? = "지능수신 확인") = WakeTarget.parse(app, input, send, text)
 
     @Test fun targetNeedsAllFieldsAndOnlyFormatIsChecked() {
         assertEquals(WakeTarget("com.anthropic.aibo", "input_box", "send_btn", "지능수신 확인"), target())
         assertNull(target(app = null))
         assertNull(target(text = null))
-        assertNotNull(target(app = own)) // no refusal rule beyond format
         assertNull(target(app = "not a package"))
         assertNotNull(target(app = "com.android.settings")) // no package allow list: any app can be a target
         assertNotNull(target(input = "id with spaces")) // controls may be named by visible text
@@ -38,7 +36,7 @@ class AiWakeTest {
     }
 
     @Test fun failedWakeIsRetriedExceptAfterThePhraseWasSent() {
-        assertTrue(WakeRetry.retryable("skip_locked"))
+        assertTrue(WakeRetry.retryable("input_not_found"))
         assertTrue(WakeRetry.retryable("send_not_found"))
         assertTrue(WakeRetry.retryable("draft_clear_failed"))
         assertFalse(WakeRetry.retryable("sent"))

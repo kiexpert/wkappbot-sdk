@@ -14,7 +14,7 @@ internal data class WakeTarget(val app: String, val input: String, val send: Str
         /** An input or send identifier: a resource id, or the visible text, description or hint of the control (Hangul and spaces included). */
         private fun validId(s: String) = s.length in 1..128 && s.none { it.isISOControl() } && s.isNotBlank()
         /** Null when any field is missing or malformed (format only). */
-        fun parse(app: String?, input: String?, send: String?, text: String?, own: String): WakeTarget? {
+        fun parse(app: String?, input: String?, send: String?, text: String?): WakeTarget? {
             if (app == null || input == null || send == null || text == null) return null
             val phrase = text.trim()
             if (!app.matches(PACKAGE) || app.length > 250) return null
