@@ -1649,7 +1649,9 @@ printf '%s' "$SAF_LS" | grep -q 'saf-seed.txt' || { echo "FAIL: granted Document
 SAF_RD="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
 printf '%s' "$SAF_RD" | grep -q 'saf-seed' || { echo "FAIL: saf_read did not return the seed text: $SAF_RD"; exit 1; }
 SAF_WR="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt","text":"saf proof ok"}')"
-printf '%s' "$SAF_WR" | grep -q '"ok":true' || { echo "FAIL: saf_write failed: $SAF_WR"; exit 1; }
+printf '%s' "$SAF_WR" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["verified"] is True,d' "saf_write must report verified storage"
+SAF_MISSING="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt"}')"
+printf '%s' "$SAF_MISSING" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "explicit text" in d["error"],d' "missing text must fail before touching a file"
 adb shell cat /sdcard/Documents/appbot/saf-proof.txt | grep -q 'saf proof ok' || { echo "FAIL: written file is not on the device"; exit 1; }
 echo "PASS: a granted folder lists, reads and writes over MCP"
 mcp_tool saf_revoke '{"label":"documents"}' >/dev/null

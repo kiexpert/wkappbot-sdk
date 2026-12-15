@@ -870,7 +870,13 @@ class McpServer : Service() {
         }
         if (name == "a11y_screenshot") return A11yLlmTools.screenshotResult(a)
         A11yLlmTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
-        if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        if (name == "saf_stat" || name == "saf_write") {
+            // SAF is a host contract. Do not let the embedded core shadow the host's write verification.
+            val out = StorageTools.call(applicationContext, name, a)
+                ?: return textResult("Android storage tool unavailable", true)
+            val ok = runCatching { JSONObject(out).optBoolean("ok", false) }.getOrDefault(false)
+            return textResult(out, !ok)
+        }
         if (name == "wkappbot_cli") {
             val argv = argvOf(a.opt("args"))
             if (argv == listOf("a11y", "windows")) return windowInventoryResult()

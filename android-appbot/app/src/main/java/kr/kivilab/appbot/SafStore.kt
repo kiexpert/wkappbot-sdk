@@ -216,7 +216,22 @@ object SafStore {
         }
         val data = text.toByteArray(Charsets.UTF_8)
         ctx.contentResolver.openOutputStream(target, "wt")?.use { it.write(data) } ?: return fail("cannot open for write: $path")
-        JSONObject().put("ok", true).put("path", path).put("bytes", data.size).toString()
+        // SAF providers can accept/close a stream without preserving the requested bytes.
+        // Treat a failed read-back as unconfirmed, not as a successful write.
+        val verified = try {
+            ctx.contentResolver.openInputStream(target)?.use { input ->
+                val buf = ByteArray(8192)
+                var offset = 0
+                while (offset < data.size) {
+                    val count = input.read(buf, 0, minOf(buf.size, data.size - offset))
+                    if (count <= 0 || (0 until count).any { buf[it] != data[offset + it] }) return@use false
+                    offset += count
+                }
+                input.read() == -1
+            } == true
+        } catch (_: Exception) { false }
+        if (!verified) return fail("write was requested but its bytes could not be verified: $path")
+        JSONObject().put("ok", true).put("path", path).put("bytes", data.size).put("verified", true).toString()
     } catch (e: Exception) {
         fail("write failed: ${e.message}")
     }
