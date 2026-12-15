@@ -3,10 +3,6 @@ package kr.kivilab.appbot
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
-import android.graphics.PixelFormat
-import android.hardware.display.DisplayManager
-import android.hardware.display.VirtualDisplay
-import android.media.ImageReader
 import android.provider.MediaStore
 import android.view.accessibility.AccessibilityNodeInfo
 import org.json.JSONArray

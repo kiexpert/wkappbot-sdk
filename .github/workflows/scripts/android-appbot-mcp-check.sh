@@ -2413,14 +2413,25 @@ echo "PASS: app_list lists apps and app_launch answers its own result (host tool
 # app_launch offscreen: any app on the off-screen virtual display, read there without covering the phone screen. Android either
 # accepts (the answer names displayId + windowId and a11y_snapshot reads it by package and displayId) or refuses with its own reason;
 # there is no main-screen fallback.
+# The launch path itself must work: AppBot's own app (same uid) opens on the virtual display, so a refusal here would be ours.
+OWN_OPEN="$(mcp_tool app_launch "{\"packageName\":\"$PKG\",\"offscreen\":true}")"
+echo "app_launch offscreen (own app) -> $(printf '%s' "$OWN_OPEN" | head -c 400)"
+printf '%s' "$OWN_OPEN" | llm_check '
+import json,sys
+d=json.load(sys.stdin)
+assert "SecurityException" not in json.dumps(d), d  # Android accepted the launch on the display
+assert "fallback" not in d, d
+if d["ok"]: assert d["offscreen"] is True and isinstance(d["displayId"],int) and d["displayId"]>0 and d["windows"], d
+else: assert d["error"]=="offscreen_refused" and d["detail"].startswith("launch accepted for display"), d  # accepted, window not exposed to the service' "AppBot's own app was not accepted on the off-screen virtual display"
+# Another app: Android accepts (then a window is listed and a11y_snapshot reads it by package and displayId) or refuses in its own words.
 OFF_OPEN="$(mcp_tool app_launch '{"packageName":"com.android.settings","offscreen":true}')"
 echo "app_launch offscreen -> $(printf '%s' "$OFF_OPEN" | head -c 400)"
 printf '%s' "$OFF_OPEN" | llm_check '
 import json,sys
 d=json.load(sys.stdin)
-if d["ok"]: assert d["offscreen"] is True and d["package"]=="com.android.settings" and isinstance(d["displayId"],int) and d["displayId"]>0 and isinstance(d["windowId"],int), d
-else: assert d["error"]=="offscreen_refused" and d.get("detail"), d
-assert "fallback" not in d, d' "app_launch offscreen answered neither a window on the virtual display nor Android's refusal"
+if d["ok"]: assert d["offscreen"] is True and d["package"]=="com.android.settings" and d["displayId"]>0 and d["windows"], d
+else: assert d["error"]=="offscreen_refused" and (d["detail"].startswith("SecurityException") or d["detail"].startswith("launch accepted")), d
+assert "fallback" not in d, d' "app_launch offscreen answered neither a window list nor Android's own refusal"
 if printf '%s' "$OFF_OPEN" | grep -q '"ok":true'; then
   OFF_ID="$(printf '%s' "$OFF_OPEN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["displayId"])')"
   mcp_tool a11y_snapshot "{\"package\":\"com.android.settings\",\"displayId\":$OFF_ID}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings", d' "the off-screen window could not be read by package and displayId"

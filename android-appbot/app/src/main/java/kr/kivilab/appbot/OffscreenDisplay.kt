@@ -50,11 +50,11 @@ internal object OffscreenDisplay {
                 onDisplay = found.filter { it.first == id }.map { it.second }
                 found.map { it.first }.toSet()
             }
-            val one = onDisplay.singleOrNull()
             when {
-                one != null -> JSONObject().put("ok", true).put("offscreen", true).put("package", pkg)
-                    .put("displayId", id).put("windowId", one.id).toString()
-                onDisplay.size > 1 -> refusal("offscreen_refused", "launch accepted for display $id but ${onDisplay.size} $pkg windows are exposed there; choose an exact window from a11y_windows")
+                // The launch worked. One window: its id; several: all of them listed, the caller picks (nothing is refused here).
+                onDisplay.isNotEmpty() -> JSONObject().put("ok", true).put("offscreen", true).put("package", pkg).put("displayId", id)
+                    .apply { if (onDisplay.size == 1) put("windowId", onDisplay[0].id) }
+                    .put("windows", org.json.JSONArray(onDisplay.map { JSONObject().put("windowId", it.id) })).toString()
                 seen.isEmpty() -> refusal("offscreen_refused", "launch accepted for display $id but the accessibility service sees no $pkg window on any display")
                 else -> refusal("offscreen_refused", "launch accepted for display $id but $pkg is only exposed on displays ${seen.sorted()}")
             }
