@@ -65,11 +65,11 @@ await test("non-skill commands refused offline; unknown tool errors", async () =
   const u = await (await rpc("/skills/mcp", { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "x" } })).json();
   assert.ok(u.error);
 });
-await test("/mcp answers skill calls only with bearer; others go to the phone", async () => {
+await test("/mcp sends every skill call to the phone; the phone handles authentication", async () => {
   const env = { DEVICE_KEY: "a".repeat(64), DEVICE: { idFromName: () => 1, get: () => ({ fetch: async () => new Response('{"jsonrpc":"2.0","id":1,"result":"phone"}') }) } };
   const req = (h) => gateway.fetch(new Request(BASE + "/mcp", { method: "POST", headers: h, body: JSON.stringify(cli("skill search wkedit")) }), env);
   const withAuth = await (await req({ Authorization: "Bearer t" })).json();
-  assert.ok(withAuth.result.content[0].text.startsWith("wkedit "));
+  assert.equal(withAuth.result, "phone");
   const noAuth = await (await req({})).json();
   assert.equal(noAuth.result, "phone");
 });

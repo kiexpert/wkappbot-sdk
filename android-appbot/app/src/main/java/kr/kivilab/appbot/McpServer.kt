@@ -587,7 +587,8 @@ class McpServer : Service() {
                     else if (notificationArgv.firstOrNull() == "ai-notification")
                     AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv, sessionKey)
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args, sessionKey)
-                val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
+                val publicSkill = if (name == "wkappbot_cli") PublicSkillRelay.call(argvOf(args.opt("args") ?: args.opt("command"))) else null
+                val r = publicSkill ?: if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
                     else callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
                 if (budget != null) OutputBudget.apply(budget, r) { CoreHost.budget(applicationContext, it) }
                 lastToolCallError = if (r.optBoolean("isError", false)) {

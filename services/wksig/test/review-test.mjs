@@ -7,6 +7,8 @@ function test(name, fn) { fn(); count++; console.log("PASS " + name); }
 const use = (id, name, input) => ({ type: "assistant", uuid: "u" + id, message: { role: "assistant", content: [{ type: "tool_use", id, name, input }] } });
 const result = id => ({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: "cd x && rm -rf .git/index" }] }] } });
 
+const outcome = (id, is_error = false) => ({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, is_error }] } });
+
 test("the default rules are the harness rule lines: block and warn types, each with its note", () => {
   const rules = parseRules(DEFAULT_RULES);
   assert.ok(rules.length >= 10);
@@ -144,8 +146,9 @@ test("block mode keeps refusing every call until each guard skill the block mess
   // the paying road stays open: a skill read runs, and counts
   r = step(r.debt, cli("4", ["skill", "read", "harness-guard-exemption-ladder-spec"]));
   assert.equal(r.block, false);
-  r = step(r.debt, cli("5", ["skill", "edit", "harness-guard-exemption-ladder-spec", "--like", "a cd chained with another command", "--why", "one two three four five six"]));
+  r = step(r.debt, cli("5", ["skill", "edit", "harness-guard-exemption-ladder-spec", "--like", "a cd chained with another command", "--why", "one two three four five six"]), [outcome("4")]);
   assert.equal(r.block, false);
+  r = step(r.debt, null, [outcome("5")]);
   assert.deepEqual(r.debt.skills.map(x => [x.id, x.read, x.liked]), [["harness-guard-exemption-ladder-spec", true, true], ["spokesman-root-command-constitution-howto", false, false]]);
   // partly paid: still refused
   let p = step(r.debt, tap("6"));
@@ -155,7 +158,7 @@ test("block mode keeps refusing every call until each guard skill the block mess
   assert.equal(step(r.debt, tap("8")).block, true);
   assert.equal(step(r.debt, cli("9", ["exec", "bash", "-c", "wkappbot skill read spokesman-root-command-constitution-howto && ls"])).block, true);
   // the read arrives as a recorded row (a call that ran earlier): all paid, the debt is gone and calls run again
-  r = step(r.debt, tap("10"), [use("9", "wkappbot_cli", { args: ["skill", "read", "spokesman-root-command-constitution-howto"] })]);
+  r = step(r.debt, tap("10"), [outcome("7"), use("9", "wkappbot_cli", { args: ["skill", "read", "spokesman-root-command-constitution-howto"] }), outcome("9")]);
   assert.deepEqual([r.block, r.debt], [false, null]);
   assert.equal(step(null, tap("11")).block, false);
 });

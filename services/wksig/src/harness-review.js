@@ -19,7 +19,7 @@
 // as `Tool(arg)`, a leading bullet in a rule is a no-op, `clean:` rules match the cleaned text, the first `allow` stops, the first `block` decides,
 // `warn` rules collect. `safe`, `skill` and `done` rules do nothing here, as there.
 // DEFAULT_RULES is a verbatim copy of the generic rules of the harness rule files, each with its whole body (no machine paths); the host may add more.
-export const HARNESS_REVIEW_VERSION = "review-2";
+export const HARNESS_REVIEW_VERSION = "review-3";
 
 export const DEFAULT_RULES = [
   "## harness:block (?i)core\\.hooksPath(?:=(?:\"\"|''|\\s)|\\s+(?:\"\"|''|/dev/null))|--unset(?:-all)?\\s+core\\.hooksPath",
@@ -176,16 +176,75 @@ export function isKnowledgeCall(call) {
   return !/[;&|<>`\n]|\$\(/.test(bare);
 }
 
-function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
-
-// A call pays toward a debt the way the harness counts it: `wkappbot skill read ID` is the read, `wkappbot skill edit ID ... --like` is the like.
-function pay(debt, call) {
-  if (!debt || !isKnowledgeCall(call)) return;
-  for (let k = 0; k < debt.skills.length; k++) {
-    const sk = debt.skills[k], id = escRe(sk.id);
-    if (new RegExp("\\bskill\\s+read\\s+" + id + "(?:\\s|$)", "i").test(call.command)) sk.read = true;
-    if (new RegExp("\\bskill\\s+edit\\s+" + id + "(?:\\s|$).*--like\\b", "i").test(call.command)) sk.liked = true;
+// Only recognize the recorded command shape; do not reinterpret arbitrary shell
+// commands in the rule engine. In argv form the quoted fragment is already one token.
+function studyCallOf(block, call) {
+  const name = String(block && block.name || "");
+  const input = block && block.input || {};
+  if (/^(?:functions\.)?(?:exec_command|shell_command)$/.test(name)) {
+    return { toolName: "Bash", command: strOr(input.cmd) || strOr(input.command) };
   }
+  if (name === "wkappbot_cli" && Array.isArray(input.args) && input.args[0] === "skill" &&
+      input.args.every(x => typeof x === "string")) {
+    return Object.assign({}, call, { studyArgv: ["wkappbot"].concat(input.args) });
+  }
+  return call;
+}
+function studyPayment(call) {
+  if (!isKnowledgeCall(call)) return null;
+  const raw = String(call.command || "").trim();
+  let argv = call.studyArgv;
+  if (!argv) {
+    // Match quoted values without interpreting shell expansions; reject unmatched
+    // quotes, split tokens, redirects and operators by requiring a full tokenization.
+    const tokens = raw.match(/(?:'[^']*'|"[^"\\$`]*"|[^\s'"\\$`#]+)(?=\s|$)/g) || [];
+    if (tokens.join(" ").replace(/\s+/g," ") !== raw.replace(/\s+/g," ")) return null;
+    argv = tokens.map(t => /^['"]/.test(t) ? t.slice(1,-1) : t);
+  }
+  if (argv[1] !== "skill" || !/^[a-z0-9][a-z0-9-]*$/i.test(argv[3] || "")) return null;
+  const verb = argv[2];
+  const accepted = verb === "read" ? ["--keep","--app","--budget","--if-newer"] :
+    verb === "edit" ? ["--like","--why","--app"] : [];
+  if (!accepted.length) return null;
+  let like = false;
+  for (let j = 4; j < argv.length; j++) {
+    const opt = argv[j];
+    if (!accepted.includes(opt)) return null;
+    if (opt === "--if-newer") continue;
+    const value = argv[++j];
+    if (!value || !value.trim() || value.startsWith("--")) return null;
+    if (opt === "--like") {
+      if (like) return null;
+      like = true;
+    }
+  }
+  return verb === "read" || like ? { skill: argv[3].toLowerCase(), field: verb === "read" ? "read" : "liked" } : null;
+}
+
+// Like the Codex Reflex projection, a tool invocation is not evidence of success.
+// Persist only the small remediation ticket; tool arguments and result text are not needed.
+const MAX_REMEDIATIONS = 64;
+function rememberPayment(debt, call, stream, id) {
+  if (!debt || !isKnowledgeCall(call) || typeof id !== "string" || !id || id.length > 160 ||
+      typeof stream !== "string" || stream.length > 200) return;
+  const payment = studyPayment(call);
+  if (!payment) return;
+  const sk = debt.skills.find(x => x.id === payment.skill);
+  if (!sk || sk[payment.field]) return;
+  const pending = debt.pending || (debt.pending = []);
+  if (!pending.some(p => p.stream === stream && p.id === id)) {
+    pending.push({ stream, id, skill: sk.id, field: payment.field });
+    if (pending.length > MAX_REMEDIATIONS) pending.shift();
+  }
+}
+function settlePayment(debt, stream, result) {
+  if (!debt || !Array.isArray(debt.pending) || !result || typeof result.is_error !== "boolean") return;
+  const i = debt.pending.findIndex(p => p.stream === stream && p.id === result.tool_use_id);
+  if (i < 0) return;
+  const [p] = debt.pending.splice(i, 1);
+  if (result.is_error !== false) return;
+  const sk = debt.skills.find(x => x.id === p.skill);
+  if (sk) sk[p.field] = true;
 }
 
 function owed(debt) { return debt ? debt.skills.filter(x => !(x.read && x.liked)) : []; }
@@ -205,7 +264,11 @@ function cleanDebt(d) {
   const messages = Array.isArray(d.messages) ? d.messages.filter(m => typeof m === "string" && m).slice(0, 8) : [];
   const skills = Array.isArray(d.skills) ? d.skills.filter(x => x && typeof x.id === "string" && /^[a-z0-9][a-z0-9-]*$/.test(x.id))
     .map(x => ({ id: x.id, read: x.read === true, liked: x.liked === true })) : [];
-  return messages.length || skills.length ? { messages, skills } : null;
+  const pending = Array.isArray(d.pending) ? d.pending.slice(-MAX_REMEDIATIONS).filter(p =>
+    p && typeof p.stream === "string" && p.stream.length <= 200 &&
+    typeof p.id === "string" && p.id.length > 0 && p.id.length <= 160 &&
+    (p.field === "read" || p.field === "liked") && skills.some(sk => sk.id === p.skill)) : [];
+  return messages.length || skills.length ? { messages, skills, pending } : null;
 }
 
 function refusalText(messages, debt, why) {
@@ -241,13 +304,16 @@ export function review(input) {
   let evaluated = 0;
   for (let r = 0; r < rows.length; r++) {
     const row = rows[r];
+    const stream = Array.isArray(i.rowStreams) ? i.rowStreams[r] : "";
     const content = row && row.message && Array.isArray(row.message.content) ? row.message.content : [];
     for (let b = 0; b < content.length; b++) {
       const blk = content[b];
-      if (!blk || blk.type !== "tool_use") continue;
+      if (!blk) continue;
+      if (row.type === "user" && blk.type === "tool_result") { settlePayment(debt, stream, blk); continue; }
+      if (row.type !== "assistant" || blk.type !== "tool_use") continue;
       evaluated++;
-      pay(debt, callOf(blk));
       const w = judge(rules, blk, platform, false);
+      if (!w || w.type !== "block") rememberPayment(debt, studyCallOf(blk, callOf(blk)), stream, blk.id);
       if (!w) continue;
       warnings.push(w);
       if (mode === "block" && w.type === "block") { debt = mint(debt, w); fresh.push(w); }
@@ -260,8 +326,7 @@ export function review(input) {
   if (cur) {
     evaluated++;
     const blk = { type: "tool_use", id: cur.id, name: cur.name, input: cur.input };
-    const call = callOf(blk);
-    pay(debt, call); // this call runs unless refused below; a read or a like it carries counts now (its own row is not judged again)
+    const call = studyCallOf(blk, callOf(blk));
     current = judge(rules, blk, platform, true);
     if (current) {
       warnings.unshift(current);
@@ -270,7 +335,10 @@ export function review(input) {
     if (mode === "block") {
       if (current && current.type === "block") { refused = true; why = "this call matched a harness block rule"; }
       else if (fresh.length) { refused = true; why = "an earlier call in this session matched a harness block rule"; }
-      else if (owed(debt).length && !isKnowledgeCall(call)) { refused = true; why = "guard skills named by an earlier refusal are still owed"; }
+      else if (owed(debt).length && !isKnowledgeCall(callOf(blk)) && !studyPayment(call)) { refused = true; why = "guard skills named by an earlier refusal are still owed"; }
+    }
+    if (mode === "block" && !refused && cur.recorded !== false) {
+      rememberPayment(debt, call, typeof cur.stream === "string" ? cur.stream : "", cur.id);
     }
   } else if (mode === "block" && fresh.length) {
     refused = true; why = "an earlier call in this session matched a harness block rule";
