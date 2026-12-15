@@ -65,7 +65,6 @@ class AppBotA11yService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         A11yLlmTools.noteEvent()
-        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED) AiWakeRunner.noteClick()
         youtubeRotation.onEvent(event)
         // Tree is read on demand by the MCP server; no event caching here.
         // Skip-ad is the one thing driven by the event stream itself, not polled on demand: the
