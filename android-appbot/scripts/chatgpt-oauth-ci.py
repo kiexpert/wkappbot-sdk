@@ -172,7 +172,7 @@ check("modern MCP initialize negotiation", status == 200 and
       json.loads(body)["result"]["protocolVersion"] == "2025-11-25")
 status, _, body = mcp(access, "ping")
 check("MCP ping", status == 200 and json.loads(body)["result"] == {})
-check("GET /mcp correctly reports unsupported SSE", req("/mcp")[0] == 405)
+check("GET /mcp without a token is challenged (the authenticated GET is the notification stream)", req("/mcp")[0] == 401)
 pairing_id = oauth_pairing_id(access)
 check("explicit OAuth enrollment has its own AI pairing address", pairing_id is not None)
 
