@@ -21,7 +21,8 @@ object AppLaunchTools {
         Triple("app_list", "List launchable apps (label, package)", JSONObject()),
         Triple("app_launch", "Launch an app by exact package name or unique visible label; verify its foreground window", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
-            .put("label", str("Visible app label to match when packageName is not given"))),
+            .put("label", str("Visible app label to match when packageName is not given"))
+            .put("offscreen", JSONObject().put("type", "boolean").put("description", "Open the app on the off-screen virtual display instead of the phone screen, so it can be read (a11y_snapshot with packageName and displayId) without covering what the user sees. Android's refusal is returned as is; nothing opens on the main screen instead."))),
         Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras", JSONObject()
             .put("action", str("e.g. android.intent.action.VIEW, android.intent.action.DIAL"))
             .put("data", str("A URI, e.g. https://..., tel:..., geo:..."))
@@ -33,7 +34,7 @@ object AppLaunchTools {
 
     fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
         "app_list" -> list(ctx)
-        "app_launch" -> launch(ctx, a.optString("packageName"), a.optString("label"))
+        "app_launch" -> launch(ctx, a.optString("packageName"), a.optString("label"), a.optBoolean("offscreen", false))
         "intent" -> fireIntent(ctx, a.optString("action"), a.optString("data"), a.optJSONObject("extras"))
         else -> null
     }
@@ -52,7 +53,7 @@ object AppLaunchTools {
         return JSONObject().put("ok", true).put("apps", out).toString()
     }
 
-    private fun launch(ctx: Context, packageName: String, label: String): String {
+    private fun launch(ctx: Context, packageName: String, label: String, offscreen: Boolean = false): String {
         val pkg = when {
             packageName.isNotBlank() -> packageName
             label.isNotBlank() -> {
@@ -69,6 +70,7 @@ object AppLaunchTools {
         }
         if (!pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) || pkg.length > 250)
             return refused("invalid_target", "supply an exact Android package name")
+        if (offscreen) return OffscreenDisplay.open(ctx, pkg)
         val svc = AppBotA11yService.instance
             ?: return refused("accessibility_unavailable", "cannot verify the foreground window")
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
@@ -89,7 +91,7 @@ object AppLaunchTools {
         // The globally active root must belong to the target, not just a background window
         // with per-display focus. Require Android's exact focused window to match that root.
         if (AppBotA11yService.instance !== svc) return null
-        val root = svc.rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg && it.isVisibleToUser }
+        val root = svc.rootInActiveWindow?.takeIf { it.packageName?.toString() == pkg && it.isVisibleToUser && svc.isLive(it) }
             ?: return null
         val matches = WindowInventory.displays(svc).flatMap { (display, windows) ->
             windows.filter {
@@ -97,7 +99,22 @@ object AppLaunchTools {
                     it.isFocused && it.root == root
             }.map { ForegroundWindow(display, it.id) }
         }
-        return matches.singleOrNull()
+        val found = matches.singleOrNull() ?: return null
+        // Focus alone is not "in front": another app's window above the target (split, popup, a launcher over it) means the
+        // target is not the foreground, so foregroundVerified stays false. Compare layers on the target's display.
+        val windows = WindowInventory.displays(svc).firstOrNull { it.first == found.displayId }?.second.orEmpty()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val own = windows.firstOrNull { it.id == found.windowId } ?: return null
+        // Covered means another app's window above the target actually overlaps most of it (split screen and PiP do not).
+        val mine = android.graphics.Rect().also { own.getBoundsInScreen(it) }
+        val covered = windows.any { other ->
+            if (other.id == own.id || other.layer <= own.layer || other.root?.packageName?.toString() == pkg ||
+                other.root?.isVisibleToUser != true) return@any false
+            val o = android.graphics.Rect().also { other.getBoundsInScreen(it) }
+            val inter = android.graphics.Rect()
+            inter.setIntersect(mine, o) && inter.width().toLong() * inter.height() * 2 >= mine.width().toLong() * mine.height()
+        }
+        return if (covered) null else found
     }
 
     private fun refused(code: String, detail: String, requested: Boolean = false): String =

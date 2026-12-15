@@ -9,10 +9,11 @@ internal object HostCliVerbs {
     val LINES: List<String> = listOf(
         "version",
         "a11y windows | ime status",
-        "app list | app launch <package-or-label> | exec <package-or-label>",
+        "app list | app launch <package-or-label> [--offscreen] | exec <package-or-label>",
         "browser open <url>|eval <js>|screenshot|type <selector> <text>|click <selector>|human <reason>",
         "cdp open <url> [--tab 0..9 | --new-tab] | " + CdpAdapter.USAGE.removePrefix("usage: "),
         "youtube skip",
+        "ai list | ai send <recipientId> <text> <requestId> [name] | ai recv [timeoutMs] [name] [--wake-app P --wake-input ID --wake-send ID --wake-text T] | ai ack <messageId> [name] | ai status <messageId>",
         "apk-update status|check|request <versionCode> <sha256>",
         "git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]   (owner Git)",
         "git actions status|wait kiexpert/wkappbot-sdk RUN_ID [--expect-sha SHA]",

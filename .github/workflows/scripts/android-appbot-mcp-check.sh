@@ -2410,6 +2410,48 @@ mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); P=[
 mcp_tool app_launch '{"label":"Sett"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found", d; assert "com.android.settings" in [c["package"] for c in d["candidates"]], d' "a label miss did not return not_found with candidates"
 mcp_tool app_launch '{"label":"zzz no such label zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found" and d["candidates"]==[], d' "an unknown label did not return not_found with an empty candidate list"
 echo "PASS: app_list lists apps and app_launch answers its own result (host tools are reached past the core)"
+# duet-reported defects: the ai verbs answer from a command string, a point inside the real screen is not out_of_display,
+# a backgrounded app answers no_window (not its cached nodes), and the server says its tool list can change
+mcp_tool wkappbot_cli '{"args":"ai list"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and "recipients" in d, d' "wkappbot_cli ai list (string form) did not reach the notification verbs"
+SCREEN="$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1)"; SCR_W="${SCREEN%x*}"; SCR_H="${SCREEN#*x}"
+EDGE_TAP="$(mcp_tool a11y_tap "{\"x\":$((SCR_W-2)),\"y\":$((SCR_H-2))}")"
+echo "a11y_tap near the bottom-right corner ($((SCR_W-2)),$((SCR_H-2))) -> $(printf '%s' "$EDGE_TAP" | head -c 200)"
+printf '%s' "$EDGE_TAP" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("error")!="out_of_display", d' "a point inside the real screen was refused as out_of_display"
+adb shell am start -a android.settings.SETTINGS >/dev/null; sleep 2
+adb shell input keyevent KEYCODE_HOME; sleep 3
+mcp_tool a11y_snapshot '{"package":"com.android.settings"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_window", d' "a backgrounded app still answered its cached nodes instead of no_window"
+adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
+echo "PASS: ai verbs from a command string, real-screen bounds for taps, no_window for a backgrounded app, tools.listChanged advertised"
+# app_launch offscreen: any app on the off-screen virtual display, read there without covering the phone screen. Android either
+# accepts (the answer names displayId + windowId and a11y_snapshot reads it by package and displayId) or refuses with its own reason;
+# there is no main-screen fallback.
+# AppBot's own app (same uid) on the virtual display: Android accepts (a window list) or answers in its own words (SecurityException,
+# measured on the API 34 emulator, which refuses even a same-uid launch on the display) -- never a refusal of ours.
+OWN_OPEN="$(mcp_tool app_launch "{\"packageName\":\"$PKG\",\"offscreen\":true}")"
+echo "app_launch offscreen (own app) -> $(printf '%s' "$OWN_OPEN" | head -c 400)"
+printf '%s' "$OWN_OPEN" | llm_check '
+import json,sys
+d=json.load(sys.stdin)
+assert "fallback" not in d, d
+if d["ok"]: assert d["offscreen"] is True and isinstance(d["displayId"],int) and d["displayId"]>0 and d["windows"], d
+else: assert d["error"]=="offscreen_refused" and (d["detail"].startswith("SecurityException") or d["detail"].startswith("launch accepted")), d' "AppBot's own app on the off-screen virtual display answered neither a window list nor Android's own words"
+# Another app: Android accepts (then a window is listed and a11y_snapshot reads it by package and displayId) or refuses in its own words.
+OFF_OPEN="$(mcp_tool app_launch '{"packageName":"com.android.settings","offscreen":true}')"
+echo "app_launch offscreen -> $(printf '%s' "$OFF_OPEN" | head -c 400)"
+printf '%s' "$OFF_OPEN" | llm_check '
+import json,sys
+d=json.load(sys.stdin)
+if d["ok"]: assert d["offscreen"] is True and d["package"]=="com.android.settings" and d["displayId"]>0 and d["windows"], d
+else: assert d["error"]=="offscreen_refused" and (d["detail"].startswith("SecurityException") or d["detail"].startswith("launch accepted")), d
+assert "fallback" not in d, d' "app_launch offscreen answered neither a window list nor Android's own refusal"
+if printf '%s' "$OFF_OPEN" | grep -q '"ok":true'; then
+  OFF_ID="$(printf '%s' "$OFF_OPEN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["displayId"])')"
+  mcp_tool a11y_snapshot "{\"package\":\"com.android.settings\",\"displayId\":$OFF_ID}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings", d' "the off-screen window could not be read by package and displayId"
+fi
+CLI_OFF="$(mcp_tool wkappbot_cli '{"args":["app","launch","com.android.settings","--offscreen"]}')"
+printf '%s' "$CLI_OFF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert (d["ok"] and d["offscreen"]) or d["error"]=="offscreen_refused", d' "app launch --offscreen (CLI) did not answer like the tool"
+adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
+echo "PASS: app_launch offscreen (tool and CLI flag) opens any app on the virtual display or returns Android's refusal, with no main-screen fallback"
 # speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
 # answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text
 SPK="$(curl -s -m 100 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello from the phone","wait":true}}}' "$URL")"
@@ -2595,3 +2637,12 @@ relaunch_leg "overlay-denied-a11y-on" 25
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="refuse_direct_start" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_debug.xml'"
 relaunch_leg "direct-start-refused-a11y-finishes" 25 refused-then-a11y
 adb shell "run-as $PKG rm -f shared_prefs/appbot_debug.xml" || true
+
+# the capability proof runs last: its initialize registers a client session that earlier session-file proofs must not see
+INIT_CAPS="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"caps-proof","version":"1"}}}' "$URL")"
+printf '%s' "$INIT_CAPS" | llm_check 'import json,sys; d=json.load(sys.stdin)["result"]; assert d["capabilities"]["tools"].get("listChanged") is True, d' "initialize did not advertise tools.listChanged"
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' "$URL" | llm_check 'import json,sys; m=json.load(sys.stdin)["result"]["_meta"]; assert m.get("wkappbot/toolsRevision"), m' "tools/list has no toolsRevision"
+curl -s -N -m 6 -H "Authorization: Bearer $TOKEN" "$URL/events" 2>/dev/null | grep -q 'notifications/tools/list_changed' || { echo "FAIL: the events stream did not send notifications/tools/list_changed"; exit 1; }
+curl -s -N -m 6 -H "Authorization: Bearer $TOKEN" -H 'Accept: text/event-stream' "$URL" 2>/dev/null | grep -q 'notifications/tools/list_changed' || { echo "FAIL: GET /mcp did not stream notifications/tools/list_changed"; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -m 5 "$URL")" = "401" ] || { echo "FAIL: GET /mcp without a token must answer 401"; exit 1; }
+echo "PASS: initialize advertises tools.listChanged, GET /mcp and the events stream send notifications/tools/list_changed, and tools/list carries toolsRevision"

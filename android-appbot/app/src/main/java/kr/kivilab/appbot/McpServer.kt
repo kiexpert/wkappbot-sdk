@@ -333,8 +333,20 @@ class McpServer : Service() {
                 return
             }
             if (method == "GET" && path == "/mcp") {
-                // Streamable HTTP permits HTTP 405 when GET SSE is not implemented.
-                respond(writer, 405, "", headers = mapOf("Allow" to "POST"))
+                if (!authorized) {
+                    respond(writer, 401, "", headers = challenge)
+                    return
+                }
+                // Streamable HTTP's server-to-client stream: it carries notifications/tools/list_changed (a client that reconnects
+                // after an app update re-lists its tools) and keepalives. No tool results travel on it.
+                val streamToken = presented!!
+                val streamSession = headers["mcp-session-id"]
+                if (streamSession != null) {
+                    val valid = runCatching { sessionIds.check(SessionLog.ownerKey(streamToken), streamSession) }.getOrNull()
+                    if (valid == null) { respond(writer, 503, McpSessionIds.UNAVAILABLE_BODY, "application/json"); return }
+                    if (!valid) { respond(writer, 404, McpSessionIds.NOT_FOUND_BODY, "application/json"); return }
+                }
+                handleNotificationStream(c, writer, streamToken, publicBase)
                 return
             }
             if (!requestLine.startsWith("POST /mcp ")) {
@@ -376,6 +388,28 @@ class McpServer : Service() {
         }
     }
 
+    /** GET /mcp: tells the client once that the tool list may have changed, then keeps the stream alive until the token stops being valid. */
+    private fun handleNotificationStream(c: Socket, writer: BufferedWriter, token: String, publicBase: String?) {
+        writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
+        writer.write("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n")
+        writer.flush()
+        var lastSentAtMs = System.currentTimeMillis()
+        try {
+            while (running && !c.isClosed) {
+                if (!ClientSessions.isValid(this, token) &&
+                    (publicBase == null || !ChatGptOAuth.isAccessValid(this, token, publicBase))) break
+                if (System.currentTimeMillis() - lastSentAtMs >= 25_000L) {
+                    writer.write(": keepalive\n\n")
+                    writer.flush()
+                    lastSentAtMs = System.currentTimeMillis()
+                }
+                Thread.sleep(500)
+            }
+        } catch (_: Exception) {
+            // The client went away: the stream just ends.
+        }
+    }
+
     /**
      * One SSE stream per AI session (step 3 of the Cloudflare free-tier relay spec): keeps the
      * socket open and pushes [McpServer.buildEventsJson] whenever it changes, but never more than
@@ -391,6 +425,7 @@ class McpServer : Service() {
         writer.flush()
         ClientSessions.recordActivity(this, token)
         var lastPayload: String? = null
+        var toolsAnnounced = false
         var lastSentAtMs = 0L
         val minPushIntervalMs = 1_000L
         val keepaliveIntervalMs = 45_000L
@@ -408,6 +443,12 @@ class McpServer : Service() {
                 val now = System.currentTimeMillis()
                 if (payload != lastPayload && now - lastSentAtMs >= minPushIntervalMs) {
                     writer.write("data: $payload\n\n")
+                    // After the first state event (readers of the stream take that one), tell the client the tool list may have changed
+                    // since it last listed (this is what a reconnect after an app update needs); sent once per stream.
+                    if (!toolsAnnounced) {
+                        writer.write("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n")
+                        toolsAnnounced = true
+                    }
                     writer.flush()
                     lastPayload = payload
                     lastSentAtMs = now
@@ -526,13 +567,15 @@ class McpServer : Service() {
                 result(id, JSONObject()
                     .put("protocolVersion", selected)
                     .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", DeviceChecks.appVersionName(applicationContext)))
-                    .put("capabilities", JSONObject().put("tools", JSONObject())))
+                    .put("capabilities", JSONObject().put("tools", JSONObject().put("listChanged", true))))
             }
             "ping" -> result(id, JSONObject())
             "tools/list" -> {
                 ClientSessions.recordActivity(this, token)
                 result(id, JSONObject().put("tools", toolList().let { if (localHeader != null) LocalAiTools.addTools(it) else it })
-                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json())))
+                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json())
+                        // changes with every app build: a client that cached an older list can see it is stale
+                        .put("wkappbot/toolsRevision", DeviceChecks.appVersionName(applicationContext))))
             }
             "tools/call" -> {
                 ClientSessions.recordActivity(this, token)
@@ -544,8 +587,9 @@ class McpServer : Service() {
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
                 val rawArgs = args.opt("args")
-                val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
-                    (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
+                // `ai ...` reaches the notification verbs with an argv array or one command string ("ai list")
+                val notificationArgv = if (name == "wkappbot_cli" && ((rawArgs is JSONArray &&
+                    (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) || rawArgs is String)) argvOf(rawArgs) else emptyList()
                 val ownerKey = SessionLog.ownerKey(token)
                 val sessionKey = verifiedSession?.let(LocalAiTools::journalId)
                 val opensBrowser = name == "browser_open" || notificationArgv.take(2) == listOf("cdp", "open") ||
@@ -824,8 +868,10 @@ class McpServer : Service() {
             // App launch changes Android state and must use the Android host that can verify
             // the resulting window. The JS core can return a terminal "unsupported" response.
             if (argv.take(2) == listOf("app", "launch")) {
-                if (argv.size != 3) return textResult("usage: app launch <package-or-label>", true)
-                return appLaunchCliResult(argv[2])
+                val offscreen = "--offscreen" in argv
+                val rest = argv.filter { it != "--offscreen" }
+                if (rest.size != 3) return textResult("usage: app launch <package-or-label> [--offscreen]", true)
+                return appLaunchCliResult(rest[2], offscreen)
             }
             if (argv == listOf("app", "list")) {
                 val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
@@ -964,12 +1010,12 @@ class McpServer : Service() {
 
     /** `packageName` when the token looks like one (has a dot), else `label` -- same heuristic for
      *  "app launch" and "exec". */
-    private fun appLaunchArg(target: String) =
-        JSONObject().put(if (target.contains('.')) "packageName" else "label", target)
+    private fun appLaunchArg(target: String, offscreen: Boolean = false) =
+        JSONObject().put(if (target.contains('.')) "packageName" else "label", target).apply { if (offscreen) put("offscreen", true) }
 
-    private fun appLaunchCliResult(target: String): JSONObject {
-        if (target.isBlank()) return textResult("usage: app launch <package-or-label> (or: exec <package-or-label>)", true)
-        val out = AppLaunchTools.call(applicationContext, "app_launch", appLaunchArg(target))!!
+    private fun appLaunchCliResult(target: String, offscreen: Boolean = false): JSONObject {
+        if (target.isBlank()) return textResult("usage: app launch <package-or-label> [--offscreen] (or: exec <package-or-label>)", true)
+        val out = AppLaunchTools.call(applicationContext, "app_launch", appLaunchArg(target, offscreen))!!
         return textResult(out, out.contains("\"ok\":false"))
     }
 
