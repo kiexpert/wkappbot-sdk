@@ -603,6 +603,14 @@ jobs:
 
       - name: Build signed release APK
         env:
+          # Public identifiers for the restricted GitHub App only. Keep this on the
+          # official signed Owner Git step; no key, client secret or token belongs here.
+          # Gradle already requires all four values when the owner explicitly enables it.
+          ORG_GRADLE_PROJECT_wkGitHubOwnerSignIn: ${{ vars.WK_GITHUB_OWNER_SIGN_IN }}
+          ORG_GRADLE_PROJECT_wkGitHubOwnerClientId: ${{ vars.WK_GITHUB_OWNER_CLIENT_ID }}
+          ORG_GRADLE_PROJECT_wkGitHubOwnerAppId: ${{ vars.WK_GITHUB_OWNER_APP_ID }}
+          ORG_GRADLE_PROJECT_wkGitHubOwnerInstallationId: ${{ vars.WK_GITHUB_OWNER_INSTALLATION_ID }}
+          ORG_GRADLE_PROJECT_wkGitHubOwnerRepositoryIds: ${{ vars.WK_GITHUB_OWNER_REPOSITORY_IDS }}
           ANDROID_RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           # Strictly increasing across every release, per the owner's auto-update spec -- see

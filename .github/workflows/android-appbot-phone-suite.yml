@@ -14,6 +14,10 @@ on:
       base_url:
         description: "the phone's public endpoint without /mcp"
         default: "https://wkappbot-mcp.kiexpert.workers.dev"
+      git_login_only:
+        description: "Request owner GitHub sign-in on this phone, without running other phone checks"
+        type: boolean
+        default: false
       skip_ad_wait:
         description: "seconds to wait for a REAL YouTube ad to be skipped (0 = skip that case); play a video with ads on the phone first"
         default: "0"
@@ -26,6 +30,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { persist-credentials: false }
+      - name: Verify fixed owner Git endpoint
+        if: inputs.git_login_only
+        env:
+          BASE: ${{ inputs.base_url }}
+        run: |
+          [ "$BASE" = 'https://wkappbot-mcp.kiexpert.workers.dev' ] || { echo 'Owner Git requires the fixed Device Bridge origin'; exit 1; }
       - name: Phone online
         env:
           BASE: ${{ inputs.base_url }}
@@ -44,6 +54,7 @@ jobs:
           umask 077
           printf '%s' "$code" > "$RUNNER_TEMP/pair-code"
       - name: Pair a fresh client and run the suite
+        if: ${{ !inputs.git_login_only }}
         env:
           APPBOT_BASE: ${{ inputs.base_url }}
           SKIP_AD_WAIT: ${{ inputs.skip_ad_wait }}
@@ -55,6 +66,57 @@ jobs:
           rm -f "$APPBOT_PAIRING_CODE_FILE"
           tok="$(cat "$APPBOT_TOKEN_FILE")"; echo "::add-mask::$tok"
           APPBOT_URL="$APPBOT_BASE/mcp" APPBOT_TOKEN="$tok" bash android-appbot/scripts/phone-suite.sh
+      - name: Pair and request owner GitHub login
+        if: inputs.git_login_only
+        env:
+          APPBOT_BASE: https://wkappbot-mcp.kiexpert.workers.dev
+        run: |
+          set -eu
+          export APPBOT_PAIRING_CODE_FILE="$RUNNER_TEMP/pair-code"
+          export APPBOT_TOKEN_FILE="$RUNNER_TEMP/phone-token"
+          python3 android-appbot/scripts/phone-pair.py
+          rm -f "$APPBOT_PAIRING_CODE_FILE"
+          python3 - <<'PY_OWNER_GIT'
+          import json, os, pathlib, sys, urllib.error, urllib.request
+          base = "https://wkappbot-mcp.kiexpert.workers.dev"
+          token = pathlib.Path(os.environ["APPBOT_TOKEN_FILE"]).read_text().strip()
+          if not token or "\n" in token or "\r" in token:
+              sys.exit("Git login probe: missing or malformed AppBot pairing credential")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          payload = {"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+              "name":"wkappbot_cli","arguments":{"args":["git","login"]}}}
+          req = urllib.request.Request(base + "/mcp", data=json.dumps(payload).encode(),
+              headers={"Authorization":"Bearer " + token,"Content-Type":"application/json",
+                       "Accept":"application/json, text/event-stream"}, method="POST")
+          try:
+              with urllib.request.build_opener(NoRedirect()).open(req, timeout=45) as reply:
+                  raw = reply.read(65537)
+                  if len(raw) > 65536:
+                      sys.exit("Git login probe: response too large")
+                  data = json.loads(raw)
+          except urllib.error.HTTPError as e:
+              sys.exit(f"Git login probe: MCP HTTP {e.code}")
+          except (OSError, ValueError):
+              sys.exit("Git login probe: invalid transport or response")
+          try:
+              if type(data) is not dict or data.get("id") != 1:
+                  raise ValueError()
+              result = data["result"]
+              status = json.loads(result["content"][0]["text"])
+              state = status["state"]
+          except (TypeError, KeyError, ValueError, IndexError):
+              sys.exit("Git login probe: no structured owner Git response")
+          if state == "credential_enrolled" and status.get("ok") is True and result.get("isError") is False:
+              print("credential_enrolled (no push verified)")
+          elif state == "owner_approval_required":
+              sys.exit("owner_approval_required: use the second tab on the Android phone")
+          elif state == "sign_in_unavailable":
+              sys.exit("sign_in_unavailable: signed APK has no GitHub App configuration")
+          else:
+              sys.exit("Git login probe: unexpected owner Git result")
+          PY_OWNER_GIT
       - name: Remove the code and the token files
         if: always()
         run: rm -f "$RUNNER_TEMP/phone-token" "$RUNNER_TEMP/pair-code"
