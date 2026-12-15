@@ -64,7 +64,9 @@
             </intent-filter>
         </activity>
 
+        <!-- Keep the in-memory GitHub device challenge alive across rotation, folding and DeX display changes. -->
         <activity android:name=".OwnerGitEnrollmentActivity" android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:label="Owner Git setup" />
 
         <!-- Hop to the system folder picker for the saf_grant tool; the debug variant exports it
