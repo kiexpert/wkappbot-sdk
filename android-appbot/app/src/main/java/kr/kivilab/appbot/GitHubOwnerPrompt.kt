@@ -39,7 +39,8 @@ internal object GitHubOwnerPrompt {
 
     fun openOwnerScreen(ctx: Context) {
         if (request.value == null) return
-        ctx.startActivity(Intent(ctx, OwnerGitEnrollmentActivity::class.java))
+        // Reuse the private enrollment task, not MainActivity’s task; relaunching MainActivity clears its child activities.
+        ctx.startActivity(Intent(ctx, OwnerGitEnrollmentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     private fun notifyOwner(ctx: Context): Boolean = runCatching {

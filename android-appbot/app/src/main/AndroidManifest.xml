@@ -64,8 +64,9 @@
             </intent-filter>
         </activity>
 
-        <!-- Keep the in-memory GitHub device challenge alive across rotation, folding and DeX display changes. -->
+        <!-- A separate private task survives relaunching the singleTask MainActivity while GitHub is open. -->
         <activity android:name=".OwnerGitEnrollmentActivity" android:exported="false"
+            android:launchMode="singleTask" android:taskAffinity="${applicationId}.ownerGitEnrollment"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:label="Owner Git setup" />
 
