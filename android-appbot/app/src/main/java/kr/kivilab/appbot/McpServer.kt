@@ -868,8 +868,10 @@ class McpServer : Service() {
             // App launch changes Android state and must use the Android host that can verify
             // the resulting window. The JS core can return a terminal "unsupported" response.
             if (argv.take(2) == listOf("app", "launch")) {
-                if (argv.size != 3) return textResult("usage: app launch <package-or-label>", true)
-                return appLaunchCliResult(argv[2])
+                val offscreen = "--offscreen" in argv
+                val rest = argv.filter { it != "--offscreen" }
+                if (rest.size != 3) return textResult("usage: app launch <package-or-label> [--offscreen]", true)
+                return appLaunchCliResult(rest[2], offscreen)
             }
             if (argv == listOf("app", "list")) {
                 val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
@@ -1008,12 +1010,12 @@ class McpServer : Service() {
 
     /** `packageName` when the token looks like one (has a dot), else `label` -- same heuristic for
      *  "app launch" and "exec". */
-    private fun appLaunchArg(target: String) =
-        JSONObject().put(if (target.contains('.')) "packageName" else "label", target)
+    private fun appLaunchArg(target: String, offscreen: Boolean = false) =
+        JSONObject().put(if (target.contains('.')) "packageName" else "label", target).apply { if (offscreen) put("offscreen", true) }
 
-    private fun appLaunchCliResult(target: String): JSONObject {
-        if (target.isBlank()) return textResult("usage: app launch <package-or-label> (or: exec <package-or-label>)", true)
-        val out = AppLaunchTools.call(applicationContext, "app_launch", appLaunchArg(target))!!
+    private fun appLaunchCliResult(target: String, offscreen: Boolean = false): JSONObject {
+        if (target.isBlank()) return textResult("usage: app launch <package-or-label> [--offscreen] (or: exec <package-or-label>)", true)
+        val out = AppLaunchTools.call(applicationContext, "app_launch", appLaunchArg(target, offscreen))!!
         return textResult(out, out.contains("\"ok\":false"))
     }
 

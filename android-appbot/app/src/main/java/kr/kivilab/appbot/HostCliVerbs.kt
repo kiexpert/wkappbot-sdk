@@ -9,7 +9,7 @@ internal object HostCliVerbs {
     val LINES: List<String> = listOf(
         "version",
         "a11y windows | ime status",
-        "app list | app launch <package-or-label> | exec <package-or-label>",
+        "app list | app launch <package-or-label> [--offscreen] | exec <package-or-label>",
         "browser open <url>|eval <js>|screenshot|type <selector> <text>|click <selector>|human <reason>",
         "cdp open <url> [--tab 0..9 | --new-tab] | " + CdpAdapter.USAGE.removePrefix("usage: "),
         "youtube skip",

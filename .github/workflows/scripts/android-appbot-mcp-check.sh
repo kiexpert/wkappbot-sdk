@@ -2422,6 +2422,36 @@ adb shell input keyevent KEYCODE_HOME; sleep 3
 mcp_tool a11y_snapshot '{"package":"com.android.settings"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="no_window", d' "a backgrounded app still answered its cached nodes instead of no_window"
 adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
 echo "PASS: ai verbs from a command string, real-screen bounds for taps, no_window for a backgrounded app, tools.listChanged advertised"
+# app_launch offscreen: any app on the off-screen virtual display, read there without covering the phone screen. Android either
+# accepts (the answer names displayId + windowId and a11y_snapshot reads it by package and displayId) or refuses with its own reason;
+# there is no main-screen fallback.
+# The launch path itself must work: AppBot's own app (same uid) opens on the virtual display, so a refusal here would be ours.
+OWN_OPEN="$(mcp_tool app_launch "{\"packageName\":\"$PKG\",\"offscreen\":true}")"
+echo "app_launch offscreen (own app) -> $(printf '%s' "$OWN_OPEN" | head -c 400)"
+printf '%s' "$OWN_OPEN" | llm_check '
+import json,sys
+d=json.load(sys.stdin)
+assert "SecurityException" not in json.dumps(d), d  # Android accepted the launch on the display
+assert "fallback" not in d, d
+if d["ok"]: assert d["offscreen"] is True and isinstance(d["displayId"],int) and d["displayId"]>0 and d["windows"], d
+else: assert d["error"]=="offscreen_refused" and d["detail"].startswith("launch accepted for display"), d  # accepted, window not exposed to the service' "AppBot's own app was not accepted on the off-screen virtual display"
+# Another app: Android accepts (then a window is listed and a11y_snapshot reads it by package and displayId) or refuses in its own words.
+OFF_OPEN="$(mcp_tool app_launch '{"packageName":"com.android.settings","offscreen":true}')"
+echo "app_launch offscreen -> $(printf '%s' "$OFF_OPEN" | head -c 400)"
+printf '%s' "$OFF_OPEN" | llm_check '
+import json,sys
+d=json.load(sys.stdin)
+if d["ok"]: assert d["offscreen"] is True and d["package"]=="com.android.settings" and d["displayId"]>0 and d["windows"], d
+else: assert d["error"]=="offscreen_refused" and (d["detail"].startswith("SecurityException") or d["detail"].startswith("launch accepted")), d
+assert "fallback" not in d, d' "app_launch offscreen answered neither a window list nor Android's own refusal"
+if printf '%s' "$OFF_OPEN" | grep -q '"ok":true'; then
+  OFF_ID="$(printf '%s' "$OFF_OPEN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["displayId"])')"
+  mcp_tool a11y_snapshot "{\"package\":\"com.android.settings\",\"displayId\":$OFF_ID}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings", d' "the off-screen window could not be read by package and displayId"
+fi
+CLI_OFF="$(mcp_tool wkappbot_cli '{"args":["app","launch","com.android.settings","--offscreen"]}')"
+printf '%s' "$CLI_OFF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert (d["ok"] and d["offscreen"]) or d["error"]=="offscreen_refused", d' "app launch --offscreen (CLI) did not answer like the tool"
+adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
+echo "PASS: app_launch offscreen (tool and CLI flag) opens any app on the virtual display or returns Android's refusal, with no main-screen fallback"
 # speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
 # answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text
 SPK="$(curl -s -m 100 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello from the phone","wait":true}}}' "$URL")"
