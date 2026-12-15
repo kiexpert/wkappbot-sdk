@@ -333,8 +333,20 @@ class McpServer : Service() {
                 return
             }
             if (method == "GET" && path == "/mcp") {
-                // Streamable HTTP permits HTTP 405 when GET SSE is not implemented.
-                respond(writer, 405, "", headers = mapOf("Allow" to "POST"))
+                if (!authorized) {
+                    respond(writer, 401, "", headers = challenge)
+                    return
+                }
+                // Streamable HTTP's server-to-client stream: it carries notifications/tools/list_changed (a client that reconnects
+                // after an app update re-lists its tools) and keepalives. No tool results travel on it.
+                val streamToken = presented!!
+                val streamSession = headers["mcp-session-id"]
+                if (streamSession != null) {
+                    val valid = runCatching { sessionIds.check(SessionLog.ownerKey(streamToken), streamSession) }.getOrNull()
+                    if (valid == null) { respond(writer, 503, McpSessionIds.UNAVAILABLE_BODY, "application/json"); return }
+                    if (!valid) { respond(writer, 404, McpSessionIds.NOT_FOUND_BODY, "application/json"); return }
+                }
+                handleNotificationStream(c, writer, streamToken, publicBase)
                 return
             }
             if (!requestLine.startsWith("POST /mcp ")) {
@@ -373,6 +385,28 @@ class McpServer : Service() {
                 publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = sessionForCall, localTransport = directLocal)
             val sessionHeaders = mintedSession?.let { mapOf("Mcp-Session-Id" to it) } ?: emptyMap()
             if (reply == null) respond(writer, 202, "", headers = sessionHeaders) else respond(writer, 200, reply.toString(), "application/json", sessionHeaders)
+        }
+    }
+
+    /** GET /mcp: tells the client once that the tool list may have changed, then keeps the stream alive until the token stops being valid. */
+    private fun handleNotificationStream(c: Socket, writer: BufferedWriter, token: String, publicBase: String?) {
+        writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
+        writer.write("data: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/tools/list_changed\"}\n\n")
+        writer.flush()
+        var lastSentAtMs = System.currentTimeMillis()
+        try {
+            while (running && !c.isClosed) {
+                if (!ClientSessions.isValid(this, token) &&
+                    (publicBase == null || !ChatGptOAuth.isAccessValid(this, token, publicBase))) break
+                if (System.currentTimeMillis() - lastSentAtMs >= 25_000L) {
+                    writer.write(": keepalive\n\n")
+                    writer.flush()
+                    lastSentAtMs = System.currentTimeMillis()
+                }
+                Thread.sleep(500)
+            }
+        } catch (_: Exception) {
+            // The client went away: the stream just ends.
         }
     }
 

@@ -2613,4 +2613,6 @@ INIT_CAPS="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type:
 printf '%s' "$INIT_CAPS" | llm_check 'import json,sys; d=json.load(sys.stdin)["result"]; assert d["capabilities"]["tools"].get("listChanged") is True, d' "initialize did not advertise tools.listChanged"
 curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' "$URL" | llm_check 'import json,sys; m=json.load(sys.stdin)["result"]["_meta"]; assert m.get("wkappbot/toolsRevision"), m' "tools/list has no toolsRevision"
 curl -s -N -m 6 -H "Authorization: Bearer $TOKEN" "$URL/events" 2>/dev/null | grep -q 'notifications/tools/list_changed' || { echo "FAIL: the events stream did not send notifications/tools/list_changed"; exit 1; }
-echo "PASS: initialize advertises tools.listChanged, the events stream sends notifications/tools/list_changed, and tools/list carries toolsRevision"
+curl -s -N -m 6 -H "Authorization: Bearer $TOKEN" -H 'Accept: text/event-stream' "$URL" 2>/dev/null | grep -q 'notifications/tools/list_changed' || { echo "FAIL: GET /mcp did not stream notifications/tools/list_changed"; exit 1; }
+[ "$(curl -s -o /dev/null -w '%{http_code}' -m 5 "$URL")" = "401" ] || { echo "FAIL: GET /mcp without a token must answer 401"; exit 1; }
+echo "PASS: initialize advertises tools.listChanged, GET /mcp and the events stream send notifications/tools/list_changed, and tools/list carries toolsRevision"
