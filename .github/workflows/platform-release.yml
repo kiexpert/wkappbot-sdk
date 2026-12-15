@@ -350,6 +350,34 @@ jobs:
           $v = (Get-Item bin/wkappbot.exe).VersionInfo
           Write-Host "wkappbot.exe FileVersion=$($v.FileVersion) ProductVersion=$($v.ProductVersion)"
           if (-not $v.FileVersion) { throw 'wkappbot.exe has no file version' }
+      - name: REQUIRED eye tick brings the AppBot eye up (also when only wkappbot-core.new.exe is on disk)
+        # Owner 2026-12-15: "check in QA that the AppBot eye comes up from the eye tick command line", and from the work PC:
+        # "with only the new exe the eye does not come up -- fill it, even by a copy". Through the launcher, as a user runs it.
+        shell: bash
+        run: |
+          set +e
+          up() { node -e 'process.exit(require("fs").readdirSync("\\\\.\\pipe\\").includes("WKAppBotCmdPipe") ? 0 : 1)'; }
+          stop() { taskkill //F //IM wkappbot-core.exe >/dev/null 2>&1; taskkill //F //IM wkappbot-core.new.exe >/dev/null 2>&1; for i in $(seq 1 20); do up || return 0; sleep 0.5; done; }
+          tick() {  # tick LABEL -> ok=yes|no|unknown
+            stop
+            if up; then echo "$1: an Eye is still up after stopping every core -- cannot judge"; ok=unknown; return; fi
+            node -e 'const fs=require("fs"),f=process.argv[1],fd=fs.openSync(f,"w");const r=require("child_process").spawnSync("bin/wkappbot.exe",["eye","tick"],{stdio:["ignore",fd,fd],timeout:60000});fs.closeSync(fd);if(r.error)fs.appendFileSync(f,"spawn error: "+r.error.message+"\n");process.exit(r.status===null?124:r.status)' "$RUNNER_TEMP/eye-tick.log"; rc=$?
+            echo "--- $1: wkappbot eye tick rc=$rc"; tr -d '\r' < "$RUNNER_TEMP/eye-tick.log" | head -12
+            ok=no; for i in $(seq 1 30); do if up; then ok=yes; echo "$1: Eye up ${i} s after eye tick"; break; fi; sleep 1; done
+            tasklist //FI "IMAGENAME eq wkappbot-core*" 2>&1 | tail -n +3
+          }
+          fail=""
+          tick canonical; [ "$ok" = yes ] || fail="the AppBot eye did not come up within 30 s of wkappbot eye tick (eye=$ok)"
+          stop
+          mv -f bin/wkappbot-core.exe bin/wkappbot-core.new.exe
+          tick newonly; filled=no; [ -f bin/wkappbot-core.exe ] && filled=yes
+          echo "newonly: wkappbot-core.exe filled=$filled"; ls -la bin | grep -i 'wkappbot-core'
+          if [ "$ok" != yes ] || [ $filled != yes ]; then fail="${fail:+$fail; }with only wkappbot-core.new.exe on disk eye tick did not fill wkappbot-core.exe and bring the Eye up (eye=$ok filled=$filled)"; fi
+          stop
+          [ -f bin/wkappbot-core.exe ] || mv -f bin/wkappbot-core.new.exe bin/wkappbot-core.exe
+          rm -f bin/wkappbot-core.new.exe
+          [ -z "$fail" ] || { echo "::error::FAIL $fail"; echo "CASE eye-tick-starts-eye FAIL"; exit 1; }
+          echo "CASE eye-tick-starts-eye PASS"
 
   checksums:
     name: SHA256SUMS

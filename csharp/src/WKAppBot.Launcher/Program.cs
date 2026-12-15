@@ -1322,6 +1322,10 @@ partial class Program
         var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
         var newExe = Path.Combine(dir, "wkappbot-core.new.exe");
         var curExe = Path.Combine(dir, "wkappbot-core.exe");
+        // Only the staged exe on disk (owner 2026-12-15): fill wkappbot-core.exe from it, so the Eye and every later command
+        // start from the canonical name instead of running the staged file.
+        if (!System.IO.File.Exists(curExe) && System.IO.File.Exists(newExe) && AppBotPipe.FillMissingFromNewExe(curExe))
+            Console.Error.WriteLine("[LAUNCHER] wkappbot-core.exe was missing -- filled from wkappbot-core.new.exe");
         // Only prefer .new.exe if it is actually newer than the current core.
         if (System.IO.File.Exists(newExe))
         {
