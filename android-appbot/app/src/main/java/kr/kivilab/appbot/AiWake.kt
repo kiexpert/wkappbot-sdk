@@ -12,11 +12,11 @@ internal data class WakeTarget(val app: String, val input: String, val send: Str
         private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
         private val ID = Regex("[A-Za-z0-9_.:/\\-]{1,128}")
         const val MAX_TEXT = 40
-        /** Null when any field is missing or malformed, or the app is AppBot itself. */
+        /** Null when any field is missing or malformed (format only). */
         fun parse(app: String?, input: String?, send: String?, text: String?, own: String): WakeTarget? {
             if (app == null || input == null || send == null || text == null) return null
             val phrase = text.trim()
-            if (!app.matches(PACKAGE) || app.length > 250 || app == own) return null
+            if (!app.matches(PACKAGE) || app.length > 250) return null
             if (!input.matches(ID) || !send.matches(ID)) return null
             if (phrase.length !in 1..MAX_TEXT || phrase.any { it.isISOControl() }) return null
             return WakeTarget(app, input, send, phrase)

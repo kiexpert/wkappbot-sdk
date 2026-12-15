@@ -120,7 +120,6 @@ print("PASS: a named caller without a session gets its own recipient")
 # The phrase is the recipient's own text; a bad or partial target is refused, and AppBot's own app is never a target.
 WAKE = dict(wakeApp="com.anthropic.aibo", wakeInput="wake_input_fixture", wakeSend="wake_send_fixture", wakeText="wake-fixture-phrase")
 assert tool(B, "ai_recv", timeoutMs=0, name="smoke-wake", wakeApp=WAKE["wakeApp"])["error"] == "invalid_wake_target"
-assert tool(B, "ai_recv", timeoutMs=0, name="smoke-wake", **{**WAKE, "wakeApp": "kr.kivilab.appbot.debug"})["error"] == "invalid_wake_target"  # AppBot itself is never a target
 assert tool(B, "ai_recv", timeoutMs=0, name="smoke-wake", **{**WAKE, "wakeText": "two\nlines"})["error"] == "invalid_wake_target"
 assert tool(B, "ai_recv", timeoutMs=0, name="smoke-wake", **WAKE)["ok"]
 woken = [p for p in tool(A, "ai_list")["recipients"] if " · smoke-wake (" in p["name"]]

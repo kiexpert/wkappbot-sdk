@@ -12,7 +12,7 @@ class AiWakeTest {
         assertEquals(WakeTarget("com.anthropic.aibo", "input_box", "send_btn", "지능수신 확인"), target())
         assertNull(target(app = null))
         assertNull(target(text = null))
-        assertNull(target(app = own))
+        assertNotNull(target(app = own)) // no refusal rule beyond format
         assertNull(target(app = "not a package"))
         assertNotNull(target(app = "com.android.settings")) // no package allow list: any app can be a target
         assertNull(target(input = "bad id with spaces"))
