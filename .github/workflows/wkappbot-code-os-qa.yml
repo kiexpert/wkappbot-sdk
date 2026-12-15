@@ -276,7 +276,10 @@ jobs:
           echo "wkappbot: $(command -v wkappbot || echo MISSING)"; wkappbot --version 2>&1 | tr -d '\r' | grep -m1 -E '^wkappbot v'
           stop
           if up; then echo "an Eye is still up after stopping every core -- cannot judge"; echo "unknown" > "$RUNNER_TEMP/eye.txt"; exit 1; fi
-          out="$(timeout 60 wkappbot eye tick 2>&1)"; rc=$?
+          # node, not GNU timeout (stock macOS has none): run the tick with a 60 s limit and print its own exit code and output.
+          # Output goes to a file, not a pipe, so an Eye that keeps the tick's handles cannot hold the step open.
+          node -e 'const fs=require("fs"),f=process.argv[1],fd=fs.openSync(f,"w");const r=require("child_process").spawnSync("wkappbot",["eye","tick"],{stdio:["ignore",fd,fd],timeout:60000,shell:process.platform==="win32"});fs.closeSync(fd);if(r.error)fs.appendFileSync(f,"spawn error: "+r.error.message+"\n");process.exit(r.status===null?124:r.status)' "$RUNNER_TEMP/eye-tick.log"; rc=$?
+          out="$(cat "$RUNNER_TEMP/eye-tick.log" 2>/dev/null)"
           echo "--- wkappbot eye tick rc=$rc"; printf '%s\n' "$out" | tr -d '\r' | head -12
           ok=no; for i in $(seq 1 30); do if up; then ok=yes; echo "Eye up ${i} s after eye tick"; break; fi; sleep 1; done
           if [ $win = 1 ]; then tasklist //FI "IMAGENAME eq wkappbot-core.exe" 2>&1 | tail -n +3; else wkappbot eye status 2>&1 | head -3; fi
