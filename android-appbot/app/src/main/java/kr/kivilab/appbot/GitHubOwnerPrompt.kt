@@ -21,10 +21,24 @@ internal object GitHubOwnerPrompt {
     private val state = MutableStateFlow<Long?>(null)
     val request = state.asStateFlow()
     private var generation = 0L
+    internal enum class Phase(val wire: String) {
+        OWNER_APPROVAL_REQUIRED("owner_approval_required"),
+        GITHUB_VERIFICATION_PENDING("github_verification_pending"),
+        REPOSITORY_SELECTION_REQUIRED("repository_selection_required"),
+        SAVING("saving")
+    }
+    private var phase = Phase.OWNER_APPROVAL_REQUIRED
+
+    @Synchronized fun status(): String = if (state.value == null) "not_enrolled" else phase.wire
+
+    @Synchronized fun setPhase(expected: Long?, next: Phase) {
+        if (expected != null && state.value == expected) phase = next
+    }
 
     @Synchronized fun requestOwner(ctx: Context) {
         if (state.value != null) return // bounded, do not spam repeated MCP calls
         val id = ++generation
+        phase = Phase.OWNER_APPROVAL_REQUIRED
         state.value = id
         val app = ctx.applicationContext
         main.postDelayed({ clear(app, id) }, TIMEOUT_MS)
