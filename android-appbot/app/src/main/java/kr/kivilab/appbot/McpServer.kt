@@ -388,6 +388,7 @@ class McpServer : Service() {
      */
     private fun handleSse(c: Socket, writer: BufferedWriter, token: String, publicBase: String?, session: String?) {
         writer.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n")
+        writer.flush()
         ClientSessions.recordActivity(this, token)
         var lastPayload: String? = null
         var lastSentAtMs = 0L
