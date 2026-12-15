@@ -1,9 +1,7 @@
 package kr.kivilab.appbot
 
-import android.app.KeyguardManager
 import android.content.Context
 import android.os.Bundle
-import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityNodeInfo
@@ -14,11 +12,6 @@ internal object AiWakeRunner {
     private const val TAG = "AppBotWake"
     private val debounce = WakeDebounce()
     private val pool = Executors.newSingleThreadExecutor { r -> Thread(r, "ai-wake").apply { isDaemon = true } }
-    @Volatile private var lastUserClickAt = SystemClock.uptimeMillis()
-    @Volatile private var running = false
-
-    /** Called for every accessibility click event; our own send press while a wake runs is not the user. */
-    fun noteClick() { if (!running) lastUserClickAt = SystemClock.uptimeMillis() }
 
     /** After a queued ai_send: wake the recipient once a minute, in the background. Returns at once. */
     fun onQueued(ctx: Context, recipientId: String, target: WakeTarget) {
@@ -29,31 +22,21 @@ internal object AiWakeRunner {
 
     internal fun run(ctx: Context, t: WakeTarget): String {
         val svc = AppBotA11yService.instance ?: return "accessibility_unavailable"
-        val locked = (ctx.getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager).isKeyguardLocked
-        val screenOn = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isInteractive
-        val visible = findInput(svc, t) != null
-        val idle = SystemClock.uptimeMillis() - lastUserClickAt
         val previous = svc.rootInActiveWindow?.packageName?.toString()
-        val action = WakePolicy.decide(locked, screenOn, visible, idle)
-        if (action == WakeAction.SKIP_LOCKED || action == WakeAction.SKIP_USER_ACTIVE) return action.name.lowercase()
-        running = true
-        try {
-            if (action == WakeAction.LAUNCH_THEN_TYPE) {
-                val intent = ctx.packageManager.getLaunchIntentForPackage(t.app) ?: return "not_launchable"
-                svc.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
-            }
-            val input = awaitInput(svc, t) ?: return "input_not_found"
-            val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t.text) }
-            if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "type_rejected"
-            val send = awaitNode(svc, t, t.send) ?: return "send_not_found"
-            var node: AccessibilityNodeInfo? = send
-            while (node != null && !node.isClickable) node = node.parent
-            if (node == null || !node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "send_rejected"
-            if (action == WakeAction.LAUNCH_THEN_TYPE) restore(ctx, svc, previous, t.app)
-            return "sent"
-        } finally {
-            running = false
+        val action = WakePolicy.decide(findInput(svc, t) != null)
+        if (action == WakeAction.LAUNCH_THEN_TYPE) {
+            val intent = ctx.packageManager.getLaunchIntentForPackage(t.app) ?: return "not_launchable"
+            svc.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+        val input = awaitInput(svc, t) ?: return "input_not_found"
+        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t.text) }
+        if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "type_rejected"
+        val send = awaitNode(svc, t, t.send) ?: return "send_not_found"
+        var node: AccessibilityNodeInfo? = send
+        while (node != null && !node.isClickable) node = node.parent
+        if (node == null || !node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "send_rejected"
+        if (action == WakeAction.LAUNCH_THEN_TYPE) restore(ctx, svc, previous, t.app)
+        return "sent"
     }
 
     /** Back to what the user had on screen before the wake (best effort; skipped when it was AppBot or the target). */

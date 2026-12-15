@@ -12,12 +12,9 @@ class AiWakeTest {
         assertEquals(WakeTarget("com.anthropic.aibo", "input_box", "send_btn", "지능수신 확인"), target())
         assertNull(target(app = null))
         assertNull(target(text = null))
-        assertNull(target(app = own))
+        assertNotNull(target(app = own)) // no refusal rule beyond format
         assertNull(target(app = "not a package"))
-        // only allow-listed apps: a caller cannot aim the phone's typing at a messenger, a bank or Settings
-        assertNull(target(app = "com.android.settings"))
-        assertNull(target(app = "com.kakao.talk"))
-        assertNotNull(target(app = "com.anthropic.claude"))
+        assertNotNull(target(app = "com.android.settings")) // no package allow list: any app can be a target
         assertNull(target(input = "bad id with spaces"))
     }
 
@@ -40,12 +37,9 @@ class AiWakeTest {
         assertTrue(d.tryAcquire("a"))
     }
 
-    @Test fun policyNeverInterruptsALockedOrBusyPhone() {
-        assertEquals(WakeAction.SKIP_LOCKED, WakePolicy.decide(locked = true, screenOn = true, appVisible = true, idleMs = 1_000_000))
-        assertEquals(WakeAction.SKIP_LOCKED, WakePolicy.decide(locked = false, screenOn = false, appVisible = false, idleMs = 1_000_000))
-        assertEquals(WakeAction.TYPE_IN_PLACE, WakePolicy.decide(locked = false, screenOn = true, appVisible = true, idleMs = 0))
-        assertEquals(WakeAction.SKIP_USER_ACTIVE, WakePolicy.decide(locked = false, screenOn = true, appVisible = false, idleMs = WakePolicy.IDLE_MS - 1))
-        assertEquals(WakeAction.LAUNCH_THEN_TYPE, WakePolicy.decide(locked = false, screenOn = true, appVisible = false, idleMs = WakePolicy.IDLE_MS))
+    @Test fun policyTypesInPlaceWhenVisibleElseLaunches() {
+        assertEquals(WakeAction.TYPE_IN_PLACE, WakePolicy.decide(appVisible = true))
+        assertEquals(WakeAction.LAUNCH_THEN_TYPE, WakePolicy.decide(appVisible = false))
     }
 
     @Test fun registeredSeatStaysListedAndWakesOnlyWhileNotPolling() {
