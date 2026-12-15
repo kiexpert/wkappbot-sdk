@@ -1680,7 +1680,13 @@ SUG="$(cli suggest "cli proof: a phone suggestion")"
 printf '%s' "$SUG" | grep -q 'suggestion 1 added' || { echo "FAIL: suggest did not add: $SUG"; exit 1; }
 cli suggest list | grep -qF '1. [' || { echo "FAIL: suggest list does not show the suggestion"; exit 1; }
 adb shell cat /sdcard/Documents/wkappbot.hq/suggestions.jsonl | python3 -c 'import json,sys; r=[json.loads(l) for l in sys.stdin if l.strip()]; assert len(r)==1 and r[0]["from"]=="android" and r[0]["status"]=="pending" and r[0]["text"]=="cli proof: a phone suggestion", r'
-cli git status | grep -q 'answered by the app' || { echo "FAIL: git without a phone verb must name the phone git verbs"; exit 1; }
+# A local emulator bearer does not have the paired owner Git OAuth context.
+GIT_STATUS="$(cli git status)"
+printf '%s' "$GIT_STATUS" | grep -qxF 'Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection' || {
+  echo "FAIL: git status on an unpaired bearer did not report the owner connection requirement: $GIT_STATUS"
+  exit 1
+}
+echo "PASS: git status routes to the phone owner Git handler and refuses the unpaired bearer"
 echo "PASS: wkappbot_cli help, file list|read|write|glob|grep, suggest and app list answer on the phone"
 # saf_read pages: a file bigger than one 256 KiB read comes back whole through offset/length (odd lengths hit the middle of Korean characters).
 python3 -c '
