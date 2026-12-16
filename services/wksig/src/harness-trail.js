@@ -175,18 +175,29 @@ export function gate(io, input, review) {
         const row = rows[k];
         if (!row || typeof row !== "object") continue;
         if (typeof row.timestamp === "string" && row.timestamp) ts = row.timestamp;
-        const uses = toolUses(row);
-        // the incoming call the gate already judged: its own recorded tool_use row is skipped once (its result row is kept)
-        if (uses.length && uses.every(b => skip.indexOf(String(b.id)) >= 0)) { uses.forEach(b => skip.splice(skip.indexOf(String(b.id)), 1)); continue; }
-        if (typeof row.uuid === "string" && row.uuid) { if (seen.indexOf("u:" + row.uuid) >= 0) continue; seen.push("u:" + row.uuid); }
-        if (uses.length) {
-          const keys = uses.map(callKey);
-          if (keys.every(x => x && seen.indexOf("t:" + x) >= 0)) { uses.forEach(b => dropped.push(String(b.id))); continue; }
-          keys.forEach(x => { if (x) seen.push("t:" + x); });
+        // An exported row can contain both already-judged and new calls. Deduplicate per
+        // block instead of the whole row, preserving assistant text and genuinely new calls.
+        if (typeof row.uuid === "string" && row.uuid) {
+          const uuidKey = results(row).length ? "r:" + JSON.stringify([id, row.uuid]) : "u:" + row.uuid;
+          if (seen.indexOf(uuidKey) >= 0) continue;
+          seen.push(uuidKey);
         }
-        const res = results(row);
-        if (res.length && res.every(b => dropped.indexOf(String(b.tool_use_id)) >= 0)) continue;
-        picked.push({ stream: id, row, ts, n: n++ });
+        const blocks = content(row);
+        const filtered = blocks.filter(b => {
+          if (!b) return false;
+          if (b.type === "tool_result") return dropped.indexOf(String(b.tool_use_id)) < 0;
+          if (b.type !== "tool_use") return true;
+          const ix = skip.indexOf(String(b.id));
+          if (ix >= 0) { skip.splice(ix, 1); return false; }
+          const key = callKey(b);
+          if (key && seen.indexOf("t:" + key) >= 0) { dropped.push(String(b.id)); return false; }
+          if (key) seen.push("t:" + key);
+          return true;
+        });
+        if (blocks.length && !filtered.length) continue;
+        const record = filtered.length === blocks.length ? row :
+          Object.assign({}, row, { message: Object.assign({}, row.message, { content: filtered }) });
+        picked.push({ stream: id, row: record, ts, n: n++ });
       }
       state.gated[id] = skip;
       state.dropped[id] = dropped.slice(-MAX_DROPPED);
@@ -201,7 +212,8 @@ export function gate(io, input, review) {
       return null;
     }
     if (cur && cur.claudeToolUseId) seen.push("t:" + String(cur.claudeToolUseId));
-    const answer = review({ rows: picked.map(p => p.row), current: cur ? { id: cur.id, name: cur.name, input: cur.input } : null, mode,
+    const answer = review({ rows: picked.map(p => p.row), rowStreams: picked.map(p => p.stream),
+      current: cur ? { id: String(cur.id), name: cur.name, input: cur.input, stream: cur.stream, recorded: cur.recorded } : null, mode,
       debt: state.debt, ruleTexts: i.ruleTexts, platform: i.platform });
     const debtAfter = mode === "block" ? answer.debt : state.debt; // warn mode leaves a saved debt as it is
     // walk the new rows through the open turn; a person's message closes the turn before it

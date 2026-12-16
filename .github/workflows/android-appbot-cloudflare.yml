@@ -32,6 +32,7 @@ jobs:
           node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/gateway-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/skills-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/skill-journal-routing-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/seat-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/relay-oauth-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-test.mjs

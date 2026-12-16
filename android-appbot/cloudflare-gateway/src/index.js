@@ -1,7 +1,7 @@
 
 import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-vault.js";
 import { summarizePortalTree, portalAddressTarget } from "./portal-summary.js";
-import { skillsHttp, interceptMcpSkill } from "./skills.js";
+import { skillsHttp } from "./skills.js";
 import { handleSeatToken, seatGate } from "./seat.js";
 import { relayHandle, relayMetadata, relayPhoneToken, revokeGrant, isRelayClient, isClaudeCallback } from "./relay-oauth.js";
 
@@ -85,8 +85,7 @@ async function bridgeRequest(request, env, url) {
   if (size > MAX_BODY) return new Response("Request too large", { status: 413 });
   const body = request.method === "POST" ? await request.text() : "";
   if (enc.encode(body).length > MAX_BODY) return new Response("Request too large", { status: 413 });
-  // Skill search/read/list never needs the phone; answer when a bearer is present
-  // (unauthenticated clients still get the 401 that starts OAuth discovery).
+  // The public offline catalog is /skills/mcp. Calls on /mcp share the authenticated phone journal.
   // A cloud session proxy may replace Authorization for this host with its own connector
   // credential; X-AppBot-Authorization carries the same bearer past it. The phone still
   // validates the token, so this adds no new way in.
@@ -118,10 +117,6 @@ async function bridgeRequest(request, env, url) {
     if (!relayGrant) return new Response("", { status: 401, headers: { "Cache-Control": "no-store",
       "WWW-Authenticate": 'Bearer resource_metadata="' + BASE + '/.well-known/oauth-protected-resource", scope="appbot:control"' } });
     auth = "Bearer " + relayGrant.phone;
-  }
-  if (url.pathname === "/mcp" && request.method === "POST" && auth) {
-    const local = await interceptMcpSkill(body, env);
-    if (local) return local;
   }
   const headers = {};
   for (const name of ["authorization", "content-type", "accept",

@@ -13,7 +13,7 @@ const ts = () => "2026-12-14T10:00:" + String(clock++).padStart(2, "0") + ".000Z
 const user = text => ({ type: "user", uuid: "q" + clock, timestamp: ts(), message: { role: "user", content: text } });
 const say = text => ({ type: "assistant", uuid: "s" + clock, timestamp: ts(), message: { role: "assistant", content: [{ type: "text", text }] } });
 const use = (id, name, input, extra) => ({ type: "assistant", uuid: "c" + id, timestamp: ts(), message: { role: "assistant", content: [Object.assign({ type: "tool_use", id, name, input }, extra || {})] } });
-const res = (id, isError) => ({ type: "user", uuid: "r" + id, timestamp: ts(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: "ok" }], is_error: !!isError }] } });
+const res = (id, isError) => ({ type: "user", uuid: "r" + id, timestamp: ts(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: "ok" }], is_error: isError }] } });
 
 // A fake host: streams of rows (append-only, as hippo files grow), a cursor = rows already read, one state slot. It never writes a record.
 function fakeIo(streams) {
@@ -71,8 +71,11 @@ test("block mode: a refusal names guard skills and every call stays refused unti
   assert.equal(r.block, true); assert.match(r.text, /Owed: harness-guard-exemption-ladder-spec \(not read, not liked\)/);
   r = gate(io, { current: cur("3", "Bash", { command: "wkappbot skill read harness-guard-exemption-ladder-spec" }), mode: "block" }, review);
   assert.equal(r.block, false);
+  s.appbot = [res("3", false)];
   r = gate(io, { current: cur("4", "Bash", { command: "wkappbot skill edit harness-guard-exemption-ladder-spec --like 'x' --why 'a b c d e f'" }), mode: "block" }, review);
-  assert.equal(r.block, false); assert.equal(r.debt, null);
+  assert.equal(r.block, false);
+  s.appbot.push(res("4", false));
+  assert.equal(gate(io, { current: null, mode: "block" }, review).debt, null);
   assert.equal(gate(io, { current: cur("5", "a11y_tap", {}), mode: "block" }, review).block, false);
 });
 
@@ -155,6 +158,102 @@ test("the signed core embeds this module and core.review answers exactly like ga
   // a failing host op inside the core fails open: an empty answer
   ctx.host.call = () => JSON.stringify({ text: "no", isError: true });
   assert.equal(ctx.__core.review(JSON.stringify(input)), "{}");
+});
+
+const study = "harness-guard-exemption-ladder-spec";
+const reading = "wkappbot skill read " + study;
+const liking = "wkappbot skill edit " + study + " --like 'x' --why 'a b c d e f'";
+const noWork = id => cur(id, "a11y_tap", {});
+const pastViolation = () => use("toolu_late", "Bash", { command: "cd /fixture && printf QA" });
+const attempt = (id, command, stream = "appbot") => cur(id, "Bash", { command }, stream);
+const blocking = (io, current) => gate(io, { current, mode: "block" }, review);
+
+test("a late past violation stops the next side effect; replay of the same call does not mint it twice", () => {
+  const s = { appbot: [], imported: [] }, io = fakeIo(s);
+  let ran = 0;
+  function dispatch(id) { if (!blocking(io, noWork(id)).block) ran++; }
+  dispatch("safe-before");
+  s.imported.push(pastViolation());
+  dispatch("late-block");
+  assert.equal(ran, 1);
+  s.appbot.push(use("localcopy", "Bash", { command: "cd /fixture && printf QA" }, { claudeToolUseId: "toolu_late" }));
+  const duplicate = blocking(io, noWork("duplicate"));
+  assert.equal(duplicate.block, true);
+  assert.equal(duplicate.matched, 0);
+  assert.equal(duplicate.debt.messages.length, 1);
+});
+
+test("missing, malformed, failed and foreign-stream results do not pay; explicit success survives restart", () => {
+  const s = { appbot: [pastViolation()], unrelated: [] }, io = fakeIo(s);
+  assert.equal(blocking(io, noWork("protected")).block, true);
+  assert.equal(blocking(io, attempt("r1", reading)).block, false);
+  s.appbot.push(res("r1"));                       // missing boolean, not proof
+  s.unrelated.push(res("r1", false));             // same RPC id, other source
+  assert.equal(blocking(io, noWork("still")).debt.skills[0].read, false);
+  s.appbot.push({ ...res("r1", true), uuid: "r1-confirmed-fail" });                 // a real failure
+  assert.equal(blocking(io, noWork("failed")).debt.skills[0].read, false);
+  assert.equal(blocking(io, attempt("r2", reading)).block, false);
+  const restarted = fakeIo(s);
+  restarted.state = JSON.parse(JSON.stringify(io.state));
+  s.appbot.push(res("r2", false));
+  const read = blocking(restarted, noWork("read-only"));
+  assert.equal(read.debt.skills[0].read, true);
+  assert.equal(read.block, true);
+  assert.equal(blocking(restarted, attempt("l2", liking)).block, false);
+  s.appbot.push(res("l2", true));                 // e.g. public catalog is read-only
+  assert.equal(blocking(restarted, noWork("like-failed")).debt.skills[0].liked, false);
+  assert.equal(blocking(restarted, attempt("l3", liking)).block, false);
+  s.appbot.push(res("l3", false));
+  assert.equal(blocking(restarted, noWork("after")).block, false);
+});
+
+test("mixed duplicate and new calls do not re-judge the duplicate", () => {
+  const p = pastViolation(), s = { a: [p], b: [] }, io = fakeIo(s);
+  assert.equal(blocking(io, noWork("first")).matched, 1);
+  const q = use("toolu_new", "Monitor", {});
+  q.message.content.unshift(p.message.content[0]);
+  s.b.push(q);
+  const r = blocking(io, noWork("second"));
+  assert.equal(r.matched, 1);
+  assert.match(r.text, /Monitor/);
+});
+
+test("remediation state is bounded during a flood of unanswered calls", () => {
+  const io = fakeIo({ appbot: [pastViolation()] });
+  assert.equal(blocking(io, noWork("init")).block, true);
+  for (let n = 0; n < 1100; n++) assert.equal(blocking(io, attempt("f" + n, reading)).block, false);
+  assert.equal(io.state.debt.pending.length, 64);
+  assert.equal(io.state.debt.pending[0].id, "f1036");
+  assert.equal(io.state.debt.skills[0].read, false);
+});
+
+test("a separate session never inherits another session's debt or payment", () => {
+  const owner = fakeIo({ appbot: [pastViolation()] }), peer = fakeIo({ appbot: [] });
+  assert.equal(blocking(owner, noWork("same-id")).block, true);
+  assert.equal(blocking(peer, noWork("same-id")).block, false);
+  assert.equal(blocking(owner, noWork("again")).block, true);
+});
+
+test("native Codex cmd and AppBot argv both settle only the exact recorded --like", () => {
+  const s = { appbot: [pastViolation()] }, io = fakeIo(s);
+  assert.equal(blocking(io, noWork("arm")).block, true);
+  assert.equal(blocking(io, cur("nr", "functions.exec_command", { cmd: reading })).block, false);
+  s.appbot.push(res("nr", false));
+  assert.equal(blocking(io, noWork("read-confirmed")).debt.skills[0].read, true);
+  const prose = cur("prose", "wkappbot_cli", { args: ["skill","edit",study,"--why","quoted --like words"] });
+  assert.equal(blocking(io, prose).block, false);
+  s.appbot.push(res("prose", false));
+  assert.equal(blocking(io, noWork("prose-not-like")).debt.skills[0].liked, false);
+  const chain = cur("chain", "functions.exec_command", { cmd: liking + " && printf unrelated" });
+  assert.equal(blocking(io, chain).block, true);
+  const native = cur("nl", "functions.shell_command", { command: liking });
+  assert.equal(blocking(io, native).block, false);
+  s.appbot.push(res("nl", true));
+  assert.equal(blocking(io, noWork("native-failed")).block, true);
+  const argv = cur("al", "wkappbot_cli", { args: ["skill","edit",study,"--like","a fragment with spaces","--why","a reason"] });
+  assert.equal(blocking(io, argv).block, false);
+  s.appbot.push(res("al", false));
+  assert.equal(blocking(io, noWork("argv-confirmed")).block, false);
 });
 
 console.log(`RESULT trail ${count}/${count}`);
