@@ -65,6 +65,20 @@ class AiMailboxTest {
         assertNotEquals(before, peer("alice"))
     }
 
+    @Test fun idleSubscriberStaysListedUntilRetainEnds() {
+        peer("default", "기본")
+        box.receive("default", "s1", "기본 · dot")
+        val dot = box.peers().single { it.name.startsWith("기본 · dot") }.id
+        now += 10 * 60_000L
+        box.seen("default", "기본")
+        val idle = box.peers().single { it.id == dot }
+        assertFalse(idle.listening)
+        assertEquals("queued", box.send(null, dot, "later", "k").state)
+        now += AiMailbox.RETAIN_MS
+        box.seen("default", "기본")
+        assertTrue(box.peers().none { it.id == dot })
+    }
+
     @Test fun duplicateLabelsAndRevocationDoNotCrossDeliver() {
         val first = peer("alice", "AI")
         box.seen("bob", "AI")
