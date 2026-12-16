@@ -57,8 +57,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun peers(): List<Peer> {
         val now = clock()
         val listening = seats.values.filter { it.receiveUntil > now }.map { it.owner }.toSet()
-        // Every seat seen within the retain window stays listed (canReceive false once its lease ends), so an idle AI stays visible.
-        return seats.values.filter { now - it.seen < RETAIN_MS }.map {
+        // A seat with a wake target stays listed after it stops polling: it can be reached by typing into its app.
+        return seats.values.filter { now - it.seen < PEER_MS || (it.wake != null && now - it.seen < RETAIN_MS) }.map {
             // A pairing seat is fetched by any receiver on that pairing, so any live lease there counts.
             val ready = if (it.session == null) it.owner in listening else it.receiveUntil > now
             Peer(it.id, it.name, ready, it.wake != null)
@@ -197,6 +197,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         /** Long-poll cap: the remote Device Bridge reads each loopback reply with a 20 s timeout. */
         const val MAX_WAIT_MS = 15_000L
         private const val WAIT_SLICE_MS = 1_000L
+        private const val PEER_MS = 300_000L
         private const val MAX_SUBSCRIBERS = 64
 
         /** Display name only, never identity. The id prefix tells same-named subscribers apart. */
