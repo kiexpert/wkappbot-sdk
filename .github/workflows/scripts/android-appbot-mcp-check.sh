@@ -1363,7 +1363,7 @@ echo "PASS: exact newer APK reached Android's owner confirmation via MCP; no ins
 fi
 adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
 sleep 2
-dismiss_anr_and_relaunch
+# The installer is the desired foreground window here; do not relaunch AppBot.
 
 # Prove a system-owned installer is focused, not a Settings label that merely says "install".
 system_installer_focused() {
@@ -1371,7 +1371,11 @@ system_installer_focused() {
 }
 FOUND_INSTALL_SCREEN=""
 for i in $(seq 1 20); do
-  H="$(curl -s http://127.0.0.1:8765/health)"
+  if ! H="$(curl -fsS --max-time 3 http://127.0.0.1:8765/health 2>&1)"; then
+    echo "update check ($i/20): local health not ready: $H"
+    sleep 1
+    continue
+  fi
   LATEST="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("latestVersionCode",""))' 2>/dev/null || true)"
   ERR="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("lastError",""))' 2>/dev/null || true)"
   echo "update check ($i/20): latestVersionCode=$LATEST lastError=$ERR"
@@ -1383,7 +1387,7 @@ for i in $(seq 1 20); do
   fi
   sleep 1
 done
-[ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; cat ui_update.xml 2>/dev/null; exit 1; }
+[ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; echo "final focus: $(top_focus_line)"; cat ui_update.xml 2>/dev/null || true; exit 1; }
 echo "PASS: auto-update detected the fake N+1 release (versionCode 999999) and the installer intent fired (system install-confirmation screen appeared)"
 
 # Leave Android's existing install confirmation without accepting or canceling it.
