@@ -76,7 +76,11 @@ internal object PublicSdkActions {
     }
 
     private fun getRun(id: Long): Pair<Int, JSONObject?> {
-        val connection = URL("https://api.github.com/repos/$REPO/actions/runs/$id").openConnection() as HttpsURLConnection
+        return getJson("/repos/$REPO/actions/runs/$id", 128 * 1024)
+    }
+
+    internal fun getJson(path: String, maxBytes: Int, allowArray: Boolean = false): Pair<Int, JSONObject?> {
+        val connection = URL("https://api.github.com$path").openConnection() as HttpsURLConnection
         return try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
@@ -96,12 +100,13 @@ internal object PublicSdkActions {
                     if ((System.nanoTime() - started) / 1_000_000 >= 2500) throw java.io.IOException("body deadline")
                     val count = input.read(buffer)
                     if (count < 0) break
-                    if (out.size() + count > 128 * 1024) throw java.io.IOException("body limit")
+                    if (out.size() + count > maxBytes) throw java.io.IOException("body limit")
                     out.write(buffer, 0, count)
                 }
                 out.toString("UTF-8")
             }
-            code to JSONObject(body)
+            code to if (allowArray && body.trimStart().startsWith("["))
+                JSONObject().put("_items", org.json.JSONArray(body)) else JSONObject(body)
         } finally {
             connection.disconnect()
         }

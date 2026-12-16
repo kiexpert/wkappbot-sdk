@@ -619,7 +619,7 @@ class McpServer : Service() {
             }
             arr.put(inventory).put(windowTree)
             // APK update tools are host-owned; signed JS bundles cannot shadow them.
-            (updateTools() + AppSettingsTools.schemas()).forEach { arr.put(it) }
+            (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
@@ -641,7 +641,7 @@ class McpServer : Service() {
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
-            .also { arr -> (updateTools() + AppSettingsTools.schemas()).forEach { arr.put(it) } }
+            .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -760,6 +760,33 @@ class McpServer : Service() {
             val tree = WindowInventory.tree(a)
             return textResult(tree.toString(), tree.has("error"))
         }
+        if (name in GitHubReadTools.names || name in GitHubExtraReads.specs) {
+            val argv = (GitHubReadTools.argv(name, a) ?: GitHubExtraReads.argv(name, a)) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name in GitHubReviewLifecycle.names) {
+            val argv=GitHubReviewLifecycle.argv(name,a) ?: return textResult("invalid_arguments",true)
+            return callTool("wkappbot_cli",JSONObject().put("args",JSONArray(argv)),ownerGitOAuth,callerKey,controlReturn)
+        }
+        if (name in GitHubPrPatches.names) {
+            val argv=GitHubPrPatches.argv(name,a) ?: return textResult("invalid_arguments",true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name == GitHubIssueDetails.NAME) {
+            val argv = GitHubIssueDetails.argv(a) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name in GitHubCoreReads.names) {
+            val argv = GitHubCoreReads.argv(name, a) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name in GitHubPendingTools.names) {
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(GitHubPendingTools.argv(name))), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name in GitHubWriteTools.names) {
+            val argv = GitHubWriteTools.argv(name, a) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
         val coreArgs = if (name == "wkappbot_cli") {
             val raw = a.opt("args")
             val argv = argvOf(raw)
@@ -830,6 +857,59 @@ class McpServer : Service() {
             if (argv == listOf("app", "list")) {
                 val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
                 return textResult(out, out.contains("\"ok\":false"))
+            }
+            if (GitHubReviewLifecycle.owns(argv)) {
+                if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth || raw !is JSONArray ||
+                    (0 until raw.length()).any { raw.opt(it) !is String })
+                    return textResult("GitHub PR changes require the paired owner repository connection and typed argv", true)
+                val query=GitHubReviewLifecycle.parse(argv) ?: return textResult("invalid_arguments",true)
+                val reply=OwnerGitWorkspace.githubReviewLifecycle(applicationContext,query)
+                return textResult(reply.toString(),reply.has("error")).also { if(!reply.has("error")) it.put("structuredContent",reply) }
+            }
+            if (GitHubPrPatches.owns(argv)) {
+                val query=GitHubPrPatches.parse(argv) ?: return textResult("invalid_arguments",true)
+                val public=GitHubPrPatches.call(query)
+                val reply=if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth && public.optInt("http_status",0) in setOf(401,403,404))
+                    OwnerGitWorkspace.githubPrPatches(applicationContext,query) else public
+                return textResult(reply.toString(),reply.has("error")).also { if (!reply.has("error")) it.put("structuredContent",reply) }
+            }
+            if (GitHubIssueDetails.owns(argv)) {
+                val query = GitHubIssueDetails.parse(argv) ?: return textResult("invalid_arguments", true)
+                val public = GitHubIssueDetails.call(query)
+                val reply = if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth &&
+                    public.optInt("http_status",0) in setOf(401,403,404))
+                    OwnerGitWorkspace.githubIssueDetails(applicationContext, query) else public
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent", reply)
+                }
+            }
+            if (GitHubCoreReads.owns(argv)) {
+                val target=GitHubCoreReads.parse(argv) ?: return textResult("invalid_arguments", true)
+                val public=GitHubCoreReads.call(target)
+                val reply=if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth &&
+                    public.optInt("http_status",0) in setOf(401,403,404))
+                    OwnerGitWorkspace.githubCoreRead(applicationContext,target) else public
+                return textResult(reply.toString(),reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent",reply)
+                }
+            }
+            if (GitHubPendingTools.owns(argv)) return textResult(GitHubPendingTools.error(argv[3]).toString(), true)
+            if (GitHubWriteTools.owns(argv)) {
+                if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth)
+                    return textResult("GitHub writes require the paired owner repository connection", true)
+                if (raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String })
+                    return textResult("GitHub writes require typed string argv", true)
+                val op = GitHubWriteTools.parse(argv) ?: return textResult("invalid_arguments", true)
+                val reply = OwnerGitWorkspace.githubWrite(applicationContext, op)
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent", reply)
+                }
+            }
+            if (GitHubReadTools.owns(argv) || GitHubExtraReads.owns(argv)) {
+                val reply = if (GitHubReadTools.owns(argv)) GitHubReadTools.call(argv) else GitHubExtraReads.call(argv)
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent", reply)
+                }
             }
             if (argv.take(2) == listOf("git", "actions")) {
                 val reply = PublicSdkActions.call(argv)

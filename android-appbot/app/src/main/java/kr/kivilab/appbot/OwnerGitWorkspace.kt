@@ -70,6 +70,46 @@ internal object OwnerGitWorkspace {
         prefs(ctx).edit().remove("token").remove("issued").remove("expires").commit()
     }
 
+    /** Uses the same exact repository binding and live installation check as native Git. */
+    private fun withRepositoryCredential(ctx: Context, target: String, execute: (String) -> JSONObject): JSONObject = synchronized(lock) {
+        val config = githubSignIn ?: return GitHubWriteTools.error("github_app_unavailable")
+        val state = runCatching { prefs(ctx) }.getOrNull()
+            ?: return GitHubWriteTools.error("github_enrollment_unavailable")
+        val token = state.getString("token", null).orEmpty()
+        val repo = state.getString("repo", null)
+        val id = state.getLong("githubRepoId", 0)
+        if (repo != target || id !in config.repositories || state.getString("githubClient", null) != config.clientId ||
+            !GitHubOwnerAuth.isUserToken(token) ||
+            !GitHubOwnerAuth.isCurrent(state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis()))
+            return GitHubWriteTools.error("github_no_matching_current_enrollment")
+        if (!runCatching { GitHubOwnerAuth(config).canUse(token, GitHubOwnerAuth.Repo(id, target)) }.getOrDefault(false))
+            return GitHubWriteTools.error("github_installation_not_verified")
+        execute(token)
+    }
+
+    fun githubIssueDetails(ctx: Context, query: GitHubIssueDetails.Query): JSONObject = synchronized(lock) {
+        val state = runCatching { prefs(ctx) }.getOrNull()
+            ?: return GitHubWriteTools.error("github_enrollment_unavailable")
+        val repo = state.getString("repo", null)
+            ?: return GitHubWriteTools.error("github_no_matching_current_enrollment")
+        if (query.repo?.equals(repo, true) == false ||
+            (query.repoId != null && query.repoId != state.getLong("githubRepoId", 0)))
+            return GitHubWriteTools.error("github_no_matching_current_enrollment")
+        withRepositoryCredential(ctx, repo) { GitHubIssueDetails.call(query.copy(repo=repo), it, repo) }
+    }
+
+    fun githubWrite(ctx: Context, op: GitHubWriteTools.Operation): JSONObject =
+        withRepositoryCredential(ctx, op.repo) { GitHubWriteTools.send(op, it) }
+
+    fun githubCoreRead(ctx: Context, target: GitHubCoreReads.Target): JSONObject =
+        withRepositoryCredential(ctx, target.repo) { GitHubCoreReads.call(target, it) }
+
+    fun githubPrPatches(ctx: Context, query: GitHubPrPatches.Query): JSONObject =
+        withRepositoryCredential(ctx, query.repo) { GitHubPrPatches.call(query, it) }
+
+    fun githubReviewLifecycle(ctx: Context, query: GitHubReviewLifecycle.Query): JSONObject =
+        withRepositoryCredential(ctx, query.repo) { GitHubReviewLifecycle.call(query, it) }
+
     /** Always called after the existing Android CLI gate, using a JSON argv list only. */
     fun call(ctx: Context, argv: List<String>, allowResolvedPush: (List<String>) -> Boolean): JSONObject = synchronized(lock) {
         fun bad(message: String) = JSONObject().put("ok", false).put("error", message)
