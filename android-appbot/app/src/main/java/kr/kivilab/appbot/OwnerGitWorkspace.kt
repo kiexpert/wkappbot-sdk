@@ -75,15 +75,16 @@ internal object OwnerGitWorkspace {
         fun bad(message: String) = JSONObject().put("ok", false).put("error", message)
         if (!BuildConfig.OWNER_GIT_RELEASE || !loaded) return bad("Native owner Git is not available in this build")
         val verb = argv.getOrNull(1)
-        if (verb == "login") return if (argv.size == 2) login(ctx)
-            else bad("usage: wkappbot git login (no token, path, or arguments)")
+        if (verb == "login" || verb == "status") return if (argv.size == 2) {
+            login(ctx, requestOwner = verb == "login")
+        } else bad("usage: wkappbot git $verb (no token, path, or arguments)")
         val operation = when {
             verb == "branch-create" && argv.size in 2..3 -> 0
             verb == "file-write" && argv.size == 4 -> 1
             verb == "file-edit" && argv.size == 5 -> 2
             verb == "commit" && argv.size == 4 -> 3
             verb == "push" && argv.size in 2..3 -> 4
-            else -> return bad("usage: wkappbot git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]")
+            else -> return bad("usage: wkappbot git login | status | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]")
         }
         val selectedBranch = argv.getOrNull(2)?.takeIf { operation == 0 || operation == 4 }
         if (selectedBranch != null && !OwnerGitBranch.valid(selectedBranch)) return bad("Invalid Git branch name")
@@ -166,7 +167,7 @@ internal object OwnerGitWorkspace {
         }
     }
 
-    private fun login(ctx: Context): JSONObject {
+    private fun login(ctx: Context, requestOwner: Boolean): JSONObject {
         val state = runCatching { prefs(ctx) }.getOrNull()
         val token = runCatching { state?.getString("token", null) }.getOrNull().orEmpty()
         val config = githubSignIn
@@ -185,11 +186,13 @@ internal object OwnerGitWorkspace {
                     System.currentTimeMillis()))
         }.getOrDefault(false)
         if (enrolled) {
-            GitHubOwnerPrompt.clear(ctx)
+            if (requestOwner) GitHubOwnerPrompt.clear(ctx)
             return JSONObject().put("ok", true).put("state", "credential_enrolled")
                 .put("credentialSource", "app-local-enrollment")
                 .put("message", "The enrolled credential will be verified by GitHub when used.")
         }
+        if (!requestOwner) return JSONObject().put("ok", true).put("state",
+            if (config == null) "sign_in_unavailable" else GitHubOwnerPrompt.status())
         if (config == null) return JSONObject().put("ok", false).put("state", "sign_in_unavailable")
             .put("error", "GitHub App sign-in is not provisioned in this build. Use an already enrolled local credential.")
         GitHubOwnerPrompt.requestOwner(ctx)

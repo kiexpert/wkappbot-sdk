@@ -1680,7 +1680,13 @@ SUG="$(cli suggest "cli proof: a phone suggestion")"
 printf '%s' "$SUG" | grep -q 'suggestion 1 added' || { echo "FAIL: suggest did not add: $SUG"; exit 1; }
 cli suggest list | grep -qF '1. [' || { echo "FAIL: suggest list does not show the suggestion"; exit 1; }
 adb shell cat /sdcard/Documents/wkappbot.hq/suggestions.jsonl | python3 -c 'import json,sys; r=[json.loads(l) for l in sys.stdin if l.strip()]; assert len(r)==1 and r[0]["from"]=="android" and r[0]["status"]=="pending" and r[0]["text"]=="cli proof: a phone suggestion", r'
-cli git status | grep -q 'answered by the app' || { echo "FAIL: git without a phone verb must name the phone git verbs"; exit 1; }
+# A local emulator bearer does not have the paired owner Git OAuth context.
+GIT_STATUS="$(cli git status)"
+printf '%s' "$GIT_STATUS" | grep -qxF 'Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection' || {
+  echo "FAIL: git status on an unpaired bearer did not report the owner connection requirement: $GIT_STATUS"
+  exit 1
+}
+echo "PASS: git status routes to the phone owner Git handler and refuses the unpaired bearer"
 echo "PASS: wkappbot_cli help, file list|read|write|glob|grep, suggest and app list answer on the phone"
 # saf_read pages: a file bigger than one 256 KiB read comes back whole through offset/length (odd lengths hit the middle of Korean characters).
 python3 -c '
@@ -2410,6 +2416,20 @@ mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); P=[
 mcp_tool app_launch '{"label":"Sett"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found", d; assert "com.android.settings" in [c["package"] for c in d["candidates"]], d' "a label miss did not return not_found with candidates"
 mcp_tool app_launch '{"label":"zzz no such label zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found" and d["candidates"]==[], d' "an unknown label did not return not_found with an empty candidate list"
 echo "PASS: app_list lists apps and app_launch answers its own result (host tools are reached past the core)"
+# The self-target MCP path must acknowledge the service without taking focus from Settings.
+adb shell am start -W -a android.settings.SETTINGS >/dev/null
+SELF_LAUNCH_FOCUS=""
+for i in $(seq 1 12); do
+  SELF_LAUNCH_FOCUS="$(top_focus_line)"
+  [[ "$SELF_LAUNCH_FOCUS" == *com.android.settings* ]] && break
+  sleep 1
+done
+[[ "$SELF_LAUNCH_FOCUS" == *com.android.settings* ]] || { echo "FAIL: Settings did not acquire focus before AppBot self-target test"; exit 1; }
+mcp_tool app_launch "{\"packageName\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["action"]=="background_service" and d["launchRequested"] is False and d["foregroundVerified"] is False,d' "self-target app_launch tried to open AppBot UI"
+[[ "$(top_focus_line)" == *com.android.settings* ]] || { echo "FAIL: AppBot self-target MCP call stole focus from Settings"; exit 1; }
+echo "PASS: self-target app_launch returned background service status and left Settings focused"
+adb shell am start -n "$PKG/$NS.MainActivity" >/dev/null
+sleep 1
 # speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
 # answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text
 SPK="$(curl -s -m 100 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello from the phone","wait":true}}}' "$URL")"

@@ -19,7 +19,7 @@ object AppLaunchTools {
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("app_list", "List launchable apps (label, package)", JSONObject()),
-        Triple("app_launch", "Launch an app by exact package name or unique visible label; verify its foreground window", JSONObject()
+        Triple("app_launch", "Launch an external app by exact package name or unique visible label; AppBot itself stays in the background", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
             .put("label", str("Visible app label to match when packageName is not given"))),
         Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras", JSONObject()
@@ -69,6 +69,11 @@ object AppLaunchTools {
         }
         if (!pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) || pkg.length > 250)
             return refused("invalid_target", "supply an exact Android package name")
+        // The request is already running inside AppBot's Android service. Do not touch
+        // its tasks or focus, even when a caller uses app_launch for its own package.
+        if (pkg == ctx.packageName) return JSONObject().put("ok", true).put("package", pkg)
+            .put("action", "background_service").put("foregroundVerified", false)
+            .put("launchRequested", false).toString()
         val svc = AppBotA11yService.instance
             ?: return refused("accessibility_unavailable", "cannot verify the foreground window")
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)

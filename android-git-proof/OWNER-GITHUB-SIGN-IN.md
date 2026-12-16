@@ -3,7 +3,7 @@
 For a previously enrolled credential, authenticated fixed Device Bridge clients can call
 `wkappbot git login` as typed argv `["git","login"]`. It checks only WKAppBot's Android
 Keystore-backed enrollment, never returns credentials or seeks them from other apps,
-and accepts no argument. The signed APK with an available enrollment does not open any
+and accepts no argument. Call `wkappbot_cli` with `args: ["git","status"]` on the same paired MCP connection for side-effect-free local status. It never launches or clears an Activity and returns only a phase such as `github_verification_pending`, `repository_selection_required`, `saving`, or `credential_enrolled`; it never returns a user code or credential. The signed APK with an available enrollment does not open any
 web login. When enrollment is missing or expired and sign-in is provisioned, only a
 short-lived native handoff appears in the second tab; the normal SDK page resumes on
 dismissal or completion. The user opens the official device sign-in in the Android

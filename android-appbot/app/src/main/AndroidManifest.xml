@@ -64,7 +64,10 @@
             </intent-filter>
         </activity>
 
+        <!-- A separate private task survives relaunching the singleTask MainActivity while GitHub is open. -->
         <activity android:name=".OwnerGitEnrollmentActivity" android:exported="false"
+            android:launchMode="singleTask" android:taskAffinity="${applicationId}.ownerGitEnrollment"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|density|uiMode"
             android:label="Owner Git setup" />
 
         <!-- Hop to the system folder picker for the saf_grant tool; the debug variant exports it
