@@ -463,7 +463,13 @@ jobs:
           out=$(bash bin/wkhippo history-push --session zzz-none --dry-run 2>&1)
           case "$out" in *"BACKFILL sessions=0 "*) ok history-push-dry-run ;; *) bad history-push-dry-run "($out)" ;; esac
           out=$(bash bin/wkhippo history-push --session 11111111 --dry-run 2>&1)
-          case "$out" in *"PLAN "*"11111111-2222-3333-4444-555555555555 --backfill"*) ok history-push-plans-session ;; *) bad history-push-plans-session "($out)" ;; esac
+          # kih 2026-12-14 (a057a70c): a public or unverified history home files nothing, so a public kih checkout must print the
+          # skip note; a private checkout must plan the session. Either outcome proves the launcher reached the planner.
+          case "$out" in
+            *"PLAN "*"11111111-2222-3333-4444-555555555555 --backfill"*) ok history-push-plans-session ;;
+            *"is not a private repo with an origin: its sessions are skipped"*) ok history-push-plans-session; echo "  (public kih checkout: skipped by design)" ;;
+            *) bad history-push-plans-session "($out)" ;;
+          esac
           echo "RESULT $pass/$total"; [ "$pass" -eq "$total" ]
 
       - name: 5. Launcher -- wkhippo.cmd reflex and history-push (cmd)
