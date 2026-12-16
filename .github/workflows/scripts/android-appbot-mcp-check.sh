@@ -2177,7 +2177,9 @@ STALE="$(mcp_tool a11y_click "{\"ref\":\"0.99.99\",\"package\":\"$SET_PKG\"}")"
 printf '%s' "$STALE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="stale_ref", d' "a stale ref was not refused"
 CLK="$(mcp_tool a11y_click "{\"ref\":\"$ROW_REF\",\"package\":\"$SET_PKG\"}")"
 echo "a11y_click by ref -> $(printf '%s' "$CLK" | head -c 500)"
-printf '%s' "$CLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["performed"] in ("node","ancestor","bounds","gesture") and d["changed"], d' "click by ref did not change the screen"
+# During the Settings window transition the immediate snapshot may be unavailable.
+# Require an accepted click, then independently prove the old screen disappears and the target appears below.
+printf '%s' "$CLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["performed"] in ("node","ancestor","bounds","gesture") and (d.get("changed") is True or ("screen" in d and d["screen"] is None and "changed" not in d)), d' "click by ref failed or reported an unchanged screen"
 W2="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"gone\":true,\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
 printf '%s' "$W2" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"] and d["gone"], d' "Settings home did not go away after the click"
 W3="$(mcp_tool a11y_wait "{\"text\":\"Airplane\",\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
