@@ -1,0 +1,107 @@
+# Android GitHub connector compatibility
+
+The target is the existing GitHub connector tool names, parameter and response contracts. Dispatch named tools to typed AppBot CLI argv through the existing harness, not directly to the transport. Preserve existing repository/client permissions and do not widen enrollment implicitly. Public reads use GitHub.com without forwarding credentials. Private and mutation parity require a provisioned GitHub App with the corresponding permissions and explicit repo scope. Test authenticated changes in an isolated repo/branch, not against production.
+
+## Priority
+
+Port only GitHub-specific PR, issues, reviews, Actions and repository administration. Do not rebuild existing Git branch, file, commit, or push operations. Existing native Git branch, file, commit and push support continues separately. Most list reads are first-page only; PR patch aggregation is paginated and rejects revision changes. Some reads retry with the exact repository’s existing owner enrollment when a public request returns 401, 403 or 404. GitHub Enterprise hosts are not supported by the issue-detail adapter.
+
+## Inventory (89 connector tools)
+
+30 locally implemented, 44 explicitly return `not_implemented`, 2 priority routes pending, 13 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
+
+- `github_add_comment_to_issue` — owner-scoped adapter; JVM only
+- `github_add_issue_assignees` — pending
+- `github_add_issue_labels` — pending
+- `github_add_reaction_to_issue_comment` — pending
+- `github_add_reaction_to_pr` — pending
+- `github_add_reaction_to_pr_review_comment` — pending
+- `github_add_review_to_pr` — owner-scoped adapter; JVM only
+- `github_compare_commits` — excluded where equivalent native Git suffices
+- `github_convert_pull_request_to_draft` — adapter, JVM only
+- `github_create_blob` — excluded where equivalent native Git suffices
+- `github_create_branch` — excluded where equivalent native Git suffices
+- `github_create_commit` — excluded where equivalent native Git suffices
+- `github_create_file` — excluded where equivalent native Git suffices
+- `github_create_issue` — owner-scoped adapter; JVM only
+- `github_create_pull_request` — owner-scoped adapter; JVM only
+- `github_create_tree` — excluded where equivalent native Git suffices
+- `github_delete_file` — excluded where equivalent native Git suffices
+- `github_dismiss_pull_request_review` — pending
+- `github_download_user_content` — pending
+- `github_download_workflow_artifact` — pending
+- `github_enable_auto_merge` — pending
+- `github_fetch` — pending
+- `github_fetch_blob` — excluded where equivalent native Git suffices
+- `github_fetch_commit` — pending
+- `github_fetch_commit_workflow_runs` — public read implemented locally
+- `github_fetch_file` — pending
+- `github_fetch_issue` — GitHub.com name, ID or URL, adapter, JVM only
+- `github_fetch_issue_comments` — public read implemented locally
+- `github_fetch_pr` — public read implemented locally
+- `github_fetch_pr_comments` — public read implemented locally
+- `github_fetch_pr_file_patch` — adapter, JVM only
+- `github_fetch_pr_patch` — adapter, JVM only
+- `github_fetch_workflow_job_logs` — adapter, JVM only
+- `github_fetch_workflow_job_steps` — public read implemented locally
+- `github_fetch_workflow_run_artifacts` — public read implemented locally
+- `github_fetch_workflow_run_jobs` — public read implemented locally
+- `github_get_commit_combined_status` — public read implemented locally
+- `github_get_issue_comment_reactions` — pending
+- `github_get_pr_diff` — adapter, JVM only
+- `github_get_pr_info` — adapter, JVM only
+- `github_get_pr_reactions` — pending
+- `github_get_pr_review_comment_reactions` — pending
+- `github_get_profile` — pending
+- `github_get_repo` — pending
+- `github_get_repo_collaborator_permission` — pending
+- `github_get_user_login` — pending
+- `github_get_users_recent_prs_in_repo` — pending
+- `github_label_pr` — owner-scoped adapter; JVM only
+- `github_list_installations` — pending
+- `github_list_installed_accounts` — pending
+- `github_list_pr_changed_filenames` — public read implemented locally
+- `github_list_pull_request_review_threads` — pending
+- `github_list_pull_request_reviews` — public read implemented locally
+- `github_list_recent_issues` — pending
+- `github_list_repositories` — pending
+- `github_list_repositories_by_affiliation` — pending
+- `github_list_repositories_by_installation` — pending
+- `github_list_user_org_memberships` — pending
+- `github_list_user_orgs` — pending
+- `github_lock_issue_conversation` — pending
+- `github_mark_pull_request_ready_for_review` — adapter, JVM only
+- `github_merge_pull_request` — owner-scoped adapter; JVM only
+- `github_remove_issue_assignees` — pending
+- `github_remove_issue_label` — pending
+- `github_remove_pull_request_reviewers` — pending
+- `github_remove_reaction_from_issue_comment` — pending
+- `github_remove_reaction_from_pr` — pending
+- `github_remove_reaction_from_pr_review_comment` — pending
+- `github_reply_to_review_comment` — pending
+- `github_request_pull_request_reviewers` — owner-scoped adapter; JVM only
+- `github_rerun_failed_workflow_run_jobs` — owner-scoped adapter; JVM only
+- `github_rerun_workflow_job` — owner-scoped adapter; JVM only
+- `github_resolve_review_thread` — pending
+- `github_search` — pending
+- `github_search_branches` — excluded where equivalent native Git suffices
+- `github_search_commits` — pending
+- `github_search_installed_repositories_streaming` — pending
+- `github_search_installed_repositories_v2` — pending
+- `github_search_issues` — pending
+- `github_search_prs` — pending
+- `github_search_repositories` — pending
+- `github_unlock_issue_conversation` — pending
+- `github_unresolve_review_thread` — pending
+- `github_update_file` — excluded where equivalent native Git suffices
+- `github_update_issue` — owner-scoped adapter; JVM only
+- `github_update_issue_comment` — pending
+- `github_update_pull_request` — owner-scoped adapter; JVM only
+- `github_update_ref` — excluded where equivalent native Git suffices
+- `github_update_review_comment` — pending
+
+## QA
+- Compare named MCP vs CLI argument mapping and response shape.
+- For each added read, test valid result, malformed input, not found, rate limiting, and redirect handling.
+- For writes, verify the exact repository/object and independent readback; harness refusal must make no provider request.
+- Verify fresh tools/list and exact signed installed version before claiming real-device parity.
