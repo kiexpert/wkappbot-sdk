@@ -13,7 +13,7 @@ on:
     inputs:
       harness_ref:
         description: 'wkappbot-kih branch or sha to test'
-        default: 'claude/project-thread-h52y9y'
+        default: 'claude/project-thread-h52y9y-2'
 permissions:
   contents: read
 jobs:
@@ -39,7 +39,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.harness_ref || 'claude/project-thread-h52y9y' }}
+          ref: ${{ inputs.harness_ref || 'claude/project-thread-h52y9y-2' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - uses: actions/setup-node@v4
@@ -106,7 +106,7 @@ jobs:
           set +e
           bad=0
           node tools/wkjs/selftest.js > "$RUNNER_TEMP/selftest-all.txt" 2>&1; echo "SELFTEST wkjs/selftest rc=$? $(grep -E '^RESULT' "$RUNNER_TEMP/selftest-all.txt" | tail -1)"
-          for f in tools/wkjs/guards/post/*.selftest.js tools/wkjs/guards/pre/syntax-backup.selftest.js; do
+          for f in tools/wkjs/guards/post/*.selftest.js tools/wkjs/guards/pre/syntax-backup.selftest.js tools/wkjs/guards/pre/locked-backup.selftest.js tools/wkjs/win-procs.selftest.js tools/wkjs/hub.init-trigger.selftest.js tools/wkjs/wkharness-run.selftest.js tools/wkroot-report.selftest.js bin/wksplit-ps1.selftest.js; do
             o=$(node "$f" 2>&1); rc=$?
             printf '=== %s rc=%s\n%s\n' "$f" "$rc" "$o" >> "$RUNNER_TEMP/selftests.txt"
             echo "SELFTEST $(basename "$f" .js) rc=$rc $(printf '%s\n' "$o" | grep -E '^RESULT' | tail -1)"
@@ -115,40 +115,27 @@ jobs:
             [ "$rc" = 0 ] || bad=$((bad+1))
           done
           echo "SELFTEST failing=$bad"
-      - name: root-beat launch probe (Windows; does a node-detached powershell.exe run - 1214 finding, it exits 0 without running the script)
-        if: runner.os == 'Windows'
+      - name: no-Git-Bash launcher (Windows; installer and heal write node wkharness-run.js, which reaches the JS hub)
+        if: runner.os == 'Windows' && matrix.host == 'node'
         working-directory: kih
         run: |
           set +e
-          d="$(cygpath -w "$RUNNER_TEMP/probe")"; mkdir -p "$RUNNER_TEMP/probe"
-          printf 'param($Out)\nSet-Content -LiteralPath $Out -Value ok\n' > "$RUNNER_TEMP/probe/p.ps1"
-          cat > "$RUNNER_TEMP/probe/probe.js" <<'JS'
-          const cp = require('child_process'), fs = require('fs'), path = require('path');
-          const d = process.argv[2], ps = path.join(d, 'p.ps1');
-          const launch = (out, o) => `const fs=require('fs');const o=${JSON.stringify(o||{})};const a=['-NoProfile'].concat(o.bypass?['-ExecutionPolicy','Bypass']:[],['-File',${JSON.stringify(ps)},'-Out',${JSON.stringify(out)}]);let st='ignore';if(o.errf){const f=fs.openSync(o.errf,'w');st=['ignore',f,f];}const env=Object.assign({},process.env,o.env||{});const c=require('child_process').spawn('powershell.exe',a,{detached:o.detached!==false,stdio:st,windowsHide:true,env});c.on('error',e=>console.error('ERR '+e.message));c.unref();`;
-          const out = (k) => path.join(d, k + '.txt');
-          const fo = fs.openSync(path.join(d, 'o'), 'w');
-          const scratch = path.join(d, 'home'); fs.mkdirSync(scratch, { recursive: true });
-          const run = (k, o, env) => cp.spawnSync(process.execPath, ['-e', launch(out(k), o)], { input: '{}', stdio: ['pipe', fo, fo], env: Object.assign({}, process.env, env || {}) });
-          // A: as root-beat.js launches it today. B: same, stderr kept. C: -ExecutionPolicy Bypass. D: PSExecutionPolicyPreference=Bypass
-          // in the env (what a pwsh -ExecutionPolicy Bypass parent hands its children). E: not detached.
-          run('A', {});
-          run('B', { errf: path.join(d, 'B.err') });
-          run('C', { bypass: true });
-          run('D', { env: { PSExecutionPolicyPreference: 'Bypass' } });
-          run('E', { detached: false });
-          // S: the same command run synchronously (does the script itself work?). W: detached, but the hub stays to report the exit code.
-          const s = cp.spawnSync('powershell.exe', ['-NoProfile', '-File', ps, '-Out', out('S')], { encoding: 'utf8' });
-          console.log('PROBE S status=' + s.status + ' err=' + JSON.stringify(String(s.stderr || '').slice(0, 300)) + ' out=' + JSON.stringify(String(s.stdout || '').slice(0, 200)));
-          const w = cp.spawnSync(process.execPath, ['-e', `const c=require('child_process').spawn('powershell.exe',['-NoProfile','-File',${JSON.stringify(ps)},'-Out',${JSON.stringify(out('W'))}],{detached:true,stdio:'ignore',windowsHide:true});c.on('error',e=>console.log('ERR '+e.message));c.on('exit',(code,sig)=>console.log('exit '+code+' '+sig));`], { encoding: 'utf8', timeout: 60000 });
-          console.log('PROBE W hub=' + JSON.stringify(String(w.stdout || '') + String(w.stderr || '')).slice(0, 300));
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25000);
-          for (const k of ['A', 'B', 'C', 'D', 'E', 'S', 'W']) console.log('PROBE ' + k + ' ' + (fs.existsSync(out(k)) ? 'ran' : 'did-not-run'));
-          try { console.log('PROBE hubout ' + JSON.stringify(fs.readFileSync(path.join(d, 'o'), 'utf8').slice(0, 400))); } catch (_) {}
-          try { console.log('PROBE B.err ' + JSON.stringify(fs.readFileSync(path.join(d, 'B.err'), 'utf8').slice(0, 400))); } catch (_) {}
-          console.log('PROBE policy ' + cp.execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-ExecutionPolicy -List | % { $_.Scope.ToString() + "=" + $_.ExecutionPolicy }'], { encoding: 'utf8' }).replace(/\r?\n/g, ' '));
-          JS
-          node "$RUNNER_TEMP/probe/probe.js" "$d"
+          for f in tools/wkharness-claude-install.ps1 tools/wkharness-claude-hooks-heal.ps1; do
+            pwsh -NoProfile -Command "\$e=\$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path '$f'), [ref]\$null, [ref]\$e); if (\$e) { 'PARSE-ERR ' + \$e.Count; exit 1 } else { 'PARSE-OK' }"; echo "PSPARSE $(basename "$f") rc=$?"
+          done
+          W="$RUNNER_TEMP/nobash"; mkdir -p "$W"; WW="$(cygpath -w "$W")"; T="$(cygpath -w "$PWD/tools")"
+          cat > "$W/s.json" <<JSON
+          {"hooks":{"PreToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"X:/kih/tools/wkharness-claude-main.ps1\""}]}],"PostToolUse":[{"matcher":"*","hooks":[{"type":"command","command":"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"X:/kih/tools/wkharness-claude-post.ps1\""}]}],"Stop":[{"hooks":[{"type":"command","command":"powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"X:/kih/tools/wkharness-claude-stop.ps1\""}]}]}}
+          JSON
+          echo '{"permissions":{}}' > "$W/h.json"
+          # PATH with no bash.exe outside System32: every directory holding bash.exe is dropped, node stays.
+          NB="$(pwsh -NoProfile -Command "(\$env:PATH -split ';' | Where-Object { \$_ -and -not ((Test-Path (Join-Path \$_ 'bash.exe')) -and \$_ -notmatch '\\\\System32') }) -join ';'")"
+          pwsh -NoProfile -Command "\$env:PATH='$NB'; 'bash-left=' + [bool](Get-Command bash -CommandType Application -ErrorAction SilentlyContinue | Where-Object { \$_.Source -notmatch '\\\\System32\\\\' }); 'node=' + [bool](Get-Command node -ErrorAction SilentlyContinue); & '$T\\wkharness-claude-install.ps1' -SettingsPath '$WW\\s.json' | Out-Null; & '$T\\wkharness-claude-hooks-heal.ps1' -SettingsPath '$WW\\h.json' 2>&1 | Out-Null; foreach (\$n in 's','h') { \$c = Get-Content -Raw ('$WW\\' + \$n + '.json') | ConvertFrom-Json; foreach (\$k in 'PreToolUse','PostToolUse','Stop') { foreach (\$g in @(\$c.hooks.\$k)) { foreach (\$h in @(\$g.hooks)) { \$m = \$h.command; \$form = if (\$m -match 'node(\.exe)?\"? \"[^\"]*/tools/wkjs/wkharness-run\.js\" (pre|post|stop) --global') { 'NODE-RUNJS ' + \$Matches[2] } elseif (\$m -match 'wkharness-run\.sh') { 'BASH-RUNSH' } elseif (\$m -match 'powershell') { 'POWERSHELL' } else { 'OTHER' }; 'HOOK ' + \$n + ' ' + \$k + ' ' + \$form } } } }"
+          for ev in pre post stop; do
+            printf '{"session_id":"nobash-qa","hook_event_name":"x","tool_name":"Read","tool_input":{"file_path":"%s"},"tool_response":{},"cwd":"%s","last_assistant_message":"ok","stop_hook_active":true}' "$(cygpath -m "$PWD/tools/wkjs/rowmode.js")" "$(cygpath -m "$PWD")" > "$W/in-$ev.json"
+            PATH="$(cygpath -p "$NB")" node tools/wkjs/wkharness-run.js $ev --global < "$W/in-$ev.json" > "$W/out-$ev.txt" 2> "$W/err-$ev.txt"; rc=$?
+            echo "NOBASH-RUN $ev rc=$rc stderr-lines=$(wc -l < "$W/err-$ev.txt") ps1-fallback=$(grep -c 'could not start\|powershell' "$W/err-$ev.txt")"
+          done
       - name: post-diff (ps1 vs js, every case)
         if: ${{ !contains(github.event.head_commit.message, 'probe-only') }}
         working-directory: kih
