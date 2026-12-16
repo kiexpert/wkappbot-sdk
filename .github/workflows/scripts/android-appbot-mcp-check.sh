@@ -387,11 +387,49 @@ echo "PASS: update tools require a bearer, owner opt-in, and an exact build with
 printf '%s' "$OUT" | python3 -c '
 import json, sys
 tools = json.load(sys.stdin)["result"]["tools"]
+github_read = {
+    "github_fetch_commit_workflow_runs",
+    "github_fetch_issue",
+    "github_fetch_issue_comments",
+    "github_fetch_pr",
+    "github_fetch_pr_comments",
+    "github_fetch_pr_file_patch",
+    "github_fetch_pr_patch",
+    "github_fetch_workflow_job_logs",
+    "github_fetch_workflow_job_steps",
+    "github_fetch_workflow_run_artifacts",
+    "github_fetch_workflow_run_jobs",
+    "github_get_commit_combined_status",
+    "github_get_pr_diff",
+    "github_get_pr_info",
+    "github_list_pr_changed_filenames",
+    "github_list_pull_request_reviews",
+}
+github_write = {
+    "github_add_comment_to_issue",
+    "github_add_review_to_pr",
+    "github_convert_pull_request_to_draft",
+    "github_create_issue",
+    "github_create_pull_request",
+    "github_label_pr",
+    "github_mark_pull_request_ready_for_review",
+    "github_merge_pull_request",
+    "github_remove_pull_request_reviewers",
+    "github_request_pull_request_reviewers",
+    "github_rerun_failed_workflow_run_jobs",
+    "github_rerun_workflow_job",
+    "github_update_issue",
+    "github_update_pull_request",
+}
 for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
+    if tool["name"].startswith("github_"):
+        n = tool["name"]
+        assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
+        assert a["openWorldHint"] == (n in github_read or n in github_write), (n, a)
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
     if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste","apk_update_request","app_settings_set"):
@@ -402,7 +440,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 58 MCP tools advertise required security annotations")
+print(f"PASS: all {len(tools)} MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
