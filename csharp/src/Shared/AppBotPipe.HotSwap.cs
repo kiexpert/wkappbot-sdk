@@ -4,6 +4,7 @@
 //
 //   AppBotPipe.PromoteNewExeIfPending(exePath) -- rename <exe>.new.exe -> <exe>
 //   AppBotPipe.TryRenameSwap(exePath)          -- same, returns whether a swap happened
+//   AppBotPipe.FillMissingFromNewExe(exePath)  -- copy <exe>.new.exe -> <exe> when <exe> is missing
 //
 // Both Launcher and Core need this: Launcher promotes Core before spawn
 // (pre-UAC path), Core promotes itself before restart (Eye hot-swap).
@@ -57,6 +58,33 @@ internal static partial class AppBotPipe
         {
             Console.Error.WriteLine($"[HOT-SWAP] WARN swap not done ({ex.GetType().Name}: {ex.Message}) -- keeping the current exe");
             return false;
+        }
+    }
+
+    /// <summary>
+    /// When <paramref name="exePath"/> is missing and <paramref name="exePath"/>.new.exe is a complete exe, copy the staged exe
+    /// into place (owner 2026-12-15, from the work PC: with only wkappbot-core.new.exe on disk the eye did not come up --
+    /// "fill it, even by a copy"). A copy, not a move: a launcher or Eye may be running the .new.exe right now.
+    /// Returns true when <paramref name="exePath"/> exists afterwards.
+    /// </summary>
+    public static bool FillMissingFromNewExe(string exePath)
+    {
+        try
+        {
+            if (string.IsNullOrEmpty(exePath)) return false;
+            if (File.Exists(exePath)) return true;
+            var dir = Path.GetDirectoryName(exePath) ?? ".";
+            var newPath = Path.Combine(dir, Path.GetFileNameWithoutExtension(exePath) + ".new" + Path.GetExtension(exePath));
+            if (!File.Exists(newPath) || CheckExe(newPath) != null) return false;
+            var tmp = exePath + ".fill-" + System.Environment.ProcessId + ".tmp";
+            File.Copy(newPath, tmp, overwrite: true);
+            try { File.Move(tmp, exePath); } catch { try { File.Delete(tmp); } catch { } }   // another process may have filled it first
+            return File.Exists(exePath);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[HOT-SWAP] WARN could not fill {Path.GetFileName(exePath)} from the staged exe ({ex.GetType().Name}: {ex.Message})");
+            return File.Exists(exePath);
         }
     }
 
