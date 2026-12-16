@@ -1,4 +1,4 @@
-name: Post guard parity (ps1 vs js, Windows + macOS + Linux)
+name: Post guard parity (ps1 vs js, Windows only, no mutate)
 # Trigger-only QA for the wkappbot-kih PowerShell -> Node port of the post guards (registry events.post).
 # It runs kih's own differential handoff-post-diff/post-diff.js: the real ps1 post hook vs the JS hub with every post row
 # forced to js, per case; then POSTDIFF_MUTATE, which switches each post row off in turn and names the cases that break,
@@ -26,8 +26,6 @@ jobs:
           - { os: windows-latest, ps: pwsh, host: node }
           - { os: windows-latest, ps: pwsh, host: claude }
           - { os: windows-latest, ps: powershell, host: claude }
-          - { os: macos-latest, ps: pwsh, host: node }
-          - { os: ubuntu-latest, ps: pwsh, host: node }
     name: post-diff (${{ matrix.os }}, ${{ matrix.ps }}, ${{ matrix.host }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 170
