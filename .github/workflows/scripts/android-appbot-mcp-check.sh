@@ -1649,8 +1649,12 @@ printf '%s' "$SAF_LS" | grep -q 'saf-seed.txt' || { echo "FAIL: granted Document
 SAF_RD="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
 printf '%s' "$SAF_RD" | grep -q 'saf-seed' || { echo "FAIL: saf_read did not return the seed text: $SAF_RD"; exit 1; }
 SAF_WR="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt","text":"saf proof ok"}')"
-printf '%s' "$SAF_WR" | grep -q '"ok":true' || { echo "FAIL: saf_write failed: $SAF_WR"; exit 1; }
-adb shell cat /sdcard/Documents/appbot/saf-proof.txt | grep -q 'saf proof ok' || { echo "FAIL: written file is not on the device"; exit 1; }
+printf '%s' "$SAF_WR" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["verified"] is True,d' || { echo "FAIL: saf_write did not report verified storage"; exit 1; }
+SAF_MISSING="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt"}')"
+printf '%s' "$SAF_MISSING" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "explicit text" in d["error"],d' || { echo "FAIL: missing text did not return an explicit SAF error"; exit 1; }
+SAF_WRONG_TYPE="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt","text":42}')"
+printf '%s' "$SAF_WRONG_TYPE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "explicit text" in d["error"],d' || { echo "FAIL: non-string text was accepted by SAF"; exit 1; }
+[ "$(adb shell cat /sdcard/Documents/appbot/saf-proof.txt)" = "saf proof ok" ] || { echo "FAIL: the device file differs from the exact text after rejected writes"; exit 1; }
 echo "PASS: a granted folder lists, reads and writes over MCP"
 mcp_tool saf_revoke '{"label":"documents"}' >/dev/null
 SAF_GONE="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
@@ -2179,7 +2183,9 @@ STALE="$(mcp_tool a11y_click "{\"ref\":\"0.99.99\",\"package\":\"$SET_PKG\"}")"
 printf '%s' "$STALE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="stale_ref", d' "a stale ref was not refused"
 CLK="$(mcp_tool a11y_click "{\"ref\":\"$ROW_REF\",\"package\":\"$SET_PKG\"}")"
 echo "a11y_click by ref -> $(printf '%s' "$CLK" | head -c 500)"
-printf '%s' "$CLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["performed"] in ("node","ancestor","bounds","gesture") and d["changed"], d' "click by ref did not change the screen"
+# During the Settings window transition the immediate snapshot may be unavailable.
+# Require an accepted click, then independently prove the old screen disappears and the target appears below.
+printf '%s' "$CLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["performed"] in ("node","ancestor","bounds","gesture") and (d.get("changed") is True or ("screen" in d and d["screen"] is None and "changed" not in d)), d' "click by ref failed or reported an unchanged screen"
 W2="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"gone\":true,\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
 printf '%s' "$W2" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"] and d["gone"], d' "Settings home did not go away after the click"
 W3="$(mcp_tool a11y_wait "{\"text\":\"Airplane\",\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
