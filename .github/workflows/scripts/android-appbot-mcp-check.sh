@@ -339,25 +339,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-EXPECTED_NAMES="a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_ack,ai_list,ai_recv,ai_send,ai_status,apk_update_check,apk_update_request,apk_update_status,app_launch,app_list,app_settings_get,app_settings_set,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli"
-# Explicit GitHub-only MCP contract: keep this list independent of the tool response.
-# Includes implemented adapters and tools returning a deliberate not_implemented error.
-EXPECTED_GITHUB_NAMES="github_add_comment_to_issue,github_add_issue_assignees,github_add_issue_labels,github_add_reaction_to_issue_comment,github_add_reaction_to_pr,\
-github_add_reaction_to_pr_review_comment,github_add_review_to_pr,github_convert_pull_request_to_draft,github_create_issue,github_create_pull_request,\
-github_dismiss_pull_request_review,github_download_user_content,github_enable_auto_merge,github_fetch,github_fetch_commit_workflow_runs,\
-github_fetch_issue,github_fetch_issue_comments,github_fetch_pr,github_fetch_pr_comments,github_fetch_pr_file_patch,\
-github_fetch_pr_patch,github_fetch_workflow_job_logs,github_fetch_workflow_job_steps,github_fetch_workflow_run_artifacts,github_fetch_workflow_run_jobs,\
-github_get_commit_combined_status,github_get_issue_comment_reactions,github_get_pr_diff,github_get_pr_info,github_get_pr_reactions,\
-github_get_pr_review_comment_reactions,github_get_profile,github_get_repo,github_get_repo_collaborator_permission,github_get_user_login,\
-github_get_users_recent_prs_in_repo,github_label_pr,github_list_installations,github_list_installed_accounts,github_list_pr_changed_filenames,\
-github_list_pull_request_reviews,github_list_recent_issues,github_list_repositories,github_list_repositories_by_affiliation,github_list_repositories_by_installation,\
-github_list_user_org_memberships,github_list_user_orgs,github_lock_issue_conversation,github_mark_pull_request_ready_for_review,github_merge_pull_request,\
-github_remove_issue_assignees,github_remove_issue_label,github_remove_pull_request_reviewers,github_remove_reaction_from_issue_comment,github_remove_reaction_from_pr,\
-github_remove_reaction_from_pr_review_comment,github_reply_to_review_comment,github_request_pull_request_reviewers,github_rerun_failed_workflow_run_jobs,github_rerun_workflow_job,\
-github_resolve_review_thread,github_search,github_search_commits,github_search_installed_repositories_streaming,github_search_installed_repositories_v2,\
-github_search_issues,github_search_prs,github_search_repositories,github_unlock_issue_conversation,github_unresolve_review_thread,\
-github_update_issue,github_update_issue_comment,github_update_pull_request,github_update_review_comment"
-EXPECTED_NAMES="$(printf '%s\n' "$EXPECTED_NAMES,$EXPECTED_GITHUB_NAMES" | tr ',' '\n' | LC_ALL=C sort | paste -sd, -)"
+# Shared checked-in expectation; never derive it from the server being tested.
+EXPECTED_NAMES="$(python3 -c 'import json,sys; tools=json.load(sys.stdin); assert len(tools) == len(set(tools)), "duplicate expected MCP names"; print(",".join(sorted(tools)))' < android-appbot/scripts/mcp-tools-contract.json)"
 EXPECTED_COUNT="$(printf '%s\n' "$EXPECTED_NAMES" | tr ',' '\n' | wc -l | tr -d ' ')"
 [ "$COUNT" = "$EXPECTED_COUNT" ] || { echo "FAIL: expected $EXPECTED_COUNT tools, got $COUNT"; exit 1; }
 [ "$NAMES" = "$EXPECTED_NAMES" ] || { echo "FAIL: unexpected tool names"; exit 1; }
@@ -664,7 +647,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, 31 tools with token, /health ok and token-free"
+echo "PASS: 401 without token, $EXPECTED_COUNT tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.

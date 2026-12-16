@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 if not os.getenv("APPBOT_PAIRING_CODE"):
     print("SKIP: pairing code not provided; emulator-only probe")
@@ -145,18 +146,9 @@ status, headers, _ = mcp()
 check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
 status, _, body = mcp(access)
-expected_tools = set("""
-    a11y_click a11y_find a11y_scroll a11y_tree a11y_type a11y_window_tree a11y_windows
-    browser_click browser_eval browser_need_human browser_open browser_screenshot browser_type
-    core_check core_status global_action ime_key ime_status ime_type
-    kakao_files kakao_open kakao_read kakao_rooms open_portal perm_request perm_status
-    saf_grant saf_list saf_read saf_revoke saf_stat saf_write wkappbot_cli
-    a11y_snapshot a11y_tap a11y_long_press a11y_swipe a11y_wait a11y_scroll_to a11y_screenshot ime_action
-    app_list app_launch app_settings_get app_settings_set intent a11y_inspect a11y_select a11y_copy a11y_cut a11y_paste speak
-    ai_list ai_send ai_recv ai_ack ai_status
-    session_list session_pull session_read
-    apk_update_check apk_update_request apk_update_status
-""".split())
+expected_names = json.loads(Path(__file__).with_name("mcp-tools-contract.json").read_text(encoding="utf-8"))
+expected_tools = set(expected_names)
+check("expected MCP contract has unique names", len(expected_names) == len(expected_tools))
 advertised = json.loads(body)["result"]["tools"] if status == 200 else []
 by_name = {tool["name"]: tool for tool in advertised}
 check("authenticated tools/list", status == 200 and len(advertised) == len(expected_tools) and set(by_name) == expected_tools and
