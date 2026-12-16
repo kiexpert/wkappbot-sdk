@@ -1,4 +1,4 @@
-name: Post guard parity (ps1 vs js, Windows + macOS)
+name: Post guard parity (ps1 vs js, Windows + macOS + Linux)
 # Trigger-only QA for the wkappbot-kih PowerShell -> Node port of the post guards (registry events.post).
 # It runs kih's own differential handoff-post-diff/post-diff.js: the real ps1 post hook vs the JS hub with every post row
 # forced to js, per case; then POSTDIFF_MUTATE, which switches each post row off in turn and names the cases that break,
@@ -13,7 +13,7 @@ on:
     inputs:
       harness_ref:
         description: 'wkappbot-kih branch or sha to test'
-        default: 'claude/kih-active-session-model-1214'
+        default: 'claude/project-thread-h52y9y'
 permissions:
   contents: read
 jobs:
@@ -27,6 +27,7 @@ jobs:
           - { os: windows-latest, ps: pwsh, host: claude }
           - { os: windows-latest, ps: powershell, host: claude }
           - { os: macos-latest, ps: pwsh, host: node }
+          - { os: ubuntu-latest, ps: pwsh, host: node }
     name: post-diff (${{ matrix.os }}, ${{ matrix.ps }}, ${{ matrix.host }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 170
@@ -38,7 +39,7 @@ jobs:
         uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: ${{ inputs.harness_ref || 'claude/kih-active-session-model-1214' }}
+          ref: ${{ inputs.harness_ref || 'claude/project-thread-h52y9y' }}
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - uses: actions/setup-node@v4
@@ -49,15 +50,15 @@ jobs:
         env:
           PUBKEY: |
             -----BEGIN PUBLIC KEY-----
-            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwe1WUhbbHXEtcqKiMRZ3
-            6LrSUyuiwThe1F7h5G/uAtlKzZ8iHostJEWciZnzl3wYG0ym7Tyn0a3Yt9tj8brj
-            YCaZ5MzxLl4CoAzEM/m+3lB74dO/H4VZuKpnmjhcMAMHHup6Fp6GK1UVhmsVta9p
-            rJxotw738d2OG0FCGXMJcOQbC39303fMNEzoGCBATiNgvVjJfzwh7mZ8NpMtVZCa
-            y0fboWHmLntMCX0xfBr3QsZil8eqF/yMkncIlAeUjWrZ2TmFyg+hE1SpBxFCbXcW
-            PgJGaJAMyK+vQyGvK7oGIANhz8K+jvqNJ+AInW74+DZG+kLl9PNGZ5W3xgJ1M30S
-            Ulb5lAJWsWeH98AVCorRU9cr2PH9HsgH7MXIkt30ETu34JTscajyXgZX5BMzurNR
-            /dlyM8spGi8EubtzZQBJgK7xu25NZxbSpdb4hOhd7VXTN9SZstmE/Qob/+4wag44
-            vYtReqsGr82SJraEXIqZPNzWRX2Sr7lz85LVGoHEXRr5AgMBAAE=
+            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEApIAxy18BWuLDsCzUUq3r
+            dvljuvarp9razyG+EMK6kel77go4/9XLAkmIKWWj+QhSu3RzPyXUmAJqfqyTwySx
+            c+gxncdAOT6fWvyn0IEd1yBbUUTLJ7nsi8alkYqY/EQ515hlcx4hyv0eLBt760R1
+            wHmwy6r2+1lJ9itahTlENX2wHHgCnbEKmCNlSEEz6/8XGjk7gdvp6RHpo9E6KeGs
+            q8Mb/jFVSZEAR304RYkdW+AbHLKVFAYXKzYZqb4UUBOnTXyGGSMlb/i0I7tWDRlk
+            +9PitQykU0yROlnZmae7c2ruNfJx3SnvQXYrXKSYLVRS4Eyj7+0SsN2vKnNYvgLB
+            /PDLD6I//PkPBK+j7UuZEwUBbBcqM7QYgbBog6m6T+Dh2tCnvpBI6Gaet1qlT6YS
+            7D5Xqfq1XywVukJN4cEcqNhA3CXyrIgg0EGumNNQU+8GoQcWd2EyLTPVBHlzkqkM
+            mthPRASNHWitlyFhYAwBVo+cRMm8nM8cJOJOTBK4I01pAgMBAAE=
             -----END PUBLIC KEY-----
         run: |
           echo "HARNESS $(git log -1 --format='%h %cs')"
@@ -105,7 +106,7 @@ jobs:
           set +e
           bad=0
           node tools/wkjs/selftest.js > "$RUNNER_TEMP/selftest-all.txt" 2>&1; echo "SELFTEST wkjs/selftest rc=$? $(grep -E '^RESULT' "$RUNNER_TEMP/selftest-all.txt" | tail -1)"
-          for f in tools/wkjs/guards/post/*.selftest.js; do
+          for f in tools/wkjs/guards/post/*.selftest.js tools/wkjs/guards/pre/syntax-backup.selftest.js; do
             o=$(node "$f" 2>&1); rc=$?
             printf '=== %s rc=%s\n%s\n' "$f" "$rc" "$o" >> "$RUNNER_TEMP/selftests.txt"
             echo "SELFTEST $(basename "$f" .js) rc=$rc $(printf '%s\n' "$o" | grep -E '^RESULT' | tail -1)"
@@ -200,70 +201,3 @@ jobs:
           retention-days: 5
           if-no-files-found: ignore
 
-  hippo-786:
-    # Extra: kih PR #786 (hippo ps1 -> Python, sector D) selftests on Windows, pwsh 7 on PATH for the PARITY cases (rerun 43c626d).
-    if: ${{ !contains(github.event.head_commit.message, 'probe-only') }}
-    name: hippo PR 786 selftests (windows-latest)
-    runs-on: windows-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: claude/hippo-py-sector-d
-          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
-          path: kih
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: Selftests
-        working-directory: kih
-        env:
-          PUBKEY: |
-            -----BEGIN PUBLIC KEY-----
-            MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwe1WUhbbHXEtcqKiMRZ3
-            6LrSUyuiwThe1F7h5G/uAtlKzZ8iHostJEWciZnzl3wYG0ym7Tyn0a3Yt9tj8brj
-            YCaZ5MzxLl4CoAzEM/m+3lB74dO/H4VZuKpnmjhcMAMHHup6Fp6GK1UVhmsVta9p
-            rJxotw738d2OG0FCGXMJcOQbC39303fMNEzoGCBATiNgvVjJfzwh7mZ8NpMtVZCa
-            y0fboWHmLntMCX0xfBr3QsZil8eqF/yMkncIlAeUjWrZ2TmFyg+hE1SpBxFCbXcW
-            PgJGaJAMyK+vQyGvK7oGIANhz8K+jvqNJ+AInW74+DZG+kLl9PNGZ5W3xgJ1M30S
-            Ulb5lAJWsWeH98AVCorRU9cr2PH9HsgH7MXIkt30ETu34JTscajyXgZX5BMzurNR
-            /dlyM8spGi8EubtzZQBJgK7xu25NZxbSpdb4hOhd7VXTN9SZstmE/Qob/+4wag44
-            vYtReqsGr82SJraEXIqZPNzWRX2Sr7lz85LVGoHEXRr5AgMBAAE=
-            -----END PUBLIC KEY-----
-        run: |
-          set +e
-          printf '%s\n' "$PUBKEY" | sed 's/^ *//' > "$RUNNER_TEMP/pub.pem"
-          echo "HARNESS $(git log -1 --format='%h %cs')"; echo "PY $(python --version 2>&1)"; echo "PWSH $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')"
-          # Environment facts sector D asked for: bash and python discovery, temp paths, date formats.
-          {
-            echo "ENV where bash: $(where.exe bash 2>&1 | tr '\r\n' ';')"
-            echo "ENV where python/py/python3: $(where.exe python py python3 2>&1 | tr '\r\n' ';')"
-            echo "ENV git exec-path: $(git --exec-path 2>&1)"
-            echo "ENV git.exe: $(where.exe git 2>&1 | tr '\r\n' ';')"
-            echo "ENV TEMP=$TEMP RUNNER_TEMP=$RUNNER_TEMP"
-            echo "ENV pwsh temp: $(pwsh -NoProfile -Command '[IO.Path]::GetTempPath(); $env:TEMP; (Get-Item $env:TEMP).FullName' | tr '\r\n' ';')"
-            echo "ENV python temp: $(python -c 'import tempfile,os;print(tempfile.gettempdir(), os.environ.get("TEMP"), os.path.realpath(tempfile.gettempdir()))')"
-            echo "ENV pwsh culture/date: $(pwsh -NoProfile -Command '(Get-Culture).Name; [string](Get-Date "2026-12-14T18:08:00"); (Get-Date "2026-12-14T18:08:00").ToString(); (Get-Date "2026-12-14T18:08:00").ToString("g")' | tr '\r\n' ';')"
-            echo "ENV python date: $(python -c 'import datetime,locale;d=datetime.datetime(2026,12,14,18,8);print(locale.getlocale(), d.strftime("%x %X"), d.strftime("%m/%d/%Y %H:%M:%S"))')"
-            echo "ENV bash.exe -c uname via Git bash: $("$(dirname "$(dirname "$(git --exec-path)")")/../bin/bash.exe" -c 'uname -s' 2>&1)"
-          } > "$RUNNER_TEMP/hippo-env.txt"
-          cat "$RUNNER_TEMP/hippo-env.txt"; cat "$RUNNER_TEMP/hippo-env.txt" >> "$RUNNER_TEMP/hippo.txt"
-          for t in bin/wkhippo-lib/wkhippo_router_selftest.py bin/wkhippo-lib/wkhippo_session_find_selftest.py bin/wkhippo-lib/wkhippo_recent_selftest.py bin/wkhippo-lib/wkhippo_studied_selftest.py bin/wkhippo-lib/wkhippo_help_selftest.py bin/wkhippo_help_selftest.py; do
-            [ -f "$t" ] || { echo "HIPPO $t missing"; continue; }
-            case "$t" in *bin/wkhippo_help_selftest.py) o=$(python "$t" 2>&1);; *) o=$(python -I "$t" 2>&1);; esac; rc=$?
-            printf '=== %s rc=%s\n%s\n' "$t" "$rc" "$o" >> "$RUNNER_TEMP/hippo.txt"
-            echo "HIPPO $(basename "$t" .py) rc=$rc pass=$(printf '%s\n' "$o" | grep -c '^PASS') fail=$(printf '%s\n' "$o" | grep -c '^FAIL') skip=$(printf '%s\n' "$o" | grep -c '^SKIP') $(printf '%s\n' "$o" | grep -E '^RESULT' | tail -1)"
-            printf '%s\n' "$o" | grep -E '^(FAIL|SKIP)' | sed 's/ -- .*//' | cut -c1-140 | sed 's/^/  /'
-          done
-          cd "$RUNNER_TEMP" && node -e '
-            const fs=require("fs"),c=require("crypto");const key=c.randomBytes(32),iv=c.randomBytes(12);const ci=c.createCipheriv("aes-256-gcm",key,iv);
-            const body=Buffer.concat([ci.update(fs.readFileSync("hippo.txt")),ci.final()]);const ek=c.publicEncrypt({key:fs.readFileSync("pub.pem"),oaepHash:"sha256"},key);
-            const b=Buffer.from(JSON.stringify({ek:ek.toString("base64"),iv:iv.toString("base64"),tag:ci.getAuthTag().toString("base64"),body:body.toString("base64")})).toString("base64");
-            for(let i=0;i<b.length;i+=3000)console.log("SEALB64 sealed-hippo.txt.json "+(i/3000)+" "+b.slice(i,i+3000))'
