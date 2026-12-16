@@ -1363,46 +1363,37 @@ echo "PASS: exact newer APK reached Android's owner confirmation via MCP; no ins
 fi
 adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
 sleep 2
-dismiss_anr_and_relaunch
+# The installer is the desired foreground window here; do not relaunch AppBot.
 
+# Prove a system-owned installer is focused, not a Settings label that merely says "install".
+system_installer_focused() {
+  top_focus_line | grep -Eq ' (com\.(google\.)?android\.packageinstaller|com\.(google\.)?android\.permissioncontroller)/'
+}
 FOUND_INSTALL_SCREEN=""
 for i in $(seq 1 20); do
-  H="$(curl -s http://127.0.0.1:8765/health)"
+  if ! H="$(curl -fsS --max-time 3 http://127.0.0.1:8765/health 2>&1)"; then
+    echo "update check ($i/20): local health not ready: $H"
+    sleep 1
+    continue
+  fi
   LATEST="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("latestVersionCode",""))' 2>/dev/null || true)"
   ERR="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("lastError",""))' 2>/dev/null || true)"
   echo "update check ($i/20): latestVersionCode=$LATEST lastError=$ERR"
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml ui_update.xml >/dev/null 2>&1 || true
-  if grep -qi "install" ui_update.xml 2>/dev/null; then
+  if [ "$LATEST" = "999999" ] && system_installer_focused; then
     FOUND_INSTALL_SCREEN=1
     break
   fi
   sleep 1
 done
-[ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; cat ui_update.xml 2>/dev/null; exit 1; }
+[ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; echo "final focus: $(top_focus_line)"; cat ui_update.xml 2>/dev/null || true; exit 1; }
 echo "PASS: auto-update detected the fake N+1 release (versionCode 999999) and the installer intent fired (system install-confirmation screen appeared)"
 
-# Settings > Update button (owner order, 2026-11-29): cancel this automatically-triggered install
-# first -- its own confirmation screen is already covering our app, and the point here is to prove
-# the BUTTON specifically drives the same pipeline, not to just let the automatic check finish.
-# UpdateManager's own cached latestVersionCode (999999) stays set after a cancel, so the button
-# is already enabled once we're back; tapping it re-runs check/download/verify for real against
-# the same fake server, landing on a fresh confirmation screen this time tapped all the way
-# through, so "the installed versionCode afterwards" is a real, not assumed, before/after.
-tap_by_resid "android:id/button2" || tap_if_present "CANCEL" || tap_if_present "Cancel" || tap_if_present "취소" || true
-sleep 1
-adb shell am start -n $PKG/$NS.MainActivity
-sleep 2
-dismiss_anr_and_relaunch
-# The MCP update proof above leaves the app on Settings (the task is only brought to front): tap Home's Settings button only when Home is showing.
-# The MCP update proof also leaves the notification shade open (its confirmation lives there; identical 17.8 KB dumps, swipes change nothing): collapse it first.
-# `cmd statusbar collapse` alone left the NotificationShade focused on the CI image (diagnostics dump of run 49029128449): collapse, then Home (closes any shade or quick-settings panel), then bring the app back.
-adb shell cmd statusbar collapse >/dev/null 2>&1 || true
-adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
-adb shell input keyevent KEYCODE_BACK
+# Leave Android's existing install confirmation without accepting or canceling it.
 adb shell input keyevent KEYCODE_HOME
 sleep 2
-adb shell am start -n $PKG/$NS.MainActivity
+adb shell am start -n "$PKG/$NS.MainActivity"
 sleep 2
 dismiss_anr_and_relaunch
 # Confirm the transition before scrolling: a tap can be delivered while Home is still settling.
@@ -1423,7 +1414,7 @@ for _ in $(seq 1 6); do
   fi
   sleep 1
 done
-[ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not reach app Settings after canceling the installer"; exit 1; }
+[ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not return to app Settings while the installer is pending"; exit 1; }
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
 BUTTON_ENABLED_AFTER_CHECK=""
@@ -1449,6 +1440,8 @@ done
 [ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; echo "-- diagnostics: focused window and visible resource ids on the last dump"; adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true; grep -o 'package="[^"]*"' ui.xml | sort | uniq -c | sort -rn | head -3; echo "-- visible texts:"; python3 -c "import xml.etree.ElementTree as ET; print([n.get('text') for n in ET.parse('ui.xml').iter('node') if n.get('text')][:25])" || true; grep -o 'resource-id="[^"]*"' ui.xml | sort -u | head -40; exit 1; }
 echo "PASS: settings_update_install_button is enabled once a newer release is known"
 
+UPDATE_BEFORE="$(mcp_tool apk_update_status '{}')"
+printf '%s' "$UPDATE_BEFORE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["installPhase"]=="AWAITING_CONFIRMATION" and d["installedVersionCode"]<d["latestVersionCode"], d'
 INSTALLED_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
 LAST_UPDATE_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*lastUpdateTime=\(.*\)/\1/p' | head -1)"
 echo "installed versionCode before the button tap: $INSTALLED_BEFORE (lastUpdateTime=$LAST_UPDATE_BEFORE)"
@@ -1460,14 +1453,16 @@ FOUND_INSTALL_SCREEN_2=""
 for i in $(seq 1 20); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml ui_update2.xml >/dev/null 2>&1 || true
-  if grep -qi "install" ui_update2.xml 2>/dev/null; then
+  if system_installer_focused; then
     FOUND_INSTALL_SCREEN_2=1
     break
   fi
   sleep 1
 done
 [ -n "$FOUND_INSTALL_SCREEN_2" ] || { echo "FAIL: tapping settings_update_install_button never produced a system install-confirmation screen"; cat ui_update2.xml 2>/dev/null; exit 1; }
-echo "PASS: tapping settings_update_install_button reached the system install-confirmation screen (same pipeline as the automatic check)"
+UPDATE_REOPENED="$(mcp_tool apk_update_status '{}')"
+python3 -c 'import json,sys; a,b=map(json.loads,sys.argv[1:]); assert b["installPhase"]=="AWAITING_CONFIRMATION" and b["lastCheckAtEpochMs"]==a["lastCheckAtEpochMs"] and b["installedVersionCode"]==a["installedVersionCode"], (a,b)' "$UPDATE_BEFORE" "$UPDATE_REOPENED"
+echo "PASS: Settings reopened the existing system confirmation without a new update check or an unapproved install"
 
 # Reinstalling the same already-installed package is an "Update" confirmation, not "Install"
 # (confirmed by run 46276846481's own dump: text="Update" resource-id=".../button1") -- the
