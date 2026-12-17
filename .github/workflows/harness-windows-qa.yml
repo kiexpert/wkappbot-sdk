@@ -408,6 +408,8 @@ jobs:
           $after = (& git config --global --get core.hooksPath 2>$null) -join ''
           if ($before -ne $after) { Write-Host "FAIL the selftest leaked into the runner global hooksPath: [$before] -> [$after]"; exit 1 }
           Write-Host "CASE runner-global-hooksPath-untouched PASS [$after]"
+          # git config --get exits 1 for an unset key; that code must not become the step result.
+          exit 0
 
       - name: 1. PowerShell parse check of the edited hooks
         if: env.LEG_OFF != '1'
