@@ -483,9 +483,9 @@ wkappbot skill read verify-tool-or-guard-synthetic-live-static-howto  # Task: ru
 
 ## Skill news [ALL]
 
-- wkappbot skill read harness-stop-guard --keep 'ROAD 1217a: judge a hub-route Stop proto under real Codex before wiring.' --keep 'ROAD 1210: reply = the linted draft, byte for byte, with the'
+- wkappbot skill read wkedit --keep 'proven under env -i from repo root and /tmp'
+- wkappbot skill read harness-stop-guard --keep 'ROAD 1213d: a hand-off report names the final head sha from git' --keep 'ROAD 1217a: judge a hub-route Stop proto under real Codex before wiring.' --keep 'ROAD 1210: reply = the linted draft, byte for byte, with the'
 - wkappbot skill read proto-to-live-wiring --keep 'ROAD 1217b: draft a new source as a txt, no proto suffix.'
-- wkappbot skill read haiku-reflection-howto --keep 'a named-skill debt clears by a fresh bare read of the referenced' (add-step) --keep 'tier-score gate: when a referenced skill scores below 60, the brief is' (add-step) --keep 'on-load gateway: mandatory skill reads block all Bash calls until wkappbot skill' (add-step)
 - OWNER 2026-12-11 seat 1211, typed by him: "818도 분류기 막히면 같은 방식으로 머지해". Scope: merge kiexpert/wkappbot-sdk PR 818 only, pinned sha 6195cadbba646a4a3d9c48580781b5e508e8b599. Safe: one workflow step retries npm publish 3x only on the sigstore TLOG 500; provenance kept, no secret printed.
 
 ## CLOUD FIRST CALL [ALL]

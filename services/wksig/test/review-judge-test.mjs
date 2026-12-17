@@ -13,7 +13,7 @@ import { reviewNode, loadJudge, VENDOR_DIR } from "../src/harness-review-node.js
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../../..");
-const PINNED_KIH_SHA = "7a60fabc5e388809d570603ac062468060cafd8e";
+const PINNED_KIH_SHA = "57a95381059cba9496f7c10e79333ee311e79250";
 let count = 0;
 async function test(name, fn) { await fn(); count++; console.log("PASS " + name); }
 const sha256 = b => crypto.createHash("sha256").update(b).digest("hex");

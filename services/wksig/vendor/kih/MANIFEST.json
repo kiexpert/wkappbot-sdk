@@ -1,6 +1,6 @@
 {
  "files": {
-  "CLAUDE.md": "1602c5ade62edebed0e67c0888c676b660362ecc772c4ad007b7946117b1f8fd",
+  "CLAUDE.md": "ea919795f5cb0c56ea53de3734b7315cfd00fed6398e54222dc1d46e089e1565",
   "REFLEX.md": "f44cf5f9e2d0efcd4880d1cf7b3104a09e2f31cabcc9390024fd79747ffc49e9",
   "global-CLAUDE.md": "b0148373fb9390d97762356deab021067c7df632b1328d83b067284c631190ba",
   "global-REFLEX.md": "41942b4a45b73d48389b2314c598616ebbcf510589975bbe60fe67195dc657ef",
@@ -194,7 +194,7 @@
   "tools/wkjs/guards/stop/stop-predicates.js": "a66f472d6138f6a45e9a9f1fb8b6017c30b8dcdc168cab6432d2c9e9cfa9b5f0",
   "tools/wkjs/guards/stop/wish-grep-cache.js": "08ae174016a78da9cb2b56db9a8821982b00953bf95be0be02329f7afc2177f4",
   "tools/wkjs/hub.js": "c2e70cfb4d2040e5bfee8fda1e60c7f1a5e35a7ce0781839d33b9423ad96553e",
-  "tools/wkjs/judge/trajectory.js": "9bdb4ce40752553b35a2d2b3e09ab1457b5624e127fc221f9f74fdf4249de5e0",
+  "tools/wkjs/judge/trajectory.js": "cd1e73bc26a5fa100598edfae3bfb297d7c792791e775059222cd90b0fb659a4",
   "tools/wkjs/live-refusal.js": "0edb99a5009895fa0dfd0432ebf6bf995b9bab4d036791df97c750f96a98727f",
   "tools/wkjs/notice-dedupe.js": "8c37657984b6a998af21c28e6284ae12aa6133ce5eb3909b99460b4a54ed24d6",
   "tools/wkjs/oracle/agent-evidence-compare.js": "16d8d045671add9a73731628db66ff285d869fb93e69dc4da97ec447387dd3bc",
@@ -226,5 +226,5 @@
   "tools/wkjs/stop-brief.js": "9755789436b4a9a1fef8e58cca808dba674a55edccc61ecd8ba06f673c50b3c1",
   "tools/wkjs/stop-intent-verdict.js": "99ae91ef015eddfc153898e21ebb8d251bfe8f6a3254a918e86772d11c973b4e"
  },
- "kihSha": "7a60fabc5e388809d570603ac062468060cafd8e"
+ "kihSha": "57a95381059cba9496f7c10e79333ee311e79250"
 }
