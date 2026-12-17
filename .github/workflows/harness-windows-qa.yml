@@ -678,7 +678,7 @@ jobs:
           [ "$rc" = 0 ] && [ -n "$r" ] && [ "${2%%/*}" = "${2##*/}" ] || { printf '%s\n' "$out" | tail -25; exit 1; }
 
       - name: 9. Codex Stop chain timing, cold then warm (informational, owner order 2026-12-17)
-        if: env.LEG_OFF != '1'
+        if: always() && env.LEG_OFF != '1'
         shell: pwsh
         working-directory: kih
         continue-on-error: true
