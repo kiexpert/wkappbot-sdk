@@ -11,6 +11,7 @@ const H = require('./on-load/handoff');
 const T = require('./on-load/transcript');
 const HS = require('./on-load/hippo-study');
 const OA = require('./on-load/orders-arm');
+const OO = require('./on-load/orders-once');
 const { isUserInstall } = require('./userinstall');
 
 // A bare wkhippo command (no chain, no substitution, no redirect) is the remedy, so it is always allowed here.
@@ -41,6 +42,7 @@ module.exports = {
       if (raw.trim() && !HS.studied(raw, ctx)) return { verdict: "deny", text: HS.text() };
     }
     const arm = OA.armLines(ctx.repoRoot, Date.now());
-    return arm ? { verdict: "context", text: '[on-load] OPEN owner orders (last 3 days):\n' + arm } : { verdict: "allow" };
+    const once = arm ? OO.onceText(ctx.repoRoot, ctx.input && ctx.input.session_id, ctx.input && ctx.input.transcript_path, arm) : '';
+    return once ? { verdict: "context", text: once } : { verdict: "allow" };
   },
 };

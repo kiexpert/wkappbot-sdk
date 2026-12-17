@@ -130,12 +130,13 @@
   "tools/wkjs/guards/pre/native-agent-7mb.js": "9bcf492ed1e8113f2bd7dffcc16b4b8237bff1423b7a491b8c444e1c1b57e2e4",
   "tools/wkjs/guards/pre/noise-classifier.js": "de9e1e6f4180829ca4441747571ee2f6d85993f994fae87b8f5fcd7909fbfb86",
   "tools/wkjs/guards/pre/omega.js": "408fbc5d7e951f730fff052fef768996650f3f34a88522f535d09a6697d75773",
-  "tools/wkjs/guards/pre/on-load.js": "9f50d511ee54e7ff7082e97520974a0216b5f574da7b7f0878199ee26397fb44",
+  "tools/wkjs/guards/pre/on-load.js": "2b9a17f8fd6914dc779ed7d73c31f86dd29f02c667fb0bdcf8b8dd02dcf8e10b",
   "tools/wkjs/guards/pre/on-load/compliance.js": "1801a8a7c93471a45922806832a1ad940607cc5f8d659d0359747bdcc41ef3c0",
   "tools/wkjs/guards/pre/on-load/exempt.js": "47adc7d0f7ccdd9624aa9f6f7c65c6748a4101e66ab10c80a2d8048498285578",
   "tools/wkjs/guards/pre/on-load/handoff.js": "d385bedff627dc83ce928ea16889ff0e8683ffed580196c88c9b5c223ca46732",
   "tools/wkjs/guards/pre/on-load/hippo-study.js": "f3bf5c918b6c711fbf558233b11884c306371449c820d671e1abea8e98f4a514",
   "tools/wkjs/guards/pre/on-load/orders-arm.js": "a840a239f17df4e82cde6f7a489b4147240a06f93b2e48c219369d340cd68a27",
+  "tools/wkjs/guards/pre/on-load/orders-once.js": "c3102e9f397a224e2d0ba254a628dbaea1f839b825ea8e6ba6d25da64080fe2c",
   "tools/wkjs/guards/pre/on-load/transcript.js": "aecfff407e5d4124fc5ac9f047105c3b93f2c6d309c34de30b2094fccd5fbbd1",
   "tools/wkjs/guards/pre/oversize-skilllocked.js": "6d47994b17e3c264756d94e4c01488535bb7a494a4b062ea7532fd53e22f63b6",
   "tools/wkjs/guards/pre/parallel-delegation.js": "a1b13fda63390107b7df7473d274a39dacfc782e51b5f35e4ea24e84a6e6bd7a",
@@ -189,7 +190,7 @@
   "tools/wkjs/guards/stop/skillref-lib.js": "4ec6870b5d95959c0c579703e421a9750415ba118e72616b7e1a6df1f964503e",
   "tools/wkjs/guards/stop/stop-breaker.js": "c92f1ae8e8bd19d8cfc2365af278ffc3fe8051a8c2b12d1cf8628fb27ad20451",
   "tools/wkjs/guards/stop/stop-frame.js": "df1d0d7f9610b32a849a67679a602a75cde987101dcbbe64ec062733e349a0e4",
-  "tools/wkjs/guards/stop/stop-lint.js": "bcd98c0c79ef52c8c24c3e53064e86602627815bc911d8dccaf9d8bc3f62843f",
+  "tools/wkjs/guards/stop/stop-lint.js": "ba6629591136a604c7b1b603b6d80596494d5581c70c1abb4ce91b4863bdeaf0",
   "tools/wkjs/guards/stop/stop-parity.js": "15cdb27787c3f26dc371fffbc940ede83b7afcb83bf2301cbcf8ff7f5142c43b",
   "tools/wkjs/guards/stop/stop-predicates.js": "a66f472d6138f6a45e9a9f1fb8b6017c30b8dcdc168cab6432d2c9e9cfa9b5f0",
   "tools/wkjs/guards/stop/wish-grep-cache.js": "08ae174016a78da9cb2b56db9a8821982b00953bf95be0be02329f7afc2177f4",
@@ -204,7 +205,7 @@
   "tools/wkjs/oracle/agent-evidence-compare.js": "16d8d045671add9a73731628db66ff285d869fb93e69dc4da97ec447387dd3bc",
   "tools/wkjs/orders/ledger-history.js": "4d87f26cb0c78498e28fc93661ee9b7263d6a4868d698ff29f3775090202fb91",
   "tools/wkjs/orders/ledger.js": "3f22688b179a5bd19d80609eba21a5e28addea6ca5713cb1465665cc89492fbe",
-  "tools/wkjs/orders/record.js": "1b4118e61ded70643e7a27889f1cf64cb79fc1f8e72cf69a23f13d5cc7872714",
+  "tools/wkjs/orders/record.js": "f23c6c7a45037267672274bf226e1f61ad11742feef3efe85a32a56abe0eaa32",
   "tools/wkjs/parity-gate.js": "3b57f1e88b4ab15116b684205008d68da84c0b143043d8c21c75caba02c26447",
   "tools/wkjs/parity.js": "a033f5a70f7e4ebae0745f32c4c5625b80c5e396a9eb37246f774bd48e8e6946",
   "tools/wkjs/ports/get-wk-perf-hotspot.js": "a8e53db370496e4fe42868a4e42e49fd15632def6dd1d195e5320be82153e6bf",
@@ -230,5 +231,5 @@
   "tools/wkjs/stop-brief.js": "9755789436b4a9a1fef8e58cca808dba674a55edccc61ecd8ba06f673c50b3c1",
   "tools/wkjs/stop-intent-verdict.js": "99ae91ef015eddfc153898e21ebb8d251bfe8f6a3254a918e86772d11c973b4e"
  },
- "kihSha": "8f995e640273248ffd501d8616813120301a56c0"
+ "kihSha": "fc10a1a00a5e77dc3734bac7cc965d8fe7a126a6"
 }

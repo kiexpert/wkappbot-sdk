@@ -129,7 +129,7 @@ function hookMain(argv) {
   let j = null;
   try { j = JSON.parse(fs.readFileSync(0, 'utf8')); } catch (e) { return 0; }
   const text = String((j && j.prompt) || '');
-  if (!text.trim() || /<task-notification|<cross-session-message|<agent-message|SYSTEM NOTIFICATION/.test(text)) return 0;
+  if (!text.trim() || /<task-notification|<cross-session-message|<agent-message|SYSTEM NOTIFICATION|worker process was restarted/i.test(text)) return 0;
   const root = argv[argv.indexOf('--hook') + 1] || process.cwd();
   recordOwnerMessage(root, text, String((j && j.session_id) || ''), Date.now());
   return 0;

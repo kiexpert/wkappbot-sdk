@@ -49,8 +49,8 @@ function verbatimNotice(draftRel, draft, reply) {
   wkLap('verbatimNotice');
   const r = norm(reply);
   const miss = str(draft).split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean).filter((p) => !r.includes(norm(p)));
-  if (!miss.length) return '[stop-lint-verbatim] allowed: the reply holds every paragraph of the linted draft (' + draftRel + ').';
-  return '[stop-lint-verbatim] allowed: the linted draft (' + draftRel + ') passed; ' + miss.length + ' paragraph(s) of it were left out of the reply:\n' + miss.join('\n\n');
+  // owner 2026-12-17: print ONLY the lint-passed paragraphs the reply left out; every one present prints nothing.
+  return miss.join('\n\n');
 }
 
 function tryParse(line) {
@@ -294,7 +294,7 @@ function check(ctx) {
     const sid = (ctx && ctx.sid) || input.session_id;
     lastVerbatimNotice = '';
     const r = lintFirstReason(input.transcript_path, sid, ctx && ctx.repoRoot);
-    if (r && r.startsWith('[stop-lint-verbatim]') && lastVerbatimNotice) return { verdict: 'context', text: lastVerbatimNotice };
+    if (r && r.startsWith('[stop-lint-verbatim]')) return lastVerbatimNotice ? { verdict: 'context', text: lastVerbatimNotice } : null;
     return r ? { deny: r } : null;
   } catch (_) {
     return null;
