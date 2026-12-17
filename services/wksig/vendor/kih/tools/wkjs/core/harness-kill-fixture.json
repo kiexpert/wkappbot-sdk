@@ -1,0 +1,16 @@
+[
+  {"name": "kill: a non-PowerShell tool is allowed even with a protected name", "input": {"tool": "Bash", "command": "Stop-Process -Name wkappbot", "facts": {}}, "expected": {"verdict": "allow"}},
+  {"name": "kill: a PowerShell command with no kill trigger is allowed", "input": {"tool": "PowerShell", "command": "Get-Process wkappbot", "facts": {}}, "expected": {"verdict": "allow"}},
+  {"name": "kill: Stop-Process by a protected name is blocked", "input": {"tool": "PowerShell", "command": "Stop-Process -Name wkappbot", "facts": {}}, "expected": {"verdict": "block", "contains": "[KILL-GUARD] Direct wkappbot kill blocked. TRY: wkappbot taskkill /IM <exe>. -> wkappbot skill read harness-kill-guard"}},
+  {"name": "kill: Stop-Process by an unprotected name is allowed", "input": {"tool": "PowerShell", "command": "Stop-Process -Name notepad", "facts": {}}, "expected": {"verdict": "allow"}},
+  {"name": "kill: Kill-Process on wkchat is blocked by name", "input": {"tool": "PowerShell", "command": "Kill-Process wkchat", "facts": {}}, "expected": {"verdict": "block", "contains": "Direct wkappbot kill blocked."}},
+  {"name": "kill: the tool name is matched case-insensitively", "input": {"tool": "powershell", "command": "stop-process -name WKA11Y", "facts": {}}, "expected": {"verdict": "block", "contains": "Direct wkappbot kill blocked."}},
+  {"name": "kill: a PID that resolves to a protected process is blocked", "input": {"tool": "PowerShell", "command": "Stop-Process -Id 1234", "facts": {"processNames": {"1234": "wkappbot-core"}}}, "expected": {"verdict": "block", "contains": "[KILL-GUARD] PID 1234 (wkappbot-core) is protected."}},
+  {"name": "kill: the second PID of a list is checked too", "input": {"tool": "PowerShell", "command": "Stop-Process -Id 1234,5678", "facts": {"processNames": {"1234": "notepad", "5678": "wka11y"}}}, "expected": {"verdict": "block", "contains": "PID 5678 (wka11y) is protected."}},
+  {"name": "kill: a PID that resolves to an unprotected process is allowed", "input": {"tool": "PowerShell", "command": "Stop-Process -Id 1234", "facts": {"processNames": {"1234": "notepad"}}}, "expected": {"verdict": "allow"}},
+  {"name": "kill: a PID with no resolved name is allowed (fail-open)", "input": {"tool": "PowerShell", "command": "Stop-Process -Id 1234", "facts": {}}, "expected": {"verdict": "allow"}},
+  {"name": "kill: a protected resolved name is matched case-insensitively", "input": {"tool": "PowerShell", "command": "stop-process -id 9", "facts": {"processNames": {"9": "WKCHAT"}}}, "expected": {"verdict": "block", "contains": "PID 9 (WKCHAT) is protected."}},
+  {"name": "kill: PIDs separated by spaces are all read", "input": {"tool": "PowerShell", "command": "Stop-Process -Id 1 2 3", "facts": {"processNames": {"3": "wkchat"}}}, "expected": {"verdict": "block", "contains": "PID 3 (wkchat) is protected."}},
+  {"name": "kill: a Stop-Process after a pipe still reads its PIDs", "input": {"tool": "PowerShell", "command": "Get-Process x | Stop-Process -Id 77", "facts": {"processNames": {"77": "wkappbot"}}}, "expected": {"verdict": "block", "contains": "PID 77 (wkappbot) is protected."}},
+  {"name": "kill: an empty or missing input is allowed", "input": {}, "expected": {"verdict": "allow"}}
+]

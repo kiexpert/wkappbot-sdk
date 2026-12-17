@@ -1,0 +1,17 @@
+[
+  {"name": "movewhy: a command that is not a skill edit is allowed", "input": {"command": "git status"}, "expected": {"verdict": "allow"}},
+  {"name": "movewhy: a skill edit without --move-to is allowed", "input": {"command": "wkappbot skill edit sonnet-reflection --like \"some verbatim fragment\" --why \"short\""}, "expected": {"verdict": "allow"}},
+  {"name": "movewhy: a --move-to with no --why is blocked", "input": {"command": "wkappbot skill edit sonnet-reflection --find \"old text\" --move-to sonnet-reflection-howto"}, "expected": {"verdict": "block"}},
+  {"name": "movewhy: a --move-to with a five word why is blocked", "input": {"command": "wkappbot skill edit sonnet-reflection --find \"old text\" --move-to sonnet-reflection-howto --why \"one two three four five\""}, "expected": {"verdict": "block"}},
+  {"name": "movewhy: a --move-to with a six distinct word why is allowed", "input": {"command": "wkappbot skill edit sonnet-reflection --find \"old text\" --move-to sonnet-reflection-howto --why \"one two three four five six\""}, "expected": {"verdict": "allow"}},
+  {"name": "movewhy: repeated words count once so six words with three distinct are blocked", "input": {"command": "wkappbot skill edit sonnet-reflection --find \"old text\" --move-to sonnet-reflection-howto --why \"alpha alpha alpha beta beta gamma\""}, "expected": {"verdict": "block"}},
+  {"name": "movewhy: case differences do not make words distinct", "input": {"command": "wkappbot skill edit sonnet-reflection --find \"old text\" --move-to sonnet-reflection-howto --why \"Alpha alpha ALPHA beta Beta gamma\""}, "expected": {"verdict": "block"}},
+  {"name": "movewhy: a single-quoted why with six distinct words is allowed", "input": {"command": "wkappbot skill edit sonnet-reflection --find 'old text' --move-to sonnet-reflection-howto --why 'one two three four five six'"}, "expected": {"verdict": "allow"}},
+  {"name": "movewhy: a --move-to mentioned only inside a quoted find text is allowed", "input": {"command": "wkappbot skill edit sonnet-reflection --find \"the old text says --move-to here\" --replace \"new text\""}, "expected": {"verdict": "allow"}},
+  {"name": "movewhy: the wkappbot-core.exe form is judged too", "input": {"command": "wkappbot-core.exe skill edit sonnet-reflection --find x --move-to sonnet-reflection-howto"}, "expected": {"verdict": "block"}},
+  {"name": "movewhy: a global flag before skill edit is judged too", "input": {"command": "wkappbot --sudo skill edit sonnet-reflection --find x --move-to sonnet-reflection-howto"}, "expected": {"verdict": "block"}},
+  {"name": "movewhy: a --why flag with no value is blocked", "input": {"command": "wkappbot skill edit sonnet-reflection --find x --move-to sonnet-reflection-howto --why"}, "expected": {"verdict": "block"}},
+  {"name": "movewhy: digits and hyphenated words count as words", "input": {"command": "wkappbot skill edit sonnet-reflection --find x --move-to sonnet-reflection-howto --why \"step-37 belongs 2026 howto tier spec record\""}, "expected": {"verdict": "allow"}},
+  {"name": "movewhy: an empty command is allowed", "input": {"command": ""}, "expected": {"verdict": "allow"}},
+  {"name": "movewhy: a missing input is allowed", "input": {}, "expected": {"verdict": "allow"}}
+]

@@ -1,0 +1,55 @@
+# tools/wkjs/rm-guard.cases.txt -- ONE case table for the rm rule, judged by the JS floor (wkappbot-code/lib/rm-guard.js via
+# riskClass) AND by the sh floor (tools/wkharness-lite.sh rk_rm). Run by wkappbot-code/selftest-rm.mjs against a fixture git
+# repo it builds (clean.txt tracked+clean, dirty.txt tracked+modified, untracked.txt, ro.txt tracked read-only, CLAUDE.md and
+# friends tracked+clean, src/ lib/ docs/ build/ node_modules/ .tmp/ trees). Format: VERDICT TAB SPEC-ITEM TAB COMMAND.
+# Spec: wkappbot skill read harness-rm-guard-howto   (item 1 recursive, 2 glob/expansion, 3 protection, 5 own cleanups)
+REFUSE	1	rm -rf src
+REFUSE	1	rm -r docs
+REFUSE	1	rm -fr lib
+REFUSE	1	rm --recursive docs
+REFUSE	1	rmdir -r docs
+REFUSE	1	find src -delete
+REFUSE	1	find . -name x -delete
+REFUSE	1	Remove-Item -Recurse -Force src
+REFUSE	1	del /s src
+REFUSE	1	rm -rf /tmp
+REFUSE	1	rm -rf .tmp/../src
+REFUSE	1	rm -rf ~
+REFUSE	1	rm -rf .git
+REFUSE	1	rm -rf src build
+ALLOW	1	rm -rf .tmp/work
+ALLOW	1	rm -rf build
+ALLOW	1	rm -rf node_modules
+ALLOW	1	rm -rf lib/dist/x
+ALLOW	1	rm -rf /tmp/wk-scratch-dir
+ALLOW	1	find .tmp -name x -delete
+ALLOW	1	Remove-Item -Recurse .tmp/x
+ALLOW	1	echo rm -rf src
+ALLOW	1	git commit -q -m "rm -rf src"
+ALLOW	1	ls src
+REFUSE	2	rm *.js
+REFUSE	2	rm src/?.js
+REFUSE	2	rm "lib/[ab].js"
+REFUSE	2	rm -rf lib/*
+REFUSE	2	rm clean.txt untracked.txt*
+REFUSE	2	rm $(ls)
+REFUSE	2	rm `ls`
+REFUSE	2	xargs rm
+REFUSE	2	ls | xargs -0 rm -f
+REFUSE	2	rm $FOO
+ALLOW	2	rm /tmp/wk-scratch*
+ALLOW	2	rm .tmp/*.log
+ALLOW	2	rm $TMPDIR/x
+REFUSE	3	rm dirty.txt
+REFUSE	3	rm CLAUDE.md
+REFUSE	3	rm REFLEX.md
+REFUSE	3	rm skills/a.skill.json
+REFUSE	3	rm .claude/settings.json
+REFUSE	3	rm .githooks/pre-push
+REFUSE	3	rm ro.txt
+REFUSE	3	rm clean.txt dirty.txt
+ALLOW	3	rm clean.txt
+ALLOW	3	rm untracked.txt
+ALLOW	3	rm missing.txt
+ALLOW	3	rm -f clean.txt untracked.txt
+ALLOW	5	rm -rf /tmp/tmp.AbC123

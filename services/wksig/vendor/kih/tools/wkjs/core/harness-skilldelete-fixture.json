@@ -1,0 +1,18 @@
+[
+  {"name": "skilldelete: a Read tool carrying the delete text is not a delete", "input": {"tool": "Read", "command": "wkappbot skill delete foo"}, "expected": {"verdict": "allow"}},
+  {"name": "skilldelete: a bare wkappbot skill delete is blocked", "input": {"tool": "Bash", "command": "wkappbot skill delete foo"}, "expected": {"verdict": "block", "kind": "early"}},
+  {"name": "skilldelete: a path-prefixed binary is blocked", "input": {"tool": "PowerShell", "command": "/usr/local/bin/wkappbot skill delete foo"}, "expected": {"verdict": "block", "kind": "early"}},
+  {"name": "skilldelete: the wkappbot-core.exe form is blocked", "input": {"tool": "Bash", "command": "wkappbot-core.exe skill delete foo"}, "expected": {"verdict": "block", "kind": "early"}},
+  {"name": "skilldelete: a delete after a separator is blocked", "input": {"tool": "Bash", "command": "echo hi; wkappbot skill delete foo"}, "expected": {"verdict": "block", "kind": "early"}},
+  {"name": "skilldelete: a delete after a pipe is blocked", "input": {"tool": "Bash", "command": "echo hi | wkappbot skill delete foo"}, "expected": {"verdict": "block", "kind": "early"}},
+  {"name": "skilldelete: an rm of a skill json file is blocked", "input": {"tool": "Bash", "command": "rm skills/wkappbot-workflow/x.skill.json"}, "expected": {"verdict": "block", "kind": "early"}},
+  {"name": "skilldelete: Remove-Item of a skill json file is blocked", "input": {"tool": "PowerShell", "command": "Remove-Item C:\\skills\\x.skill.json"}, "expected": {"verdict": "block", "kind": "early"}},
+  {"name": "skilldelete: git rm of a skill json file is blocked", "input": {"tool": "Bash", "command": "git rm skills/x.skill.json"}, "expected": {"verdict": "block", "kind": "early"}},
+  {"name": "skilldelete: the run_shell_command tool is judged too", "input": {"tool": "run_shell_command", "command": "wkappbot skill delete foo"}, "expected": {"verdict": "block", "kind": "early"}},
+  {"name": "skilldelete: a skill read is allowed", "input": {"tool": "Bash", "command": "wkappbot skill read foo"}, "expected": {"verdict": "allow"}},
+  {"name": "skilldelete: a skill archive is allowed", "input": {"tool": "Bash", "command": "wkappbot skill archive foo"}, "expected": {"verdict": "allow"}},
+  {"name": "skilldelete: delete text that is not at a command position is allowed", "input": {"tool": "Bash", "command": "echo wkappbot skill delete foo"}, "expected": {"verdict": "allow"}},
+  {"name": "skilldelete: an rm of an ordinary file is allowed", "input": {"tool": "Bash", "command": "rm notes.txt"}, "expected": {"verdict": "allow"}},
+  {"name": "skilldelete: an empty command is allowed", "input": {"tool": "Bash", "command": ""}, "expected": {"verdict": "allow"}},
+  {"name": "skilldelete: a missing input is allowed", "input": {}, "expected": {"verdict": "allow"}}
+]

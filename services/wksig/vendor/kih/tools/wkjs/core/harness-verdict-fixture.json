@@ -1,0 +1,747 @@
+[
+ {
+  "name": "mcp send_message",
+  "input": {
+   "tool": "mcp__claude-code-remote__send_message",
+   "args": {
+    "session_id": "s",
+    "message": "hi"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "mcp subscribe_pr_activity",
+  "input": {
+   "tool": "mcp__claude-code-remote__subscribe_pr_activity",
+   "args": {
+    "owner": "o",
+    "repo": "r",
+    "pullNumber": 1
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "mcp unsubscribe_pr_activity",
+  "input": {
+   "tool": "mcp__claude-code-remote__unsubscribe_pr_activity",
+   "args": {
+    "owner": "o",
+    "repo": "r",
+    "pullNumber": 1
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "ReadNotifications tool",
+  "input": {
+   "tool": "ReadNotifications",
+   "args": {},
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "gh comment POST with -f body",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api repos/o/r/issues/5/comments -X POST -f body=\"done\""
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "gh comment POST with -F body=@FILE",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api -X POST repos/o/r/issues/5/comments -F body=@/tmp/body.md"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "gh review reply POST",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api repos/o/r/pulls/7/comments/99/replies -X POST -f body=ok"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "gh review POST with --input",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api repos/o/r/pulls/7/reviews -X POST --input /tmp/review.json"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "gh review POST event COMMENT",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api repos/o/r/pulls/7/reviews -X POST -f event=COMMENT -f body=fine"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "gh comment PATCH",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api repos/o/r/issues/comments/123 -X PATCH -f body=edited"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "gh implied POST",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api repos/o/r/issues/5/comments -f body=implied"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "wkappbot suggest",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "wkappbot suggest \"BUG: x => y\""
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "wkappbot speak",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "wkappbot speak \"done\" --bg"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": "harness-busy-fleet-guard"
+  }
+ },
+ {
+  "name": "gh merge PUT is not comms",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api -X PUT repos/o/r/pulls/7/merge -f merge_method=squash"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "gh contents PUT is not comms",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api -X PUT repos/o/r/contents/a.txt -f message=m -f content=Zm9v"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "gh refs POST is not comms",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api -X POST repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "gh approving review is not comms",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api repos/o/r/pulls/7/reviews -X POST -f event=APPROVE -f body=ok"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "gh DELETE comment is not comms",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api -X DELETE repos/o/r/issues/comments/123"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "gh comment with command substitution is not comms",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "gh api -X POST repos/o/r/issues/5/comments -f body=\"$(cat secret)\""
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "mcp create_trigger is not comms",
+  "input": {
+   "tool": "mcp__claude-code-remote__create_trigger",
+   "args": {
+    "name": "n"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "plain ls",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "ls -la"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "single rm",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "rm -f /tmp/x"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "git add then commit chain",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "git add f && git commit -m m"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "git commit with attribution email",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "git commit -q -m \"subject\n\nCo-Authored-By: A B <a@b.c>\" -- F.md"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "git log format with quoted greater-than",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "git log --format=\"%h > %s\""
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "git status to null sink",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "git status 2>/dev/null"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "redirect then rm chain",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "echo a > f.txt && rm -rf x"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "block",
+   "skill": "harness-guard-exemption-ladder-spec"
+  }
+ },
+ {
+  "name": "rm then rm chain",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "rm a && rm b"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "block",
+   "skill": "harness-guard-exemption-ladder-spec"
+  }
+ },
+ {
+  "name": "cp then mv chain",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "cp a b; mv b c"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "block",
+   "skill": "harness-guard-exemption-ladder-spec"
+  }
+ },
+ {
+  "name": "commit with unquoted redirect chain",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "git commit -m msg > out.txt && git status"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "block",
+   "skill": "harness-guard-exemption-ladder-spec"
+  }
+ },
+ {
+  "name": "tee in a chain",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "echo hi | tee f && ls"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "block",
+   "skill": "harness-guard-exemption-ladder-spec"
+  }
+ },
+ {
+  "name": "heredoc write is unparseable",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "cat <<EOF > f.txt\nhello\nEOF"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "block",
+   "skill": "harness-guard-exemption-ladder-spec"
+  }
+ },
+ {
+  "name": "unbalanced quote write",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "echo \"a > f.txt"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "block",
+   "skill": "harness-guard-exemption-ladder-spec"
+  }
+ },
+ {
+  "name": "heredoc without a write is allowed",
+  "input": {
+   "tool": "Bash",
+   "args": {
+    "command": "cat <<EOF\nhello\nEOF"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "Edit single command",
+  "input": {
+   "tool": "Edit",
+   "args": {
+    "file_path": "/repo/a.js",
+    "old_string": "a",
+    "new_string": "b"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "Write single command",
+  "input": {
+   "tool": "Write",
+   "args": {
+    "file_path": "/repo/a.js",
+    "content": "x"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "Read is never judged",
+  "input": {
+   "tool": "Read",
+   "args": {
+    "file_path": "/repo/a.js"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "Agent is never judged",
+  "input": {
+   "tool": "Agent",
+   "args": {
+    "prompt": "x"
+   },
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ },
+ {
+  "name": "empty call",
+  "input": {
+   "tool": "",
+   "args": {},
+   "caller": {
+    "role": "root",
+    "model": "claude-opus-5-5"
+   },
+   "recentRows": [],
+   "now": "2026-12-12T00:00:00.000Z"
+  },
+  "expected": {
+   "verdict": "allow",
+   "skill": ""
+  }
+ }
+]

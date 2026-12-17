@@ -1,0 +1,253 @@
+// harness-review: the harness gate that judges a caller's tool calls BEFORE the requested tool runs, against the harness's own rules.
+// Owner orders 2026-12-14: every time an AI calls the AppBot MCP, the harness evaluates that caller's past tool-call records; the warning must come
+// BEFORE the tool call, and the gate must be ready to block. So one call judges two things: the rows recorded after the host's saved offset (each
+// record is evaluated once; the host keeps the offset per record stream) and the incoming call itself (`current`, not yet recorded).
+// MODE is a switch the host owns, never the caller: "warn" (default) reports matches and lets the call run; "block" refuses the call, before the tool
+// runs, when the incoming call or a newly evaluated earlier call matches a `block` rule. `warn` rules only ever warn.
+// BLOCK MODE IS A DEBT (owner 2026-12-14): the refusal shows the harness's own block message verbatim (the `[harness:block] <expr>` line its hook
+// prints, then the rule's whole body as written), and every later call stays refused until each guard skill that message names was read
+// (`wkappbot skill read ID`) and liked (`wkappbot skill edit ID ... --like`), the same two records the harness named-skill-debt guard counts.
+// `wkappbot skill ...` and `wkappbot file read` calls still run, so the road that pays stays open. The host keeps the open debt per caller session.
+// Pure (no fs, no process, no clock, no TextEncoder) so it runs inside the QuickJS core: android-appbot/scripts/sync-harness-core.py embeds this file
+// in the signed JS core, and the app only routes to core.review (no Kotlin port of the matching: the core is the one implementation).
+//   review({ rows, current: { name, input, id }, mode, debt, ruleTexts, platform, maxListed })
+//     -> { mode, block, evaluated, matched, debt: { messages, skills: [{ id, read, liked }] } | null, current: { call, type, rule, note } | null,
+//          warnings: [{ toolUseId, tool, call, type, rule, note, current }], text }
+// rows: Claude-Code-transcript rows (the AppBot session JSONL, or rows a future export of Duet/helper sessions supplies); every tool_use block is one call.
+// RULES ARE THE HARNESS'S OWN: the `## harness:<type> <regex>` lines the harness reads from CLAUDE.md / REFLEX.md, matched exactly the way the kih
+// port does it (tools/wkjs/guards/pre/agent-evidence.js ruleVerdict, itself a port of tools/wkharness-guards-rules.ps1): the call is rendered
+// as `Tool(arg)`, a leading bullet in a rule is a no-op, `clean:` rules match the cleaned text, the first `allow` stops, the first `block` decides,
+// `warn` rules collect. `safe`, `skill` and `done` rules do nothing here, as there.
+// The rule table is GENERATED (android-appbot/scripts/sync-harness-core.py) from the kih REFLEX.md and CLAUDE.md at the pinned kih sha in
+// services/wksig/vendor/kih/MANIFEST.json; nothing here is hand-copied. This pure path is the regex FALLBACK judge: every verdict names it.
+import { GENERATED_RULES } from "./harness-rules.gen.js";
+export const HARNESS_REVIEW_VERSION = "review-3";
+export const JUDGE = "regex-fallback"; // the full judge (kih trajectory.js) runs only in harness-review-node.js, and says "full"
+
+
+const RULE_LINE = /^##[ \t]+harness:(\w+)[ \t]+(.+)$/;
+const SHELL_TOOLS = ["Bash", "PowerShell", "shell_command"];
+const FILE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit", "Read"];
+
+// One rule per `## harness:<type> <expr>` line; the next non-empty, non-rule line is kept as its note (display only, never matched).
+export function parseRules(text) {
+  // A rule's message is its whole body as written: every line under the heading up to a blank line or the next heading (`#`).
+  const out = [];
+  const lines = String(text || "").split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const m = RULE_LINE.exec(lines[i]);
+    if (!m) continue;
+    const body = [];
+    for (let j = i + 1; j < lines.length; j++) {
+      const s = lines[j].replace(/\s+$/, "");
+      if (!s.trim() || s.trim().startsWith("#")) break;
+      body.push(s);
+    }
+    out.push({ type: m[1].toLowerCase(), expr: m[2], note: body.join("\n") });
+  }
+  return out;
+}
+
+function toRegExp(src) {
+  try { return new RegExp(String(src).replace(/^\(\?i\)/, ""), "i"); } catch (e) { return null; }
+}
+
+function strOr(v) { return typeof v === "string" ? v : ""; }
+
+function argvOf(v) {
+  if (Array.isArray(v)) return v.map(x => String(x));
+  if (typeof v === "string") return v.trim() ? v.trim().split(/\s+/) : [];
+  return [];
+}
+
+// A recorded tool_use block -> the fields the rule engine reads (kih ctx: toolName, command, filePath, content).
+// AppBot's wkappbot_cli is the wkappbot command line, so it is shown as the Bash call it stands for; `exec bash -c <cmd>` is that bash command.
+export function callOf(block) {
+  const name = strOr(block && block.name);
+  const input = (block && block.input && typeof block.input === "object") ? block.input : {};
+  if (SHELL_TOOLS.indexOf(name) >= 0) return { toolName: name, command: strOr(input.command), filePath: "", content: "" };
+  if (FILE_TOOLS.indexOf(name) >= 0) return { toolName: name, command: "", filePath: strOr(input.file_path) || strOr(input.notebook_path) || strOr(input.path), content: strOr(input.content) };
+  if (name === "wkappbot_cli") {
+    const argv = argvOf(input.args !== undefined ? input.args : input.command);
+    if (argv.length >= 4 && argv[0].toLowerCase() === "exec" && argv[2] === "-c") return { toolName: "Bash", command: argv.slice(3).join(" "), filePath: "", content: "" };
+    return { toolName: "Bash", command: ("wkappbot " + argv.join(" ")).trim(), filePath: "", content: "" };
+  }
+  let text = "";
+  try { text = JSON.stringify(input); } catch (e) { text = ""; }
+  return { toolName: name, command: text === "{}" ? "" : text, filePath: "", content: "" };
+}
+
+// The kih ruleVerdict, verbatim in behaviour: returns { type: "allow" | "block" | "warn" | "none", rule }.
+export function ruleVerdict(rules, call, platform) {
+  const tool = call.toolName, cmd = call.command, fp = call.filePath, content = call.content;
+  const raw = tool + "(" + (cmd || fp || content) + ")";
+  const clean = raw; // the cleaned command (quote/stderr stripping) is the live hook's; a record has only the raw text
+  const bullet = new RegExp(String.fromCharCode(0x25CF) + "\\s*", "g");
+  let firstWarn = null;
+  for (let i = 0; i < rules.length; i++) {
+    const r = rules[i];
+    if (r.type !== "block" && r.type !== "warn" && r.type !== "allow") continue;
+    const cm = /^clean:(.+)$/.exec(r.expr);
+    const target = cm ? clean : raw;
+    const src = (cm ? cm[1] : r.expr).replace(bullet, "");
+    if (r.type === "block" && platform !== "win32" && /pwsh/i.test(src)) continue;
+    const re = toRegExp(src);
+    if (!re) continue;
+    if (!(re.test(target) || (!cm && re.test(clean)))) continue;
+    if (r.type === "allow") return { type: "allow", rule: r };
+    if (r.type === "block") return { type: "block", rule: r };
+    if (!firstWarn) firstWarn = r;
+  }
+  return firstWarn ? { type: "warn", rule: firstWarn } : { type: "none", rule: null };
+}
+
+function short(s, n) { s = String(s); return s.length > n ? s.slice(0, n - 3) + "..." : s; }
+
+function judge(rules, block, platform, isCurrent) {
+  const call = callOf(block);
+  const v = ruleVerdict(rules, call, platform);
+  if (v.type !== "block" && v.type !== "warn") return null;
+  return { toolUseId: strOr(block.id), tool: call.toolName, call: short(call.toolName + "(" + (call.command || call.filePath || call.content) + ")", 160),
+    type: v.type, rule: "[harness:" + v.type + "] " + v.rule.expr, note: v.rule.note || "", current: isCurrent };
+}
+
+function firstLine(s) { const i = s.indexOf("\n"); return i < 0 ? s : s.slice(0, i); }
+function line(w) { return "- " + (w.current ? "this call: " : "earlier: ") + w.call + " -> [harness:" + w.type + "] " + short(firstLine(w.note) || w.rule, 200); }
+
+// The harness's own refusal text for a block rule, verbatim: the line its hook prints, then the rule's whole body as written in the rule file.
+function blockMessage(w) { return w.rule + (w.note ? "\n" + w.note : ""); }
+
+// The guard skills a block message names: `wkappbot skill read ID` (the harness pointer form) and a bare `-> ID` pointer.
+export function namedSkills(text) {
+  const out = [];
+  const re = /(?:wkappbot\s+skill\s+read|->)\s+([a-z0-9][a-z0-9-]*[a-z0-9])\b/g;
+  let m;
+  while ((m = re.exec(String(text || "")))) if (out.indexOf(m[1]) < 0) out.push(m[1]);
+  return out;
+}
+
+// The road that pays a debt stays open while blocked (as the harness named-skill-debt guard): one plain `wkappbot skill ...` or `wkappbot file read` command.
+const KNOWLEDGE_RE = /^\s*wkappbot(?:-core)?(?:\.exe)?\s+(?:skill|file\s+read)\b/i;
+export function isKnowledgeCall(call) {
+  if (!call || call.toolName !== "Bash") return false;
+  const c = String(call.command || "");
+  if (!KNOWLEDGE_RE.test(c)) return false;
+  const bare = c.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
+  return !/[;&|<>`\n]|\$\(/.test(bare);
+}
+
+function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+
+// A call pays toward a debt the way the harness counts it: `wkappbot skill read ID` is the read, `wkappbot skill edit ID ... --like` is the like.
+function pay(debt, call) {
+  if (!debt || !isKnowledgeCall(call)) return;
+  for (let k = 0; k < debt.skills.length; k++) {
+    const sk = debt.skills[k], id = escRe(sk.id);
+    if (new RegExp("\\bskill\\s+read\\s+" + id + "(?:\\s|$)", "i").test(call.command)) sk.read = true;
+    if (new RegExp("\\bskill\\s+edit\\s+" + id + "(?:\\s|$).*--like\\b", "i").test(call.command)) sk.liked = true;
+  }
+}
+
+function owed(debt) { return debt ? debt.skills.filter(x => !(x.read && x.liked)) : []; }
+
+// Adds a block hit to the session's debt: its message (verbatim, once) and every guard skill it names.
+function mint(debt, w) {
+  const d = debt || { messages: [], skills: [] };
+  const msg = blockMessage(w);
+  if (d.messages.indexOf(msg) < 0 && d.messages.length < 8) d.messages.push(msg);
+  const ids = namedSkills(w.note);
+  for (let k = 0; k < ids.length; k++) if (!d.skills.some(x => x.id === ids[k])) d.skills.push({ id: ids[k], read: false, liked: false });
+  return d;
+}
+
+function cleanDebt(d) {
+  if (!d || typeof d !== "object") return null;
+  const messages = Array.isArray(d.messages) ? d.messages.filter(m => typeof m === "string" && m).slice(0, 8) : [];
+  const skills = Array.isArray(d.skills) ? d.skills.filter(x => x && typeof x.id === "string" && /^[a-z0-9][a-z0-9-]*$/.test(x.id))
+    .map(x => ({ id: x.id, read: x.read === true, liked: x.liked === true })) : [];
+  return messages.length || skills.length ? { messages, skills } : null;
+}
+
+function refusalText(messages, debt, why) {
+  const lines = messages.slice();
+  const left = owed(debt);
+  let tail = "[harness:review] (judge: " + JUDGE + ") Refused before the tool ran (block mode): " + why + ". The tool did not run.";
+  if (left.length) {
+    tail += " Every tool call stays refused until each guard skill named above is read and liked; `wkappbot skill ...` and `wkappbot file read` calls still run. Owed: " +
+      left.map(x => x.id + " (" + (x.read ? "read" : "not read") + ", " + (x.liked ? "liked" : "not liked") + ")").join(", ") +
+      ". For each: wkappbot skill read ID , then wkappbot skill edit ID --like with a verbatim fragment and --why with six new words.";
+  }
+  lines.push(tail);
+  return lines.join("\n");
+}
+
+export function review(input) {
+  const i = input || {};
+  const rows = Array.isArray(i.rows) ? i.rows : [];
+  const platform = typeof i.platform === "string" ? i.platform : "";
+  const maxListed = Number.isInteger(i.maxListed) && i.maxListed > 0 ? i.maxListed : 5;
+  const mode = i.mode === "block" ? "block" : "warn"; // anything else is the safe default
+  const seen = {};
+  const rules = [];
+  const texts = [GENERATED_RULES].concat(Array.isArray(i.ruleTexts) ? i.ruleTexts : []);
+  for (let t = 0; t < texts.length; t++) {
+    const rs = parseRules(texts[t]);
+    for (let k = 0; k < rs.length; k++) { const key = rs[k].type + " " + rs[k].expr; if (!seen[key]) { seen[key] = true; rules.push(rs[k]); } }
+  }
+  // block mode carries the session's open debt in and out; warn mode never refuses, so it keeps none
+  let debt = mode === "block" ? cleanDebt(i.debt) : null;
+  const warnings = [];
+  const fresh = []; // block hits that refuse this call: the new ones, in order
+  let evaluated = 0;
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r];
+    const content = row && row.message && Array.isArray(row.message.content) ? row.message.content : [];
+    for (let b = 0; b < content.length; b++) {
+      const blk = content[b];
+      if (!blk || blk.type !== "tool_use") continue;
+      evaluated++;
+      pay(debt, callOf(blk));
+      const w = judge(rules, blk, platform, false);
+      if (!w) continue;
+      warnings.push(w);
+      if (mode === "block" && w.type === "block") { debt = mint(debt, w); fresh.push(w); }
+    }
+  }
+  let current = null;
+  let refused = false;
+  let why = "";
+  const cur = i.current && typeof i.current === "object" && typeof i.current.name === "string" && i.current.name ? i.current : null;
+  if (cur) {
+    evaluated++;
+    const blk = { type: "tool_use", id: cur.id, name: cur.name, input: cur.input };
+    const call = callOf(blk);
+    pay(debt, call); // this call runs unless refused below; a read or a like it carries counts now (its own row is not judged again)
+    current = judge(rules, blk, platform, true);
+    if (current) {
+      warnings.unshift(current);
+      if (mode === "block" && current.type === "block") { debt = mint(debt, current); fresh.unshift(current); }
+    }
+    if (mode === "block") {
+      if (current && current.type === "block") { refused = true; why = "this call matched a harness block rule"; }
+      else if (fresh.length) { refused = true; why = "an earlier call in this session matched a harness block rule"; }
+      else if (owed(debt).length && !isKnowledgeCall(call)) { refused = true; why = "guard skills named by an earlier refusal are still owed"; }
+    }
+  } else if (mode === "block" && fresh.length) {
+    refused = true; why = "an earlier call in this session matched a harness block rule";
+  }
+  if (debt && !owed(debt).length) debt = null; // every named skill read and liked: the debt is paid
+  const blocks = warnings.filter(w => w.type === "block").length;
+  let text = "";
+  if (refused) {
+    text = refusalText(fresh.length ? fresh.map(blockMessage) : (debt ? debt.messages : []), debt, why);
+  } else if (warnings.length) {
+    const counts = " (" + blocks + " block, " + (warnings.length - blocks) + " warn)";
+    const lines = ["[harness:review] (judge: " + JUDGE + ") Checked before the tool ran (" + mode + " mode): " + warnings.length + " call" + (warnings.length === 1 ? "" : "s") +
+      " matched harness rules" + counts + ". This is a warning only: nothing was blocked and the tool ran; its result follows."];
+    for (let w = 0; w < warnings.length && w < maxListed; w++) lines.push(line(warnings[w]));
+    if (warnings.length > maxListed) lines.push("- and " + (warnings.length - maxListed) + " more");
+    text = lines.join("\n");
+  }
+  return { judge: JUDGE, mode, block: refused, evaluated, matched: warnings.length, debt,
+    current: current ? { call: current.call, type: current.type, rule: current.rule, note: current.note } : null, warnings, text };
+}
