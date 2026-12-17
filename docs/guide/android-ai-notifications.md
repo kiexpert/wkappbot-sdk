@@ -52,9 +52,11 @@ A recipient that only polls when its own app is opened (for example a chat app) 
 
 - The input only ever gets the recipient's own fixed phrase (at most 40 characters, one line), never message text: what is typed there is sent as the device owner's own words. The registration lives in memory only: it is lost when AppBot restarts and the recipient registers again with its next `ai_recv`.
 - No skip rules: a locked screen, a busy user or any package is not a reason to refuse. If the app is already visible the phrase is typed in place; otherwise AppBot launches it, types, presses send and returns to the previous app. Whatever Android answers (a refused launch, no input found, a rejected write) is the result, logged as the outcome. Only the format of the target is validated.
+- A draft already in the input is saved, the input is cleared for the phrase, and the draft is put back after the send (read back). The input and the send control are found in one window of the app, by resource id or by exact visible text, description or hint (Hangul and spaces are fine).
+- A wake that could not send (screen locked, app or input or send control not found, draft not clearable, write rejected) is tried again every minute, up to 5 times, while the message waits and the recipient is not polling; one chain per recipient, and each retry re-checks the state first. The last reason is listed on the recipient as `wakeStatus` in `ai_list`. Final: `draft_restore_failed` and `phrase_left_in_input` (the input could not be put back), since another try would treat the left phrase as a draft or send it twice.
 - At most one wake per recipient per minute. A failed wake leaves the queue untouched; a recipient with its own timed poll still fetches the message there.
 - A recipient with a wake target stays in `ai_list` (`"wake": true`, `canReceive` false) for the 24-hour retention window even when it has not polled for longer than the usual five minutes.
-- Evidence so far: unit tests for target validation debounce, the visible-or-launch choice and seat listing, and the emulator smoke for registration through MCP and CLI. The actual typing into a third-party app (for example Claude Duet) has not been exercised on a phone.
+- Evidence so far: unit tests for target validation debounce, the visible-or-launch choice, the draft and retry rules and seat listing, and the emulator smoke for registration through MCP and CLI. The actual typing into a third-party app (for example Claude Duet) has not been exercised on a phone.
 
 ## Implementation map and acceptance gate
 

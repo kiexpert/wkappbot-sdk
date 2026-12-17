@@ -178,6 +178,12 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return if (ready) null else target
     }
 
+    /** True while a message for recipient [to] is queued and not yet acknowledged. */
+    @Synchronized fun hasPending(to: String): Boolean {
+        val seat = seats.values.singleOrNull { it.id == to } ?: return false
+        return entries.values.any { it.isFor(seat.owner, seat.session) && !it.delivered }
+    }
+
     private fun wake() = synchronized(arrivals) { arrivals.notifyAll() }
 
     private fun purge(now: Long) {

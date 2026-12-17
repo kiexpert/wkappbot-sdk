@@ -148,7 +148,7 @@ internal object AiNotificationTools {
         if (callerName == "") return failure("invalid_arguments")
         val wakeGiven = WAKE_KEYS.count { args.has(it) }
         val wake = if (name == RECEIVE && wakeGiven > 0) WakeTarget.parse(args.opt("wakeApp") as? String, args.opt("wakeInput") as? String,
-            args.opt("wakeSend") as? String, args.opt("wakeText") as? String, ctx.packageName) else null
+            args.opt("wakeSend") as? String, args.opt("wakeText") as? String) else null
         if (name == RECEIVE && wakeGiven > 0 && wake == null) return failure("invalid_wake_target")
         val optional = (if (wait != null) 1 else 0) + (if (callerName != null) 1 else 0) + (if (name == RECEIVE) wakeGiven else 0)
         val seat = seatOf(session, callerName)
@@ -170,7 +170,7 @@ internal object AiNotificationTools {
         return when (name) {
             LIST -> JSONObject().put("ok", true).put("recipients", JSONArray(mailbox.peers().map {
                 JSONObject().put("recipientId", it.id).put("name", it.name).put("canReceive", it.listening)
-                    .apply { if (it.wake) put("wake", true) }
+                    .apply { if (it.wake) put("wake", true); AiWakeRunner.outcomeOf(it.id)?.let { s -> put("wakeStatus", s) } }
             }))
             SEND -> result(mailbox.send(callerId, args.getString("recipientId"), args.getString("text"),
                 args.getString("requestId"), seat)).also { out ->

@@ -4,18 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AiWakeTest {
-    private val own = "kr.kivilab.appbot.debug"
     private fun target(app: String? = "com.anthropic.aibo", input: String? = "input_box", send: String? = "send_btn",
-                       text: String? = "지능수신 확인") = WakeTarget.parse(app, input, send, text, own)
+                       text: String? = "지능수신 확인") = WakeTarget.parse(app, input, send, text)
 
-    @Test fun targetNeedsAllFieldsAndNeverTheOwnApp() {
+    @Test fun targetNeedsAllFieldsAndOnlyFormatIsChecked() {
         assertEquals(WakeTarget("com.anthropic.aibo", "input_box", "send_btn", "지능수신 확인"), target())
         assertNull(target(app = null))
         assertNull(target(text = null))
-        assertNotNull(target(app = own)) // no refusal rule beyond format
         assertNull(target(app = "not a package"))
         assertNotNull(target(app = "com.android.settings")) // no package allow list: any app can be a target
-        assertNull(target(input = "bad id with spaces"))
+        assertNotNull(target(input = "id with spaces")) // controls may be named by visible text
+    }
+
+    @Test fun controlsCanBeNamedByVisibleTextWithHangulAndSpaces() {
+        assertNotNull(target(input = "메시지 입력", send = "보내기"))
+        assertNull(target(input = "line\nbreak"))
+        assertNull(target(send = " "))
     }
 
     @Test fun phraseIsShortSingleLineText() {
@@ -23,6 +27,34 @@ class AiWakeTest {
         assertNull(target(text = "line\nbreak"))
         assertNull(target(text = "x".repeat(WakeTarget.MAX_TEXT + 1)))
         assertNotNull(target(text = "x".repeat(WakeTarget.MAX_TEXT)))
+    }
+
+    @Test fun draftIsWhatTheUserTypedNotTheHint() {
+        assertEquals("", wakeDraftOf(null, false))
+        assertEquals("", wakeDraftOf("메시지를 입력하세요", true)) // the hint text of an empty field
+        assertEquals("half-written draft", wakeDraftOf("half-written draft", false))
+    }
+
+    @Test fun failedWakeIsRetriedExceptAfterThePhraseWasSent() {
+        assertTrue(WakeRetry.retryable("input_not_found"))
+        assertTrue(WakeRetry.retryable("send_not_found"))
+        assertTrue(WakeRetry.retryable("draft_clear_failed"))
+        assertFalse(WakeRetry.retryable("sent"))
+        assertFalse(WakeRetry.retryable("draft_restore_failed")) // retrying would send the phrase twice
+        assertFalse(WakeRetry.retryable("phrase_left_in_input")) // a retry would take the left phrase for a draft
+    }
+
+    @Test fun pendingIsTrueUntilTheRecipientAcknowledges() {
+        val box = AiMailbox { 0L }
+        box.seen("duet", "Duet")
+        box.receive("duet", "local-s1", "듀엣", 0, target()!!)
+        val id = box.peers().single { it.wake }.id
+        assertFalse(box.hasPending(id))
+        val m = box.send(null, id, "hello", "req1")
+        assertTrue(box.hasPending(id))
+        box.receive("duet", "local-s1", "듀엣", 0)
+        box.ack("duet", m.id!!, "local-s1")
+        assertFalse(box.hasPending(id))
     }
 
     @Test fun debounceAllowsOneWakePerRecipientPerMinute() {

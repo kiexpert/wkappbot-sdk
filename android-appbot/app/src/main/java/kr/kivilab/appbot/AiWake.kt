@@ -10,14 +10,15 @@ package kr.kivilab.appbot
 internal data class WakeTarget(val app: String, val input: String, val send: String, val text: String) {
     companion object {
         private val PACKAGE = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")
-        private val ID = Regex("[A-Za-z0-9_.:/\\-]{1,128}")
         const val MAX_TEXT = 40
+        /** An input or send identifier: a resource id, or the visible text, description or hint of the control (Hangul and spaces included). */
+        private fun validId(s: String) = s.length in 1..128 && s.none { it.isISOControl() } && s.isNotBlank()
         /** Null when any field is missing or malformed (format only). */
-        fun parse(app: String?, input: String?, send: String?, text: String?, own: String): WakeTarget? {
+        fun parse(app: String?, input: String?, send: String?, text: String?): WakeTarget? {
             if (app == null || input == null || send == null || text == null) return null
             val phrase = text.trim()
             if (!app.matches(PACKAGE) || app.length > 250) return null
-            if (!input.matches(ID) || !send.matches(ID)) return null
+            if (!validId(input) || !validId(send)) return null
             if (phrase.length !in 1..MAX_TEXT || phrase.any { it.isISOControl() }) return null
             return WakeTarget(app, input, send, phrase)
         }
@@ -40,6 +41,21 @@ internal class WakeDebounce(private val clock: () -> Long = { System.nanoTime() 
     }
 
     companion object { const val INTERVAL_MS = 60_000L }
+}
+
+/** What the user already typed into the input ("" for an empty field, whose hint text is not content). */
+internal fun wakeDraftOf(text: CharSequence?, showingHint: Boolean): String = if (showingHint) "" else text?.toString().orEmpty()
+
+/**
+ * A wake that did not send is tried again later, never dropped: the queue stays and the reason is listed on the recipient
+ * (`wakeStatus` in ai_list). Final: a sent wake, and the failures that leave the input changed (a retry would treat the left
+ * phrase as a draft, or send the phrase twice).
+ */
+internal object WakeRetry {
+    const val MAX_ATTEMPTS = 5
+    const val DELAY_MS = 60_000L
+    private val FINAL = setOf("sent", "draft_restore_failed", "phrase_left_in_input")
+    fun retryable(outcome: String): Boolean = outcome !in FINAL
 }
 
 internal enum class WakeAction { TYPE_IN_PLACE, LAUNCH_THEN_TYPE }
