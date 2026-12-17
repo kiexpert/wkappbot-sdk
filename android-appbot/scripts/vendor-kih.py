@@ -32,7 +32,8 @@ def sha256(b):
 def disk_files():
     out = {}
     for p in sorted(dest.rglob("*")):
-        if p.is_file() and p.name != "MANIFEST.json":
+        # .tmp holds runtime stamps of the guards (emergency-edit writes them under the harness root it lives in) and .bak holds editor backups: neither is vendored
+        if p.is_file() and p.name != "MANIFEST.json" and not (set(p.relative_to(dest).parts) & {".tmp", ".bak"}):
             out[p.relative_to(dest).as_posix()] = sha256(p.read_bytes())
     return out
 

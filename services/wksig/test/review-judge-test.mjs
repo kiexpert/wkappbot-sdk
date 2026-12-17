@@ -26,7 +26,7 @@ for (const f of ["REFLEX.md", "CLAUDE.md"]) fs.copyFileSync(path.join(VENDOR_DIR
 fs.writeFileSync(path.join(repoRoot, "HANDOFF.md"), "# handoff\n");
 const STUDY = [use("r0", "Read", { file_path: path.join(repoRoot, "HANDOFF.md") })].concat(
   ["on-load", "foundation-is-roots-charge-not-a-chore", "sonnet-reflection", "hippocampus-living-memory", "proto-to-live-wiring", "agent-brief-standard-template"].map((s, k) => sh("s" + k, "wkappbot skill read " + s)),
-  [sh("h1", "wkhippo reflex --remote --since 3d"), sh("m1", "cat ~/.claude/CLAUDE.md"), sh("m2", "cat ./CLAUDE.md")]);
+  [sh("h1", "wkhippo reflex --remote --since 3d"), sh("m1", "cat ~/.claude/CLAUDE.md"), sh("m2", "wkappbot file read " + path.join(repoRoot, "CLAUDE.md") + " --offset 0 --limit 40")]);
 const sid = crypto.randomUUID();
 const base = { repoRoot, sid };
 
