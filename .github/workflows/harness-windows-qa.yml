@@ -726,6 +726,22 @@ jobs:
           $a = $sw.ElapsedMilliseconds
           $null = Get-WkStopIntentLockVerdict -ToolsDir $tools -SessionId 's1' -Family 'codex'
           $rows.Add("TIMING intentlock source $a ms call $($sw.ElapsedMilliseconds - $a) ms")
+          # the other stages of the chain, each dot-sourced then called alone in this process (first call, so cold)
+          $stages = @(
+            @{ n = 'hippo-turn-archive'; f = 'wkharness-hippo-turn-archive.ps1'; c = { Invoke-WkHippoTurnArchive -Payload $payload -Family 'codex' -ToolsDir $tools -NoPromptHook } },
+            @{ n = 'order-exit-gate'; f = 'wkharness-codex-stop/Get-WkCodexOrderExitGate.ps1'; c = { Get-WkCodexOrderExitGate -TranscriptPath $tr -Cwd $PWD.Path } },
+            @{ n = 'cite-gate'; f = 'wkharness-claude-stop/Get-WkStopAllFailures.ps1'; c = { Get-WkStopAllFailures -ReplyText 'done' -TranscriptPath $tr -SessionId 's1' } },
+            @{ n = 'frame-verdict'; f = 'wkharness-claude-stop/Get-WkStopFrameVerdict.ps1'; c = { Get-WkStopFrameVerdict -TranscriptPath $tr -ModuleRoot $tools -StopHookActive $false } }
+          )
+          foreach ($st in $stages) {
+            try {
+              $s1 = [Diagnostics.Stopwatch]::StartNew()
+              . (Join-Path $tools $st.f)
+              $src = $s1.ElapsedMilliseconds
+              $null = & $st.c
+              $rows.Add("TIMING stage $($st.n) source $src ms call $($s1.ElapsedMilliseconds - $src) ms")
+            } catch { $rows.Add("TIMING stage $($st.n) failed: $($_.Exception.Message)") }
+          }
           $rows | ForEach-Object { $_ }
           $rows | ForEach-Object { $_ } | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
 
