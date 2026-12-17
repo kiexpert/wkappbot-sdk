@@ -473,16 +473,27 @@ class MainActivity : ComponentActivity() {
 
     private fun openAccessibilityDetailsSettings() {
         if (playDisclosurePending()) { screen = Screen.PLAY_DISCLOSURE; return } // never open the settings intent before the disclosure was agreed
-        val cn = ComponentName(this, AppBotA11yService::class.java)
-        try {
-            val intent = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
-                .putExtra(Intent.EXTRA_COMPONENT_NAME, cn.flattenToString())
-            startActivity(intent)
-            return
-        } catch (_: Exception) {
-            // fall through to the generic list below
+        val key = ComponentName(this, AppBotA11yService::class.java).flattenToString()
+        // Owner 2026-12-17: the settings button must land on AppBot's own row. Rung 1 is the
+        // details screen with the toggle; rung 2 is the list with AppBot's row highlighted
+        // (:settings:fragment_args_key, honoured by AOSP and Samsung Settings); rung 3 the plain list.
+        val highlight = Bundle().apply { putString(":settings:fragment_args_key", key) }
+        val rungs = listOf(
+            Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+                .putExtra(Intent.EXTRA_COMPONENT_NAME, key),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .putExtra(":settings:fragment_args_key", key)
+                .putExtra(":settings:show_fragment_args", highlight),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+        )
+        for (intent in rungs) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: Exception) {
+                // try the next rung
+            }
         }
-        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     private fun buildChecklistRows(): List<ChecklistRowUi> = listOf(
