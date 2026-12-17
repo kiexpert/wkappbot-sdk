@@ -395,6 +395,16 @@ jobs:
           echo "FX=$fx" >> "$GITHUB_ENV"
           git config --global user.email ci@example.com; git config --global user.name ci
 
+      - name: 0. Git hooks install keeps a user's own global hooksPath (install.ps1 step 4)
+        if: env.LEG_OFF != '1'
+        shell: pwsh
+        working-directory: kih
+        run: |
+          # Isolated: the selftest points HOME and GIT_CONFIG_GLOBAL at a temp dir, so the runner's git config is untouched.
+          if (-not (Test-Path tools/wk-global-hooks-win-selftest.ps1)) { Write-Host 'SKIP (this harness ref has no wk-global-hooks-win-selftest.ps1)'; exit 0 }
+          pwsh -NoProfile -File tools/wk-global-hooks-win-selftest.ps1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: 1. PowerShell parse check of the edited hooks
         if: env.LEG_OFF != '1'
         shell: pwsh
