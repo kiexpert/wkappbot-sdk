@@ -742,6 +742,25 @@ jobs:
               $rows.Add("TIMING stage $($st.n) source $src ms call $($s1.ElapsedMilliseconds - $src) ms")
             } catch { $rows.Add("TIMING stage $($st.n) failed: $($_.Exception.Message)") }
           }
+          # the cite gate spawns a child powershell.exe for the lint (Get-WkStopAllFailures): time that spawn alone and the lint in this process
+          if ($IsWindows) {
+            foreach ($phase in 'first', 'second') {
+              $s5 = [Diagnostics.Stopwatch]::StartNew()
+              & (Get-Command powershell.exe).Source -NoProfile -NonInteractive -Command 'exit 0'
+              $rows.Add("TIMING powershell5 empty child start $phase $($s5.ElapsedMilliseconds) ms")
+            }
+          }
+          try {
+            . (Join-Path $tools 'wkharness-claude-stop/Invoke-WkStopLint.ps1')
+            $dr = Join-Path $work 'draft.txt'
+            Set-Content -LiteralPath $dr -Value 'done'
+            $s6 = [Diagnostics.Stopwatch]::StartNew()
+            $null = Invoke-WkStopLint -DraftFile $dr -TranscriptPath $tr -SessionId 's1'
+            $rows.Add("TIMING stage stoplint-inprocess call $($s6.ElapsedMilliseconds) ms")
+            $s6.Restart()
+            $null = Invoke-WkStopLint -DraftFile $dr -TranscriptPath $tr -SessionId 's1'
+            $rows.Add("TIMING stage stoplint-inprocess second call $($s6.ElapsedMilliseconds) ms")
+          } catch { $rows.Add("TIMING stage stoplint-inprocess failed: $($_.Exception.Message)") }
           $rows | ForEach-Object { $_ }
           $rows | ForEach-Object { $_ } | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
 
