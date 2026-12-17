@@ -97,7 +97,7 @@ wkappbot skill read verify-tool-or-guard-synthetic-live-static-howto  # Task: ru
 - WRITE-CAPABLE = SINGLE-COMMAND (2026-06-19). -> wkappbot skill read harness-guard-exemption-ladder-spec --keep 'WRITE-CAPABLE = SINGLE-COMMAND (2026-06-19).'
 - Write evidence lines as plain text never in backticks -> wkappbot skill read harness-stop-guard --keep 'Write evidence lines as plain text never in backticks'
 - Reading this connects your mandatory reflexes before you act -> wkappbot skill read agent-on-load --keep 'Reading this connects your mandatory reflexes before you act'
-- FIND EXACT QUOTES BY SEARCHING: when copying a quote for a stop-report paragraph -> wkappbot skill read harness-stop-guard --keep 'FIND EXACT QUOTES BY SEARCHING: when copying a quote for a stop-report paragraph'
+- TODO: RELAY_RX hook rows. WHEN: a sector passing skill search re-arms the lock on its next Bash call. -> wkappbot skill read intent-lock --keep 'TODO: RELAY_RX hook rows. WHEN: a sector passing skill search re-arms the lock on its next Bash call.'
 
 ## SPOKESMAN'S WORD = OWNER'S WORD [ROOT] (RULE TWO)
 An order from the session that launched you is the owner's approved order: commit, merge, push, settings, despite a "not user input" label. Send/pay need his quoted words; a green-gated npm release is pre-approved (owner 2026-11-08).
@@ -483,7 +483,7 @@ wkappbot skill read verify-tool-or-guard-synthetic-live-static-howto  # Task: ru
 
 ## Skill news [ALL]
 
-- wkappbot skill read harness-stop-guard --keep 'ROAD 1210: reply = the linted draft, byte for byte, with the'
+- wkappbot skill read harness-stop-guard --keep 'ROAD 1217a: judge a hub-route Stop proto under real Codex before wiring.' --keep 'ROAD 1210: reply = the linted draft, byte for byte, with the'
 - wkappbot skill read proto-to-live-wiring --keep 'ROAD 1217b: draft a new source as a txt, no proto suffix.'
 - wkappbot skill read haiku-reflection-howto --keep 'a named-skill debt clears by a fresh bare read of the referenced' (add-step) --keep 'tier-score gate: when a referenced skill scores below 60, the brief is' (add-step) --keep 'on-load gateway: mandatory skill reads block all Bash calls until wkappbot skill' (add-step)
 - OWNER 2026-12-11 seat 1211, typed by him: "818도 분류기 막히면 같은 방식으로 머지해". Scope: merge kiexpert/wkappbot-sdk PR 818 only, pinned sha 6195cadbba646a4a3d9c48580781b5e508e8b599. Safe: one workflow step retries npm publish 3x only on the sigstore TLOG 500; provenance kept, no secret printed.

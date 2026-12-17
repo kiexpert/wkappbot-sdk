@@ -1,6 +1,6 @@
 {
  "files": {
-  "CLAUDE.md": "16b4a2752395a742dd0ff8e72faae75de9473f645d98c9ac711c2cadaebcaca4",
+  "CLAUDE.md": "1602c5ade62edebed0e67c0888c676b660362ecc772c4ad007b7946117b1f8fd",
   "REFLEX.md": "f44cf5f9e2d0efcd4880d1cf7b3104a09e2f31cabcc9390024fd79747ffc49e9",
   "global-CLAUDE.md": "b0148373fb9390d97762356deab021067c7df632b1328d83b067284c631190ba",
   "global-REFLEX.md": "41942b4a45b73d48389b2314c598616ebbcf510589975bbe60fe67195dc657ef",
@@ -111,8 +111,8 @@
   "tools/wkjs/guards/pre/intent-lock.js": "2be06bc96d721fa69bd53194e52962166588513972109f66822f8f1fdf8f5798",
   "tools/wkjs/guards/pre/intent-lock/agent-child.js": "9fa613d55a9bc6ada2d0166e2f31b918648787332294ce37c9a2cd0f3189f8fe",
   "tools/wkjs/guards/pre/intent-lock/body-cover.js": "adcf646746e59a84001eb1afc1a610280a0a609f572850c0a2ab2f32d0c9f26e",
-  "tools/wkjs/guards/pre/intent-lock/core.js": "8a309bfc6cb1e3733404d508816204e97f82506170193fcecbca8340b4f3bf70",
-  "tools/wkjs/guards/pre/intent-lock/gather.js": "a696d10279ef4b42774b27e215d2b3a931b761a82b4bb368e9f37a93c922d2f7",
+  "tools/wkjs/guards/pre/intent-lock/core.js": "a2b2be7ab0e45fd2c612cde79dc0b1ec39646cf4e8b62bfac04266bbcbf3e230",
+  "tools/wkjs/guards/pre/intent-lock/gather.js": "cb2ae6e4d72d95a9fb1ace67daa6cc9e6a5203a8fa45a5bfc291144f98e37f36",
   "tools/wkjs/guards/pre/intent-lock/harness-notice.js": "3c0cfed4e725b8217a1d09c52274246d8aec564fd8ef030653b1c2ea20472e4a",
   "tools/wkjs/guards/pre/intent-lock/intent-nudge.js": "bb5f970c0985aa158834bf6795954969cfcf9a32a2e5bdd4debe3304f4fab986",
   "tools/wkjs/guards/pre/intent-lock/onload-gate.js": "36d4f9105c6fc20cabae49dbf3a6c182ef9f05f176cb6e4be5bb79c68e972761",
@@ -175,7 +175,7 @@
   "tools/wkjs/guards/stop/first-report.js": "f2cc6556cfd1d0cea79de145718615766d21ec2a09737aa0f55b5c5a56bee6b3",
   "tools/wkjs/guards/stop/intent-coverage-parity.js": "d6427368acc4c4fdd8d296198b4714d4fe3068b0249cb10a69e363d602869118",
   "tools/wkjs/guards/stop/intent-coverage.js": "44ff5b26d308dd096876b3b74e42d921986880f9d6aec468ee618ae59eebb5ae",
-  "tools/wkjs/guards/stop/intent-lock.js": "5e11f6da3949554a8c56757d1e97b3d63bc3b8f53760a0547496e557d9833436",
+  "tools/wkjs/guards/stop/intent-lock.js": "cac7e50c68b581448c99fd9d6436cbcc7aac20de02b7f5cb73c3d2d9c1d9df03",
   "tools/wkjs/guards/stop/lint-text.js": "14e63e7a56b56e2416c3582cad8631b6282f3de70405550ff4eba1a4afe8006f",
   "tools/wkjs/guards/stop/loop-release.js": "a69b219d74958c8fac76ab7ed89a80d7eff44b342d632bb556d30fb88b8b17a1",
   "tools/wkjs/guards/stop/notification-turn.js": "912cb1eb0497e8f0882660dd4c8311226e209a6c47f92cf9aa16a1a841ac1569",
@@ -226,5 +226,5 @@
   "tools/wkjs/stop-brief.js": "9755789436b4a9a1fef8e58cca808dba674a55edccc61ecd8ba06f673c50b3c1",
   "tools/wkjs/stop-intent-verdict.js": "99ae91ef015eddfc153898e21ebb8d251bfe8f6a3254a918e86772d11c973b4e"
  },
- "kihSha": "ee66d41f86111cc0d1f73a3f74806bf6be0cb42b"
+ "kihSha": "7a60fabc5e388809d570603ac062468060cafd8e"
 }
