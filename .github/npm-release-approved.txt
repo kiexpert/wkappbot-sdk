@@ -164,3 +164,5 @@
 1.0.25
 # 1.0.26: kih main 5b108db1ae969464721359eb51a5f99eb2c05631 (approval line from scripts/npm-approve-line.sh)
 1.0.26
+# 1.0.27: kih main f3a64d685187a8f8871520710e320affae9610c6 (owner order 2026-12-17: release when complete)
+1.0.27
