@@ -762,6 +762,37 @@ jobs:
             $null = Invoke-WkStopLint -DraftFile $dr -TranscriptPath $tr -SessionId 's1'
             $rows.Add("TIMING stage stoplint-inprocess second call $($s6.ElapsedMilliseconds) ms")
           } catch { $rows.Add("TIMING stage stoplint-inprocess failed: $($_.Exception.Message)") }
+          # per-stage laps inside the lint: a copy beside the original with a lap line printed before each stage anchor (cumulative ms)
+          try {
+            $lsrc = Get-Content -Raw -LiteralPath (Join-Path $tools 'wkharness-claude-stop/Invoke-WkStopLint.ps1')
+            $anchors = [ordered]@{
+              '$_ntFull = $false' = 'start'
+              '# Addition 1 - debt check' = 'gate-and-draft-read'
+              '# NOTIFICATION-ONLY TURN: no owner message' = 'debt-verdict'
+              '# Addition 2 - coverage check' = 'notification-verdict'
+              '$paras = @(Get-WkReplyParagraphs' = 'coverage-node-spawn'
+              '$_pc = $null' = 'paragraph-split'
+              '$w = Test-WkStopSkillRef -ReplyText $text' = 'per-paragraph-gates'
+              '$_qsRoot = [string](& git' = 'whole-reply-gate'
+              '$_qs = Resolve-WkStopQuoteStore' = 'git-rev-parse'
+              '$engraveThisTurn = @(Get-WkEngraveThisTurnTexts' = 'tail-and-self-texts'
+              '$prevQuotes = @((Get-WkQuoteUseCached' = 'engrave-texts'
+              'if (Get-Command Test-WkReflexEngraved' = 'similarity-loop'
+            }
+            foreach ($k in $anchors.Keys) {
+              $init = ''
+              if ($anchors[$k] -eq 'start') { $init = '$script:_lapSw = [Diagnostics.Stopwatch]::StartNew(); ' }
+              $lap = $init + '[Console]::Error.WriteLine(''LINTLAP ' + $anchors[$k] + ' '' + $script:_lapSw.ElapsedMilliseconds); '
+              $lsrc = $lsrc.Replace($k, $lap + $k)
+            }
+            $lapFile = Join-Path $tools 'wkharness-claude-stop/Invoke-WkStopLint-laps.ps1'
+            Set-Content -LiteralPath $lapFile -Value $lsrc -Encoding UTF8
+            . $lapFile
+            foreach ($rep in 'first', 'second') {
+              $lapOut = & { Invoke-WkStopLint -DraftFile $dr -TranscriptPath $tr -SessionId 's1' } 2>&1 | ForEach-Object { [string]$_ } | Where-Object { $_ -like 'LINTLAP*' }
+              $rows.Add("TIMING lintlaps $rep " + ($lapOut -join ' | '))
+            }
+          } catch { $rows.Add("TIMING lintlaps failed: $($_.Exception.Message)") }
           $rows | ForEach-Object { $_ }
           $rows | ForEach-Object { $_ } | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
 
