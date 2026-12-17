@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="wk_owner_git_enrollment.xml" />
+    <!-- session files are written as recorded (secrets are masked at push time only), so they never leave the phone in a backup -->
+    <exclude domain="file" path="sessions/" />
 </full-backup-content>

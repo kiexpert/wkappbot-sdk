@@ -1,5 +1,5 @@
 {
- "about": "One fixture pins both session-file writers (services/wksig/src/session-log.js and the Android SessionLog.kt): replaying `script` with each `inputs` must produce exactly `expected`. Secrets in the script are redacted to sha256:<12 hex> in the expected rows.",
+ "about": "One fixture pins both session-file writers (services/wksig/src/session-log.js and the Android SessionLog.kt): replaying `script` with each `inputs` must produce exactly `expected`. The Worker (`wksig`) redacts secrets in the script to sha256:<12 hex>; the app (`appbot`) writes them as recorded, because on the phone secrets are masked at push time only (kih wkhippo push-guard).",
  "script": [
   {
    "op": "init",
@@ -358,7 +358,7 @@
     "clientInfo": {
      "name": "claude-ai",
      "version": "1.2.3",
-     "authorization": "sha256:12f31032d825"
+     "authorization": "Bearer FAKE-FAKE-TEST-ONLY-0001"
     }
    },
    {
@@ -479,8 +479,8 @@
          "find",
          "설정"
         ],
-        "password": "sha256:12e4f97ba08a",
-        "note": "token sha256:8b3aec1e0c79 inside text"
+        "password": "fake-password-for-the-fixture",
+        "note": "token deadbeefdeadbeefdeadbeefdeadbeefdeadbeef inside text"
        },
        "argsSha256": "a447baf7523cfd5b21d7091845cbb550b8e321de6811ee8ecc2692dc63ceb42e"
       }

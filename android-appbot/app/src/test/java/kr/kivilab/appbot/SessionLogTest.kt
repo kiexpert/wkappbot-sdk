@@ -73,18 +73,33 @@ class SessionLogTest {
         assertEquals(setOf("toolu_01"), pairs(fixture)); assertEquals(setOf("42"), pairs(rs))
     }
 
-    @Test fun secretsAreRedactedToAHashPrefixEverywhere() {
+    @Test fun rowsAreWrittenAsRecordedBecauseSecretsAreMaskedAtPushTime() {
+        // owner 2026-12-13: secrets are masked when history is pushed (kih wkhippo push-guard), never when a row is written
         val l = log()
         val token = "0123456789abcdef0123456789abcdef0123456789abcdef"
+        val args = JSONObject().put("password", "hunter2").put("api_key", "k-123456").put("nested", JSONObject().put("token", "t0k3n")).put("text", "use Bearer abcdefghij1234567890 now")
         l.recordInit(claudeA, "s2", "2025-11-25", JSONObject().put("name", "x").put("authorization", "Bearer $token"))
-        l.recordToolUse(claudeA, "s2", "1", "wkappbot_cli", JSONObject().put("password", "hunter2").put("api_key", "k-123456").put("nested", JSONObject().put("token", "t0k3n")).put("text", "use Bearer abcdefghij1234567890 now"))
+        l.recordToolUse(claudeA, "s2", "1", "wkappbot_cli", args)
         l.recordToolResult(claudeA, "s2", "1", toolResult("token is $token and header Bearer zzzzzzzzzzzzzzzz"))
+        l.recordVerdict(claudeA, "s2", "1", "warn", "saw Bearer yyyyyyyy1234", null)
         val raw = File(root, "com.anthropic.claude/s2.jsonl").readText()
-        for (secret in listOf(token, "hunter2", "k-123456", "t0k3n", "abcdefghij1234567890", "zzzzzzzzzzzzzzzz")) assertFalse("leaked $secret", raw.contains(secret))
-        assertTrue(raw.contains("sha256:"))
-        val use = rows(File(root, "com.anthropic.claude/s2.jsonl"))[1].getJSONObject("message").getJSONArray("content").getJSONObject(0).getJSONObject("input")
-        assertEquals("sha256:" + SessionLog.sha("hunter2").take(12), use.getString("password"))
-        assertEquals("the same secret gives the same tag, so rows can be matched", "sha256:" + SessionLog.sha("t0k3n").take(12), use.getJSONObject("nested").getString("token"))
+        for (v in listOf(token, "hunter2", "k-123456", "t0k3n", "abcdefghij1234567890", "zzzzzzzzzzzzzzzz", "yyyyyyyy1234")) assertTrue("kept $v", raw.contains(v))
+        assertFalse("no write-time tag", raw.contains("sha256:"))
+        val rs = rows(File(root, "com.anthropic.claude/s2.jsonl"))
+        assertEquals("Bearer $token", rs[0].getJSONObject("clientInfo").getString("authorization"))
+        val use = rs[1].getJSONObject("message").getJSONArray("content").getJSONObject(0)
+        assertEquals("hunter2", use.getJSONObject("input").getString("password"))
+        assertEquals("t0k3n", use.getJSONObject("input").getJSONObject("nested").getString("token"))
+        assertEquals("argsSha256 still hashes the args as called", SessionLog.sha(Canonical.json(args)), use.getString("argsSha256"))
+    }
+
+    @Test fun sessionFilesNeverLeaveThePhoneInABackupOrATransfer() {
+        // rows hold secrets as recorded, so files/sessions is excluded from adb/full backup, cloud backup and device transfer
+        val backup = java.io.File("src/main/res/xml/appbot_backup.xml").readText()
+        assertTrue(backup.contains("<exclude domain=\"file\" path=\"sessions/\" />"))
+        val extraction = java.io.File("src/main/res/xml/appbot_data_extraction.xml").readText()
+        for (section in listOf("cloud-backup", "device-transfer"))
+            assertTrue(section, extraction.substringAfter("<$section>").substringBefore("</$section>").contains("<exclude domain=\"file\" path=\"sessions/\" />"))
     }
 
     @Test fun aRestartKeepsAppendingAndTheChainContinues() {
