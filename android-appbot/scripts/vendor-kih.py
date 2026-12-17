@@ -80,4 +80,7 @@ def check(kih):
 
 if "--check" in sys.argv:
     sys.exit(check(arg("--kih")))
+if not (arg("--kih") and arg("--sha")):
+    print(__doc__)  # no arguments (the Script Self-Test workflow runs a script bare): print the usage and succeed
+    sys.exit(0)
 vendor(arg("--kih"), arg("--sha"))
