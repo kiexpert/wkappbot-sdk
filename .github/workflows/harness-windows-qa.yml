@@ -402,8 +402,12 @@ jobs:
         run: |
           # Isolated: the selftest points HOME and GIT_CONFIG_GLOBAL at a temp dir, so the runner's git config is untouched.
           if (-not (Test-Path tools/wk-global-hooks-win-selftest.ps1)) { Write-Host 'SKIP (this harness ref has no wk-global-hooks-win-selftest.ps1)'; exit 0 }
+          $before = (& git config --global --get core.hooksPath 2>$null) -join ''
           pwsh -NoProfile -File tools/wk-global-hooks-win-selftest.ps1
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          $after = (& git config --global --get core.hooksPath 2>$null) -join ''
+          if ($before -ne $after) { Write-Host "FAIL the selftest leaked into the runner global hooksPath: [$before] -> [$after]"; exit 1 }
+          Write-Host "CASE runner-global-hooksPath-untouched PASS [$after]"
 
       - name: 1. PowerShell parse check of the edited hooks
         if: env.LEG_OFF != '1'
