@@ -14,6 +14,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -29,6 +30,9 @@ internal const val NO_ACTIVE_A11Y_WINDOW = "No active accessibility window. Open
 class AppBotA11yService : AccessibilityService() {
 
     companion object {
+        /** Labelled nodes gathered per skip attempt: enough for a button, its label and a stray match. */
+        private const val MAX_SKIP_HITS = 8
+
         @Volatile
         var instance: AppBotA11yService? = null
             private set
@@ -36,6 +40,7 @@ class AppBotA11yService : AccessibilityService() {
 
     private val youtubeRotation by lazy { YoutubeRotationRecovery(this) }
     private val secondarySkip by lazy { YoutubeSecondarySkipPoller(this) }
+    private val skipPressGuard = YoutubeSkipTarget.PressGuard()
 
     internal fun updateYoutubeRotationRecovery() {
         youtubeRotation.configure()
@@ -207,6 +212,7 @@ class AppBotA11yService : AccessibilityService() {
         root: AccessibilityNodeInfo,
         query: String,
         limit: Int,
+        maxDepth: Int = 32,
         extra: (AccessibilityNodeInfo) -> Boolean = { true }
     ): List<AccessibilityNodeInfo> {
         val q = query.lowercase()
@@ -222,7 +228,7 @@ class AppBotA11yService : AccessibilityService() {
                 extra(node)) {
                 out.add(node)
             }
-            if (depth >= 32) return
+            if (depth >= maxDepth) return
             for (i in 0 until node.childCount) {
                 if (remaining[0] <= 0 || out.size >= limit) return
                 node.getChild(i)?.let { walk(it, depth + 1) }
@@ -285,28 +291,63 @@ class AppBotA11yService : AccessibilityService() {
         fun matches(node: AccessibilityNodeInfo) =
             node.windowId == windowId && node.packageName?.toString() == packageName
 
-        // The default Android screen can still be handled when only the active root is available.
-        val active = rootInActiveWindow?.takeIf(::matches)
-        val root = active ?: allWindows()
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION && it.id == windowId }
-            .singleOrNull()?.root?.takeIf(::matches) ?: return stopped("source_root_unavailable")
+        // Active root first, then the event's window on any display (DeX: YouTube inactive on the
+        // external display). First match, not singleOrNull: a window can be listed more than once.
+        val root = YoutubeSkipTarget.eventRoot(
+            rootInActiveWindow, allWindows(), windowId,
+            idOf = { it.id },
+            isApplication = { it.type == AccessibilityWindowInfo.TYPE_APPLICATION },
+            rootOf = { it.root },
+            matches = ::matches
+        ) ?: return stopped("source_root_unavailable")
 
+        fun actionable(node: AccessibilityNodeInfo) =
+            matches(node) && node.isVisibleToUser && node.isEnabled && node.isClickable
         // Bind the action to one accessible control. No screen-coordinate or containing-bounds
         // fallback: those can reach the wrong monitor or window after a focus change.
-        val hits = matchNodes(root, "", 2) {
-            matches(it) && it.isVisibleToUser && it.isEnabled &&
-                YoutubeSkipAd.isSkipLabel(it.text, it.contentDescription, it.viewIdResourceName)
+        val pick = YoutubeSkipTarget.pick(
+            skipLabelNodes(root, ::matches),
+            parentOf = { n -> n.parent?.takeIf(::matches) },
+            actionable = ::actionable
+        )
+        val control = when (pick) {
+            is YoutubeSkipTarget.Pick.Press -> pick.control
+            is YoutubeSkipTarget.Pick.Stop -> return stopped(pick.stage)
         }
-        val hit = hits.singleOrNull() ?: return stopped(if (hits.isEmpty()) "no_visible_target" else "ambiguous_target")
-        val control = if (hit.isClickable) hit else
-            hit.parent?.takeIf { matches(it) && it.isVisibleToUser && it.isEnabled && it.isClickable }
-                ?: return stopped("target_not_clickable")
+        if (skipPressGuard.recentlyPressed(control, SystemClock.elapsedRealtime())) return stopped("already_pressed")
         // Check again immediately before pressing; losing identity/visibility fails closed.
-        if (!control.refresh() || !matches(control) || !control.isVisibleToUser ||
-            !control.isEnabled || !control.isClickable) return stopped("target_changed")
+        if (!control.refresh() || !actionable(control)) return stopped("target_changed")
         if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
+        skipPressGuard.notePressed(control, SystemClock.elapsedRealtime())
         YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")
         return true
+    }
+
+    /**
+     * Visible, enabled, skip-labelled nodes of [root]'s window. The framework's own id and text
+     * lookups run inside the app and are not bound by our walk's depth and node budget (YouTube's
+     * player overlay can sit deeper than 32 levels under the watch page); the bounded walk is kept as
+     * the fallback for labels those lookups miss.
+     */
+    private fun skipLabelNodes(
+        root: AccessibilityNodeInfo,
+        sameWindow: (AccessibilityNodeInfo) -> Boolean
+    ): List<AccessibilityNodeInfo> {
+        fun eligible(n: AccessibilityNodeInfo): Boolean {
+            if (!sameWindow(n) || !n.isVisibleToUser || !n.isEnabled ||
+                !YoutubeSkipAd.isSkipLabel(n.text, n.contentDescription, n.viewIdResourceName)) return false
+            if (n.packageName?.toString() != YoutubeSkipAd.YOUTUBE_PACKAGE) return true
+            return YoutubeSkipAd.isSkipViewId(n.viewIdResourceName) ||
+                YoutubeSkipTarget.inPlayer(n, { it.parent?.takeIf(sameWindow) }, { it.viewIdResourceName })
+        }
+        val found = ArrayList<AccessibilityNodeInfo>()
+        fun add(nodes: List<AccessibilityNodeInfo>?) {
+            nodes?.forEach { n -> if (found.size < MAX_SKIP_HITS && eligible(n) && found.none { it == n }) found.add(n) }
+        }
+        for (id in YoutubeSkipAd.youtubeSkipViewIds) runCatching { add(root.findAccessibilityNodeInfosByViewId(id)) }
+        for (word in YoutubeSkipAd.skipSearchWords) runCatching { add(root.findAccessibilityNodeInfosByText(word)) }
+        if (found.isNotEmpty()) return found
+        return matchNodes(root, "", MAX_SKIP_HITS, maxDepth = 64, extra = ::eligible)
     }
 
     /**
@@ -354,10 +395,8 @@ class AppBotA11yService : AccessibilityService() {
         // Never synthesize a tap on AppBot's own screens: in debug fixture mode its own package is a
         // target, and Settings text like "광고 건너뛰기와 ..." would be tapped for real.
         if (hit.packageName?.toString() == packageName) return null
-        // DEAD UNTIL ENABLED: a11y_config.xml keeps canPerformGestures="false". PR 830's first CI runs with the
-        // flag true lost the Kakao fixture window in the emulator job, but a later run with the flag false hit the
-        // same step too (an intermittent wait problem, fixed in PR 841), so the flag's effect is UNPROVEN either way.
-        // Enabling it needs its own PR that measures it over several runs.
+        // canPerformGestures is on again (owner 2026-12-14: remove restrictions he never ordered). The Kakao
+        // fixture loss once blamed on it also happened with the flag off and was fixed in PR 841.
         // Last resort: tap the node's centre with a gesture (needs canPerformGestures).
         val path = android.graphics.Path().apply { moveTo(cx.toFloat(), cy.toFloat()) }
         val builder = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50))

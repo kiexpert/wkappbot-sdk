@@ -339,7 +339,8 @@ echo "tools/list with token -> $OUT"
 COUNT="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["result"]["tools"]))')"
 NAMES="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(t["name"] for t in json.load(sys.stdin)["result"]["tools"])))')"
 echo "tools: $NAMES"
-EXPECTED_NAMES="a11y_click,a11y_copy,a11y_cut,a11y_find,a11y_inspect,a11y_long_press,a11y_paste,a11y_screenshot,a11y_scroll,a11y_scroll_to,a11y_select,a11y_snapshot,a11y_swipe,a11y_tap,a11y_tree,a11y_type,a11y_wait,a11y_window_tree,a11y_windows,ai_notification_ack,ai_notification_receive,ai_notification_send,ai_notification_status,ai_recipients,apk_update_check,apk_update_request,apk_update_status,app_launch,app_list,app_settings_get,app_settings_set,browser_click,browser_eval,browser_need_human,browser_open,browser_screenshot,browser_type,core_check,core_status,global_action,ime_action,ime_key,ime_status,ime_type,intent,kakao_files,kakao_open,kakao_read,kakao_rooms,open_portal,perm_request,perm_status,saf_grant,saf_list,saf_read,saf_revoke,saf_stat,saf_write,session_list,session_pull,session_read,speak,wkappbot_cli"
+# Shared checked-in expectation; never derive it from the server being tested.
+EXPECTED_NAMES="$(python3 -c 'import json,sys; tools=json.load(sys.stdin); assert len(tools) == len(set(tools)), "duplicate expected MCP names"; print(",".join(sorted(tools)))' < android-appbot/scripts/mcp-tools-contract.json)"
 EXPECTED_COUNT="$(printf '%s\n' "$EXPECTED_NAMES" | tr ',' '\n' | wc -l | tr -d ' ')"
 [ "$COUNT" = "$EXPECTED_COUNT" ] || { echo "FAIL: expected $EXPECTED_COUNT tools, got $COUNT"; exit 1; }
 [ "$NAMES" = "$EXPECTED_NAMES" ] || { echo "FAIL: unexpected tool names"; exit 1; }
@@ -369,11 +370,49 @@ echo "PASS: update tools require a bearer, owner opt-in, and an exact build with
 printf '%s' "$OUT" | python3 -c '
 import json, sys
 tools = json.load(sys.stdin)["result"]["tools"]
+github_read = {
+    "github_fetch_commit_workflow_runs",
+    "github_fetch_issue",
+    "github_fetch_issue_comments",
+    "github_fetch_pr",
+    "github_fetch_pr_comments",
+    "github_fetch_pr_file_patch",
+    "github_fetch_pr_patch",
+    "github_fetch_workflow_job_logs",
+    "github_fetch_workflow_job_steps",
+    "github_fetch_workflow_run_artifacts",
+    "github_fetch_workflow_run_jobs",
+    "github_get_commit_combined_status",
+    "github_get_pr_diff",
+    "github_get_pr_info",
+    "github_list_pr_changed_filenames",
+    "github_list_pull_request_reviews",
+}
+github_write = {
+    "github_add_comment_to_issue",
+    "github_add_review_to_pr",
+    "github_convert_pull_request_to_draft",
+    "github_create_issue",
+    "github_create_pull_request",
+    "github_label_pr",
+    "github_mark_pull_request_ready_for_review",
+    "github_merge_pull_request",
+    "github_remove_pull_request_reviewers",
+    "github_request_pull_request_reviewers",
+    "github_rerun_failed_workflow_run_jobs",
+    "github_rerun_workflow_job",
+    "github_update_issue",
+    "github_update_pull_request",
+}
 for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_recipients","ai_notification_status"))
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
+    if tool["name"].startswith("github_"):
+        n = tool["name"]
+        assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
+        assert a["openWorldHint"] == (n in github_read or n in github_write), (n, a)
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
     if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste","apk_update_request","app_settings_set"):
@@ -384,7 +423,7 @@ for tool in tools:
         props=tool["inputSchema"]["properties"]
         assert props["displayId"]["type"] == props["windowId"]["type"] == "integer",props
         assert props["packageName"]["type"] == "string",props
-print("PASS: all 58 MCP tools advertise required security annotations")
+print(f"PASS: all {len(tools)} MCP tools advertise required security annotations")
 '
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
@@ -608,7 +647,7 @@ assert isinstance(h['uptimeSeconds'], int) and h['uptimeSeconds'] >= 0, h
 assert os.environ['TOKEN'] not in json.dumps(h), 'token leaked in /health response'
 print('health check ok:', h)
 "
-echo "PASS: 401 without token, 31 tools with token, /health ok and token-free"
+echo "PASS: 401 without token, $EXPECTED_COUNT tools with token, /health ok and token-free"
 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
@@ -1363,46 +1402,37 @@ echo "PASS: exact newer APK reached Android's owner confirmation via MCP; no ins
 fi
 adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json"
 sleep 2
-dismiss_anr_and_relaunch
+# The installer is the desired foreground window here; do not relaunch AppBot.
 
+# Prove a system-owned installer is focused, not a Settings label that merely says "install".
+system_installer_focused() {
+  top_focus_line | grep -Eq ' (com\.(google\.)?android\.packageinstaller|com\.(google\.)?android\.permissioncontroller)/'
+}
 FOUND_INSTALL_SCREEN=""
 for i in $(seq 1 20); do
-  H="$(curl -s http://127.0.0.1:8765/health)"
+  if ! H="$(curl -fsS --max-time 3 http://127.0.0.1:8765/health 2>&1)"; then
+    echo "update check ($i/20): local health not ready: $H"
+    sleep 1
+    continue
+  fi
   LATEST="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("latestVersionCode",""))' 2>/dev/null || true)"
   ERR="$(printf '%s' "$H" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("update",{}).get("lastError",""))' 2>/dev/null || true)"
   echo "update check ($i/20): latestVersionCode=$LATEST lastError=$ERR"
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml ui_update.xml >/dev/null 2>&1 || true
-  if grep -qi "install" ui_update.xml 2>/dev/null; then
+  if [ "$LATEST" = "999999" ] && system_installer_focused; then
     FOUND_INSTALL_SCREEN=1
     break
   fi
   sleep 1
 done
-[ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; cat ui_update.xml 2>/dev/null; exit 1; }
+[ -n "$FOUND_INSTALL_SCREEN" ] || { echo "FAIL: system install-confirmation screen never appeared"; echo "final focus: $(top_focus_line)"; cat ui_update.xml 2>/dev/null || true; exit 1; }
 echo "PASS: auto-update detected the fake N+1 release (versionCode 999999) and the installer intent fired (system install-confirmation screen appeared)"
 
-# Settings > Update button (owner order, 2026-11-29): cancel this automatically-triggered install
-# first -- its own confirmation screen is already covering our app, and the point here is to prove
-# the BUTTON specifically drives the same pipeline, not to just let the automatic check finish.
-# UpdateManager's own cached latestVersionCode (999999) stays set after a cancel, so the button
-# is already enabled once we're back; tapping it re-runs check/download/verify for real against
-# the same fake server, landing on a fresh confirmation screen this time tapped all the way
-# through, so "the installed versionCode afterwards" is a real, not assumed, before/after.
-tap_by_resid "android:id/button2" || tap_if_present "CANCEL" || tap_if_present "Cancel" || tap_if_present "취소" || true
-sleep 1
-adb shell am start -n $PKG/$NS.MainActivity
-sleep 2
-dismiss_anr_and_relaunch
-# The MCP update proof above leaves the app on Settings (the task is only brought to front): tap Home's Settings button only when Home is showing.
-# The MCP update proof also leaves the notification shade open (its confirmation lives there; identical 17.8 KB dumps, swipes change nothing): collapse it first.
-# `cmd statusbar collapse` alone left the NotificationShade focused on the CI image (diagnostics dump of run 49029128449): collapse, then Home (closes any shade or quick-settings panel), then bring the app back.
-adb shell cmd statusbar collapse >/dev/null 2>&1 || true
-adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null 2>&1 || true
-adb shell input keyevent KEYCODE_BACK
+# Leave Android's existing install confirmation without accepting or canceling it.
 adb shell input keyevent KEYCODE_HOME
 sleep 2
-adb shell am start -n $PKG/$NS.MainActivity
+adb shell am start -n "$PKG/$NS.MainActivity"
 sleep 2
 dismiss_anr_and_relaunch
 # Confirm the transition before scrolling: a tap can be delivered while Home is still settling.
@@ -1423,7 +1453,7 @@ for _ in $(seq 1 6); do
   fi
   sleep 1
 done
-[ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not reach app Settings after canceling the installer"; exit 1; }
+[ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not return to app Settings while the installer is pending"; exit 1; }
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
 BUTTON_ENABLED_AFTER_CHECK=""
@@ -1449,6 +1479,8 @@ done
 [ "$BUTTON_ENABLED_AFTER_CHECK" = "true" ] || { echo "FAIL: expected settings_update_install_button enabled once a newer release is known, enabled=$BUTTON_ENABLED_AFTER_CHECK"; echo "-- diagnostics: focused window and visible resource ids on the last dump"; adb shell dumpsys window | tr -d '\r' | grep -m2 -E "mCurrentFocus|mFocusedApp" || true; grep -o 'package="[^"]*"' ui.xml | sort | uniq -c | sort -rn | head -3; echo "-- visible texts:"; python3 -c "import xml.etree.ElementTree as ET; print([n.get('text') for n in ET.parse('ui.xml').iter('node') if n.get('text')][:25])" || true; grep -o 'resource-id="[^"]*"' ui.xml | sort -u | head -40; exit 1; }
 echo "PASS: settings_update_install_button is enabled once a newer release is known"
 
+UPDATE_BEFORE="$(mcp_tool apk_update_status '{}')"
+printf '%s' "$UPDATE_BEFORE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["installPhase"]=="AWAITING_CONFIRMATION" and d["installedVersionCode"]<d["latestVersionCode"], d'
 INSTALLED_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*versionCode=\([0-9]*\).*/\1/p' | head -1)"
 LAST_UPDATE_BEFORE="$(adb shell dumpsys package $PKG | tr -d '\r' | sed -n 's/.*lastUpdateTime=\(.*\)/\1/p' | head -1)"
 echo "installed versionCode before the button tap: $INSTALLED_BEFORE (lastUpdateTime=$LAST_UPDATE_BEFORE)"
@@ -1460,14 +1492,16 @@ FOUND_INSTALL_SCREEN_2=""
 for i in $(seq 1 20); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml ui_update2.xml >/dev/null 2>&1 || true
-  if grep -qi "install" ui_update2.xml 2>/dev/null; then
+  if system_installer_focused; then
     FOUND_INSTALL_SCREEN_2=1
     break
   fi
   sleep 1
 done
 [ -n "$FOUND_INSTALL_SCREEN_2" ] || { echo "FAIL: tapping settings_update_install_button never produced a system install-confirmation screen"; cat ui_update2.xml 2>/dev/null; exit 1; }
-echo "PASS: tapping settings_update_install_button reached the system install-confirmation screen (same pipeline as the automatic check)"
+UPDATE_REOPENED="$(mcp_tool apk_update_status '{}')"
+python3 -c 'import json,sys; a,b=map(json.loads,sys.argv[1:]); assert b["installPhase"]=="AWAITING_CONFIRMATION" and b["lastCheckAtEpochMs"]==a["lastCheckAtEpochMs"] and b["installedVersionCode"]==a["installedVersionCode"], (a,b)' "$UPDATE_BEFORE" "$UPDATE_REOPENED"
+echo "PASS: Settings reopened the existing system confirmation without a new update check or an unapproved install"
 
 # Reinstalling the same already-installed package is an "Update" confirmation, not "Install"
 # (confirmed by run 46276846481's own dump: text="Update" resource-id=".../button1") -- the
@@ -1660,6 +1694,34 @@ saf_grant_via_picker
 SAF_AGAIN="$(mcp_tool saf_read '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 printf '%s' "$SAF_AGAIN" | grep -q 'saf proof ok' || { echo "FAIL: regrant did not restore access: $SAF_AGAIN"; exit 1; }
 echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-grants"
+# wkappbot_cli verbs the JS core answers (file, suggest, help) and the app-answered app list, on the live grant above
+cli() { mcp_tool wkappbot_cli "$(python3 -c 'import json,sys; print(json.dumps({"args":sys.argv[1:]}))' "$@")"; }
+CLI_HELP="$(cli help)"
+for want in "file list" "suggest <text>" "reflex <words>" "verbs the app answers itself" "app list" "owner Git"; do
+  printf '%s' "$CLI_HELP" | grep -qF "$want" || { echo "FAIL: wkappbot_cli help lacks '$want': $CLI_HELP"; exit 1; }
+done
+printf '%s' "$CLI_HELP" | grep -q 'unsupported command' && { echo "FAIL: help was refused: $CLI_HELP"; exit 1; }
+printf '%s' "$CLI_HELP" | grep -q 'exec bash' && { echo "FAIL: help advertises a raw shell (exec bash -c)"; exit 1; }
+cli app list | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["apps"], d'
+cli file write appbot/cli-proof.txt "cli proof" ok >/dev/null
+[ "$(cli file read appbot/cli-proof.txt)" = "cli proof ok" ] || { echo "FAIL: file read did not return what file write wrote"; exit 1; }
+adb shell cat /sdcard/Documents/appbot/cli-proof.txt | grep -qx 'cli proof ok' || { echo "FAIL: file write did not reach the device"; exit 1; }
+cli file list appbot | grep -q 'cli-proof.txt' || { echo "FAIL: file list does not show the written file"; exit 1; }
+cli file glob 'appbot/cli-*.txt' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert [e["name"] for e in d["entries"]]==["cli-proof.txt"], d'
+cli file grep 'PROOF\s+ok' appbot | grep -qF 'appbot/cli-proof.txt:1: cli proof ok' || { echo "FAIL: file grep did not find the line"; exit 1; }
+cli file read appbot/nope.txt | grep -q 'not found' || { echo "FAIL: a missing file must say not found"; exit 1; }
+SUG="$(cli suggest "cli proof: a phone suggestion")"
+printf '%s' "$SUG" | grep -q 'suggestion 1 added' || { echo "FAIL: suggest did not add: $SUG"; exit 1; }
+cli suggest list | grep -qF '1. [' || { echo "FAIL: suggest list does not show the suggestion"; exit 1; }
+adb shell cat /sdcard/Documents/wkappbot.hq/suggestions.jsonl | python3 -c 'import json,sys; r=[json.loads(l) for l in sys.stdin if l.strip()]; assert len(r)==1 and r[0]["from"]=="android" and r[0]["status"]=="pending" and r[0]["text"]=="cli proof: a phone suggestion", r'
+# A local emulator bearer does not have the paired owner Git OAuth context.
+GIT_STATUS="$(cli git status)"
+printf '%s' "$GIT_STATUS" | grep -qxF 'Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection' || {
+  echo "FAIL: git status on an unpaired bearer did not report the owner connection requirement: $GIT_STATUS"
+  exit 1
+}
+echo "PASS: git status routes to the phone owner Git handler and refuses the unpaired bearer"
+echo "PASS: wkappbot_cli help, file list|read|write|glob|grep, suggest and app list answer on the phone"
 # saf_read pages: a file bigger than one 256 KiB read comes back whole through offset/length (odd lengths hit the middle of Korean characters).
 python3 -c '
 import sys
@@ -2123,7 +2185,7 @@ kill "$CORE_SRV_PID" 2>/dev/null || true
 echo "PASS: core A to B with no reinstall, corrupt C, unknown signature, failing selftest and too-new host API all refused or skipped"
 
 # --- LLM-shaped a11y tools (owner order 2026-12-11): open Settings, read the compact tree, click a row by ref, wait for the
-# new screen, scroll to a row, and check the gesture tools answer (canPerformGestures is off: gestures_disabled). Same reads and actions a ChatGPT MCP client makes.
+# new screen, scroll to a row, and check the gesture tools answer (a gesture or, on an old binding, gestures_disabled). Same reads and actions a ChatGPT MCP client makes.
 llm_check() { python3 -c "$1" || { echo "FAIL: a11y LLM tools: $2"; exit 1; }; }
 SET_PKG=com.android.settings
 adb shell input keyevent KEYCODE_HOME; sleep 1
@@ -2163,8 +2225,8 @@ printf '%s' "$W4" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d
 SCR="$(mcp_tool a11y_scroll_to "{\"text\":\"About\",\"package\":\"$SET_PKG\",\"maxScrolls\":25}")"
 echo "a11y_scroll_to -> $SCR"
 printf '%s' "$SCR" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["found"] and re.match(r"^0(\.[0-9]+)*$", d["ref"]), d' "scroll_to did not find the About row"
-# a coordinate swipe is a gesture: with canPerformGestures="false" (shipped default) it answers a structured
-# gestures_disabled refusal; the list is then brought back with the node-based a11y_scroll instead
+# a coordinate swipe is a gesture: canPerformGestures="true" ships now, so it performs; a service still bound
+# with the old flag answers gestures_disabled. The list is then brought back with the node-based a11y_scroll
 SW="$(mcp_tool a11y_swipe "{\"direction\":\"down\",\"package\":\"$SET_PKG\",\"durationMs\":250}")"
 echo "a11y_swipe -> $(printf '%s' "$SW" | head -c 400)"
 printf '%s' "$SW" | llm_check 'import json,sys; d=json.load(sys.stdin); assert (d["ok"] and d["performed"]=="gesture") or d.get("error")=="gestures_disabled", d' "swipe answered neither a gesture nor gestures_disabled"
@@ -2174,6 +2236,26 @@ for _ in 1 2 3 4 5 6 7 8; do
   printf '%s' "$W5" | grep -q '"found":true' && break
 done
 printf '%s' "$W5" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "the list did not scroll back up"
+# one a11y_scroll answers the fresh compact tree, a flag saying its refs are usable, and how far the list moved;
+# a ref taken from that very answer clicks at once (no stale_ref). The click only has to be accepted or fail for another reason.
+SCRF="$(mcp_tool a11y_scroll "{\"forward\":true,\"package\":\"$SET_PKG\"}")"
+echo "a11y_scroll (forward) -> $(printf '%s' "$SCRF" | head -c 500)"
+printf '%s' "$SCRF" | llm_check 'import json,re,sys; d=json.load(sys.stdin); assert d["ok"] and d["refsFresh"] is True, d; L=d["lines"]; assert len(L)>=3 and all(re.match(r"^0(\.[0-9]+)* ", l) for l in L), L[:5]; assert isinstance(d.get("movedPx"), int) and d["movedPx"]>0, ("movedPx", d.get("movedPx"))' "a11y_scroll did not return lines, refsFresh and a positive movedPx"
+SCR_REF="$(printf '%s' "$SCRF" | python3 -c '
+import json,re,sys
+L=json.load(sys.stdin)["lines"]
+hit=[l for l in L if re.search(r"Storage|Display|Sound|Battery|Apps|Security|Privacy|Location|Accessibility|System|About|Notifications", l)] or L
+print(hit[0].split(" ",1)[0])')"
+SCRCLK="$(mcp_tool a11y_click "{\"ref\":\"$SCR_REF\",\"package\":\"$SET_PKG\"}")"
+echo "a11y_click (ref from the scroll answer $SCR_REF) -> $(printf '%s' "$SCRCLK" | head -c 300)"
+printf '%s' "$SCRCLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("error")!="stale_ref", d' "a ref from the scroll answer was stale_ref"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+for _ in 1 2 3 4 5 6 7 8; do
+  mcp_tool a11y_scroll "{\"forward\":false,\"package\":\"$SET_PKG\"}" >/dev/null
+  W6="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":1500}")"
+  printf '%s' "$W6" | grep -q '"found":true' && break
+done
+echo "PASS: a11y_scroll returns fresh lines, refsFresh and movedPx, and a ref from its answer clicks without stale_ref"
 # a tap by x,y goes through a gesture too; off-screen is refused
 OFF="$(mcp_tool a11y_tap '{"x":99999,"y":5}')"
 printf '%s' "$OFF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="out_of_display", d' "an off-screen tap was not refused"
@@ -2362,7 +2444,26 @@ adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
 # app_list / app_launch / intent are host tools the signed core does not know: they were advertised but answered "unknown tool"
 mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is not False, d; assert "com.android.settings" in json.dumps(d), "app_list lacks Settings"' "app_list did not answer a list of apps (unknown tool?)"
 mcp_tool app_launch '{"packageName":"no.such.package.zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="not_launchable", d' "app_launch of a missing package did not answer its own refusal"
+# package visibility: a user-installed launcher app (AppBot itself) is listed, not only system apps
+mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); P=[a["package"] for a in d["apps"]]; assert "'$PKG'" in P, ("user-installed launcher app missing", P)' "app_list omitted a non-system launcher app (package visibility)"
+# a label miss answers app_label_not_found with candidates (a label that only contains the text is a candidate, never launched)
+mcp_tool app_launch '{"label":"Sett"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found", d; assert "com.android.settings" in [c["package"] for c in d["candidates"]], d' "a label miss did not return not_found with candidates"
+mcp_tool app_launch '{"label":"zzz no such label zzz"}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="app_label_not_found" and d["candidates"]==[], d' "an unknown label did not return not_found with an empty candidate list"
 echo "PASS: app_list lists apps and app_launch answers its own result (host tools are reached past the core)"
+# The self-target MCP path must acknowledge the service without taking focus from Settings.
+adb shell am start -W -a android.settings.SETTINGS >/dev/null
+SELF_LAUNCH_FOCUS=""
+for i in $(seq 1 12); do
+  SELF_LAUNCH_FOCUS="$(top_focus_line)"
+  [[ "$SELF_LAUNCH_FOCUS" == *com.android.settings* ]] && break
+  sleep 1
+done
+[[ "$SELF_LAUNCH_FOCUS" == *com.android.settings* ]] || { echo "FAIL: Settings did not acquire focus before AppBot self-target test"; exit 1; }
+mcp_tool app_launch "{\"packageName\":\"$PKG\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["action"]=="background_service" and d["launchRequested"] is False and d["foregroundVerified"] is False,d' "self-target app_launch tried to open AppBot UI"
+[[ "$(top_focus_line)" == *com.android.settings* ]] || { echo "FAIL: AppBot self-target MCP call stole focus from Settings"; exit 1; }
+echo "PASS: self-target app_launch returned background service status and left Settings focused"
+adb shell am start -n "$PKG/$NS.MainActivity" >/dev/null
+sleep 1
 # speak (PC parity: speak): the engine may be missing on the emulator image, so the proof is that the tool never hangs and
 # answers either a finished speech or a structured error; bad input is refused; the answer never echoes the text
 SPK="$(curl -s -m 100 -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"speak","arguments":{"text":"hello from the phone","wait":true}}}' "$URL")"

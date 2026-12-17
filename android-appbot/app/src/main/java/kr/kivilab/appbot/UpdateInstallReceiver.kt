@@ -33,18 +33,20 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     return
                 }
                 confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
                 try {
                     if (intent.getBooleanExtra(UpdateManager.EXTRA_MCP_UPDATE, false)) {
-                        val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
                         check(sessionId >= 0 && UpdateManager.notifyMcpConfirmation(context, confirmIntent, sessionId)) {
                             "owner confirmation notification unavailable"
                         }
-                    } else context.startActivity(confirmIntent)
+                    } else {
+                        UpdateManager.rememberConfirmation(sessionId, confirmIntent)
+                        context.startActivity(confirmIntent)
+                    }
                 } catch (e: Exception) {
                     UpdateManager.recordError(context, "could not offer install confirmation: ${e.message}")
                     UpdateManager.markInstallResult(success = false)
                     UpdateManager.clearOpenAfterUpdate(context)
-                    val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
                     if (sessionId >= 0) runCatching { context.packageManager.packageInstaller.abandonSession(sessionId) }
                 }
             }

@@ -347,7 +347,7 @@ private fun UpdateCard(
     onMcpInstallChanged: (Boolean) -> Unit,
 ) {
     val isNewer = latestVersionCode != null && latestVersionCode > installedVersionCode
-    val busy = installPhase !in setOf(UpdateManager.InstallPhase.IDLE, UpdateManager.InstallPhase.ERROR, UpdateManager.InstallPhase.DONE, UpdateManager.InstallPhase.AWAITING_PERMISSION)
+    val busy = installPhase !in setOf(UpdateManager.InstallPhase.IDLE, UpdateManager.InstallPhase.ERROR, UpdateManager.InstallPhase.DONE, UpdateManager.InstallPhase.AWAITING_PERMISSION, UpdateManager.InstallPhase.AWAITING_CONFIRMATION)
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.settings_update_title), style = MaterialTheme.typography.titleMedium)

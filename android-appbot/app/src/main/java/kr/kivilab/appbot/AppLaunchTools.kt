@@ -19,7 +19,7 @@ object AppLaunchTools {
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("app_list", "List launchable apps (label, package)", JSONObject()),
-        Triple("app_launch", "Launch an app by exact package name or unique visible label; verify its foreground window", JSONObject()
+        Triple("app_launch", "Launch an external app by exact package name or unique visible label; AppBot itself stays in the background", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
             .put("label", str("Visible app label to match when packageName is not given"))),
         Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras", JSONObject()
@@ -55,13 +55,25 @@ object AppLaunchTools {
     private fun launch(ctx: Context, packageName: String, label: String): String {
         val pkg = when {
             packageName.isNotBlank() -> packageName
-            label.isNotBlank() -> launchableApps(ctx).filter { it.first.equals(label, ignoreCase = true) }
-                .map { it.second }.distinct().singleOrNull()
-                ?: return refused("app_label_not_unique", "supply an exact package name")
+            label.isNotBlank() -> {
+                val apps = launchableApps(ctx)
+                val exact = apps.filter { it.first.equals(label, ignoreCase = true) }.distinctBy { it.second }
+                // Zero matches and several matches are different answers: name the candidates either way, so the
+                // caller can retry with an exact package instead of guessing (a label that only contains the
+                // text, e.g. Claude in Claude Duet, is offered as a candidate, never launched on its own).
+                exact.singleOrNull()?.second ?: return candidates(
+                    if (exact.isEmpty()) "app_label_not_found" else "app_label_not_unique",
+                    exact.ifEmpty { apps.filter { it.first.contains(label, ignoreCase = true) }.distinctBy { it.second } })
+            }
             else -> return refused("invalid_target", "give packageName or label")
         }
         if (!pkg.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) || pkg.length > 250)
             return refused("invalid_target", "supply an exact Android package name")
+        // The request is already running inside AppBot's Android service. Do not touch
+        // its tasks or focus, even when a caller uses app_launch for its own package.
+        if (pkg == ctx.packageName) return JSONObject().put("ok", true).put("package", pkg)
+            .put("action", "background_service").put("foregroundVerified", false)
+            .put("launchRequested", false).toString()
         val svc = AppBotA11yService.instance
             ?: return refused("accessibility_unavailable", "cannot verify the foreground window")
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
@@ -96,6 +108,11 @@ object AppLaunchTools {
     private fun refused(code: String, detail: String, requested: Boolean = false): String =
         JSONObject().put("ok", false).put("error", code).put("detail", detail)
             .put("launchRequested", requested).put("foregroundVerified", false).toString()
+
+    private fun candidates(code: String, apps: List<Pair<String, String>>): String = JSONObject(refused(code,
+        if (apps.isEmpty()) "no launchable app has that label; call app_list" else "retry with one packageName from candidates"))
+        .put("candidates", JSONArray(apps.sortedBy { it.first.lowercase() }.take(20).map {
+            JSONObject().put("label", it.first).put("package", it.second) })).toString()
 
     private fun fireIntent(ctx: Context, action: String, data: String, extras: JSONObject?): String {
         if (action.isBlank()) return JSONObject().put("ok", false).put("error", "give an action").toString()

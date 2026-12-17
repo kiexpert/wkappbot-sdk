@@ -95,6 +95,34 @@ object UpdateManager {
         return nm.areNotificationsEnabled() && nm.getNotificationChannel(UPDATE_CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
     }
 
+    private data class PendingConfirmation(val sessionId: Int, val intent: Intent)
+
+    @Volatile
+    private var pendingConfirmation: PendingConfirmation? = null
+
+    internal fun rememberConfirmation(sessionId: Int, confirmIntent: Intent) {
+        require(sessionId >= 0) { "install confirmation session was missing" }
+        pendingConfirmation = PendingConfirmation(sessionId, Intent(confirmIntent))
+        installPhase = InstallPhase.AWAITING_CONFIRMATION
+    }
+
+    /** A deliberate tap in Settings reopens the original system prompt, never approves it. */
+    private fun reopenConfirmation(ctx: Context) {
+        val pending = pendingConfirmation ?: return
+        try {
+            check(ctx.packageManager.packageInstaller.getSessionInfo(pending.sessionId) != null) {
+                "install session ended; tap install again to retry"
+            }
+            ctx.startActivity(Intent(pending.intent))
+        } catch (e: Exception) {
+            recordError(ctx, "could not reopen install confirmation: ${e.message}")
+            markInstallResult(success = false)
+            clearOpenAfterUpdate(ctx)
+            ctx.getSystemService(NotificationManager::class.java).cancel(UPDATE_NOTICE_ID)
+            runCatching { ctx.packageManager.packageInstaller.abandonSession(pending.sessionId) }
+        }
+    }
+
     /** Post only the system's confirmation Intent, not a custom confirmation or a synthetic tap. */
     internal fun notifyMcpConfirmation(ctx: Context, confirmIntent: Intent, sessionId: Int): Boolean {
         if (!mcpInstallEnabled(ctx) || !canNotifyOwner(ctx)) return false
@@ -109,7 +137,7 @@ object UpdateManager {
             .setContentText("눌러서 Android 설치 확인을 여세요. 자동으로 설치되지 않습니다.")
             .setContentIntent(pending).setDeleteIntent(dismiss).setAutoCancel(true).build()
         ensureUpdateChannel(ctx).notify(UPDATE_NOTICE_ID, notification)
-        installPhase = InstallPhase.AWAITING_CONFIRMATION
+        rememberConfirmation(sessionId, confirmIntent)
         return true
     }
 
@@ -198,6 +226,10 @@ object UpdateManager {
      */
     fun installNow(ctx: Context) {
         if (Distribution.PLAY) return
+        if (installPhase == InstallPhase.AWAITING_CONFIRMATION) {
+            reopenConfirmation(ctx)
+            return
+        }
         if (!DeviceChecks.canInstallUnknownApps(ctx)) {
             installPhase = InstallPhase.AWAITING_PERMISSION
             return
@@ -219,6 +251,7 @@ object UpdateManager {
 
     /** [UpdateInstallReceiver]'s own callback once the system reports the install's real outcome. */
     fun markInstallResult(success: Boolean) {
+        pendingConfirmation = null
         installPhase = if (success) InstallPhase.DONE else InstallPhase.ERROR
     }
 
@@ -411,7 +444,7 @@ object UpdateManager {
                 ctx, sessionId, Intent(ctx, UpdateInstallReceiver::class.java).putExtra(EXTRA_MCP_UPDATE, fromMcp),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
             )
-            if (!fromMcp) installPhase = InstallPhase.AWAITING_CONFIRMATION
+            // Stay busy until PackageInstaller supplies the actual confirmation Intent.
             // Only an owner-approved in-app install may request opening the UI afterwards.
             // This survives the process being killed by PackageManager.
             check(prefs(ctx).edit().putBoolean(KEY_OPEN_AFTER_UPDATE, true).commit())

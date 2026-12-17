@@ -519,6 +519,8 @@ class McpServer : Service() {
                 val selected = if (requested in versions) requested else "2025-11-25"
                 val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
                 ClientSessions.recordActivity(this, token, clientInfo)
+                // Display label of this session's notification seat: clients sharing one token each get their own.
+                verifiedSession?.let { AiNotificationTools.rememberClient(LocalAiTools.journalId(it), clientInfo?.optString("name")) }
                 localHeader?.let { localAi.register(SessionLog.ownerKey(token), it, clientInfo?.optString("name").orEmpty()) }
                 refreshNotification()
                 result(id, JSONObject()
@@ -550,9 +552,11 @@ class McpServer : Service() {
                     notificationArgv.take(2) == listOf("browser", "open")
                 val controlReturn = if (opensBrowser)
                     browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
-                val localMessage = localAi.call(ownerKey, localHeader, name, args)
+                // The local mailbox shares the short ai_* names; a caller without a local session gets the pairing tools.
+                val localMessage = if (localHeader == null && AiNotificationTools.owns(name)) null
+                    else localAi.call(ownerKey, localHeader, name, args)
                 val notification = if (localMessage != null) localMessage
-                    else if (notificationArgv.firstOrNull() == "ai-notification")
+                    else if (notificationArgv.firstOrNull() == "ai")
                     AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv, sessionKey)
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args, sessionKey)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
@@ -561,6 +565,21 @@ class McpServer : Service() {
                 lastToolCallError = if (r.optBoolean("isError", false)) {
                     r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
                 } else null
+                // On-load lock: append the on-load briefing on the first tools/call of this verified session.
+                // Appended LAST, so content[0] stays the tool's own result (clients and local-ai-smoke.py parse
+                // content[0].text as JSON). Placed after the budget and the error capture, so neither the budget
+                // cut nor the last-error text ever sees the briefing. A null session id fails open (no briefing).
+                if (ClientSessions.markOnloadServed(verifiedSession)) {
+                    val onloadBriefing = "AppBot on-load briefing (sent once, on the first tools/call of this MCP session). " +
+                        "1) Read the screen before you act: a11y_tree or a11y_find, then press controls by their printed name, never by guessed coordinates. " +
+                        "2) Never type into, send from, buy in or delete in another app unless the phone owner asked for exactly that in this session. " +
+                        "3) One action per call; read the tree again after each action to confirm it landed. " +
+                        "4) If a control does not resolve, read the tree again and use the printed name; do not widen, move or resize windows. " +
+                        "5) Report what you did with the evidence you saw (the node text or the tool result), not what you expected."
+                    val onloadContent = JSONObject().put("type", "text").put("text", onloadBriefing)
+                    val content = r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }
+                    content.put(onloadContent)
+                }
                 refreshNotification()
                 result(id, r)
             }
@@ -615,7 +634,7 @@ class McpServer : Service() {
             }
             arr.put(inventory).put(windowTree)
             // APK update tools are host-owned; signed JS bundles cannot shadow them.
-            (updateTools() + AppSettingsTools.schemas()).forEach { arr.put(it) }
+            (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
@@ -637,8 +656,8 @@ class McpServer : Service() {
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
-            .also { arr -> (updateTools() + AppSettingsTools.schemas()).forEach { arr.put(it) } }
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array.", JSONObject()
+            .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
@@ -648,7 +667,7 @@ class McpServer : Service() {
             .put(tool("a11y_click", "Click the first clickable node matching text", JSONObject()
                 .put("query", JSONObject().put("type", "string"))))
             .put(guardedTypeTool())
-            .put(tool("a11y_scroll", "Scroll the first scrollable node", JSONObject()
+            .put(tool("a11y_scroll", "Scroll the first scrollable node (or ref) one step; returns the fresh compact tree with usable refs and movedPx", JSONObject()
                 .put("forward", JSONObject().put("type", "boolean"))))
             .put(tool("global_action", "System action: back, home, recents, notifications, quick_settings, power_dialog, lock_screen", JSONObject()
                 .put("name", JSONObject().put("type", "string").put("enum", JSONArray(GLOBAL_ACTIONS)))))
@@ -756,6 +775,33 @@ class McpServer : Service() {
             val tree = WindowInventory.tree(a)
             return textResult(tree.toString(), tree.has("error"))
         }
+        if (name in GitHubReadTools.names || name in GitHubExtraReads.specs) {
+            val argv = (GitHubReadTools.argv(name, a) ?: GitHubExtraReads.argv(name, a)) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name in GitHubReviewLifecycle.names) {
+            val argv=GitHubReviewLifecycle.argv(name,a) ?: return textResult("invalid_arguments",true)
+            return callTool("wkappbot_cli",JSONObject().put("args",JSONArray(argv)),ownerGitOAuth,callerKey,controlReturn)
+        }
+        if (name in GitHubPrPatches.names) {
+            val argv=GitHubPrPatches.argv(name,a) ?: return textResult("invalid_arguments",true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name == GitHubIssueDetails.NAME) {
+            val argv = GitHubIssueDetails.argv(a) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name in GitHubCoreReads.names) {
+            val argv = GitHubCoreReads.argv(name, a) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name in GitHubPendingTools.names) {
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(GitHubPendingTools.argv(name))), ownerGitOAuth, callerKey, controlReturn)
+        }
+        if (name in GitHubWriteTools.names) {
+            val argv = GitHubWriteTools.argv(name, a) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
         val coreArgs = if (name == "wkappbot_cli") {
             val raw = a.opt("args")
             val argv = argvOf(raw)
@@ -823,12 +869,69 @@ class McpServer : Service() {
                 if (argv.size != 3) return textResult("usage: app launch <package-or-label>", true)
                 return appLaunchCliResult(argv[2])
             }
+            if (argv == listOf("app", "list")) {
+                val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
+                return textResult(out, out.contains("\"ok\":false"))
+            }
+            if (GitHubReviewLifecycle.owns(argv)) {
+                if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth || raw !is JSONArray ||
+                    (0 until raw.length()).any { raw.opt(it) !is String })
+                    return textResult("GitHub PR changes require the paired owner repository connection and typed argv", true)
+                val query=GitHubReviewLifecycle.parse(argv) ?: return textResult("invalid_arguments",true)
+                val reply=OwnerGitWorkspace.githubReviewLifecycle(applicationContext,query)
+                return textResult(reply.toString(),reply.has("error")).also { if(!reply.has("error")) it.put("structuredContent",reply) }
+            }
+            if (GitHubPrPatches.owns(argv)) {
+                val query=GitHubPrPatches.parse(argv) ?: return textResult("invalid_arguments",true)
+                val public=GitHubPrPatches.call(query)
+                val reply=if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth && public.optInt("http_status",0) in setOf(401,403,404))
+                    OwnerGitWorkspace.githubPrPatches(applicationContext,query) else public
+                return textResult(reply.toString(),reply.has("error")).also { if (!reply.has("error")) it.put("structuredContent",reply) }
+            }
+            if (GitHubIssueDetails.owns(argv)) {
+                val query = GitHubIssueDetails.parse(argv) ?: return textResult("invalid_arguments", true)
+                val public = GitHubIssueDetails.call(query)
+                val reply = if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth &&
+                    public.optInt("http_status",0) in setOf(401,403,404))
+                    OwnerGitWorkspace.githubIssueDetails(applicationContext, query) else public
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent", reply)
+                }
+            }
+            if (GitHubCoreReads.owns(argv)) {
+                val target=GitHubCoreReads.parse(argv) ?: return textResult("invalid_arguments", true)
+                val public=GitHubCoreReads.call(target)
+                val reply=if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth &&
+                    public.optInt("http_status",0) in setOf(401,403,404))
+                    OwnerGitWorkspace.githubCoreRead(applicationContext,target) else public
+                return textResult(reply.toString(),reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent",reply)
+                }
+            }
+            if (GitHubPendingTools.owns(argv)) return textResult(GitHubPendingTools.error(argv[3]).toString(), true)
+            if (GitHubWriteTools.owns(argv)) {
+                if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth)
+                    return textResult("GitHub writes require the paired owner repository connection", true)
+                if (raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String })
+                    return textResult("GitHub writes require typed string argv", true)
+                val op = GitHubWriteTools.parse(argv) ?: return textResult("invalid_arguments", true)
+                val reply = OwnerGitWorkspace.githubWrite(applicationContext, op)
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent", reply)
+                }
+            }
+            if (GitHubReadTools.owns(argv) || GitHubExtraReads.owns(argv)) {
+                val reply = if (GitHubReadTools.owns(argv)) GitHubReadTools.call(argv) else GitHubExtraReads.call(argv)
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent", reply)
+                }
+            }
             if (argv.take(2) == listOf("git", "actions")) {
                 val reply = PublicSdkActions.call(argv)
                 return textResult(reply.toString(), !reply.optBoolean("ok"))
             }
             if (argv.firstOrNull() == "git" &&
-                argv.getOrNull(1) in setOf("login", "branch-create", "file-write", "file-edit", "commit", "push")) {
+                argv.getOrNull(1) in setOf("login", "status", "branch-create", "file-write", "file-edit", "commit", "push")) {
                 if (!BuildConfig.OWNER_GIT_RELEASE || !ownerGitOAuth) {
                     return textResult("Git changes require owner opt-in and the paired fixed Device Bridge OAuth connection", true)
                 }
@@ -937,74 +1040,6 @@ class McpServer : Service() {
         return out
     }
 
-    private val CLI_VERBS = "a11y tree|find|click|type|scroll, global <action>, portal <url>, browser open|eval|screenshot|type|click|human, " +
-        "youtube skip, apk-update status|check|request <versionCode> <sha256>, file list|read|write|glob [--label name], sh <command>, app list|launch <pkg-or-label>, exec bash -c <command>, exec <pkg-or-label>, skill search|read|list, help, version"
-
-    /** `file <verb> <path/pattern> [text...] [--label name]`; label defaults to "documents" (same
-     *  default as the saf_* tools). Maps onto the existing StorageTools/SafStore, so a missing
-     *  grant answers needsGrant exactly like a direct saf_list/saf_read/saf_write call would. */
-    private fun fileCliResult(verb: String, argv: List<String>): JSONObject {
-        var rest = argv.drop(2)
-        var label = "documents"
-        val li = rest.indexOfFirst { it.equals("--label", ignoreCase = true) }
-        if (li >= 0 && li + 1 < rest.size) {
-            label = rest[li + 1].lowercase()
-            rest = rest.subList(0, li) + rest.subList(li + 2, rest.size)
-        }
-        val a = JSONObject().put("label", label)
-        return when (verb) {
-            "list" -> {
-                val out = StorageTools.call(applicationContext, "saf_list", a.put("path", rest.getOrNull(0).orEmpty()))!!
-                textResult(out, out.contains("\"ok\":false"))
-            }
-            "read" -> {
-                val out = StorageTools.call(applicationContext, "saf_read", a.put("path", rest.getOrNull(0).orEmpty()))!!
-                textResult(out, out.contains("\"ok\":false"))
-            }
-            "write" -> {
-                val out = StorageTools.call(applicationContext, "saf_write",
-                    a.put("path", rest.getOrNull(0).orEmpty()).put("text", rest.drop(1).joinToString(" ")))!!
-                textResult(out, out.contains("\"ok\":false"))
-            }
-            "glob" -> fileGlobResult(label, rest.getOrNull(0).orEmpty())
-            else -> textResult("unsupported file verb: $verb. Supported: file list|read|write|glob", true)
-        }
-    }
-
-    /** `*` = any run of characters, `?` = exactly one; everything else matched literally, case-insensitive. */
-    private fun globToRegex(pattern: String): Regex {
-        val sb = StringBuilder("^")
-        for (ch in pattern) when (ch) {
-            '*' -> sb.append(".*")
-            '?' -> sb.append(".")
-            else -> sb.append(Regex.escape(ch.toString()))
-        }
-        sb.append("$")
-        return Regex(sb.toString(), RegexOption.IGNORE_CASE)
-    }
-
-    /** Single directory only (same scope as saf_list itself): splits the pattern on the last '/',
-     *  lists that directory, and keeps entries whose name matches the glob suffix ('*'/'?'), case-
-     *  insensitively. Not recursive; a '**' or a pattern spanning several directories is not supported. */
-    private fun fileGlobResult(label: String, pattern: String): JSONObject {
-        if (pattern.isBlank()) return textResult("usage: file glob <pattern> [--label name]", true)
-        val slash = pattern.lastIndexOf('/')
-        val dir = if (slash >= 0) pattern.substring(0, slash) else ""
-        val namePattern = if (slash >= 0) pattern.substring(slash + 1) else pattern
-        val listing = StorageTools.call(applicationContext, "saf_list", JSONObject().put("label", label).put("path", dir)) ?: return textResult("saf_list unavailable", true)
-        val parsed = try { JSONObject(listing) } catch (_: Exception) { return textResult(listing, true) }
-        if (!parsed.optBoolean("ok", false)) return textResult(listing, true)
-        val regex = globToRegex(namePattern)
-        val entries = parsed.optJSONArray("entries") ?: JSONArray()
-        val matched = JSONArray()
-        for (i in 0 until entries.length()) {
-            val e = entries.optJSONObject(i) ?: continue
-            if (regex.matches(e.optString("name"))) matched.put(e)
-        }
-        return textResult(JSONObject().put("ok", true).put("label", label).put("path", dir)
-            .put("pattern", namePattern).put("entries", matched).toString(), false)
-    }
-
     /** The shell command text after a leading "sh" verb, taken verbatim (not re-tokenised by
      *  argvOf) so the command's own quoting/pipes/redirects survive -- or null when `raw` is not
      *  an "sh ..." call. A JSONArray form still has each element rejoined with one space, same as
@@ -1065,17 +1100,8 @@ class McpServer : Service() {
                 return textResult(if (how != null) "{\"ok\":true,\"pressed\":\"$how\"}" else "{\"ok\":false,\"error\":\"no skip-ad button in the active window\"}", how == null)
             }
             "app" to "launch" -> return appLaunchCliResult(argv.getOrNull(2).orEmpty())
-            "app" to "list" -> {
-                val out = AppLaunchTools.call(applicationContext, "app_list", JSONObject())!!
-                return textResult(out, out.contains("\"ok\":false"))
-            }
         }
         if (head == "exec") return appLaunchCliResult(argv.getOrNull(1).orEmpty())
-        if (head == "file") {
-            val verb = argv.getOrNull(1)?.lowercase() ?: return textResult("usage: file list|read|write|glob <path> [--label name]", true)
-            return fileCliResult(verb, argv)
-        }
-        if (head == "help") return textResult("wkappbot_cli supported verbs: $CLI_VERBS", false)
         val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)
@@ -1083,7 +1109,7 @@ class McpServer : Service() {
             else -> return textResult(
                 if (head == "skill")
                     "skill search|read|list is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this."
-                else "unsupported command: ${argv.joinToString(" ")}. Supported: $CLI_VERBS", true)
+                else "unsupported command: ${argv.joinToString(" ")} (the core is not loaded). The app answers: ${HostCliVerbs.LINES.joinToString("; ")}", true)
         }
         return textResult(ok.toString(), false)
     }

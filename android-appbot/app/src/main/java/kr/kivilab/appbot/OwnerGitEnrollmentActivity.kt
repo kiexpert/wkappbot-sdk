@@ -53,6 +53,7 @@ class OwnerGitEnrollmentActivity : Activity() {
         revokeOnline.isEnabled = true
         browser.setOnClickListener { openExternal(GitHubOwnerAuth.VERIFY_URL) }
         fun reset(message: String) {
+            GitHubOwnerPrompt.setPhase(handoffId, GitHubOwnerPrompt.Phase.OWNER_APPROVAL_REQUIRED)
             status.text = message
             browser.visibility = View.GONE
             code.setCode(null)
@@ -91,6 +92,7 @@ class OwnerGitEnrollmentActivity : Activity() {
                 try {
                     val challenge = api.start()
                     post {
+                        GitHubOwnerPrompt.setPhase(handoffId, GitHubOwnerPrompt.Phase.GITHUB_VERIFICATION_PENDING)
                         status.text = "Enter the displayed code on GitHub."
                         code.setCode(challenge.code)
                         browser.visibility = View.VISIBLE
@@ -117,6 +119,7 @@ class OwnerGitEnrollmentActivity : Activity() {
                                     browser.visibility = View.GONE
                                     code.setCode(null)
                                     if (repos.isEmpty()) { reset("No approved writable repository is available."); return@post }
+                                    GitHubOwnerPrompt.setPhase(handoffId, GitHubOwnerPrompt.Phase.REPOSITORY_SELECTION_REQUIRED)
                                     val preferred = runCatching { OwnerGitWorkspace.rememberedGitHubRepo(applicationContext) }
                                         .getOrDefault(0L)
                                     val selected = intArrayOf(repos.indexOfFirst { it.id == preferred }.coerceAtLeast(0))
@@ -127,6 +130,7 @@ class OwnerGitEnrollmentActivity : Activity() {
                                         .setNegativeButton("Cancel") { _, _ -> reset("No new enrollment was saved.") }
                                         .setOnCancelListener { reset("No new enrollment was saved.") }
                                         .setPositiveButton("이 저장소 연결") { _, _ ->
+                                            GitHubOwnerPrompt.setPhase(handoffId, GitHubOwnerPrompt.Phase.SAVING)
                                             status.text = "Verifying GitHub access…"
                                             worker.execute {
                                                 val branch = runCatching {
