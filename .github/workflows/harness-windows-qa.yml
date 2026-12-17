@@ -690,7 +690,12 @@ jobs:
           $work = Join-Path ([IO.Path]::GetTempPath()) ('wk-stop-timing-' + [guid]::NewGuid().ToString('N'))
           $null = New-Item -ItemType Directory -Path $work
           $tr = Join-Path $work 'transcript.jsonl'
-          Set-Content -LiteralPath $tr -Value '{"type":"session_meta","payload":{"id":"s1"}}'
+          # chat message records are required: a transcript with none short-circuits the Stop chain to INIT ERROR (the first run timed only that branch)
+          Set-Content -LiteralPath $tr -Value @(
+            '{"type":"session_meta","payload":{"id":"s1"}}',
+            '{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]}}',
+            '{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"working on it"}]}}'
+          )
           $payload = @{ session_id = 's1'; hook_event_name = 'Stop'; cwd = $PWD.Path; transcript_path = $tr; last_assistant_message = 'done' } | ConvertTo-Json -Compress
           $raw = Join-Path $work 'payload.json'
           Set-Content -LiteralPath $raw -Value $payload
