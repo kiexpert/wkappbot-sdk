@@ -34,6 +34,10 @@ object ClientSessions {
 
     private val sessions = ConcurrentHashMap<String, Session>() // keyed by token value
 
+    // On-load briefing lock: track which MCP session ids have been served the agent-on-load briefing text.
+    // Returns true only on the first call with each unique session id (fail-open if session id is null).
+    private val onloadServed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
 
     private fun generateToken(): String {
@@ -130,6 +134,11 @@ object ClientSessions {
             it.lastToolCallAtEpochMs = System.currentTimeMillis()
         }
     }
+
+    // On-load lock: mark this session id as having received the on-load briefing.
+    // Returns true only on the first call; subsequent calls return false (fail-open if id is null).
+    fun markOnloadServed(id: String?): Boolean =
+        if (id != null) onloadServed.add(id) else false
 
     /** Live sessions this run only, as typed objects for the Settings screen -- see [sessionsJson]
      * for the /health JSON equivalent. Neither ever includes the token value itself. */
