@@ -677,6 +677,53 @@ jobs:
           r=$(printf '%s\n' "$out" | grep '^RESULT' | tail -1); set -- $r
           [ "$rc" = 0 ] && [ -n "$r" ] && [ "${2%%/*}" = "${2##*/}" ] || { printf '%s\n' "$out" | tail -25; exit 1; }
 
+      - name: 9. Codex Stop chain timing, cold then warm (informational, owner order 2026-12-17)
+        if: env.LEG_OFF != '1'
+        shell: pwsh
+        working-directory: kih
+        continue-on-error: true
+        run: |
+          # Times the real codex Stop chain on this platform: wkharness-codex-stop.ps1 called directly, then through
+          # CodexHookAdapter.ps1 -Mode Stop (stdin payload), each cold (first run) then warm (runs 2 and 3), under pwsh and,
+          # on Windows, Windows PowerShell 5.1 (the host the PC hooks use). TIMING lines are the numbers to read.
+          $tools = Join-Path $PWD.Path 'tools'
+          $work = Join-Path ([IO.Path]::GetTempPath()) ('wk-stop-timing-' + [guid]::NewGuid().ToString('N'))
+          $null = New-Item -ItemType Directory -Path $work
+          $tr = Join-Path $work 'transcript.jsonl'
+          Set-Content -LiteralPath $tr -Value '{"type":"session_meta","payload":{"id":"s1"}}'
+          $payload = @{ session_id = 's1'; hook_event_name = 'Stop'; cwd = $PWD.Path; transcript_path = $tr; last_assistant_message = 'done' } | ConvertTo-Json -Compress
+          $raw = Join-Path $work 'payload.json'
+          Set-Content -LiteralPath $raw -Value $payload
+          $hosts = @(@{ n = 'pwsh'; exe = (Get-Command pwsh).Source })
+          if ($IsWindows) { $hosts += @{ n = 'powershell5'; exe = (Get-Command powershell.exe).Source } }
+          $rows = New-Object System.Collections.Generic.List[string]
+          foreach ($h in $hosts) {
+            foreach ($phase in 'cold', 'warm1', 'warm2') {
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              $o = & $h.exe -NoProfile -File (Join-Path $tools 'wkharness-codex-stop.ps1') -RawFile $raw 2>&1
+              $ms = $sw.ElapsedMilliseconds
+              $t = (($o | Out-String).Trim() -replace '\s+', ' ')
+              if ($t.Length -gt 120) { $t = $t.Substring(0, 120) }
+              $rows.Add("TIMING direct $($h.n) $phase $ms ms out=[$t]")
+            }
+            foreach ($phase in 'cold', 'warm1', 'warm2') {
+              $sw = [Diagnostics.Stopwatch]::StartNew()
+              $o = $payload | & $h.exe -NoProfile -File (Join-Path $tools 'CodexHookAdapter.ps1') -Mode Stop 2>&1
+              $ms = $sw.ElapsedMilliseconds
+              $t = (($o | Out-String).Trim() -replace '\s+', ' ')
+              if ($t.Length -gt 120) { $t = $t.Substring(0, 120) }
+              $rows.Add("TIMING adapter $($h.n) $phase $ms ms out=[$t]")
+            }
+          }
+          # the stop intent lock alone: dot-source then call, in one process
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          . (Join-Path $tools 'wkharness-common-stopintentlock/Get-WkStopIntentLockVerdict.ps1')
+          $a = $sw.ElapsedMilliseconds
+          $null = Get-WkStopIntentLockVerdict -ToolsDir $tools -SessionId 's1' -Family 'codex'
+          $rows.Add("TIMING intentlock source $a ms call $($sw.ElapsedMilliseconds - $a) ms")
+          $rows | ForEach-Object { $_ }
+          $rows | ForEach-Object { $_ } | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY
+
       - name: Respawn this leg on a fresh runner (network down; capped at 2 respawns, the third is a real red)
         if: always() && env.NET_DOWN == '1'
         shell: bash
