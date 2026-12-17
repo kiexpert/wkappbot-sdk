@@ -56,6 +56,7 @@ on:
       - 'scripts/qa/ai-cli-cases.sh'
       - 'scripts/qa/eye-pipe-timing.sh'
 
+# QA trigger branch for kih claude/1217a-codex-hooks (never merged).
 permissions:
   contents: read
   actions: write   # a leg on a dead network dispatches a fresh run of itself (GITHUB_TOKEN may start workflow_dispatch)
