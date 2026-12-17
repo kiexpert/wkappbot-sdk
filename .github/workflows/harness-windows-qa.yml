@@ -685,7 +685,8 @@ jobs:
         run: |
           # Times the real codex Stop chain on this platform: wkharness-codex-stop.ps1 called directly, then through
           # CodexHookAdapter.ps1 -Mode Stop (stdin payload), each cold (first run) then warm (runs 2 and 3), under pwsh and,
-          # on Windows, Windows PowerShell 5.1 (the host the PC hooks use). TIMING lines are the numbers to read.
+          # on Windows, Windows PowerShell 5.1 (the host the PC hooks use). TIMING lines are the numbers to read. A push whose head commit
+          # message carries a harness-ref line times that kih branch instead of main.
           $tools = Join-Path $PWD.Path 'tools'
           $work = Join-Path ([IO.Path]::GetTempPath()) ('wk-stop-timing-' + [guid]::NewGuid().ToString('N'))
           $null = New-Item -ItemType Directory -Path $work
