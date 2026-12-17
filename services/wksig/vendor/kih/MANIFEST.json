@@ -194,7 +194,11 @@
   "tools/wkjs/guards/stop/stop-predicates.js": "a66f472d6138f6a45e9a9f1fb8b6017c30b8dcdc168cab6432d2c9e9cfa9b5f0",
   "tools/wkjs/guards/stop/wish-grep-cache.js": "08ae174016a78da9cb2b56db9a8821982b00953bf95be0be02329f7afc2177f4",
   "tools/wkjs/hub.js": "c2e70cfb4d2040e5bfee8fda1e60c7f1a5e35a7ce0781839d33b9423ad96553e",
-  "tools/wkjs/judge/trajectory.js": "cd1e73bc26a5fa100598edfae3bfb297d7c792791e775059222cd90b0fb659a4",
+  "tools/wkjs/judge/cli-road.js": "5ef68e6504530ada8a869310a464b3056badbdae217ca01d038eb4a95d3a434e",
+  "tools/wkjs/judge/precheck.js": "5c911a56968ed17e7f89f73b6fba3f32a506664b73191b5e057bfdb003cb0d81",
+  "tools/wkjs/judge/reflex-history.js": "8b33b6498bf832314b0a7d28caaee98f8ea152c17dd6026c612eac5b95021763",
+  "tools/wkjs/judge/reflex-prefetch.js": "992a2445ab3de3aded450f85d898eb37ee13d1c7eb0a507f78df2e21f1ea4bae",
+  "tools/wkjs/judge/trajectory.js": "5429803e7224c37daa9cb424722d2648ca79328743db2d3eb774034f08f0c415",
   "tools/wkjs/live-refusal.js": "0edb99a5009895fa0dfd0432ebf6bf995b9bab4d036791df97c750f96a98727f",
   "tools/wkjs/notice-dedupe.js": "8c37657984b6a998af21c28e6284ae12aa6133ce5eb3909b99460b4a54ed24d6",
   "tools/wkjs/oracle/agent-evidence-compare.js": "16d8d045671add9a73731628db66ff285d869fb93e69dc4da97ec447387dd3bc",
@@ -226,5 +230,5 @@
   "tools/wkjs/stop-brief.js": "9755789436b4a9a1fef8e58cca808dba674a55edccc61ecd8ba06f673c50b3c1",
   "tools/wkjs/stop-intent-verdict.js": "99ae91ef015eddfc153898e21ebb8d251bfe8f6a3254a918e86772d11c973b4e"
  },
- "kihSha": "57a95381059cba9496f7c10e79333ee311e79250"
+ "kihSha": "8f995e640273248ffd501d8616813120301a56c0"
 }
