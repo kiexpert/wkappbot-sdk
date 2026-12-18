@@ -118,12 +118,13 @@ class HarnessReviewTest {
         assertEquals(2, rows2.single().getInt("a")); assertEquals(ReviewCursor(1, f.length()), c2)
     }
 
-    @Test fun theGateTextIsTheFirstTextBlockAndAnErrorReplyIsLeftAlone() {
-        val reply = JSONObject().put("jsonrpc", "2.0").put("id", 3).put("result", JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "done"))).put("isError", false))
+    @Test fun advisoryPreservesPrimaryJsonPayloadAndLeavesRpcErrorAlone() {
+        val reply = JSONObject().put("jsonrpc", "2.0").put("id", 3).put("result", JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "{\"value\":\"done\"}"))).put("isError", false))
         val out = HarnessReview.attach(reply, "[harness:review] 1 call")!!
         val c = out.getJSONObject("result").getJSONArray("content")
-        assertEquals(2, c.length()); assertEquals("[harness:review] 1 call", c.getJSONObject(0).getString("text"))
-        assertEquals("done", c.getJSONObject(1).getString("text"))
+        assertEquals(2, c.length())
+        assertEquals("done", JSONObject(c.getJSONObject(0).getString("text")).getString("value"))
+        assertEquals("[harness:review] 1 call", c.getJSONObject(1).getString("text"))
         assertFalse(out.getJSONObject("result").getBoolean("isError")) // warn only: the call's own outcome is unchanged
         val err = JSONObject().put("jsonrpc", "2.0").put("id", 4).put("error", JSONObject().put("code", -32601))
         assertEquals(err.toString(), HarnessReview.attach(JSONObject(err.toString()), "x").toString())

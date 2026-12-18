@@ -189,14 +189,12 @@ object HarnessReview {
         }
     }
 
-    /** The JSON-RPC reply with the gate's text as the FIRST text block of its result, before the tool's own output. A reply with no result (an error) is left as it is. */
+    /** Append an advisory without replacing the primary MCP payload or changing its error state. A reply with no result (an error) is left as it is. */
     fun attach(reply: JSONObject?, text: String): JSONObject? {
         if (reply == null || text.isEmpty()) return reply
         val result = reply.optJSONObject("result") ?: return reply
         val content = result.optJSONArray("content") ?: return reply
-        val out = JSONArray().put(JSONObject().put("type", "text").put("text", text))
-        for (i in 0 until content.length()) out.put(content.get(i))
-        result.put("content", out)
+        content.put(JSONObject().put("type", "text").put("text", text))
         return reply
     }
 }

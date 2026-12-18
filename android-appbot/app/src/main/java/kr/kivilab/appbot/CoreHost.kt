@@ -44,10 +44,15 @@ object CoreHost {
         return rt
     }
 
+    // Emulator proof installs this private sentinel before first launch. It cannot affect a signed release.
+    internal fun automaticCheckEnabled(ctx: Context): Boolean =
+        !Distribution.PLAY && !(DeviceChecks.isDebugBuild(ctx) &&
+            java.io.File(ctx.filesDir, "qa-offline-core-start").isFile)
+
     /** Non-blocking: the manifest/script fetch and signature check in [checkNow] are network I/O,
      *  never call that directly from the main thread. Used by the on-start and 6h periodic auto-check. */
     fun checkNowAsync(ctx: Context) {
-        if (Distribution.PLAY) return // the Google Play build never updates its core over the air
+        if (!automaticCheckEnabled(ctx)) return
         val appCtx = ctx.applicationContext
         thread(name = "appbot-core-check") { checkNow(appCtx, null, null) }
     }
