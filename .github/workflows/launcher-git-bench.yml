@@ -2,7 +2,7 @@ name: launcher git bench
 
 # Owner order 2026-12-18 (spokesman 1218): measure `wkappbot git ...` before/after the launcher git fast path on a native Windows runner, with the eye daemon
 # DOWN and UP. The private core is cloned twice with clone-core.sh (main and claude/launcher-git-fastpath), launcher + core are built for win-x64 for each,
-# round 8: diagnostics. Round 7: write path + hook gates + rename pairing. Round 6: git output frames + hard test fixes. Round 5: hard test added. Round 4 (core head see commit message): [FALLBACK] line gone for git, stderr tail in the dump. Round 3: no [ACT] echo around git output, parity dump shows stderr. Round 2: goalkeeper no longer cuts git output. The core's own .github/scripts/launcher-git-bench.ps1 prints ms/call, processes created, image loads and mapped MB per row. Log hygiene: no token echo, exe names only.
+# round 9: cursor-code strip + suite fixes. Round 8: diagnostics. Round 7: write path + hook gates + rename pairing. Round 6: git output frames + hard test fixes. Round 5: hard test added. Round 4 (core head see commit message): [FALLBACK] line gone for git, stderr tail in the dump. Round 3: no [ACT] echo around git output, parity dump shows stderr. Round 2: goalkeeper no longer cuts git output. The core's own .github/scripts/launcher-git-bench.ps1 prints ms/call, processes created, image loads and mapped MB per row. Log hygiene: no token echo, exe names only.
 on:
   workflow_dispatch:
     inputs:
