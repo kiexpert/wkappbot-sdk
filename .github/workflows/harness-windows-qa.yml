@@ -1387,6 +1387,7 @@ jobs:
         with:
           sparse-checkout: |
             scripts/qa/eye-pipe-timing.sh
+            scripts/qa/eye-pipe-diag.sh
           sparse-checkout-cone-mode: false
       - name: Download the published core and check its sha256
         run: |
