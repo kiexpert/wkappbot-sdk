@@ -2,36 +2,14 @@
   "version": 1,
   "comment": "Rule table for the phone Git preflight (OwnerGitPreflight.kt). Ported from the kih .githooks (pre-commit ASCII gate, pre-push push-owner gate); secret patterns follow the public .gitleaks.toml families. The bash side can read the same file.",
   "secretPatterns": [
-    {
-      "id": "github-token",
-      "regex": "gh[pousr]_[A-Za-z0-9]{36,}"
-    },
-    {
-      "id": "github-fine-grained-token",
-      "regex": "github_pat_[A-Za-z0-9_]{22,}"
-    },
-    {
-      "id": "anthropic-key",
-      "regex": "sk-ant-[A-Za-z0-9_-]{20,}"
-    },
-    {
-      "id": "aws-access-key",
-      "regex": "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b"
-    },
-    {
-      "id": "slack-token",
-      "regex": "xox[abprs]-[A-Za-z0-9-]{10,}"
-    },
-    {
-      "id": "private-key",
-      "regex": "-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
-    }
+    {"id": "github-token", "regex": "gh[pousr]_[A-Za-z0-9]{36,}"},
+    {"id": "github-fine-grained-token", "regex": "github_pat_[A-Za-z0-9_]{22,}"},
+    {"id": "anthropic-key", "regex": "sk-ant-[A-Za-z0-9_-]{20,}"},
+    {"id": "aws-access-key", "regex": "\\b(?:AKIA|ASIA)[0-9A-Z]{16}\\b"},
+    {"id": "slack-token", "regex": "xox[abprs]-[A-Za-z0-9-]{10,}"},
+    {"id": "private-key", "regex": "-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"}
   ],
-  "pushOwner": {
-    "owner": "kiexpert",
-    "hosts": [
-      "github.com"
-    ]
-  },
+  "asciiGate": {"extensions": ["ps1"], "rejectBom": true},
+  "pushOwner": {"owner": "kiexpert", "hosts": ["github.com"]},
   "blockedPushBranches": []
 }

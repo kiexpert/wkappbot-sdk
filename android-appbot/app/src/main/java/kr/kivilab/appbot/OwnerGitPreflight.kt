@@ -9,6 +9,8 @@ import org.json.JSONObject
  */
 internal class OwnerGitPreflight private constructor(
     private val secrets: List<Pair<String, Regex>>,
+    private val asciiExt: Set<String>,
+    private val rejectBom: Boolean,
     private val owner: String,
     private val hosts: Set<String>,
     private val blockedBranches: Set<String>,
@@ -26,6 +28,12 @@ internal class OwnerGitPreflight private constructor(
     }
 
     private fun scan(file: String, bytes: ByteArray): String? {
+        val ext = file.substringAfterLast('/').substringAfterLast('.', "").lowercase()
+        if (ext in asciiExt) {
+            if (rejectBom && bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte())
+                return "preflight refused: UTF-8 BOM in $file (.$ext must be ASCII, no BOM)"
+            if (bytes.any { it < 0 }) return "preflight refused: non-ASCII bytes in $file (.$ext must be pure ASCII)"
+        }
         val text = String(bytes, Charsets.ISO_8859_1) // byte-transparent: secrets are ASCII
         for ((id, re) in secrets) if (re.containsMatchIn(text)) return "preflight refused: secret-shaped content ($id) in $file"
         return null
@@ -50,11 +58,13 @@ internal class OwnerGitPreflight private constructor(
             val s = o.getJSONArray("secretPatterns")
             val secrets = (0 until s.length()).map { s.getJSONObject(it).let { r -> r.getString("id") to Regex(r.getString("regex")) } }
             if (secrets.isEmpty()) return null
+            val a = o.getJSONObject("asciiGate")
             val po = o.getJSONObject("pushOwner")
             val hosts = po.getJSONArray("hosts").let { h -> (0 until h.length()).map { h.getString(it) }.toSet() }
             if (PUSH_HOST !in hosts) return null
+            val ext = a.getJSONArray("extensions").let { e -> (0 until e.length()).map { e.getString(it).lowercase() }.toSet() }
             val b = o.getJSONArray("blockedPushBranches").let { e -> (0 until e.length()).map { e.getString(it) }.toSet() }
-            OwnerGitPreflight(secrets, po.getString("owner").also { require(it.isNotEmpty()) }, hosts, b)
+            OwnerGitPreflight(secrets, ext, a.getBoolean("rejectBom"), po.getString("owner").also { require(it.isNotEmpty()) }, hosts, b)
         }.getOrNull()
     }
 }

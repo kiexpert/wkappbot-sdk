@@ -25,6 +25,11 @@ class OwnerGitPreflightTest {
         for (t in listOf("github_pat_" + "A".repeat(30), "sk-ant-" + "a".repeat(30), "AKIA" + "A".repeat(16),
             "xoxb-" + "1".repeat(12))) assertNotNull(t.take(8), w("a.txt", "x $t y"))
     }
+    @Test fun nonAsciiPs1AndBomAreRefusedButOtherExtensionsPass() {
+        assertNotNull(w("a.ps1", "caf\u00e9"))
+        assertNotNull(pf.check("file-write", "kiexpert/app", "b", "a.ps1", byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte(), 65)))
+        assertNull(w("a.md", "caf\u00e9"))
+    }
     @Test fun failClosed() {
         assertNull(OwnerGitPreflight.parse(null)); assertNull(OwnerGitPreflight.parse("{"))
         assertNotNull(pf.check("commit", "kiexpert/app", "b", "a.txt", null))
