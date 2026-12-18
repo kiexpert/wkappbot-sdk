@@ -672,7 +672,7 @@ partial class Program
         // logcat/grep/grap: streaming log monitor -- needs direct stdout, TeeConsole, full error handling
         var isSlowFileCmd = cmd == "file" && args.Length > 1
             && args[1].ToLowerInvariant() is "read-pdf";
-        // First-output guard: if Eye doesn't produce output within 100ms, fall back to Core.
+        // First-output guard: if Eye doesn't produce output within EyeCmdPipeClient.FirstOutputGuardMs (3 s, a hung-Eye detector), fall back to Core.
         // Applies to most commands -- prevents 30s+ stall when Eye is busy but Core can handle it.
         // Excluded: slack (Eye owns WebSocket), ask/newchat (long-running, double-run risk),
         //           logcat/grep/grap (streaming, already excluded below), eye daemon (isEyeDaemon).
@@ -745,7 +745,7 @@ partial class Program
             }
 
             if (isEyeWrite && eyeTimeoutMs <= 0) eyeTimeoutMs = 30_000;
-            int firstOutputMs = isFirstOutputGuardCmd && !isEyeWrite ? 100 : 0; // 100ms first-output guard -> Core fallback
+            int firstOutputMs = isFirstOutputGuardCmd && !isEyeWrite ? EyeCmdPipeClient.FirstOutputGuardMs : 0; // hung-Eye detector (3 s), not a 100 ms latency guard -> Core fallback
             prof($"Eye pipe attempt cmd={cmd}");
             _pipeTraceCmd = cmd;
             if (EyeCmdPipeClient.TryDelegate(relayArgs, out int code, eyeTimeoutMs, eyeTimeoutExit, firstOutputMs, coreRetryOnAccessDenied: isEyeWrite))
