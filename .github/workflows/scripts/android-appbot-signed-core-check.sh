@@ -63,6 +63,7 @@ for attempt in {1..12}; do
     settings_opened=1
     break
   fi
+  adb shell input swipe 540 1700 540 700 300   # the 고급 설정 row can sit below the first screenful
   sleep 1
 done
 if [[ "$settings_opened" != 1 ]]; then

@@ -158,16 +158,24 @@ advanced_state() {
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { echo none; return; }
   python3 - <<'PY'
 import xml.etree.ElementTree as ET
+# open_visible / closed: the row is on screen (its own text says which). open_hidden: the row is scrolled off but expanded-only controls are on
+# screen (service switches, AI notifications, token controls). none: neither, so the list is somewhere else.
+EXPANDED_ONLY = {"home_a11y_switch", "home_mcp_switch", "home_eye_overlay_switch", "settings_ai_notifications_button", "settings_add_token_field",
+                 "settings_add_token_button", "settings_skip_ad_switch", "core_check_button", "device_bridge_card", "home_consent_review_button"}
+state = "none"
 try:
+    ids = {}
     for n in ET.parse("ui.xml").iter("node"):
-        if (n.get("resource-id") or "") == "home_advanced_toggle":
-            print("open" if "접기" in (n.get("text") or "") else "closed")
-            raise SystemExit
-except SystemExit:
-    raise
+        rid = n.get("resource-id") or ""
+        if rid: ids[rid] = n
+    t = ids.get("home_advanced_toggle")
+    if t is not None:
+        state = "open_visible" if "접기" in (t.get("text") or "") else "closed"
+    elif EXPANDED_ONLY & set(ids):
+        state = "open_hidden"
 except Exception:
     pass
-print("none")
+print(state)
 PY
 }
 # Expand the section (no-op when already expanded); 1 when it cannot be reached.
@@ -176,22 +184,22 @@ settings_open() {
   for i in 1 2 3 4 5 6 7 8; do
     st="$(advanced_state)"
     case "$st" in
-      open) return 0 ;;
+      open_visible|open_hidden) return 0 ;;
       closed) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
       *) if [ "$i" -le 4 ]; then adb shell input swipe 540 1700 540 700 300; else scroll_home_top; fi; sleep 1 ;;
     esac
   done
   return 1
 }
-# Collapse the section again (the layout the rest of the script expects); 1 when it cannot be reached.
+# Collapse the section again (the layout the rest of the script expects); 1 when it cannot be reached. The expanded list is long: scroll up until the row shows.
 settings_close() {
   local i st
-  for i in 1 2 3 4 5 6 7 8; do
+  for i in $(seq 1 16); do
     st="$(advanced_state)"
     case "$st" in
       closed) return 0 ;;
-      open) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
-      *) scroll_home_top ;;
+      open_visible) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
+      *) adb shell input swipe 540 600 540 1800 200; sleep 1 ;;
     esac
   done
   return 1

@@ -119,6 +119,13 @@ for MODE_PAIR in "no light" "yes dark"; do
   capture "home-$MODE.png"
 
   # Home collapsed is the shot above; "고급 설정" expands every control the old Settings screen held, inline (owner 2026-12-18: one screen only).
+  # At 360dp the row can sit below the first screenful: scroll down until it is on screen, then tap it.
+  for _ in $(seq 1 10); do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+    grep -q 'resource-id="home_advanced_toggle"' ui.xml && break
+    adb shell input swipe 180 620 180 220 300; sleep 1
+  done
   tap_by_resid_required "home_advanced_toggle"
   sleep 1
   capture "home-advanced-$MODE.png"
