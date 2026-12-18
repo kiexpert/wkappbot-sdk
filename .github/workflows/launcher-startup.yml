@@ -3,7 +3,7 @@ name: launcher startup
 # Owner order 2026-12-18 (spokesman 1218): the single `wkappbot git` call is 32 ms against 23.5 ms for git.exe and the gap is process creation of the 7 MB NativeAOT launcher.
 # Build the launcher in several variants (same source, different AOT/trim flags; then code variants from a branch) and measure bytes, ms/call, 32-way p50, image loads and the
 # image names loaded, eye UP, on windows-latest. The private core is cloned with clone-core.sh; no token is echoed.
-# round 8 (PR launcher-imports: no HttpClient; v0 = main with PR 289)
+# round 9 (redirect hops, real update download) (PR launcher-imports: no HttpClient; v0 = main with PR 289)
 on:
   workflow_dispatch:
     inputs:
@@ -65,6 +65,24 @@ jobs:
         shell: pwsh
         run: |
           foreach ($v in Get-ChildItem variants -Directory) { Write-Host "== $($v.Name) --update-check"; & "$($v.FullName)\wkappbot.exe" --update-check 2>&1 | ForEach-Object { Write-Host "$_" }; Write-Host "exit $LASTEXITCODE" }
+      - name: Real update download into a temp dir (no install), with the redirect hops traced
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WKAPPBOT_HTTP_TRACE: '1'
+        run: |
+          # v1 only: it carries --update-check / --update-download-test. GH_TOKEN is set so the Bearer path (and its removal on the cross-host hop) is exercised; hop lines print host, status and auth=yes/no, never the token.
+          $exe = (Resolve-Path 'variants\v1-pr\wkappbot.exe').Path
+          Write-Host '== --update-check'; & $exe --update-check 2>&1 | Where-Object { $_ -match '^\[http\]|latest release|\[update\]' } | ForEach-Object { Write-Host "$_" }; Write-Host "exit $LASTEXITCODE"
+          $dl = Join-Path $env:RUNNER_TEMP 'update-dl'; Remove-Item $dl -Recurse -Force -ErrorAction SilentlyContinue
+          Write-Host '== --update-download-test'; & $exe --update-download-test $dl 2>&1 | Where-Object { $_ -match '^\[http\]|\[update\]|bytes' } | ForEach-Object { Write-Host "$_" }; Write-Host "exit $LASTEXITCODE"
+          $zip = Join-Path $dl 'asset.zip'; if (Test-Path $zip) { $h = Get-FileHash $zip -Algorithm SHA256; Write-Host ("asset.zip {0:N0} bytes sha256 {1}" -f (Get-Item $zip).Length, $h.Hash.ToLower()) } else { Write-Host 'asset.zip missing' }
+          Get-ChildItem $dl | ForEach-Object { Write-Host ("  extracted {0} {1:N0} bytes sha256 {2}" -f $_.Name, $_.Length, (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()) }
+          Write-Host '== cross-check: the same asset URL fetched by curl, hash compare'
+          $rel = Invoke-RestMethod -Uri 'https://api.github.com/repos/kiexpert/wkappbot-sdk/releases/latest' -Headers @{ 'User-Agent' = 'chk' }
+          $asset = $rel.assets | Where-Object { $_.name -like 'wkappbot-*.zip' } | Select-Object -First 1
+          curl.exe -sL -o (Join-Path $env:RUNNER_TEMP 'ref.zip') $asset.browser_download_url; $rh = Get-FileHash (Join-Path $env:RUNNER_TEMP 'ref.zip') -Algorithm SHA256
+          Write-Host ("reference {0} {1:N0} bytes sha256 {2}; identical: {3}" -f $asset.name, (Get-Item (Join-Path $env:RUNNER_TEMP 'ref.zip')).Length, $rh.Hash.ToLower(), ($rh.Hash -eq (Get-FileHash $zip -Algorithm SHA256).Hash))
       - name: Measure (eye up)
         shell: pwsh
         run: |
