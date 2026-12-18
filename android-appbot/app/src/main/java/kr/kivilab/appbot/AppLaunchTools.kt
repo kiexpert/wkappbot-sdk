@@ -22,7 +22,7 @@ object AppLaunchTools {
         Triple("app_launch", "Launch an external app by exact package name or unique visible label; AppBot itself stays in the background", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
             .put("label", str("Visible app label to match when packageName is not given"))),
-        Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras", JSONObject()
+        Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras. ACTION_VIEW of an http(s) URL opens inside AppBot's own browser (the owner taps Done to return); extras.external=\"true\" or any non-web intent uses the outside app", JSONObject()
             .put("action", str("e.g. android.intent.action.VIEW, android.intent.action.DIAL"))
             .put("data", str("A URI, e.g. https://..., tel:..., geo:..."))
             .put("extras", JSONObject().put("type", "object").put("description", "Flat string key/value extras"))),
@@ -117,6 +117,8 @@ object AppLaunchTools {
     private fun fireIntent(ctx: Context, action: String, data: String, extras: JSONObject?): String {
         if (action.isBlank()) return JSONObject().put("ok", false).put("error", "give an action").toString()
         Log.i("AppBotLaunch", "intent: action=$action data=$data")
+        // A web page the owner should see opens INSIDE AppBot (BrowserActivity, Done returns), not in an outside app.
+        InAppIntentRoute.inAppUrl(action, data, extras)?.let { return openInApp(ctx, it) }
         return try {
             val intent = Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             if (data.isNotBlank()) intent.data = Uri.parse(data)
@@ -128,5 +130,32 @@ object AppLaunchTools {
             // the OS's own permission and resolution model is the real boundary here, not this catch.
             JSONObject().put("ok", false).put("error", "intent failed: ${e.message}").toString()
         }
+    }
+
+    /** Load [url] in the in-app browser and bring it to the foreground; the owner taps Done in BrowserActivity to come back. */
+    private fun openInApp(ctx: Context, url: String): String = try {
+        val page = BrowserController.open(ctx, url)
+        BrowserController.needHuman(ctx, "페이지 확인 (완료를 누르면 돌아가요)")
+        JSONObject().put("ok", true).put("route", "in_app_browser").put("url", url)
+            .put("title", page.optString("title")).put("status", page.optInt("status")).toString()
+    } catch (e: Exception) {
+        JSONObject().put("ok", false).put("error", "in-app open failed: ${e.message ?: e.javaClass.simpleName}")
+            .put("route", "in_app_browser").toString()
+    }
+}
+
+/**
+ * Which `intent` calls open in AppBot's own browser: ACTION_VIEW of an http(s) page. Everything else (tel:, geo:, DIAL, a non-web
+ * VIEW, ...) keeps the outside-app road, and `extras.external = "true"` forces the outside road for a web URL too.
+ */
+internal object InAppIntentRoute {
+    private const val VIEW = "android.intent.action.VIEW"
+    fun inAppUrl(action: String, data: String, extras: JSONObject?): String? {
+        if (action != VIEW) return null
+        if (extras?.optString("external")?.equals("true", ignoreCase = true) == true) return null
+        if (data.length !in 1..4096 || data.any { it.isWhitespace() || it.isISOControl() }) return null
+        val u = runCatching { java.net.URI(data) }.getOrNull() ?: return null
+        if (u.scheme?.lowercase() !in setOf("http", "https") || u.host.isNullOrEmpty() || u.rawUserInfo != null) return null
+        return data
     }
 }
