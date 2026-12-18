@@ -3,12 +3,12 @@ name: launcher startup
 # Owner order 2026-12-18 (spokesman 1218): the single `wkappbot git` call is 32 ms against 23.5 ms for git.exe and the gap is process creation of the 7 MB NativeAOT launcher.
 # Build the launcher in several variants (same source, different AOT/trim flags; then code variants from a branch) and measure bytes, ms/call, 32-way p50, image loads and the
 # image names loaded, eye UP, on windows-latest. The private core is cloned with clone-core.sh; no token is echoed.
-# round 10 (chat runtime port, probes vs shipped) (PR launcher-imports: no HttpClient; v0 = main with PR 289)
+# round 11 (selftests: chat limits, ask-gpt watchdog) (PR launcher-imports: no HttpClient; v0 = main with PR 289)
 on:
   workflow_dispatch:
     inputs:
       base_ref: { description: 'core ref for the baseline launcher and the core/eye', default: 'main' }
-      code_ref: { description: 'core ref with launcher code changes (variant "code")', default: 'claude/launcher-chat-runtime' }
+      code_ref: { description: 'core ref with launcher code changes (variant "code")', default: 'claude/launcher-watchdog-selftests' }
   push:
     branches: [claude/launcher-startup]
     paths: ['.github/workflows/launcher-startup.yml', '.github/scripts/launcher-startup.ps1']
@@ -35,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           BASE_REF: ${{ inputs.base_ref || 'main' }}
-          CODE_REF: ${{ inputs.code_ref || 'claude/launcher-chat-runtime' }}
+          CODE_REF: ${{ inputs.code_ref || 'claude/launcher-watchdog-selftests' }}
         run: |
           set -euo pipefail
           here="$PWD"
@@ -83,6 +83,13 @@ jobs:
           $asset = $rel.assets | Where-Object { $_.name -like 'wkappbot-*.zip' } | Select-Object -First 1
           curl.exe -sL -o (Join-Path $env:RUNNER_TEMP 'ref.zip') $asset.browser_download_url; $rh = Get-FileHash (Join-Path $env:RUNNER_TEMP 'ref.zip') -Algorithm SHA256
           Write-Host ("reference {0} {1:N0} bytes sha256 {2}; identical: {3}" -f $asset.name, (Get-Item (Join-Path $env:RUNNER_TEMP 'ref.zip')).Length, $rh.Hash.ToLower(), ($rh.Hash -eq (Get-FileHash $zip -Algorithm SHA256).Hash))
+      - name: Selftests of the ported behaviours (chat limit switch, ask-gpt watchdog with fake children)
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'variants\v1-pr\wkappbot.exe').Path
+          Write-Host '== chat --selftest-limits'; & $exe chat --selftest-limits 2>&1 | Where-Object { $_ -match '^FAIL|^RESULT' } | ForEach-Object { Write-Host "$_" }; $a = $LASTEXITCODE; Write-Host "exit $a"
+          Write-Host '== --selftest-askgpt-watchdog'; & $exe --selftest-askgpt-watchdog 2>&1 | ForEach-Object { Write-Host "$_" }; $b = $LASTEXITCODE; Write-Host "exit $b"
+          if ($a -ne 0 -or $b -ne 0) { exit 1 }
       - name: Chat probes, core launcher with the ported chat runtime vs the shipped SDK launcher (v7.14.10-sdk)
         shell: pwsh
         env:
