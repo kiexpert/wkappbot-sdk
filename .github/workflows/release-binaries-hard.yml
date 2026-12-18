@@ -2,7 +2,7 @@ name: release binaries hard
 
 # Owner order 2026-12-18 (spokesman 1218): run the git hard suite (parity + 32-way ...) on the binaries a platform-release run produced, eye up and down.
 # Input run_id = a Platform Release run on this repo; its bin-win-x64 artifact (wkappbot.exe + wkappbot-core.exe) is what is tested. The core is cloned only for the test scripts and a real repo.
-# round 1
+# round 2
 on:
   workflow_dispatch:
     inputs:
