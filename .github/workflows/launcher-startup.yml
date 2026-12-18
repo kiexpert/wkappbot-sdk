@@ -3,12 +3,12 @@ name: launcher startup
 # Owner order 2026-12-18 (spokesman 1218): the single `wkappbot git` call is 32 ms against 23.5 ms for git.exe and the gap is process creation of the 7 MB NativeAOT launcher.
 # Build the launcher in several variants (same source, different AOT/trim flags; then code variants from a branch) and measure bytes, ms/call, 32-way p50, image loads and the
 # image names loaded, eye UP, on windows-latest. The private core is cloned with clone-core.sh; no token is echoed.
-# round 5 (final: main vs the PR, plus the all-flags variant for information)
+# round 6 (static imports via dumpbin; main vs PR 289)
 on:
   workflow_dispatch:
     inputs:
       base_ref: { description: 'core ref for the baseline launcher and the core/eye', default: 'main' }
-      code_ref: { description: 'core ref with launcher code changes (variant "code")', default: 'claude/launcher-invariant-gc' }
+      code_ref: { description: 'core ref with launcher code changes (variant "code")', default: 'main' }
   push:
     branches: [claude/launcher-startup]
     paths: ['.github/workflows/launcher-startup.yml', '.github/scripts/launcher-startup.ps1']
@@ -35,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           BASE_REF: ${{ inputs.base_ref || 'main' }}
-          CODE_REF: ${{ inputs.code_ref || 'claude/launcher-invariant-gc' }}
+          CODE_REF: ${{ inputs.code_ref || 'main' }}
         run: |
           set -euo pipefail
           here="$PWD"
@@ -50,8 +50,17 @@ jobs:
           }
           build v0-baseline base/core
           build v1-pr code/core
-          build v2-info-all-flags base/core $FLAGS
           ls -l variants/*/wkappbot.exe | awk '{print $5, $9}'
+      - name: Static imports of each variant (dumpbin /dependents, /imports counts per DLL)
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -find '**\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          foreach ($v in Get-ChildItem variants -Directory) {
+            Write-Host "== $($v.Name) dependents"; & $vs /nologo /dependents "$($v.FullName)\wkappbot.exe" | Select-String '\.dll|\.DLL' | ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique | Out-String | Write-Host
+            Write-Host "== $($v.Name) import functions per DLL"; $cur = ''; $cnt = @{}
+            & $vs /nologo /imports "$($v.FullName)\wkappbot.exe" | ForEach-Object { if ($_ -match '^\s+(\S+\.dll)\s*$') { $cur = $Matches[1] } elseif ($cur -and $_ -match '^\s+[0-9A-F]+\s+\S+') { $cnt[$cur] = 1 + [int]$cnt[$cur] } }
+            $cnt.GetEnumerator() | Sort-Object Name | ForEach-Object { Write-Host ("  {0}: {1}" -f $_.Name, $_.Value) }
+          }
       - name: Measure (eye up)
         shell: pwsh
         run: |
