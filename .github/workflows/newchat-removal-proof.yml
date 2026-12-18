@@ -1,0 +1,92 @@
+name: newchat removal proof
+
+# Owner order 2026-12-18 (spokesman 1218): measure the core binary before/after the newchat removal (win-x64 single-file core, linux-x64 portable core), count the removed .cs files and lines,
+# and show `wkappbot-core newchat` answering with the unknown-command line. The private core is cloned with clone-core.sh; no token is printed.
+on:
+  workflow_dispatch:
+    inputs:
+      before_ref: { description: 'core ref before', default: 'main' }
+      after_ref: { description: 'core ref after', default: 'claude/remove-newchat' }
+  push:
+    branches: [claude/newchat-proof]
+    paths: ['.github/workflows/newchat-removal-proof.yml']
+
+permissions:
+  contents: read
+
+env:
+  CORE_REPO: kiexpert/WKAppBot
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with: { dotnet-version: 8.0.x }
+      - name: Build both refs (win-x64 single-file core) and measure
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          BEFORE_REF: ${{ inputs.before_ref || 'main' }}
+          AFTER_REF: ${{ inputs.after_ref || 'claude/remove-newchat' }}
+        run: |
+          set -euo pipefail
+          here="$PWD"; : > sizes.md
+          for pair in "before:$BEFORE_REF" "after:$AFTER_REF"; do
+            name="${pair%%:*}"; ref="${pair#*:}"
+            mkdir -p "$name" && cd "$name"
+            CORE_REF="$ref" bash "$here/.github/scripts/clone-core.sh" 2>&1 | sed -E 's#x-access-token:[^@]*@#***@#g'
+            dotnet publish core/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -p:PublishSingleFile=true -p:SkipDeployCore=true -o core-publish --verbosity minimal 2>&1 | tail -2
+            bytes=$(stat -c %s core-publish/wkappbot-core.exe); echo "win-x64 wkappbot-core.exe $name ($ref): $bytes bytes" | tee -a "$here/sizes.md"
+            cd "$here"
+          done
+          # source numbers: .cs files and lines under csharp/src, before vs after
+          for name in before after; do
+            files=$(git -C "$name/core" ls-files 'csharp/src/*.cs' | wc -l); lines=$(git -C "$name/core" ls-files -z 'csharp/src/*.cs' | xargs -0 cat | wc -l)
+            echo "$name: $files .cs files, $lines lines under csharp/src" | tee -a sizes.md
+          done
+          git -C after/core diff --shortstat "origin/${BEFORE_REF}" HEAD -- 'csharp/src/*.cs' 2>/dev/null | tee -a sizes.md || true
+          # staging proof: the freshly built core must not know the verb
+          echo '--- wkappbot-core.exe newchat "hi" (after build)' | tee -a sizes.md
+          set +e; ./after/core-publish/wkappbot-core.exe newchat "hi" > nc.out 2> nc.err; rc=$?; set -e
+          { echo "exit code: $rc"; head -c 600 nc.out; head -c 600 nc.err; } | tee -a sizes.md
+          echo '--- no live caller in the after tree' | tee -a sizes.md
+          git -C after/core grep -n -i 'newchat' -- 'csharp/src/WKAppBot.CLI/*.cs' 'csharp/src/WKAppBot.Win32/*.cs' | grep -v '^\S*:[0-9]*:\s*//' | head -20 | tee -a sizes.md || true
+          cat sizes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with: { name: newchat-proof-win, path: sizes.md }
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with: { dotnet-version: 8.0.x }
+      - name: Build both refs (linux-x64 portable core) and measure
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          BEFORE_REF: ${{ inputs.before_ref || 'main' }}
+          AFTER_REF: ${{ inputs.after_ref || 'claude/remove-newchat' }}
+        run: |
+          set -euo pipefail
+          here="$PWD"; : > sizes.md
+          for pair in "before:$BEFORE_REF" "after:$AFTER_REF"; do
+            name="${pair%%:*}"; ref="${pair#*:}"
+            mkdir -p "$name" && cd "$name"
+            CORE_REF="$ref" bash "$here/.github/scripts/clone-core.sh" 2>&1 | sed -E 's#x-access-token:[^@]*@#***@#g'
+            (cd core/csharp/src/WKAppBot.CLI.Linux && dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$here/$name/linux-publish" --verbosity minimal 2>&1 | tail -2)
+            bytes=$(stat -c %s linux-publish/wkappbot); echo "linux-x64 wkappbot $name ($ref): $bytes bytes" | tee -a "$here/sizes.md"
+            cd "$here"
+          done
+          echo '--- wkappbot newchat (after build)' | tee -a sizes.md
+          set +e; ./after/linux-publish/wkappbot newchat hi > nc.out 2> nc.err; rc=$?; set -e
+          { echo "exit code: $rc"; head -c 400 nc.out; head -c 400 nc.err; } | tee -a sizes.md
+          cat sizes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with: { name: newchat-proof-linux, path: sizes.md }
