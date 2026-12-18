@@ -1,0 +1,68 @@
+name: launcher git bench
+
+# Owner order 2026-12-18 (spokesman 1218): measure `wkappbot git ...` before/after the launcher git fast path on a native Windows runner, with the eye daemon
+# DOWN and UP. The private core is cloned twice with clone-core.sh (main and claude/launcher-git-fastpath), launcher + core are built for win-x64 for each,
+# and the core's own .github/scripts/launcher-git-bench.ps1 prints ms/call, processes created, image loads and mapped MB per row. Log hygiene: no token echo, exe names only.
+on:
+  workflow_dispatch:
+    inputs:
+      before_ref: { description: 'core ref measured as BEFORE', default: 'main' }
+      after_ref: { description: 'core ref measured as AFTER', default: 'claude/launcher-git-fastpath' }
+      calls: { description: 'calls per row', default: '20' }
+  push:
+    branches: [claude/launcher-git-bench]
+    paths: ['.github/workflows/launcher-git-bench.yml']
+
+permissions:
+  contents: read
+
+env:
+  CORE_REPO: kiexpert/WKAppBot
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Clone and build both refs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          BEFORE_REF: ${{ inputs.before_ref || 'main' }}
+          AFTER_REF: ${{ inputs.after_ref || 'claude/launcher-git-fastpath' }}
+        run: |
+          set -euo pipefail
+          here="$PWD"
+          for pair in "before:$BEFORE_REF" "after:$AFTER_REF"; do
+            name="${pair%%:*}"; ref="${pair#*:}"
+            mkdir -p "$name" && cd "$name"
+            CORE_REF="$ref" bash "$here/.github/scripts/clone-core.sh" 2>&1 | sed -E 's#x-access-token:[^@]*@#***@#g'
+            dotnet publish core/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -p:PublishSingleFile=true -p:SkipDeployCore=true -o core-publish --verbosity minimal 2>&1 | tail -3
+            dotnet publish core/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o launcher-publish --verbosity minimal 2>&1 | tail -3
+            mkdir -p "$here/bench-$name"
+            cp core-publish/wkappbot-core.exe launcher-publish/wkappbot.exe "$here/bench-$name/"
+            cd "$here"
+          done
+          cp after/core/.github/scripts/launcher-git-bench.ps1 .
+          ls -l bench-before bench-after | awk '{print $5, $9}'
+      - name: Measure (daemon down, then up)
+        shell: pwsh
+        env:
+          CALLS: ${{ inputs.calls || '20' }}
+        run: |
+          # cwd = the AFTER core checkout: a real repo with tools/ for ls-tree and a work tree for diff --name-only
+          $root = $PWD.Path
+          Set-Location (Join-Path $root 'after/core')
+          & (Join-Path $root 'launcher-git-bench.ps1') -Before (Join-Path $root 'bench-before') -After (Join-Path $root 'bench-after') -Calls ([int]$env:CALLS) -Out (Join-Path $root 'bench.md')
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        if: always()
+        with:
+          name: launcher-git-bench
+          path: bench.md
+          if-no-files-found: ignore
