@@ -15,6 +15,11 @@ internal static class EyeCmdPipeClient
     internal const string PipeName = "WKAppBotCmdPipe";
     internal const string EndMarker = "\x00END";
 
+    /// <summary>How long a CONNECTED pipe may stay silent before the launcher calls the Eye hung and re-runs the command through Core. Spawning the 75 MB core
+    /// costs far more than waiting for a loaded Eye (owner field report 2026-12-18: under EDR load 100 ms fired almost every time), and the payload is already
+    /// written to the Eye by then, so a short guard could run one command twice. This is a hung-Eye detector, not a latency target.</summary>
+    internal const int FirstOutputGuardMs = 3000;
+
     /// <summary>Why the last TryDelegate returned false (null after a delegated call). Printed by the launcher as one
     /// "[launcher] eye unavailable: reason, core spawned" line.</summary>
     internal static string? LastFallbackReason;
@@ -122,11 +127,12 @@ internal static class EyeCmdPipeClient
             string? peekedLine2 = null;
             if (firstOutputTimeoutMs > 0)
             {
+                var guardClock = System.Diagnostics.Stopwatch.StartNew();
                 var firstReadTask = Task.Run(() => r.ReadLine());
                 if (!firstReadTask.Wait(firstOutputTimeoutMs))
                 {
                     try { pipe.Close(); } catch { }
-                    LastFallbackReason = $"no first output within {firstOutputTimeoutMs} ms";
+                    LastFallbackReason = $"no first output within {firstOutputTimeoutMs} ms (waited {guardClock.ElapsedMilliseconds} ms)";
                     return false; // no LAUNCH JSON -> Core fallback
                 }
                 peekedLine = firstReadTask.Result;
@@ -138,7 +144,7 @@ internal static class EyeCmdPipeClient
                     // LAUNCH JSON came but [CMD] didn't -> Eye stuck after dispatch
                     try { pipe.Close(); } catch { }
                     Console.Error.WriteLine("[PIPE] no [CMD] within timeout -- falling back to Core");
-                    LastFallbackReason = $"no [CMD] within {firstOutputTimeoutMs} ms";
+                    LastFallbackReason = $"no [CMD] within {firstOutputTimeoutMs} ms (waited {guardClock.ElapsedMilliseconds} ms)";
                     return false;
                 }
                 peekedLine2 = secondReadTask.Result;
