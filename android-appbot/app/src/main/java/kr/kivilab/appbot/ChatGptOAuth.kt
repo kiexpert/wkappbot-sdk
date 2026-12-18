@@ -30,6 +30,7 @@ object ChatGptOAuth {
     private const val REFRESH_NEVER = Long.MAX_VALUE
     private const val MAX_LIVE_ACCESS = 4
     private val random = SecureRandom()
+    private val unpairedPresence = UnpairedToolPresence(android.os.SystemClock::elapsedRealtime)
     private fun now() = System.currentTimeMillis()
 
     /** Adds one access token to an entry, keeping the newest [MAX_LIVE_ACCESS] unexpired ones (a retry never invalidates the previous answer). */
@@ -103,6 +104,7 @@ object ChatGptOAuth {
         attempts = 0
         val existing = arr(ctx, TOKENS)
         if (!prefs(ctx).edit().clear().commit()) return
+        unpairedPresence.clear()
         for (i in 0 until existing.length()) {
             existing.optJSONObject(i)?.optString("pairing_id")?.let(AiNotificationTools.mailbox::revoke)
         }
@@ -280,11 +282,24 @@ This connection allows screen reading, taps and text input. Only approve your ow
     @Synchronized fun isAccessValid(ctx: Context, token: String, base: String): Boolean =
         accessEntry(ctx, token, base) != null
 
-    @Synchronized internal fun <T> withPairing(ctx: Context, token: String, base: String, block: (AiPairing) -> T): T? {
+    @Synchronized internal fun <T> withPairing(ctx: Context, token: String, base: String, block: (AiPairing) -> T): T? =
+        observePairing(ctx, token, base, false, block)
+
+    @Synchronized internal fun <T> observePairing(
+        ctx: Context, token: String, base: String, toolCall: Boolean, block: (AiPairing) -> T,
+    ): T? {
         val entry = accessEntry(ctx, token, base) ?: return null
-        val pairingId = entry.optString("pairing_id").takeIf(AiPairing::validId) ?: return null
-        return block(AiPairing(pairingId, entry.optString("pairing_label").ifBlank { "연결된 AI" }))
+        val pairingId = entry.optString("pairing_id").takeIf(AiPairing::validId)
+        if (toolCall) {
+            // Stable across MCP sessions and access refresh; never retain or return a bearer.
+            entry.optString("refresh_hash").takeIf { it.isNotBlank() }?.let {
+                unpairedPresence.record(hash("presence:$it"), pairingId != null)
+            }
+        }
+        return pairingId?.let { block(AiPairing(it, entry.optString("pairing_label").ifBlank { "연결된 AI" })) }
     }
+
+    internal fun unpairedActivity() = unpairedPresence.snapshot()
 
     private fun accessEntry(ctx: Context, token: String, base: String): JSONObject? {
         if (!Regex("^[0-9a-f]{64}$").matches(token)) return null
