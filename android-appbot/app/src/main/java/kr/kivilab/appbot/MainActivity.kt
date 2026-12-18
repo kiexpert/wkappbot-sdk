@@ -44,6 +44,8 @@ import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
+    /** Home's 고급 설정 section: collapsed by default, kept open across the AI-notifications round trip. */
+    private var homeAdvancedOpen by mutableStateOf(false)
     private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, AI_NOTIFICATIONS }
 
     companion object {
@@ -146,6 +148,8 @@ class MainActivity : ComponentActivity() {
                             updateLatestVersionName = updateLatestVersionName,
                             updateLastError = updateLastError,
                             onReviewConsent = { screen = Screen.CONSENT },
+                            advancedOpen = homeAdvancedOpen,
+                            onAdvancedOpenChange = { homeAdvancedOpen = it },
                             updateCard = {
                                 UpdateCard(
                                     installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),

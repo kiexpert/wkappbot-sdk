@@ -63,6 +63,8 @@ fun HomeScreen(
     updateLatestVersionName: String?,
     updateLastError: String?,
     onReviewConsent: () -> Unit,
+    advancedOpen: Boolean,
+    onAdvancedOpenChange: (Boolean) -> Unit,
     updateCard: @Composable () -> Unit,
     settingsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
@@ -78,7 +80,7 @@ fun HomeScreen(
             )
         },
     ) { padding ->
-        var advancedOpen by rememberSaveable { mutableStateOf(false) }
+        // The expanded state is owned by the Activity so that coming back from the AI-notifications screen (opened from inside the section) lands on the open section.
         val listState = rememberLazyListState()
         // Opening Advanced scrolls it into view: its rows must be composed for the setup scripts and the owner alike.
         val wizardShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !a11yEnabled
@@ -107,7 +109,7 @@ fun HomeScreen(
             }
             item {
                 TextButton(
-                    onClick = { advancedOpen = !advancedOpen },
+                    onClick = { onAdvancedOpenChange(!advancedOpen) },
                     modifier = Modifier.fillMaxWidth().testTag("home_advanced_toggle"),
                 ) {
                     Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))

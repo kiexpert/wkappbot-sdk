@@ -58,7 +58,8 @@ class HomeAdvancedSettingsTest {
 
     @Test fun theSectionIsCollapsedByDefaultAndTheRowIsLabelledAdvancedSettings() {
         val home = src("ui/HomeScreen.kt")
-        assertTrue(home.contains("var advancedOpen by rememberSaveable { mutableStateOf(false) }"))
+        assertTrue(src("MainActivity.kt").contains("private var homeAdvancedOpen by mutableStateOf(false)"))
+        assertTrue(home.contains("onAdvancedOpenChange(!advancedOpen)"))
         val strings = File("src/main/res/values/strings.xml").readText()
         assertTrue(strings.contains("<string name=\"home_advanced_open\">고급 설정</string>"))
     }
