@@ -3,7 +3,7 @@ name: launcher startup
 # Owner order 2026-12-18 (spokesman 1218): the single `wkappbot git` call is 32 ms against 23.5 ms for git.exe and the gap is process creation of the 7 MB NativeAOT launcher.
 # Build the launcher in several variants (same source, different AOT/trim flags; then code variants from a branch) and measure bytes, ms/call, 32-way p50, image loads and the
 # image names loaded, eye UP, on windows-latest. The private core is cloned with clone-core.sh; no token is echoed.
-# round 3
+# round 4 (attribution: which flag buys the startup time)
 on:
   workflow_dispatch:
     inputs:
@@ -49,12 +49,11 @@ jobs:
             mkdir -p "variants/$n"; cp "lp-$n/wkappbot.exe" "variants/$n/"; cp core-publish/wkappbot-core.exe "variants/$n/"
           }
           build v0-baseline base/core
-          build v1-size-flags base/core $FLAGS
-          build v2-speed base/core -p:IlcOptimizationPreference=Speed
-          build v3-code code/core
-          build v4-code-size-flags code/core $FLAGS
-          build v5-code-flags-nonconcurrent-gc code/core $FLAGS -p:ConcurrentGarbageCollection=false
-          build v6-code-flags-gc-nativehttp code/core $FLAGS -p:ConcurrentGarbageCollection=false -p:UseNativeHttpHandler=true
+          build a-invariant-only base/core -p:InvariantGlobalization=true
+          build b-size-only base/core -p:IlcOptimizationPreference=Size
+          build c-invariant-size base/core -p:InvariantGlobalization=true -p:IlcOptimizationPreference=Size
+          build d-all-flags base/core $FLAGS
+          build e-invariant-size-nonconcurrent-gc base/core -p:InvariantGlobalization=true -p:IlcOptimizationPreference=Size -p:ConcurrentGarbageCollection=false
           ls -l variants/*/wkappbot.exe | awk '{print $5, $9}'
       - name: Measure (eye up)
         shell: pwsh
