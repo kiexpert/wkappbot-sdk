@@ -176,6 +176,20 @@ internal object OwnerGitWorkspace {
             if (checkout.canonicalFile != checkout ||
                 (checkout.exists() && (File(checkout, ".git").canonicalFile != File(checkout, ".git") ||
                     !File(checkout, ".git").isDirectory))) return bad("Private checkout unavailable")
+            // Port of the kih .githooks gates (libgit2 runs no hooks). Fails closed: no rule table, no write.
+            if (operation in 1..4) {
+                val rules = OwnerGitPreflight.parse(runCatching {
+                    ctx.assets.open(OwnerGitPreflight.ASSET).use { it.readBytes().toString(Charsets.UTF_8) } }.getOrNull())
+                    ?: return bad("preflight refused: rule table unavailable")
+                val content: ByteArray? = when (operation) {
+                    1 -> value?.toByteArray(Charsets.UTF_8)
+                    2 -> replace?.toByteArray(Charsets.UTF_8)
+                    3 -> file?.let { File(checkout, it) }?.takeIf { f -> f.isFile && f.canonicalFile.startsWith(checkout) }
+                        ?.let { f -> runCatching { f.readBytes() }.getOrNull() }
+                    else -> null
+                }
+                rules.check(verb!!, repository, branch, file, content)?.let { return bad(it) }
+            }
             val ca = File(parent, "android-system-ca.pem").also { if (!it.exists()) createSystemCa(it) }
             val inputs = arrayOf(checkout.path, url, token, branch,
                 ca.path, file, value, replace).map { it?.toByteArray(Charsets.UTF_8) }.toTypedArray()
