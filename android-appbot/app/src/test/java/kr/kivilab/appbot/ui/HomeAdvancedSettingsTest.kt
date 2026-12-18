@@ -47,12 +47,12 @@ class HomeAdvancedSettingsTest {
             assertTrue("$card is not composed by settingsItems", body.contains("$card("))
     }
 
-    @Test fun theUpdateCardSitsOnHomeOutsideTheCollapsedSection() {
+    @Test fun theUpdateCardSitsOnHomeOutsideTheCollapsedSectionAndTheRowStaysOnTheFirstScreen() {
         val home = src("ui/HomeScreen.kt")
         val card = home.indexOf("item { updateCard() }")
         val toggle = home.indexOf("home_advanced_toggle")
         val section = home.indexOf("if (advancedOpen) {")
-        assertTrue("updateCard() must come before the toggle and outside the expandable section", card in 0 until toggle && toggle < section)
+        assertTrue("the row comes first so it stays on the first screenful; updateCard() follows it and stays outside the expandable section", toggle in 0 until card && card < section)
         assertTrue(src("MainActivity.kt").contains("UpdateCard("))
     }
 

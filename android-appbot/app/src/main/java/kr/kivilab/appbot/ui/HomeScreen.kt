@@ -95,8 +95,6 @@ fun HomeScreen(
         ) {
             item { StatusHeroCard(servicesReady = a11yEnabled && mcpRunning, ais = connectedAis) }
             item { NeedsAttentionCard(pending) }
-            // The update card sits on Home itself (owner 2026-12-18), not behind a Settings screen.
-            item { updateCard() }
             // Android 13+ sideload setup guide. Android settings control the actual permission.
             if (wizardShown) {
                 item {
@@ -115,6 +113,9 @@ fun HomeScreen(
                     Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
                 }
             }
+            // The update card sits on Home itself (owner 2026-12-18), not behind a Settings screen. It follows the row so the row stays on the first
+            // screenful (CI and the setup scripts find it without scrolling); the expanded detail then continues below the card.
+            item { updateCard() }
             if (advancedOpen) {
                 item {
                     ServiceStateCard(
@@ -352,5 +353,5 @@ private fun VersionFooter(versionName: String, latestVersionName: String?, lastE
     }
 }
 
-/** Index of the first Advanced item in the Home list: hero, needs card, update card, then the wizard when it is still shown, then the toggle. */
-private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 5 else 4
+/** Index of the first Advanced item in the Home list: hero, needs card, then the wizard when it is still shown, then the toggle. */
+private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 4 else 3
