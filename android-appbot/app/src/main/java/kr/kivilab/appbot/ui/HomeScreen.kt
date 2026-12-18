@@ -65,7 +65,10 @@ fun HomeScreen(
     updateLatestVersionName: String?,
     updateLastError: String?,
     onReviewConsent: () -> Unit,
-    onOpenSettings: () -> Unit,
+    advancedOpen: Boolean,
+    onAdvancedOpenChange: (Boolean) -> Unit,
+    updateCard: @Composable () -> Unit,
+    settingsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -76,15 +79,10 @@ fun HomeScreen(
                         Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall)
                     }
                 },
-                actions = {
-                    TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings_button")) {
-                        Text(stringResource(R.string.home_settings_button))
-                    }
-                },
             )
         },
     ) { padding ->
-        var advancedOpen by rememberSaveable { mutableStateOf(false) }
+        // The expanded state is owned by the Activity so that coming back from the AI-notifications screen (opened from inside the section) lands on the open section.
         val listState = rememberLazyListState()
         // Opening Advanced scrolls it into view: its rows must be composed for the setup scripts and the owner alike.
         val wizardShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !a11yEnabled
@@ -115,12 +113,15 @@ fun HomeScreen(
             }
             item {
                 TextButton(
-                    onClick = { advancedOpen = !advancedOpen },
+                    onClick = { onAdvancedOpenChange(!advancedOpen) },
                     modifier = Modifier.fillMaxWidth().testTag("home_advanced_toggle"),
                 ) {
                     Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
                 }
             }
+            // The update card sits on Home itself (owner 2026-12-18), not behind a Settings screen. It follows the row so the row stays on the first
+            // screenful (CI and the setup scripts find it without scrolling); the expanded detail then continues below the card.
+            item { updateCard() }
             if (advancedOpen) {
                 item {
                     ServiceStateCard(
@@ -132,6 +133,8 @@ fun HomeScreen(
                         onEyeOverlayToggle = onEyeOverlayToggle,
                     )
                 }
+                // Everything the old Settings screen held, inline below the row (token, port, tunnel, sessions, pairing, bridge, ...).
+                settingsContent()
                 item {
                     TextButton(onClick = onReviewConsent, modifier = Modifier.fillMaxWidth().testTag("home_consent_review_button")) {
                         Text(stringResource(R.string.home_consent_review_button))

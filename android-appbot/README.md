@@ -73,6 +73,11 @@ optimization exemption, (Android 13+) the notification permission, and "install 
 (needed for the auto-update below to actually offer an install). A row's button disappears once
 that gate reads done.
 
+There is one screen only. The update card sits on Home itself; the technical detail (endpoint and port,
+core version, ChatGPT pairing, the fixed Cloudflare bridge, tokens, connected clients, the automations
+and the AI-notification settings) is under the collapsed **고급 설정** row on Home, which expands inline
+below the row and stays open when you come back from the AI-notification screen.
+
 ## Connect a model
 
 1. Install the APK, open WKAppBot, acknowledge the Consent screen, then toggle the **손쉬운 사용
