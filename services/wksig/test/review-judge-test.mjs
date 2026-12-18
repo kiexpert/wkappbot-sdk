@@ -112,3 +112,6 @@ await test("without the vendored judge the result is the regex fallback and says
 });
 
 console.log(`RESULT review-judge ${count}/${count}`);
+
+// The same CI job also checks the compiled core's host/trail and post-state contract.
+await import("./trail-test.mjs");
