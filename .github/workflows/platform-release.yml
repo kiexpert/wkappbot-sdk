@@ -63,7 +63,7 @@ env:
   # 2026-11-10: core main cc38653 (WKAppBot PR 195): a ".wkappbot-code-install" marker beside the exe = npm install (licensed).
   # 2026-12-02: v7.13.0-sdk pinned to core main f33a6081 (WKAppBot PR 225: Eye top-right placement + reflex card, on top of PR 222 and PR 221).
   # (older notes below are history) 2026-12-12: v7.14 pinned to WKAppBot main 89ac9430 (core 7.14.N; on top of the 7.14 bump 76e4d4ed: PR 273 native eye client, PR 274 version bump, #265, #268, #275, #263 and #261 warm core pool, #276 Windows default pool of 2).
-  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || 'b155a4b16cd0f45e47effd08844631f6ee9b91f9' }}  # 2026-12-18: WKAppBot main b155a4b1 (PRs 283-293: git fast lane + raw frames, launcher startup, no HttpClient in the launcher, chat runtime + ask-gpt watchdog ported into the core launcher)
+  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || 'd36a4225e8768ed50b2c86a8bc6e6486d04847a6' }}  # 2026-12-18: WKAppBot branch claude/launcher-pipe-trace d36a4225 (b155a4b1 plus the launcher WKAPPBOT_PIPE_TRACE line); before: WKAppBot main b155a4b1 (PRs 283-293: git fast lane + raw frames, launcher startup, no HttpClient in the launcher, chat runtime + ask-gpt watchdog ported into the core launcher)
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 
