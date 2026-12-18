@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
     private var installUnknownApps by mutableStateOf(false)
     private var overlayGranted by mutableStateOf(false)
     private var mcpRunning by mutableStateOf(false)
+    private var unpairedActivity by mutableStateOf(UnpairedToolPresence.Snapshot())
     private var deviceBridgeEnabled by mutableStateOf(false)
     private var deviceBridgeState by mutableStateOf("OFF")
     private var deviceBridgeId by mutableStateOf("")
@@ -141,6 +142,8 @@ class MainActivity : ComponentActivity() {
                             onEyeOverlayToggle = ::onEyeOverlayToggle,
                             checklistRows = buildChecklistRows(),
                             connectedAis = connectedAiNames(),
+                            unpairedCount = unpairedActivity.count,
+                            unpairedLatestAgeSeconds = unpairedActivity.latestAgeSeconds,
                             versionName = DeviceChecks.appVersionName(this@MainActivity),
                             updateLatestVersionName = updateLatestVersionName,
                             updateLastError = updateLastError,
@@ -298,6 +301,7 @@ class MainActivity : ComponentActivity() {
         installUnknownApps = DeviceChecks.canInstallUnknownApps(this)
         overlayGranted = Settings.canDrawOverlays(this)
         mcpRunning = McpServer.instance?.running == true
+        unpairedActivity = if (mcpRunning) ChatGptOAuth.unpairedActivity() else UnpairedToolPresence.Snapshot()
         deviceBridgeEnabled = DeviceBridge.ownerEnabled(this)
         deviceBridgeState = DeviceBridge.state
         deviceBridgeError = DeviceBridge.lastError

@@ -59,6 +59,8 @@ fun HomeScreen(
     onEyeOverlayToggle: (Boolean) -> Unit,
     checklistRows: List<ChecklistRowUi>,
     connectedAis: List<String>,
+    unpairedCount: Int,
+    unpairedLatestAgeSeconds: Long?,
     versionName: String,
     updateLatestVersionName: String?,
     updateLastError: String?,
@@ -97,7 +99,9 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { StatusHeroCard(servicesReady = a11yEnabled && mcpRunning, ais = connectedAis) }
+            item {
+                StatusHeroCard(a11yEnabled && mcpRunning, connectedAis, unpairedCount, unpairedLatestAgeSeconds)
+            }
             item { NeedsAttentionCard(pending) }
             // Android 13+ sideload setup guide. Android settings control the actual permission.
             if (wizardShown) {
@@ -149,7 +153,12 @@ internal fun homeAiStatus(servicesReady: Boolean, aiNames: List<String>): HomeAi
 }
 
 @Composable
-private fun StatusHeroCard(servicesReady: Boolean, ais: List<String>) {
+private fun StatusHeroCard(
+    servicesReady: Boolean,
+    ais: List<String>,
+    unpairedCount: Int,
+    unpairedLatestAgeSeconds: Long?,
+) {
     val names = ais.map(String::trim).filter(String::isNotEmpty).distinct()
     val status = homeAiStatus(servicesReady, names)
     val connected = status == HomeAiStatus.Connected
@@ -175,6 +184,26 @@ private fun StatusHeroCard(servicesReady: Boolean, ais: List<String>) {
             Text(stringResource(title), style = MaterialTheme.typography.headlineSmall,
                 modifier = Modifier.testTag("home_status_title"))
             Text(detail, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("home_status_detail"))
+            if (unpairedCount > 0 && unpairedLatestAgeSeconds != null) {
+                val age = UnpairedActivityLabels.age(unpairedLatestAgeSeconds)
+                val unit = when (age.unit) {
+                    UnpairedActivityLabels.Unit.SECOND -> R.string.home_activity_seconds
+                    UnpairedActivityLabels.Unit.MINUTE -> R.string.home_activity_minutes
+                    UnpairedActivityLabels.Unit.HOUR -> R.string.home_activity_hours
+                    UnpairedActivityLabels.Unit.DAY -> R.string.home_activity_days
+                    UnpairedActivityLabels.Unit.MONTH -> R.string.home_activity_months
+                    UnpairedActivityLabels.Unit.YEAR -> R.string.home_activity_years
+                }
+                Text(
+                    stringResource(
+                        R.string.home_status_unpaired_recent,
+                        UnpairedActivityLabels.count(unpairedCount),
+                        stringResource(unit, age.amount),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("home_status_unpaired_recent"),
+                )
+            }
         }
     }
 }

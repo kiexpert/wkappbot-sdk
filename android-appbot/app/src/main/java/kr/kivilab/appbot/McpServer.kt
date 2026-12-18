@@ -510,7 +510,7 @@ class McpServer : Service() {
         val id = req.opt("id") ?: return null
         val method = req.optString("method")
         if (publicBase != null && !ClientSessions.isValid(this, token)) {
-            ChatGptOAuth.withPairing(this, token, publicBase, AiNotificationTools::observe)
+            ChatGptOAuth.observePairing(this, token, publicBase, method == "tools/call", AiNotificationTools::observe)
         }
         return when (method) {
             "initialize" -> {

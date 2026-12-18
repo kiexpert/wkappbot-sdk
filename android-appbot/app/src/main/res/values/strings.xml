@@ -155,4 +155,11 @@
     <string name="ai_notify_failed">보내지 못했어요. 받는 AI의 연결 상태를 확인해 주세요.</string>
     <string name="ai_pairing_rotate">연결 키 바꾸기</string>
     <string name="ai_pairing_rotate_detail">이전 키로는 접속할 수 없어요. 새 키로 다시 연결해도 AI의 받을 주소는 그대로예요.</string>
+    <string name="home_status_unpaired_recent">은둔 연결 %1$s개 · 마지막 활동 %2$s 전</string>
+    <string name="home_activity_seconds">%1$s초</string>
+    <string name="home_activity_minutes">%1$s분</string>
+    <string name="home_activity_hours">%1$s시간</string>
+    <string name="home_activity_days">%1$s일</string>
+    <string name="home_activity_months">%1$s개월</string>
+    <string name="home_activity_years">%1$s년</string>
 </resources>
