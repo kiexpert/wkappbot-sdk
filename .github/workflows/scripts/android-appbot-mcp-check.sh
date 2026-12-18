@@ -1286,10 +1286,11 @@ for n in ET.parse('ui.xml').iter('node'):
         break
 ")"
   [ -n "$UPDATE_BUTTON_ENABLED" ] && break
-  adb shell input swipe 540 2100 540 500 300
+  # The update card sits near the TOP of Home now (right under the 고급 설정 row) and the list is usually scrolled far down by the token steps: go up first.
+  if [ "$i" -le 3 ]; then adb shell input swipe 540 500 540 2100 300; else adb shell input swipe 540 2100 540 500 300; fi
   sleep 1
 done
-[ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Settings screen even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
+[ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Home even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
 [ "$UPDATE_BUTTON_ENABLED" = "true" ] || { echo "FAIL: manual reinstall should be enabled even with no newer release, enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
 echo "PASS: settings_update_install_button permits deliberate reinstall of the latest version"
 
@@ -1412,7 +1413,8 @@ settings_open_required
 ENABLED=""
 for i in $(seq 1 9); do
   if tap_by_resid "settings_mcp_update_switch"; then ENABLED=1; break; fi
-  adb shell input swipe 540 2100 540 500 300
+  # the update card sits right under the 고급 설정 row: the list may be scrolled past it, so go up first, then down
+  if [ "$i" -le 3 ]; then adb shell input swipe 540 500 540 2100 300; else adb shell input swipe 540 2100 540 500 300; fi
 done
 [ -n "$ENABLED" ]
 adb shell input keyevent KEYCODE_HOME
