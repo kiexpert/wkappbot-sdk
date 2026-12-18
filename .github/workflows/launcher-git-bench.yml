@@ -51,6 +51,15 @@ jobs:
           done
           cp after/core/.github/scripts/launcher-git-bench.ps1 .
           ls -l bench-before bench-after | awk '{print $5, $9}'
+      - name: Windows parity of the in-process git (compare tool on this runner, then the real exe, daemon down and up)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $root = $PWD.Path
+          dotnet run --project (Join-Path $root 'after/core/tools/inproc-git-compare') -c Release 2>&1 | Select-Object -Last 70
+          Set-Location (Join-Path $root 'after/core')
+          & (Join-Path $root '.github/scripts/launcher-git-parity.ps1') -Dir (Join-Path $root 'bench-after')
+          & (Join-Path $root '.github/scripts/launcher-git-parity.ps1') -Dir (Join-Path $root 'bench-after') -Eye
       - name: Measure (daemon down, then up)
         shell: pwsh
         env:
