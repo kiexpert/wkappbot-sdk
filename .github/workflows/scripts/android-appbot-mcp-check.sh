@@ -1523,16 +1523,15 @@ dismiss_anr_and_relaunch
 # Confirm the transition before scrolling: a tap can be delivered while Home is still settling.
 ensure_app_focus || exit 1
 ON_UPDATE_SETTINGS=""
-for _ in $(seq 1 6); do
-  adb shell rm -f /sdcard/appbot-update-settings.xml
-  if adb shell uiautomator dump /sdcard/appbot-update-settings.xml >/dev/null 2>&1 &&
-     adb pull /sdcard/appbot-update-settings.xml ui.xml >/dev/null 2>&1 &&
-     grep -q 'resource-id="home_advanced_toggle"' ui.xml; then
-    # The update card sits on Home itself now (owner 2026-12-18); Home being in front is the whole transition.
+for i in $(seq 1 8); do
+  # Home being in front is the whole transition (the update card is on Home; the section may be open and scrolled anywhere): any Home control counts.
+  st="$(advanced_state)"
+  echo "return-to-Home step $i: state=$st"
+  if [ "$st" != none ] || grep -q 'resource-id="settings_update_install_button"' ui.xml 2>/dev/null; then
     ON_UPDATE_SETTINGS=1
     break
   fi
-  adb shell input swipe 540 2060 540 660 300
+  if [ "$i" -le 4 ]; then adb shell input swipe 540 500 540 2100 300; else adb shell input swipe 540 2060 540 660 300; fi
   sleep 1
 done
 [ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not return to app Settings while the installer is pending"; exit 1; }
