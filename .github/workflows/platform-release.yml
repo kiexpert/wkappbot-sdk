@@ -63,7 +63,7 @@ env:
   # 2026-11-10: core main cc38653 (WKAppBot PR 195): a ".wkappbot-code-install" marker beside the exe = npm install (licensed).
   # 2026-12-02: v7.13.0-sdk pinned to core main f33a6081 (WKAppBot PR 225: Eye top-right placement + reflex card, on top of PR 222 and PR 221).
   # (older notes below are history) 2026-12-12: v7.14 pinned to WKAppBot main 89ac9430 (core 7.14.N; on top of the 7.14 bump 76e4d4ed: PR 273 native eye client, PR 274 version bump, #265, #268, #275, #263 and #261 warm core pool, #276 Windows default pool of 2).
-  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '16acc8555065a0ac6471d7c5e3faf21904f8c0b8' }}  # 2026-12-16: WKAppBot main 16acc855 (PR 283 eye tick starts the eye, hot swap), 22 commits ahead of 89ac9430, 0 behind
+  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '6952f1eee3db535ebf0f3e5004b4364dc8d35a33' }}  # 2026-12-18: WKAppBot main 6952f1ee (PRs 283-290: git fast lane + raw frames, launcher startup, no HttpClient in the launcher); tested by Platform Release run 50309535097 and release binaries hard run 50314770780
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 
@@ -161,7 +161,8 @@ jobs:
       - name: Build wkappbot.exe (launcher)
         shell: pwsh
         run: |
-          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release `
+          # 2026-12-18: the CORE's launcher source (cloned above into core/), not this repo's own diverged csharp/src/WKAppBot.Launcher tree: it carries the git lane, raw frames and the 4.4 MB build
+          dotnet publish core/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release `
             -p:SkipDeployLauncher=true -o launcher-publish
           if (!(Test-Path launcher-publish/wkappbot.exe)) { throw 'wkappbot.exe missing after publish' }
       - name: Stage
