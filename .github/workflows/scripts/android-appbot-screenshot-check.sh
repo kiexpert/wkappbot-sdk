@@ -58,6 +58,7 @@ PY
 dismiss_anr() {
   local relaunch_cmd="$1"
   for i in 1 2 3 4 5; do
+    adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     grep -q "isn.t responding" ui.xml 2>/dev/null || return 0
@@ -122,6 +123,7 @@ for MODE_PAIR in "no light" "yes dark"; do
   # The row can sit below the first screenful at 360dp, and the app may come back still expanded and scrolled (the dark pass starts from the light
   # pass's state): look for it from the current position, scrolling back toward the top first, then down.
   for i in $(seq 1 20); do
+    adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     grep -q 'resource-id="home_advanced_toggle"' ui.xml && break
@@ -144,6 +146,7 @@ PY
   # Scroll through the expanded section collecting every resource-id, then require the whole old-Settings inventory (and the update card).
   : > "$OUT/ids-$MODE.txt"
   for _ in $(seq 1 30); do
+    adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     python3 - >> "$OUT/ids-$MODE.txt" <<'PY'

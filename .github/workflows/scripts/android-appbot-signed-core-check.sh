@@ -17,6 +17,7 @@ adb shell am start -W -n "$pkg/kr.kivilab.appbot.MainActivity"
 ui="$(mktemp)"
 trap 'rm -f "$ui"' EXIT
 snapshot() {
+  adb shell rm -f /sdcard/wkcore-qa.xml   # a failed dump must not leave the previous screen to be read again
   adb shell uiautomator dump /sdcard/wkcore-qa.xml >/dev/null
   adb exec-out cat /sdcard/wkcore-qa.xml > "$ui"
 }
@@ -31,6 +32,23 @@ for node in ET.parse(sys.argv[1]).iter("node"):
             print((l+r)//2, (t+b)//2)
             break
 PY
+}
+# Swipe up inside the app's own window (from the latest dump): this job's emulator runs the runner app beside AppBot, so the app is not full-screen.
+app_swipe_up() {
+  local sw sx sy1 sy2
+  sw="$(python3 - "$ui" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+best = None
+for n in ET.parse(sys.argv[1]).iter("node"):
+    if (n.get("resource-id") or "") == "android:id/content":
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        best = ((l + r) // 2, t + (b - t) * 3 // 4, t + (b - t) // 4)
+        break
+print("%d %d %d" % best if best else "540 1700 700")
+PY
+)"
+  read -r sx sy1 sy2 <<< "$sw"
+  adb shell input swipe "$sx" "$sy1" "$sx" "$sy2" 400
 }
 all_ids() {
   python3 - "$ui" <<'PY'
@@ -103,7 +121,7 @@ PY
     echo "PASS: exact install candidate used the normal Settings UI and read the live core after harness allow, without a diagnostic button"
     exit 0
   fi
-  adb shell input swipe 540 1700 540 700 300   # the core card may sit below the fold of the expanded Home list
+  app_swipe_up   # the core card may sit below the fold of the expanded Home list
   sleep 1
 done
 all_ids

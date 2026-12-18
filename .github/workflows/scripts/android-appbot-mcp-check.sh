@@ -154,6 +154,7 @@ tap_scroll_required() {
 scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1800 200; done; sleep 1; }
 # The old Settings screen is now Home's "고급 설정" section (owner 2026-12-18: one screen only). The toggle's own text says the state: "접기" = expanded.
 advanced_state() {
+  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { echo none; return; }
   python3 - <<'PY'
@@ -734,7 +735,7 @@ MCP_CLI_VERSION="$(mcp_tool wkappbot_cli '{"args":["version"]}')"
   echo "FAIL: Settings and authenticated MCP disagree about the running core"; exit 1;
 }
 echo "PASS: Settings, core_status, and guarded MCP version agree: $UI_CORE_VERSION"
-tap_by_resid_required "chatgpt_generate_code"
+tap_scroll_required "chatgpt_generate_code"
 sleep 1
 adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
 PAIRING_CODE="$(adb shell cat /sdcard/appbot-oauth-ui.xml | python3 -c '
@@ -1085,7 +1086,7 @@ notify_smoke() {
   APPBOT_TEST_SENDER="$TOKEN" APPBOT_TEST_RECEIVER="$TOKEN2" python3 android-appbot/scripts/ai-notification-smoke.py "$@"
 }
 notify_smoke
-tap_by_resid_required "settings_ai_notifications_button"
+tap_scroll_required "settings_ai_notifications_button"
 notify_smoke ui-ready
 tap_by_resid_required "ai_notification_recipient"
 tap_if_present "proof-second · 수신 가능" || { echo "FAIL: paired receiver not selectable in Settings"; exit 1; }
