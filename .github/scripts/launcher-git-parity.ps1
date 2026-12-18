@@ -28,7 +28,7 @@ foreach ($c in $cases) {
   $r = Run-Bytes $git $c; $pre = if ($Eye) { @() } else { @('--only-core') }   # DOWN: the launcher skips the pipe, the core answers cold
   $g = Run-Bytes $wk ($pre + @('git') + $c)
   $same = ($r.rc -eq $g.rc) -and ([Convert]::ToBase64String($r.bytes) -eq [Convert]::ToBase64String($g.bytes))
-  if (-not $same) { $bad++; $txt = [Text.Encoding]::UTF8.GetString($g.bytes); if ($txt.Length -gt 400) { $txt = $txt.Substring(0, 200) + ' ...[cut]... ' + $txt.Substring($txt.Length - 150) }; $et = $g.err; if ($et.Length -gt 400) { $et = $et.Substring(0, 400) + '...[cut]' }; Write-Host ('DIFF-DETAIL git ' + ($c -join ' ') + ' STDERR[' + ($et -replace "`r", '<CR>' -replace "`n", '<LF>') + '] STDOUT => ' + ($txt -replace "`r", '<CR>' -replace "`n", '<LF>' -replace [char]27, '<ESC>')) }
+  if (-not $same) { $bad++; $txt = [Text.Encoding]::UTF8.GetString($g.bytes); if ($txt.Length -gt 400) { $txt = $txt.Substring(0, 200) + ' ...[cut]... ' + $txt.Substring($txt.Length - 150) }; $et = $g.err; if ($et.Length -gt 700) { $et = '[head cut]...' + $et.Substring($et.Length - 700) }; Write-Host ('DIFF-DETAIL git ' + ($c -join ' ') + ' STDERR[' + ($et -replace "`r", '<CR>' -replace "`n", '<LF>') + '] STDOUT => ' + ($txt -replace "`r", '<CR>' -replace "`n", '<LF>' -replace [char]27, '<ESC>')) }
   $rows += "| $(if ($Eye) {'up'} else {'down'}) | git $($c -join ' ') | $(if ($same) {'SAME'} else {'DIFF'}) | rc git=$($r.rc) wk=$($g.rc) | bytes git=$($r.bytes.Length) wk=$($g.bytes.Length) |"
 }
 $rows | ForEach-Object { Write-Host $_ }
