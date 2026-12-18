@@ -2,7 +2,7 @@ name: launcher git bench
 
 # Owner order 2026-12-18 (spokesman 1218): measure `wkappbot git ...` before/after the launcher git fast path on a native Windows runner, with the eye daemon
 # DOWN and UP. The private core is cloned twice with clone-core.sh (main and claude/launcher-git-fastpath), launcher + core are built for win-x64 for each,
-# round 4 (core head see commit message): [FALLBACK] line gone for git, stderr tail in the dump. Round 3: no [ACT] echo around git output, parity dump shows stderr. Round 2: goalkeeper no longer cuts git output. The core's own .github/scripts/launcher-git-bench.ps1 prints ms/call, processes created, image loads and mapped MB per row. Log hygiene: no token echo, exe names only.
+# round 5: hard test added. Round 4 (core head see commit message): [FALLBACK] line gone for git, stderr tail in the dump. Round 3: no [ACT] echo around git output, parity dump shows stderr. Round 2: goalkeeper no longer cuts git output. The core's own .github/scripts/launcher-git-bench.ps1 prints ms/call, processes created, image loads and mapped MB per row. Log hygiene: no token echo, exe names only.
 on:
   workflow_dispatch:
     inputs:
@@ -60,6 +60,14 @@ jobs:
           Set-Location (Join-Path $root 'after/core')
           & (Join-Path $root '.github/scripts/launcher-git-parity.ps1') -Dir (Join-Path $root 'bench-after')
           & (Join-Path $root '.github/scripts/launcher-git-parity.ps1') -Dir (Join-Path $root 'bench-after') -Eye
+      - name: Hard test (parity fuzz, edge states, concurrency, lifecycle, unsupported verbs with ETW, speed under 32-way load)
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 40
+        run: |
+          $root = $PWD.Path
+          & (Join-Path $root 'after/core/.github/scripts/launcher-git-hard.ps1') -Dir (Join-Path $root 'bench-after') -RealRepo (Join-Path $root 'after/core') -Scale 0.15 2>&1 | Tee-Object -FilePath (Join-Path $root 'hard.txt')
+          Get-Content (Join-Path $root 'hard.txt') | Select-Object -Last 60 | Add-Content $env:GITHUB_STEP_SUMMARY
       - name: Measure (daemon down, then up)
         shell: pwsh
         env:
@@ -73,5 +81,7 @@ jobs:
         if: always()
         with:
           name: launcher-git-bench
-          path: bench.md
+          path: |
+            bench.md
+            hard.txt
           if-no-files-found: ignore
