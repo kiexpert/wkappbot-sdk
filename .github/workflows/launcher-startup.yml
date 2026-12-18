@@ -3,12 +3,12 @@ name: launcher startup
 # Owner order 2026-12-18 (spokesman 1218): the single `wkappbot git` call is 32 ms against 23.5 ms for git.exe and the gap is process creation of the 7 MB NativeAOT launcher.
 # Build the launcher in several variants (same source, different AOT/trim flags; then code variants from a branch) and measure bytes, ms/call, 32-way p50, image loads and the
 # image names loaded, eye UP, on windows-latest. The private core is cloned with clone-core.sh; no token is echoed.
-# round 6 (static imports via dumpbin; main vs PR 289)
+# round 7 (PR launcher-imports: no HttpClient; v0 = main with PR 289)
 on:
   workflow_dispatch:
     inputs:
       base_ref: { description: 'core ref for the baseline launcher and the core/eye', default: 'main' }
-      code_ref: { description: 'core ref with launcher code changes (variant "code")', default: 'main' }
+      code_ref: { description: 'core ref with launcher code changes (variant "code")', default: 'claude/launcher-imports' }
   push:
     branches: [claude/launcher-startup]
     paths: ['.github/workflows/launcher-startup.yml', '.github/scripts/launcher-startup.ps1']
@@ -61,6 +61,10 @@ jobs:
             & $vs /nologo /imports "$($v.FullName)\wkappbot.exe" | ForEach-Object { if ($_ -match '^\s+(\S+\.dll)\s*$') { $cur = $Matches[1] } elseif ($cur -and $_ -match '^\s+[0-9A-F]+\s+\S+') { $cnt[$cur] = 1 + [int]$cnt[$cur] } }
             $cnt.GetEnumerator() | Sort-Object Name | ForEach-Object { Write-Host ("  {0}: {1}" -f $_.Name, $_.Value) }
           }
+      - name: Update check works over the new client (HttpClient in v0, WinHTTP in v1)
+        shell: pwsh
+        run: |
+          foreach ($v in Get-ChildItem variants -Directory) { Write-Host "== $($v.Name) --update-check"; & "$($v.FullName)\wkappbot.exe" --update-check 2>&1 | ForEach-Object { Write-Host "$_" }; Write-Host "exit $LASTEXITCODE" }
       - name: Measure (eye up)
         shell: pwsh
         run: |
