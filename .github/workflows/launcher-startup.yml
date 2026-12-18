@@ -3,7 +3,7 @@ name: launcher startup
 # Owner order 2026-12-18 (spokesman 1218): the single `wkappbot git` call is 32 ms against 23.5 ms for git.exe and the gap is process creation of the 7 MB NativeAOT launcher.
 # Build the launcher in several variants (same source, different AOT/trim flags; then code variants from a branch) and measure bytes, ms/call, 32-way p50, image loads and the
 # image names loaded, eye UP, on windows-latest. The private core is cloned with clone-core.sh; no token is echoed.
-# round 11 (selftests: chat limits, ask-gpt watchdog) (PR launcher-imports: no HttpClient; v0 = main with PR 289)
+# round 12 (probe comparison without the LAUNCH header) (PR launcher-imports: no HttpClient; v0 = main with PR 289)
 on:
   workflow_dispatch:
     inputs:
@@ -100,16 +100,22 @@ jobs:
           Expand-Archive (Get-ChildItem $rel -Filter *.zip | Select-Object -First 1).FullName -DestinationPath (Join-Path $rel 'x') -Force
           $old = Get-ChildItem (Join-Path $rel 'x') -Recurse -Filter 'wkappbot.exe' | Select-Object -First 1
           Write-Host ("shipped launcher: {0:N0} bytes" -f $old.Length)
-          foreach ($pair in @(@('shipped-sdk-launcher', $old.FullName), @('core-launcher-v1', (Resolve-Path 'variants\v1-pr\wkappbot.exe').Path))) {
-            foreach ($flag in '--probe-routing', '--probe-switch') {
-              Write-Host "== $($pair[0]) chat $flag"
-              $o = & $pair[1] chat $flag 2>&1 | ForEach-Object { "$_" }; Write-Host "exit $LASTEXITCODE"; $o | Select-Object -First 40 | ForEach-Object { Write-Host $_ }
-              Set-Content (Join-Path $env:RUNNER_TEMP ("probe-{0}{1}.txt" -f $pair[0], $flag)) $o
-            }
-          }
+          # The launcher prints its own LAUNCH header (pid, foreground window, process chain) around every command: those lines differ on EVERY run, even of the same binary,
+          # which is why the raw comparison printed False. Compare what the command itself printed: drop the header lines, then compare byte for byte.
+          function Header($l) { $l -match '^\{"_":"LAUNCH"' -or $l -match '^,"(fg|fgT|cwd|chain)"' -or $l -match '^\{"pid"' -or $l -match '^\},\{"pid"' -or $l -match '^\}\]\}' -or $l -match '^\s*$' }
+          function Run-Probe($exe, $flag) { $o = & $exe chat $flag 2>&1 | ForEach-Object { "$_" }; [pscustomobject]@{ all = @($o); body = @($o | Where-Object { -not (Header $_) }) } }
+          $exes = [ordered]@{ 'shipped-sdk-launcher' = $old.FullName; 'core-launcher' = (Resolve-Path 'variants\v1-pr\wkappbot.exe').Path }
           foreach ($flag in '--probe-routing', '--probe-switch') {
-            $a = Get-Content (Join-Path $env:RUNNER_TEMP "probe-shipped-sdk-launcher$flag.txt") -Raw; $b = Get-Content (Join-Path $env:RUNNER_TEMP "probe-core-launcher-v1$flag.txt") -Raw
-            Write-Host "probe $flag identical between shipped SDK launcher and core launcher: $($a -eq $b)"
+            $res = @{}
+            foreach ($k in $exes.Keys) {
+              $r1 = Run-Probe $exes[$k] $flag; $r2 = Run-Probe $exes[$k] $flag; $res[$k] = $r1
+              Write-Host "== $k chat $flag : $($r1.all.Count) lines printed, $($r1.body.Count) after dropping the LAUNCH header"
+              $r1.body | ForEach-Object { Write-Host "   | $_" }
+              Write-Host ("   same binary run twice: raw identical={0}, body identical={1}" -f (($r1.all -join "`n") -eq ($r2.all -join "`n")), (($r1.body -join "`n") -eq ($r2.body -join "`n")))
+            }
+            $a = $res['shipped-sdk-launcher'].body -join "`n"; $b = $res['core-launcher'].body -join "`n"
+            Write-Host "probe $flag identical between shipped SDK launcher and core launcher (header lines removed): $($a -ceq $b)"
+            if ($a -cne $b) { $x = $res['shipped-sdk-launcher'].body; $y = $res['core-launcher'].body; for ($n = 0; $n -lt [math]::Max($x.Count, $y.Count); $n++) { if ($x[$n] -cne $y[$n]) { Write-Host ("first differing line {0}: shipped=[{1}] core=[{2}]" -f $n, $x[$n], $y[$n]); Write-Host ("  hex shipped: {0}" -f ([BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes([string]$x[$n])))); Write-Host ("  hex core:    {0}" -f ([BitConverter]::ToString([Text.Encoding]::UTF8.GetBytes([string]$y[$n])))); break } } }
           }
       - name: Measure (eye up)
         shell: pwsh
