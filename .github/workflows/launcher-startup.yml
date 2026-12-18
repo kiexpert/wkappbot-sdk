@@ -3,7 +3,7 @@ name: launcher startup
 # Owner order 2026-12-18 (spokesman 1218): the single `wkappbot git` call is 32 ms against 23.5 ms for git.exe and the gap is process creation of the 7 MB NativeAOT launcher.
 # Build the launcher in several variants (same source, different AOT/trim flags; then code variants from a branch) and measure bytes, ms/call, 32-way p50, image loads and the
 # image names loaded, eye UP, on windows-latest. The private core is cloned with clone-core.sh; no token is echoed.
-# round 7 (PR launcher-imports: no HttpClient; v0 = main with PR 289)
+# round 8 (PR launcher-imports: no HttpClient; v0 = main with PR 289)
 on:
   workflow_dispatch:
     inputs:
@@ -35,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           BASE_REF: ${{ inputs.base_ref || 'main' }}
-          CODE_REF: ${{ inputs.code_ref || 'main' }}
+          CODE_REF: ${{ inputs.code_ref || 'claude/launcher-imports' }}
         run: |
           set -euo pipefail
           here="$PWD"
