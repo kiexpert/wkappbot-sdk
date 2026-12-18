@@ -1,5 +1,6 @@
 name: newchat removal proof
 
+# round 2
 # Owner order 2026-12-18 (spokesman 1218): measure the core binary before/after the newchat removal (win-x64 single-file core, linux-x64 portable core), count the removed .cs files and lines,
 # and show `wkappbot-core newchat` answering with the unknown-command line. The private core is cloned with clone-core.sh; no token is printed.
 on:
@@ -46,7 +47,7 @@ jobs:
           done
           # source numbers: .cs files and lines under csharp/src, before vs after
           for name in before after; do
-            files=$(git -C "$name/core" ls-files 'csharp/src/*.cs' | wc -l); lines=$(git -C "$name/core" ls-files -z 'csharp/src/*.cs' | xargs -0 cat | wc -l)
+            files=$(find "$name/core/csharp/src" -name '*.cs' | wc -l); lines=$(find "$name/core/csharp/src" -name '*.cs' -print0 | xargs -0 cat | wc -l)
             echo "$name: $files .cs files, $lines lines under csharp/src" | tee -a sizes.md
           done
           git -C after/core diff --shortstat "origin/${BEFORE_REF}" HEAD -- 'csharp/src/*.cs' 2>/dev/null | tee -a sizes.md || true
