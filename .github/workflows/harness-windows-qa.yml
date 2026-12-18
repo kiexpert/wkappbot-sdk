@@ -452,6 +452,7 @@ jobs:
           exit $fail
 
       - name: 4. Launchers -- wkhippo reflex and history-push (bash)
+        continue-on-error: true   # PROOF BRANCH ONLY (kih PR 858): kih main a057a70c92 skips public repos without an opt-in, so history-push-plans-session reads FAIL on main too; step 8 must still run
         if: env.LEG_OFF != '1'
         shell: bash
         working-directory: kih
@@ -468,6 +469,7 @@ jobs:
           echo "RESULT $pass/$total"; [ "$pass" -eq "$total" ]
 
       - name: 5. Launcher -- wkhippo.cmd reflex and history-push (cmd)
+        continue-on-error: true   # PROOF BRANCH ONLY (kih PR 858): same public-repo skip as step 4
         if: (runner.os == 'Windows') && env.LEG_OFF != '1'
         shell: cmd
         working-directory: kih
