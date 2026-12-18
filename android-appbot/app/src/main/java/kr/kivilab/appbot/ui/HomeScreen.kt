@@ -63,7 +63,8 @@ fun HomeScreen(
     updateLatestVersionName: String?,
     updateLastError: String?,
     onReviewConsent: () -> Unit,
-    onOpenSettings: () -> Unit,
+    updateCard: @Composable () -> Unit,
+    settingsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -72,11 +73,6 @@ fun HomeScreen(
                     Column {
                         Text(stringResource(R.string.app_name))
                         Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall)
-                    }
-                },
-                actions = {
-                    TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings_button")) {
-                        Text(stringResource(R.string.home_settings_button))
                     }
                 },
             )
@@ -99,6 +95,8 @@ fun HomeScreen(
         ) {
             item { StatusHeroCard(servicesReady = a11yEnabled && mcpRunning, ais = connectedAis) }
             item { NeedsAttentionCard(pending) }
+            // The update card sits on Home itself (owner 2026-12-18), not behind a Settings screen.
+            item { updateCard() }
             // Android 13+ sideload setup guide. Android settings control the actual permission.
             if (wizardShown) {
                 item {
@@ -128,6 +126,8 @@ fun HomeScreen(
                         onEyeOverlayToggle = onEyeOverlayToggle,
                     )
                 }
+                // Everything the old Settings screen held, inline below the row (token, port, tunnel, sessions, pairing, bridge, ...).
+                settingsContent()
                 item {
                     TextButton(onClick = onReviewConsent, modifier = Modifier.fillMaxWidth().testTag("home_consent_review_button")) {
                         Text(stringResource(R.string.home_consent_review_button))
@@ -352,5 +352,5 @@ private fun VersionFooter(versionName: String, latestVersionName: String?, lastE
     }
 }
 
-/** Index of the first Advanced item in the Home list: hero, needs card, then the wizard when it is still shown, then the toggle. */
-private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 4 else 3
+/** Index of the first Advanced item in the Home list: hero, needs card, update card, then the wizard when it is still shown, then the toggle. */
+private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 5 else 4

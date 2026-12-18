@@ -118,14 +118,39 @@ for MODE_PAIR in "no light" "yes dark"; do
   dismiss_anr "adb shell am start -n $PKG/$NS.MainActivity"
   capture "home-$MODE.png"
 
-  tap_by_resid_required "home_settings_button"
+  # Home collapsed is the shot above; "고급 설정" expands every control the old Settings screen held, inline (owner 2026-12-18: one screen only).
+  tap_by_resid_required "home_advanced_toggle"
   sleep 1
-  capture "settings-$MODE.png"
-  # Scroll down twice so the token list and the connected-clients section (below the fold at 360dp) are visible too.
-  adb shell input swipe 180 620 180 120 300; sleep 1
-  adb shell input swipe 180 620 180 120 300; sleep 1
-  capture "settings-scrolled-$MODE.png"
+  capture "home-advanced-$MODE.png"
+  # Scroll through the expanded section collecting every resource-id, then require the whole old-Settings inventory (and the update card).
+  : > "$OUT/ids-$MODE.txt"
+  for _ in $(seq 1 16); do
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+    python3 - >> "$OUT/ids-$MODE.txt" <<'PY'
+import xml.etree.ElementTree as ET
+try:
+    for n in ET.parse("ui.xml").iter("node"):
+        if n.get("resource-id"): print(n.get("resource-id"))
+except Exception:
+    pass
+PY
+    adb shell input swipe 180 620 180 120 300; sleep 1
+  done
+  capture "home-advanced-scrolled-$MODE.png"
+  python3 - "$OUT/ids-$MODE.txt" <<'PY'
+import sys
+ids = set(open(sys.argv[1], encoding="utf-8").read().split())
+exact = ["chatgpt_generate_code", "core_check_button", "device_bridge_card", "device_bridge_copy_key", "device_bridge_toggle",
+         "settings_add_token_button", "settings_add_token_field", "settings_ai_notifications_button", "settings_mcp_update_switch",
+         "settings_skip_ad_switch", "settings_update_install_button", "settings_video_ad_card", "home_advanced_toggle"]
+prefix = ["token_copy_", "token_revoke_", "token_rotate_"]
+missing = [t for t in exact if t not in ids] + [p for p in prefix if not any(i.startswith(p) for i in ids)]
+if missing:
+    sys.exit("FAIL: controls of the old Settings screen not found on Home after expanding 고급 설정: " + ", ".join(missing))
+print("PASS: every old Settings control found on Home after the expand (%d ids seen)" % len(ids))
+PY
 done
 
-echo "PASS: captured consent/home/settings (+ scrolled settings: tokens, connected clients) screens in light and dark mode at 360dp width -> $OUT"
+echo "PASS: captured consent/home (collapsed + 고급 설정 expanded + scrolled: tokens, connected clients) screens in light and dark mode at 360dp width -> $OUT"
 ls -la "$OUT"

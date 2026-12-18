@@ -57,9 +57,9 @@ for attempt in {1..12}; do
     adb shell am start -W -n "$pkg/kr.kivilab.appbot.MainActivity"
     continue
   fi
-  coords="$(location_for home_settings_button)"
+  coords="$(location_for home_advanced_toggle)"
   if [[ -n "$coords" ]]; then
-    adb shell input tap $coords
+    adb shell input tap $coords   # expands Home's 고급 설정 section (the old Settings screen, inline)
     settings_opened=1
     break
   fi
@@ -67,7 +67,7 @@ for attempt in {1..12}; do
 done
 if [[ "$settings_opened" != 1 ]]; then
   all_ids
-  echo "FAIL: normal WKAppBot home Settings button not visible"
+  echo "FAIL: normal WKAppBot home 고급 설정 row not visible"
   exit 1
 fi
 
@@ -87,6 +87,7 @@ PY
     echo "PASS: exact install candidate used the normal Settings UI and read the live core after harness allow, without a diagnostic button"
     exit 0
   fi
+  adb shell input swipe 540 1700 540 700 300   # the core card may sit below the fold of the expanded Home list
   sleep 1
 done
 all_ids

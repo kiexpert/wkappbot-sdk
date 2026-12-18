@@ -152,6 +152,52 @@ tap_scroll_required() {
   exit 1
 }
 scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1800 200; done; sleep 1; }
+# The old Settings screen is now Home's "고급 설정" section (owner 2026-12-18: one screen only). The toggle's own text says the state: "접기" = expanded.
+advanced_state() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { echo none; return; }
+  python3 - <<'PY'
+import xml.etree.ElementTree as ET
+try:
+    for n in ET.parse("ui.xml").iter("node"):
+        if (n.get("resource-id") or "") == "home_advanced_toggle":
+            print("open" if "접기" in (n.get("text") or "") else "closed")
+            raise SystemExit
+except SystemExit:
+    raise
+except Exception:
+    pass
+print("none")
+PY
+}
+# Expand the section (no-op when already expanded); 1 when it cannot be reached.
+settings_open() {
+  local i st
+  for i in 1 2 3 4 5 6 7 8; do
+    st="$(advanced_state)"
+    case "$st" in
+      open) return 0 ;;
+      closed) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
+      *) if [ "$i" -le 4 ]; then adb shell input swipe 540 1700 540 700 300; else scroll_home_top; fi; sleep 1 ;;
+    esac
+  done
+  return 1
+}
+# Collapse the section again (the layout the rest of the script expects); 1 when it cannot be reached.
+settings_close() {
+  local i st
+  for i in 1 2 3 4 5 6 7 8; do
+    st="$(advanced_state)"
+    case "$st" in
+      closed) return 0 ;;
+      open) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
+      *) scroll_home_top ;;
+    esac
+  done
+  return 1
+}
+settings_open_required() { settings_open || { echo "FAIL: could not expand Home's 고급 설정 section" >&2; cat ui.xml >&2 2>/dev/null; exit 1; }; }
+settings_close_required() { settings_close || { echo "FAIL: could not collapse Home's 고급 설정 section" >&2; exit 1; }; }
 # The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
 # opening Advanced first when the switch is not on screen, and closing it again so the layout the
 # rest of the script expects is restored.
@@ -652,7 +698,7 @@ echo "PASS: 401 without token, $EXPECTED_COUNT tools with token, /health ok and 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
 # Never print the temporary code, OAuth access/refresh tokens or browser redirect code.
-tap_by_resid_required "home_settings_button"
+settings_open_required
 sleep 1
 # Settings shows the guarded version autonomously. Compare it with both read-only
 # MCP version paths using the existing emulator connection; never start a new service.
@@ -694,7 +740,7 @@ for item in root.iter("node"):
 [ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
 APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
 unset PAIRING_CODE
-tap_by_resid_required "settings_back_button"
+settings_close_required
 echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
 
 # AppBot Eye floating overlay: grant SYSTEM_ALERT_WINDOW the same way other ungrantable-by-dialog
@@ -747,25 +793,25 @@ echo "PASS: AppBot Eye overlay started after the Home toggle (SYSTEM_ALERT_WINDO
 # worked around: a single overlay window covering both the status line and the stop button
 # swallowed every tap anywhere on it, including the status line (nothing to click there) --
 # on the owner's own phone this would have blocked his own taps on whatever sits underneath,
-# the same way it blocked home_settings_button here. EyeOverlayService now splits the overlay
+# the same way it blocked the old Settings button here. EyeOverlayService now splits the overlay
 # into two separate windows: the status line carries FLAG_NOT_TOUCHABLE (every tap passes
 # straight through it), and only the small, separate stop-button window is actually touchable.
 # Proof: leave the overlay ON (do not toggle it off first) and tap Home's own Settings button
 # straight through it -- landing on Settings is the proof that only the stop button's own small
 # footprint is touchable now, not the whole overlay. tap_by_resid itself performs the tap, so the
-# same call that confirms arrival on Settings (finding settings_back_button) also navigates back
+# same call that confirms arrival on Settings (finding the Home 고급 설정 row) also navigates back
 # to Home, leaving the rest of this script exactly where it expects to start.
-tap_by_resid_required "home_settings_button"
 FOUND_SETTINGS_WITH_OVERLAY_ON=""
 for i in $(seq 1 5); do
-  if tap_by_resid "settings_back_button"; then
+  if settings_open; then
+    settings_close || true
     FOUND_SETTINGS_WITH_OVERLAY_ON=1
     break
   fi
   sleep 1
 done
-[ -n "$FOUND_SETTINGS_WITH_OVERLAY_ON" ] || { echo "FAIL: tapping home_settings_button with the Eye overlay on did not reach the Settings screen (still touch-blocked)"; exit 1; }
-echo "PASS: tapped through the Eye overlay to reach Settings (only the stop button's own footprint is touchable now)"
+[ -n "$FOUND_SETTINGS_WITH_OVERLAY_ON" ] || { echo "FAIL: tapping Home's 고급 설정 row with the Eye overlay on did not expand the section (still touch-blocked)"; exit 1; }
+echo "PASS: tapped through the Eye overlay to expand Home's 고급 설정 section (only the stop button's own footprint is touchable now)"
 curl -s -m 2 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer stopped unexpectedly -- the tap likely landed on the overlay's stop button instead of passing through"; exit 1; }
 echo "PASS: McpServer is still running -- the tap passed through the overlay, it did not hit the stop button"
 
@@ -818,7 +864,7 @@ sleep 1
 # above it, so uiautomator's dump genuinely never contains it until the list is scrolled. Swipe up
 # (scrolls content down) between retries instead of just waiting.
 if ! tap_by_resid "settings_skip_ad_switch"; then
-  tap_by_resid_required "home_settings_button"
+  settings_open_required
   sleep 1
   FOUND_SKIP_AD_SWITCH=""
   for i in $(seq 1 6); do
@@ -836,7 +882,7 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
     echo "--- end resource-ids ---"
     exit 1
   fi
-  tap_by_resid_required "settings_back_button"
+  settings_close_required
 fi
 sleep 1
 # Real failure, PR 667's own run 46261076351: measuring from the `am start` command itself
@@ -966,7 +1012,7 @@ sleep 1
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
 # An earlier (advisory) proof can leave the app on another screen: one Back returns to Home.
-tap_by_resid "home_settings_button" || { adb shell input keyevent KEYCODE_BACK; sleep 1; tap_by_resid_required "home_settings_button"; }
+settings_open || { adb shell input keyevent KEYCODE_BACK; sleep 1; settings_open_required; }
 sleep 1
 FOUND_ADD_FIELD=""
 for i in $(seq 1 7); do
@@ -1210,7 +1256,7 @@ done
 [ "$UPDATE_BUTTON_ENABLED" = "true" ] || { echo "FAIL: manual reinstall should be enabled even with no newer release, enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
 echo "PASS: settings_update_install_button permits deliberate reinstall of the latest version"
 
-tap_by_resid_required "settings_back_button"
+settings_close_required
 sleep 1
 
 # Public remote connectivity is served by the fixed Cloudflare Worker + owner-initiated
@@ -1325,7 +1371,7 @@ with open(sys.argv[1], "w") as f:
 MCPJSON
 adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/mcp.json" --ez debug_update_metadata_only true
 dismiss_anr_and_relaunch
-tap_by_resid_required "home_settings_button"
+settings_open_required
 ENABLED=""
 for i in $(seq 1 9); do
   if tap_by_resid "settings_mcp_update_switch"; then ENABLED=1; break; fi
@@ -1442,15 +1488,12 @@ for _ in $(seq 1 6); do
   adb shell rm -f /sdcard/appbot-update-settings.xml
   if adb shell uiautomator dump /sdcard/appbot-update-settings.xml >/dev/null 2>&1 &&
      adb pull /sdcard/appbot-update-settings.xml ui.xml >/dev/null 2>&1 &&
-     grep -q 'resource-id="settings_back_button"' ui.xml; then
+     grep -q 'resource-id="home_advanced_toggle"' ui.xml; then
+    # The update card sits on Home itself now (owner 2026-12-18); Home being in front is the whole transition.
     ON_UPDATE_SETTINGS=1
     break
   fi
-  if grep -q 'resource-id="home_settings_button"' ui.xml; then
-    tap_by_resid "home_settings_button" || true
-  else
-    adb shell input swipe 540 2060 540 660 300
-  fi
+  adb shell input swipe 540 2060 540 660 300
   sleep 1
 done
 [ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not return to app Settings while the installer is pending"; exit 1; }
