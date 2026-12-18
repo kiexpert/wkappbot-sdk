@@ -67,7 +67,7 @@ EYE_ARGS="skill read on-load"
 read -r prc ppipe <<<"$(probe $EYE_ARGS)"
 if [ "$prc" != 0 ]; then EYE_ARGS="skill list"; read -r prc ppipe <<<"$(probe $EYE_ARGS)"; fi
 echo "timed command: wkappbot $EYE_ARGS (probe rc=$prc, [PIPE] lines=$ppipe)"
-if [ "$ppipe" = 0 ]; then
+if [ "$ppipe" = 0 ]; then bash "$(dirname "$0")/eye-pipe-diag.sh" "$BIN" $EYE_ARGS; fi; if [ "$ppipe" = 0 ]; then
   echo "SKIP no [PIPE] route line from this build (it predates WKAPPBOT_PIPE_TRACE); the leg goes live when a build with the route line is published"; exit 0
 fi
 
