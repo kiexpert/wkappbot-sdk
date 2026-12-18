@@ -75,3 +75,28 @@ jobs:
           # core swap / eye pid across a hot-swap is proved by the relay hot-swap QA (eye-hotswap-qa.ps1), not here
           Write-Host "FAILS=$fail"
           exit $fail
+      - name: Broken pipe after connect names its reason
+        shell: pwsh
+        run: |
+          # A fake eye accepts the connection and drops it at once: the launcher connected, then its write throws. The line must name that,
+          # never "unknown" (EyeCmdPipeClient.BrokenAfterConnectReason).
+          $ErrorActionPreference = 'Continue'
+          $w = "$PWD\bin\wkappbot.exe"
+          Get-Process -Name wkappbot-core -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep -Seconds 2
+          $fail = 0; $seen = $false
+          for ($try = 1; $try -le 6 -and -not $seen; $try++) {
+            $job = Start-Job -ScriptBlock {
+              $srv = New-Object System.IO.Pipes.NamedPipeServerStream('WKAppBotCmdPipe', [System.IO.Pipes.PipeDirection]::InOut, 1)
+              $srv.WaitForConnection(); $srv.Dispose()
+            }
+            Start-Sleep -Seconds 1
+            $o = & $w version 2>&1 | Out-String
+            Receive-Job $job -Wait -ErrorAction SilentlyContinue | Out-Null; Remove-Job $job -Force
+            Write-Host "CASE broken-pipe try=$try out: $(($o -split "`n" | Select-String -Pattern '\[launcher\]|\[PIPE\]') -join ' | ')"
+            if ($o -match 'unknown, core spawned') { Write-Host "CASE broken-pipe-reason-not-unknown FAIL try=$try"; $fail++ }
+            if ($o -match 'eye pipe broke after connect: \w+') { $seen = $true }
+          }
+          if ($seen) { Write-Host "CASE broken-pipe-reason PASS" } else { Write-Host "CASE broken-pipe-reason FAIL (6 tries, none named the broken pipe)"; $fail++ }
+          Write-Host "FAILS=$fail"
+          exit $fail
