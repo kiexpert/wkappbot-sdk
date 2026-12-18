@@ -212,11 +212,12 @@ settings_close_required() { settings_close || { echo "FAIL: could not collapse H
 # rest of the script expects is restored.
 tap_home_switch() {
   if tap_by_resid "$1"; then return 0; fi
-  tap_scroll_required "home_advanced_toggle"
-  sleep 2
+  # State-aware (the old Settings screen is the same expandable section now): expand only when it is collapsed, collapse again afterwards.
+  settings_open_required
+  sleep 1
   tap_scroll_required "$1"
   sleep 1
-  tap_scroll_resid "home_advanced_toggle" || true
+  settings_close || true
   scroll_home_top
 }
 # dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved

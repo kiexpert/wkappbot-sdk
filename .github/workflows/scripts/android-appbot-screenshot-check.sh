@@ -120,28 +120,45 @@ for MODE_PAIR in "no light" "yes dark"; do
   capture "home-$MODE.png"
 
   # Home collapsed is the shot above; "고급 설정" expands every control the old Settings screen held, inline (owner 2026-12-18: one screen only).
-  # The row can sit below the first screenful at 360dp, and the app may come back still expanded and scrolled (the dark pass starts from the light
-  # pass's state): look for it from the current position, scrolling back toward the top first, then down.
-  for i in $(seq 1 20); do
+  # Make sure the section is EXPANDED, whatever state the app came back in (the light pass leaves it expanded and scrolled, and a night-mode switch
+  # restores saved state): read the state from the dump (the row's own text, or an expanded-only control on screen), tap only when it is collapsed.
+  advanced_state() {
     adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
-    grep -q 'resource-id="home_advanced_toggle"' ui.xml && break
-    if [ "$i" -le 10 ]; then adb shell input swipe 180 260 180 560 300; else adb shell input swipe 180 560 180 260 300; fi
-    sleep 1
-  done
-  # Tap it only when it is collapsed (its own text says "접기" when expanded).
-  if ! python3 - <<'PY'
+    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { echo none; return; }
+    python3 - <<'PY'
 import xml.etree.ElementTree as ET
-for n in ET.parse("ui.xml").iter("node"):
-    if (n.get("resource-id") or "") == "home_advanced_toggle":
-        raise SystemExit(0 if "접기" in (n.get("text") or "") else 1)
-raise SystemExit(1)
+EXPANDED_ONLY = {"home_a11y_switch", "home_mcp_switch", "home_eye_overlay_switch", "settings_ai_notifications_button", "settings_add_token_field",
+                 "settings_add_token_button", "settings_skip_ad_switch", "core_check_button", "device_bridge_card", "home_consent_review_button"}
+state = "none"
+try:
+    ids = {}
+    for n in ET.parse("ui.xml").iter("node"):
+        rid = n.get("resource-id") or ""
+        if rid: ids[rid] = n
+    t = ids.get("home_advanced_toggle")
+    if t is not None:
+        state = "open_visible" if "접기" in (t.get("text") or "") else "closed"
+    elif EXPANDED_ONLY & set(ids):
+        state = "open_hidden"
+except Exception:
+    pass
+print(state)
 PY
-  then
-    tap_by_resid_required "home_advanced_toggle"
-    sleep 1
-  fi
+  }
+  EXPANDED=""
+  for i in $(seq 1 20); do
+    st="$(advanced_state)"
+    echo "expand step $i: state=$st"
+    case "$st" in
+      open_visible|open_hidden) EXPANDED=1; break ;;
+      closed) tap_by_resid_required "home_advanced_toggle"; sleep 1 ;;
+      *) if [ "$i" -le 10 ]; then adb shell input swipe 180 260 180 560 300; else adb shell input swipe 180 560 180 260 300; fi; sleep 1 ;;
+    esac
+  done
+  [ -n "$EXPANDED" ] || { echo "FAIL: could not expand 고급 설정 in $MODE mode"; exit 1; }
+  # collect from the top of the list
+  for _ in $(seq 1 12); do adb shell input swipe 180 260 180 560 200; done; sleep 1
   capture "home-advanced-$MODE.png"
   # Scroll through the expanded section collecting every resource-id, then require the whole old-Settings inventory (and the update card).
   : > "$OUT/ids-$MODE.txt"
@@ -170,6 +187,7 @@ exact = ["chatgpt_generate_code", "core_check_button", "device_bridge_card", "de
 prefix = ["token_copy_", "token_rotate_"]
 missing = [t for t in exact if t not in ids] + [p for p in prefix if not any(i.startswith(p) for i in ids)]
 if missing:
+    print("ids seen: " + ", ".join(sorted(ids)))
     sys.exit("FAIL: controls of the old Settings screen not found on Home after expanding 고급 설정: " + ", ".join(missing))
 print("PASS: every old Settings control found on Home after the expand (%d ids seen)" % len(ids))
 PY
