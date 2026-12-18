@@ -42,10 +42,16 @@ browser consent is still required. The short owner code is rendered in a secure 
 accessible node text, clipboard export, or a tool response. No other tool is blocked while the
 screen is open. If the existing harness refuses `git login`, there is no UI, notification, or
 retry. Only a harness-approved call can ask the owner to open the normal setup notification.
-The app stores only the expiring user access credential, never its refresh token. After expiry,
-sign in again; the same repository resumes its private checkout and branch. Disconnect immediately
-clears local credentials; to revoke issuer-side access, the owner can also open GitHub's official
-authorization management page. No automatic issuer-side revoke is attempted.
+The app keeps the expiring access and refresh credentials together in the existing encrypted,
+device-local preferences. In-place signed APK updates preserve that store; uninstall, data
+clear, and another device do not. A supported owner Git operation serializes and persists
+refresh rotation before using the new access token; read-only Git status never refreshes,
+reopens approval, or exposes a credential. Temporary failures are reported for retry without
+clearing enrollment. A legacy enrollment that never saved a refresh credential needs a fresh
+owner approval after its access token expires; the same repository resumes the same branch.
+Expired or GitHub-rejected refresh credentials need explicit sign-in. Disconnect clears
+both local credentials; issuer-side access is managed by the owner in GitHub. No broader
+GitHub App permissions, repository allowlist, or credential export is added.
 
 Tests: `gradle :app:testDebugUnitTest --tests kr.kivilab.appbot.GitHubOwnerAuthTest`.
 Before enabling for users, verify a registered app's real user token over GitHub HTTPS Basic

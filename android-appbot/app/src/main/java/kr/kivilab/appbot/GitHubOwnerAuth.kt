@@ -27,7 +27,13 @@ internal class GitHubOwnerAuth internal constructor(
 
     // Not data classes: no generated toString() prints temporary secrets or access tokens.
     class Challenge(val code: String, internal val deviceCode: String, val lifetime: Long, val interval: Long)
-    class Session internal constructor(internal val token: String, val issued: Long, val expires: Long)
+    class Session internal constructor(internal val token: String, val issued: Long, val expires: Long,
+        internal val refresh: String? = null, val refreshExpires: Long = 0)
+    sealed interface Refresh {
+        class Rotated(val session: Session) : Refresh
+        data object Reauthorize : Refresh
+        data object TemporaryFailure : Refresh
+    }
     sealed interface Poll {
         data object Pending : Poll
         data object SlowDown : Poll
@@ -58,18 +64,40 @@ internal class GitHubOwnerAuth internal constructor(
             "slow_down" -> Poll.SlowDown
             "access_denied" -> Poll.Denied
             "expired_token" -> Poll.Expired
-            "" -> {
-                val token = row.optString("access_token")
-                val lifetime = row.optLong("expires_in")
-                check(isUserToken(token) && lifetime in 60..28_800 &&
-                    row.optString("token_type").equals("bearer", true) && row.optString("scope").isEmpty()) {
-                    "GitHub did not return a fine-grained, expiring app user token"
-                }
-                // Device reauthorization is intentional; refresh tokens need not be stored.
-                val now = System.currentTimeMillis()
-                Poll.Granted(Session(token, now, now + lifetime * 1000L))
-            }
+            "" -> Poll.Granted(parseSession(row))
             else -> error("GitHub authorization could not be completed")
+        }
+    }
+
+    private fun parseSession(row: JSONObject): Session {
+        val token = row.optString("access_token")
+        val lifetime = row.optLong("expires_in")
+        val refresh = row.optString("refresh_token")
+        val refreshLifetime = row.optLong("refresh_token_expires_in")
+        check(isUserToken(token) && lifetime in 60..28_800 &&
+            refreshPattern.matches(refresh) && refreshLifetime in lifetime..15_897_600 &&
+            row.optString("token_type").equals("bearer", true) && row.optString("scope").isEmpty()) {
+            "GitHub did not return a valid expiring token pair"
+        }
+        val now = System.currentTimeMillis()
+        return Session(token, now, now + lifetime * 1000, refresh, now + refreshLifetime * 1000)
+    }
+
+    fun refresh(value: String, previousAccess: String): Refresh {
+        if (!refreshPattern.matches(value)) return Refresh.Reauthorize
+        return try {
+            val row = send(form("https://github.com/login/oauth/access_token", "client_id" to config.clientId,
+                "grant_type" to "refresh_token", "refresh_token" to value))
+            when (row.optString("error")) {
+                "bad_refresh_token" -> Refresh.Reauthorize
+                "" -> {
+                    val next = parseSession(row)
+                    if (next.refresh == value || next.token == previousAccess) Refresh.TemporaryFailure else Refresh.Rotated(next)
+                }
+                else -> Refresh.TemporaryFailure
+            }
+        } catch (_: Exception) {
+            Refresh.TemporaryFailure
         }
     }
 
@@ -119,6 +147,7 @@ internal class GitHubOwnerAuth internal constructor(
         const val VERIFY_URL = "https://github.com/login/device"
         private const val MAX = 1_048_576L
         private val repoName = Regex("[A-Za-z0-9](?:[A-Za-z0-9_-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9](?:[A-Za-z0-9_-]{0,78}[A-Za-z0-9])?")
+        private val refreshPattern = Regex("ghr_[A-Za-z0-9_]{20,240}")
         private val userToken = Regex("ghu_[A-Za-z0-9_]{20,240}")
         internal fun isUserToken(value: String): Boolean = userToken.matches(value)
         internal fun isRepoName(value: String): Boolean = repoName.matches(value)
@@ -131,12 +160,19 @@ internal class GitHubOwnerAuth internal constructor(
 
         private fun request(request: Request): JSONObject {
             return client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) error("GitHub rejected the request")
+                val refreshError = response.code == 400 &&
+                    request.url.toString() == "https://github.com/login/oauth/access_token" &&
+                    (request.body as? FormBody)?.let { form ->
+                        (0 until form.size).any { form.name(it) == "grant_type" && form.value(it) == "refresh_token" }
+                    } == true
+                if (!response.isSuccessful && !refreshError) error("GitHub rejected the request")
                 val body = checkNotNull(response.body)
                 check(body.contentLength() <= MAX)
                 val source = body.source()
                 check(!source.request(MAX + 1))
-                JSONObject(source.readUtf8())
+                JSONObject(source.readUtf8()).also {
+                    if (refreshError) check(it.optString("error") == "bad_refresh_token")
+                }
             }
         }
     }

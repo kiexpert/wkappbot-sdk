@@ -90,6 +90,7 @@ class OwnerGitEnrollmentActivity : Activity() {
             }
             authorization = worker.submit {
                 try {
+                    val epoch = OwnerGitWorkspace.deviceFlowEpoch()
                     val challenge = api.start()
                     post {
                         GitHubOwnerPrompt.setPhase(handoffId, GitHubOwnerPrompt.Phase.GITHUB_VERIFICATION_PENDING)
@@ -135,7 +136,7 @@ class OwnerGitEnrollmentActivity : Activity() {
                                             worker.execute {
                                                 val branch = runCatching {
                                                     if (generation.get() != attempt) null
-                                                    else OwnerGitWorkspace.enrollGitHub(applicationContext, repos[selected[0]], reply.session)
+                                                    else OwnerGitWorkspace.enrollGitHub(applicationContext, repos[selected[0]], reply.session, epoch)
                                                 }.getOrNull()
                                                 post {
                                                     if (branch != null) {
