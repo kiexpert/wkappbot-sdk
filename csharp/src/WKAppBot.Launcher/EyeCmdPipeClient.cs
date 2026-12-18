@@ -19,6 +19,23 @@ internal static class EyeCmdPipeClient
     /// "[launcher] eye unavailable: reason, core spawned" line.</summary>
     internal static string? LastFallbackReason;
 
+    /// <summary>One-line reason for a pipe that connected and then threw: "eye pipe broke after connect: IOException " + the first 80
+    /// characters of the message with anything path-like or token-like removed (no paths, no tokens in a line users paste into issues).</summary>
+    internal static string BrokenAfterConnectReason(Exception ex)
+    {
+        var words = (ex.Message ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var kept = new List<string>();
+        foreach (var w in words)
+        {
+            if (w.Contains('\\') || w.Contains('/')) continue; // a path
+            if (w.Length >= 24 && w.All(c => char.IsLetterOrDigit(c) || c == '_' || c == '-')) continue; // a token-like blob
+            kept.Add(w);
+        }
+        var msg = string.Join(' ', kept);
+        if (msg.Length > 80) msg = msg.Substring(0, 80);
+        return "eye pipe broke after connect: " + ex.GetType().Name + (msg.Length > 0 ? " " + msg : "");
+    }
+
     /// <summary>An Eye write that failed because its image is stale/tainted (AV or access denied) is re-run by Core.</summary>
     internal static bool IsAccessDeniedText(string text) =>
         text.Contains("UnauthorizedAccessException", StringComparison.OrdinalIgnoreCase)
@@ -209,9 +226,13 @@ internal static class EyeCmdPipeClient
             }
             return true;
         }
-        catch
+        catch (Exception ex)
         {
-            if (!connected) LastFallbackReason = "eye pipe not running (connect failed within 300 ms)";
+            // The pipe connected and then threw (broken on write, reset on read): name that, never "unknown" (owner 2026-12-18).
+            LastFallbackReason = connected
+                ? BrokenAfterConnectReason(ex)
+                : "eye pipe not running (connect failed within 300 ms)";
+            if (connected) Console.Error.WriteLine($"[PIPE] Eye IPC failed after connect -- {LastFallbackReason}");
             return connected; // false = Eye not running; true = connected but read failed
         }
         finally
