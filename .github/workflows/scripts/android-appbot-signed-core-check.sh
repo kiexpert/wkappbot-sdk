@@ -63,7 +63,13 @@ for attempt in {1..12}; do
     settings_opened=1
     break
   fi
-  adb shell input swipe 540 1700 540 700 300   # the 고급 설정 row can sit below the first screenful
+  # the 고급 설정 row can sit below the first screenful: scroll, alternating two gestures, and say what is on screen so a miss is diagnosable
+  echo "attempt $attempt: row not on screen yet; focus: $(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus || true); ids: $(python3 - "$ui" <<'PY'
+import sys, xml.etree.ElementTree as ET
+print(len([n for n in ET.parse(sys.argv[1]).iter("node") if n.get("resource-id")]))
+PY
+)"
+  if (( attempt % 2 )); then adb shell input swipe 540 1700 540 700 300; else adb shell input swipe 540 1500 540 500 700; fi
   sleep 1
 done
 if [[ "$settings_opened" != 1 ]]; then

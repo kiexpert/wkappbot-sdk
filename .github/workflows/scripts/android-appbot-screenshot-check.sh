@@ -131,7 +131,7 @@ for MODE_PAIR in "no light" "yes dark"; do
   capture "home-advanced-$MODE.png"
   # Scroll through the expanded section collecting every resource-id, then require the whole old-Settings inventory (and the update card).
   : > "$OUT/ids-$MODE.txt"
-  for _ in $(seq 1 16); do
+  for _ in $(seq 1 30); do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     python3 - >> "$OUT/ids-$MODE.txt" <<'PY'
@@ -142,7 +142,7 @@ try:
 except Exception:
     pass
 PY
-    adb shell input swipe 180 620 180 120 300; sleep 1
+    adb shell input swipe 180 560 180 260 300; sleep 1
   done
   capture "home-advanced-scrolled-$MODE.png"
   python3 - "$OUT/ids-$MODE.txt" <<'PY'
@@ -150,8 +150,9 @@ import sys
 ids = set(open(sys.argv[1], encoding="utf-8").read().split())
 exact = ["chatgpt_generate_code", "core_check_button", "device_bridge_card", "device_bridge_copy_key", "device_bridge_toggle",
          "settings_add_token_button", "settings_add_token_field", "settings_ai_notifications_button", "settings_mcp_update_switch",
-         "settings_skip_ad_switch", "settings_update_install_button", "settings_video_ad_card", "home_advanced_toggle"]
-prefix = ["token_copy_", "token_revoke_", "token_rotate_"]
+         "settings_skip_ad_switch", "settings_update_install_button", "settings_video_ad_card"]
+# token_revoke_* exists only with more than one token (the old Settings screen had the same rule); the toggle scrolls out of view once expanded.
+prefix = ["token_copy_", "token_rotate_"]
 missing = [t for t in exact if t not in ids] + [p for p in prefix if not any(i.startswith(p) for i in ids)]
 if missing:
     sys.exit("FAIL: controls of the old Settings screen not found on Home after expanding 고급 설정: " + ", ".join(missing))
