@@ -12,7 +12,10 @@ class GitHubOwnerAuthTest {
     private val validToken = "ghu_" + "T".repeat(32)
     private val codes = """{"verification_uri":"https://github.com/login/device","user_code":"ABC1-234D",
         "device_code":"synthetic_device_session_code","expires_in":900,"interval":5}"""
-    private val approved = """{"access_token":"$validToken","expires_in":28800,"scope":"","token_type":"bearer"}"""
+    private val oldAccess = "ghu_" + "O".repeat(32)
+    private val oldRefresh = "ghr_" + "R".repeat(32)
+    private val newRefresh = "ghr_" + "N".repeat(32)
+    private val approved = """{"access_token":"$validToken","expires_in":28800,"refresh_token":"$newRefresh","refresh_token_expires_in":15897600,"scope":"","token_type":"bearer"}"""
 
     @Test fun missingOrUnboundedPublicConfigFailsClosed() {
         assertNull(GitHubOwnerAuth.Config.parse("", "11", "22", "33"))
@@ -105,6 +108,33 @@ class GitHubOwnerAuthTest {
         assertFalse(GitHubOwnerAuth.isCurrent(1000, 2000, 2000))
         assertFalse(GitHubOwnerAuth.isCurrent(1000, 2000, 999))
         assertFalse(GitHubOwnerAuth.isCurrent(1000, 99999999, 1001))
+    }
+
+    @Test fun deviceRefreshPostRotatesPairWithoutClientSecret() {
+        val api = GitHubOwnerAuth(config) { request ->
+            assertEquals("https://github.com/login/oauth/access_token", request.url.toString())
+            assertEquals("POST", request.method)
+            assertNull(request.header("Authorization"))
+            assertEquals(mapOf("client_id" to config.clientId, "grant_type" to "refresh_token",
+                "refresh_token" to oldRefresh), fields(request))
+            JSONObject(approved)
+        }
+        val pair = (api.refresh(oldRefresh, oldAccess) as GitHubOwnerAuth.Refresh.Rotated).session
+        assertEquals(validToken, pair.token)
+        assertEquals(newRefresh, pair.refresh)
+        assertFalse(pair.toString().contains(newRefresh))
+    }
+
+    @Test fun onlyProviderBadRefreshIsTerminal() {
+        fun refresh(payload: String) = GitHubOwnerAuth(config) { JSONObject(payload) }.refresh(oldRefresh, oldAccess)
+        assertSame(GitHubOwnerAuth.Refresh.Reauthorize, refresh("""{"error":"bad_refresh_token"}"""))
+        assertSame(GitHubOwnerAuth.Refresh.TemporaryFailure, refresh("""{"error":"slow_down"}"""))
+        assertSame(GitHubOwnerAuth.Refresh.TemporaryFailure, refresh(approved.replace(newRefresh, oldRefresh)))
+        assertSame(GitHubOwnerAuth.Refresh.TemporaryFailure, refresh(approved.replace(validToken, oldAccess)))
+        assertSame(GitHubOwnerAuth.Refresh.TemporaryFailure, refresh(approved.replace(newRefresh, "")))
+        assertSame(GitHubOwnerAuth.Refresh.TemporaryFailure, GitHubOwnerAuth(config) {
+            throw java.io.IOException("synthetic transport failure")
+        }.refresh(oldRefresh, oldAccess))
     }
 
     private fun fields(request: Request): Map<String, String> = (request.body as FormBody).let {
