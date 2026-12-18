@@ -1411,12 +1411,11 @@ adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://1
 dismiss_anr_and_relaunch
 settings_open_required
 ENABLED=""
-for i in $(seq 1 9); do
-  if tap_by_resid "settings_mcp_update_switch"; then ENABLED=1; break; fi
-  # the update card sits right under the 고급 설정 row: the list may be scrolled past it, so go up first, then down
-  if [ "$i" -le 3 ]; then adb shell input swipe 540 500 540 2100 300; else adb shell input swipe 540 2100 540 500 300; fi
-done
-[ -n "$ENABLED" ]
+# The update card sits right under the 고급 설정 row (near the top of Home) while the list may be scrolled anywhere: search both ways (down from here,
+# then from the very top down), the same helper every other Home lookup uses.
+tap_scroll_resid "settings_mcp_update_switch" && ENABLED=1
+[ -n "$ENABLED" ] || { echo "FAIL: settings_mcp_update_switch not found on Home after scrolling both ways"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
+
 adb shell input keyevent KEYCODE_HOME
 update_foreground() {
   adb shell dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([^}]*\)}.*/\1/p'
