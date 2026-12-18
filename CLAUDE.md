@@ -47,7 +47,7 @@ This is a PUBLIC repository. Every root/session here carries two ALWAYS-ON main-
 - **Slack replies**: always reply in thread (`--msg TS` if TS available, else `send`)
 
 ### AppBotEye
-- **Must always be running**: auto-spawned on normal CLI commands (except `eye`/`slack`/`help`/`validate`/`win-move`)
+- **Must always be running**: auto-spawned on normal CLI commands (except `eye`/`help`/`validate`/`win-move`)
 - **Eye = Slack daemon integrated** -> no separate `slack listen` needed
 - **eye tick**: one-shot status query (includes ctx=N%) / **eye**: FSW hybrid loop
 - **Handoff**: `wkappbot newchat "prompt"` -- passes context summary to new chat
