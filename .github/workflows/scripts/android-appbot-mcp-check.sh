@@ -184,6 +184,7 @@ settings_open() {
   local i st
   for i in 1 2 3 4 5 6 7 8; do
     st="$(advanced_state)"
+    echo "settings_open step $i: state=$st" >&2
     case "$st" in
       open_visible|open_hidden) return 0 ;;
       closed) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
@@ -204,6 +205,19 @@ settings_close() {
     esac
   done
   return 1
+}
+# Diagnostics for a failed expand: the toggle node as the dump shows it, and the windows on screen.
+settings_diag() {
+  python3 - <<'PY' >&2
+import xml.etree.ElementTree as ET
+try:
+    for n in ET.parse("ui.xml").iter("node"):
+        if (n.get("resource-id") or "") == "home_advanced_toggle":
+            print("DIAG toggle node:", n.attrib)
+except Exception as e:
+    print("DIAG no ui.xml:", e)
+PY
+  adb shell dumpsys window windows 2>/dev/null | tr -d '\r' | grep -E "Window #|mFrame|isOnScreen|touchable" | head -24 >&2 || true
 }
 settings_open_required() { settings_open || { echo "FAIL: could not expand Home's 고급 설정 section" >&2; cat ui.xml >&2 2>/dev/null; exit 1; }; }
 settings_close_required() { settings_close || { echo "FAIL: could not collapse Home's 고급 설정 section" >&2; exit 1; }; }
@@ -822,7 +836,7 @@ for i in $(seq 1 5); do
   fi
   sleep 1
 done
-[ -n "$FOUND_SETTINGS_WITH_OVERLAY_ON" ] || { echo "FAIL: tapping Home's 고급 설정 row with the Eye overlay on did not expand the section (still touch-blocked)"; exit 1; }
+[ -n "$FOUND_SETTINGS_WITH_OVERLAY_ON" ] || { settings_diag; echo "FAIL: tapping Home's 고급 설정 row with the Eye overlay on did not expand the section (still touch-blocked)"; exit 1; }
 echo "PASS: tapped through the Eye overlay to expand Home's 고급 설정 section (only the stop button's own footprint is touchable now)"
 curl -s -m 2 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer stopped unexpectedly -- the tap likely landed on the overlay's stop button instead of passing through"; exit 1; }
 echo "PASS: McpServer is still running -- the tap passed through the overlay, it did not hit the stop button"
