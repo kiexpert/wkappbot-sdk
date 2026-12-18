@@ -33,13 +33,13 @@ function Conc-P50($exe, $argv) {
 }
 $sysConc = Conc-P50 $git @('rev-parse', 'HEAD')
 $rows += "| system git.exe | - | {0:N1} | {1:N1} | {2:N1} | 2 procs | 37 | 49.2 |" -f $sys[[int]($sys.Count / 2)], ($sys | Measure-Object -Average).Average, $sysConc
-foreach ($vd in Get-ChildItem (Join-Path $Root 'variants') -Directory | Sort-Object Name) {
+foreach ($pass in 1, 2) { foreach ($vd in Get-ChildItem (Join-Path $Root 'variants') -Directory | Sort-Object Name) {
   $dir = $vd.FullName; $name = $vd.Name; $size = (Get-Item "$dir\wkappbot.exe").Length
   if (-not (Start-Eye $dir)) { $rows += "| $name | $size | (eye did not come up) | | | | | |"; continue }
   $l = Ms-List "$dir\wkappbot.exe" @('git', 'rev-parse', 'HEAD') $Calls; $c = Conc-P50 "$dir\wkappbot.exe" @('git', 'rev-parse', 'HEAD'); $t = Trace-Names "$dir\wkappbot.exe" @('git', 'rev-parse', 'HEAD')
-  $rows += "| {0} | {1:N0} | {2:N1} | {3:N1} | {4:N1} | 1 proc | {5} | {6} |" -f $name, $size, $l[[int]($l.Count / 2)], ($l | Measure-Object -Average).Average, $c, $t.loads, $t.mb
-  $detail += "- **$name** images ($($t.loads)): $($t.names)"
+  $rows += "| {7}/pass{8} | {1:N0} | {2:N1} | {3:N1} | {4:N1} | 1 proc | {5} | {6} |" -f $name, $size, $l[[int]($l.Count / 2)], ($l | Measure-Object -Average).Average, $c, $t.loads, $t.mb, $name, $pass
+  if ($pass -eq 1) { $detail += "- **$name** images ($($t.loads)): $($t.names)" }
   Stop-Eye $dir
-}
+} }
 $hdr = @('| variant | wkappbot.exe bytes | median ms/call | mean ms/call | 32-way p50 ms | processes | image loads | mapped MB |', '|---|---|---|---|---|---|---|---|')
 ($hdr + $rows + '' + $detail) | Set-Content $Out; Get-Content $Out; if ($env:GITHUB_STEP_SUMMARY) { Get-Content $Out | Add-Content $env:GITHUB_STEP_SUMMARY }

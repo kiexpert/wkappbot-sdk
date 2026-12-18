@@ -3,7 +3,7 @@ name: launcher startup
 # Owner order 2026-12-18 (spokesman 1218): the single `wkappbot git` call is 32 ms against 23.5 ms for git.exe and the gap is process creation of the 7 MB NativeAOT launcher.
 # Build the launcher in several variants (same source, different AOT/trim flags; then code variants from a branch) and measure bytes, ms/call, 32-way p50, image loads and the
 # image names loaded, eye UP, on windows-latest. The private core is cloned with clone-core.sh; no token is echoed.
-# round 2
+# round 3
 on:
   workflow_dispatch:
     inputs:
@@ -53,12 +53,14 @@ jobs:
           build v2-speed base/core -p:IlcOptimizationPreference=Speed
           build v3-code code/core
           build v4-code-size-flags code/core $FLAGS
+          build v5-code-flags-nonconcurrent-gc code/core $FLAGS -p:ConcurrentGarbageCollection=false
+          build v6-code-flags-gc-nativehttp code/core $FLAGS -p:ConcurrentGarbageCollection=false -p:UseNativeHttpHandler=true
           ls -l variants/*/wkappbot.exe | awk '{print $5, $9}'
       - name: Measure (eye up)
         shell: pwsh
         run: |
           $root = $PWD.Path
-          & (Join-Path $root '.github/scripts/launcher-startup.ps1') -Root $root -Repo (Join-Path $root 'code/core') -Calls 40 -Out (Join-Path $root 'startup.md')
+          & (Join-Path $root '.github/scripts/launcher-startup.ps1') -Root $root -Repo (Join-Path $root 'code/core') -Calls 80 -Out (Join-Path $root 'startup.md')
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         if: always()
         with:
