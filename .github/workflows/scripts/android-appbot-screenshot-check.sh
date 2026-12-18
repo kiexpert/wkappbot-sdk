@@ -119,15 +119,27 @@ for MODE_PAIR in "no light" "yes dark"; do
   capture "home-$MODE.png"
 
   # Home collapsed is the shot above; "고급 설정" expands every control the old Settings screen held, inline (owner 2026-12-18: one screen only).
-  # At 360dp the row can sit below the first screenful: scroll down until it is on screen, then tap it.
-  for _ in $(seq 1 10); do
+  # The row can sit below the first screenful at 360dp, and the app may come back still expanded and scrolled (the dark pass starts from the light
+  # pass's state): look for it from the current position, scrolling back toward the top first, then down.
+  for i in $(seq 1 20); do
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
     grep -q 'resource-id="home_advanced_toggle"' ui.xml && break
-    adb shell input swipe 180 620 180 220 300; sleep 1
+    if [ "$i" -le 10 ]; then adb shell input swipe 180 260 180 560 300; else adb shell input swipe 180 560 180 260 300; fi
+    sleep 1
   done
-  tap_by_resid_required "home_advanced_toggle"
-  sleep 1
+  # Tap it only when it is collapsed (its own text says "접기" when expanded).
+  if ! python3 - <<'PY'
+import xml.etree.ElementTree as ET
+for n in ET.parse("ui.xml").iter("node"):
+    if (n.get("resource-id") or "") == "home_advanced_toggle":
+        raise SystemExit(0 if "접기" in (n.get("text") or "") else 1)
+raise SystemExit(1)
+PY
+  then
+    tap_by_resid_required "home_advanced_toggle"
+    sleep 1
+  fi
   capture "home-advanced-$MODE.png"
   # Scroll through the expanded section collecting every resource-id, then require the whole old-Settings inventory (and the update card).
   : > "$OUT/ids-$MODE.txt"

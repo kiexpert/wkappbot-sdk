@@ -722,6 +722,8 @@ for n in ET.fromstring(sys.stdin.read()).iter("node"):
         break
 ')"
   [ -z "$UI_CORE_VERSION" ] || break
+  # The core card sits a few cards below the row on the expanded Home: scroll down a step per miss.
+  adb shell input swipe 540 1700 540 900 300
   sleep 1
 done
 [ -n "$UI_CORE_VERSION" ] || { echo "FAIL: Settings did not render the running core without a button"; exit 1; }

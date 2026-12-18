@@ -63,13 +63,22 @@ for attempt in {1..12}; do
     settings_opened=1
     break
   fi
-  # the 고급 설정 row can sit below the first screenful: scroll, alternating two gestures, and say what is on screen so a miss is diagnosable
-  echo "attempt $attempt: row not on screen yet; focus: $(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus || true); ids: $(python3 - "$ui" <<'PY'
-import sys, xml.etree.ElementTree as ET
-print(len([n for n in ET.parse(sys.argv[1]).iter("node") if n.get("resource-id")]))
+  # The 고급 설정 row can sit below the first screenful. This job's emulator runs the runner app beside AppBot, so the app window is not the whole
+  # display: swipe inside the app's own content bounds (from the dump), never at fixed full-screen coordinates.
+  swipe="$(python3 - "$ui" <<'PY'
+import re, sys, xml.etree.ElementTree as ET
+best = None
+for n in ET.parse(sys.argv[1]).iter("node"):
+    if (n.get("resource-id") or "") == "android:id/content":
+        l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+        best = ((l + r) // 2, t + (b - t) * 3 // 4, t + (b - t) // 4)
+        break
+print("%d %d %d" % best if best else "540 1700 700")
 PY
 )"
-  if (( attempt % 2 )); then adb shell input swipe 540 1700 540 700 300; else adb shell input swipe 540 1500 540 500 700; fi
+  echo "attempt $attempt: row not on screen yet; swipe in app window: $swipe; focus: $(adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -m1 mCurrentFocus || true)"
+  read -r sx sy1 sy2 <<< "$swipe"
+  adb shell input swipe "$sx" "$sy1" "$sx" "$sy2" 400
   sleep 1
 done
 if [[ "$settings_opened" != 1 ]]; then
