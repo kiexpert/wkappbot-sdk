@@ -2,12 +2,12 @@ name: launcher git bench
 
 # Owner order 2026-12-18 (spokesman 1218): measure `wkappbot git ...` before/after the launcher git fast path on a native Windows runner, with the eye daemon
 # DOWN and UP. The private core is cloned twice with clone-core.sh (main and claude/launcher-git-fastpath), launcher + core are built for win-x64 for each,
-# round 11: cursor-code strip + suite fixes. Round 8: diagnostics. Round 7: write path + hook gates + rename pairing. Round 6: git output frames + hard test fixes. Round 5: hard test added. Round 4 (core head see commit message): [FALLBACK] line gone for git, stderr tail in the dump. Round 3: no [ACT] echo around git output, parity dump shows stderr. Round 2: goalkeeper no longer cuts git output. The core's own .github/scripts/launcher-git-bench.ps1 prints ms/call, processes created, image loads and mapped MB per row. Log hygiene: no token echo, exe names only.
+# round 12 (before=main with PR 284, after=claude/win-git-concurrency): cursor-code strip + suite fixes. Round 8: diagnostics. Round 7: write path + hook gates + rename pairing. Round 6: git output frames + hard test fixes. Round 5: hard test added. Round 4 (core head see commit message): [FALLBACK] line gone for git, stderr tail in the dump. Round 3: no [ACT] echo around git output, parity dump shows stderr. Round 2: goalkeeper no longer cuts git output. The core's own .github/scripts/launcher-git-bench.ps1 prints ms/call, processes created, image loads and mapped MB per row. Log hygiene: no token echo, exe names only.
 on:
   workflow_dispatch:
     inputs:
       before_ref: { description: 'core ref measured as BEFORE', default: 'main' }
-      after_ref: { description: 'core ref measured as AFTER', default: 'claude/launcher-git-fastpath' }
+      after_ref: { description: 'core ref measured as AFTER', default: 'claude/win-git-concurrency' }
       calls: { description: 'calls per row', default: '20' }
   push:
     branches: [claude/launcher-git-bench]
@@ -35,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           BEFORE_REF: ${{ inputs.before_ref || 'main' }}
-          AFTER_REF: ${{ inputs.after_ref || 'claude/launcher-git-fastpath' }}
+          AFTER_REF: ${{ inputs.after_ref || 'claude/win-git-concurrency' }}
         run: |
           set -euo pipefail
           here="$PWD"
