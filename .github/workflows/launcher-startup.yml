@@ -3,12 +3,12 @@ name: launcher startup
 # Owner order 2026-12-18 (spokesman 1218): the single `wkappbot git` call is 32 ms against 23.5 ms for git.exe and the gap is process creation of the 7 MB NativeAOT launcher.
 # Build the launcher in several variants (same source, different AOT/trim flags; then code variants from a branch) and measure bytes, ms/call, 32-way p50, image loads and the
 # image names loaded, eye UP, on windows-latest. The private core is cloned with clone-core.sh; no token is echoed.
-# round 4 (attribution: which flag buys the startup time)
+# round 5 (final: main vs the PR, plus the all-flags variant for information)
 on:
   workflow_dispatch:
     inputs:
       base_ref: { description: 'core ref for the baseline launcher and the core/eye', default: 'main' }
-      code_ref: { description: 'core ref with launcher code changes (variant "code")', default: 'claude/launcher-startup' }
+      code_ref: { description: 'core ref with launcher code changes (variant "code")', default: 'claude/launcher-invariant-gc' }
   push:
     branches: [claude/launcher-startup]
     paths: ['.github/workflows/launcher-startup.yml', '.github/scripts/launcher-startup.ps1']
@@ -35,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           BASE_REF: ${{ inputs.base_ref || 'main' }}
-          CODE_REF: ${{ inputs.code_ref || 'claude/launcher-startup' }}
+          CODE_REF: ${{ inputs.code_ref || 'claude/launcher-invariant-gc' }}
         run: |
           set -euo pipefail
           here="$PWD"
@@ -49,11 +49,8 @@ jobs:
             mkdir -p "variants/$n"; cp "lp-$n/wkappbot.exe" "variants/$n/"; cp core-publish/wkappbot-core.exe "variants/$n/"
           }
           build v0-baseline base/core
-          build a-invariant-only base/core -p:InvariantGlobalization=true
-          build b-size-only base/core -p:IlcOptimizationPreference=Size
-          build c-invariant-size base/core -p:InvariantGlobalization=true -p:IlcOptimizationPreference=Size
-          build d-all-flags base/core $FLAGS
-          build e-invariant-size-nonconcurrent-gc base/core -p:InvariantGlobalization=true -p:IlcOptimizationPreference=Size -p:ConcurrentGarbageCollection=false
+          build v1-pr code/core
+          build v2-info-all-flags base/core $FLAGS
           ls -l variants/*/wkappbot.exe | awk '{print $5, $9}'
       - name: Measure (eye up)
         shell: pwsh
