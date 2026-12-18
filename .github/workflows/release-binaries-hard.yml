@@ -1,0 +1,67 @@
+name: release binaries hard
+
+# Owner order 2026-12-18 (spokesman 1218): run the git hard suite (parity + 32-way ...) on the binaries a platform-release run produced, eye up and down.
+# Input run_id = a Platform Release run on this repo; its bin-win-x64 artifact (wkappbot.exe + wkappbot-core.exe) is what is tested. The core is cloned only for the test scripts and a real repo.
+# round 1
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: { description: 'Platform Release run id', default: '50309535097' }
+      core_ref: { description: 'core ref for the scripts and the test repo', default: '6952f1eee3db535ebf0f3e5004b4364dc8d35a33' }
+  push:
+    branches: [claude/release-core-launcher]
+    paths: ['.github/workflows/release-binaries-hard.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CORE_REPO: kiexpert/WKAppBot
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  hard:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Download the release run's win-x64 binaries and clone the core for scripts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          GITHUB_TOKEN_RUN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || '50309535097' }}
+          CORE_REF: ${{ inputs.core_ref || '6952f1eee3db535ebf0f3e5004b4364dc8d35a33' }}
+        run: |
+          set -euo pipefail
+          mkdir -p rel && GH_TOKEN="$GITHUB_TOKEN_RUN" gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n bin-win-x64 -D rel
+          ls -l rel | awk '{print $5, $9}'
+          mkdir -p corework && cd corework && bash ../.github/scripts/clone-core.sh 2>&1 | sed -E 's#x-access-token:[^@]*@#***@#g'
+      - name: Sizes and versions of the release binaries
+        shell: pwsh
+        run: |
+          Get-ChildItem rel | ForEach-Object { Write-Host ("{0}: {1:N0} bytes sha256 {2}" -f $_.Name, $_.Length, (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()) }
+      - name: Parity (daemon down, then up) on the release binaries
+        shell: pwsh
+        run: |
+          $root = $PWD.Path; Set-Location (Join-Path $root 'corework/core')
+          & (Join-Path $root '.github/scripts/launcher-git-parity.ps1') -Dir (Join-Path $root 'rel')
+          & (Join-Path $root '.github/scripts/launcher-git-parity.ps1') -Dir (Join-Path $root 'rel') -Eye
+      - name: Hard suite on the release binaries
+        shell: pwsh
+        timeout-minutes: 50
+        run: |
+          $root = $PWD.Path
+          & (Join-Path $root 'corework/core/.github/scripts/launcher-git-hard.ps1') -Dir (Join-Path $root 'rel') -RealRepo (Join-Path $root 'corework/core') -Scale 0.15 2>&1 | Tee-Object -FilePath (Join-Path $root 'hard.txt')
+          Get-Content (Join-Path $root 'hard.txt') | Select-String '^RESULT|^FAIL|^LAT|^PARITY' | ForEach-Object { $_.Line } | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        if: always()
+        with:
+          name: release-binaries-hard
+          path: hard.txt
+          if-no-files-found: ignore
