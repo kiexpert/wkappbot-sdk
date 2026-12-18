@@ -169,3 +169,5 @@
 # 1.0.27 re-gate: kih main a1cabb4d60b4165734243f5e88f427c82708cae3 (PR 830: the harness manifest ships judge/sector-silence.js; run 50176237973 refused the pack bake). Same approved version, comment only, pushed to start the gate now.
 # 1.1.0: kih main e452c147937f958df9a4bad01f75b1e4533f6437 (approval line from scripts/npm-approve-line.sh)
 1.1.0
+# 1.1.1: kih main d72a0ec855384955f9ada41dc4d784eaf5492191 (approval line from scripts/npm-approve-line.sh)
+1.1.1
