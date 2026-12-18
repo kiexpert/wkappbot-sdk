@@ -26,5 +26,12 @@
       "id": "private-key",
       "regex": "-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----"
     }
-  ]
+  ],
+  "pushOwner": {
+    "owner": "kiexpert",
+    "hosts": [
+      "github.com"
+    ]
+  },
+  "blockedPushBranches": []
 }
