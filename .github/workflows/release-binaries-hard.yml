@@ -2,7 +2,7 @@ name: release binaries hard
 
 # Owner order 2026-12-18 (spokesman 1218): run the git hard suite (parity + 32-way ...) on the binaries a platform-release run produced, eye up and down.
 # Input run_id = a Platform Release run on this repo; its bin-win-x64 artifact (wkappbot.exe + wkappbot-core.exe) is what is tested. The core is cloned only for the test scripts and a real repo.
-# round 2
+# round 3 (scripts from claude/hard-gitlink)
 on:
   workflow_dispatch:
     inputs:
@@ -36,7 +36,7 @@ jobs:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           GITHUB_TOKEN_RUN: ${{ github.token }}
           RUN_ID: ${{ inputs.run_id || '50309535097' }}
-          CORE_REF: ${{ inputs.core_ref || '6952f1eee3db535ebf0f3e5004b4364dc8d35a33' }}
+          CORE_REF: ${{ inputs.core_ref || 'claude/hard-gitlink' }}
         run: |
           set -euo pipefail
           mkdir -p rel && GH_TOKEN="$GITHUB_TOKEN_RUN" gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n bin-win-x64 -D rel
