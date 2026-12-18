@@ -451,7 +451,9 @@ class McpServer : Service() {
         val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, journalHeader) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
-        val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
+        val tool = if (parsed?.optString("method") == "tools/call") {
+            AiNotificationTools.canonicalName(parsed.optJSONObject("params")?.optString("name").orEmpty())
+        } else ""
         val playAction = Distribution.PLAY && tool.isNotEmpty() && Distribution.isAction(tool)
         if (playAction && !Distribution.beginAction()) {
             val busy = result(parsed!!.opt("id") ?: JSONObject.NULL, textResult("The Google Play build runs one action at a time; wait for the previous action to finish.", true))
@@ -487,7 +489,7 @@ class McpServer : Service() {
         return when (method) {
             "initialize" -> SessionRec({ runCatching { log.recordInit(caller, sid, params.optString("protocolVersion"), params.optJSONObject("clientInfo")) } }, {})
             else -> {
-                val name = params.optString("name")
+                val name = AiNotificationTools.canonicalName(params.optString("name"))
                 if (id == null) null
                 else {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
@@ -538,7 +540,7 @@ class McpServer : Service() {
                 ClientSessions.recordActivity(this, token)
                 ClientSessions.recordToolCall(token)
                 val params = req.optJSONObject("params") ?: JSONObject()
-                val name = params.optString("name")
+                val name = AiNotificationTools.canonicalName(params.optString("name"))
                 val args = params.optJSONObject("arguments") ?: JSONObject()
                 val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
                 lastToolCallAtMs = System.currentTimeMillis()

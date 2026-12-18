@@ -11,6 +11,16 @@ internal object AiNotificationTools {
     private const val RECEIVE = "ai_recv"
     private const val ACK = "ai_ack"
     private const val STATUS = "ai_status"
+
+    /** Inbound compatibility for existing clients; discovery continues to advertise only the short names. */
+    fun canonicalName(name: String): String = when (name) {
+        "ai_recipients" -> LIST
+        "ai_notification_send" -> SEND
+        "ai_notification_receive" -> RECEIVE
+        "ai_notification_ack" -> ACK
+        "ai_notification_status" -> STATUS
+        else -> name
+    }
     /** Optional long-poll argument of receive (same name as a11y_wait's). */
     private const val WAIT = "timeoutMs"
     /** Optional caller name (display, and the seat of a caller without a session header). */
