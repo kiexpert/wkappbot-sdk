@@ -222,6 +222,49 @@ object SafStore {
     }
     }
 
+    /** Device-local ZIP save. Never prompts for or creates a folder grant. */
+    internal fun saveGitHubArtifact(ctx: Context, request: GitHubArtifactSafSave.Query): JSONObject {
+        val tree = runCatching { liveTree(ctx, request.folder) }.getOrNull()
+            ?: return JSONObject().put("ok", false).put("error", "artifact_folder_grant_required")
+        val resolver = ctx.contentResolver
+        val parentId = DocumentsContract.getTreeDocumentId(tree)
+        val parent = DocumentsContract.buildDocumentUriUsingTree(tree, parentId)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId)
+        val folder = object : GitHubArtifactSafSave.Folder {
+            private fun document(id: String) = DocumentsContract.buildDocumentUriUsingTree(tree, id)
+
+            override fun children(): List<GitHubArtifactSafSave.Document> {
+                val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                return resolver.query(children, columns, null, null, null)?.use { cursor ->
+                    buildList {
+                        while (cursor.moveToNext()) {
+                            val id = cursor.getString(0) ?: throw java.io.IOException()
+                            val name = cursor.getString(1) ?: throw java.io.IOException()
+                            if (size >= 20_000) throw java.io.IOException()
+                            add(GitHubArtifactSafSave.Document(id, name))
+                        }
+                    }
+                } ?: throw java.io.IOException()
+            }
+
+            override fun createZip(name: String): String? {
+                val uri = DocumentsContract.createDocument(resolver, parent, "application/zip", name) ?: return null
+                if (uri.authority != tree.authority ||
+                    runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() != parentId) return null
+                return DocumentsContract.getDocumentId(uri)
+            }
+
+            override fun openWrite(id: String) = resolver.openOutputStream(document(id), "wt")
+            override fun openRead(id: String) = resolver.openInputStream(document(id))
+            override fun delete(id: String) = DocumentsContract.deleteDocument(resolver, document(id))
+        }
+        return GitHubArtifactSafSave.save(request, folder) {
+            // Try unauthenticated only. No new GitHub scope or credential flow is implied.
+            GitHubActionsArtifactDownload.call(request.artifact, ctx.cacheDir)
+        }
+    }
+
     private const val GRANT_CHANNEL_ID = "appbot_saf_grant"
     private const val GRANT_NOTIF_ID = 8766
 
