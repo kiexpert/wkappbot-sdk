@@ -674,11 +674,11 @@ partial class Program
             && args[1].ToLowerInvariant() is "read-pdf";
         // First-output guard: if Eye doesn't produce output within EyeCmdPipeClient.FirstOutputGuardMs (3 s, a hung-Eye detector), fall back to Core.
         // Applies to most commands -- prevents 30s+ stall when Eye is busy but Core can handle it.
-        // Excluded: slack (Eye owns WebSocket), ask/newchat (long-running, double-run risk),
+        // Excluded: ask (long-running, double-run risk),
         //           logcat/grep/grap (streaming, already excluded below), eye daemon (isEyeDaemon).
         // suggest/skill: also use guard -- Eye handles in-process when fast (~50ms),
         //                Core fallback if Eye is busy (>=100ms).
-        var isFirstOutputGuardCmd = cmd != "slack" && cmd != "ask" && cmd != "newchat";
+        var isFirstOutputGuardCmd = cmd != "ask";
         // eye tick / eye hotswap / eye homework: one-shot subcommands -- route through Eye pipe if running
         var eyeSubcmd = forwardArgs.Length > 1 ? forwardArgs[1].ToLowerInvariant() : "";
         var isEyeDaemon = cmd == "eye"
@@ -728,10 +728,7 @@ partial class Program
         // Route chat straight to Core so ProcessStartInfo with inherited stdio
         // points at the user's actual terminal. When invoked from a chat session,
         // the inherited session marker keeps descendants in worker/single-shot mode.
-        // newchat uses UIA + SendInput + MouseInput -- must not run in Eye process.
-        // Also a critical command that must work even when Eye is broken.
-        var isNewchat = string.Equals(cmd, "newchat", StringComparison.OrdinalIgnoreCase);
-        if (!quietFind && !onlyCore && !isEyeDaemon && !isSlowFileCmd && !isWorkerMode && !isHackWorker && !isSkillWrite && !isSudoRequest && !isChatCmd && !isNewchat
+        if (!quietFind && !onlyCore && !isEyeDaemon && !isSlowFileCmd && !isWorkerMode && !isHackWorker && !isSkillWrite && !isSudoRequest && !isChatCmd
             && !isFileMutation  // long/destructive writes (skill install/sync/..., file undo) still skip the Eye pipe
             && cmd != "logcat" && cmd != "grep" && cmd != "grap"
             && cmd != "help" && cmd != "--help" && cmd != "-h")
@@ -1457,7 +1454,7 @@ partial class Program
 
             // Project CLAUDE.md: create minimal stub if missing, or append skill search if absent
             const string skillSearchLine =
-                "wkappbot skill search cdp chrome windows a11y uia hangul ime whisper slack eye suggest gg workflow";
+                "wkappbot skill search cdp chrome windows a11y uia hangul ime whisper eye suggest gg workflow";
             var projMd = Path.Combine(Directory.GetCurrentDirectory(), "CLAUDE.md");
             if (!File.Exists(projMd))
             {

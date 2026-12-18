@@ -131,3 +131,19 @@ jobs:
           if ($cores -ne 0) { Write-Host "CASE slow-eye-zero-core-spawns FAIL ($cores)"; $fail++ } else { Write-Host "CASE slow-eye-zero-core-spawns PASS" }
           Write-Host "FAILS=$fail"
           exit $fail
+      - name: No slack / newchat verb left in the launcher
+        shell: pwsh
+        run: |
+          # Owner order 2026-12-18: slack and newchat are deleted verbs. The launcher source must name neither, and neither verb may reach the eye pipe.
+          $ErrorActionPreference = 'Continue'
+          $fail = 0
+          $hits = Get-ChildItem csharp/src/WKAppBot.Launcher -Recurse -Include *.cs,*.csproj | Where-Object { $_.FullName -notmatch '[\\/]\.bak[\\/]' } | Select-String -Pattern 'slack|newchat' -CaseSensitive:$false
+          if ($hits) { $hits | ForEach-Object { Write-Host "HIT $($_.Path):$($_.LineNumber): $($_.Line.Trim())" }; Write-Host "CASE no-slack-newchat-in-launcher-source FAIL"; $fail++ } else { Write-Host "CASE no-slack-newchat-in-launcher-source PASS" }
+          $w = "$PWD\bin\wkappbot.exe"
+          foreach ($v in 'slack', 'newchat') {
+            $o = & $w $v 2>&1 | Out-String
+            Write-Host "INFO $v -> $(($o -split "`n" | Select-Object -First 3) -join ' | ')"
+            if ($o -match '\[PIPE\] route=eye') { Write-Host "CASE $v-not-routed-through-eye FAIL"; $fail++ } else { Write-Host "CASE $v-not-routed-through-eye PASS" }
+          }
+          Write-Host "FAILS=$fail"
+          exit $fail
