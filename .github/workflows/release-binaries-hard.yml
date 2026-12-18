@@ -2,7 +2,7 @@ name: release binaries hard
 
 # Owner order 2026-12-18 (spokesman 1218): run the git hard suite (parity + 32-way ...) on the binaries a platform-release run produced, eye up and down.
 # Input run_id = a Platform Release run on this repo; its bin-win-x64 artifact (wkappbot.exe + wkappbot-core.exe) is what is tested. The core is cloned only for the test scripts and a real repo.
-# round 4 (recovery bound)
+# round 5 (summary step fix)
 on:
   workflow_dispatch:
     inputs:
@@ -57,8 +57,11 @@ jobs:
         timeout-minutes: 50
         run: |
           $root = $PWD.Path
-          & (Join-Path $root 'corework/core/.github/scripts/launcher-git-hard.ps1') -Dir (Join-Path $root 'rel') -RealRepo (Join-Path $root 'corework/core') -Scale 0.15 2>&1 | Tee-Object -FilePath (Join-Path $root 'hard.txt')
-          Get-Content (Join-Path $root 'hard.txt') | Select-String '^RESULT|^FAIL|^LAT|^PARITY' | ForEach-Object { $_.Line } | Add-Content $env:GITHUB_STEP_SUMMARY
+          $lines = & (Join-Path $root 'corework/core/.github/scripts/launcher-git-hard.ps1') -Dir (Join-Path $root 'rel') -RealRepo (Join-Path $root 'corework/core') -Scale 0.15 2>&1 | Tee-Object -Variable hardOut | ForEach-Object { Write-Host "$_" }
+          $rc = $LASTEXITCODE
+          $hardOut | Set-Content (Join-Path $root 'hard.txt')
+          $hardOut | Select-String '^RESULT|^FAIL|^LAT|^PARITY' | ForEach-Object { $_.Line } | Add-Content $env:GITHUB_STEP_SUMMARY
+          exit $rc
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         if: always()
         with:
