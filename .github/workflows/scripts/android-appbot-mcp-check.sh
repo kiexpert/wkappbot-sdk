@@ -171,7 +171,17 @@ try:
         if rid: ids[rid] = n
     t = ids.get("home_advanced_toggle")
     if t is not None:
-        state = "open_visible" if "접기" in (t.get("text") or "") else "closed"
+        # The row can be scrolled partly or wholly under the header: its node is still in the dump, but a tap at its centre lands on the header
+        # (the red run: toggle [42,191][1038,243] over a list that starts at y=422). Compare it with the scroll container's top edge.
+        import re
+        top = 0
+        for n in ET.parse("ui.xml").iter("node"):
+            if n.get("scrollable") == "true":
+                top = max(top, int(re.findall(r"\d+", n.get("bounds"))[1]))
+        cy = (lambda b: (b[1] + b[3]) // 2)([int(x) for x in re.findall(r"\d+", t.get("bounds"))])
+        clipped = cy < top + 10
+        base = "open_visible" if "접기" in (t.get("text") or "") else "closed"
+        state = base + ("_clipped" if clipped else "")
     elif EXPANDED_ONLY & set(ids):
         state = "open_hidden"
 except Exception:
@@ -186,7 +196,8 @@ settings_open() {
     st="$(advanced_state)"
     echo "settings_open step $i: state=$st" >&2
     case "$st" in
-      open_visible|open_hidden) return 0 ;;
+      open_visible|open_clipped|open_hidden) return 0 ;;
+      closed_clipped) adb shell input swipe 540 900 540 1500 300; sleep 1 ;;   # bring the row out from under the header first
       closed) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
       *) if [ "$i" -le 4 ]; then adb shell input swipe 540 1700 540 700 300; else scroll_home_top; fi; sleep 1 ;;
     esac
@@ -199,7 +210,7 @@ settings_close() {
   for i in $(seq 1 16); do
     st="$(advanced_state)"
     case "$st" in
-      closed) return 0 ;;
+      closed|closed_clipped) return 0 ;;
       open_visible) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
       *) adb shell input swipe 540 600 540 1800 200; sleep 1 ;;
     esac

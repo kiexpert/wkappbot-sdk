@@ -138,7 +138,14 @@ try:
         if rid: ids[rid] = n
     t = ids.get("home_advanced_toggle")
     if t is not None:
-        state = "open_visible" if "접기" in (t.get("text") or "") else "closed"
+        import re
+        top = 0
+        for n in ET.parse("ui.xml").iter("node"):
+            if n.get("scrollable") == "true":
+                top = max(top, int(re.findall(r"\d+", n.get("bounds"))[1]))
+        cy = (lambda b: (b[1] + b[3]) // 2)([int(x) for x in re.findall(r"\d+", t.get("bounds"))])
+        base = "open_visible" if "접기" in (t.get("text") or "") else "closed"
+        state = base + ("_clipped" if cy < top + 10 else "")
     elif EXPANDED_ONLY & set(ids):
         state = "open_hidden"
 except Exception:
@@ -151,7 +158,8 @@ PY
     st="$(advanced_state)"
     echo "expand step $i: state=$st"
     case "$st" in
-      open_visible|open_hidden) EXPANDED=1; break ;;
+      open_visible|open_clipped|open_hidden) EXPANDED=1; break ;;
+      closed_clipped) adb shell input swipe 180 260 180 560 300; sleep 1 ;;
       closed) tap_by_resid_required "home_advanced_toggle"; sleep 1 ;;
       *) if [ "$i" -le 10 ]; then adb shell input swipe 180 260 180 560 300; else adb shell input swipe 180 560 180 260 300; fi; sleep 1 ;;
     esac
