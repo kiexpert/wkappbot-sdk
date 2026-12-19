@@ -53,10 +53,11 @@ class PendingCodeFlows(private val clock: () -> Long = System::currentTimeMillis
 
     /** Blocks until the flow's code arrives or [timeoutMs] passes; returns the code or null. Consumes the flow either way. */
     fun await(flow: Flow, timeoutMs: Long): String? {
-        val deadline = clock() + timeoutMs.coerceIn(0, WINDOW_MS)
+        // Real elapsed time, not the injectable expiry clock: a waiter must always end.
+        val deadline = System.nanoTime() + timeoutMs.coerceIn(0, WINDOW_MS) * 1_000_000L
         synchronized(flow.lock) {
             while (flow.code == null) {
-                val left = deadline - clock()
+                val left = (deadline - System.nanoTime()) / 1_000_000L
                 if (left <= 0) break
                 flow.lock.wait(minOf(left, 500))
             }
