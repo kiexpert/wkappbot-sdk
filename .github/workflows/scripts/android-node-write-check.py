@@ -26,9 +26,22 @@ def content(result):
     return json.loads(result["content"][0]["text"])
 
 
+class WindowNotReady(ValueError):
+    pass
+
+
 def find(desc):
-    return [n for n in content(call("a11y_find", {"query": desc}))
-            if n["desc"] == desc and n["editable"]]
+    result = call("a11y_find", {"query": desc})
+    try:
+        nodes = content(result)
+    except (KeyError, IndexError, TypeError, ValueError) as error:
+        first = next(iter(result.get("content", [])), {}).get("text")
+        if result.get("isError") is True and first == "No active accessibility window. Open the target app on the device and try again.":
+            raise WindowNotReady("a11y_find: transient no active accessibility window") from error
+        # Keep arbitrary MCP output out of release logs; report only the failure shape.
+        raise AssertionError(f"a11y_find: invalid JSON reply (isError={result.get('isError')}, text={type(first).__name__})") from error
+    assert isinstance(nodes, list), f"a11y_find: expected a node list, got {type(nodes).__name__}"
+    return [n for n in nodes if n["desc"] == desc and n["editable"]]
 
 
 def expect_readback(desc, expected):
@@ -36,7 +49,13 @@ def expect_readback(desc, expected):
     # Give accessibility events time to invalidate it; never repeat the write.
     deadline = time.monotonic() + 3
     while True:
-        actual = [n["text"] for n in find(desc)]
+        try:
+            actual = [n["text"] for n in find(desc)]
+        except WindowNotReady as error:
+            if time.monotonic() >= deadline:
+                raise AssertionError(f"{desc}: no active window before readback deadline") from error
+            time.sleep(0.1)
+            continue  # Only the read repeats; the preceding write is never repeated.
         if actual == [expected]:
             return
         if time.monotonic() >= deadline:

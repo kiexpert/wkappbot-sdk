@@ -37,6 +37,10 @@ adb wait-for-device
 source "$(dirname "$0")/android-appbot-anr-guard.sh"
 anr_guard_settle
 adb install -r "$APK"
+# Prevent a public-channel core from racing the bundled-A proof in this debug emulator.
+# Explicit signed core_check calls still use the localhost fixture and real verification.
+adb shell run-as "$PKG" mkdir -p files
+adb shell run-as "$PKG" touch files/qa-offline-core-start
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 
 tap_by_resid() {
@@ -193,7 +197,9 @@ check_cli_version() {
   }
 }
 CORE_STATUS_A="$(mcp_tool core_status '{}')"
-CORE_A_VER="$(printf '%s' "$CORE_STATUS_A" | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
+CORE_A_VER="$(adb shell dumpsys package "$PKG" | tr -d '\r' | sed -n 's/^[[:space:]]*versionName=//p' | head -1)"
+[ -n "$CORE_A_VER" ] || { echo "FAIL: no installed APK versionName for bundled core proof"; exit 1; }
+CORE_EXPECTED_VERSION="$CORE_A_VER" python3 -c 'import json,os,sys; d=json.load(sys.stdin); assert d["coreVersion"]==os.environ["CORE_EXPECTED_VERSION"] and d["coreOrigin"]=="bundled", d' <<< "$CORE_STATUS_A"
 # The bundled core's version is stamped by android-core-version.sh (desktop base.patch.run), so it moves: the channel versions of this
 # test are relative to it. B..F = A+1..A+5; the stamp must never be the old fixed 1.0.0.
 [ "$CORE_A_VER" != "1.0.0" ] || { echo "FAIL: the bundled core still reports the unstamped version 1.0.0"; exit 1; }

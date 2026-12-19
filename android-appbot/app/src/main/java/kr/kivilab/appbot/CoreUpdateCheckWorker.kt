@@ -13,7 +13,7 @@ import androidx.work.WorkerParameters
  */
 class CoreUpdateCheckWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
     override fun doWork(): ListenableWorker.Result {
-        CoreHost.checkNow(applicationContext, null, null)
+        if (CoreHost.automaticCheckEnabled(applicationContext)) CoreHost.checkNow(applicationContext, null, null)
         return ListenableWorker.Result.success()
     }
 }

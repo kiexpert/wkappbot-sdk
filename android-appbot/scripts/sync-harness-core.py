@@ -43,7 +43,8 @@ gen_new = generated_source()
 core = core_path.read_text(encoding="utf-8")
 # (module file stem, JS variable, exported name, version constant)
 MODULES = [("harness-core", "harnessCore", "decide", "HARNESS_CORE_VERSION"), ("budget-core", "budgetCore", "budget", "BUDGET_CORE_VERSION"),
-           ("harness-rules.gen", "harnessRulesGen", "GENERATED_RULES", "GENERATED_FROM"), ("harness-review", "harnessReview", "review", "HARNESS_REVIEW_VERSION")]
+           ("harness-rules.gen", "harnessRulesGen", "GENERATED_RULES", "GENERATED_FROM"), ("harness-review", "harnessReview", "review", "HARNESS_REVIEW_VERSION"),
+           ("harness-trail", "harnessTrail", "gate", "HARNESS_TRAIL_VERSION")]
 IMPORT_RULES = re.compile(r"^import \{ GENERATED_RULES \} from \"\./harness-rules\.gen\.js\";$", re.M)
 anchor = "var core = {"
 for stem, var, fn, ver in MODULES:

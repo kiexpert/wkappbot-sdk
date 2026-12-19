@@ -41,6 +41,10 @@ adb wait-for-device
 source "$(dirname "$0")/android-appbot-anr-guard.sh"
 anr_guard_settle
 adb install -r "$APK"
+# Prevent a public-channel core from racing the bundled-A proof in this debug emulator.
+# Explicit signed core_check calls still use the localhost fixture and real verification.
+adb shell run-as "$PKG" mkdir -p files
+adb shell run-as "$PKG" touch files/qa-offline-core-start
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS || true
 
 # Exec smoke test: the bundled cloudflared for THIS runner's ABI (x86_64) must actually run,
@@ -1158,6 +1162,70 @@ printf '%s' "$FORGED" | grep -q '"code":-32001' || { echo "FAIL: not-found body 
 printf '%s' "$FORGED" | grep -q 'harness' && { echo "FAIL: a forged id reached the harness gate"; exit 1; }
 echo "PASS: MCP session ids are server-minted at initialize, a client id on initialize is ignored, forged/malformed/cross-caller ids all get the same 404 before the harness, no header stays legacy"
 
+# The signed core must consume the completed result in the post-call review,
+# not merely advance the cursor on the next request. Use disposable QA sessions only.
+APPBOT_REVIEW_QA_TOKEN="$TOKEN" python3 - "$PKG" "$URL" "$SID1" "$SID2" <<'PYPOSTREVIEW'
+import json
+import os
+import subprocess
+import sys
+import urllib.request
+
+pkg, url, sid_a, sid_b = sys.argv[1:]
+token = os.environ.pop("APPBOT_REVIEW_QA_TOKEN")
+
+def adb(*args):
+    return subprocess.check_output(["adb", "exec-out", "run-as", pkg, *args])
+
+def files(pattern):
+    return adb("find", "files/sessions", "-type", "f", "-name", pattern).decode().splitlines()
+
+def states():
+    return {name: adb("cat", name) for name in files("*.review.json")}
+
+def status(call_id, session=None):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if session:
+        headers["Mcp-Session-Id"] = session
+    body = {"jsonrpc": "2.0", "id": call_id, "method": "tools/call",
+            "params": {"name": "core_status", "arguments": {}}}
+    with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), headers), timeout=15) as r:
+        result = json.load(r)["result"]
+    assert result["isError"] is False
+    assert json.loads(result["content"][0]["text"])["coreVersion"]
+
+def result_end(raw, call_id):
+    end = 0
+    for line in raw.splitlines(keepends=True):
+        end += len(line)
+        row = json.loads(line)
+        if any(c.get("type") == "tool_result" and c.get("tool_use_id") == call_id
+               for c in row.get("message", {}).get("content", [])):
+            return end
+    return None
+
+def prove_post(call_id, sid, before):
+    status(call_id, sid)
+    after = states()
+    new = after.keys() - before.keys()
+    assert len(new) == 1, (call_id, "expected one new review state", len(new))
+    assert all(after[name] == data for name, data in before.items()), (call_id, "other review state changed")
+    name, = new
+    raw = adb("cat", name.removesuffix(".review.json") + ".jsonl")
+    end = result_end(raw, call_id)
+    assert end is not None, (call_id, "matching tool_result not recorded")
+    cursor = json.loads(after[name])["cursors"]["appbot-session"]
+    assert cursor == {"segment": 1, "offset": end}, (call_id, cursor, end)
+    return after
+
+before = states()
+a = prove_post("qa-post-review-a", sid_a, before)
+b = prove_post("qa-post-review-b", sid_b, a)
+status("qa-post-review-legacy")
+assert states() == b, "legacy no-header call created or changed a review cursor"
+print("PASS: real post-call review reads each verified session through its tool_result; legacy creates no cursor")
+PYPOSTREVIEW
+
 # Three independent MCP sessions, using the same AppBot credential and no WkSig pairing.
 APPBOT_TEST_LOCAL_TOKEN="$TOKEN" APPBOT_TEST_BROWSER_ACTIVITY="$PKG/$NS.MainActivity" python3 android-appbot/scripts/local-ai-smoke.py
 
@@ -2136,7 +2204,9 @@ CORE_SRV_PID=$!
 sleep 2
 
 CORE_STATUS_A="$(mcp_tool core_status '{}')"
-CORE_A_VER="$(printf '%s' "$CORE_STATUS_A" | python3 -c 'import json,sys; print(json.load(sys.stdin)["coreVersion"])')"
+CORE_A_VER="$(adb shell dumpsys package "$PKG" | tr -d '\r' | sed -n 's/^[[:space:]]*versionName=//p' | head -1)"
+[ -n "$CORE_A_VER" ] || { echo "FAIL: no installed APK versionName for bundled core proof"; exit 1; }
+CORE_EXPECTED_VERSION="$CORE_A_VER" python3 -c 'import json,os,sys; d=json.load(sys.stdin); assert d["coreVersion"]==os.environ["CORE_EXPECTED_VERSION"] and d["coreOrigin"]=="bundled", d' <<< "$CORE_STATUS_A"
 # The bundled core's version is stamped from the git history (1.0.N, android-core-version.sh), so it moves: the channel versions of this
 # test are relative to it. B..F = A+1..A+5; the stamp must never be the old fixed 1.0.0.
 [ "$CORE_A_VER" != "1.0.0" ] || { echo "FAIL: the bundled core still reports the unstamped version 1.0.0"; exit 1; }
