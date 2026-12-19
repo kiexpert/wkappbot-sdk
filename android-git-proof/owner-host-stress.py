@@ -94,6 +94,8 @@ def main():
                         path = line[3:].strip().strip('"')
                         if path.endswith("/"):
                             continue  # a new directory is listed with its trailing slash while its first file is untracked
+                        if path.rsplit("/", 1)[-1] == ".wk-appbot-edit-tmp":
+                            continue  # the app's own in-flight atomic-write temp, visible for an instant between create and rename
                         if path not in allowed:
                             poll["foreign"].append(line)
                     time.sleep(0.01)

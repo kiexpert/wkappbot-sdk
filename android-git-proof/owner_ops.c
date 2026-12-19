@@ -154,6 +154,12 @@ static int edit(git_repository *repo, const char *file, const char *value, const
         value = output;
     }
     tmp = openat(dirfd, temp, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0600);
+    if (tmp < 0 && errno == EEXIST) {
+        /* A process killed between create and rename leaves this fixed-name temp behind, and O_EXCL would then refuse every later write in this
+         * directory for good. The name is ours alone: drop the stale entry (a symlink is unlinked, never followed) and retry once. */
+        if (unlinkat(dirfd, temp, 0)) goto end;
+        tmp = openat(dirfd, temp, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0600);
+    }
     if (tmp < 0) goto end;
     have_temp = 1;
     if ((old >= 0 && (st.st_mode & S_IXUSR) && fchmod(tmp, 0700)) ||
