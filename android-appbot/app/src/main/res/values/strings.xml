@@ -117,6 +117,8 @@
     <string name="eye_overlay_stop">중지</string>
     <string name="settings_update_reinstall_button">최신 버전 다시 설치</string>
     <string name="browser_done">완료 · 백그라운드로 돌아가기</string>
+    <string name="browser_private_login">보호된 로그인</string>
+    <string name="browser_private_banner">사이트에서 직접 로그인해 주세요. 끝났으면 완료를 눌러 앱봇에 돌려주세요.</string>
     <string name="browser_banner">AppBot이 도움을 요청해요: %1$s</string>
     <string name="checklist_item6_label">6단계: 다른 앱 위에 표시 허용</string>
     <string name="checklist_item6_hint">업데이트 뒤 앱이 알림 없이 스스로 다시 열리려면 필요해요.</string>

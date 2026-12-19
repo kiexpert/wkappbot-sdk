@@ -38,7 +38,7 @@ class McpServer : Service() {
 
         val TOOLS = listOf(
             "wkappbot_cli", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "global_action", "open_portal", "ime_type", "ime_key", AccessibilityImeStatus.NAME,
-            "browser_open", "browser_eval", "browser_screenshot", "browser_type", "browser_click", "browser_need_human"
+            "browser_open", "browser_eval", "browser_screenshot", "browser_type", "browser_click", "browser_need_human", BrowserTools.HANDOFF_STATUS
         )
 
         @Volatile
@@ -608,7 +608,7 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status" || name == BrowserTools.HANDOFF_STATUS)
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status"))
@@ -953,7 +953,7 @@ class McpServer : Service() {
         if (name == "a11y_type" && !a.has("ref") && NodeTextWrite.parse(a) != null) return guardedNodeWrite(a)
 
         // Host-owned tools first: the core answers "unknown tool" for names it does not know.
-        BrowserTools.call(applicationContext, name, a, controlReturn)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        BrowserTools.call(applicationContext, name, a, controlReturn, callerKey)?.let { return textResult(it, it.contains("\"ok\":false")) }
         KakaoTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         // app_list / app_launch / intent and speak are host tools the signed core does not know: they must answer before it does.
         AppLaunchTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
@@ -978,7 +978,7 @@ class McpServer : Service() {
             }
             // Verbs only the host can run (WebView, accessibility node) must not be shadowed by the core's own wkappbot_cli.
             when (argv.getOrNull(0)?.lowercase()) {
-                "browser" -> return BrowserTools.cli(applicationContext, argv, controlReturn).let { textResult(it, it.contains("\"ok\":false")) }
+                "browser" -> return BrowserTools.cli(applicationContext, argv, controlReturn, callerKey).let { textResult(it, it.contains("\"ok\":false")) }
                 // exec bash -c "<cmd>" (harness-gated above) and exec <package|label>: host-run, the core answers "unsupported command" for exec
                 "exec" -> return execCli(argv)
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
@@ -994,7 +994,7 @@ class McpServer : Service() {
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli" && argvOf(a.opt("args")).getOrNull(0)?.lowercase() == "browser")
-            return BrowserTools.cli(applicationContext, argvOf(a.opt("args")), controlReturn).let { textResult(it, it.contains("\"ok\":false")) }
+            return BrowserTools.cli(applicationContext, argvOf(a.opt("args")), controlReturn, callerKey).let { textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))

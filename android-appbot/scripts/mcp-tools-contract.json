@@ -32,6 +32,7 @@
   "app_settings_set",
   "browser_click",
   "browser_eval",
+  "browser_handoff_status",
   "browser_need_human",
   "browser_open",
   "browser_screenshot",

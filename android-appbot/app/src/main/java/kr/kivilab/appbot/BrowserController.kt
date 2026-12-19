@@ -7,6 +7,10 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import kr.kivilab.appbot.BrowserHandoffProgress.Stage
 import android.util.Base64
 import android.view.View
 import android.webkit.CookieManager
@@ -35,6 +39,7 @@ object BrowserController {
     @Volatile private var loadLatch: CountDownLatch? = null
     @Volatile private var loadError: String? = null
     private val ownership = BrowserOwnership()
+    private val handoff = BrowserHandoffProgress(SystemClock::elapsedRealtime)
     internal data class ExtraTab(val id: Int, val label: String)
     private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long)
     private val extra = linkedMapOf<Int, ExtraPage>()
@@ -68,12 +73,24 @@ object BrowserController {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+                handoff.record(Stage.NAVIGATION_STARTED)
+            }
             override fun onPageFinished(v: WebView, url: String) {
                 CookieManager.getInstance().flush()
+                handoff.record(Stage.PAGE_READY)
                 loadLatch?.countDown()
             }
             override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
-                if (req.isForMainFrame) { loadError = "${e.errorCode} ${e.description}"; loadLatch?.countDown() }
+                if (req.isForMainFrame) {
+                    handoff.record(Stage.NAVIGATION_FAILED)
+                    loadError = "${e.errorCode} ${e.description}"
+                    loadLatch?.countDown()
+                }
+            }
+
+            override fun onReceivedHttpError(v: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame) handoff.record(Stage.NAVIGATION_FAILED)
             }
         }
         w.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
@@ -224,7 +241,9 @@ object BrowserController {
         }
         val finished = latch.await(45, TimeUnit.SECONDS)
         val r = JSONObject().put("url", url).put("finished", finished)
-        loadError?.let { return r.put("error", it) }
+            .put("authenticationVerified", false)
+        loadError?.let { return r.put("error", it).put("navigationState", "navigation_failed") }
+        r.put("navigationState", if (finished) "load_finished" else "load_timed_out")
         // Navigation Timing L2 carries the main document's HTTP status (Chromium 109+).
         r.put("status", evalRaw(ctx, "(performance.getEntriesByType('navigation')[0]||{}).responseStatus||0").toIntOrNull() ?: 0)
         r.put("title", JSONObject("{\"t\":${evalRaw(ctx, "document.title")}}").optString("t"))
@@ -258,6 +277,33 @@ object BrowserController {
         val bos = ByteArrayOutputStream(); bmp.compress(Bitmap.CompressFormat.PNG, 90, bos)
         Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP)
     }
+
+    /** HTTPS sign-in stays owner-controlled across app switches until the owner returns/cancels. */
+    fun protectedLogin(ctx: Context, caller: String): JSONObject = onMain {
+        requireAgentControl()
+        val url = view(ctx).url.orEmpty()
+        val origin = runCatching { java.net.URI(url) }.getOrNull()
+        require(origin?.scheme == "https" && !origin.host.isNullOrEmpty() && origin.userInfo == null) {
+            "Open the intended HTTPS sign-in page before requesting protected login."
+        }
+        val token = handoff.begin(caller)
+        try {
+            needHuman(ctx, ctx.getString(R.string.browser_private_login), touchToTakeover = false)
+        } catch (e: Exception) {
+            handoff.record(Stage.CANCELLED)
+            throw e
+        }
+        JSONObject().put("handoffToken", token).put("statusTool", "browser_handoff_status")
+            .put("state", "requested").put("authenticationVerified", false)
+    }
+
+    fun protectedLoginStatus(caller: String, token: String, after: Int): JSONObject? =
+        onMain { handoff.status(caller, token, after) }
+
+    internal fun privateLoginActive(): Boolean = onMain { handoff.active }
+
+    internal fun browserVisible() = onMain { handoff.record(Stage.VISIBLE) }
+    internal fun browserOwnerInteracting() = onMain { handoff.record(Stage.OWNER_INTERACTING) }
 
     /** Pop the browser to the foreground for a login / captcha / SMS step the owner does himself. */
     fun needHuman(ctx: Context, reason: String, touchToTakeover: Boolean = false): String = onMain {
@@ -294,7 +340,9 @@ object BrowserController {
         }
     }
 
-    fun humanDone(notify: Boolean = true) = onMain {
-        if (ownership.resumeAgent(notify)) updateDebugging()
+    fun humanDone(notify: Boolean = true, completed: Boolean = true) = onMain {
+        handoff.record(if (completed && notify) Stage.OWNER_RETURNED else Stage.CANCELLED)
+        CookieManager.getInstance().flush()
+        if (ownership.resumeAgent(notify && completed)) updateDebugging()
     }
 }
