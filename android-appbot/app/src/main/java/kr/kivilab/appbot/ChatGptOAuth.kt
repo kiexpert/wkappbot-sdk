@@ -285,41 +285,11 @@ This connection allows screen reading, taps and text input. Only approve your ow
     @Synchronized internal fun <T> withPairing(ctx: Context, token: String, base: String, block: (AiPairing) -> T): T? =
         observePairing(ctx, token, base, false, block)
 
-    /**
-     * A client the owner already granted tools to (valid access token, scope appbot:control, minted after the owner's OAuth consent)
-     * gets its pairing here, at its first use, so ai_recv and the inbox work with no second step. The OAuth consent IS the approval:
-     * recorded as approvedBy "oauth-consent" with the OAuth client name. A token that is not valid never gets one.
-     */
-    @Synchronized private fun adoptPairing(ctx: Context, token: String, base: String): JSONObject? {
-        if (!Regex("^[0-9a-f]{64}$").matches(token)) return null
-        val given = hash(token)
-        val tokens = live(ctx, TOKENS)
-        for (i in 0 until tokens.length()) {
-            val t = tokens.optJSONObject(i) ?: continue
-            if (!resourceAllowed(t.optString("resource"), base) || !holdsAccess(t, given)) continue
-            if (!OAuthAutoPair.adopt(t, client(ctx, t.optString("client_id"))?.optString("client_name"))) return t
-            put(ctx, TOKENS, tokens)
-            return t
-        }
-        return null
-    }
-
-    private fun holdsAccess(t: JSONObject, given: String): Boolean {
-        if (t.optLong("access_expires") > now() && eq(given, t.optString("access_hash"))) return true
-        val list = t.optJSONArray("accesses") ?: return false
-        for (j in 0 until list.length()) {
-            val a = list.optJSONObject(j) ?: continue
-            if (a.optLong("exp") > now() && eq(given, a.optString("h"))) return true
-        }
-        return false
-    }
-
     @Synchronized internal fun <T> observePairing(
         ctx: Context, token: String, base: String, toolCall: Boolean, block: (AiPairing) -> T,
     ): T? {
-        val entry = accessEntry(ctx, token, base)?.let { if (it.optString("pairing_id").let(AiPairing::validId)) it else adoptPairing(ctx, token, base) ?: it }
-            ?: return null
-        val pairingId = entry.optString("pairing_id").takeIf(AiPairing::validId)
+        val entry = accessEntry(ctx, token, base) ?: return null
+        val pairingId = OAuthNotificationConsent.explicitPairingId(entry)
         if (toolCall) {
             // Stable across MCP sessions and access refresh; never retain or return a bearer.
             entry.optString("refresh_hash").takeIf { it.isNotBlank() }?.let {
