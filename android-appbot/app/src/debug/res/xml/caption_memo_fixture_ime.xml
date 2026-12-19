@@ -1,0 +1,3 @@
+<input-method xmlns:android="http://schemas.android.com/apk/res/android">
+    <subtype android:imeSubtypeLocale="ko" android:imeSubtypeMode="keyboard" />
+</input-method>

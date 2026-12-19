@@ -31,5 +31,14 @@
         <activity
             android:name=".DebugNodeWriteFixtureActivity"
             android:exported="true" />
+        <activity android:name="kr.kivilab.appbot.CaptionMemoFixtureActivity"
+            android:exported="false" android:label="Synthetic test memo" android:windowSoftInputMode="adjustResize" />
+        <service android:name="kr.kivilab.appbot.CaptionMemoFixtureIme" android:exported="true"
+            android:label="Memo edit synthetic fixture keyboard" android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/caption_memo_fixture_ime" />
+        </service>
     </application>
+    <instrumentation android:name="kr.kivilab.appbot.CaptionMemoFixtureInstrumentation"
+        android:targetPackage="${applicationId}" />
 </manifest>
