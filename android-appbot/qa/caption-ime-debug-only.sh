@@ -2,7 +2,7 @@
 set -euo pipefail
 apk=android-appbot/app/build/outputs/apk/debug/app-debug.apk
 test -f "$apk"
-pkg=kr.kivilab.appbot
+pkg=kr.kivilab.appbot.debug
 ime=$pkg/kr.kivilab.appbot.CaptionFixtureIme
 adb install "$apk"
 adb shell input keyevent 82
