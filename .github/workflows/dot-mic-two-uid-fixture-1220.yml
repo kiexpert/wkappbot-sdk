@@ -26,7 +26,17 @@ jobs:
           test ! -e /dev/snd
           test ! -S "${XDG_RUNTIME_DIR:-/run/user/$UID}/pulse/native"
           test ! -S "${XDG_RUNTIME_DIR:-/run/user/$UID}/pipewire-0"
-          sdkmanager "platforms;android-34"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK root is absent}}"
+          if [ ! -f "$SDK_ROOT/platforms/android-34/android.jar" ]; then
+            SDKM=""
+            for c in "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager "$SDK_ROOT/tools/bin/sdkmanager"; do
+              if [ -x "$c" ]; then SDKM="$c"; break; fi
+            done
+            [ -n "$SDKM" ] || SDKM="$(command -v sdkmanager || true)"
+            test -x "$SDKM"
+            "$SDKM" "platforms;android-34"
+          fi
+          test -f "$SDK_ROOT/platforms/android-34/android.jar"
           gradle --no-daemon -p qa/mic-two-uid :app:assembleEndpointADebug :app:assembleEndpointBDebug
       - name: Enable standard emulator virtualization
         run: |
