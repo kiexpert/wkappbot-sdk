@@ -2,9 +2,15 @@ package kr.kivilab.appbot.jvmhost
 
 import kr.kivilab.appbot.ClientRegistry
 import kr.kivilab.appbot.HarnessVerdict
+import kr.kivilab.appbot.McpBackend
+import kr.kivilab.appbot.McpDispatcher
 import kr.kivilab.appbot.McpGateStage
 import kr.kivilab.appbot.McpSessionIds
 import kr.kivilab.appbot.McpSessionRecorder
+import kr.kivilab.appbot.AiNotificationCore
+import kr.kivilab.appbot.AiPairing
+import kr.kivilab.appbot.LocalAiTools
+import kr.kivilab.appbot.PairingResolver
 import kr.kivilab.appbot.SessionLog
 import kr.kivilab.appbot.SessionTools
 import kr.kivilab.appbot.TokenStore
@@ -19,12 +25,13 @@ import java.net.Socket
 import kotlin.concurrent.thread
 
 /**
- * HTTP 127.0.0.1 /mcp in front of the phone's real server-side code: ClientRegistry (named tokens, live sessions, the locks), McpSessionIds,
- * McpGateStage, McpSessionRecorder + SessionLog (the redacted JSONL transcripts) and SessionTools (session_list/read/export). Android-only verbs
- * answer from a fixture tree. The harness judge is "allow" here (its rules live in the signed JS core, not in this host).
+ * HTTP 127.0.0.1 /mcp in front of the phone's real dispatch: the SAME McpDispatcher the phone's McpServer runs, with ClientRegistry (named tokens, live
+ * sessions, the locks), McpSessionIds, McpSessionRecorder + SessionLog, SessionTools, AiNotificationCore (the AI mailbox tools and the inbox), background
+ * tasks, agent dispatch and LocalAiTools. Only [HostBackend] differs from the phone: the Android verbs answer from a fixture tree, code_wait reports that
+ * Notification access is not available, and the harness judge is allow-only (its rules live in the signed JS core).
  * Usage: HostMainKt <port> (token from env HOST_TOKEN, session files under env HOST_SESSIONS_DIR); prints "READY <port>".
  */
-private const val VERBS_READ = "a11y_tree,a11y_find,a11y_snapshot,a11y_windows,core_status,ai_list"
+private const val VERBS_READ = "a11y_tree,a11y_find,a11y_snapshot,a11y_windows,core_status,apk_update_check"
 private val FIXTURE_TREE = "Settings\n  [button] Wi-Fi (ref=n1)\n  [button] Bluetooth (ref=n2)\n  [switch] Airplane mode (ref=n3)"
 
 private class MemStore : TokenStore {
@@ -34,60 +41,53 @@ private class MemStore : TokenStore {
     override fun write(json: String): Boolean { this.json = json; return true }
 }
 
-private fun tools(): JSONArray {
-    val names = VERBS_READ.split(',') + listOf("a11y_click", "a11y_type", "app_launch", "speak", "intent", "wkappbot_cli") + SessionTools.NAMES
-    return JSONArray().also { arr -> names.forEach { arr.put(JSONObject().put("name", it).put("description", "fixture $it").put("inputSchema", JSONObject().put("type", "object"))) } }
+@Suppress("OVERRIDE_DEPRECATION")
+private class HostBackend(private val sessionsRoot: File, private val briefs: File, private val notify: () -> AiNotificationCore) : McpBackend {
+    override val debuggable = true
+    override fun gateBypassed() = false
+    override fun serverVersion() = "jvmhost"
+    override fun toolList(): JSONArray {
+        val names = VERBS_READ.split(',') + listOf("a11y_click", "a11y_type", "app_launch", "speak", "intent", "wkappbot_cli", "a11y_wait", "task_status", "task_cancel", "code_wait") + SessionTools.NAMES
+        val arr = JSONArray().also { a -> names.forEach { a.put(JSONObject().put("name", it).put("description", "fixture $it").put("inputSchema", JSONObject().put("type", "object"))) } }
+        return notify().addTools(arr)
+    }
+    override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
+        SessionTools.call(sessionsRoot, name, args, callerKey)?.let { return McpGateStage.textResult(it.toString(), !it.optBoolean("ok")) }
+        return when (name) {
+            "a11y_tree", "a11y_snapshot", "a11y_find", "a11y_windows" -> McpGateStage.textResult(FIXTURE_TREE, false)
+            "core_status" -> McpGateStage.textResult("{\"ok\":true,\"fixture\":true}", false)
+            "wkappbot_cli" -> McpGateStage.textResult("{\"ok\":true,\"fixture\":true}", false)
+            "a11y_wait", "apk_update_check" -> {
+                // a long-running fixture verb: sleeps in small steps so a task_cancel (interrupt) stops it at once
+                val until = System.currentTimeMillis() + args.optLong("timeoutMs", 0).coerceIn(0, 20_000)
+                while (System.currentTimeMillis() < until) Thread.sleep(25)
+                McpGateStage.textResult("{\"ok\":true,\"waited\":true}", false)
+            }
+            else -> McpGateStage.textResult("fixture: $name ran (no device)", false)
+        }
+    }
+    override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {}
+    override fun codeWait(owner: String, service: String, timeoutMs: Long): JSONObject =
+        JSONObject().put("ok", false).put("error", "notification_access_required").put("remedy", "the JVM host has no Notification access")
+    override fun coreBudget(request: String): String? = null
+    override fun filesDir(): File = briefs
 }
 
-private class Host(mainToken: String, private val sessionsRoot: File) {
+private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
     val registry = ClientRegistry(MemStore()).also { it.addWithToken(mainToken, "기본") }
     val sessions = McpSessionIds()
-    private val log = SessionLog(sessionsRoot, "jvmhost")
-    private val recorder = McpSessionRecorder(registry, { log }, { _, _, _, _ -> HarnessVerdict("allow") }, { it in SessionTools.NAMES })
+    private lateinit var notifyCore: AiNotificationCore
+    private val backend = HostBackend(sessionsRoot, briefs) { notifyCore }
+    private val dispatcher: McpDispatcher
 
-    fun handle(raw: String, token: String, sessionHeader: String?, owner: String): Pair<JSONObject?, String?> {
-        val req = runCatching { JSONObject(raw) }.getOrElse { return JSONObject().put("jsonrpc", "2.0").put("id", JSONObject.NULL)
-            .put("error", JSONObject().put("code", -32700).put("message", "parse error")) to null }
-        val minted = if (req.optString("method") == "initialize") sessions.open(owner) else null
-        val sid = minted ?: sessionHeader
-        val rec = recorder.begin(req, token, null, null, sid)
-        rec?.request()
-        val id = req.opt("id") ?: return null to minted
-        fun ok(r: JSONObject) = JSONObject().put("jsonrpc", "2.0").put("id", id).put("result", r)
-        val reply: JSONObject = if (rec?.verdict?.blocks == true) ok(McpGateStage.textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
-        else when (val method = req.optString("method")) {
-            "initialize" -> {
-                registry.recordActivity(token, req.optJSONObject("params")?.optJSONObject("clientInfo"))
-                ok(JSONObject().put("protocolVersion", "2025-11-25").put("serverInfo", JSONObject().put("name", "appbot-jvmhost").put("version", "fixture"))
-                    .put("capabilities", JSONObject().put("tools", JSONObject())))
-            }
-            "ping" -> ok(JSONObject())
-            "tools/list" -> { registry.recordActivity(token); ok(JSONObject().put("tools", tools())) }
-            "tools/call" -> {
-                registry.recordActivity(token); registry.recordToolCall(token)
-                val params = req.optJSONObject("params") ?: JSONObject()
-                val name = params.optString("name")
-                val args = params.optJSONObject("arguments") ?: JSONObject()
-                when (val g = McpGateStage.before(registry.gate, sid, name, args, bypassed = false, debuggable = true) { registry.recordRefusal(token) }) {
-                    is McpGateStage.Outcome.Answer -> ok(g.result)
-                    McpGateStage.Outcome.Proceed -> {
-                        val r = SessionTools.call(sessionsRoot, name, args, SessionLog.ownerKey(token))?.let { McpGateStage.textResult(it.toString(), !it.optBoolean("ok")) }
-                            ?: when (name) {
-                                "a11y_tree", "a11y_snapshot", "a11y_find", "a11y_windows" -> McpGateStage.textResult(FIXTURE_TREE, false)
-                                "core_status" -> McpGateStage.textResult("{\"ok\":true,\"fixture\":true}", false)
-                                "ai_list" -> McpGateStage.textResult("{\"ok\":true,\"peers\":[]}", false)
-                                "wkappbot_cli" -> McpGateStage.textResult("{\"ok\":true,\"fixture\":true}", false)
-                                else -> McpGateStage.textResult("fixture: $name ran (no device)", false)
-                            }
-                        McpGateStage.appendBriefing(registry.gate, sid, r)
-                        ok(r)
-                    }
-                }
-            }
-            else -> JSONObject().put("jsonrpc", "2.0").put("id", id).put("error", JSONObject().put("code", -32601).put("message", "method not found: $method"))
-        }
-        rec?.reply(reply)
-        return reply to minted
+    init {
+        notifyCore = AiNotificationCore(
+            resolver = object : PairingResolver { override fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = registry.withNamed(token, task) },
+            ownPackage = { "kr.kivilab.appbot.jvmhost" }, sendGate = { null }, onWakeQueued = { _, _ -> })
+        val log = SessionLog(sessionsRoot, "jvmhost")
+        val recorder = McpSessionRecorder(registry, { log }, { _, _, _, _ -> HarnessVerdict("allow") }, { it in SessionTools.NAMES || LocalAiTools.owns(it) })
+        val localAi = LocalAiTools(sessions::isLocal, { "host" })
+        dispatcher = McpDispatcher(registry, sessions, notifyCore, localAi, recorder, backend)
     }
 
     private fun health(): String = JSONObject().put("ok", true).put("host", "jvmhost").put("tokenCount", registry.list().size)
@@ -126,8 +126,10 @@ private class Host(mainToken: String, private val sessionsRoot: File) {
         val owner = SessionLog.ownerKey(token)
         val isInit = runCatching { JSONObject(body).optString("method") == "initialize" }.getOrDefault(false)
         val header = headers["mcp-session-id"]
+        // MCP session ids are server-minted at an authenticated initialize and checked against THIS caller before anything else runs (as the phone does).
+        val minted = if (isInit) sessions.open(owner) else null
         if (!isInit && header != null && !sessions.check(owner, header)) return respond(404, McpSessionIds.NOT_FOUND_BODY)
-        val (reply, minted) = handle(body, token, if (isInit) null else header, owner)
+        val reply = dispatcher.dispatch(body, token, sessionHeader = minted ?: header)
         if (reply == null) return respond(202, "")
         respond(200, reply.toString(), if (minted != null) mapOf("Mcp-Session-Id" to minted) else emptyMap())
     } }
@@ -138,8 +140,9 @@ private class Host(mainToken: String, private val sessionsRoot: File) {
 fun main(args: Array<String>) {
     val token = System.getenv("HOST_TOKEN")?.takeIf { it.length >= 16 } ?: error("set HOST_TOKEN (16+ chars)")
     val root = File(System.getenv("HOST_SESSIONS_DIR") ?: java.nio.file.Files.createTempDirectory("jvmhost-sessions").toString()).also { it.mkdirs() }
+    val briefs = File(System.getenv("HOST_FILES_DIR") ?: java.nio.file.Files.createTempDirectory("jvmhost-files").toString()).also { it.mkdirs() }
     val server = ServerSocket(args.firstOrNull()?.toIntOrNull() ?: 0, 50, InetAddress.getByName("127.0.0.1"))
-    val host = Host(token, root)
+    val host = Host(token, root, briefs)
     println("READY ${server.localPort}"); System.out.flush()
     while (true) { val c = server.accept(); thread(isDaemon = true) { runCatching { host.serve(c) } } }
 }

@@ -1,0 +1,34 @@
+package kr.kivilab.appbot
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/** Everything [McpDispatcher] needs from its host that is not shared code: the phone's Android services, or the JVM host's fixtures. */
+internal interface McpBackend {
+    /** A debuggable build: `__gate_probe` decides without running the tool. */
+    val debuggable: Boolean
+    /** The debuggable-only stateless-QA bypass of the locks (never true in a release build or the JVM host). */
+    fun gateBypassed(): Boolean
+    fun serverVersion(): String
+    /** The tools/list tools of the phone (host tools, or the core's plus the fallback). */
+    fun toolList(): JSONArray
+    /** Runs one tool body (the Android verbs). */
+    fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject
+    /** An OAuth caller with no pairing yet (observed only; the owner approves). */
+    fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean)
+    /** code_wait for [owner] (pairing + session, already checked by the dispatcher): the CodeRouting JSON ({ok, code|error, ...}). */
+    fun codeWait(owner: String, service: String, timeoutMs: Long): JSONObject
+    /** The signed core's output budget stage (null = no core). */
+    fun coreBudget(request: String): String?
+    /** The app's files folder for `--file` briefs (null = none). */
+    fun filesDir(): File?
+    /** UI/status hooks of the foreground service. */
+    fun noteCall(name: String) {}
+    fun noteError(text: String?) {}
+    fun refresh() {}
+    /** Google Play build: one explicit action at a time. [playIsAction] marks the tools it guards; [playBegin] false = refuse as busy. */
+    fun playIsAction(tool: String): Boolean = false
+    fun playBegin(): Boolean = true
+    fun playEnd() {}
+}
