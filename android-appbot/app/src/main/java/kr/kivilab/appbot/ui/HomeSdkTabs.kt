@@ -1,14 +1,12 @@
 package kr.kivilab.appbot.ui
 
-import android.view.MotionEvent
-import android.view.ViewGroup
 import android.view.WindowManager
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.TextButton
@@ -30,6 +28,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kr.kivilab.appbot.BrowserController
+import kr.kivilab.appbot.BrowserWindowHost
+import androidx.compose.ui.text.style.TextOverflow
 import kr.kivilab.appbot.GitHubOwnerPrompt
 
 /** Keep the existing home flow and only attach the browser after choosing the SDK tab. */
@@ -53,14 +53,14 @@ internal fun HomeSdkTabs(activity: ComponentActivity, guide: @Composable () -> U
             Tab(selected = selectedIndex == 1, onClick = {
                 if (selected == -1 && gitRequest == null) BrowserController.humanDone()
                 selected = -1
-            }, modifier = Modifier.testTag("appbot_sdk_tab"), text = { Text(if (gitRequest == null) "1 SDK" else "GitHub 로그인") })
+            }, modifier = Modifier.testTag("appbot_sdk_tab"), text = { Text(if (gitRequest == null) "1 ${BrowserController.sdkLabel ?: "SDK"}" else "GitHub 로그인", modifier = Modifier.widthIn(max = 170.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) })
             extra.forEach { tab ->
                 key(tab.id) {
                     Tab(selected = selected == tab.id, onClick = {
                         if (selected == tab.id) BrowserController.resumeExtraTab(tab.id)
                         BrowserController.selectExtraTab(tab.id)
                         selected = tab.id
-                    }, modifier = Modifier.testTag("appbot_web_tab_${tab.id}"), text = { Text("${tab.id} ${tab.label}") })
+                    }, modifier = Modifier.testTag("appbot_web_tab_${tab.id}"), text = { Text("${tab.id} ${tab.label}", modifier = Modifier.widthIn(max = 170.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) })
                 }
             }
         }
@@ -71,14 +71,15 @@ internal fun HomeSdkTabs(activity: ComponentActivity, guide: @Composable () -> U
         Box(Modifier.weight(1f)) {
             if (selected == 0) guide()
             else if (selected == -1 && gitRequest != null) GitHubSignInHandoff(activity)
-            else key(selected) { SdkPage(activity, extra.getOrNull(extraIndex)?.id) }
+            else key(selected) { SdkPage(activity, extra.getOrNull(extraIndex)?.id) { selected = 0 } }
         }
     }
 }
 
 @Composable
-private fun SdkPage(activity: ComponentActivity, extraId: Int?) {
-    val host = remember(activity) { FrameLayout(activity) }
+private fun SdkPage(activity: ComponentActivity, extraId: Int?, onBackToGuide: () -> Unit) {
+    val host = remember(activity) { BrowserWindowHost(activity) }
+    BackHandler { if (!host.closeActive()) onBackToGuide() }
     DisposableEffect(activity, host) {
         val restoreSecure = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE == 0
         // Does not expose a signed-in browser page through Android's display capture.
@@ -87,16 +88,10 @@ private fun SdkPage(activity: ComponentActivity, extraId: Int?) {
             if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
             val page = if (extraId == null) BrowserController.sdkTabView(activity)
                 else BrowserController.extraTabView(extraId) ?: return
-            if (page.parent === host) return
-            (page.parent as? ViewGroup)?.removeView(page)
-            page.setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-                    if (extraId == null) BrowserController.takeOver("직접 조작")
-                    else BrowserController.takeExtraTab(extraId)
-                }
-                false
+            host.show(page) {
+                if (extraId == null) BrowserController.takeOver("직접 조작")
+                else BrowserController.takeExtraTab(extraId)
             }
-            host.addView(page, FrameLayout.LayoutParams(-1, -1))
         }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) host.post { if (host.isAttachedToWindow) mount() }
@@ -107,8 +102,7 @@ private fun SdkPage(activity: ComponentActivity, extraId: Int?) {
         onDispose {
             activity.lifecycle.removeObserver(observer)
             if (extraId != null) BrowserController.hideExtraTab(extraId)
-            host.getChildAt(0)?.setOnTouchListener(null)
-            host.removeAllViews()
+            host.detachPage()
             if (restoreSecure) activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
     }

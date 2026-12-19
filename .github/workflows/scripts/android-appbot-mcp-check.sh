@@ -1926,6 +1926,7 @@ print("cdp ports -> " + json.dumps(d["ports"]))'
 cdp eval 1+1 --tab 1 | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "data:text/html" in d["error"], d'
 cdp eval 1+1 --tab 10 | grep -q 'usage: cdp' || { echo "FAIL: --tab 10 was not a usage error"; exit 1; }
 echo "PASS: cdp seam: open/eval/click/type/screenshot on a data page, cdp:<port> mapping, non-data pages refused"
+WK_MCP_URL="$URL" WK_MCP_TOKEN="$TOKEN" python3 "$(dirname "$0")/android-appbot-popup-check.py"
 
 # --- Owner order 2026-12-09: read-only KakaoTalk tools proven on a stand-in app that carries com.kakao.talk (never the real app) ---
 SAF_ST="$(mcp_tool saf_stat '{"label":"documents","path":"appbot/saf-proof.txt"}')"

@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 
 /**
@@ -15,6 +16,7 @@ import androidx.appcompat.app.AppCompatActivity
 class BrowserActivity : AppCompatActivity() {
     private var root: LinearLayout? = null
     private var tab: Button? = null
+    private var browserHost: BrowserWindowHost? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,7 +24,7 @@ class BrowserActivity : AppCompatActivity() {
         val banner = TextView(this).apply { setPadding(24, 24, 24, 24); textSize = 15f }
         val done = Button(this).apply {
             text = getString(R.string.browser_done)
-            setOnClickListener { finish() }
+            setOnClickListener { finishHandoff() }
         }
         val tabHeader = Button(this).apply {
             setOnClickListener {
@@ -37,6 +39,12 @@ class BrowserActivity : AppCompatActivity() {
             addView(tabHeader)
             addView(done)
         }
+        browserHost = BrowserWindowHost(this).also {
+            root?.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (browserHost?.closeActive() != true) finishHandoff() }
+        })
         setContentView(root)
         show(intent.getStringExtra("reason"), banner)
     }
@@ -50,15 +58,10 @@ class BrowserActivity : AppCompatActivity() {
     private fun show(reason: String?, banner: TextView?) {
         banner?.text = getString(R.string.browser_banner, reason ?: "")
         val w = BrowserController.webView(this)
-        (w.parent as? ViewGroup)?.removeView(w)
-        w.setOnTouchListener { _, event ->
-            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-                BrowserController.takeOver(reason ?: "직접 조작")
-                refreshTab()
-            }
-            false // the owner's first touch still goes to the page
+        browserHost?.show(w) {
+            BrowserController.takeOver(reason ?: "직접 조작")
+            refreshTab()
         }
-        root?.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         refreshTab()
     }
 
@@ -87,15 +90,18 @@ class BrowserActivity : AppCompatActivity() {
 
     override fun onPause() { super.onPause(); BrowserController.release() }
 
-    override fun onDestroy() {
-        // Detach so the WebView survives (offscreen) for the next MCP call.
-        BrowserController.webView(this).let {
-            if (it.parent === root) {
-                it.setOnTouchListener(null)
-                root?.removeView(it)
-            }
+    private fun finishHandoff() {
+        if (browserHost?.ownsPage() == true) {
+            browserHost?.detachPage()
+            BrowserController.humanDone()
         }
-        if (isFinishing) BrowserController.humanDone()
+        finish()
+    }
+
+    override fun onDestroy() {
+        val ownedPage = browserHost?.ownsPage() == true
+        browserHost?.detachPage()
+        if (isFinishing && ownedPage) BrowserController.humanDone()
         super.onDestroy()
     }
 }

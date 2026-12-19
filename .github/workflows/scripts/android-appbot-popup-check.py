@@ -1,0 +1,158 @@
+"""End-to-end test of an AppBot WebView's own attached-window chrome on disposable emulator."""
+import json
+import os
+import re
+import subprocess
+import threading
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+PKG = "kr.kivilab.appbot.debug"
+XML = "/data/local/tmp/wkappbot-browser-popup.xml"
+HEAD = '<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">'
+pages = {
+    "/root": """<title>WK Popup Root</title>
+        <p id="state">root-initial</p>
+        <button onclick="document.querySelector('#state').textContent='root-state-preserved';
+          window.open('/script', 'wk-popup-script')">OPEN-SCRIPT</button>
+        <p><a target="_blank" href="/link">OPEN-LINK</a></p>
+        <p id="auto"></p><script>setTimeout(() => {
+            window.open('/unsolicited'); document.querySelector('#auto').textContent =
+                'unsolicited-attempt-finished';
+        }, 1500)</script>""",
+    "/sibling": "<title>WK Popup Sibling</title><p>SIBLING-BODY</p>",
+    "/script": """<title>WK Script Child</title><p>SCRIPT-CHILD-BODY</p>
+        <p id="opener"></p><script>document.querySelector('#opener').textContent =
+            window.opener?.location.pathname === '/root' ? 'OPENER-ROOT' : 'NO-OPENER';</script>
+        <button onclick="window.close()">SCRIPT-CLOSE</button>""",
+    "/link": "<title>WK Link Child</title><p>LINK-CHILD-BODY</p>",
+}
+requested = set()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        requested.add(self.path)
+        page = pages.get(self.path)
+        if page is None:
+            self.send_error(404)
+            return
+        data = (HEAD + page).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=UTF-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *_):
+        pass
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args], text=True, timeout=20).strip()
+
+
+def cdp(*args):
+    data = json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "wkappbot_cli", "arguments": {"args": ["cdp", *args]}},
+    }).encode()
+    req = urllib.request.Request(os.environ["WK_MCP_URL"], data=data, headers={
+        "Authorization": "Bearer " + os.environ["WK_MCP_TOKEN"],
+        "Content-Type": "application/json",
+    })
+    with urllib.request.urlopen(req, timeout=25) as response:
+        result = json.load(response)["result"]
+    assert not result.get("isError"), "emulator CDP call returned an MCP error"
+    value = json.loads(result["content"][0]["text"])
+    assert value["ok"], value
+    return value
+
+
+def hierarchy():
+    adb("shell", "rm", "-f", XML)
+    adb("shell", "uiautomator", "dump", XML)
+    return list(ET.fromstring(adb("exec-out", "cat", XML)).iter("node"))
+
+
+def find(nodes, text=None, resource=None):
+    for node in nodes:
+        if text is not None and text not in (node.get("text"), node.get("content-desc")):
+            continue
+        if resource is not None and node.get("resource-id", "").rsplit("/", 1)[-1] != resource:
+            continue
+        return node
+    return None
+
+
+def observe(*labels, resource=None):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        try:
+            nodes = hierarchy()
+            if all(find(nodes, text=t) is not None for t in labels) and (
+                resource is None or find(nodes, resource=resource) is not None
+            ):
+                return nodes
+        except (subprocess.SubprocessError, ET.ParseError):
+            pass
+        time.sleep(0.4)
+    raise AssertionError(f"emulator UI did not show labels {labels} and resource {resource}")
+
+
+def tap(text=None, resource=None):
+    nodes = observe(*(tuple([text]) if text else ()), resource=resource)
+    hit = find(nodes, text=text, resource=resource)
+    assert hit is not None, (text, resource)
+    x1, y1, x2, y2 = map(int, re.findall(r"\d+", hit.get("bounds", "")))
+    assert x2 > x1 and y2 > y1, (text, resource)
+    adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
+
+
+def run():
+    assert adb("shell", "getprop", "ro.kernel.qemu") == "1", "disposable emulator required"
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        serving = threading.Thread(target=server.serve_forever, daemon=True)
+        serving.start()
+        try:
+            origin = f"http://10.0.2.2:{server.server_port}"
+            assert cdp("open", origin + "/root", "--tab", "2")["slot"] == 2
+            assert cdp("open", origin + "/sibling", "--tab", "3")["slot"] == 3
+            adb("shell", "am", "start", "-W", "-n", PKG + "/kr.kivilab.appbot.MainActivity")
+            tap(resource="appbot_web_tab_2")
+            nodes = observe("OPEN-SCRIPT", "unsolicited-attempt-finished", origin)
+            assert find(nodes, text="연결된 창 1개") is None and "/unsolicited" not in requested
+
+            tap("OPEN-SCRIPT")
+            observe("SCRIPT-CHILD-BODY", "OPENER-ROOT", "연결된 창 1개", origin)
+            tap("연결된 창 1개")
+            tap(f"원본 탭 · WK Popup Root · {origin}")
+            observe("root-state-preserved", "OPEN-LINK")
+
+            tap("OPEN-LINK")
+            observe("LINK-CHILD-BODY", "연결된 창 2개", origin)
+            tap(resource="appbot_web_tab_3")
+            sibling = observe("SIBLING-BODY", origin)
+            assert find(sibling, text="연결된 창 2개") is None and find(sibling, text="LINK-CHILD-BODY") is None
+            tap(resource="appbot_web_tab_2")
+            observe("LINK-CHILD-BODY", "연결된 창 2개")
+            tap("연결된 창 닫기")
+            observe("root-state-preserved", "연결된 창 1개")
+            tap("연결된 창 1개")
+            tap(f"WK Script Child · {origin}")
+            tap("SCRIPT-CLOSE")
+            nodes = observe("root-state-preserved", "OPEN-LINK", origin)
+            assert find(nodes, text="연결된 창 1개") is None and find(nodes, text="연결된 창 닫기") is None
+            assert "/unsolicited" not in requested, "automatic popup reached the fixture"
+            tap(resource="appbot_guide_tab")
+            print("PASS: connected WebView popup windows preserve the opener, reject unsolicited windows, and stay inside their tab")
+        finally:
+            server.shutdown()
+            serving.join(timeout=5)
+            adb("shell", "rm", "-f", XML)
+
+
+if __name__ == "__main__":
+    run()
