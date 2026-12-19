@@ -47,5 +47,9 @@ selected=$(adb shell settings get secure default_input_method | tr -d '\r')
 normalize "$selected"
 result="$(adb shell am instrument -w -r "$pkg/kr.kivilab.appbot.CaptionFixtureInstrumentation" 2>&1 | tr -d '\r')"
 printf '%s\n' "$result"
-grep -Fx 'INSTRUMENTATION_RESULT: stream=Caption IME fixture passed.' <<<"$result"
-grep -Fx 'INSTRUMENTATION_CODE: -1' <<<"$result"
+if ! grep -Fx 'INSTRUMENTATION_RESULT: stream=Caption IME fixture passed.' <<<"$result" ||
+   ! grep -Fx 'INSTRUMENTATION_CODE: -1' <<<"$result"; then
+  adb shell dumpsys input_method | grep -E 'CaptionFixture|mCurMethodId|mSelectedMethodId|mCurFocusedWindow|mInputShown|mShowRequested|mCurClient' || true
+  adb logcat -d -t 1000 -s CaptionFixture InputMethodManager InputMethodManagerService AndroidRuntime || true
+  exit 1
+fi

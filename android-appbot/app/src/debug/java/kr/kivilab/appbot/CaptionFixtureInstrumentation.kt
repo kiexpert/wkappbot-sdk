@@ -56,9 +56,23 @@ class CaptionFixtureActivity : Activity() {
         content.requestFocus()
     }
 
+    var showSoftInputAccepted: Boolean? = null
+        private set
+
     fun focus(field: EditText) {
+        check(hasWindowFocus()) { "fixture Activity must own window focus before IME request" }
         field.requestFocus()
-        getSystemService(InputMethodManager::class.java).showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+        field.post {
+            if (field.hasFocus() && field.hasWindowFocus()) {
+                val imm = getSystemService(InputMethodManager::class.java)
+                showSoftInputAccepted = imm.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    field.windowInsetsController?.show(WindowInsets.Type.ime())
+                }
+                android.util.Log.i("CaptionFixture", "request IME field=${field.id}" +
+                    " active=${imm.isActive(field)} accepted=$showSoftInputAccepted")
+            }
+        }
     }
 }
 
@@ -100,7 +114,7 @@ class CaptionFixtureIme : InputMethodService() {
         (0 until v.childCount).map { v.getChildAt(it) as Button }
     }.orEmpty()
 
-    override fun onCreate() { super.onCreate(); instance = this }
+    override fun onCreate() { super.onCreate(); instance = this; android.util.Log.i("CaptionFixture", "fixture IME service created") }
     override fun onDestroy() { instance = null; super.onDestroy() }
 
     override fun onEvaluateFullscreenMode() = false
@@ -287,8 +301,10 @@ class CaptionFixtureInstrumentation : Instrumentation() {
             val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             var clipboardChanges = 0
             val watcher = ClipboardManager.OnPrimaryClipChangedListener { clipboardChanges++ }
-            runOnMainSync { cm.addPrimaryClipChangedListener(watcher); a.focus(a.one) }
+            runOnMainSync { cm.addPrimaryClipChangedListener(watcher) }
             try {
+                waitFor("fixture Activity window focus before requesting IME") { a.hasWindowFocus() }
+                runOnMainSync { a.focus(a.one) }
                 waitFor("selected test IME and nine visible model rows") {
                     val visibleRows = CaptionFixtureIme.instance?.visibleRows.orEmpty()
                     CaptionFixtureIme.instance?.firstTwoIncreaseInPhysicalX() == true &&
@@ -356,6 +372,8 @@ class CaptionFixtureInstrumentation : Instrumentation() {
                     details = "appFocus=${a.hasWindowFocus()} targetFocus=${a.one.hasFocus()}" +
                         " targetField=${a.one.id} matches=${a.one.text.toString() == "검증 문장 12"}" +
                         " otherEmpty=${a.two.text.isEmpty()} privateEmpty=${a.sensitive.text.isEmpty()}" +
+                        " showAccepted=${a.showSoftInputAccepted} insets=" +
+                        a.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) +
                         " send=${a.sendCount} clipboardEvents=$clipboardChanges ${CaptionFixtureIme.instance?.diagnostics()}"
                 }
                 throw IllegalStateException("Synthetic fixture diagnostics: $details", failure)
