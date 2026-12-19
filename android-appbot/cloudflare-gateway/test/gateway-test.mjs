@@ -167,3 +167,6 @@ await test("X-AppBot-Authorization carries the bearer past a proxy that replaced
   assert.equal(bridgeForward.headers.authorization, "Bearer private-access");
 });
 console.log("ALL PASS: " + count + " total Cloudflare MCP gateway checks");
+
+// The independent bridge fixture runs after the original no-opt-in contract checks.
+await import("./hosted-onload-proof-test.mjs");

@@ -2,6 +2,7 @@
 import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-vault.js";
 import { summarizePortalTree, portalAddressTarget } from "./portal-summary.js";
 import { skillsHttp, interceptMcpSkill } from "./skills.js";
+import { usePhoneOnLoadBootstrap } from "./onload-bootstrap-route.js";
 import { handleSeatToken, seatGate } from "./seat.js";
 import { relayHandle, relayMetadata, relayPhoneToken, revokeGrant, isRelayClient, isClaudeCallback } from "./relay-oauth.js";
 
@@ -119,7 +120,8 @@ async function bridgeRequest(request, env, url) {
       "WWW-Authenticate": 'Bearer resource_metadata="' + BASE + '/.well-known/oauth-protected-resource", scope="appbot:control"' } });
     auth = "Bearer " + relayGrant.phone;
   }
-  if (url.pathname === "/mcp" && request.method === "POST" && auth) {
+  if (url.pathname === "/mcp" && request.method === "POST" && auth &&
+      !usePhoneOnLoadBootstrap(body, env.APPBOT_PHONE_ONLOAD_PROOF)) {
     const local = await interceptMcpSkill(body, env);
     if (local) return local;
   }
