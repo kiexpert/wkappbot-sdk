@@ -1,7 +1,9 @@
 package kr.kivilab.appbot.ui
 
 import android.content.Context
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -65,7 +67,6 @@ internal fun LazyListScope.appChatFeed(chat: AppChatState) {
 }
 
 /** One prompt node pinned to the bottom: the target (tap a chip to select one), a text field, and send. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AppChatBar(chat: AppChatState) {
     var text by remember { mutableStateOf("") }
@@ -80,7 +81,8 @@ internal fun AppChatBar(chat: AppChatState) {
                     stringResource(R.string.chat_target, chat.target?.name ?: stringResource(R.string.chat_pick_ai)),
                     Modifier.testTag("chat_target"), style = MaterialTheme.typography.labelMedium,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // One scrolling row, never a wrapping grid: ten connected AIs must not grow the pinned bar over the screen.
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     chat.peers.forEachIndexed { i, peer ->
                         FilterChip(
                             selected = peer.id == chat.target?.id, onClick = { chat.select(peer) },
