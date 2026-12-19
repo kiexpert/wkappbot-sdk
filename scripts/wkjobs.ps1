@@ -1,1 +1,0 @@
-D:/GitHub/WKAppBot/bin/wkjobs.ps1
