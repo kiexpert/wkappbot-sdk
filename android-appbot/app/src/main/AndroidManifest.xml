@@ -64,6 +64,12 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".OAuthConsentActivity" android:exported="false"
+            android:launchMode="singleTop" android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true"
+            android:label="Connection request" />
+
+        <receiver android:name=".ConsentReceiver" android:exported="false" />
+
         <!-- A separate private task survives relaunching the singleTask MainActivity while GitHub is open. -->
         <activity android:name=".OwnerGitEnrollmentActivity" android:exported="false"
             android:launchMode="singleTask" android:taskAffinity="${applicationId}.ownerGitEnrollment"
