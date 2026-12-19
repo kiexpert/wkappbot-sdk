@@ -1016,10 +1016,10 @@ FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
 printf 'Skip fixture expected display %s\n%s\n' "$SKIP_DISPLAY" "$FIXTURE_WM"
 printf '%s' "$FIXTURE_WM" | grep -Eq "mDisplayId=${SKIP_DISPLAY}([[:space:]]|$)"
 printf '%s' "$FIXTURE_WM" | grep -q 'mHasSurface=true'
-adb shell am start -W --display 0 -a android.settings.SETTINGS >/dev/null
-# A real (non-overlay) secondary display keeps the focus it got when its activity started: give display 0 the focus the way the owner
-# would (a touch on its window), then wait for the window manager to report it.
-adb shell input -d 0 tap 540 1200
+# A real (non-overlay) secondary display keeps the focus it got when its activity started, and a touch did not move it (run 50498243331,
+# mTopFocusedDisplayId=3). A FRESH launch on display 0 does: stop Settings so `am start` creates a new task instead of fronting an old one.
+adb shell am force-stop com.android.settings
+adb shell am start -W -f 0x10008000 --display 0 -a android.settings.SETTINGS >/dev/null
 for _ in $(seq 1 10); do adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' && break; sleep 0.5; done
 WINDOW_DUMP="$(adb shell dumpsys window)"
 grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
