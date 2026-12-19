@@ -499,10 +499,13 @@ The probe returns only the target's Android-exposed application windows. A
 means the accessibility service was not available. No text, screenshots,
 focus changes or new permission requests are performed.
 
-Targeted read errors still set MCP `isError` and return the existing text
+Tool errors still set MCP `isError` and return the existing text
 message. Relays can use the versioned `structuredContent.error` code, such
 as `no_window` or `window_not_available`. Refresh the inventory before
-retrying an unavailable window; do not fall back to a different app.
+retrying an unavailable window; do not fall back to a different app. An
+explicitly scoped `a11y_wait` with `gone:true` does not treat an unreadable
+window as evidence the node disappeared. An unmapped error uses
+`tool_failed`; the structured diagnostic never copies messages or paths.
 If the client still advertises the older inventory schema with no
 `packageName` field, use the CLI form above with an updated AppBot host.
 

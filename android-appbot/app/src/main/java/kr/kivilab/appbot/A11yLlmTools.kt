@@ -56,7 +56,7 @@ object A11yLlmTools {
             target().put("x1", i("Start x")).put("y1", i("Start y")).put("x2", i("End x")).put("y2", i("End y"))
                 .put("direction", s("up|down|left|right")).put("ref", s("Node to swipe inside"))
                 .put("durationMs", i("50..3000, default 300"))),
-        Triple("a11y_wait", "Wait until a text/desc/id appears (or, with gone=true, disappears) in a window. Returns found and the wait time.",
+        Triple("a11y_wait", "Wait until a text/desc/id appears (or, with gone=true, disappears) in a window. Returns found and the wait time; a scoped unreadable window does not count as disappearance.",
             target().put("text", s("Case-insensitive substring of text, content description or view id"))
                 .put("gone", b("true = wait for it to disappear")).put("timeoutMs", i("default 5000, max 20000"))),
         Triple("a11y_scroll_to", "Scroll a container (ref, default: the first scrollable) until a node with the text is visible; returns its ref.",
@@ -650,14 +650,17 @@ object A11yLlmTools {
         val gone = a.optBoolean("gone", false)
         val timeout = (argInt(a, "timeoutMs") ?: 5000).coerceIn(100, 20000).toLong()
         val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        val scoped = pkg != null || win != null || disp != null
         val t0 = SystemClock.uptimeMillis()
         while (true) {
             val root = resolveRoot(svc, pkg, win, disp)
             val present = root != null && findMatches(root, q, false, 1).isNotEmpty()
-            if (present != gone) {
+            // An explicitly scoped unreadable window is not evidence that a node vanished.
+            if ((!scoped || root != null) && present != gone) {
                 return JSONObject().put("ok", true).put("found", true).put("gone", gone).put("waitedMs", SystemClock.uptimeMillis() - t0)
             }
             if (SystemClock.uptimeMillis() - t0 >= timeout) {
+                if (scoped && root == null) return err("no_window", "No readable window for the requested target.")
                 return JSONObject().put("ok", false).put("found", false).put("gone", gone).put("waitedMs", SystemClock.uptimeMillis() - t0)
                     .put("error", "timeout").put("message", "\"$q\" ${if (gone) "did not disappear" else "did not appear"} within ${timeout} ms.")
             }

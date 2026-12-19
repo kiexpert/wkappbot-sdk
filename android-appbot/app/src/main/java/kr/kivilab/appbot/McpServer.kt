@@ -454,13 +454,19 @@ class McpServer : Service() {
         val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
         val playAction = Distribution.PLAY && tool.isNotEmpty() && Distribution.isAction(tool)
         if (playAction && !Distribution.beginAction()) {
-            val busy = result(parsed!!.opt("id") ?: JSONObject.NULL, textResult("The Google Play build runs one action at a time; wait for the previous action to finish.", true))
+            val denial = textResult("The Google Play build runs one action at a time; wait for the previous action to finish.", true)
+            ToolErrorDetails.attach(denial, tool, "tool_busy")
+            val busy = result(parsed!!.opt("id") ?: JSONObject.NULL, denial)
             rec?.reply(busy)
             return busy
         }
         // the harness gate: a block verdict answers here and the tool never runs
         val reply = try {
-            if (rec?.verdict?.blocks == true) result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
+            if (rec?.verdict?.blocks == true) {
+                val denial = textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true)
+                ToolErrorDetails.attach(denial, tool, "harness_denied")
+                result(parsed!!.opt("id") ?: JSONObject.NULL, denial)
+            }
             else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession)
         } finally { if (playAction) Distribution.endAction() }
         rec?.reply(reply)
@@ -561,6 +567,7 @@ class McpServer : Service() {
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args, sessionKey)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
                     else callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
+                ToolErrorDetails.attach(r, name)
                 if (budget != null) OutputBudget.apply(budget, r) { CoreHost.budget(applicationContext, it) }
                 lastToolCallError = if (r.optBoolean("isError", false)) {
                     r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
@@ -718,11 +725,10 @@ class McpServer : Service() {
     private fun windowInventoryResult(args: JSONObject = JSONObject()): JSONObject {
         if (args.length() == 0) {
             val inventory = WindowInventory.read()
-            return accessibilityReadResult(inventory.toString(), inventory.has("error"))
+            return textResult(inventory.toString(), inventory.has("error"))
         }
         val target = AccessibilityWindowProbe.androidPackage(args.opt("packageName"))
-        if (args.length() != 1 || target == null) return accessibilityReadResult(
-            """{"ok":false,"error":"invalid_arguments"}""", true)
+        if (args.length() != 1 || target == null) return textResult("""{"ok":false,"error":"invalid_arguments"}""", true)
         val result = AccessibilityWindowProbe.android(target, WindowInventory.read())
         return textResult(result.toString(), false).also { it.put("structuredContent", result) }
     }
@@ -779,7 +785,7 @@ class McpServer : Service() {
         if (name == "a11y_windows") return windowInventoryResult(a)
         if (name == "a11y_window_tree") {
             val tree = WindowInventory.tree(a)
-            return accessibilityReadResult(tree.toString(), tree.has("error"))
+            return textResult(tree.toString(), tree.has("error"))
         }
         if (name in GitHubReadTools.names || name in GitHubExtraReads.specs) {
             val argv = (GitHubReadTools.argv(name, a) ?: GitHubExtraReads.argv(name, a)) ?: return textResult("invalid_arguments", true)
@@ -970,11 +976,7 @@ class McpServer : Service() {
             return textResult(j.toString(), !j.optBoolean("ok"))
         }
         if (name == "a11y_screenshot") return A11yLlmTools.screenshotResult(a)
-        A11yLlmTools.call(applicationContext, name, a)?.let {
-            val failed = it.contains("\"ok\":false")
-            return if (name in setOf("a11y_snapshot", "a11y_tree", "a11y_find"))
-                accessibilityReadResult(it, failed) else textResult(it, failed)
-        }
+        A11yLlmTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli") {
             val argv = argvOf(a.opt("args"))
@@ -997,7 +999,7 @@ class McpServer : Service() {
                 "exec" -> return execCli(argv)
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
                     val svc = AppBotA11yService.instance
-                        ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
+                        ?: return accessibilityUnavailable("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", "accessibility_unavailable")
                     val how = svc.clickSkipAd()
                     return textResult(if (how != null) "{\"ok\":true,\"pressed\":\"$how\"}" else "{\"ok\":false,\"error\":\"no skip-ad button in the active window\"}", how == null)
                 }
@@ -1010,7 +1012,7 @@ class McpServer : Service() {
         if (name == "wkappbot_cli" && argvOf(a.opt("args")).getOrNull(0)?.lowercase() == "browser")
             return BrowserTools.cli(applicationContext, argvOf(a.opt("args")), controlReturn).let { textResult(it, it.contains("\"ok\":false")) }
         val svc = AppBotA11yService.instance
-            ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
+            ?: return accessibilityUnavailable("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", "accessibility_unavailable")
         if (name == "wkappbot_cli") return runCli(svc, a.opt("args"))
         when (name) {
             "a11y_click" -> {
@@ -1024,7 +1026,7 @@ class McpServer : Service() {
         val ok: Any = when (name) {
             "a11y_tree" -> svc.dumpTree()
             "a11y_find" -> svc.findByText(a.optString("query"))
-                ?: return textResult(NO_ACTIVE_A11Y_WINDOW, true)
+                ?: return accessibilityUnavailable(NO_ACTIVE_A11Y_WINDOW, "no_window")
             else -> return textResult("unknown tool: $name", true)
         }
         return textResult(ok.toString(), false)
@@ -1119,7 +1121,7 @@ class McpServer : Service() {
         val ok: Any = when (head to argv.getOrNull(1)?.lowercase()) {
             "a11y" to "tree" -> svc.dumpTree()
             "a11y" to "find" -> svc.findByText(rest)
-                ?: return textResult(NO_ACTIVE_A11Y_WINDOW, true)
+                ?: return accessibilityUnavailable(NO_ACTIVE_A11Y_WINDOW, "no_window")
             else -> return textResult(
                 if (head == "skill")
                     "skill search|read|list is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this."
@@ -1144,20 +1146,8 @@ class McpServer : Service() {
         return textResult(result.json(), !result.ok)
     }
 
-    // Preserve typed, non-sensitive diagnostics for relays that omit failed tools' text.
-    // Keep the original content and MCP isError bit for existing clients; never mirror node text.
-    private fun accessibilityReadResult(text: String, failed: Boolean): JSONObject {
-        val response = textResult(text, failed)
-        if (!failed) return response
-        val code = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
-        if (code in setOf("invalid_arguments", "invalid_target", "invalid_limits",
-                "accessibility_unavailable", "no_window", "window_not_available",
-                "tree_unavailable", "window_changed")) {
-            response.put("structuredContent", JSONObject()
-                .put("schemaVersion", 1).put("ok", false).put("error", code))
-        }
-        return response
-    }
+    private fun accessibilityUnavailable(message: String, code: String) =
+        textResult(message, true).also { ToolErrorDetails.attach(it, "a11y", code) }
 
     private fun textResult(text: String, isError: Boolean) = JSONObject()
         .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text)))
