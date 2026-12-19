@@ -406,7 +406,7 @@ object A11yLlmTools {
 
     private fun snapshot(svc: AppBotA11yService, a: JSONObject, defaultCompact: Boolean): JSONObject {
         val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId"))
-            ?: return err("no_window", "No readable window for that package or windowId. Open the target app and try again.")
+            ?: return err("no_window", "No readable window for that package or windowId: the app is not on screen (Android only exposes windows that are visible); use split screen or display 1, or ask the phone owner to bring it up. This tool never launches apps by itself.")
         val max = (argInt(a, "maxNodes") ?: 400).coerceIn(1, 1500)
         val compact = if (a.has("compact")) a.optBoolean("compact", defaultCompact) else defaultCompact
         if (compact) {

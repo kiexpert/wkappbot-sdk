@@ -433,6 +433,22 @@ r = call(sid, "a11y_click", {}); assert text(r).startswith("REFUSED[intent-lock]
 call(sid, "wkappbot_cli", {"args": ["skill", "search", "tap", "the", "button"]})
 r = call(sid, "a11y_click", {}); assert not text(r).startswith("REFUSED"), "3-word search must unlock: " + text(r)
 print("PASS: on-load lock and intent lock refuse on the device and open after a 3-word skill search")
+# Item 13 replay: six calls of the recorded device sessions, each on a fresh MCP session. Reads pass; actions are refused first and allowed after a 3-word skill search.
+ok = 0
+for tool, is_action in [("a11y_windows", False), ("app_launch", True), ("core_status", False), ("ai_list", False), ("speak", True), ("intent", True)]:
+    s2, _ = post({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"gate-replay","version":"1"}}})
+    first = text(call(s2, tool, {}))
+    refused = first.startswith("REFUSED[") and ("on-load" in first or "intent" in first) and "skill search" in first
+    if is_action:
+        call(s2, "wkappbot_cli", {"args": ["skill", "search", "any", "three", "words"]})
+        after = not text(call(s2, tool, {})).startswith("REFUSED")
+        good = refused and after
+    else:
+        good = not first.startswith("REFUSED")
+    print(("PASS" if good else "FAIL") + ": replay " + tool + (" refused first, allowed after skill search" if is_action else " read-only allowed"))
+    ok += good
+print("RESULT %d/6 replay" % ok)
+assert ok == 6
 PYGATE
 adb shell "run-as $PKG touch files/gate-bypass"
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
