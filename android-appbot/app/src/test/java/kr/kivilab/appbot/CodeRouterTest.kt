@@ -56,7 +56,10 @@ class CodeRouterTest {
         println("allowlist release = ${PendingCodeFlows.SOURCES + PendingCodeFlows.extraSourcesFor(false)}")
         assertTrue("com.android.shell" in PendingCodeFlows.extraSourcesFor(true))
         assertTrue(PendingCodeFlows.extraSourcesFor(false).isEmpty()); assertFalse("com.android.shell" in PendingCodeFlows.SOURCES)
+        assertTrue("kr.kivilab.appbot.debug" in PendingCodeFlows.extraSourcesFor(true))
+        assertFalse("kr.kivilab.appbot.debug" in PendingCodeFlows.SOURCES + PendingCodeFlows.extraSourcesFor(false))
         val release = PendingCodeFlows({ now }, PendingCodeFlows.extraSourcesFor(false)); release.register("o", "github")
         assertNull(release.offer(PendingCodeFlows.Notice("com.android.shell", "GitHub", "Your GitHub code is 482913")))
+        assertNull(release.offer(PendingCodeFlows.Notice("kr.kivilab.appbot.debug", "GitHub", "Your GitHub code is 482913")))
     }
 }

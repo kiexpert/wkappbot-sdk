@@ -74,7 +74,7 @@ class PendingCodeFlows(private val clock: () -> Long = System::currentTimeMillis
         const val WINDOW_MS = 120_000L
         /** Source packages whose notifications may carry a code: the messaging apps, mail, the services' own apps and AppBot itself. */
         val SOURCES = setOf("com.samsung.android.messaging", "com.google.android.apps.messaging", "com.google.android.gm", "com.github.android",
-            "com.openai.chatgpt", "com.google.android.googlequicksearchbox", "com.google.android.gms", "kr.kivilab.appbot", "kr.kivilab.appbot.debug")
+            "com.openai.chatgpt", "com.google.android.googlequicksearchbox", "com.google.android.gms", "kr.kivilab.appbot")
         /** service -> words or package names that must name it in the notification. */
         val SERVICES = mapOf(
             "github" to listOf("github", "com.github.android"),
@@ -88,8 +88,8 @@ class PendingCodeFlows(private val clock: () -> Long = System::currentTimeMillis
 
         fun extractCode(text: String): String? = GROUPED.find(text)?.groupValues?.get(1) ?: DIGITS.find(text)?.groupValues?.get(1)
 
-        /** The sources beyond [SOURCES]: only a debuggable build also accepts the shell package (so the emulator can post a test notification). */
-        fun extraSourcesFor(debuggable: Boolean): Set<String> = if (debuggable) setOf("com.android.shell") else emptySet()
+        /** The sources beyond [SOURCES]: only a debuggable build also accepts the shell package (so the emulator can post a test notification) and its own .debug package. A release build must never trust either: any app could be installed under those names. */
+        fun extraSourcesFor(debuggable: Boolean): Set<String> = if (debuggable) setOf("com.android.shell", "kr.kivilab.appbot.debug") else emptySet()
 
         /** What may appear in a log or transcript. */
         fun redacted(code: String?) = if (code == null) "none" else "*".repeat(code.length)
