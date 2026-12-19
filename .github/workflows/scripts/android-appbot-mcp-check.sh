@@ -1091,8 +1091,10 @@ timeout 300 bash android-appbot/scripts/verify-background-skip-ad.sh
 )
 SKIP_AD_QA_RC=$?
 set -e
+SKIP_AD_QA_FAILED=""
 if (( SKIP_AD_QA_RC != 0 )); then
   skip_ad_qa_warn "The Skip Ad fixture suite" "$SKIP_AD_QA_RC"
+  SKIP_AD_QA_FAILED=1 # owner rule: a "did not pass" warning inside a green job is red; the cleanup below runs first, then the job fails
 fi
 # Cleanup stays required because the rest of this job uses the same emulator.
 SKIP_AD_FIXTURE_INSTALLED="$(adb shell pm list packages com.kakao.talk)"
@@ -1106,6 +1108,7 @@ sleep 1
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
 sleep 1
+[ -z "$SKIP_AD_QA_FAILED" ] || { echo "FAIL: the Skip Ad fixture suite did not pass (exit $SKIP_AD_QA_RC)"; exit 1; }
 
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
