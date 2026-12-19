@@ -483,3 +483,23 @@ The app records which app called each MCP tool and keeps the conversation that p
 ## Real-phone suite
 
 `android-appbot/scripts/phone-suite.sh` runs the read-only a11y cases against a REAL phone's AppBot MCP endpoint (`APPBOT_URL`, `APPBOT_TOKEN` from the environment of whoever runs it; no secret lives in the repo and none in Actions) and prints one PASS/FAIL/SLOW line with the latency per case, then `RESULT n/m`. With `SKIP_AD_WAIT=<seconds>` it also waits for a REAL YouTube ad to be skipped (play a video with ads first; it reports the press-count change from `/health`). It only reads the screen and scrolls once; it never types, taps or launches anything. Without the two variables it prints SKIP and exits 0 (so the generic script self-test passes).
+
+### Focusless accessibility target probe
+
+Call `a11y_windows` with `{"packageName":"com.example.app"}`, or pass
+`["a11y","windows","com.example.app"]` to `wkappbot_cli`. With no arguments,
+the existing inventory output is unchanged.
+
+The probe returns only the target's Android-exposed application windows. A
+`readable` row can be passed to `a11y_window_tree` with its exact
+`packageName`, `displayId` and `windowId`. Re-query after a window changes.
+`window_only` means Android exposed the window without a readable tree.
+`not_exposed` is not a claim that the app is stopped or not installed;
+`indeterminate` means the OS view or scan was incomplete. `unavailable`
+means the accessibility service was not available. No text, screenshots,
+focus changes or new permission requests are performed.
+
+For other platforms the reusable part is the versioned `platform`,
+`target.appId`, `availability`, and `coverage` envelope. Window references
+and scope come from each OS adapter; Android display IDs are not portable.
+This does not implement an Apple adapter or assume iOS exposes other apps.

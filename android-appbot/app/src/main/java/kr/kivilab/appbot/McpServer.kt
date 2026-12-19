@@ -618,7 +618,9 @@ class McpServer : Service() {
             .put("packageName", JSONObject().put("type", "string"))
             .put("windowId", JSONObject().put("type", "integer")))
         val intType = { min: Int, max: Int -> JSONObject().put("type", "integer").put("minimum", min).put("maximum", max) }
-        val inventory = tool("a11y_windows", "List Android-exposed app and keyboard windows across displays, with exact IDs, type, bounds and focus. No text, screenshots, or actions.")
+        val inventory = tool("a11y_windows", "List Android-exposed windows or pass packageName to probe one application's accessibility without changing focus. No text, screenshots, or actions.",
+            JSONObject().put("packageName", JSONObject().put("type", "string").put("maxLength", 250)))
+            .also { it.getJSONObject("inputSchema").put("additionalProperties", false) }
         val windowTree = tool("a11y_window_tree", "Read the structure and editor capabilities of one exact visible window from a11y_windows. No text, keyboard suggestions, screenshots, or actions.",
             JSONObject().put("packageName", JSONObject().put("type", "string"))
                 .put("displayId", intType(0, Int.MAX_VALUE)).put("windowId", intType(0, Int.MAX_VALUE))
@@ -713,9 +715,15 @@ class McpServer : Service() {
 
     private val windowInventoryTools = setOf("a11y_windows", "a11y_window_tree")
 
-    private fun windowInventoryResult(): JSONObject {
-        val inventory = WindowInventory.read()
-        return textResult(inventory.toString(), inventory.has("error"))
+    private fun windowInventoryResult(args: JSONObject = JSONObject()): JSONObject {
+        if (args.length() == 0) {
+            val inventory = WindowInventory.read()
+            return textResult(inventory.toString(), inventory.has("error"))
+        }
+        val target = AccessibilityWindowProbe.androidPackage(args.opt("packageName"))
+        if (args.length() != 1 || target == null) return textResult("invalid_arguments", true)
+        val result = AccessibilityWindowProbe.android(target, WindowInventory.read())
+        return textResult(result.toString(), false).also { it.put("structuredContent", result) }
     }
 
     private val UPDATE_TOOLS = setOf("apk_update_status", "apk_update_check", "apk_update_request")
@@ -767,10 +775,7 @@ class McpServer : Service() {
             val result = AppSettingsTools.call(applicationContext, name, a)
             return textResult(result.toString(), result.has("error"))
         }
-        if (name == "a11y_windows") {
-            if (a.length() != 0) return textResult("a11y_windows takes no arguments", true)
-            return windowInventoryResult()
-        }
+        if (name == "a11y_windows") return windowInventoryResult(a)
         if (name == "a11y_window_tree") {
             val tree = WindowInventory.tree(a)
             return textResult(tree.toString(), tree.has("error"))
@@ -968,7 +973,11 @@ class McpServer : Service() {
         if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli") {
             val argv = argvOf(a.opt("args"))
-            if (argv == listOf("a11y", "windows")) return windowInventoryResult()
+            if (argv.take(2) == listOf("a11y", "windows")) {
+                if (argv.size == 2) return windowInventoryResult()
+                if (argv.size != 3) return textResult("usage: a11y windows [packageName]", true)
+                return windowInventoryResult(JSONObject().put("packageName", argv[2]))
+            }
             if (argv == listOf("ime", "status")) return imeStatusResult()
             if (argv == listOf("version") || argv == listOf("--version")) {
                 val version = CoreCommandGate.readVersion(applicationContext)
