@@ -451,7 +451,9 @@ class McpServer : Service() {
         val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, journalHeader) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
-        val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
+        val tool = if (parsed?.optString("method") == "tools/call") {
+            AiNotificationTools.canonicalName(parsed.optJSONObject("params")?.optString("name").orEmpty())
+        } else ""
         val playAction = Distribution.PLAY && tool.isNotEmpty() && Distribution.isAction(tool)
         if (playAction && !Distribution.beginAction()) {
             val busy = result(parsed!!.opt("id") ?: JSONObject.NULL, textResult("The Google Play build runs one action at a time; wait for the previous action to finish.", true))
@@ -487,7 +489,7 @@ class McpServer : Service() {
         return when (method) {
             "initialize" -> SessionRec({ runCatching { log.recordInit(caller, sid, params.optString("protocolVersion"), params.optJSONObject("clientInfo")) } }, {})
             else -> {
-                val name = params.optString("name")
+                val name = AiNotificationTools.canonicalName(params.optString("name"))
                 if (id == null) null
                 else {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
@@ -538,7 +540,7 @@ class McpServer : Service() {
                 ClientSessions.recordActivity(this, token)
                 ClientSessions.recordToolCall(token)
                 val params = req.optJSONObject("params") ?: JSONObject()
-                val name = params.optString("name")
+                val name = AiNotificationTools.canonicalName(params.optString("name"))
                 val args = params.optJSONObject("arguments") ?: JSONObject()
                 val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
                 lastToolCallAtMs = System.currentTimeMillis()
@@ -559,7 +561,12 @@ class McpServer : Service() {
                     else if (notificationArgv.firstOrNull() == "ai")
                     AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv, sessionKey)
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args, sessionKey)
-                val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
+                val r = if (notification != null)
+                    textResult(notification.toString(), !notification.optBoolean("ok")).also {
+                        // Report only the stable pairing error, not mailbox data or auth details.
+                        if (notification.optString("error") == "pairing_required")
+                            it.put("structuredContent", JSONObject().put("error", "pairing_required"))
+                    }
                     else callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
                 if (budget != null) OutputBudget.apply(budget, r) { CoreHost.budget(applicationContext, it) }
                 lastToolCallError = if (r.optBoolean("isError", false)) {
@@ -634,7 +641,7 @@ class McpServer : Service() {
             }
             arr.put(inventory).put(windowTree)
             // APK update tools are host-owned; signed JS bundles cannot shadow them.
-            (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) }
+            (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + listOf(GitHubPrSearch.schema()) + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
@@ -656,7 +663,7 @@ class McpServer : Service() {
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
-            .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
+            .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + listOf(GitHubPrSearch.schema()) + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -795,6 +802,10 @@ class McpServer : Service() {
             val argv = GitHubCoreReads.argv(name, a) ?: return textResult("invalid_arguments", true)
             return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
         }
+        if (name == GitHubPrSearch.NAME) {
+            val argv = GitHubPrSearch.argv(a) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
         if (name in GitHubPendingTools.names) {
             return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(GitHubPendingTools.argv(name))), ownerGitOAuth, callerKey, controlReturn)
         }
@@ -900,12 +911,18 @@ class McpServer : Service() {
             }
             if (GitHubCoreReads.owns(argv)) {
                 val target=GitHubCoreReads.parse(argv) ?: return textResult("invalid_arguments", true)
-                val public=GitHubCoreReads.call(target)
-                val reply=if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth &&
-                    public.optInt("http_status",0) in setOf(401,403,404))
-                    OwnerGitWorkspace.githubCoreRead(applicationContext,target) else public
-                return textResult(reply.toString(),reply.has("error")).also {
-                    if (!reply.has("error")) it.put("structuredContent",reply)
+                val public = GitHubCoreReads.call(target)
+                val ownerRead: (() -> JSONObject)? = if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth)
+                    ({ OwnerGitWorkspace.githubCoreRead(applicationContext, target) }) else null
+                val reply = GitHubCoreReads.resolveRead(public, ownerRead)
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (target.isLog || !reply.has("error")) it.put("structuredContent", reply)
+                }
+            }
+            if (GitHubPrSearch.owns(argv)) {
+                val reply = GitHubPrSearch.call(argv)
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent", reply)
                 }
             }
             if (GitHubPendingTools.owns(argv)) return textResult(GitHubPendingTools.error(argv[3]).toString(), true)
