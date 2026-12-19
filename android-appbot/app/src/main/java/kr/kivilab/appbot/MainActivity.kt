@@ -49,6 +49,8 @@ class MainActivity : ComponentActivity() {
     private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, AI_NOTIFICATIONS }
 
     companion object {
+        /** True while MainActivity is the top resumed activity; app_focus polls it to prove AppBot really came to the front. */
+        @Volatile var topResumed = false
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
         private const val KEY_PLAY_DISCLOSURE_ACCEPTED = "play_disclosure_accepted"
         private const val KEY_NOTIF_REQUESTED = "notif_permission_requested"
@@ -205,6 +207,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        topResumed = true
         AppReplacedReceiver.clearRelaunchPending(this)
         // The update button opens Settings' "install unknown apps" screen when that permission is
         // missing (see onInstallUpdate); refreshAll() below re-reads the real permission state, so
@@ -220,6 +223,7 @@ class MainActivity : ComponentActivity() {
     // Android 10+ also reports focus changes between visible split-screen / DeX activities.
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
+        topResumed = isTopResumedActivity
         if (!isTopResumedActivity) BrowserController.appLostFocus(this)
     }
 
@@ -231,6 +235,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        topResumed = false
         ticking = false
         mainHandler.removeCallbacksAndMessages(null)
     }

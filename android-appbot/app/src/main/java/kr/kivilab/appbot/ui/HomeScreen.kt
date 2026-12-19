@@ -70,7 +70,9 @@ fun HomeScreen(
     updateCard: @Composable () -> Unit,
     settingsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
+    val chat = rememberAppChat()
     Scaffold(
+        bottomBar = { AppChatBar(chat) },
         topBar = {
             TopAppBar(
                 title = {
@@ -94,7 +96,7 @@ fun HomeScreen(
         }
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             item {
@@ -142,6 +144,8 @@ fun HomeScreen(
                 }
                 item { VersionFooter(versionName, updateLatestVersionName, updateLastError) }
             }
+            // Chat history last: the newest bubble sits at the bottom of the list, just above the prompt bar.
+            appChatFeed(chat)
         }
     }
 }
