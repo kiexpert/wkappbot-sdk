@@ -76,6 +76,8 @@ object A11yLlmTools {
             target().put("ref", s("Node ref of the input"))),
         Triple("a11y_paste", "Paste the clipboard into an input at its cursor (ACTION_PASTE).",
             target().put("ref", s("Node ref of the input"))),
+        Triple("a11y_history", "Read a chat's past messages without typing or tapping: read the visible messages, scroll UP one page at a time (accessibility scroll), dedupe, stop when no new message appears, maxPages is reached or the scroll fails. Returns messages oldest first and a VIA line (a11y). Panes without text nodes answer reason no_text_nodes (they need the OCR rung).",
+            target().put("maxPages", i("Pages to read at most (default 8, max 30)"))),
         Triple("ime_action", "Press the focused input's IME action (search / send / done) with ACTION_IME_ENTER (Android 11+). Returns the settled screen change.", JSONObject())
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
@@ -641,6 +643,32 @@ object A11yLlmTools {
         return if (shifts.isEmpty()) null else shifts[shifts.size / 2]
     }
 
+    private fun history(svc: AppBotA11yService, a: JSONObject): JSONObject {
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        val maxPages = (argInt(a, "maxPages") ?: 8).coerceIn(1, 30)
+        val merge = HistoryReader.Merge()
+        var pages = 0; var stop = "max_pages"
+        while (pages < maxPages) {
+            val root = resolveRoot(svc, pkg, win, disp) ?: return if (pages == 0)
+                err("no_window", "No readable window for that package or windowId: the app is not on screen; use split screen or display 1.") else
+                historyResult(merge, pages, "window_gone")
+            val page = HistoryReader.page(snapshotLines(root, 400).lines)
+            pages++
+            val fresh = merge.add(page)
+            if (pages == 1 && page.isEmpty()) return historyResult(merge, pages, "no_text_nodes")
+            if (pages > 1 && fresh == 0) { stop = "no_new_messages"; break }
+            val node = firstScrollable(root) ?: run { stop = "no_scrollable"; null } ?: break
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) { stop = "scroll_failed"; break }
+            settle()
+        }
+        return historyResult(merge, pages, stop)
+    }
+
+    private fun historyResult(m: HistoryReader.Merge, pages: Int, stop: String) = JSONObject().put("ok", m.messages.isNotEmpty() || stop != "no_text_nodes")
+        .put("via", "a11y").put("VIA", "a11y").put("pages", pages).put("stop", stop)
+        .also { if (stop == "no_text_nodes") it.put("reason", "no_text_nodes: the window exposes no text or description nodes (needs the OCR rung)") }
+        .put("messages", JSONArray(m.messages.map { it.text }))
+
     private fun firstScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         var hit: AccessibilityNodeInfo? = null
         walk(root, 2500) { _, n -> if (hit == null && n.isScrollable && n.isVisibleToUser) hit = n; hit == null }
@@ -842,6 +870,7 @@ object A11yLlmTools {
                 "a11y_long_press" -> gestureAt(svc, a, true)
                 "a11y_swipe" -> swipe(svc, a)
                 "a11y_wait" -> waitFor(svc, a)
+                "a11y_history" -> history(svc, a)
                 "a11y_scroll_to" -> scrollTo(svc, a)
                 "ime_action" -> imeAction(svc, a)
                 else -> return null
