@@ -29,6 +29,9 @@ val githubOwnerRepositories = ownerSignInValue("wkGitHubOwnerRepositoryIds", Reg
 check(!githubOwnerSignInEnabled || ownerGitRelease) { "GitHub App sign-in requires the existing signed Owner Git release" }
 
 android {
+    // Unit-test stdout (the allowlist / endpoint proof lines) must be quotable from the CI log.
+    testOptions { unitTests.all { it.testLogging.showStandardStreams = true } }
+
     namespace = "kr.kivilab.appbot"
     compileSdk = 34
 

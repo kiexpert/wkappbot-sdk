@@ -10,6 +10,7 @@ import java.util.concurrent.TimeUnit
 /** Explicitly provisioned GitHub App device authorization for a bounded test workspace. */
 internal class GitHubOwnerAuth internal constructor(
     private val config: Config,
+    private val endpoints: GitHubEndpoints = GitHubEndpoints.DEFAULT,
     private val send: (Request) -> JSONObject = Companion::request,
 ) {
     data class Config(val clientId: String, val appId: Long, val installationId: Long, val repositories: Set<Long>) {
@@ -38,9 +39,9 @@ internal class GitHubOwnerAuth internal constructor(
     data class Repo(val id: Long, val fullName: String)
 
     fun start(): Challenge {
-        val row = send(form("https://github.com/login/device/code", "client_id" to config.clientId))
+        val row = send(form("${endpoints.web}/login/device/code", "client_id" to config.clientId))
         val verification = row.optString("verification_uri")
-        check(verification == VERIFY_URL) { "GitHub returned an unexpected verification address" }
+        check(verification == endpoints.verifyUrl) { "GitHub returned an unexpected verification address" }
         val code = row.optString("user_code")
         val device = row.optString("device_code")
         val expires = row.optLong("expires_in")
@@ -51,7 +52,7 @@ internal class GitHubOwnerAuth internal constructor(
     }
 
     fun poll(challenge: Challenge): Poll {
-        val row = send(form("https://github.com/login/oauth/access_token", "client_id" to config.clientId,
+        val row = send(form("${endpoints.web}/login/oauth/access_token", "client_id" to config.clientId,
             "device_code" to challenge.deviceCode, "grant_type" to "urn:ietf:params:oauth:grant-type:device_code"))
         return when (row.optString("error")) {
             "authorization_pending" -> Poll.Pending
@@ -105,7 +106,7 @@ internal class GitHubOwnerAuth internal constructor(
         return (0 until result.length()).map(result::getJSONObject)
     }
 
-    private fun get(path: String, token: String): Request = Request.Builder().url("https://api.github.com/$path")
+    private fun get(path: String, token: String): Request = Request.Builder().url("${endpoints.api}/$path")
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", "2022-11-28")
         .header("Authorization", "Bearer $token").get().build()
