@@ -412,6 +412,20 @@ adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
 # Stateless QA calls below carry no MCP session: the debug-only bypass lets them through. The lock proof itself runs at the END of this script (no live action is run by it).
 adb shell "run-as $PKG touch files/gate-bypass"
+# Secondary display for the multi-display steps. Android's accessibility manager ignores TYPE_OVERLAY displays (what
+# overlay_display_devices makes: "Accessibility Display Listener: 1 valid display: 0" in dumpsys accessibility), so ask the emulator for a
+# real multi-display first (emulator console: multidisplay add), and keep the overlay only as the fallback when the console refuses.
+add_secondary_display() { # width height dpi
+  if adb emu multidisplay add 1 "$1" "$2" "$3" 0 2>&1 | tee /dev/stderr | grep -qiE "^OK|ok$"; then
+    echo "secondary display: emulator multidisplay $1x$2/$3"; return 0
+  fi
+  echo "secondary display: emulator console refused multidisplay; falling back to overlay_display_devices"
+  adb shell settings put global overlay_display_devices "$1x$2/$3"
+}
+remove_secondary_display() {
+  adb emu multidisplay del 1 >/dev/null 2>&1 || true
+  adb shell settings delete global overlay_display_devices
+}
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
@@ -532,7 +546,7 @@ PLIST_APK="$(find fixture -maxdepth 1 -name '*.apk' -type f -print -quit)"
 adb install -r "$PLIST_APK" >/dev/null
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global enable_freeform_support 1
-adb shell settings put global overlay_display_devices "1920x1080/320"
+add_secondary_display 1920 1080 320
 sleep 2
 PLIST_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
 import re,sys
@@ -593,7 +607,7 @@ r=json.load(sys.stdin)
 assert int(sys.argv[1]) not in r["displayIds"],r
 ' "$PLIST_DISPLAY"
   echo "::warning::Android Accessibility did not expose the synthetic overlay display; testing the same exact-tree contracts on primary. Secondary-display QA remains unverified."
-  adb shell settings delete global overlay_display_devices
+  remove_secondary_display
   adb shell am force-stop com.kakao.talk
   adb shell am start -W --display 0 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen exact-tree
   PILOT_PROOF_DISPLAY=0
@@ -643,7 +657,7 @@ mcp_tool a11y_window_tree '{"packageName":"com.kakao.talk","displayId":0}' | pyt
 adb shell pm uninstall com.kakao.talk >/dev/null
 mcp_tool a11y_window_tree "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
 echo "PASS: exact MCP trees disclose truncation and fail closed for a missing, wrong-display, or stale target"
-adb shell settings delete global overlay_display_devices
+remove_secondary_display
 adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
 sleep 2
 
@@ -984,7 +998,7 @@ print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 # is captured before launch so an accidental primary-display press cannot pass the new timing check.
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global enable_freeform_support 1
-adb shell settings put global overlay_display_devices "1280x800/240"
+add_secondary_display 1280 800 240
 sleep 2
 SKIP_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
 import re,sys
@@ -1025,13 +1039,13 @@ sys.exit(0 if any(x["packageName"]==sys.argv[2] and x["displayId"]==int(sys.argv
   sleep 1
 done
 if [ -z "$SKIP_EXPOSED" ]; then
-  echo "::warning::Android Accessibility did not expose the Skip Ad fixture window on display $SKIP_DISPLAY; the secondary-display click is UNVERIFIED on this emulator image."
+  echo "FAIL: Android Accessibility did not expose the Skip Ad fixture window on display $SKIP_DISPLAY (a flaky check is fixed, never skipped)."
   echo "-- diagnostics: what the service can see"
   mcp_tool a11y_windows '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); print("displayIds", d.get("displayIds"), "windows", [(x["packageName"], x["displayId"]) for x in d["windows"]])' || true
   adb shell dumpsys accessibility | tr -d '\r' | grep -iE "display|flags|retrieve" | head -30 || true
 fi
+[ -n "$SKIP_EXPOSED" ] || { adb shell dumpsys display | tr -d '\r' | grep -E "mDisplayId|DisplayDeviceInfo" | head -12; false; }
 SECONDARY_PRESSED=""
-[ -n "$SKIP_EXPOSED" ] || SECONDARY_PRESSED=unverified
 for i in $(seq 1 100); do
   [ -z "$SECONDARY_PRESSED" ] || break
   if curl -fsS http://127.0.0.1:8765/health | python3 -c '
@@ -1054,10 +1068,10 @@ if [ -z "$SECONDARY_PRESSED" ]; then
 fi
 WINDOW_DUMP="$(adb shell dumpsys window)"
 grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
-[ "$SECONDARY_PRESSED" != unverified ] && echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused" || echo "SKIPPED: Skip Ad secondary-display press unverified (display not exposed to the accessibility service on this image)"
+echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused"
 # Drop the synthetic overlay display and bring AppBot back on display 0 before the UI-driven steps below (a lingering display or a service
 # reconnect left MainActivity without a readable Settings screen: "settings_open state=none").
-adb shell settings delete global overlay_display_devices
+remove_secondary_display
 sleep 2
 adb shell input keyevent KEYCODE_HOME
 adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
@@ -1082,7 +1096,7 @@ if grep -qx 'package:com.kakao.talk' <<< "$(printf '%s' "$SKIP_AD_FIXTURE_INSTAL
 fi
 adb shell am start -n "$PKG/$NS.MainActivity" --ez debug_skip_ad_fixture_mode false
 # Secondary-display overlay must not outlive the advisory block, even when it failed midway.
-adb shell settings delete global overlay_display_devices
+remove_secondary_display
 sleep 1
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
