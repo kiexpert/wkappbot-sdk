@@ -50,6 +50,7 @@ def diag():
     except Exception as e: print("diag failed:", e)
 
 
+# adb joins its arguments and the device shell re-splits them: a message with spaces must carry its own quotes.
 def adb(*a): return subprocess.run(["adb", "shell", *a], capture_output=True, text=True).stdout
 
 
@@ -66,7 +67,7 @@ adb("cmd", "notification", "allow_listener", PKG + "/kr.kivilab.appbot.AppBotNot
 time.sleep(3)
 
 # 2. a code with NO pending flow is ignored: its notification stays
-adb("cmd", "notification", "post", "-S", "bigtext", "-t", "GitHub", "ci_code_orphan", "Your GitHub code is 111222")
+adb("cmd", "notification", "post", "-S", "bigtext", "-t", "GitHub", "ci_code_orphan", "'Your GitHub code is 111222'")
 time.sleep(3)
 check("a code that arrives with no pending flow is ignored (its notification stays)", posted("ci_code_orphan"))
 
@@ -76,14 +77,14 @@ check("code_wait in the background returns a task id", r.get("status") == "runni
 tid = r["task_id"]
 time.sleep(2)
 # an allowlisted source posts a code naming a DIFFERENT service than the pending github flow: it must be ignored
-adb("cmd", "notification", "post", "-S", "bigtext", "-t", "Cloudflare", "ci_code_other_service", "Your Cloudflare verification code is 333444")
+adb("cmd", "notification", "post", "-S", "bigtext", "-t", "Cloudflare", "ci_code_other_service", "'Your Cloudflare verification code is 333444'")
 time.sleep(3)
 _, st0 = call("task_status", {"task_id": tid})
 check("a code that names a DIFFERENT service than the pending flow is ignored (flow still running, notification stays)",
       st0.get("status") == "running" and posted("ci_code_other_service"))
 _, thief = call("task_status", {"task_id": tid}, OTHER)
 check("a second client of the same credential can neither read nor steal the flow (not_found)", thief.get("error") == "not_found")
-adb("cmd", "notification", "post", "-S", "bigtext", "-t", "GitHub", "ci_code_live", "Your GitHub authentication code is 482913.")
+adb("cmd", "notification", "post", "-S", "bigtext", "-t", "GitHub", "ci_code_live", "'Your GitHub authentication code is 482913.'")
 deadline = time.time() + 40; st = {}
 while time.time() < deadline:
     _, st = call("task_status", {"task_id": tid})
