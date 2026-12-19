@@ -1000,6 +1000,11 @@ print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 # is captured before launch so an accidental primary-display press cannot pass the new timing check.
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global enable_freeform_support 1
+# Three rounds in ONE job (a fresh display and a fresh fixture each time), every assertion strict each time: the check is intermittent,
+# so one pass proves little (owner rule: fixed, not skipped).
+SECONDARY_SKIP_PASSES=0
+for ROUND in 1 2 3; do
+echo "== secondary Skip Ad round $ROUND of 3"
 add_secondary_display 1280 800 240
 sleep 2
 SKIP_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
@@ -1094,6 +1099,13 @@ fi
 WINDOW_DUMP="$(adb shell dumpsys window)"
 grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
 echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused"
+SECONDARY_SKIP_PASSES=$((SECONDARY_SKIP_PASSES + 1))
+# the next round must see a NEWER shown time than this click
+SKIP_AD_PRESSED_AT_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"].get("fixtureClickedAtEpochMs") or 0)')"
+remove_secondary_display
+sleep 3
+done
+echo "SECONDARY SKIP RESULT $SECONDARY_SKIP_PASSES/3"
 # Drop the synthetic overlay display and bring AppBot back on display 0 before the UI-driven steps below (a lingering display or a service
 # reconnect left MainActivity without a readable Settings screen: "settings_open state=none").
 remove_secondary_display
