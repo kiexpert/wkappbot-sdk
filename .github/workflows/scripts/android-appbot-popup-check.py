@@ -2,6 +2,7 @@
 import json
 import os
 import re
+import shutil
 import subprocess
 import threading
 import time
@@ -112,6 +113,9 @@ def tap(text=None, resource=None):
 
 
 def run():
+    if not os.environ.get("WK_MCP_URL") and not os.environ.get("WK_MCP_TOKEN") and shutil.which("adb") is None:
+        print("SKIP: no adb on PATH (standalone script self-test; emulator CI requires adb)")
+        return
     assert adb("shell", "getprop", "ro.kernel.qemu") == "1", "disposable emulator required"
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         serving = threading.Thread(target=server.serve_forever, daemon=True)
