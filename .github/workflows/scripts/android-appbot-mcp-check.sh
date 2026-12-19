@@ -452,6 +452,7 @@ printf '%s' "$OUT" | python3 -c '
 import json, sys
 tools = json.load(sys.stdin)["result"]["tools"]
 github_read = {
+    "github_search_prs",
     "github_fetch_commit_workflow_runs",
     "github_fetch_issue",
     "github_fetch_issue_comments",
