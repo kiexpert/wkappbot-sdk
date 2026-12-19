@@ -2719,6 +2719,52 @@ adb shell cmd notification disallow_listener "$ARCHIVE_COMPONENT" 0
 mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["gitUpdated"] and d["gitSequence"]>0 and d["android_notification"]>0 and d["accessibility_viewport"]==1 and not d["notificationAccessGranted"],d'
 echo "PASS: Android notification access delivers synthetic non-Kakao text to the private journal and local Git"
 
+# Automatic Kakao backfill: opt in through the actual AppBot switch and manually foreground the
+# already-used synthetic chat fixture. Do not call a backfill tool or send UI actions to Kakao.
+mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["kakaoAutoBackfillEnabled"] is False,d'
+adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+settings_open_required
+PASSIVE_TOGGLE=""
+for _ in $(seq 1 8); do
+  if tap_by_resid "kakao_passive_archive_toggle"; then PASSIVE_TOGGLE=1; break; fi
+  adb shell input swipe 540 1900 540 650 300
+done
+[ -n "$PASSIVE_TOGGLE" ] || { echo "FAIL: Kakao passive archive switch not visible"; exit 1; }
+mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["kakaoAutoBackfillEnabled"] is True,d'
+adb shell am start -S -W -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen archive-chat >/dev/null
+PASSIVE_OK=""
+PASSIVE_DB="$(mktemp)"
+for _ in $(seq 1 20); do
+  adb exec-out run-as "$PKG" cat no_backup/notification-local-archive/archive.sqlite > "$PASSIVE_DB"
+  if PASSIVE_SEQUENCE="$(python3 - "$PASSIVE_DB" <<'PYPASSIVE'
+import json, sqlite3, sys
+with sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True) as db:
+    rows = db.execute("SELECT sequence,payload FROM event WHERE source='accessibility_viewport' ORDER BY sequence DESC").fetchall()
+for seq, raw in rows:
+    v = json.loads(raw)
+    if v.get("capture") != "passive":
+        continue
+    assert v.get("focusedAtCapture") is True
+    assert "Archive fixture draft" not in raw
+    assert any(m.get("senderDisplayName") == "Archive fixture sender" and m.get("body", "").startswith("Archive fixture message ")
+               for m in v.get("messages", [])), "fixture sender/body not attributed"
+    print(seq)
+    break
+else:
+    raise SystemExit(1)
+PYPASSIVE
+  )"; then
+    PASSIVE_OK=1
+    break
+  fi
+  sleep 1
+done
+rm -f "$PASSIVE_DB"
+[ -n "$PASSIVE_OK" ] || { echo "FAIL: no passively archived focused chat with sender and body evidence"; exit 1; }
+mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["gitUpdated"] and d["gitSequence"]>=int(sys.argv[1]),d' "$PASSIVE_SEQUENCE"
+adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -q 'com.kakao.talk/'
+echo "PASS: passive Kakao fixture automatically committed sender and body while focus stayed on Kakao"
+
 # --- Post-update self-relaunch proof: no notification, MainActivity comes to the front by itself. ---
 # Leg A: overlay granted (direct start from AppReplacedReceiver). Leg B: overlay denied, a11y still on
 # (AppBotA11yService.onServiceConnected finishes the launch after the system rebinds it).
