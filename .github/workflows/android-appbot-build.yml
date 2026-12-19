@@ -907,6 +907,14 @@ jobs:
           path: inspect-render/
           if-no-files-found: ignore
 
+      - name: Upload the OAuth consent card screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-consent-card
+          path: consent-render/
+          if-no-files-found: ignore
+
       - name: Upload the notification-shade screenshot
         if: always()
         uses: actions/upload-artifact@v4
