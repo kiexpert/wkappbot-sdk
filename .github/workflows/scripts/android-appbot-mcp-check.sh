@@ -1058,6 +1058,8 @@ sys.exit(0 if s.get("fixtureDisplayId") == display and old < shown <= clicked an
 done
 if [ -z "$SECONDARY_PRESSED" ]; then
   echo "FAIL: no new Skip Ad fixture callback on secondary display $SKIP_DISPLAY within 1s"
+  echo "-- diagnostics: windows the accessibility service may see per display"
+  adb shell dumpsys accessibility | tr -d '\r' | grep -iE "display|windowId|flags|retrieve" | head -40 || true
   curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["skipAd"]))' || true
   false
 fi
