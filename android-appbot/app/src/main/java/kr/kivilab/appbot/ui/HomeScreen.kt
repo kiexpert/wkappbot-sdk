@@ -13,7 +13,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.lazy.items
@@ -90,6 +92,12 @@ fun HomeScreen(
         val wizardShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !a11yEnabled
         LaunchedEffect(advancedOpen, wizardShown) {
             if (advancedOpen) listState.animateScrollToItem(advancedItemIndex(wizardShown))
+        }
+        // A new bubble scrolls the list to the newest line, like a chat; the first composition does not move the list.
+        var seenLines by remember { mutableIntStateOf(chat.lines.size) }
+        LaunchedEffect(chat.lines.size) {
+            if (chat.lines.size > seenLines) listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+            seenLines = chat.lines.size
         }
         val pending = checklistRows.filter {
             !it.done && it.buttonLabel != null && !(wizardShown && (it.testTag == "checklist_button_1" || it.testTag == "checklist_button_2"))
