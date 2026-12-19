@@ -148,12 +148,37 @@ if main_activity:
                               and any("local-proof-B" in (d.get("text") or "") for d in n.iter("node"))), None),
               "the chat bar never listed the connected AI local-proof-B")
     tap(chip)
-    field = ui(lambda r: find(r, "chat_input"), "chat input missing")
-    tap(field)
-    adb("input", "text", "hello%sfrom%sowner")
-    ui(lambda r: find(r, "chat_send"), "send button missing")
-    tap(find(dump(), "chat_send"))
-    adb("input", "keyevent", "111")  # ESC closes the soft keyboard so later screens get their full height back
+    def ime_visible():
+        # The served editor may persist after the IME hides; query actual visibility.
+        dump = adb("dumpsys", "input_method")
+        values = re.findall(r"(?:^|\s)mInputShown=(true|false)(?=\s|$)", dump)
+        assert len(values) == 1, "emulator did not report one IME visibility flag"
+        return values[0] == "true"
+
+    setting = "show_ime_with_hard_keyboard"
+    previous = adb("settings", "get", "secure", setting).strip()
+    assert previous in ("null", "0", "1"), "unexpected emulator keyboard setting"
+    adb("settings", "put", "secure", setting, "1")
+    try:
+        field = ui(lambda r: find(r, "chat_input"), "chat input missing")
+        tap(field)
+        eventually(ime_visible, "the keyboard was never visible before Send")
+        adb("input", "text", "hello%sfrom%sowner")
+        send = ui(lambda r: find(r, "chat_send"), "send button missing")
+        assert ime_visible(), "the keyboard closed before Send"
+        tap(send)
+        eventually(lambda: not ime_visible(), "Send did not hide the keyboard on its own")
+        def input_blurred(root):
+            node = find(root, "chat_input")
+            return node is not None and node.get("focused") == "false"
+
+        ui(input_blurred, "Send did not clear chat input focus")
+    finally:
+        if previous == "null":
+            adb("settings", "delete", "secure", setting)
+        else:
+            adb("settings", "put", "secure", setting, previous)
+    print("PASS: Send dismisses the visible keyboard and clears chat input focus without an extra key")
     got = eventually(lambda: call(b, "ai_receive")["messages"], "the typed text never reached B's ai_recv queue")
     assert got[0]["text"] == "hello from owner" and got[0]["from"] == "appbot-owner" and got[0]["trust"] == "data", got
     assert not call(c, "ai_receive")["messages"] and not call(a, "ai_receive")["messages"]

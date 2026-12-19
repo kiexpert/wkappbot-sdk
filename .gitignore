@@ -120,3 +120,6 @@ bin/_append_test*/
 resolve-24-output.txt
 resolve-output.txt
 !bin/wkappbot.hq/doctor/*.ps1
+
+# Android Gradle's machine-local state
+/android-appbot/.gradle/
