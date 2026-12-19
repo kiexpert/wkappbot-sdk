@@ -64,6 +64,19 @@ class BrowserHandoffProgressTest {
         assertEquals(1, p.status("caller", second, 0)!!.getInt("latestSequence"))
     }
 
+    @Test fun protectedLoginPermitsStatusButNotScreenOrImePaths() {
+        assertTrue(BrowserHandoffProgress.permits("browser_handoff_status"))
+        assertTrue(BrowserHandoffProgress.permits("wkappbot_cli", listOf("browser", "status", "token")))
+        assertTrue(BrowserHandoffProgress.permits("a11y_windows"))
+        for (name in listOf("a11y_snapshot", "ime_type", "ime_action", "global_action", "browser_eval",
+            "browser_screenshot", "a11y_window_tree", "unrecognized_core_verb")) {
+            assertFalse(BrowserHandoffProgress.permits(name))
+        }
+        assertFalse(BrowserHandoffProgress.permits("wkappbot_cli", listOf("a11y", "tree")))
+        assertFalse(BrowserHandoffProgress.permits("wkappbot_cli", listOf("browser", "eval", "x")))
+        assertFalse(BrowserHandoffProgress.permits("wkappbot_cli", listOf("exec", "bash", "-c", "x")))
+    }
+
     @Test fun protectedOwnershipSurvivesAppSwitchUntilExplicitReturn() {
         val owner = BrowserOwnership()
         assertTrue(owner.takeOver("private sign-in", explicit = true))

@@ -494,8 +494,12 @@ If human sign-in is required, call `browser_need_human` with
 `{"privateLogin":true}` (or `wkappbot_cli ["browser","login"]`). This
 locks page automation and disables WebView debugging before surfacing the
 owner's UI. Switching apps does not release the explicit handoff. The
-owner can tap Done to return control or Back to cancel, which does not
-assert sign-in success. Android's configured autofill may offer a
+owner can tap Done to return control or Back to cancel. The protected
+page is discarded before returning control; its persistent cookies
+remain available when the agent reopens the intended HTTPS page. Neither
+action asserts sign-in success. During the private window, screen/IME
+and unrestricted automation are unavailable; progress and safe status
+reads stay available. Android's configured autofill may offer a
 provider in the visible, protected WebView; AppBot does not fetch, store
 or replay passwords or OTPs. Provider and site compatibility must be
 verified on the device; passkey or arbitrary third-party credential
@@ -504,7 +508,9 @@ manager support is not claimed.
 The starting authorized caller can poll `browser_handoff_status` with
 the returned `handoffToken` and optional last event sequence `after`
 (or `wkappbot_cli ["browser","status","<handoffToken>","0"]`). Keep the
-token in that session. The response includes only coarse window and
+token in that session. Verified MCP sessions are bound separately; a
+stateless client must present the same authorized client credential and
+its unique token. The response includes only coarse window and
 main-frame progress, a bounded event history, and whether the owner
 still has control. It exposes no URLs, fields, keystrokes, screenshots
 or account data, and never claims authentication is verified. The

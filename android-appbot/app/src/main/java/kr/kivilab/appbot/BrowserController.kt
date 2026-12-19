@@ -287,6 +287,7 @@ object BrowserController {
             "Open the intended HTTPS sign-in page before requesting protected login."
         }
         val token = handoff.begin(caller)
+        protectedUiActive = true
         try {
             needHuman(ctx, ctx.getString(R.string.browser_private_login), touchToTakeover = false)
         } catch (e: Exception) {
@@ -300,7 +301,9 @@ object BrowserController {
     fun protectedLoginStatus(caller: String, token: String, after: Int): JSONObject? =
         onMain { handoff.status(caller, token, after) }
 
-    internal fun privateLoginActive(): Boolean = onMain { handoff.active }
+    @Volatile private var protectedUiActive = false
+
+    internal fun privateLoginActive(): Boolean = protectedUiActive
 
     internal fun browserVisible() = onMain { handoff.record(Stage.VISIBLE) }
     internal fun browserOwnerInteracting() = onMain { handoff.record(Stage.OWNER_INTERACTING) }
@@ -341,8 +344,23 @@ object BrowserController {
     }
 
     fun humanDone(notify: Boolean = true, completed: Boolean = true) = onMain {
-        handoff.record(if (completed && notify) Stage.OWNER_RETURNED else Stage.CANCELLED)
-        CookieManager.getInstance().flush()
+        if (protectedUiActive) {
+            // End the DOM session before unlocking. Even Done might leave an OTP or
+            // identifier in the form. The next request opens a clean view with its cookies.
+            runCatching { CookieManager.getInstance().flush() }
+            val old = web
+            web = null
+            hasRequestedNavigation = false
+            loadLatch = null
+            loadError = null
+            runCatching {
+                (old?.parent as? android.view.ViewGroup)?.removeView(old)
+                old?.setOnTouchListener(null)
+                old?.destroy()
+            }
+            handoff.record(if (completed && notify) Stage.OWNER_RETURNED else Stage.CANCELLED)
+            protectedUiActive = false
+        }
         if (ownership.resumeAgent(notify && completed)) updateDebugging()
     }
 }

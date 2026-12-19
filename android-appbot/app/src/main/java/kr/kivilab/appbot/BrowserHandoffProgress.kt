@@ -15,6 +15,22 @@ internal class BrowserHandoffProgress(private val now: () -> Long) {
         NAVIGATION_FAILED, OWNER_RETURNED, CANCELLED
     }
 
+    companion object {
+        private val safeTools = setOf(
+            "browser_handoff_status", "a11y_windows", "ime_status", "core_status",
+            "app_list", "perm_status", "app_settings_get", "apk_update_status"
+        )
+
+        // Only during the owner's explicit protected sign-in. Screen/IME, arbitrary shell,
+        // aliases and unknown core tools cannot see or interact with the private page.
+        fun permits(tool: String, argv: List<String> = emptyList()): Boolean {
+            if (tool in safeTools) return true
+            if (tool != "wkappbot_cli") return false
+            return argv == listOf("a11y", "windows") || argv == listOf("ime", "status") ||
+                (argv.size in 3..4 && argv.take(2) == listOf("browser", "status"))
+        }
+    }
+
     private data class Entry(val seq: Int, val stage: Stage)
     private data class Handoff(
         val caller: String,
