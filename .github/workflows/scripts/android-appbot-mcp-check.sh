@@ -1094,24 +1094,26 @@ if [ -n "$SECONDARY_PRESSED" ]; then
   kill "$FOCUS_LOG_PID" 2>/dev/null || true
   CLICKED_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureClickedAtEpochMs"])')"
   SHOWN_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
-  grep -q 'wm_focused_root_task' "focus-events-$ROUND.log" || { echo "FAIL: the event log has no wm_focused_root_task events at all (tag unavailable: this check would pass vacuously)"; echo "event lines captured: $(wc -l < "focus-events-$ROUND.log")"; echo "tags seen:"; grep -oE '(wm_[a-z_]+|am_[a-z_]+)' "focus-events-$ROUND.log" | sort | uniq -c | sort -rn | head -15; head -5 "focus-events-$ROUND.log"; false; }
-  echo "focus timeline (platform event log, ms relative to the click; shown at $((SHOWN_MS - CLICKED_MS)) ms):"
-  # Every wm_focused_root_task event for the fixture's display from the click to click+2000 ms is a focus steal.
-  FOCUS_STEAL="$(python3 - "$CLICKED_MS" "$SKIP_DISPLAY" "focus-events-$ROUND.log" <<'PYEV'
+  # API 34 has no wm_focused_root_task here (tags seen on run 50514134667: wm_on_top_resumed_gained_called, wm_set_resumed_activity, wm_task_to_front ...).
+  # The top-resumed events are the platform's own record of which activity holds the top focus; a fixture event after the click is a steal.
+  grep -q 'wm_on_top_resumed_gained_called' "focus-events-$ROUND.log" || { echo "FAIL: the event log has no wm_on_top_resumed_gained_called events at all (this check would pass vacuously)"; echo "event lines captured: $(wc -l < "focus-events-$ROUND.log")"; grep -oE '(wm_[a-z_]+|am_[a-z_]+)' "focus-events-$ROUND.log" | sort | uniq -c | sort -rn | head -15; false; }
+  CLICKED_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureClickedAtEpochMs"])')"
+  SHOWN_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
+  echo "focus timeline (platform event log, ms relative to the click; the fixture button was shown at $((SHOWN_MS - CLICKED_MS)) ms):"
+  FOCUS_STEAL="$(python3 - "$CLICKED_MS" "focus-events-$ROUND.log" <<'PYEV'
 import re, sys
-click, disp, path = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+click, path = int(sys.argv[1]), sys.argv[2]
 steal = []
 for line in open(path, errors="replace"):
-    m = re.match(r"\s*(\d+)\.(\d+)\s+.*wm_focused_root_task.*?\[(.*?)\]", line)
+    m = re.match(r"\s*(\d+)\.(\d+)\s+\d+\s+\d+\s+I\s+(wm_on_top_resumed_gained_called|wm_on_top_resumed_lost_called|wm_set_resumed_activity|wm_task_to_front|wm_task_moved):\s*(.*)", line)
     if not m: continue
-    t = int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, "0")); f = [x.strip() for x in m.group(3).split(",")]
-    d = t - click
-    print("  click%+dms displayId=%s %s" % (d, f[1] if len(f) > 1 else "?", m.group(3)), file=sys.stderr)
-    if 0 <= d <= 2000 and len(f) > 1 and f[1] == disp: steal.append(d)
+    t = int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, "0")); d = t - click
+    if -3000 <= d <= 2500: print("  click%+dms %s %s" % (d, m.group(3), m.group(4)[:150]), file=sys.stderr)
+    if 0 <= d <= 2000 and m.group(3) == "wm_on_top_resumed_gained_called" and "DebugSkipAdFixtureActivity" in m.group(4): steal.append(d)
 print(",".join(map(str, steal)))
 PYEV
 )"
-  [ -z "$FOCUS_STEAL" ] || { echo "FAIL: the press took the focus to display $SKIP_DISPLAY at click+${FOCUS_STEAL}ms (platform event log)"; false; }
+  [ -z "$FOCUS_STEAL" ] || { echo "FAIL: the fixture regained the top focus at click+${FOCUS_STEAL}ms (platform event log)"; false; }
   FOCUS_APP_AFTER="$(adb shell dumpsys window | tr -d '\r' | grep -E 'mFocusedApp=' | grep -v DebugSkipAdFixtureActivity | sed 's/ t[0-9]*}//' | sort -u)"
   [ "$FOCUS_APP_AFTER" = "$FOCUS_APP_BEFORE" ] || { echo "FAIL: the display-0 focused app changed across the press: before [$FOCUS_APP_BEFORE] after [$FOCUS_APP_AFTER]"; false; }
   top_focus click-plus-2500ms
