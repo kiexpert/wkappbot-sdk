@@ -570,6 +570,30 @@ class McpServer : Service() {
                     notificationArgv.take(2) == listOf("browser", "open")
                 val controlReturn = if (opensBrowser)
                     browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
+                // Background calls and the task verbs (the locks already ran above, exactly as for a foreground call).
+                if (name == "task_status" || name == "task_cancel") {
+                    val tid = args.optString("task_id")
+                    val out = if (name == "task_status") backgroundTasks.status(ownerKey, tid)
+                        else if (backgroundTasks.cancel(ownerKey, tid)) JSONObject().put("ok", true).put("task_id", tid).put("status", "cancelled") else null
+                    return result(id, if (out != null) textResult(out.toString(), false)
+                        else textResult(JSONObject().put("ok", false).put("error", "not_found").toString(), true))
+                }
+                if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE) {
+                    val plain = JSONObject(args.toString()).also { it.remove("background") }
+                    val task = backgroundTasks.start(ownerKey, name, {
+                        if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
+                        else callTool(name, plain, ownerGitOAuth, ownerKey, null)
+                    }) { t ->
+                        val text = (if (t.status == "done") "task ${t.id} (${t.tool}) done: " + (t.result?.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "")
+                            else "task ${t.id} (${t.tool}) failed: " + (t.error ?: "")).take(1000)
+                        AiNotificationTools.withCaller(applicationContext, token, publicBase) { p ->
+                            AiNotificationTools.mailbox.notice(p.id, verifiedSession, if (t.status == "done") "task_done" else "task_failed", text)
+                        }
+                    }
+                    return result(id, textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running").toString(), false))
+                }
+                if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv))
+                    return result(id, agentDispatch(notificationArgv, token, publicBase, verifiedSession).also { refreshNotification() })
                 // The local mailbox shares the short ai_* names; a caller without a local session gets the pairing tools.
                 val localMessage = if (localHeader == null && AiNotificationTools.owns(name)) null
                     else localAi.call(ownerKey, localHeader, name, args)
@@ -612,6 +636,31 @@ class McpServer : Service() {
     private fun gateBypassedForEmulatorQa(): Boolean =
         (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
             java.io.File(filesDir, "gate-bypass").exists()
+
+    private val backgroundTasks = BackgroundTasks()
+
+    /** exec Agent.cmd / agent: brief guard, then the brief goes to a paired, subscribed AI chosen by --model; the answer returns through ai_recv. */
+    private fun agentDispatch(argv: List<String>, token: String, base: String?, session: String?): JSONObject {
+        fun fail(code: String, message: String) = textResult(JSONObject().put("ok", false).put("error", code).put("message", message).toString(), true)
+        val req = when (val p = AgentDispatch.parse(argv, AgentDispatch.fileReader(filesDir))) {
+            is AgentDispatch.Parsed.Error -> return fail(p.code, p.message)
+            is AgentDispatch.Parsed.Ok -> p.request
+        }
+        AgentDispatch.guard(req.brief)?.let { return fail("brief_guard", it) }
+        val out = AiNotificationTools.withCaller(applicationContext, token, base) { me ->
+            val mailbox = AiNotificationTools.mailbox
+            val peers = mailbox.peers()
+            val self = peers.firstOrNull { it.name == me.name }?.id
+            val to = AgentDispatch.pick(peers, req.model, self) ?: return@withCaller fail("no_paired_ai_for_model",
+                "no paired, connected AI matches --model ${req.model}; ai_list shows who is connected")
+            val sector = java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+            val sent = mailbox.send(me.id, to.id, "[sector_task $sector] " + req.brief, "sector-$sector", session, kind = "sector_task")
+            if (!sent.ok) fail(sent.state, "the brief was not delivered")
+            else textResult(JSONObject().put("ok", true).put("sectorId", sector).put("to", to.name).put("state", sent.state)
+                .put("note", "the answer returns through ai_recv").toString(), false)
+        } ?: fail("pairing_required", "this client has no pairing to send a sector task from")
+        return out
+    }
 
     // Bind an existing authenticated notification inbox, not a caller-supplied recipient/display name.
     private fun browserControlReturn(token: String, base: String?, owner: String,
@@ -683,6 +732,8 @@ class McpServer : Service() {
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
             .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
+            .put(tool("task_status", "Read a background task started with background=true: status running|done|failed|cancelled, plus its result or first error line. Scoped to the client that started it.", JSONObject().put("task_id", JSONObject().put("type", "string"))))
+            .put(tool("task_cancel", "Stop a background task started with background=true (only the client that started it). Completion of other tasks arrives as an ai_recv notice, kind task_done or task_failed.", JSONObject().put("task_id", JSONObject().put("type", "string"))))
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))

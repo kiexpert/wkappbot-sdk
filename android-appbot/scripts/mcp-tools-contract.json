@@ -138,5 +138,7 @@
   "session_pull",
   "session_read",
   "speak",
+  "task_cancel",
+  "task_status",
   "wkappbot_cli"
 ]
