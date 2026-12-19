@@ -12,8 +12,8 @@
 
 1. On a **web browser**, open [ChatGPT Plugins](https://chatgpt.com/plugins), use **Add** → **Add custom MCP server** (or **Create MCP App**, depending on the UI).
 2. Name it **WKAppBot**; use the MCP server URL above and **OAuth** authentication.
-3. Authorize using a **fresh code from Android WKAppBot** when the owner approval page appears. ChatGPT's OAuth client registration is distinct from the SDK's tested managed client, so its first authorization is not inherited.
-4. After connection, in a ChatGPT chat select/use WKAppBot; test a read-only `a11y_find` or `tools/list` request before granting write/click access.
+3. When ChatGPT opens the authorization page it shows "Waiting for approval on your phone". On the phone, AppBot shows **one consent card** (it names ChatGPT, where the request comes from and what it can do); tap **Allow** on that card or on the notification. That single tap is the whole approval: no code to generate, copy or type. (A pairing code is still available behind "Use a pairing code instead" on the page for a client without a phone in reach.) ChatGPT's OAuth client registration is distinct from the SDK's tested managed client, so its first authorization is not inherited.
+4. After the token is issued AppBot is connected automatically: ChatGPT's first `tools/list` is the check, the session is registered as its own recipient at `initialize`, and messages queued for it arrive on its next tool result as an `inbox`. There is no manual "test a read-only request" step.
 
 Note: Custom MCP connection creation is supported on the ChatGPT **web** interface, not the Android app. After adding it on web, availability within mobile chats depends on the product/client UI. OAuth access for ChatGPT's own client is handled by ChatGPT, whereas SDK-managed credentials are rotated by the gateway.
 
