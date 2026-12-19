@@ -6,6 +6,9 @@
 # comment retriggers the same code on a fresh runner to tell an adb/emulator flake from a
 # regression, same as this file's own wait_for_settings_focus has done before (PR 748).
 set -eu
+# A bare assertion under set -e used to end the script with exit 1 and no message (run 50538882609, auto-update proof): name the command and line.
+set -E
+trap 'rc=$?; echo "FAIL: command failed (exit $rc) at line $LINENO: $BASH_COMMAND" >&2' ERR
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
 # runner to self-test it -- this script instead needs the emulator-runner job's adb and the
