@@ -72,7 +72,11 @@ if [ "$ppipe" = 0 ]; then
 fi
 
 echo "--- daemon DOWN"
-"$BIN" eye stop >/dev/null 2>&1 || "$BIN" eye shutdown >/dev/null 2>&1; sleep 2
+# BOTH verbs, not `stop || shutdown`: on the Windows launcher `eye stop` exits 0 without stopping the daemon (measured on windows-latest, run 50439488753: the
+# daemon and its cores were all still there afterwards), so the `||` never reached `eye shutdown`, the DOWN runs went through the eye too (route=eye), and the
+# strict "UP below DOWN" check compared two UP medians (a coin flip: 55 vs 54 ms passed, 51 vs 54 ms failed). `eye shutdown` is the verb that stops it there;
+# on Linux and macOS `eye stop` does and the extra shutdown is a no-op.
+"$BIN" eye stop >/dev/null 2>&1; "$BIN" eye shutdown >/dev/null 2>&1; sleep 2
 down_ms=(); ALL_TIMINGS=""
 for i in 1 2 3 4 5 6 7; do l="$(timed down$i)"; echo "$l"; ALL_TIMINGS="$ALL_TIMINGS
 $l"; down_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')"); done
