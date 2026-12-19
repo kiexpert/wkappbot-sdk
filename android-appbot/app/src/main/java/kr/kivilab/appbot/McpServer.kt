@@ -544,7 +544,8 @@ class McpServer : Service() {
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
                 // ON-LOAD + INTENT LOCKS: refuse action tools on the device (clients like claude.ai run no hooks).
-                val gateDecision = ClientSessions.gate.check(verifiedSession, name, args)
+                val gateDecision = if (gateBypassedForEmulatorQa()) McpActionGate.Decision.Allow
+                    else ClientSessions.gate.check(verifiedSession, name, args)
                 if (gateDecision is McpActionGate.Decision.Refuse) {
                     ClientSessions.recordRefusal(token)
                     val refused = ClientSessions.gate.refusalResult(gateDecision)
@@ -590,6 +591,11 @@ class McpServer : Service() {
             else -> error(id, -32601, "method not found: $method")
         }
     }
+
+    /** Debuggable (CI emulator) builds only: files/gate-bypass lets the stateless QA scripts reach action tools. Never in release builds. */
+    private fun gateBypassedForEmulatorQa(): Boolean =
+        (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            java.io.File(filesDir, "gate-bypass").exists()
 
     // Bind an existing authenticated notification inbox, not a caller-supplied recipient/display name.
     private fun browserControlReturn(token: String, base: String?, owner: String,
