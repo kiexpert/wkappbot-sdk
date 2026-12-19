@@ -10,7 +10,8 @@ dependencies {
 }
 
 // Shared source set: copy exactly these app files (they must stay free of Android imports) and compile them here.
-val sharedFromApp = listOf("McpActionGate.kt", "McpSessionIds.kt", "McpGateStage.kt")
+val sharedFromApp = listOf("McpActionGate.kt", "McpSessionIds.kt", "McpGateStage.kt", "AiPairing.kt", "ClientRegistry.kt", "HarnessVerdict.kt",
+    "McpSessionRecorder.kt", "SessionLog.kt", "SessionExport.kt", "SessionPull.kt")
 val sharedSources = tasks.register<Sync>("sharedAppSources") {
     from("../app/src/main/java/kr/kivilab/appbot") { include(sharedFromApp) }
     into(layout.buildDirectory.dir("shared-kotlin"))

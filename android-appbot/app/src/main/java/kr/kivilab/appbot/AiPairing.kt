@@ -3,7 +3,7 @@ package kr.kivilab.appbot
 import java.util.UUID
 
 /** The only address used for an AI mailbox; never derived from credentials or client metadata. */
-internal data class AiPairing(val id: String, val name: String) {
+data class AiPairing(val id: String, val name: String) {
     companion object {
         fun newId(): String = UUID.randomUUID().toString()
         fun validId(value: String): Boolean = runCatching { UUID.fromString(value).toString() == value }

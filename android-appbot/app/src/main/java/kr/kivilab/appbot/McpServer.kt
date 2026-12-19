@@ -448,7 +448,7 @@ class McpServer : Service() {
         val verifiedSession = sessionHeader?.takeIf { sessionIds.check(owner, it) }
         val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
-        val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, journalHeader) }
+        val rec = parsed?.let { recorder.begin(it, token, callerUid, callerPackage, journalHeader) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
         val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
@@ -467,48 +467,11 @@ class McpServer : Service() {
         return reply
     }
 
-    private class SessionRec(val request: () -> Unit, val reply: (JSONObject?) -> Unit, val verdict: HarnessVerdict = HarnessVerdict("allow"))
-
-    private fun sessionRecorder(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?): SessionRec? {
-        val method = req.optString("method")
-        if (method != "initialize" && method != "tools/call") return null
-        val params = req.optJSONObject("params") ?: JSONObject()
-        val ci = (if (method == "initialize") params.optJSONObject("clientInfo") else null)
-            ?: ClientSessions.clientInfoForSession(header) ?: ClientSessions.clientInfoFor(token)
-        // a Claude client may pass its own session id (initialize clientInfo._meta / params._meta) and the tool_use id of the call (params._meta)
-        val meta = params.optJSONObject("_meta")
-        val claudeSid = (meta?.optString("claudeSessionId") ?: ci?.optJSONObject("_meta")?.optString("claudeSessionId"))?.takeIf { it.isNotEmpty() && it.length <= 128 }
-            ?: ClientSessions.claudeSessionForSession(header) ?: ClientSessions.claudeSessionFor(token)
-        if (method == "initialize") {
-            if (claudeSid != null) ClientSessions.rememberClaudeSession(token, claudeSid)
-            if (header != null) ClientSessions.rememberSessionClient(header, params.optJSONObject("clientInfo"), claudeSid)
-        }
-        val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid, SessionLog.ownerKey(token))
-        val claudeToolUseId = meta?.optString("claudeToolUseId")?.takeIf { it.isNotEmpty() } ?: meta?.optString("claudecode/toolUseId")?.takeIf { it.isNotEmpty() }
-        val sid = header?.takeIf { it.isNotBlank() } ?: SessionLog.derivedSessionId(token, caller.name)
-        val log = SessionLogs.get(applicationContext)
-        val id = req.opt("id")?.toString()
-        return when (method) {
-            "initialize" -> SessionRec({ runCatching { log.recordInit(caller, sid, params.optString("protocolVersion"), params.optJSONObject("clientInfo")) } }, {})
-            else -> {
-                val name = params.optString("name")
-                if (id == null) null
-                else {
-                    val args = params.optJSONObject("arguments") ?: JSONObject()
-                    // 1. JUDGE FIRST: the guard never depends on the recorder working
-                    val v = HarnessCore.decide(applicationContext, name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
-                    if (name in SessionTools.NAMES || LocalAiTools.owns(name)) SessionRec({}, {}, v) // reading the log is not logged into the log
-                    else SessionRec({
-                        runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
-                        if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
-                    }, { r -> r?.optJSONObject("result")?.let { res0 ->
-                        // a one-time code never enters a transcript
-                        val res = if (name == "code_wait") JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "[code_wait result: code redacted]")))
-                            .put("isError", res0.optBoolean("isError")) else res0
-                        runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
-                }
-            }
-        }
+    /** The session recorder + harness judge; the same class the JVM host runs (only the judge, the log and the unlogged-tool test are the phone's own). */
+    private val recorder by lazy {
+        McpSessionRecorder(ClientSessions.registry, { SessionLogs.get(applicationContext) },
+            { tool, args, caller, recent -> HarnessCore.decide(applicationContext, tool, args, caller, recent) },
+            { name -> name in SessionTools.NAMES || LocalAiTools.owns(name) })
     }
 
     private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?): JSONObject? {
