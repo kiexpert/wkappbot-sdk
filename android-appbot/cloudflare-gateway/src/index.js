@@ -120,7 +120,12 @@ async function bridgeRequest(request, env, url) {
     auth = "Bearer " + relayGrant.phone;
   }
   if (url.pathname === "/mcp" && request.method === "POST" && auth) {
-    const local = await interceptMcpSkill(body, env);
+    // The catalog can report its own response origin, not attest phone delivery.
+    // Pass only presence, never a session identifier or credential, to diagnostics.
+    const catalogDiagnostic = env.APPBOT_ONLOAD_CATALOG_DIAGNOSTICS === "1"
+      ? { transportSessionHeaderPresent: Boolean(request.headers.get("mcp-session-id")?.trim()) }
+      : undefined;
+    const local = await interceptMcpSkill(body, env, catalogDiagnostic);
     if (local) return local;
   }
   const headers = {};

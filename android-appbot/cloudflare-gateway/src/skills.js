@@ -256,10 +256,28 @@ export async function skillsHttp(request, env) {
 
 // For authenticated /mcp POSTs: if the body is a wkappbot_cli `skill ...` call,
 // answer it here (phone may be offline). Returns a Response or null.
-export async function interceptMcpSkill(body, env) {
+export async function interceptMcpSkill(body, env, catalogDiagnostic) {
   let msg; try { msg = JSON.parse(body); } catch { return null; }
   if (msg?.method !== "tools/call" || msg.params?.name !== "wkappbot_cli" || msg.id === undefined) return null;
   const argv = toArgv(msg.params.arguments?.args ?? msg.params.arguments?.command);
   if (!isGatewayVerb(argv)) return null;
-  return Response.json(await handleSkillsRpc(env, msg), { headers: { "Cache-Control": "no-store" } });
+  const response = await handleSkillsRpc(env, msg);
+  if (catalogDiagnostic && response?.result) {
+    // A returned public catalog document is not a successful phone startup receipt.
+    // Never derive a claim of session verification from an incoming header.
+    response.result.structuredContent = {
+      ...response.result.structuredContent,
+      onLoadDiagnostic: {
+        source: "gateway_catalog",
+        phoneSessionVerification: "not_attempted",
+        phoneReceipt: "not_recorded",
+        transportSessionHeaderPresent: catalogDiagnostic.transportSessionHeaderPresent === true,
+      },
+    };
+    if (Array.isArray(response.result.content)) response.result.content.push({
+      type: "text",
+      text: "Catalog response only. AppBot phone did not verify or record this startup skill read.",
+    });
+  }
+  return Response.json(response, { headers: { "Cache-Control": "no-store" } });
 }

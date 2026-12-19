@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import "./portal-summary-test.mjs";
 import gateway from "../src/index.js";
+import { resetSkillCache } from "../src/skills.js";
 
 const BASE = "https://wkappbot-mcp.kiexpert.workers.dev";
 const PHONE = "https://fixed-phone-probe.trycloudflare.com";
@@ -167,3 +168,57 @@ await test("X-AppBot-Authorization carries the bearer past a proxy that replaced
   assert.equal(bridgeForward.headers.authorization, "Bearer private-access");
 });
 console.log("ALL PASS: " + count + " total Cloudflare MCP gateway checks");
+
+await test("opt-in catalog diagnostics distinguish presence from phone verification without leaking or altering public route", async () => {
+  const originalFetch = globalThis.fetch;
+  const catalogSkill = "fixture-catalog-diagnostic";
+  const marker = "session-not-for-output";
+  let phoneCalls = 0;
+  const untouchedPhone = { idFromName: () => "disposable",
+    get: () => ({ fetch: async () => { phoneCalls++; throw Error("catalog must not contact the phone"); } }) };
+  const baseline = { ...bridgeEnv, DEVICE: untouchedPhone };
+  const diagnostic = { ...baseline, APPBOT_ONLOAD_CATALOG_DIAGNOSTICS: "1" };
+  const request = {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer synthetic-admission-only",
+      "Mcp-Session-Id": marker },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 73, method: "tools/call",
+      params: { name: "wkappbot_cli", arguments: { args: ["skill", "read", catalogSkill] } } }),
+  };
+  try {
+    resetSkillCache();
+    globalThis.fetch = async (target, init) => {
+      const u = new URL(target);
+      assert.equal(new Headers(init?.headers).get("authorization"), null);
+      assert.equal(new Headers(init?.headers).get("mcp-session-id"), null);
+      if (u.hostname === "api.github.com")
+        return Response.json({ tree: [{ path: "skills/fixture/" + catalogSkill + ".skill.json", type: "blob" }] });
+      assert.equal(u.hostname, "raw.githubusercontent.com");
+      return Response.json({ title: "fixture catalog content only", steps: ["Never a handset receipt"] });
+    };
+    const normal = await (await call("/mcp", request, baseline)).json();
+    const opted = await (await call("/mcp", request, diagnostic)).json();
+    assert.equal(opted.id, 73);
+    assert.equal(opted.result.isError, normal.result.isError);
+    assert.deepEqual(opted.result.content[0], normal.result.content[0], "compatible clients keep original first block");
+    assert.equal(normal.result.structuredContent, undefined);
+    assert.deepEqual(opted.result.structuredContent, { onLoadDiagnostic: {
+      source: "gateway_catalog", phoneSessionVerification: "not_attempted",
+      phoneReceipt: "not_recorded", transportSessionHeaderPresent: true,
+    } });
+    assert.match(opted.result.content[1].text, /did not verify or record/);
+    assert.equal(JSON.stringify(opted).includes(marker), false);
+    assert.equal(JSON.stringify(opted).includes("synthetic-admission-only"), false);
+    const detached = await (await call("/mcp", { ...request,
+      headers: { Authorization: "Bearer synthetic-admission-only" } }, diagnostic)).json();
+    assert.equal(detached.result.structuredContent.onLoadDiagnostic.transportSessionHeaderPresent, false);
+    const publicCatalog = await (await call("/skills/mcp", { ...request, headers: {
+      "Content-Type": "application/json" } }, diagnostic)).json();
+    assert.equal(publicCatalog.result.structuredContent, undefined);
+    assert.deepEqual(publicCatalog.result.content, normal.result.content);
+    assert.equal(phoneCalls, 0, "diagnostic must not call the phone or create a receipt");
+  } finally {
+    resetSkillCache();
+    globalThis.fetch = originalFetch;
+  }
+});
