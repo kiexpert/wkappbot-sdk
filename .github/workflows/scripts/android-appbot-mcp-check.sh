@@ -434,7 +434,7 @@ call(sid, "wkappbot_cli", {"args": ["skill", "search", "tap", "the", "button"]})
 r = call(sid, "a11y_click", {}); assert not text(r).startswith("REFUSED"), "3-word search must unlock: " + text(r)
 print("PASS: on-load lock and intent lock refuse on the device and open after a 3-word skill search")
 PYGATE
-adb shell run-as $PKG sh -c 'mkdir -p files && touch files/gate-bypass'
+adb shell "run-as $PKG touch files/gate-bypass"
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
