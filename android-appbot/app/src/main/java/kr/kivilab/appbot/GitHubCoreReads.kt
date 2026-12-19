@@ -57,7 +57,8 @@ internal object GitHubCoreReads {
                 .header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28")
             token?.let{req.header("Authorization","Bearer $it")}
             val first=wire(req.build())
-            val result=if(t.isLog && first.status==302){
+            val redirected = t.isLog && first.status == 302
+            val result=if(redirected){
                 val url=logRedirect(first.location) ?: return err("github_log_redirect_refused")
                 wire(Request.Builder().url(url).build())
             } else first
@@ -68,7 +69,9 @@ internal object GitHubCoreReads {
                 429 -> "github_rate_limited"
                 in 300..399 -> "github_redirect_refused"
                 else -> "github_http_error"
-            }).put("http_status",result.status)
+            }).put("http_status",result.status).also {
+                if (t.isLog) it.put("stage", if (redirected) "log_download" else "github_api")
+            }
             val bytes=result.bytes ?: return err("github_invalid_response")
             if(bytes.size>MAX)return err("github_output_too_large")
             val body=bytes.toString(Charsets.UTF_8)
@@ -95,5 +98,14 @@ internal object GitHubCoreReads {
         if(body.contentLength()>MAX||source.request(MAX+1)) throw Oversize()
         Wire(res.code,bytes=source.readByteArray())
     }
+    internal fun resolveRead(public: JSONObject, owner: (() -> JSONObject)?): JSONObject {
+        if (owner == null || public.optString("stage") == "log_download" ||
+            public.optInt("http_status", 0) !in setOf(401, 403, 404)) return public
+        val fallback = owner()
+        if (fallback.optString("error") != "github_no_matching_current_enrollment") return fallback
+        // Keep the anonymous provider status as well as the missing enrollment reason.
+        return JSONObject(public.toString()).put("owner_error", "github_no_matching_current_enrollment")
+    }
+
     fun err(s:String)=JSONObject().put("error",s)
 }

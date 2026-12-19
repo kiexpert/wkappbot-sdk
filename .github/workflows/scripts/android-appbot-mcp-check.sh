@@ -452,6 +452,7 @@ printf '%s' "$OUT" | python3 -c '
 import json, sys
 tools = json.load(sys.stdin)["result"]["tools"]
 github_read = {
+    "github_search_prs",
     "github_fetch_commit_workflow_runs",
     "github_fetch_issue",
     "github_fetch_issue_comments",
@@ -506,6 +507,54 @@ for tool in tools:
         assert props["packageName"]["type"] == "string",props
 print(f"PASS: all {len(tools)} MCP tools advertise required security annotations")
 '
+
+# Exercise the actual MCP routes before publication, while there is only the
+# default named credential (before the additional notification fixtures below).
+# Invalid inputs are deliberate: these checks never make a GitHub request.
+URL="$URL" TOKEN="$TOKEN" python3 - <<'PY_MCP_ROUTES'
+import json
+import os
+import urllib.request
+
+def call(name, arguments, *, expect_error):
+    payload = json.dumps({
+        "jsonrpc": "2.0", "id": 81, "method": "tools/call",
+        "params": {"name": name, "arguments": arguments},
+    }).encode()
+    req = urllib.request.Request(os.environ["URL"], data=payload, headers={
+        "Authorization": "Bearer " + os.environ["TOKEN"],
+        "Content-Type": "application/json",
+    })
+    with urllib.request.urlopen(req, timeout=12) as reply:
+        assert reply.status == 200, (name, reply.status)
+        envelope = json.load(reply)
+    assert envelope.get("id") == 81 and "error" not in envelope, (name, envelope)
+    result = envelope["result"]
+    assert result.get("isError", False) is expect_error, (name, result)
+    return result
+
+bad_search = {"query": "eye", "repository_full_name": "kiexpert/wkappbot-sdk", "topn": 0}
+for name, args in [
+    ("github_search_prs", bad_search),
+    ("github_fetch_workflow_job_logs", {"repo_full_name": "kiexpert/wkappbot-sdk", "job_id": 0}),
+]:
+    result = call(name, args, expect_error=True)
+    assert result["content"][0]["text"] == "invalid_arguments", (name, result)
+result = call("wkappbot_cli", {"args": ["git", "pr", "search", json.dumps(bad_search)]}, expect_error=True)
+assert json.loads(result["content"][0]["text"]) == {"error": "invalid_arguments"}, result
+print("PASS: typed and CLI PR search reach validation; invalid Actions log ID is rejected")
+
+def recipients(name, args):
+    result = call(name, args, expect_error=False)
+    body = json.loads(result["content"][0]["text"])
+    assert body.get("ok") is True and isinstance(body.get("recipients"), list), name
+    return sorted(item["recipientId"] for item in body["recipients"])
+
+current = recipients("ai_list", {})
+assert recipients("ai_recipients", {}) == current, "Legacy AI tool changed recipient visibility"
+assert recipients("wkappbot_cli", {"args": ["ai", "list"]}) == current, "CLI changed recipient visibility"
+print("PASS: canonical, legacy and CLI AI listing have the same recipient visibility")
+PY_MCP_ROUTES
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
 NOTIF_DUMP="$(adb shell dumpsys notification --noredact | grep -E 'NotificationRecord.*pkg=kr.kivilab.appbot' || true)"

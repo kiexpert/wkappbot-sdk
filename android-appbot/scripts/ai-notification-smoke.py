@@ -78,25 +78,29 @@ for token in (A, B):
 tools = {t["name"] for t in rpc(A, "tools/list")["tools"]}
 assert {"ai_list", "ai_send", "ai_recv",
         "ai_ack", "ai_status"} <= tools
+assert {"ai_recipients", "ai_notification_send", "ai_notification_receive",
+        "ai_notification_ack", "ai_notification_status"}.isdisjoint(tools)
 # Receiver and sender fixtures must have fresh, exclusively assigned pairings.
 assert not tool(B, "ai_recv", timeoutMs=0)["messages"]
 peers = [p for p in tool(A, "ai_list")["recipients"] if p["canReceive"]]
 assert len(peers) == 1, "Fixture must have exactly one receiver"
 assert via_cli(A, "list")["recipients"] == tool(A, "ai_list")["recipients"]
+assert tool(A, "ai_recipients") == tool(A, "ai_list")
 args = {"recipientId": peers[0]["recipientId"], "text": "fixture notification",
         "requestId": str(uuid.uuid4())}
 sent = tool(A, "ai_send", **args)
 assert sent.get("state") == "queued", sent.get("error", "unexpected state")
 msg = sent["messageId"]
 assert via_cli(A, "send", args["recipientId"], args["text"], args["requestId"]) == sent
+assert tool(A, "ai_notification_send", **args) == sent
 assert pending(A, args["text"]) == 0
 assert pending(B, args["text"]) == 1
 assert not tool(A, "ai_recv", timeoutMs=0)["messages"], "Cross-recipient leak"
 assert tool(B, "ai_status", messageId=msg)["error"] == "not_found"
 assert tool(B, "ai_ack", messageId=msg)["error"] == "not_found"
-assert tool(B, "ai_recv")["messages"][0]["text"] == args["text"]
-assert tool(A, "ai_status", messageId=msg)["state"] == "queued"
-assert tool(B, "ai_ack", messageId=msg)["state"] == "delivered"
+assert tool(B, "ai_notification_receive")["messages"][0]["text"] == args["text"]
+assert tool(A, "ai_notification_status", messageId=msg)["state"] == "queued"
+assert tool(B, "ai_notification_ack", messageId=msg)["state"] == "delivered"
 assert tool(A, "ai_status", messageId=msg)["state"] == "delivered"
 assert not tool(B, "ai_recv", timeoutMs=0)["messages"]
 assert pending(B, args["text"]) == 0
