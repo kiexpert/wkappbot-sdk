@@ -1,0 +1,8 @@
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_AAA1","name":"Agent","input":{"prompt":"x"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_AAA1","content":"done"}]}}
+{"type":"user","message":{"content":"<task-notification><tool-use-id>toolu_AAA1</tool-use-id><status>completed</status><summary>done</summary></task-notification>"}}
+{"type":"user","message":{"content":"owner: the reflex pulse must not count a refused like"}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_R1","name":"Bash","input":{"command":"wkappbot skill edit sonnet-reflection --like \"pair each tool use with its tool result and skip refused attempts\" --why \"refusal hook blocked the zebra attempt quickly\""}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_R1","is_error":true,"content":"PreToolUse:Bash hook error: [heart-v2] block"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_R2","name":"Bash","input":{"command":"wkappbot skill edit sonnet-reflection --like \"pair each tool use with its tool result and skip refused attempts\" --why \"lidar calibration drifted after the owner rerun today\""}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_R2","content":"Liked step 4 of sonnet-reflection"}]}}

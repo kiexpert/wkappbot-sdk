@@ -135,6 +135,18 @@ class SessionLog(private val root: File, private val appVersion: String, private
             .put("text", Redact.string(text)).put("skill", skill ?: JSONObject.NULL)
             .also { o -> verdictSource?.let { o.put("verdictSource", it) }; coreVersion?.let { o.put("coreVersion", it) } })
 
+    /** Internal inputs for the signed core; not an MCP-readable activity stream. */
+    fun reviewSource(c: Caller, sessionId: String): ReviewSource =
+        SegmentedJsonlSource("appbot-session", dir(c), effId(c, sessionId))
+
+    fun reviewState(c: Caller, sessionId: String): File =
+        File(dir(c), effId(c, sessionId) + ".review.json")
+
+    fun recordReview(c: Caller, sessionId: String, rpcId: String, phase: String, o: ReviewOutcome) =
+        write(c, sessionId, "system", null, null, JSONObject().put("subtype", "harness_review")
+            .put("toolUseId", rpcId).put("phase", phase).put("verdict", if (o.block) "block" else "warn")
+            .put("mode", o.mode).put("evaluated", o.evaluated).put("matched", o.warnings.length()))
+
     /** The notify body or prompt text of a call, when the tool carries one. */
     private fun bodyText(args: JSONObject): String? = listOf("text", "prompt", "body", "message").firstNotNullOfOrNull { k -> args.optString(k).takeIf { it.isNotEmpty() } }
 

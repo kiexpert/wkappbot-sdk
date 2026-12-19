@@ -1,0 +1,19 @@
+[
+  {"rule": "skillGuard", "name": "skillguard: Edit of a skill json file is blocked", "input": {"tool": "Edit", "filePath": "skills/wkappbot-workflow/x.skill.json"}, "expected": {"verdict": "block"}},
+  {"rule": "skillGuard", "name": "skillguard: Write of a Windows path skill json file is blocked", "input": {"tool": "Write", "filePath": "C:\\repo\\skills\\x.SKILL.JSON"}, "expected": {"verdict": "block"}},
+  {"rule": "skillGuard", "name": "skillguard: apply_patch of a skill json file is blocked", "input": {"tool": "apply_patch", "filePath": "/repo/skills/a/b.skill.json"}, "expected": {"verdict": "block"}},
+  {"rule": "skillGuard", "name": "skillguard: a .claude skills SKILL.md is blocked", "input": {"tool": "Edit", "filePath": "/home/u/.claude/skills/my-skill/SKILL.md"}, "expected": {"verdict": "block"}},
+  {"rule": "skillGuard", "name": "skillguard: a .codex skills SKILL.md on a Windows path is blocked", "input": {"tool": "Update", "filePath": "C:\\u\\.codex\\skills\\my-skill\\SKILL.md"}, "expected": {"verdict": "block"}},
+  {"rule": "skillGuard", "name": "skillguard: a .agents skills SKILL.md is blocked", "input": {"tool": "write_to_file", "filePath": ".agents/skills/s/SKILL.md"}, "expected": {"verdict": "block"}},
+  {"rule": "skillGuard", "name": "skillguard: a Read of a skill json file is allowed", "input": {"tool": "Read", "filePath": "skills/x.skill.json"}, "expected": {"verdict": "allow"}},
+  {"rule": "skillGuard", "name": "skillguard: an Edit of an ordinary file is allowed", "input": {"tool": "Edit", "filePath": "tools/wkjs/core/harness-core.js"}, "expected": {"verdict": "allow"}},
+  {"rule": "skillGuard", "name": "skillguard: a SKILL.md outside the skills folders is allowed", "input": {"tool": "Edit", "filePath": "docs/SKILL.md"}, "expected": {"verdict": "allow"}},
+  {"rule": "skillGuard", "name": "skillguard: a file that only mentions skill.json is allowed", "input": {"tool": "Edit", "filePath": "notes/skill.json.txt"}, "expected": {"verdict": "allow"}},
+  {"rule": "skillGuard", "name": "skillguard: an empty path is allowed", "input": {"tool": "Edit", "filePath": ""}, "expected": {"verdict": "allow"}},
+  {"rule": "skillGuard", "name": "skillguard: a missing input is allowed", "input": {}, "expected": {"verdict": "allow"}},
+  {"rule": "agentSkillUpdate", "name": "agentskill: an Agent dispatch with the flag raised is blocked", "input": {"tool": "Agent", "facts": {"needsSkillUpdate": true}}, "expected": {"verdict": "block"}},
+  {"rule": "agentSkillUpdate", "name": "agentskill: an Agent dispatch with the flag clear is allowed", "input": {"tool": "Agent", "facts": {"needsSkillUpdate": false}}, "expected": {"verdict": "allow"}},
+  {"rule": "agentSkillUpdate", "name": "agentskill: an Agent dispatch with no facts is allowed", "input": {"tool": "Agent"}, "expected": {"verdict": "allow"}},
+  {"rule": "agentSkillUpdate", "name": "agentskill: a Bash call with the flag raised is allowed", "input": {"tool": "Bash", "facts": {"needsSkillUpdate": true}}, "expected": {"verdict": "allow"}},
+  {"rule": "agentSkillUpdate", "name": "agentskill: a lower-case agent tool name is not an Agent dispatch", "input": {"tool": "agent", "facts": {"needsSkillUpdate": true}}, "expected": {"verdict": "allow"}}
+]
