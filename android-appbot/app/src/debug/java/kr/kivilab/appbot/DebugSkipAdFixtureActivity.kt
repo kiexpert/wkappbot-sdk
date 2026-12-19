@@ -49,7 +49,11 @@ class DebugSkipAdFixtureActivity : Activity() {
                 isClickable = false
                 labelRow.contentDescription = null
                 YoutubeSkipAd.markFixtureClicked(this@DebugSkipAdFixtureActivity, display?.displayId ?: -1)
-                label.text = "Done"
+                // keep_open: no layout change after the press either. The "Done" text relayout (and the finish below) are the only things this
+                // window does after the click, and on a real secondary display the top focus left display 0 about 1 s after the click
+                // (CI run 50510445515, round 1) with the press already done: a relayout of a focusable window lets the window manager
+                // re-elect the focused display. The clicked state is still observable (isClickable=false, description removed, markFixtureClicked).
+                if (!intent.getBooleanExtra("keep_open", false)) label.text = "Done"
                 // keep_open: stay on screen after the press. Finishing hands the focus of a REAL secondary display to its launcher
                 // (CI run 50506833775: display 0 -> 3 about 1.7 s after the click, SecondaryDisplayLauncher focused), which is not the press.
                 // The clicked button is already non-clickable and has no description, so nothing re-clicks it.
