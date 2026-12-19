@@ -1009,7 +1009,7 @@ print(max((int(x) for x in re.findall(r"mDisplayId=(\d+)", sys.stdin.read())), d
 [ "$SKIP_DISPLAY" -gt 0 ]
 adb shell am force-stop com.android.settings
 adb shell am start -W -f 0x18008000 --display "$SKIP_DISPLAY" --windowingMode 5 \
-  -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 10000 --ez no_focus true
+  -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 10000 --ez keep_open true
 FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
   /Window #[0-9]+ Window/ { fixture = ($0 ~ /DebugSkipAdFixtureActivity/) }
   fixture && (/mDisplayId|mHasSurface/) { print }
@@ -1078,6 +1078,12 @@ sys.exit(0 if s.get("fixtureDisplayId") == display and old < shown <= clicked an
   sleep 0.2
 done
 top_focus after-press-wait
+if [ -n "$SECONDARY_PRESSED" ]; then
+  # focus must still be on display 0 half a second AFTER the click (the press itself must not take it)
+  sleep 0.5
+  top_focus click-plus-500ms
+  adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' || { echo "FAIL: the press took the top focus from display 0 within 500 ms"; false; }
+fi
 if [ -z "$SECONDARY_PRESSED" ]; then
   echo "FAIL: no new Skip Ad fixture callback on secondary display $SKIP_DISPLAY within 1s"
   echo "-- diagnostics: windows the accessibility service may see per display"
