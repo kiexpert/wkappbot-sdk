@@ -485,3 +485,11 @@ The app records which app called each MCP tool and keeps the conversation that p
 ## Real-phone suite
 
 `android-appbot/scripts/phone-suite.sh` runs the read-only a11y cases against a REAL phone's AppBot MCP endpoint (`APPBOT_URL`, `APPBOT_TOKEN` from the environment of whoever runs it; no secret lives in the repo and none in Actions) and prints one PASS/FAIL/SLOW line with the latency per case, then `RESULT n/m`. With `SKIP_AD_WAIT=<seconds>` it also waits for a REAL YouTube ad to be skipped (play a video with ads first; it reports the press-count change from `/health`). It only reads the screen and scrolls once; it never types, taps or launches anything. Without the two variables it prints SKIP and exits 0 (so the generic script self-test passes).
+
+## Debug-only GitHub endpoint override (CI fake device flow)
+
+A release or Play build always talks to `github.com` / `api.github.com`. A *debuggable* build reads one optional file, `files/github-base`
+(for example `http://127.0.0.1:8099`), and sends the owner device flow and the installation/repository reads there instead, so CI can run a
+fake GitHub through `adb reverse`. Only a bare `http://127.0.0.1:<port>` or `http://localhost:<port>` origin is accepted; anything else, and
+every non-debuggable build, falls back to GitHub. `GitHubEndpointsTest` proves the release rule and runs the whole device flow against a fake
+server over real HTTP; its stdout is shown in the CI log.

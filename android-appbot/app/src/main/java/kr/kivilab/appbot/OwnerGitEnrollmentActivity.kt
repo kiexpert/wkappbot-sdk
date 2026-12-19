@@ -37,7 +37,7 @@ class OwnerGitEnrollmentActivity : Activity() {
     }
 
     private fun showGitHub(page: LinearLayout, config: GitHubOwnerAuth.Config) {
-        val api = GitHubOwnerAuth(config)
+        val api = GitHubOwnerAuth(config, GitHubEndpoints.current(this))
         fun label(value: String) = TextView(this).apply { text = value; page.addView(this) }
         fun button(value: String) = Button(this).apply { text = value; page.addView(this) }
         label("GitHub 계정을 연결해 사용할 테스트 브랜치 하나를 지정해 주세요. 개인 토큰은 입력하지 않아도 돼요.")

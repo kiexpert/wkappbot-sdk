@@ -172,20 +172,31 @@ PY
   capture "home-advanced-$MODE.png"
   # Scroll through the expanded section collecting every resource-id, then require the whole old-Settings inventory (and the update card).
   : > "$OUT/ids-$MODE.txt"
-  for _ in $(seq 1 30); do
-    adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
-    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
-    python3 - >> "$OUT/ids-$MODE.txt" <<'PY'
+  # Flake fix (red runs 50521342105/50533350931 missed a different control each time): a failed dump used to be skipped silently and a 300 px step
+  # can jump over a row. Each look now retries its dump until it parses with nodes, steps are shorter, and the list is swept down AND back up.
+  collect_ids() {
+    for try in 1 2 3 4; do
+      adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
+      adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+      adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+      if python3 - >> "$OUT/ids-$MODE.txt" <<'PY'
+import sys
 import xml.etree.ElementTree as ET
 try:
-    for n in ET.parse("ui.xml").iter("node"):
-        if n.get("resource-id"): print(n.get("resource-id"))
+    nodes = list(ET.parse("ui.xml").iter("node"))
 except Exception:
-    pass
+    sys.exit(1)
+if not nodes: sys.exit(1)
+for n in nodes:
+    if n.get("resource-id"): print(n.get("resource-id"))
 PY
-    adb shell input swipe 180 560 180 260 300; sleep 1
-  done
+      then return 0; fi
+      sleep 1
+    done
+    echo "warn: no readable UI dump after 4 tries" >&2
+  }
+  for _ in $(seq 1 40); do collect_ids; adb shell input swipe 180 520 180 300 300; sleep 1; done
+  for _ in $(seq 1 40); do collect_ids; adb shell input swipe 180 300 180 520 300; sleep 1; done
   capture "home-advanced-scrolled-$MODE.png"
   python3 - "$OUT/ids-$MODE.txt" <<'PY'
 import sys

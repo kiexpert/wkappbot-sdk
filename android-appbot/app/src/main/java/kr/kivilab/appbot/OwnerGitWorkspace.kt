@@ -46,7 +46,7 @@ internal object OwnerGitWorkspace {
                 !GitHubOwnerAuth.isUserToken(session.token) ||
                 !GitHubOwnerAuth.isCurrent(session.issued, session.expires, System.currentTimeMillis())) return@synchronized null
             // Recheck the owner-selected immutable ID and canonical name before saving.
-            if (!GitHubOwnerAuth(config).canUse(session.token, repo)) return@synchronized null
+            if (!GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).canUse(session.token, repo)) return@synchronized null
             val state = prefs(ctx)
             val sameRepo = state.getLong("githubRepoId", 0L) == repo.id &&
                 state.getString("repo", null) == repo.fullName
@@ -82,7 +82,7 @@ internal object OwnerGitWorkspace {
             !GitHubOwnerAuth.isUserToken(token) ||
             !GitHubOwnerAuth.isCurrent(state.getLong("issued", 0), state.getLong("expires", 0), System.currentTimeMillis()))
             return GitHubWriteTools.error("github_no_matching_current_enrollment")
-        if (!runCatching { GitHubOwnerAuth(config).canUse(token, GitHubOwnerAuth.Repo(id, target)) }.getOrDefault(false))
+        if (!runCatching { GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).canUse(token, GitHubOwnerAuth.Repo(id, target)) }.getOrDefault(false))
             return GitHubWriteTools.error("github_installation_not_verified")
         execute(token)
     }
@@ -156,7 +156,7 @@ internal object OwnerGitWorkspace {
                 }
                 // The provider's live check is needed for network clone/push, not for local file/commit commands.
                 if (operation == 0 || operation == 4) {
-                    val enabled = runCatching { GitHubOwnerAuth(config).canUse(token,
+                    val enabled = runCatching { GitHubOwnerAuth(config, GitHubEndpoints.current(ctx)).canUse(token,
                         GitHubOwnerAuth.Repo(state.getLong("githubRepoId", 0), repository)) }.getOrDefault(false)
                     if (!enabled) return bad("Could not verify current GitHub installation and repository access")
                 }
