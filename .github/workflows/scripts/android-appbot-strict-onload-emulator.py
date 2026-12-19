@@ -116,7 +116,9 @@ try:
     assert adb("shell", "run-as", PKG, "test", "!", "-e", "files/gate-bypass").returncode == 0
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
     adb("shell", "wm", "dismiss-keyguard")
-    adb("shell", "am", "start", "-n", ACT)
+    # Existing debug-only fixture flag suppresses the automatic Settings launch after
+    # consent; it neither accepts consent nor grants an accessibility/SAF permission.
+    adb("shell", "am", "start", "-n", ACT, "--ez", "debug_skip_first_setup", "true")
     time.sleep(6)
     tap("consent_continue_button")
     poll(token, "no bearer from fresh proof APK")
