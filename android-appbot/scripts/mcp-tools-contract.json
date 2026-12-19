@@ -133,6 +133,7 @@
   "saf_stat",
   "saf_write",
   "session_list",
+  "session_export",
   "session_pull",
   "session_read",
   "speak",
