@@ -85,7 +85,8 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             "2) Never type into, send from, buy in or delete in another app unless the phone owner asked for exactly that in this session. " +
             "3) One action per call; read the tree again after each action to confirm it landed. " +
             "4) If a control does not resolve, read the tree again and use the printed name; do not widen, move or resize windows. " +
-            "5) Report what you did with the evidence you saw (the node text or the tool result), not what you expected."
+            "5) Report what you did with the evidence you saw (the node text or the tool result), not what you expected. " +
+            "6) Messages for you arrive in tool results as an inbox field; reply with ai_send, confirm with ai_ack."
         private const val REMEDY = "call wkappbot_cli with args \"skill search <three or more words of what the phone owner asked>\", " +
             "then read a top skill, then retry."
         private const val REMEDY_ONLOAD = "This action did NOT run. Read the briefing above, then $REMEDY"
