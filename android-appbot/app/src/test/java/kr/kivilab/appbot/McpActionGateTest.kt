@@ -53,6 +53,37 @@ class McpActionGateTest {
         for (sub in listOf("read", "list")) allowed(g.check("s1", "wkappbot_cli", cli("skill", sub, "x")))
     }
 
+    @Test fun grantedSafReadIsNotAnActionButWriteRemainsLocked() {
+        val g = gate()
+        val path = JSONObject().put("label", "documents").put("path", "qa/read-only.txt")
+        allowed(g.check(null, "saf_read", path))
+        allowed(g.check("saf", "saf_read", path))
+        g.markOnloadServed("saf")
+        allowed(g.check("saf", "saf_read", path))
+        refused(g.check("saf", "saf_write", JSONObject(path.toString()).put("text", "qa")), "intent")
+    }
+
+    @Test fun actionRefusalsExposeFixedMachineReasonsWithoutPrivateText() {
+        val g = gate()
+        val path = JSONObject().put("label", "documents").put("path", "qa/error-shape.txt").put("text", "qa")
+        val cases = listOf(
+            (null to "verified_session_required"),
+            ("fresh" to "on_load_lock"),
+            ("fresh" to "intent_lock"),
+        )
+        for ((session, reason) in cases) {
+            val decision = g.check(session, "saf_write", path) as McpActionGate.Decision.Refuse
+            val result = g.refusalResult(decision)
+            assertTrue(result.getBoolean("isError"))
+            val structured = result.getJSONObject("structuredContent")
+            assertEquals(setOf("ok", "error", "phase", "reason"), structured.keys().asSequence().toSet())
+            assertFalse(structured.getBoolean("ok"))
+            assertEquals("mcp_action_gate_blocked", structured.getString("error"))
+            assertEquals("pre_execution", structured.getString("phase"))
+            assertEquals(reason, structured.getString("reason"))
+        }
+    }
+
     @Test fun everyActionToolIsRefusedBeforeIntent() {
         val g = gate(); g.markOnloadServed("s1")
         val actions = listOf("ai_send", "ai_ack", "a11y_tap", "a11y_click", "a11y_type", "a11y_scroll", "a11y_swipe", "a11y_long_press",

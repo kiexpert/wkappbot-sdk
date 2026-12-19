@@ -63,10 +63,24 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         return states.getOrPut(session) { State() }
     }
 
+    /** Keep legacy text and expose the same pre-execution error envelope as the harness gate.
+     * The structured fields are fixed; never copy tool arguments, caller data, or refusal text. */
+    private fun refusalReason(lock: String): String = when (lock) {
+        "on-load" -> "on_load_lock"
+        "intent" -> "intent_lock"
+        "no-session" -> "verified_session_required"
+        else -> "policy_refusal"
+    }
+
     /** The refusal as an MCP tool result: isError, content[0] = the refusal text. */
     fun refusalResult(r: Decision.Refuse): JSONObject = JSONObject()
         .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "REFUSED[${r.lock}-lock]: ${r.text}")))
         .put("isError", true)
+        .put("structuredContent", JSONObject()
+            .put("ok", false)
+            .put("error", "mcp_action_gate_blocked")
+            .put("phase", "pre_execution")
+            .put("reason", refusalReason(r.lock)))
 
     companion object {
         /** The intent lock re-arms after this long with no 3+ word skill search in the session (owner may tune). */
@@ -77,7 +91,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         val READ_ONLY_TOOLS = setOf(
             "a11y_tree", "a11y_find", "a11y_snapshot", "a11y_windows", "a11y_window_tree", "a11y_inspect",
             "core_status", "core_check", "ai_list", "ai_status", "ai_recv", "app_list", "app_settings_get",
-            "perm_status", "session_list", "session_read", "session_export", "ime_status", "saf_list", "saf_stat",
+            "perm_status", "session_list", "session_read", "session_export", "ime_status", "saf_list", "saf_stat", "saf_read",
         )
 
         const val BRIEFING = "AppBot on-load briefing (sent once, on the first tools/call of this MCP session). " +
