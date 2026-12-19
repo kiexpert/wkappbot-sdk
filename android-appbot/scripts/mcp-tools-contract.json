@@ -26,6 +26,7 @@
   "apk_update_check",
   "apk_update_request",
   "apk_update_status",
+  "app_focus",
   "app_launch",
   "app_list",
   "app_settings_get",

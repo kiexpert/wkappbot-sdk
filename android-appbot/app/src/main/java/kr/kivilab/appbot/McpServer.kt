@@ -425,7 +425,7 @@ class McpServer : Service() {
     }
 
     private val sessionIds = McpSessionIds()
-    private val localAi = LocalAiTools(sessionIds::isLocal, { DeviceBridgeKeys.id(applicationContext).takeLast(8) })
+    private val localAi = LocalAiTools(sessionIds::isLocal, { DeviceBridgeKeys.id(applicationContext).takeLast(8) }).also { t -> AppChat.tools = t; t.onIncoming = { id, name, text -> if (!MainActivity.topResumed) AiReplyNotification.post(applicationContext, id, name, text) } }
 
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {
         val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; 503 -> "Service Unavailable"; else -> "Not Found" }

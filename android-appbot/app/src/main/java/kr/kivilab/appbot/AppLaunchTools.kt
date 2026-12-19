@@ -22,6 +22,7 @@ object AppLaunchTools {
         Triple("app_launch", "Launch an external app by exact package name or unique visible label; AppBot itself stays in the background", JSONObject()
             .put("packageName", str("Exact package name, e.g. com.android.settings"))
             .put("label", str("Visible app label to match when packageName is not given"))),
+        Triple("app_focus", "Bring AppBot's own screen to the front (owner-approved, explicit: REORDER_TO_FRONT of MainActivity) and verify it is the top resumed activity. Return the owner to the previous app with global_action back", JSONObject()),
         Triple("intent", "Fire a generic intent (deep link): an action, optional data URI, optional string extras. ACTION_VIEW of an http(s) URL opens inside AppBot's own browser (the owner taps Done to return); extras.external=\"true\" or any non-web intent uses the outside app", JSONObject()
             .put("action", str("e.g. android.intent.action.VIEW, android.intent.action.DIAL"))
             .put("data", str("A URI, e.g. https://..., tel:..., geo:..."))
@@ -29,11 +30,12 @@ object AppLaunchTools {
     )
 
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
-    val DESTRUCTIVE: Set<String> = setOf("app_launch", "intent")
+    val DESTRUCTIVE: Set<String> = setOf("app_launch", "app_focus", "intent")
 
     fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
         "app_list" -> list(ctx)
         "app_launch" -> launch(ctx, a.optString("packageName"), a.optString("label"))
+        "app_focus" -> focusSelf(ctx)
         "intent" -> fireIntent(ctx, a.optString("action"), a.optString("data"), a.optJSONObject("extras"))
         else -> null
     }
@@ -88,6 +90,25 @@ object AppLaunchTools {
             ?: return refused("foreground_unconfirmed", "launcher request was sent; no focused target window was observed", requested = true)
         return JSONObject().put("ok", true).put("package", pkg).put("foregroundVerified", true)
             .put("displayId", window.displayId).put("windowId", window.windowId).toString()
+    }
+
+    /**
+     * Owner 2026-12-19: a screen test needs AppBot in front and the owner cannot do that himself while he types in another app. This is the one
+     * explicit road: the accessibility service (allowed to start activities from the background) starts MainActivity with REORDER_TO_FRONT.
+     * Core candidate: yes, Windows analogue: SetForegroundWindow on the AppBot window.
+     */
+    private fun focusSelf(ctx: Context): String {
+        val svc = AppBotA11yService.instance
+            ?: return refused("accessibility_unavailable", "cannot start an activity from the background without the accessibility service")
+        try {
+            svc.startActivity(Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        } catch (_: Exception) {
+            return refused("focus_rejected", "Android rejected the request to bring AppBot forward")
+        }
+        awaitVerifiedForeground(poll = { if (MainActivity.topResumed) ForegroundWindow(0, -1) else null }, pause = { Thread.sleep(150) })
+            ?: return refused("foreground_unconfirmed", "AppBot was asked to come forward; it is not the top resumed activity", requested = true)
+        return JSONObject().put("ok", true).put("package", ctx.packageName).put("foregroundVerified", true).toString()
     }
 
     private fun focusedWindow(svc: AppBotA11yService, pkg: String): ForegroundWindow? {

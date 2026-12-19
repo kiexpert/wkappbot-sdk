@@ -136,6 +136,7 @@
         <!-- Target of the PendingIntent passed to PackageInstaller.Session.commit() in
              UpdateManager; the system alone invokes it, never another app or an external intent. -->
         <receiver android:name=".UpdateInstallReceiver" android:exported="false" />
+        <receiver android:name=".AiReplyReceiver" android:exported="false" />
 
     </application>
 

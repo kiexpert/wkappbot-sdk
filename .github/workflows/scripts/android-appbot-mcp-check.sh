@@ -174,10 +174,12 @@ try:
         # The row can be scrolled partly or wholly under the header: its node is still in the dump, but a tap at its centre lands on the header
         # (the red run: toggle [42,191][1038,243] over a list that starts at y=422). Compare it with the scroll container's top edge.
         import re
-        top = 0
+        top = 0; tallest = -1
         for n in ET.parse("ui.xml").iter("node"):
             if n.get("scrollable") == "true":
-                top = max(top, int(re.findall(r"\d+", n.get("bounds"))[1]))
+                bb = [int(x) for x in re.findall(r"\d+", n.get("bounds"))]
+                if bb[3] - bb[1] > tallest:  # the page list, not the chat bar's one-row chip scroller
+                    tallest = bb[3] - bb[1]; top = bb[1]
         cy = (lambda b: (b[1] + b[3]) // 2)([int(x) for x in re.findall(r"\d+", t.get("bounds"))])
         clipped = cy < top + 10
         base = "open_visible" if "접기" in (t.get("text") or "") else "closed"
@@ -909,7 +911,7 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
       FOUND_SKIP_AD_SWITCH=1
       break
     fi
-    adb shell input swipe 540 2100 540 500 300
+    adb shell input swipe 540 1650 540 500 300
     sleep 1
   done
   if [ -z "$FOUND_SKIP_AD_SWITCH" ]; then
@@ -1054,7 +1056,7 @@ sleep 1
 FOUND_ADD_FIELD=""
 for i in $(seq 1 7); do
   if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; break; fi
-  adb shell input swipe 540 2100 540 500 300
+  adb shell input swipe 540 1650 540 500 300
   sleep 1
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
@@ -1246,12 +1248,12 @@ APPBOT_TEST_LOCAL_TOKEN="$TOKEN" APPBOT_TEST_BROWSER_ACTIVITY="$PKG/$NS.MainActi
 
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
-SWIPE_FROM=500; SWIPE_TO=2100; REVERSED=""; PREV_SUM=""
+SWIPE_FROM=500; SWIPE_TO=1650; REVERSED=""; PREV_SUM=""
 for i in $(seq 1 15); do
   if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
   SUM="$(md5sum ui.xml 2>/dev/null | cut -d' ' -f1)"
   if [ -n "$PREV_SUM" ] && [ "$SUM" = "$PREV_SUM" ] && [ -z "$REVERSED" ]; then
-    SWIPE_FROM=2100; SWIPE_TO=500; REVERSED=1
+    SWIPE_FROM=1650; SWIPE_TO=500; REVERSED=1
   fi
   PREV_SUM="$SUM"
   adb shell input swipe 540 "$SWIPE_FROM" 540 "$SWIPE_TO" 300
@@ -1275,7 +1277,7 @@ echo "PASS: a revoked token gets 401"
 # card now on screen, UpdateCard (after Automations) sits even further below the fold. Scroll
 # between retries the same way, instead of assuming a single dump already saw it.
 UPDATE_BUTTON_ENABLED=""
-for i in $(seq 1 6); do
+for i in $(seq 1 12); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb pull /sdcard/ui.xml ui.xml >/dev/null
   UPDATE_BUTTON_ENABLED="$(python3 -c "
@@ -1287,7 +1289,7 @@ for n in ET.parse('ui.xml').iter('node'):
 ")"
   [ -n "$UPDATE_BUTTON_ENABLED" ] && break
   # The update card sits near the TOP of Home now (right under the 고급 설정 row) and the list is usually scrolled far down by the token steps: go up first.
-  if [ "$i" -le 3 ]; then adb shell input swipe 540 500 540 2100 300; else adb shell input swipe 540 2100 540 500 300; fi
+  if [ "$i" -le 8 ]; then adb shell input swipe 540 500 540 1650 300; else adb shell input swipe 540 1650 540 500 300; fi
   sleep 1
 done
 [ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Home even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
@@ -1530,14 +1532,14 @@ for i in $(seq 1 8); do
     ON_UPDATE_SETTINGS=1
     break
   fi
-  if [ "$i" -le 4 ]; then adb shell input swipe 540 500 540 2100 300; else adb shell input swipe 540 2060 540 660 300; fi
+  if [ "$i" -le 4 ]; then adb shell input swipe 540 500 540 1650 300; else adb shell input swipe 540 1650 540 660 300; fi
   sleep 1
 done
 [ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not return to app Settings while the installer is pending"; exit 1; }
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
 BUTTON_ENABLED_AFTER_CHECK=""
-UPD_FROM=2100; UPD_TO=500; UPD_REVERSED=""; UPD_PREV=""
+UPD_FROM=1650; UPD_TO=500; UPD_REVERSED=""; UPD_PREV=""
 for i in $(seq 1 12); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb pull /sdcard/ui.xml ui.xml >/dev/null
@@ -1551,7 +1553,7 @@ for n in ET.parse('ui.xml').iter('node'):
   [ -n "$BUTTON_ENABLED_AFTER_CHECK" ] && break
   # The Settings list may already be scrolled past the card (kept position): when a swipe changes nothing, go the other way once.
   UPD_SUM="$(md5sum ui.xml | cut -d' ' -f1)"
-  if [ -n "$UPD_PREV" ] && [ "$UPD_SUM" = "$UPD_PREV" ] && [ -z "$UPD_REVERSED" ]; then UPD_FROM=500; UPD_TO=2100; UPD_REVERSED=1; fi
+  if [ -n "$UPD_PREV" ] && [ "$UPD_SUM" = "$UPD_PREV" ] && [ -z "$UPD_REVERSED" ]; then UPD_FROM=500; UPD_TO=1650; UPD_REVERSED=1; fi
   UPD_PREV="$UPD_SUM"
   adb shell input swipe 540 "$UPD_FROM" 540 "$UPD_TO" 300
   sleep 1

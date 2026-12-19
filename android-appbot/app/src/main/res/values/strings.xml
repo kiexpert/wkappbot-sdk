@@ -130,6 +130,11 @@
     <string name="home_needs_title">아래 설정이 필요해요</string>
     <string name="home_all_set">필요한 설정이 모두 끝났어요</string>
     <string name="home_advanced_open">고급 설정</string>
+    <string name="chat_no_ai">연결된 AI가 없어요. AI를 연결하면 여기서 바로 말을 걸 수 있어요.</string>
+    <string name="chat_target">받는 AI: %1$s</string>
+    <string name="chat_pick_ai">AI를 눌러 고르세요</string>
+    <string name="chat_hint">연결된 AI에게 보낼 말</string>
+    <string name="chat_send">보내기</string>
     <string name="home_advanced_close">고급 설정 접기</string>
     <string name="settings_core_title">코어 업데이트</string>
     <string name="settings_core_loading">코어 버전을 읽는 중…</string>
