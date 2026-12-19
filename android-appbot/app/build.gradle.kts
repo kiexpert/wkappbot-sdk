@@ -5,6 +5,7 @@ plugins {
 }
 
 // Explicit build-time opt-in. Never inferred from debug or emulator instrumentation.
+val strictOnLoadAndroidProof = providers.gradleProperty("wkStrictOnLoadAndroidProof").orNull == "true"
 val ownerGitRelease = providers.gradleProperty("wkOwnerGitRelease").orNull == "true"
 val ownerGitReleaseLibDir = providers.gradleProperty("wkOwnerGitReleaseLibDir").orNull
 if (ownerGitRelease) {
@@ -43,6 +44,7 @@ android {
         // versionName = the core version stamped by .github/workflows/scripts/android-core-version.sh into assets/core/manifest.json:
         // <desktop base 7.13>.<patch>.<CI run number>, e.g. 7.13.178.574. A local build with the unstamped manifest keeps 1.0.0.
         versionName = (groovy.json.JsonSlurper().parse(file("src/main/assets/core/manifest.json")) as Map<*, *>)["version"].toString()
+        buildConfigField("boolean", "STRICT_ONLOAD_ANDROID_PROOF", "false")
         buildConfigField("boolean", "OWNER_GIT_RELEASE", "false")
         buildConfigField("String", "OWNER_GITHUB_CLIENT", "\"\"")
         buildConfigField("String", "OWNER_GITHUB_APP", "\"\"")
@@ -80,7 +82,10 @@ android {
             // key. A separate applicationId makes debug and release two independent apps that can
             // never collide on signature -- only ever install the release build for anything meant
             // to persist or auto-update.
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = if (strictOnLoadAndroidProof) ".onloadproof" else ".debug"
+            if (strictOnLoadAndroidProof) {
+                buildConfigField("boolean", "STRICT_ONLOAD_ANDROID_PROOF", "true")
+            }
             // Production CI signs BOTH .debug and release with the same persisted
             // repository keystore. No fresh CI debug key once the owner installs
             // a stable build: future .debug upgrades retain Android permissions/data.
@@ -166,6 +171,10 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.activity:activity-compose:1.9.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+if (strictOnLoadAndroidProof) {
+    android.sourceSets.getByName("debug").assets.srcDir("src/strictOnLoadProof/assets")
 }
 
 val guardProject = rootProject.projectDir.resolve("../android-local-runner")

@@ -1,0 +1,7 @@
+{
+  "version": "fixture-v1",
+  "skills": {
+    "fixture/one": "Fixture skill one: full.",
+    "fixture/two": "Fixture skill two: full."
+  }
+}
