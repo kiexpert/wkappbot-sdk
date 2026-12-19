@@ -265,11 +265,14 @@ class AppBotA11yService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 30 || !YoutubeSkipAd.isEnabled(this)) return
         val snapshot = windowsOnAllDisplays
         var visibleTargetWindow = false
+        val seen = StringBuilder() // diagnostic for the route note: what the service could see on each secondary display
+        seen.append(" displays=").append((0 until snapshot.size()).map { snapshot.keyAt(it) })
         for (i in 0 until snapshot.size()) {
             if (!YoutubeSecondarySkipPolicy.isSecondary(snapshot.keyAt(i))) continue
+            seen.append(" d").append(snapshot.keyAt(i)).append(':').append(snapshot.valueAt(i).size).append("w")
             for (window in snapshot.valueAt(i)) {
                 if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-                val root = window.root ?: continue
+                val root = window.root ?: run { seen.append("(noroot)"); null } ?: continue
                 val pkg = root.packageName?.toString() ?: continue
                 if (root.windowId != window.id || !YoutubeSkipAd.targetPackageMatches(this, pkg)) continue
                 visibleTargetWindow = true
@@ -277,7 +280,7 @@ class AppBotA11yService : AccessibilityService() {
                 YoutubeSkipAd.maybeSkip(this, this, pkg, window.id)
             }
         }
-        if (!visibleTargetWindow) YoutubeSkipAd.noteFixtureRoute(this, packageName, "secondary_no_exposed_target_window")
+        if (!visibleTargetWindow) YoutubeSkipAd.noteFixtureRoute(this, packageName, "secondary_no_exposed_target_window" + seen)
     }
 
     /** Automatic presses are bound to the exact window, never a coordinate or a focused fallback. */

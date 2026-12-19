@@ -557,6 +557,9 @@ class McpServer : Service() {
                     refreshNotification()
                     return result(id, refused)
                 }
+                // Debuggable builds only: a call carrying __gate_probe proves the locks let it through WITHOUT running the tool (QA must not change device state).
+                if (args.optBoolean("__gate_probe", false) && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+                    return result(id, textResult("gate_probe: allowed (tool not run)", false))
                 val rawArgs = args.opt("args")
                 val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
                     (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
