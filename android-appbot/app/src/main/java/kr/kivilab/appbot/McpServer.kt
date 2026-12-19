@@ -914,7 +914,9 @@ class McpServer : Service() {
                 val public = GitHubCoreReads.call(target)
                 val ownerRead: (() -> JSONObject)? = if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth)
                     ({ OwnerGitWorkspace.githubCoreRead(applicationContext, target) }) else null
-                val reply = GitHubCoreReads.resolveRead(public, ownerRead)
+                val reply = if (target.isLog) GitHubCoreReads.resolveRead(public, ownerRead)
+                    else if (ownerRead != null && public.optInt("http_status", 0) in setOf(401, 403, 404))
+                        ownerRead() else public
                 return textResult(reply.toString(), reply.has("error")).also {
                     if (target.isLog || !reply.has("error")) it.put("structuredContent", reply)
                 }
