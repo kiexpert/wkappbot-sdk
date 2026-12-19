@@ -36,3 +36,18 @@ jobs:
           apk=$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)
           test -n "$apk"
           unzip -Z1 "$apk" | grep -x 'assets/strict-onload-android-proof.json'
+      - name: Enable KVM for the disposable Android emulator
+        working-directory: .
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Exercise authenticated strict on-load and exact SAF disk bytes
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: python3 .github/workflows/scripts/android-appbot-strict-onload-emulator.py android-appbot/app/build/outputs/apk/debug/app-debug.apk

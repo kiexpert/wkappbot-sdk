@@ -80,26 +80,31 @@ def serve(sid, fixture):
     assert result["content"][0]["text"] == fixture[1], "full fixture body differs"
 
 
-a, b = init("strict-onload-a"), init("strict-onload-b")
-assert a != b, "sessions not distinct"
-assert isinstance(call("tools/list", {}, a)[0]["tools"], list), "protocol preflight should work"
-missing_all = [ONE[0], TWO[0]]
-disk(ORIGINAL)
-must_not_dispatch(a, missing_all, ORIGINAL)
-search = tool("wkappbot_cli", {"args": ["skill", "search", "fixture", "replace", "file"]}, a)
-assert search["isError"] is False, "bootstrap search should work"
-filtered = tool("wkappbot_cli", {"args": ["skill", "read", ONE[0]], "budget": 256}, a)
-blocked(filtered, missing_all)
-must_not_dispatch(a, missing_all, ORIGINAL)
-serve(a, ONE)
-must_not_dispatch(a, [TWO[0]], ORIGINAL)
-serve(a, TWO)
-write = tool("saf_write", dict(FILE_ARGS, text=REPLACEMENT), a)
-assert write["isError"] is False and json.loads(write["content"][0]["text"])["ok"], "write failed"
-read = tool("saf_read", FILE_ARGS, a)
-assert read["isError"] is False, "read failed"
-file = json.loads(read["content"][0]["text"])
-assert file["ok"] is True and file["truncated"] is False and file["text"] == REPLACEMENT, "readback differs"
-disk(REPLACEMENT)
-must_not_dispatch(b, missing_all, REPLACEMENT)
-print("PASS: authenticated emulator strict on-load, full responses, write/readback, and session isolation")
+def run_proof():
+    a, b = init("strict-onload-a"), init("strict-onload-b")
+    assert a != b, "sessions not distinct"
+    assert isinstance(call("tools/list", {}, a)[0]["tools"], list), "protocol preflight should work"
+    missing_all = [ONE[0], TWO[0]]
+    disk(ORIGINAL)
+    must_not_dispatch(a, missing_all, ORIGINAL)
+    search = tool("wkappbot_cli", {"args": ["skill", "search", "fixture", "replace", "file"]}, a)
+    assert search["isError"] is False, "bootstrap search should work"
+    filtered = tool("wkappbot_cli", {"args": ["skill", "read", ONE[0]], "budget": 256}, a)
+    blocked(filtered, missing_all)
+    must_not_dispatch(a, missing_all, ORIGINAL)
+    serve(a, ONE)
+    must_not_dispatch(a, [TWO[0]], ORIGINAL)
+    serve(a, TWO)
+    write = tool("saf_write", dict(FILE_ARGS, text=REPLACEMENT), a)
+    assert write["isError"] is False and json.loads(write["content"][0]["text"])["ok"], "write failed"
+    read = tool("saf_read", FILE_ARGS, a)
+    assert read["isError"] is False, "read failed"
+    file = json.loads(read["content"][0]["text"])
+    assert file["ok"] is True and file["truncated"] is False and file["text"] == REPLACEMENT, "readback differs"
+    disk(REPLACEMENT)
+    must_not_dispatch(b, missing_all, REPLACEMENT)
+    print("PASS: authenticated emulator strict on-load, full responses, write/readback, and session isolation")
+
+
+if __name__ == "__main__":
+    run_proof()
