@@ -3,7 +3,7 @@ name: skill rehome proof
 # Spokesman 1219 order 2026-12-19: build core PR 295 (skill read/search/list fall back to the home checkout) on windows-latest and macos-latest, run
 # selftest-skill-rehome-read.sh, and read a REAL rehomed skill (haiku-reflection from the kih repo) with `wkappbot skill read` from a cwd outside the repo.
 # The private core and kih are cloned with the existing secrets; no token is printed. Nothing is published.
-# round 1
+# round 2 (the compare ignores the per-run raw log path, [LOG] and [ACT] lines)
 on:
   workflow_dispatch:
     inputs:
@@ -73,5 +73,5 @@ jobs:
           echo "$out" | grep -aqi 'reflection' || { echo "LIVE RED: output does not look like the skill"; exit 1; }
           echo "== inside the repo, for comparison (same body expected)"
           in="$( cd kih && "$BIN" skill read haiku-reflection 2>&1 )"
-          a="$(printf '%s\n' "$out" | grep -av '^{"_"\|^,"\|^{"pid\|^},{"pid\|^}\]}\|^\s*$')"; b="$(printf '%s\n' "$in" | grep -av '^{"_"\|^,"\|^{"pid\|^},{"pid\|^}\]}\|^\s*$')"
+          a="$(printf '%s\n' "$out" | grep -av '^{"_"\|^,"\|^{"pid\|^},{"pid\|^}\]}\|^\s*$\|^  raw: \|^\[LOG\]\|^\[ACT\]')"; b="$(printf '%s\n' "$in" | grep -av '^{"_"\|^,"\|^{"pid\|^},{"pid\|^}\]}\|^\s*$\|^  raw: \|^\[LOG\]\|^\[ACT\]')"
           [ "$a" = "$b" ] && echo "LIVE OK: the skill read from outside is byte-identical to the read from inside the repo ($(printf '%s' "$a" | wc -c) bytes)" || { echo "LIVE RED: outside and inside reads differ"; diff <(printf '%s\n' "$a") <(printf '%s\n' "$b") | head -10; exit 1; }
