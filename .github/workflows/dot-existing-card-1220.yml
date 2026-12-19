@@ -1,0 +1,34 @@
+name: Existing-card Android API34 one-shot canary
+
+on:
+  push:
+    branches: [dot/existing-card-native-1220]
+    paths: ['.github/workflows/dot-existing-card-1220.yml', 'qa/existing-card-proof/**']
+
+permissions:
+  contents: read
+
+jobs:
+  native-card:
+    timeout-minutes: 14
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Emulator virtualization for disposable API34 fixture
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Existing-card Android behavior (no audio)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          force-avd-creation: true
+          emulator-options: -no-window -no-snapshot -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash qa/existing-card-proof/run-proof.sh
