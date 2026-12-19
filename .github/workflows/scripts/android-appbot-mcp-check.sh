@@ -1418,6 +1418,8 @@ adb shell "run-as $PKG touch files/gate-bypass"
 APPBOT_PKG="$PKG" python3 android-appbot/scripts/oauth-consent-ci.py
 # Agent.cmd routing to a paired AI + background tasks (bypass is on; the brief guard is not a lock and still applies).
 URL="$URL" TOKEN="$TOKEN" python3 android-appbot/scripts/agent-dispatch-ci.py
+# One-time codes that arrive as notifications reach only the waiting flow (SMS-style text, no READ_SMS).
+URL="$URL" TOKEN="$TOKEN" APPBOT_PKG="$PKG" python3 android-appbot/scripts/code-routing-ci.py
 
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
