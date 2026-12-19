@@ -72,14 +72,42 @@ while time.time() < deadline:
     if st != "running": break
     time.sleep(0.5)
 check("same-session task_status reaches final state", st in ("done", "failed"))
-_, sibling = call("ai_recv", {"timeoutMs": 0}, sid=b)
-check("sibling receives no completion notice", all(m.get("kind") not in ("task_done", "task_failed") for m in sibling.get("messages", [])))
-_, r = call("ai_recv", {"timeoutMs": 0}, sid=a)
-notices = [m for m in r.get("messages", []) if m.get("kind") in ("task_done", "task_failed")]
-check("same-session receives status-only completion notice", len(notices) == 1 and notices[0]["text"] in
-      [f"task {tid} (a11y_wait) done", f"task {tid} (a11y_wait) failed"] and notices[0].get("trust") == "data")
-_, ack = call("ai_ack", {"messageId": notices[0]["messageId"]}, sid=a)
-check("same-session ACK works", ack.get("state") == "delivered")
+# The verified direct-local route exposes ai_receive with no arguments. OAuth's
+# ai_recv is the separate paired mailbox and is deliberately not a fallback.
+def local_messages(session):
+    res, value = call("ai_receive", {}, sid=session)
+    assert not res.get("isError") and value.get("ok") is True and isinstance(value.get("messages"), list), "local mailbox route did not answer"
+    return value["messages"]
+
+def completions(rows):
+    return [m for m in rows if m.get("kind") in ("task_done", "task_failed")]
+
+# A worker records terminal task status before running its completion consumer.
+# Allow that enqueue to finish, but keep strict count, label, and entire body checks.
+notes = []
+for _ in range(24):
+    notes = completions(local_messages(a))
+    if notes:
+        break
+    time.sleep(0.25)
+expect_kind = "task_done" if st == "done" else "task_failed"
+check("same-session receives exactly one status-only completion notice",
+      len(notes) == 1 and notes[0].get("kind") == expect_kind and notes[0].get("from") == "AppBot" and
+      notes[0].get("text") == f"task {tid} (a11y_wait) {st}" and notes[0].get("trust") == "data" and
+      isinstance(notes[0].get("messageId"), str) and bool(notes[0]["messageId"]))
+mid = notes[0]["messageId"]
+# Recheck isolation after the notice exists (an early empty poll is not evidence).
+check("sibling receives no completion notice", completions(local_messages(b)) == [])
+_, sibling_status = call("task_status", {"task_id": tid}, sid=b)
+check("sibling still cannot read completed task", sibling_status.get("error") == "not_found")
+_, sibling_ack = call("ai_ack", {"messageId": mid}, sid=b)
+check("sibling cannot ACK exact notice", sibling_ack.get("error") == "not_found")
+_, paired = call("ai_recv", {"timeoutMs": 0})
+check("legacy paired mailbox gets no local completion fallback",
+      paired.get("ok") is True and completions(paired.get("messages", [])) == [])
+check("before ACK the same notice is the only completion", completions(local_messages(a)) == notes)
+_, ack = call("ai_ack", {"messageId": mid}, sid=a)
+check("same-session ACK works and removes notice", ack.get("state") == "delivered" and completions(local_messages(a)) == [])
 _, r = call("a11y_wait", {"text": "no-such-text-xyz", "timeoutMs": 20000, "background": True}, sid=a)
 cid = r["task_id"]
 _, wrong = call("task_cancel", {"task_id": cid}, sid=b)
