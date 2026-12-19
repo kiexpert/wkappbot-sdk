@@ -1017,7 +1017,7 @@ printf '%s' "$FIXTURE_WM" | grep -Eq "mDisplayId=${SKIP_DISPLAY}([[:space:]]|$)"
 printf '%s' "$FIXTURE_WM" | grep -q 'mHasSurface=true'
 adb shell am start -W --display 0 -a android.settings.SETTINGS >/dev/null
 WINDOW_DUMP="$(adb shell dumpsys window)"
-grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
+grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
 # Same precedent as the read-only inventory step above ("some emulator images present the overlay to WindowManager but not
 # Accessibility"): wait until the service lists the fixture window on that display (poll, no fixed sleep). If the service never
 # exposes the display on this image, say so loudly and leave the click unverified; when it IS exposed the 1 s assertion below is strict.
@@ -1067,7 +1067,7 @@ if [ -z "$SECONDARY_PRESSED" ]; then
   false
 fi
 WINDOW_DUMP="$(adb shell dumpsys window)"
-grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
+grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
 echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused"
 # Drop the synthetic overlay display and bring AppBot back on display 0 before the UI-driven steps below (a lingering display or a service
 # reconnect left MainActivity without a readable Settings screen: "settings_open state=none").
