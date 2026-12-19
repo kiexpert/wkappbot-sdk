@@ -4,7 +4,7 @@ name: eye-pipe proof
 # "[PIPE] route=..." line (core PR 294, WKAPPBOT_PIPE_TRACE=1). harness-windows-qa.yml's eye-pipe-qa leg downloads the PUBLISHED release, which has no trace line yet, so this
 # workflow runs the SAME script (scripts/qa/eye-pipe-timing.sh, byte for byte from main) on windows-latest against the bin-win-x64 artifact of a Platform Release run
 # built from the core branch. Nothing is published. Input run_id = that Platform Release run.
-# round 1
+# round 2 (diagnostic of the DOWN phase)
 on:
   workflow_dispatch:
     inputs:
@@ -43,3 +43,12 @@ jobs:
         run: bash scripts/qa/eye-pipe-timing.sh
       - name: Eye pipe timing (the same script and arguments as the eye-pipe-qa leg)
         run: bash scripts/qa/eye-pipe-timing.sh "$BIN"
+      - name: Diagnostic - is the daemon really down after `eye shutdown`? (explains DOWN runs that print route=eye)
+        run: |
+          set +e
+          echo "== before: eye processes"; tasklist //FI "IMAGENAME eq wkappbot-core.exe" //FO CSV //NH
+          echo "== eye stop"; "$BIN" eye stop 2>&1 | grep -av '^{"_"\|^,"\|^{"pid\|^},{"pid\|^}\]}' | head -3; echo "rc=$?"
+          echo "== eye shutdown"; "$BIN" eye shutdown 2>&1 | grep -av '^{"_"\|^,"\|^{"pid\|^},{"pid\|^}\]}' | head -3
+          for s in 1 3 6; do sleep $s; echo "== after shutdown +${s}s: eye processes"; tasklist //FI "IMAGENAME eq wkappbot-core.exe" //FO CSV //NH; done
+          echo "== one traced call right after"; WKAPPBOT_PIPE_TRACE=1 "$BIN" skill list 2>&1 >/dev/null | grep -a '^\[PIPE\]'
+          echo "== eye processes after that call"; tasklist //FI "IMAGENAME eq wkappbot-core.exe" //FO CSV //NH
