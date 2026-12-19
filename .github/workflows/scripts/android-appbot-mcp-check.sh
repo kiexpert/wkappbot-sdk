@@ -1060,8 +1060,12 @@ fi
 [ -n "$SKIP_EXPOSED" ] || { adb shell dumpsys display | tr -d '\r' | grep -E "mDisplayId|DisplayDeviceInfo" | head -12; false; }
 top_focus before-press-wait
 SECONDARY_PRESSED=""
+LAST_TOP=""
 for i in $(seq 1 100); do
   [ -z "$SECONDARY_PRESSED" ] || break
+  # trace every change of the top focused display during the wait (which step takes the focus back from display 0?)
+  NOW_TOP="$(adb shell dumpsys window | grep -o 'mTopFocusedDisplayId=[0-9]*' | head -1)"
+  if [ "$NOW_TOP" != "$LAST_TOP" ]; then echo "focus-trace try=$i $(date +%T.%N | cut -c1-12) $NOW_TOP skipAd=$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; s=json.load(sys.stdin)["skipAd"]; print(s.get("fixtureShownAtEpochMs"), s.get("fixtureClickedAtEpochMs"), s.get("fixtureRoute"))' 2>/dev/null)"; LAST_TOP="$NOW_TOP"; fi
   if curl -fsS http://127.0.0.1:8765/health | python3 -c '
 import json,sys
 s=json.load(sys.stdin)["skipAd"]
