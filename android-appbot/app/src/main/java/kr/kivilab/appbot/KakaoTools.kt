@@ -31,7 +31,15 @@ object KakaoTools {
         .put("windowId", int("Exact Android accessibility window ID; required with displayId for a pinned read"))
         .put("packageName", JSONObject().put("type", "string").put("description", "Optional explicit package; must be com.kakao.talk"))
 
+    private val BACKFILL = "kakao_archive_backfill"
+    private val ARCHIVE_STATUS = "notification_archive_status"
+    internal val ARCHIVE_WRITES = setOf(BACKFILL, ARCHIVE_STATUS)
+
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
+        Triple(BACKFILL, "Save the visible KakaoTalk window to the device-only archive. Needs exact displayId and windowId. Does not open, scroll, mark read, or return the captured text.",
+            windowArgs()),
+        Triple(ARCHIVE_STATUS, "Retry pending local notification Git writes and report archive counts and capture status. Does not return any content.",
+            JSONObject()),
         Triple("kakao_rooms", "Read-only: the KakaoTalk chat list as the screen shows it (one entry per row with its texts); needs the chat list on screen",
             windowArgs().put("limit", int("Max rows, default 50"))),
         Triple("kakao_read", "Read-only: the messages of the chat open in KakaoTalk, top to bottom; pages (0-5) scrolls the chat back to gather older messages",
@@ -48,6 +56,15 @@ object KakaoTools {
     private var reader: ImageReader? = null
 
     fun call(ctx: Context, name: String, a: JSONObject): String? = when (name) {
+        BACKFILL -> if (!a.has("displayId") || !a.has("windowId")) {
+            refusal("window_required", "select an exposed KakaoTalk window via a11y_windows; no fallback window is used")
+        } else withWindow(a) { backfill(ctx, it) }
+        ARCHIVE_STATUS -> archiveResult {
+            LocalNotificationArchive.status(ctx)
+                .put("notificationAccessGranted", AndroidNotificationCapture.accessGranted(ctx))
+                .put("notificationListenerConnected", AndroidNotificationCapture.connected)
+                .put("notificationWriteError", AndroidNotificationCapture.storageError)
+        }
         "kakao_rooms" -> withWindow(a) { rooms(it, a.optInt("limit", 50).coerceIn(1, 200)) }
         "kakao_read" -> withWindow(a) { read(it, a.optInt("pages", 0).coerceIn(0, 5)) }
         "kakao_files" -> files(ctx, a.optInt("limit", 100).coerceIn(1, 500))
@@ -200,6 +217,45 @@ object KakaoTools {
         if (window.resolveAgain(::exactWindow) == null) return windowChanged()
         return JSONObject().put("ok", true).putWindow(window.key).put("messages", JSONArray(messages)).put("count", messages.size)
             .put("scrolledBack", scrolled).toString()
+    }
+
+    private fun archiveResult(block: () -> JSONObject): String =
+        runCatching { block().toString() }.getOrElse {
+            refusal("archive_storage_failed", "Could not write to the device-local archive. No text was returned.")
+        }
+
+    private fun backfill(ctx: Context, window: KakaoWindow<AccessibilityNodeInfo>): String {
+        val id = window.key.windowId
+        fun snapshot(node: AccessibilityNodeInfo): JSONArray {
+            val entries = JSONArray()
+            val pending = java.util.ArrayDeque<AccessibilityNodeInfo>()
+            pending.add(node)
+            while (pending.isNotEmpty()) {
+                val current = pending.removeLast()
+                if (!belongsTo(id, current) || current.isEditable || current.isPassword) continue
+                val text = current.text?.toString()
+                val description = current.contentDescription?.toString()
+                if (!text.isNullOrBlank() || !description.isNullOrBlank()) {
+                    entries.put(JSONObject()
+                        .put("text", text ?: JSONObject.NULL)
+                        .put("description", description ?: JSONObject.NULL)
+                        .put("resourceId", current.viewIdResourceName ?: JSONObject.NULL))
+                }
+                for (i in current.childCount - 1 downTo 0) current.getChild(i)?.let(pending::add)
+            }
+            return entries
+        }
+        val contents = snapshot(window.root)
+        val again = window.resolveAgain(::exactWindow) ?: return windowChanged()
+        // Android may reuse an accessibility window/root ID while the visible conversation changes.
+        // Check the actual ordered viewport twice; never silently archive a replacement viewport.
+        if (snapshot(again.root).toString() != contents.toString()) return windowChanged()
+        if (contents.length() == 0) return refusal("no_visible_text", "No text exposed in the selected KakaoTalk viewport.")
+        val record = JSONObject().putWindow(window.key).put("coverage", "visible_window_only").put("nodes", contents)
+        return archiveResult {
+            LocalNotificationArchive.append(ctx, LocalNotificationArchive.ACCESSIBILITY, record)
+                .put("coverage", "visible_window_only").put("visibleNodeCount", contents.length())
+        }
     }
 
     private fun files(ctx: Context, limit: Int): String {

@@ -1,5 +1,7 @@
 package kr.kivilab.appbot
 
+import androidx.compose.ui.platform.testTag
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
@@ -172,6 +174,17 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             settingsContent = {
+                                item {
+                                    androidx.compose.material3.TextButton(
+                                        onClick = {
+                                            val settings = android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                            runCatching { startActivity(settings) }.onFailure {
+                                                android.widget.Toast.makeText(this@MainActivity, "안드로이드 알림 접근 설정을 열 수 없어요.", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        },
+                                        modifier = androidx.compose.ui.Modifier.testTag("kakao_archive_notification_access"),
+                                    ) { androidx.compose.material3.Text("안드로이드 알림 로컬 보관 설정") }
+                                }
                                 settingsItems(
                                     onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },
                                     chatGptPairingCode = chatGptPairingCode,

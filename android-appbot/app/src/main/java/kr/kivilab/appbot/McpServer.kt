@@ -608,7 +608,7 @@ class McpServer : Service() {
             .put("name", name).put("description", desc)
             .put("inputSchema", JSONObject().put("type", "object").put("properties", props))
             .put("annotations", JSONObject()
-                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open") || name == "saf_stat" || name == "app_list" || name == "core_status")
+                .put("readOnlyHint", name == "a11y_tree" || name == "a11y_find" || name == AccessibilityImeStatus.NAME || name in windowInventoryTools || MediaTools.NAMES.contains(name) || (KakaoTools.NAMES.contains(name) && name != "kakao_open" && name !in KakaoTools.ARCHIVE_WRITES) || name == "saf_stat" || name == "app_list" || name == "core_status")
                 .put("destructiveHint", name == "a11y_click" || name == "a11y_type" || name == "global_action" || name == "wkappbot_cli" || name == "ime_type" || name == "ime_key" || StorageTools.DESTRUCTIVE.contains(name) || AppLaunchTools.DESTRUCTIVE.contains(name) || BrowserTools.DESTRUCTIVE.contains(name))
                 // A click/typed input may affect any foreground app, including a public site.
                 .put("openWorldHint", name != "a11y_tree" && name != "a11y_find" && name != AccessibilityImeStatus.NAME && name != "core_status"))
@@ -817,6 +817,21 @@ class McpServer : Service() {
             val execRun = ExecTool.parse(argv) as? ExecTool.Parsed.Run
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell ?: execRun?.command)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
+            }
+            if (argv == listOf("notification", "archive", "status"))
+                return callTool("notification_archive_status", JSONObject(), ownerGitOAuth, callerKey, controlReturn)
+            if (argv.take(2) == listOf("kakao", "archive")) {
+                if (argv == listOf("kakao", "archive", "status"))
+                    return callTool("notification_archive_status", JSONObject(), ownerGitOAuth, callerKey, controlReturn)
+                if (argv.size == 5 && argv[2] == "backfill") {
+                    val display = argv[3].toIntOrNull()
+                    val window = argv[4].toIntOrNull()
+                    if (display != null && window != null && display >= 0 && window >= 0) {
+                        val params = JSONObject().put("displayId", display).put("windowId", window)
+                        return callTool("kakao_archive_backfill", params, ownerGitOAuth, callerKey, controlReturn)
+                    }
+                }
+                return textResult("usage: kakao archive status | kakao archive backfill <displayId> <windowId>", true)
             }
             // Reuse the host's APK tools when a client has not refreshed its named MCP tools.
             // Keep the same signed channel, owner opt-in and Android installation confirmation.
