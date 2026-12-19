@@ -134,13 +134,13 @@ def mcp(token=None, method="tools/list", params=None):
     return req("/mcp", "POST", payload, token)
 
 
-def oauth_pairing_id(token):
-    status, _, body = mcp(token, "tools/call", {"name": "ai_list", "arguments": {}})
+def oauth_inbox_denied(token):
+    status, _, body = mcp(token, "tools/call", {"name": "ai_recv", "arguments": {"timeoutMs": 0}})
     if status != 200:
-        return None
-    result = json.loads(json.loads(body)["result"]["content"][0]["text"])
-    ids = [p["recipientId"] for p in result.get("recipients", []) if p["name"] == "ChatGPT"]
-    return ids[0] if len(ids) == 1 else None
+        return False
+    r = json.loads(body)["result"]
+    result = json.loads(r["content"][0]["text"])
+    return r.get("isError") is True and result.get("error") == "pairing_required"
 
 status, headers, _ = mcp()
 check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
@@ -165,8 +165,7 @@ check("modern MCP initialize negotiation", status == 200 and
 status, _, body = mcp(access, "ping")
 check("MCP ping", status == 200 and json.loads(body)["result"] == {})
 check("GET /mcp correctly reports unsupported SSE", req("/mcp")[0] == 405)
-pairing_id = oauth_pairing_id(access)
-check("explicit OAuth enrollment has its own AI pairing address", pairing_id is not None)
+check("code fallback tools-only approval cannot receive inbox messages", oauth_inbox_denied(access))
 
 status, _, body = mcp(access, "tools/call", {
     "name": "a11y_find", "arguments": {"query": "__appbot_oauth_probe_not_found__"}
@@ -222,7 +221,7 @@ status, _, body = req("/token", "POST", refresh_args)
 late_access = json.loads(body)["access_token"]
 check("after 366 days the refresh token still works", status == 200)
 check("tools/list with the freshly refreshed token", mcp(late_access)[0] == 200)
-check("OAuth refresh preserves the AI pairing address", oauth_pairing_id(late_access) == pairing_id)
+check("refresh does not expand code fallback tools-only approval", oauth_inbox_denied(late_access))
 
 new_access = late_access
 

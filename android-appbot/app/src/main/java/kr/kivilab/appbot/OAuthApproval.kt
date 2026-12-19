@@ -12,7 +12,8 @@ class OAuthApproval(private val clock: () -> Long = System::currentTimeMillis) {
     enum class State { PENDING, APPROVED, DENIED, EXPIRED, UNKNOWN }
 
     class Pending(val id: String, val params: Map<String, String>, val clientName: String, val redirectHost: String,
-                  val expiresAt: Long, @Volatile var state: State = State.PENDING, @Volatile var consumed: Boolean = false)
+                  val expiresAt: Long, @Volatile var state: State = State.PENDING, @Volatile var consumed: Boolean = false,
+                  @Volatile var receiveInbox: Boolean = false)
 
     private val random = SecureRandom()
     private var current: Pending? = null
@@ -35,8 +36,9 @@ class OAuthApproval(private val clock: () -> Long = System::currentTimeMillis) {
 
     @Synchronized fun pending(): Pending? = current?.takeIf { clock() < it.expiresAt && it.state == State.PENDING }
 
-    @Synchronized fun decide(id: String, allow: Boolean): Boolean {
+    @Synchronized fun decide(id: String, allow: Boolean, receiveInbox: Boolean = false): Boolean {
         val c = current?.takeIf { it.id == id && clock() < it.expiresAt && it.state == State.PENDING } ?: return false
+        c.receiveInbox = allow && receiveInbox
         c.state = if (allow) State.APPROVED else State.DENIED
         consentEvents++
         return true

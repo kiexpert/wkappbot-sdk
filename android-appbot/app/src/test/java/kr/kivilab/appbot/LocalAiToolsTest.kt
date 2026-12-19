@@ -77,4 +77,26 @@ class LocalAiToolsTest {
         assertFalse(call(b, "ai_ack", mid(note.getString("messageId"))).getBoolean("ok"))
         assertTrue(call(a, "ai_ack", mid(note.getString("messageId"))).getBoolean("ok"))
     }
+
+    @Test fun completionUsesOnlyTheVerifiedLocalReceiveRouteAndOrigin() {
+        val a = open("A"); val sibling = open("B"); val remote = open("Remote", local = false)
+        val other = open("Other", "other")
+        tools.notice("wrong-owner", a, "task_done", "must not queue")
+        tools.notice("own", remote, "task_done", "must not queue")
+        assertEquals(0, call(a, "ai_receive").getJSONArray("messages").length())
+        tools.notice("own", a, "task_done", "task fixture-one (a11y_wait) done")
+        assertNull(tools.call("own", a, "ai_recv", JSONObject().put("timeoutMs", 0)))
+        val received = call(a, "ai_receive").getJSONArray("messages")
+        assertEquals(1, received.length())
+        val note = received.getJSONObject(0)
+        assertEquals("task_done", note.getString("kind"))
+        assertEquals("AppBot", note.getString("from"))
+        assertEquals("data", note.getString("trust"))
+        assertEquals("task fixture-one (a11y_wait) done", note.getString("text"))
+        assertEquals(0, call(sibling, "ai_receive").getJSONArray("messages").length())
+        assertEquals(0, call(other, "ai_receive", owner = "other").getJSONArray("messages").length())
+        assertEquals("not_found", call(sibling, "ai_ack", mid(note.getString("messageId"))).getString("error"))
+        assertEquals("delivered", call(a, "ai_ack", mid(note.getString("messageId"))).getString("state"))
+        assertEquals(0, call(a, "ai_receive").getJSONArray("messages").length())
+    }
 }

@@ -23,7 +23,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     }
 
     private class Seat(val id: String, val owner: String, val session: String?, var name: String, var seen: Long,
-                       var receiveUntil: Long = Long.MIN_VALUE, var wake: WakeTarget? = null)
+                       var receiveUntil: Long = Long.MIN_VALUE, var wake: WakeTarget? = null, var sectorEligible: Boolean = true)
     private class Entry(
         val sender: String?, val target: String, val note: Note, val key: String,
         var delivered: Boolean = false, var fetched: Boolean = false,
@@ -37,11 +37,12 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
 
     private fun seatKey(owner: String, session: String?) = if (session == null) owner else "$owner\u0000$session"
 
-    @Synchronized fun seen(token: String, name: String, address: String = UUID.randomUUID().toString()) {
+    @Synchronized fun seen(token: String, name: String, address: String = UUID.randomUUID().toString(), sectorEligible: Boolean = true) {
         val now = clock()
         val seat = seats.getOrPut(token) { Seat(address, token, null, name, now) }
         seat.seen = now
         seat.name = name
+        seat.sectorEligible = sectorEligible
     }
 
     /** Keeps an existing subscription seat in the directory; never creates one (only receive subscribes). */
@@ -92,6 +93,15 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         }.sortedWith(compareBy({ it.name }, { it.id }))
     }
 
+    /** Sector work requires an active exact seat on another explicitly dispatch-capable pairing. */
+    @Synchronized fun dispatchPeers(exceptPairing: String): List<Peer> {
+        val now = clock()
+        purge(now)
+        return seats.values.filter { it.owner != exceptPairing && it.session != null &&
+            it.receiveUntil > now && seats[it.owner]?.sectorEligible == true }
+            .map { Peer(it.id, it.name, true) }
+    }
+
     @Synchronized fun send(sender: String?, to: String, text: String, key: String, senderSession: String? = null, kind: String? = null): Result {
         val now = clock()
         purge(now)
@@ -99,6 +109,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
             !key.matches(Regex("[A-Za-z0-9_-]{1,64}"))) return Result("invalid_message")
         if (sender != null && sender !in seats) return Result("unsupported_identity")
         val target = seats.values.singleOrNull { it.id == to } ?: return Result("unknown_recipient")
+        if (kind == "sector_task" && (sender == null || seats[sender]?.sectorEligible != true || target.owner == sender || target.session == null ||
+                    target.receiveUntil <= now || seats[target.owner]?.sectorEligible != true)) return Result("unknown_recipient")
         entries.values.firstOrNull { it.sender == sender && it.key == key }?.let {
             return if (it.target == target.owner && it.receiverSession == target.session && it.note.text == text) state(it)
                 else Result("request_id_reused")
@@ -133,9 +145,12 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     }
 
     /** A device-generated notice (task_done, task_failed ...) for the exact session that started the work; survives between polls. */
-    @Synchronized fun notice(token: String, session: String?, kind: String, text: String): Result {
+    @Synchronized fun notice(token: String, session: String, kind: String, text: String): Result {
         val now = clock()
         purge(now)
+        if (seats[seatKey(token, session)] == null) return Result("unknown_recipient")
+        if (entries.size >= 256 || entries.values.count { it.target == token && it.receiverSession == session && !it.delivered } >= 16)
+            return Result("mailbox_full")
         val id = UUID.randomUUID().toString()
         val entry = Entry(null, token, Note(id, "AppBot", text.take(MAX_TEXT), now, kind = kind), id, receiverSession = session)
         entries[id] = entry

@@ -13,7 +13,7 @@ internal class LocalAiTools(
 ) {
     private data class Seat(val owner: String, val id: String, val name: String, var seen: Long)
     private data class Note(val from: String, val to: String, val text: String, val request: String,
-                            val id: String, val at: Long, var fetched: Boolean = false, var acked: Boolean = false, val tabSlot: Int? = null)
+                            val id: String, val at: Long, var fetched: Boolean = false, var acked: Boolean = false, val tabSlot: Int? = null, val kind: String? = null)
     private val seats = mutableMapOf<String, Seat>() // keyed by private authenticated MCP transport headers
     private val notes = linkedMapOf<String, Note>()
     private val history = ArrayDeque<ChatLine>() // the owner-visible chat feed; survives acks, bounded
@@ -71,6 +71,17 @@ internal class LocalAiTools(
         notes.values.removeAll { now - it.at >= TTL || it.to !in live }
     }
 
+    /** Device completion, for one still-registered local session only. No wake or full tool result. */
+    @Synchronized fun notice(owner: String, header: String, kind: String, text: String) {
+        if (!valid(owner, header)) return
+        val now = clock()
+        purge(now)
+        val recipient = seats[header]?.takeIf { it.owner == owner } ?: return
+        if (notes.size >= 256 || notes.values.count { it.to == recipient.id && !it.acked } >= 16) return
+        val id = UUID.randomUUID().toString()
+        notes[id] = Note("AppBot", recipient.id, text.take(1000), id, id, now, kind = kind)
+    }
+
     @Synchronized fun controlReturned(owner: String, header: String, slot: Int) {
         val now = clock()
         purge(now)
@@ -125,6 +136,7 @@ internal class LocalAiTools(
                 it.fetched = true
                 JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).put("trust", "data").apply {
                     it.tabSlot?.let { slot -> put("event", "browser_control_returned").put("tabSlot", slot) }
+                    it.kind?.let { k -> put("kind", k) }
                 }
             }))
             "ai_ack" -> notes[mid]?.takeIf { it.to == seat.id && it.fetched }?.let { it.acked = true; result(it) }

@@ -9,12 +9,14 @@ import java.util.concurrent.Future
 /**
  * Background tool calls: `background=true` on a long-running tool returns {task_id, status:"running"} at once; task_status reads
  * progress and result, task_cancel stops it, and completion is pushed to the starting client as a notice (kind task_done or
- * task_failed). Tasks are scoped to the client that started them (the owner key, so they survive a reconnect). The locks have already
+ * task_failed). Tasks are scoped to the original verified session and credential. A fresh session does not resume them. The locks have already
  * run at start, exactly as for a foreground call.
  */
 class BackgroundTasks(private val pool: ExecutorService = Executors.newCachedThreadPool { r -> Thread(r, "appbot-task").apply { isDaemon = true } },
                       private val clock: () -> Long = System::currentTimeMillis) {
-    class Task(val id: String, val owner: String, val tool: String, val startedAt: Long) {
+    data class Origin(val credential: String, val session: String)
+
+    class Task(val id: String, internal val origin: Origin, val tool: String, val startedAt: Long) {
         @Volatile var status = "running"
         @Volatile var result: JSONObject? = null
         @Volatile var error: String? = null
@@ -24,8 +26,8 @@ class BackgroundTasks(private val pool: ExecutorService = Executors.newCachedThr
     private val tasks = LinkedHashMap<String, Task>()
 
     /** Starts [work]; [onFinish] gets the task once it is done, failed or cancelled-after-finish is ignored. */
-    fun start(owner: String, tool: String, work: () -> JSONObject, onFinish: (Task) -> Unit): Task {
-        val task = Task(UUID.randomUUID().toString().replace("-", "").take(16), owner, tool, clock())
+    fun start(origin: Origin, tool: String, work: () -> JSONObject, onFinish: (Task) -> Unit): Task {
+        val task = Task(UUID.randomUUID().toString().replace("-", "").take(16), origin, tool, clock())
         synchronized(tasks) {
             if (tasks.size >= MAX_TASKS) tasks.entries.firstOrNull { it.value.status != "running" }?.let { tasks.remove(it.key) }
             tasks[task.id] = task
@@ -48,16 +50,16 @@ class BackgroundTasks(private val pool: ExecutorService = Executors.newCachedThr
     private fun firstLine(r: JSONObject): String? =
         r.optJSONArray("content")?.optJSONObject(0)?.optString("text")?.lineSequence()?.firstOrNull()?.take(200)
 
-    private fun find(owner: String, id: String): Task? = synchronized(tasks) { tasks[id]?.takeIf { it.owner == owner } }
+    private fun find(origin: Origin, id: String): Task? = synchronized(tasks) { tasks[id]?.takeIf { it.origin == origin } }
 
-    fun status(owner: String, id: String): JSONObject? = find(owner, id)?.let { t ->
+    fun status(origin: Origin, id: String): JSONObject? = find(origin, id)?.let { t ->
         JSONObject().put("ok", true).put("task_id", t.id).put("status", t.status).put("tool", t.tool)
             .put("startedAt", t.startedAt).apply { t.result?.let { put("result", it) }; t.error?.let { put("error", it) } }
     }
 
     /** True when the task was running and is now cancelled. Another client's task answers like a missing one. */
-    fun cancel(owner: String, id: String): Boolean {
-        val t = find(owner, id) ?: return false
+    fun cancel(origin: Origin, id: String): Boolean {
+        val t = find(origin, id) ?: return false
         synchronized(t) { if (t.status != "running") return false; t.status = "cancelled" }
         t.future?.cancel(true)
         return true
