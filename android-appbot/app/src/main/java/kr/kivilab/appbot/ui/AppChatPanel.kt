@@ -70,6 +70,7 @@ internal fun LazyListScope.appChatFeed(chat: AppChatState) {
 internal fun AppChatBar(chat: AppChatState) {
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     Surface(tonalElevation = 3.dp, modifier = Modifier.fillMaxWidth().imePadding()) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (chat.peers.isEmpty()) {
@@ -96,7 +97,7 @@ internal fun AppChatBar(chat: AppChatState) {
                     enabled = chat.target != null, maxLines = 4,
                 )
                 Button(
-                    onClick = { error = chat.send(text); if (error == null) text = "" },
+                    onClick = { error = chat.send(text); if (error == null) { text = ""; focus.clearFocus() } }, // dropping focus also hides the keyboard
                     enabled = chat.target != null && text.isNotBlank(), modifier = Modifier.testTag("chat_send"),
                 ) { Text(stringResource(R.string.chat_send)) }
             }

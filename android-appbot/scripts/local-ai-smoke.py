@@ -153,6 +153,7 @@ if main_activity:
     adb("input", "text", "hello%sfrom%sowner")
     ui(lambda r: find(r, "chat_send"), "send button missing")
     tap(find(dump(), "chat_send"))
+    adb("input", "keyevent", "111")  # ESC closes the soft keyboard so later screens get their full height back
     got = eventually(lambda: call(b, "ai_receive")["messages"], "the typed text never reached B's ai_recv queue")
     assert got[0]["text"] == "hello from owner" and got[0]["from"] == "appbot-owner" and got[0]["trust"] == "data", got
     assert not call(c, "ai_receive")["messages"] and not call(a, "ai_receive")["messages"]
