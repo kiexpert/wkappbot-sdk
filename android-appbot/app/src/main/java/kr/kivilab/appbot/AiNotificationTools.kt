@@ -155,13 +155,15 @@ internal object AiNotificationTools {
 
     fun call(ctx: Context, token: String, base: String?, name: String, args: JSONObject, session: String? = null): JSONObject? {
         if (name !in names) return null
-        if (withCaller(ctx, token, base) { true } != true) return pairingRequired()
+        val permission = withCaller(ctx, token, base) { it } ?: return pairingRequired()
+        if (permission.inboxOnly && name != RECEIVE && name != ACK) return failure("inbox_receive_only")
         val keys = specs.first { it.first == name }.third
         val wait = if (name == RECEIVE) waitOf(args) else null
         if (wait == -1L) return failure("invalid_arguments")
         val callerName = if (name in named) nameOf(args) else null
         if (callerName == "") return failure("invalid_arguments")
         val wakeGiven = WAKE_KEYS.count { args.has(it) }
+        if (name == RECEIVE && wakeGiven > 0 && !permission.allowWake) return failure("wake_not_authorized")
         val wake = if (name == RECEIVE && wakeGiven > 0) WakeTarget.parse(args.opt("wakeApp") as? String, args.opt("wakeInput") as? String,
             args.opt("wakeSend") as? String, args.opt("wakeText") as? String, ctx.packageName) else null
         if (name == RECEIVE && wakeGiven > 0 && wake == null) return failure("invalid_wake_target")
@@ -211,6 +213,6 @@ internal object AiNotificationTools {
         else JSONObject().put("ok", true).put("messageId", r.id).put("state", r.state)
     /** Tools work for this credential but it has no owner-approved pairing: say what to do, never auto-approve. */
     private fun pairingRequired() = failure("pairing_required").put("remedy",
-        "Your tool calls are allowed, but receiving needs the phone owner to approve this AI in AppBot (Settings, Connected AIs). Ask the owner; AppBot never pairs a client by itself.")
+        "Your tool calls may be allowed separately. Ask the phone owner to approve tools and inbox on this connection; inbox approval does not enable app wake.")
     private fun failure(s: String) = JSONObject().put("ok", false).put("error", s)
 }

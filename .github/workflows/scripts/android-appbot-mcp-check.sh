@@ -1329,7 +1329,7 @@ PYGATE
 adb shell "run-as $PKG touch files/gate-bypass"
 # The whole connect road with ONE owner tap (no PIN, no copy-paste): register, consent card/notification Allow, token, initialize, first call.
 # After local-ai-smoke and the lock proof so its local session cannot crowd the chat-bar peers; the debug bypass is on again here.
-APPBOT_PKG="$PKG" python3 android-appbot/scripts/oauth-consent-ci.py
+APPBOT_PKG="$PKG" APPBOT_OAUTH_TEST_SENDER="$TOKEN" python3 android-appbot/scripts/oauth-consent-ci.py
 
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
