@@ -6,6 +6,11 @@ const BASE = "https://wkappbot-mcp.kiexpert.workers.dev";
 const PHONE = "https://fixed-phone-probe.trycloudflare.com";
 const env = { DEVICE_ORIGIN: PHONE };
 const calls = [];
+const PREFLIGHT_REPLY = { jsonrpc: "2.0", id: 2, result: {
+  isError: true, content: [{ type: "text", text: "blocked by harness" }],
+  structuredContent: { ok: false, error: "harness_precheck_blocked", phase: "pre_execution" }
+} };
+const PREFLIGHT_CALL = '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"core_status","arguments":{}}}';
 globalThis.fetch = async (target, init) => {
   calls.push({ url: target.toString(), method: init.method,
                auth: init.headers.get("authorization"), body: init.body });
@@ -24,6 +29,7 @@ globalThis.fetch = async (target, init) => {
       return new Response("", { status: 401, headers: {
         "WWW-Authenticate": 'Bearer resource_metadata="' +
           PHONE + '/.well-known/oauth-protected-resource", scope="appbot:control"' } });
+    if (await new Response(init.body).text() === PREFLIGHT_CALL) return Response.json(PREFLIGHT_REPLY);
     return Response.json({ jsonrpc: "2.0", id: 1, result: { tools: [] } });
   }
   if (pathname === "/token") return Response.json({ access_token: "opaque", token_type: "Bearer" });
@@ -113,6 +119,7 @@ const device = {
       if (path === "/connect") return new Response("mock-upgrade", { status: 200 });
       if (path === "/forward") {
         bridgeForward = JSON.parse(init.body);
+        if (online && bridgeForward.body === PREFLIGHT_CALL) return Response.json(PREFLIGHT_REPLY);
         return online ? Response.json({ ok: true }) :
           Response.json({ error: "device_offline" }, { status: 503 });
       }
@@ -165,5 +172,14 @@ await test("X-AppBot-Authorization carries the bearer past a proxy that replaced
     headers: { Authorization: "Bearer private-access", "X-AppBot-Authorization": "Basic not-a-bearer" },
     body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' }, bridgeEnv);
   assert.equal(bridgeForward.headers.authorization, "Bearer private-access");
+});
+await test("both gateway transports preserve MCP precheck error and machine reason", async () => {
+  online = true;
+  for (const config of [env, bridgeEnv]) {
+    const response = await call("/mcp", { method: "POST",
+      headers: { Authorization: "Bearer valid" }, body: PREFLIGHT_CALL }, config);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), PREFLIGHT_REPLY);
+  }
 });
 console.log("ALL PASS: " + count + " total Cloudflare MCP gateway checks");

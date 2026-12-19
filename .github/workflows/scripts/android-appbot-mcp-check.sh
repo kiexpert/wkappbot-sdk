@@ -2598,6 +2598,10 @@ echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, re
 GATE="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4242,"method":"tools/call","params":{"name":"speak","arguments":{"text":"must not be spoken","__harness_test_block":true}}}' "$URL")"
 echo "gate -> $(printf '%s' "$GATE" | head -c 300)"
 printf '%s' "$GATE" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r' "a blocked call was not refused with the guard text"
+printf '%s' "$GATE" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r.get("structuredContent")=={"ok":False,"error":"harness_precheck_blocked","phase":"pre_execution"}, r' "precheck refusal lost its stable machine reason"
+GATE_RECOVERY="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4243,"method":"tools/call","params":{"name":"core_status","arguments":{}}}' "$URL")"
+printf '%s' "$GATE_RECOVERY" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is False and r.get("structuredContent",{}).get("error")!="harness_precheck_blocked", r' "ordinary read after block did not recover"
+echo "PASS: MCP precheck refusal has its own stable code, and a subsequent read succeeds"
 # the session file is bigger than one page (256 KB), so read its TAIL: from (size - 150000) on; the first, partial line is dropped
 SES_BYTES="$(mcp_tool session_list '{}' | python3 -c 'import json,sys; c,f=sys.argv[1:]; print(next(x["bytes"] for x in json.load(sys.stdin)["sessions"] if x["client"]==c and x["file"]==f))' "$SES_CLIENT" "$SES_FILE")"
 SES_OFFSET=$(( SES_BYTES > 150000 ? SES_BYTES - 150000 : 0 ))

@@ -460,8 +460,16 @@ class McpServer : Service() {
         }
         // the harness gate: a block verdict answers here and the tool never runs
         val reply = try {
-            if (rec?.verdict?.blocks == true) result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
-            else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession)
+            if (rec?.verdict?.blocks == true) {
+                val refused = textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true)
+                // Keep the MCP error and legacy text. The machine reason never includes arguments,
+                // rule text or caller metadata, and is distinct from ordinary tool failures.
+                refused.put("structuredContent", JSONObject()
+                    .put("ok", false)
+                    .put("error", "harness_precheck_blocked")
+                    .put("phase", "pre_execution"))
+                result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
+            } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession)
         } finally { if (playAction) Distribution.endAction() }
         rec?.reply(reply)
         return reply
