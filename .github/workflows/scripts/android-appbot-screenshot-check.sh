@@ -139,10 +139,12 @@ try:
     t = ids.get("home_advanced_toggle")
     if t is not None:
         import re
-        top = 0
+        top = 0; tallest = -1
         for n in ET.parse("ui.xml").iter("node"):
             if n.get("scrollable") == "true":
-                top = max(top, int(re.findall(r"\d+", n.get("bounds"))[1]))
+                bb = [int(x) for x in re.findall(r"\d+", n.get("bounds"))]
+                if bb[3] - bb[1] > tallest:  # the page list, not the chat bar's one-row chip scroller
+                    tallest = bb[3] - bb[1]; top = bb[1]
         cy = (lambda b: (b[1] + b[3]) // 2)([int(x) for x in re.findall(r"\d+", t.get("bounds"))])
         base = "open_visible" if "접기" in (t.get("text") or "") else "closed"
         state = base + ("_clipped" if cy < top + 10 else "")

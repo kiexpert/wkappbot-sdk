@@ -174,10 +174,12 @@ try:
         # The row can be scrolled partly or wholly under the header: its node is still in the dump, but a tap at its centre lands on the header
         # (the red run: toggle [42,191][1038,243] over a list that starts at y=422). Compare it with the scroll container's top edge.
         import re
-        top = 0
+        top = 0; tallest = -1
         for n in ET.parse("ui.xml").iter("node"):
             if n.get("scrollable") == "true":
-                top = max(top, int(re.findall(r"\d+", n.get("bounds"))[1]))
+                bb = [int(x) for x in re.findall(r"\d+", n.get("bounds"))]
+                if bb[3] - bb[1] > tallest:  # the page list, not the chat bar's one-row chip scroller
+                    tallest = bb[3] - bb[1]; top = bb[1]
         cy = (lambda b: (b[1] + b[3]) // 2)([int(x) for x in re.findall(r"\d+", t.get("bounds"))])
         clipped = cy < top + 10
         base = "open_visible" if "접기" in (t.get("text") or "") else "closed"
