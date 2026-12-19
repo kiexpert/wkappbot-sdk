@@ -163,6 +163,18 @@ def tap(text=None, resource=None):
     adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
 
 
+def launch_fixture_ui():
+    # The shared suite uses secondary displays before this check. Wake the
+    # disposable emulator and launch the real home UI on the primary display.
+    adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+    launch = adb("shell", "am", "start", "-W", "--display", "0", "-a",
+                 "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+                 "-n", PKG + "/kr.kivilab.appbot.MainActivity")
+    assert re.search(r"^Status: ok\s*$", launch, re.MULTILINE), "primary-display launch failed"
+    # Do not start tapping until the tab row actually exists in the app UI.
+    observe(resource="appbot_web_tab_2")
+
+
 def run():
     if not os.environ.get("WK_MCP_URL") and not os.environ.get("WK_MCP_TOKEN") and shutil.which("adb") is None:
         print("SKIP: no adb on PATH (standalone script self-test; emulator CI requires adb)")
@@ -175,7 +187,7 @@ def run():
             origin = f"http://10.0.2.2:{server.server_port}"
             cdp_open(origin + "/root", 2)
             cdp_open(origin + "/sibling", 3)
-            adb("shell", "am", "start", "-W", "-n", PKG + "/kr.kivilab.appbot.MainActivity")
+            launch_fixture_ui()
             tap(resource="appbot_web_tab_2")
             nodes = observe("OPEN-SCRIPT", "unsolicited-attempt-finished", origin)
             assert find(nodes, text="연결된 창 1개") is None and "/unsolicited" not in requested
