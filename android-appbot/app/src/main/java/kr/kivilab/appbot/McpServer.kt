@@ -757,9 +757,19 @@ class McpServer : Service() {
                 .put("destructiveHint", request).put("openWorldHint", name != "apk_update_status"))
     }
 
+    private val coreExportsCache = object { private var key: String? = null; private var value: Set<String> = emptySet()
+        @Synchronized fun get(listed: String?): Set<String> { if (listed != key) { key = listed; value = CoreRoute.exportsOf(listed) }; return value } }
+
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
+        // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
+        if (CoreRoute.routable(name)) {
+            val listed = CoreHost.toolsListJson(applicationContext)
+            if (CoreRoute.routeToCore(name, coreExportsCache.get(listed))) {
+                CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
+            }
+        }
         if (name in UPDATE_TOOLS) {
             val ctx = applicationContext
             if (name != "apk_update_request" && a.length() != 0) return textResult("unexpected_arguments", true)
