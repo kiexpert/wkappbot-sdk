@@ -416,6 +416,7 @@ adb shell "run-as $PKG touch files/gate-bypass"
 # Secondary display for the multi-display steps. Android's accessibility manager ignores TYPE_OVERLAY displays (what
 # overlay_display_devices makes: "Accessibility Display Listener: 1 valid display: 0" in dumpsys accessibility), so ask the emulator for a
 # real multi-display first (emulator console: multidisplay add), and keep the overlay only as the fallback when the console refuses.
+top_focus() { echo "top-focused-display[$1]=$(adb shell dumpsys window | grep -o 'mTopFocusedDisplayId=[0-9]*' | head -1)"; }
 add_secondary_display() { # width height dpi
   if adb emu multidisplay add 1 "$1" "$2" "$3" 0 2>&1 | tee /dev/stderr | grep -qiE "^OK|ok$"; then
     echo "secondary display: emulator multidisplay $1x$2/$3"; return 0
@@ -1027,7 +1028,7 @@ for attempt in 1 2 3 4 5; do
   echo "display 0 did not take the top focus on attempt $attempt of 5; retrying"
   adb shell input -d 0 keyevent KEYCODE_WAKEUP
 done
-echo "display 0 focus tries: $FOCUS_TRIES"
+echo "display 0 focus tries: $FOCUS_TRIES"; top_focus after-tries
 WINDOW_DUMP="$(adb shell dumpsys window)"
 grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
 # Same precedent as the read-only inventory step above ("some emulator images present the overlay to WindowManager but not
@@ -1057,6 +1058,7 @@ if [ -z "$SKIP_EXPOSED" ]; then
   adb shell dumpsys accessibility | tr -d '\r' | grep -iE "display|flags|retrieve" | head -30 || true
 fi
 [ -n "$SKIP_EXPOSED" ] || { adb shell dumpsys display | tr -d '\r' | grep -E "mDisplayId|DisplayDeviceInfo" | head -12; false; }
+top_focus before-press-wait
 SECONDARY_PRESSED=""
 for i in $(seq 1 100); do
   [ -z "$SECONDARY_PRESSED" ] || break
@@ -1071,6 +1073,7 @@ sys.exit(0 if s.get("fixtureDisplayId") == display and old < shown <= clicked an
 ' "$SKIP_AD_PRESSED_AT_MS" "$SKIP_DISPLAY"; then SECONDARY_PRESSED=1; break; fi
   sleep 0.2
 done
+top_focus after-press-wait
 if [ -z "$SECONDARY_PRESSED" ]; then
   echo "FAIL: no new Skip Ad fixture callback on secondary display $SKIP_DISPLAY within 1s"
   echo "-- diagnostics: windows the accessibility service may see per display"
