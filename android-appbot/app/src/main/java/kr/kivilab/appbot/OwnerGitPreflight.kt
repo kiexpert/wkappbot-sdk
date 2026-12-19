@@ -14,13 +14,17 @@ internal class OwnerGitPreflight private constructor(
     private val owner: String,
     private val hosts: Set<String>,
     private val blockedBranches: Set<String>,
+    private val evidenceGate: OwnerGitCommitEvidence,
 ) {
     /** null = allowed, otherwise a one-line refusal reason. */
-    fun check(verb: String, repository: String?, branch: String?, file: String?, content: ByteArray?): String? {
+    fun check(verb: String, repository: String?, branch: String?, file: String?, content: ByteArray?,
+              message: String? = null, verifier: OwnerGitCommitEvidence.QuoteVerifier = NO_SKILL_SOURCE): String? {
         when (verb) {
             "file-write", "file-edit", "commit" -> {
                 if (file == null || content == null) return "preflight refused: content could not be read for checking"
                 scan(file, content)?.let { return it }
+                // commit-msg gates (the message is the third argument of `git commit FILE MESSAGE`); a commit with no message cannot be judged
+                if (verb == "commit") evidenceGate.check(message ?: return "[commit-evidence] REFUSED: no commit message to check", verifier)?.let { return it }
             }
             "push" -> return pushOwner(repository, branch)
         }
@@ -50,6 +54,8 @@ internal class OwnerGitPreflight private constructor(
 
     companion object {
         const val ASSET = "owner-git-rules.json"
+        /** The phone has no skill store to read a quote from, so a cited quote cannot be verified: the gate refuses (fail closed). */
+        val NO_SKILL_SOURCE = OwnerGitCommitEvidence.QuoteVerifier { _, _ -> null }
         /** HTTPS host the phone pushes to (OwnerGitWorkspace builds https://github.com/<repo>.git). */
         const val PUSH_HOST = "github.com"
 
@@ -64,7 +70,8 @@ internal class OwnerGitPreflight private constructor(
             if (PUSH_HOST !in hosts) return null
             val ext = a.getJSONArray("extensions").let { e -> (0 until e.length()).map { e.getString(it).lowercase() }.toSet() }
             val b = o.getJSONArray("blockedPushBranches").let { e -> (0 until e.length()).map { e.getString(it) }.toSet() }
-            OwnerGitPreflight(secrets, ext, a.getBoolean("rejectBom"), po.getString("owner").also { require(it.isNotEmpty()) }, hosts, b)
+            OwnerGitPreflight(secrets, ext, a.getBoolean("rejectBom"), po.getString("owner").also { require(it.isNotEmpty()) }, hosts, b,
+                OwnerGitCommitEvidence.from(o.getJSONObject("commitEvidence")))
         }.getOrNull()
     }
 }

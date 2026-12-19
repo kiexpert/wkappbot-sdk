@@ -545,6 +545,32 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/core-private.pem" "$RUNNER_TEMP/derived-pub.txt" "$RUNNER_TEMP/sig.der"
 
+  owner-git-host-stress:
+    name: Owner Git host QA + stress (native libgit2, every PR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The same C code the app ships, built for the host against the synthetic loopback origin (no secrets, no emulator).
+      - name: Build the native owner Git library for the host
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/owner-git-host"
+          cmake -S android-git-proof -B "$proof" -DWK_GIT_NATIVE_HTTPS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$proof" --target wk_git_owner -j 4
+          cc -shared -o "$proof/owner-qa.so" -Wl,--whole-archive "$proof/libwk_git_owner.a" \
+            -Wl,--no-whole-archive "$proof/_deps/libgit2-build/libgit2.a" -lssl -lcrypto -lpthread
+          openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=IP:127.0.0.1 -keyout "$proof/test-key.pem" -out "$proof/test-cert.pem" 2>/dev/null
+      - name: Native owner Git behaviour (existing host QA)
+        run: |
+          proof="$RUNNER_TEMP/owner-git-host"
+          python3 android-git-proof/owner-host-qa.py "$proof/owner-qa.so" android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
+      - name: 200 commits + concurrent status poll, then SIGKILL mid-commit (prints RESULT n/n)
+        run: |
+          proof="$RUNNER_TEMP/owner-git-host"
+          python3 android-git-proof/owner-host-stress.py "$proof/owner-qa.so" android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
+
   build-release-apk:
     name: Build signed release APK
     needs: [check-release-secret, fetch-cloudflared]

@@ -188,7 +188,7 @@ internal object OwnerGitWorkspace {
                         ?.let { f -> runCatching { f.readBytes() }.getOrNull() }
                     else -> null
                 }
-                rules.check(verb!!, repository, branch, file, content)?.let { return bad(it) }
+                rules.check(verb!!, repository, branch, file, content, message = if (operation == 3) value else null)?.let { return bad(it) }
             }
             val ca = File(parent, "android-system-ca.pem").also { if (!it.exists()) createSystemCa(it) }
             val inputs = arrayOf(checkout.path, url, token, branch,
