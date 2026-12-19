@@ -4,7 +4,7 @@ name: eye-pipe proof
 # "[PIPE] route=..." line (core PR 294, WKAPPBOT_PIPE_TRACE=1). harness-windows-qa.yml's eye-pipe-qa leg downloads the PUBLISHED release, which has no trace line yet, so this
 # workflow runs the SAME script (scripts/qa/eye-pipe-timing.sh, byte for byte from main) on windows-latest against the bin-win-x64 artifact of a Platform Release run
 # built from the core branch. Nothing is published. Input run_id = that Platform Release run.
-# round 3 (diagnostic runs even when the script fails)
+# round 4 (script with the DOWN-phase fix)
 on:
   workflow_dispatch:
     inputs:
