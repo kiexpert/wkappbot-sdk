@@ -19,6 +19,24 @@ class HarnessReviewTest {
     private fun scope(l: SessionLog) = TrailScope(listOf(l.reviewSource(caller, "s1")), l.reviewState(caller, "s1"))
     private fun op(s: TrailScope, op: String, a: JSONObject = JSONObject()) = s.op(op, a)
 
+    @Test fun precheckQueriesHistoryExactlyOnceBeforeDecidingAndPreservesFailurePolicy() {
+        var calls = 0
+        fun history(block: Boolean) = ReviewOutcome(1, "pending fixture action", JSONArray(), if (block) "block" else "warn", block)
+        val alreadyBlocked = HarnessPrecheck.check(HarnessVerdict("block", "immediate")) { calls++; history(true) }
+        assertEquals("immediate", alreadyBlocked.block)
+        assertEquals(0, calls)
+        val queued = HarnessPrecheck.check(HarnessVerdict("allow")) { calls++; history(true) }
+        assertEquals("pending fixture action", queued.block)
+        assertEquals(1, calls)
+        val advisory = HarnessPrecheck.check(HarnessVerdict("allow")) { calls++; history(false) }
+        assertNull(advisory.block)
+        assertEquals("pending fixture action", advisory.review?.text)
+        assertEquals(2, calls)
+        assertNull(HarnessPrecheck.check(HarnessVerdict("allow")) { error("missing judge") }.block)
+        assertNull(HarnessPrecheck.check(null) { calls++; history(true) }.block)
+        assertEquals(2, calls)
+    }
+
     @Test fun trailOpsReadOnlyNewRowsAfterACursorAndKeepTheJudgeState() {
         val l = log(); val s = scope(l)
         bash(l, "1", "cd /x && ls"); bash(l, "2", "ls")

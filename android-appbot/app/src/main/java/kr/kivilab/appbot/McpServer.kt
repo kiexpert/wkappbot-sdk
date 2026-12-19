@@ -450,7 +450,8 @@ class McpServer : Service() {
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
         val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, journalHeader, verifiedSession != null) }
         // Evaluate recorded history before writing the incoming tool_use, so it is only evaluated once.
-        val preReview = rec?.takeUnless { it.verdict.blocks }?.let { runCatching { it.review(true) }.getOrNull() }
+        val precheck = HarnessPrecheck.check(rec?.verdict) { rec?.review?.invoke(true) }
+        val preReview = precheck.review
         rec?.request()
         if (preReview?.text?.isNotEmpty() == true) runCatching { rec?.report("pre", preReview) }
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
@@ -464,15 +465,14 @@ class McpServer : Service() {
         // the harness gate: a block verdict answers here and the tool never runs
         val reply = try {
             when {
-                rec?.verdict?.blocks == true -> result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
-                preReview?.block == true -> result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(Redact.string(preReview.text).ifBlank { "blocked by harness" }, true))
+                precheck.block != null -> result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(precheck.block, true))
                 else -> dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession)
             }
         } finally { if (playAction) Distribution.endAction() }
         rec?.reply(reply)
         // Review newly recorded results/history and persist the signed judge's state before returning.
         // A completed action is never re-run or turned into a refusal after the fact.
-        val post = rec?.takeIf { it.recorded && !it.verdict.blocks && preReview?.block != true && reply != null }
+        val post = rec?.takeIf { it.recorded && precheck.block == null && reply != null }
             ?.let { runCatching { it.review(false) }.getOrNull() }
         if (post != null && (post.warnings.length() > 0 || (post.measure?.optJSONArray("turns")?.length() ?: 0) > 0)) {
             runCatching { rec?.report("post", post) }

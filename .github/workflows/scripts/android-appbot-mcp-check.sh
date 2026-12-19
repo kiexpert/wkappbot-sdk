@@ -1753,6 +1753,92 @@ printf '%s' "$SAF_RD" | grep -q 'saf-seed' || { echo "FAIL: saf_read did not ret
 SAF_WR="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt","text":"saf proof ok"}')"
 printf '%s' "$SAF_WR" | grep -q '"ok":true' || { echo "FAIL: saf_write failed: $SAF_WR"; exit 1; }
 adb shell cat /sdcard/Documents/appbot/saf-proof.txt | grep -q 'saf proof ok' || { echo "FAIL: written file is not on the device"; exit 1; }
+
+# A debug-emulator fixture representing a completed historical action whose post review never ran.
+[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ] || { echo "FAIL: queued precheck proof requires an emulator"; exit 1; }
+APPBOT_QUEUED_QA_TOKEN="$TOKEN" python3 - "$PKG" "$URL" <<'PYQUEUED'
+import json, os, re, subprocess, sys, urllib.request
+pkg, url = sys.argv[1:]
+token = os.environ.pop("APPBOT_QUEUED_QA_TOKEN")
+assert re.fullmatch(r"kr\.kivilab\.appbot\.debug", pkg)
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url)
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+def shell(*args, check=True, data=None):
+    return subprocess.run(["adb", "shell", *args], input=data, capture_output=True, check=check, timeout=15)
+
+def own(command, data=None, check=True):
+    return shell("-T", f"run-as {pkg} sh -c '" + command + "'", check=check, data=data)
+
+def request(rid, method, params, sid=None):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if sid:
+        headers["Mcp-Session-Id"] = sid
+    body = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}
+    with client.open(urllib.request.Request(url, json.dumps(body).encode(), headers), timeout=15) as reply:
+        answer = json.load(reply)
+        session = reply.headers.get("Mcp-Session-Id")
+    assert answer.get("id") == rid and "result" in answer, f"unexpected RPC response: {rid}"
+    return answer["result"], session
+
+def initialize(label):
+    _, session = request("qa-init-" + label, "initialize", {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "queued-proof-" + label, "version": "1"},
+    })
+    assert re.fullmatch("[0-9a-f]{32}", session or ""), f"missing fixture session {label}"
+    return session
+
+def rpc(sid, rid, name, args=None):
+    return request(rid, "tools/call", {"name": name, "arguments": args or {}}, sid)[0]
+
+def seed(path, id, name, args, output, is_error):
+    rows = [
+        {"type":"assistant", "uuid":id + "-use", "message":{"role":"assistant","content":[{"type":"tool_use","id":id,"name":name,"input":args}]}},
+        {"type":"user", "uuid":id + "-result", "message":{"role":"user","content":[{"type":"tool_result","tool_use_id":id,"content":[{"type":"text","text":output}],"is_error":is_error}]}},
+    ]
+    own("cat >> " + path, ("\n".join(json.dumps(row) for row in rows) + "\n").encode())
+
+assert own("test -e files/harness/review.json", check=False).returncode == 1, "fixture requires default review mode"
+assert own("test -e files/harness/rules/precheck-queue-test.md", check=False).returncode == 1
+own("mkdir -p files/harness/rules")
+own("cat > files/harness/review.json", b'{"mode":"block"}\n')
+own("cat > files/harness/rules/precheck-queue-test.md",
+    b"## harness:block ^Bash\\(qa-deferred-probe\\)$\n-> fixture-study\n")
+try:
+    # Earlier phases may restart the MCP service. Mint sessions at point of use.
+    a, b = initialize("a"), initialize("b")
+    assert a != b, "expected independent fixture sessions"
+    anchor = "qa-queue-unique-a"
+    assert not rpc(a, anchor, "core_status")["isError"]
+    paths = own("find files/sessions -type f -name \"*.jsonl\"").stdout.decode().splitlines()
+    found = []
+    for path in paths:
+        if not re.fullmatch(r"files/sessions/[a-zA-Z0-9_./-]+\.jsonl", path):
+            continue
+        if anchor.encode() in own("cat " + path).stdout:
+            found.append(path)
+    assert len(found) == 1, "exact A fixture transcript not found"
+    path = found[0]
+    seed(path, "fixture-not-implemented", "FixtureUnsupported", {}, "not_implemented", True)
+    assert not rpc(a, "qa-not-implemented-allowed", "core_status")["isError"]
+
+    target = "appbot/precheck-queued-proof.txt"
+    physical = "/sdcard/Documents/" + target
+    assert shell("test", "-e", physical, check=False).returncode == 1
+    seed(path, "fixture-unreviewed-receipt", "Bash", {"command":"qa-deferred-probe"}, "synthetic completion", False)
+    blocked = rpc(a, "qa-queue-a-denied", "saf_write", {"label":"documents","path":target,"text":"must-not-save"})
+    assert blocked["isError"] and "an earlier call in this session matched a harness block rule" in blocked["content"][0]["text"]
+    assert shell("test", "-e", physical, check=False).returncode == 1, "denied write ran"
+    saved = rpc(b, "qa-queue-b-allowed", "saf_write", {"label":"documents","path":target,"text":"only-B-saved"})
+    assert not saved["isError"]
+    assert shell("cat", physical).stdout.strip() == b"only-B-saved", "safe write read-back failed"
+    shell("rm", "-f", physical)
+finally:
+    own("rm -f files/harness/review.json files/harness/rules/precheck-queue-test.md")
+print("PASS: next precheck catches missed post review before A write; ordinary not_implemented and isolated B write are safe")
+PYQUEUED
+
 echo "PASS: a granted folder lists, reads and writes over MCP"
 mcp_tool saf_revoke '{"label":"documents"}' >/dev/null
 SAF_GONE="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
@@ -1834,30 +1920,76 @@ echo "PASS: saf_read offset/length reads a whole 700 KB file in odd-sized chunks
 
 # Output budget (owner order): every read tool result is bounded by the core's output stage; keep terms survive, the cut is marked.
 BUD_SAF="$(mcp_tool saf_read '{"label":"documents","path":"saf-big.txt","budget":1000,"keep":["end"]}')"
-BUD_DEF="$(mcp_tool a11y_tree '{}')"
-BUD_TREE="$(mcp_tool a11y_tree '{"budget":1000}')"
-BUD_FULL="$(mcp_tool a11y_tree '{"budget":60000}')"
-SAF_BIG_JSON="$BUD_SAF" TREE_DEF_TEXT="$BUD_DEF" TREE_JSON="$BUD_TREE" TREE_FULL_JSON="$BUD_FULL" python3 - <<'PYBUD'
-import json, os
-def text(env):
-    # mcp_tool already unwrapped the JSON-RPC result's first text block.
-    return os.environ[env]
+# Select a controlled window in the emulator, but do NOT pass target arguments to a11y_tree:
+# those select the snapshot code path instead of this legacy tool + output budget contract.
+adb shell am start -W --display 0 -a android.settings.SETTINGS >/dev/null
+APPBOT_BUDGET_TOKEN="$TOKEN" APPBOT_BUDGET_URL="$URL" SAF_BIG_JSON="$BUD_SAF" python3 - <<'PYBUD'
+import json, os, re, time, urllib.request
+
+url = os.environ.pop("APPBOT_BUDGET_URL")
+token = os.environ.pop("APPBOT_BUDGET_TOKEN")
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url) and token
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+package = "com.android.settings"
+
+def read(rid, name, args):
+    body = json.dumps(dict(jsonrpc="2.0", id=rid, method="tools/call",
+        params=dict(name=name, arguments=args))).encode()
+    request = urllib.request.Request(url, body, {
+        "Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with client.open(request, timeout=15) as response:
+        envelope = json.load(response)
+    assert envelope.get("id") == rid and "result" in envelope, f"no MCP result: {rid}"
+    result = envelope["result"]
+    raw = result["content"][0]["text"]
+    # Do not log accessibility text when setup or sampling fails.
+    try:
+        tree = json.loads(raw)
+    except (ValueError, TypeError):
+        raise AssertionError(f"accessibility result is not JSON: {rid}") from None
+    return raw, tree, result.get("isError") is True
+
+def snapshot(rid):
+    _, observed, error = read(rid, "a11y_snapshot", dict(displayId=0, package=package))
+    if not error and isinstance(observed, dict) and observed.get("ok") is True and observed.get("package") == package:
+        wid = observed.get("windowId")
+        if type(wid) is int and wid >= 0:
+            return wid
+    return None
+
+for attempt in range(12):
+    window = snapshot("budget-ready-" + str(attempt))
+    if window is not None:
+        break
+    time.sleep(0.5)
+assert window is not None, "Settings fixture window did not become readable"
+
+def same_tree(rid, args):
+    raw, tree, error = read(rid, "a11y_tree", args)
+    assert not error and isinstance(tree, dict) and "error" not in tree, f"tree did not succeed: {rid}"
+    assert tree.get("packageName") == package and tree.get("windowId") == window, f"legacy tree sampled another window: {rid}"
+    assert type(tree.get("treeNodeCount")) is int and tree["treeNodeCount"] > 0, f"legacy tree was empty: {rid}"
+    return raw
+
+d = same_tree("budget-default", {})
+tree = same_tree("budget-1000", {"budget": 1000})
+full = same_tree("budget-full", {"budget": 60000})
+assert snapshot("budget-after") == window, "Settings fixture changed during tree reads"
+
 ALLOW = 240
-saf = text("SAF_BIG_JSON")
+saf = os.environ["SAF_BIG_JSON"]
 assert len(saf.encode()) <= 1000 + ALLOW, ("saf_read budget 1000 returned", len(saf.encode()))
 o = json.loads(saf)  # a JSON result stays JSON
 assert "_budget" in o and o["_budget"]["cut"]["strings"] >= 1, o
 assert "end" in o["text"], "keep term lost"
 assert o["preview"] is True and o["truncated"] is True and "nextOffset" not in o
-d = text("TREE_DEF_TEXT")
 assert len(d.encode()) <= 48000 + ALLOW, ("default tree budget 48000 not applied", len(d.encode()))
-tree = text("TREE_JSON")
 assert len(tree.encode()) <= 1000 + ALLOW, ("a11y_tree budget 1000 returned", len(tree.encode()))
-full = text("TREE_FULL_JSON")
 print("budget: saf_read %dB (limit 1000), a11y_tree default %dB (limit 48000), a11y_tree %dB (limit 1000) vs full %dB" % (len(saf.encode()), len(d.encode()), len(tree.encode()), len(full.encode())))
 assert len(full.encode()) >= len(tree.encode())
-if len(full.encode()) > 1000 + ALLOW:
-    assert "dropped" in tree or "_budget" in tree or "budget" in tree, "a11y_tree was cut without a marker"
+assert len(full.encode()) > 1000 + ALLOW, "Settings fixture was too small to test trimming"
+assert len(tree.encode()) < len(full.encode()), "a11y_tree budget did not reduce the tree"
+assert "dropped" in tree or "_budget" in tree or "budget" in tree, "a11y_tree was cut without a marker"
 PYBUD
 echo "PASS: read tools honour budget (1000, the 6000 default and the 48000 a11y_tree default), keep terms survive, a cut is marked and JSON stays JSON"
 PERM_OUT="$(mcp_tool perm_status '{}')"
@@ -2583,18 +2715,50 @@ echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, re
 
 # The harness gate (owner order): the phone's local MCP is the call site. harness-core judges every tools/call BEFORE it runs; a block answers
 # isError with the guard text, the tool does not run, and a harness_verdict row is written between the tool_use and tool_result rows.
-GATE="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4242,"method":"tools/call","params":{"name":"speak","arguments":{"text":"must not be spoken","__harness_test_block":true}}}' "$URL")"
-echo "gate -> $(printf '%s' "$GATE" | head -c 300)"
-printf '%s' "$GATE" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r' "a blocked call was not refused with the guard text"
-# the session file is bigger than one page (256 KB), so read its TAIL: from (size - 150000) on; the first, partial line is dropped
-SES_BYTES="$(mcp_tool session_list '{}' | python3 -c 'import json,sys; c,f=sys.argv[1:]; print(next(x["bytes"] for x in json.load(sys.stdin)["sessions"] if x["client"]==c and x["file"]==f))' "$SES_CLIENT" "$SES_FILE")"
-SES_OFFSET=$(( SES_BYTES > 150000 ? SES_BYTES - 150000 : 0 ))
-mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"offset":int(sys.argv[3]),"maxBytes":200000}))' "$SES_CLIENT" "$SES_FILE" "$SES_OFFSET")" > /tmp/session-page2.json
-SES_OFFSET="$SES_OFFSET" python3 - <<'PYGATE'
-import json, os
-lines = [l for l in json.load(open("/tmp/session-page2.json"))["text"].splitlines() if l.strip()]
-if int(os.environ["SES_OFFSET"]) > 0: lines = lines[1:]
-rows = [json.loads(l) for l in lines]
+APPBOT_AUDIT_TOKEN="$TOKEN2" APPBOT_AUDIT_URL="$URL" python3 - <<'PYGATE'
+import hashlib, json, os, re, urllib.request
+
+url = os.environ.pop("APPBOT_AUDIT_URL")
+token = os.environ.pop("APPBOT_AUDIT_TOKEN")
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url) and token
+client_name = "legacy-gate-audit-4242"
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+def rpc(req_id, method, params, session=None):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if session:
+        headers["Mcp-Session-Id"] = session
+    body = json.dumps(dict(jsonrpc="2.0", id=req_id, method=method, params=params)).encode()
+    with client.open(urllib.request.Request(url, body, headers), timeout=15) as response:
+        result = json.load(response)
+        issued = response.headers.get("Mcp-Session-Id")
+    assert result.get("id") == req_id and "result" in result, f"unexpected RPC response: {req_id}"
+    return result["result"], issued
+
+_, sid = rpc(4240, "initialize", dict(protocolVersion="2025-06-18", capabilities={},
+    clientInfo=dict(name=client_name, version="1")))
+assert re.fullmatch("[0-9a-f]{32}", sid or ""), "missing dedicated audit session"
+
+def call(req_id, name, args):
+    return rpc(req_id, "tools/call", dict(name=name, arguments=args), sid)[0]
+
+gate = call(4242, "speak", dict(text="must not be spoken", __harness_test_block=True))
+assert gate["isError"] is True and "harness-core test rule" in gate["content"][0]["text"], gate
+
+def data(req_id, name, args):
+    result = call(req_id, name, args)
+    assert not result.get("isError"), f"audit call refused: {name}"
+    return json.loads(result["content"][0]["text"])
+
+# Only the freshly minted audit session is eligible. Direct loopback uses its local journal ID.
+file_id = "local-" + hashlib.sha256(("appbot-local-journal:" + sid).encode()).hexdigest()[:32] + ".jsonl"
+sessions = data(4243, "session_list", {})
+assert sessions["ok"] is True
+matches = [x for x in sessions["sessions"] if x["client"] == client_name and x["file"] == file_id]
+assert len(matches) == 1 and 0 < matches[0]["bytes"] <= 16384, "exact small audit journal not found"
+page = data(4244, "session_read", dict(client=client_name, file=file_id, offset=0, maxBytes=16384))
+assert page["ok"] is True and page["done"] is True and page["nextOffset"] == matches[0]["bytes"]
+rows = [json.loads(line) for line in page["text"].splitlines() if line.strip()]
 v = [r for r in rows if r.get("subtype") == "harness_verdict" and r.get("toolUseId") == "4242"]
 assert len(v) == 1 and v[0]["verdict"] == "block" and v[0]["skill"] == "harness-test", v
 i = rows.index(v[0])

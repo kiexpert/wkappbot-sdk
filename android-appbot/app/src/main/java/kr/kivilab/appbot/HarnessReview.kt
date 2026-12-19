@@ -156,6 +156,19 @@ data class GateCall(val streamId: String, val id: String, val name: String, val 
 data class ReviewOutcome(val evaluated: Int, val text: String, val warnings: JSONArray, val mode: String = "warn", val block: Boolean = false,
                          val measure: JSONObject? = null)
 
+/** A decision prepared before recording the incoming call. The session-bound review owns its cursor and debt. */
+internal data class PrecheckOutcome(val block: String? = null, val review: ReviewOutcome? = null)
+
+internal object HarnessPrecheck {
+    fun check(immediate: HarnessVerdict?, reviewBeforeDispatch: () -> ReviewOutcome?): PrecheckOutcome {
+        if (immediate == null) return PrecheckOutcome()
+        if (immediate.blocks) return PrecheckOutcome(block = immediate.text.ifEmpty { "blocked by harness" })
+        val review = runCatching(reviewBeforeDispatch).getOrNull()
+        val block = review?.takeIf { it.block }?.let { Redact.string(it.text).ifBlank { "blocked by harness" } }
+        return PrecheckOutcome(block, review)
+    }
+}
+
 object HarnessReview {
     /** At most this many bytes of new records per stream and call; the rest is judged on the next calls. */
     const val MAX_BYTES_PER_CALL = 512L * 1024
