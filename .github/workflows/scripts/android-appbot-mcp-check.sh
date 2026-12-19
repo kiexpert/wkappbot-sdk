@@ -412,6 +412,7 @@ adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
 # Stateless QA calls below carry no MCP session: the debug-only bypass lets them through. The lock proof itself runs at the END of this script (no live action is run by it).
 adb shell "run-as $PKG touch files/gate-bypass"
+# NOTE: the multi-display steps below fail loudly (with dumpsys output) instead of skipping when the service cannot list a display.
 # Secondary display for the multi-display steps. Android's accessibility manager ignores TYPE_OVERLAY displays (what
 # overlay_display_devices makes: "Accessibility Display Listener: 1 valid display: 0" in dumpsys accessibility), so ask the emulator for a
 # real multi-display first (emulator console: multidisplay add), and keep the overlay only as the fallback when the console refuses.
