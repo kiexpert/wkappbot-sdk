@@ -38,6 +38,7 @@
   "browser_open",
   "browser_screenshot",
   "browser_type",
+  "code_wait",
   "core_check",
   "core_status",
   "github_add_comment_to_issue",

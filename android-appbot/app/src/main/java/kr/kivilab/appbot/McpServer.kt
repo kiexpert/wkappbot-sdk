@@ -501,7 +501,11 @@ class McpServer : Service() {
                     else SessionRec({
                         runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
                         if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
-                    }, { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
+                    }, { r -> r?.optJSONObject("result")?.let { res0 ->
+                        // a one-time code never enters a transcript
+                        val res = if (name == "code_wait") JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "[code_wait result: code redacted]")))
+                            .put("isError", res0.optBoolean("isError")) else res0
+                        runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
                 }
             }
         }
@@ -584,7 +588,8 @@ class McpServer : Service() {
                         if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
                         else callTool(name, plain, ownerGitOAuth, ownerKey, null)
                     }) { t ->
-                        val text = (if (t.status == "done") "task ${t.id} (${t.tool}) done: " + (t.result?.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "")
+                        val text = (if (t.status == "done" && args.optString("service").isNotEmpty() && name == "code_wait") "task ${t.id} (code_wait) done: the code arrived; read it with task_status"
+                            else if (t.status == "done") "task ${t.id} (${t.tool}) done: " + (t.result?.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "")
                             else "task ${t.id} (${t.tool}) failed: " + (t.error ?: "")).take(1000)
                         AiNotificationTools.withCaller(applicationContext, token, publicBase) { p ->
                             AiNotificationTools.mailbox.notice(p.id, verifiedSession, if (t.status == "done") "task_done" else "task_failed", text)
@@ -643,6 +648,8 @@ class McpServer : Service() {
     private val TASK_TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("task_status", "Read a background task started with background=true: status running|done|failed|cancelled, plus its result or first error line. Scoped to the client that started it.",
             JSONObject().put("task_id", JSONObject().put("type", "string"))),
+        Triple("code_wait", "Wait for a one-time code that arrives as a phone notification (an SMS-style text from the messaging app, a mail or a login notice) for a login YOU just started: service github|google|openai|cloudflare|appbot, timeoutMs up to 60000 (use background=true for long waits). Only an allowlisted source naming that service, inside the window, once, is accepted; the code is returned to this caller only and the notification is dismissed. Needs the owner's one-time Settings > Notification access switch (answers notification_access_required with that remedy until then).",
+            JSONObject().put("service", JSONObject().put("type", "string")).put("timeoutMs", JSONObject().put("type", "integer"))),
         Triple("task_cancel", "Stop a background task started with background=true (only the client that started it). Completion arrives as an ai_recv notice, kind task_done or task_failed.",
             JSONObject().put("task_id", JSONObject().put("type", "string"))),
     )
@@ -831,6 +838,10 @@ class McpServer : Service() {
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
+        if (name == "code_wait") {
+            val r = CodeRouting.wait(applicationContext, callerKey, a.optString("service"), a.optLong("timeoutMs", 30_000))
+            return textResult(r.toString(), !r.optBoolean("ok"))
+        }
         // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
         if (CoreRoute.routable(name)) {
             val listed = CoreHost.toolsListJson(applicationContext)
