@@ -103,7 +103,13 @@ def run_proof():
     search = tool("wkappbot_cli", {"args": ["skill", "search", "fixture", "replace", "file"]}, a)
     assert search["isError"] is False, "bootstrap search should work"
     filtered = tool("wkappbot_cli", {"args": ["skill", "read", ONE[0]], "budget": 256}, a)
-    blocked(filtered, missing_all)
+    if os.getenv("WK_STRICT_ONLOAD_HOSTED_FIXTURE") == "1":
+        # Filtered calls deliberately stay on the catalog route; only subsequent
+        # real Android denial and unchanged bytes classify it as no receipt.
+        assert filtered["isError"] is False
+        assert "Public fixture only" in filtered["content"][0]["text"]
+    else:
+        blocked(filtered, missing_all)
     must_not_dispatch(a, missing_all, ORIGINAL)
     serve(a, ONE)
     must_not_dispatch(a, [TWO[0]], ORIGINAL)
