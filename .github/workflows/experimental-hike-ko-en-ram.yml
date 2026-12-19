@@ -1,4 +1,4 @@
-name: Experimental Korean-English RAM-only ASR comparison
+name: Experimental Korean-English RAM-only alternative ASR
 on:
   push:
     branches: [dot/hike-ko-en-ram-proof-1219]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   isolated-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - name: In-process public sample and aggregate results only
         shell: bash
@@ -21,13 +21,13 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/asr-proof-env"
-          "$RUNNER_TEMP/asr-proof-env/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary=:all: "faster-whisper==1.2.1" "ctranslate2==4.6.0" "numpy==2.2.6" "huggingface_hub==0.34.4"
+          "$RUNNER_TEMP/asr-proof-env/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary=:all: "sherpa-onnx==2.0.3" "numpy==2.2.6" "huggingface_hub==0.34.4"
           "$RUNNER_TEMP/asr-proof-env/bin/python" -B - <<'PY'
           import gc, hashlib, io, json, os, re, statistics, time, unicodedata, urllib.parse, urllib.request, wave
           from collections import Counter
           from pathlib import Path
           import numpy as np
-          from faster_whisper import WhisperModel
+          import sherpa_onnx
           from huggingface_hub import snapshot_download
           
           dataset_host = "datasets-server.huggingface.co"
@@ -65,10 +65,7 @@ jobs:
               ("word", "software development", "ko", "c17e3991-27e9-4d54-8f44-fe45de5de666", "4a22576a498c4beb416957158fc8a2b0ff1f05074249ff6fe33ece7ab76ab825", "eccf0baac21a61371175ddd1f420571d8b819de5135d5acfd962f8832de3951d", 108480),
               ("word", "travel and culture", "en", "3702362b-2bba-45b5-ab28-7f76e3deab83", "5c6374100a5d8385220f28c126377179fcb624077365e62dd344daeb1e313746", "e6174c162902b5825cf5ef13935d27378a324a776a85c4d900c1e3a678907781", 84480),
           ]
-          models = [
-              ("small", "536b0662742c02347bc0e980a01041f333bce120"),
-              ("medium", "08e178d48790749d25932bbc082711ddcfdfbc4f"),
-          ]
+          models = [("qwen3-asr-0.6b", "68818b2313fe77bd06f6a7c5068ff3ef59d02b8a")]
           def digest(data):
               return hashlib.sha256(data).hexdigest()
           def counter():
@@ -93,14 +90,18 @@ jobs:
                   ensure(any(map(english, ref)) and any(map(korean, ref)), "not a mixed utterance")
                   fixtures.append((level,carrier,ref,samples))
               for size, revision in models:
-                  path = snapshot_download("Systran/faster-whisper-"+size, revision=revision, cache_dir=str(Path(os.environ["RUNNER_TEMP"])/"appbot-hike-weights"), allow_patterns=["model.bin","config.json","tokenizer.json","vocabulary.txt","preprocessor_config.json"])
-                  model = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=2, local_files_only=True)
+                  repo = "csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25"
+                  path = Path(snapshot_download(repo, revision=revision, cache_dir=str(Path(os.environ["RUNNER_TEMP"])/"appbot-hike-weights"), allow_patterns=["conv_frontend.onnx", "encoder.int8.onnx", "decoder.int8.onnx", "tokenizer/merges.txt", "tokenizer/tokenizer_config.json", "tokenizer/vocab.json"]))
+                  model = sherpa_onnx.OfflineRecognizer.from_qwen3_asr(conv_frontend=str(path/"conv_frontend.onnx"), encoder=str(path/"encoder.int8.onnx"), decoder=str(path/"decoder.int8.onnx"), tokenizer=str(path/"tokenizer"), sample_rate=16000, feature_dim=128, num_threads=2, provider="cpu", decoding_method="greedy_search", max_total_len=512, max_new_tokens=128, debug=False)
                   stats_by_level = {name:counter() for name in ("all","phrase","word")}
                   timings = []
                   for level, carrier, ref, samples in fixtures:
                       t = time.perf_counter()
-                      segs, _ = model.transcribe(samples, language=None, task="transcribe", beam_size=5, condition_on_previous_text=False, vad_filter=False)
-                      hyp = tokens(" ".join(s.text for s in segs))
+                      stream = model.create_stream()
+                      stream.accept_waveform(16000, samples)
+                      model.decode_stream(stream)
+                      hyp = tokens(stream.result.text)
+                      del stream
                       timings.append(round((time.perf_counter()-t)*1000))
                       # An empty hypothesis counts as all deletions; it is not filtered out.
                       edits = distance(ref,hyp)
