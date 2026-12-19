@@ -501,7 +501,11 @@ class McpServer : Service() {
                     else SessionRec({
                         runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
                         if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
-                    }, { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
+                    }, { r -> r?.optJSONObject("result")?.let { res0 ->
+                        // a one-time code never enters a transcript
+                        val res = if (name == "code_wait") JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "[code_wait result: code redacted]")))
+                            .put("isError", res0.optBoolean("isError")) else res0
+                        runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
                 }
             }
         }
@@ -571,20 +575,26 @@ class McpServer : Service() {
                 val controlReturn = if (opensBrowser)
                     browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
                 // Background calls and the task verbs (the locks already ran above, exactly as for a foreground call).
+                // A one-time code belongs to the caller's PAIRED identity AND its session: another client can neither read nor steal it.
+                val taskOwners = listOfNotNull(verifiedSession?.let { "$ownerKey:$it" }, ownerKey)
                 if (name == "task_status" || name == "task_cancel") {
                     val tid = args.optString("task_id")
-                    val out = if (name == "task_status") backgroundTasks.status(ownerKey, tid)
-                        else if (backgroundTasks.cancel(ownerKey, tid)) JSONObject().put("ok", true).put("task_id", tid).put("status", "cancelled") else null
+                    val out = if (name == "task_status") taskOwners.firstNotNullOfOrNull { backgroundTasks.status(it, tid) }
+                        else if (taskOwners.any { backgroundTasks.cancel(it, tid) }) JSONObject().put("ok", true).put("task_id", tid).put("status", "cancelled") else null
                     return result(id, if (out != null) textResult(out.toString(), false)
                         else textResult(JSONObject().put("ok", false).put("error", "not_found").toString(), true))
                 }
+                if (name == "code_wait" && !args.optBoolean("background", false))
+                    return result(id, codeWait(args, token, publicBase, verifiedSession))
                 if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE) {
                     val plain = JSONObject(args.toString()).also { it.remove("background") }
-                    val task = backgroundTasks.start(ownerKey, name, {
-                        if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
+                    val task = backgroundTasks.start(if (name == "code_wait") taskOwners.first() else ownerKey, name, {
+                        if (name == "code_wait") codeWait(plain, token, publicBase, verifiedSession)
+                        else if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
                         else callTool(name, plain, ownerGitOAuth, ownerKey, null)
                     }) { t ->
-                        val text = (if (t.status == "done") "task ${t.id} (${t.tool}) done: " + (t.result?.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "")
+                        val text = (if (t.status == "done" && args.optString("service").isNotEmpty() && name == "code_wait") "task ${t.id} (code_wait) done: the code arrived; read it with task_status"
+                            else if (t.status == "done") "task ${t.id} (${t.tool}) done: " + (t.result?.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "")
                             else "task ${t.id} (${t.tool}) failed: " + (t.error ?: "")).take(1000)
                         AiNotificationTools.withCaller(applicationContext, token, publicBase) { p ->
                             AiNotificationTools.mailbox.notice(p.id, verifiedSession, if (t.status == "done") "task_done" else "task_failed", text)
@@ -639,10 +649,22 @@ class McpServer : Service() {
 
     private val backgroundTasks = BackgroundTasks()
 
+    /** code_wait: authenticated AND paired callers only; the flow's owner is that pairing plus its session, so nobody else can read or steal the code. */
+    private fun codeWait(a: JSONObject, token: String, base: String?, session: String?): JSONObject {
+        fun fail(code: String, message: String) = textResult(JSONObject().put("ok", false).put("error", code).put("message", message).toString(), true)
+        if (session == null) return fail("session_required", "code_wait belongs to one verified MCP session: initialize first and send its Mcp-Session-Id")
+        val pairing = AiNotificationTools.withCaller(applicationContext, token, base) { it.id }
+            ?: return fail("pairing_required", "code_wait runs only for a paired caller")
+        val r = CodeRouting.wait(applicationContext, "$pairing:$session", a.optString("service"), a.optLong("timeoutMs", 30_000))
+        return textResult(r.toString(), !r.optBoolean("ok"))
+    }
+
     /** Host-owned background-task verbs, advertised whether or not a signed core is present. */
     private val TASK_TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("task_status", "Read a background task started with background=true: status running|done|failed|cancelled, plus its result or first error line. Scoped to the client that started it.",
             JSONObject().put("task_id", JSONObject().put("type", "string"))),
+        Triple("code_wait", "Wait for a one-time code that arrives as a phone notification (an SMS-style text from the messaging app, a mail or a login notice) for a login YOU just started: service github|google|openai|cloudflare|appbot, timeoutMs up to 60000 (use background=true for long waits). Only an allowlisted source naming that service, inside the window, once, is accepted; the code is returned to this caller only and the notification is dismissed. Needs the owner's one-time Settings > Notification access switch (answers notification_access_required with that remedy until then).",
+            JSONObject().put("service", JSONObject().put("type", "string")).put("timeoutMs", JSONObject().put("type", "integer"))),
         Triple("task_cancel", "Stop a background task started with background=true (only the client that started it). Completion arrives as an ai_recv notice, kind task_done or task_failed.",
             JSONObject().put("task_id", JSONObject().put("type", "string"))),
     )

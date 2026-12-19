@@ -66,7 +66,7 @@ class BackgroundTasks(private val pool: ExecutorService = Executors.newCachedThr
     companion object {
         const val MAX_TASKS = 64
         /** Tools that may run in the background (anything over about 5 s). */
-        val ELIGIBLE = setOf("a11y_history", "a11y_wait", "apk_update_check", "wkappbot_cli", "a11y_screenshot")
+        val ELIGIBLE = setOf("a11y_history", "a11y_wait", "apk_update_check", "wkappbot_cli", "a11y_screenshot", "code_wait")
         val TOOLS = listOf("task_status", "task_cancel")
     }
 }

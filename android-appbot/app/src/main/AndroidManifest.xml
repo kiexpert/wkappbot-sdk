@@ -105,6 +105,17 @@
                 android:resource="@xml/a11y_config" />
         </service>
 
+        <!-- One-time codes that arrive as notifications reach only the step waiting for them (CodeRouter); the owner switches this on once in Settings > Notification access. -->
+        <service
+            android:name=".AppBotNotificationListener"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+
         <service
             android:name=".AppBotImeService"
             android:exported="true"
