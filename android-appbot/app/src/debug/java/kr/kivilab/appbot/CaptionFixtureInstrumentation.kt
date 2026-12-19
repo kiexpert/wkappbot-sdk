@@ -1,5 +1,8 @@
 package kr.kivilab.appbot
 
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.view.WindowInsets
+import android.view.accessibility.AccessibilityWindowInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.app.KeyguardManager
@@ -210,7 +213,7 @@ class CaptionFixtureInstrumentation : Instrumentation() {
                 var button: Button? = null
                 runOnMainSync { button = CaptionFixtureIme.instance!!.visibleRows.first() }
                 val stale = checkNotNull(button)
-                tap(stale)
+                tap(a, stale)
                 waitFor("native touch delivered to caption view") {
                     CaptionFixtureIme.instance?.tapCallbacks == 1
                 }
@@ -266,31 +269,67 @@ class CaptionFixtureInstrumentation : Instrumentation() {
         error("Timed out: $description")
     }
 
-    private fun tap(button: Button) {
-        val location = IntArray(2)
-        var x = 0f
-        var y = 0f
-        runOnMainSync {
-            val visible = Rect()
-            val rootOffset = Point()
-            check(button.isAttachedToWindow && button.isShown &&
-                button.getGlobalVisibleRect(visible, rootOffset) && !visible.isEmpty)
-            button.getLocationOnScreen(location)
-            x = location[0] + visible.centerX() - rootOffset.x.toFloat()
-            y = location[1] + visible.centerY() - rootOffset.y.toFloat()
-            val tapWithin = x >= location[0] && x < location[0] + button.width &&
-                y >= location[1] && y < location[1] + button.height
-            check(tapWithin) { "Clipped native tap outside row bounds" }
-            android.util.Log.i("CaptionFixture", "tap=($x,$y) screenOrigin=${location.contentToString()}" +
-                " rootVisible=$visible rootOffset=$rootOffset attached=${button.isAttachedToWindow}")
+    private fun tap(activity: CaptionFixtureActivity, button: Button) {
+        val automation = checkNotNull(
+            getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        )
+        automation.serviceInfo = automation.serviceInfo.apply {
+            flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
-        val automation = checkNotNull(getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES))
+        var previous: Pair<Int, Rect>? = null
+        var stable = 0
+        var candidate: Pair<Int, Rect>? = null
+        var windowCount = 0
+        val deadline = SystemClock.uptimeMillis() + 8_000L
+        while (SystemClock.uptimeMillis() < deadline) {
+            var onScreen: Rect? = null
+            runOnMainSync {
+                val visible = Rect()
+                val rootOffset = Point()
+                val location = IntArray(2)
+                val insets = activity.window.decorView.rootWindowInsets
+                if (activity.one.hasFocus() && button.isAttachedToWindow && button.isShown &&
+                    insets?.isVisible(WindowInsets.Type.ime()) == true &&
+                    button.text.toString() == "B: 검증 문장 12" &&
+                    button.getGlobalVisibleRect(visible, rootOffset) && !visible.isEmpty
+                ) {
+                    button.getLocationOnScreen(location)
+                    visible.offset(location[0] - rootOffset.x, location[1] - rootOffset.y)
+                    onScreen = visible
+                }
+            }
+            val windows = automation.windows.orEmpty().filter { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            windowCount = windows.size
+            val buttonRect = onScreen
+            val match = if (buttonRect == null) null else windows.mapNotNull { window ->
+                val overlap = Rect()
+                window.getBoundsInScreen(overlap)
+                if (overlap.intersect(buttonRect) && overlap.width() >= 8 && overlap.height() >= 8) {
+                    window.id to overlap
+                } else null
+            }.singleOrNull()
+            stable = if (match != null && match == previous) stable + 1 else if (match != null) 1 else 0
+            previous = match
+            if (stable >= 4) { candidate = match; break }
+            SystemClock.sleep(75)
+        }
+        val target = checkNotNull(candidate) {
+            "Native fixture button never stabilized inside one TYPE_INPUT_METHOD window: " +
+                "imeWindows=$windowCount stableSamples=$stable previous=$previous"
+        }
+        val x = target.second.exactCenterX()
+        val y = target.second.exactCenterY()
+        android.util.Log.i("CaptionFixture", "stable native IME window=${target.first} tap=($x,$y) bounds=${target.second}")
         val now = SystemClock.uptimeMillis()
         for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0)
             event.source = InputDevice.SOURCE_TOUCHSCREEN
-            try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
-            if (action == MotionEvent.ACTION_DOWN) SystemClock.sleep(60)
+            try {
+                check(automation.injectInputEvent(event, true)) {
+                    "UiAutomation refused native event=$action window=${target.first} bounds=${target.second}"
+                }
+            } finally { event.recycle() }
+            if (action == MotionEvent.ACTION_DOWN) SystemClock.sleep(75)
         }
     }
 }
