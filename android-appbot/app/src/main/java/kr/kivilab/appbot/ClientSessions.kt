@@ -30,13 +30,14 @@ object ClientSessions {
         @Volatile var clientInfo: JSONObject? = null
         @Volatile var lastToolCallAtEpochMs: Long? = null
         @Volatile var toolCallCount: Int = 0
+        @Volatile var lockRefusals: Int = 0
     }
 
     private val sessions = ConcurrentHashMap<String, Session>() // keyed by token value
 
     // On-load briefing lock: track which MCP session ids have been served the agent-on-load briefing text.
     // Returns true only on the first call with each unique session id (fail-open if session id is null).
-    private val onloadServed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    val gate = McpActionGate()
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
 
@@ -123,10 +124,23 @@ object ClientSessions {
     /** The clientInfo this token's last initialize carried (name, version), or null. */
     fun clientInfoFor(token: String): JSONObject? = sessions[token]?.clientInfo
 
+    /** clientInfo per MCP session id: clients sharing one token must not rename each other's session files. */
+    private val sessionClients = ConcurrentHashMap<String, JSONObject>()
+    private val sessionClaudeIds = ConcurrentHashMap<String, String>()
+    fun rememberSessionClient(session: String, info: JSONObject?, claudeId: String?) {
+        if (sessionClients.size > 2048) { sessionClients.clear(); sessionClaudeIds.clear() }
+        info?.let { sessionClients[session] = it }; claudeId?.let { sessionClaudeIds[session] = it }
+    }
+    fun clientInfoForSession(session: String?): JSONObject? = session?.let { sessionClients[it] }
+    fun claudeSessionForSession(session: String?): String? = session?.let { sessionClaudeIds[it] }
+
     /** The Claude client's own session id, sent once at initialize; later rows of the same token reuse it. */
     private val claudeSessions = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun claudeSessionFor(token: String): String? = claudeSessions[token]
     fun rememberClaudeSession(token: String, id: String) { claudeSessions[token] = id }
+
+    /** Count one on-load/intent-lock refusal against this token's live session (shown in /health sessions). */
+    fun recordRefusal(token: String) { sessions[token]?.let { it.lockRefusals += 1 } }
 
     fun recordToolCall(token: String) {
         sessions[token]?.let {
@@ -137,8 +151,7 @@ object ClientSessions {
 
     // On-load lock: mark this session id as having received the on-load briefing.
     // Returns true only on the first call; subsequent calls return false (fail-open if id is null).
-    fun markOnloadServed(id: String?): Boolean =
-        if (id != null) onloadServed.add(id) else false
+    fun markOnloadServed(id: String?): Boolean = gate.markOnloadServed(id)
 
     /** Live sessions this run only, as typed objects for the Settings screen -- see [sessionsJson]
      * for the /health JSON equivalent. Neither ever includes the token value itself. */
@@ -155,6 +168,7 @@ object ClientSessions {
                     .put("startedAtEpochMs", s.startedAtEpochMs)
                     .put("lastToolCallAtEpochMs", s.lastToolCallAtEpochMs ?: JSONObject.NULL)
                     .put("toolCallCount", s.toolCallCount)
+                    .put("lockRefusals", s.lockRefusals)
             )
         }
         return arr

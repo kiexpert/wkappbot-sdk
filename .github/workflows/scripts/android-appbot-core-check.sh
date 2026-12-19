@@ -149,6 +149,7 @@ tap_home_switch "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
+adb shell "run-as $PKG touch files/gate-bypass" # debug-only: the stateless QA calls below carry no MCP session
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 # --- Core proof: start on core A, publish B and switch with no reinstall, refuse a corrupt C, a bad signature, a failing selftest, a too-new host API ---

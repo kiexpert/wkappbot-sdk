@@ -473,12 +473,16 @@ class McpServer : Service() {
         val method = req.optString("method")
         if (method != "initialize" && method != "tools/call") return null
         val params = req.optJSONObject("params") ?: JSONObject()
-        val ci = (if (method == "initialize") params.optJSONObject("clientInfo") else null) ?: ClientSessions.clientInfoFor(token)
+        val ci = (if (method == "initialize") params.optJSONObject("clientInfo") else null)
+            ?: ClientSessions.clientInfoForSession(header) ?: ClientSessions.clientInfoFor(token)
         // a Claude client may pass its own session id (initialize clientInfo._meta / params._meta) and the tool_use id of the call (params._meta)
         val meta = params.optJSONObject("_meta")
         val claudeSid = (meta?.optString("claudeSessionId") ?: ci?.optJSONObject("_meta")?.optString("claudeSessionId"))?.takeIf { it.isNotEmpty() && it.length <= 128 }
-            ?: ClientSessions.claudeSessionFor(token)
-        if (claudeSid != null && method == "initialize") ClientSessions.rememberClaudeSession(token, claudeSid)
+            ?: ClientSessions.claudeSessionForSession(header) ?: ClientSessions.claudeSessionFor(token)
+        if (method == "initialize") {
+            if (claudeSid != null) ClientSessions.rememberClaudeSession(token, claudeSid)
+            if (header != null) ClientSessions.rememberSessionClient(header, params.optJSONObject("clientInfo"), claudeSid)
+        }
         val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid, SessionLog.ownerKey(token))
         val claudeToolUseId = meta?.optString("claudeToolUseId")?.takeIf { it.isNotEmpty() } ?: meta?.optString("claudecode/toolUseId")?.takeIf { it.isNotEmpty() }
         val sid = header?.takeIf { it.isNotBlank() } ?: SessionLog.derivedSessionId(token, caller.name)
@@ -543,6 +547,16 @@ class McpServer : Service() {
                 val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
+                // ON-LOAD + INTENT LOCKS: refuse action tools on the device (clients like claude.ai run no hooks).
+                val gateDecision = if (gateBypassedForEmulatorQa()) McpActionGate.Decision.Allow
+                    else ClientSessions.gate.check(verifiedSession, name, args)
+                if (gateDecision is McpActionGate.Decision.Refuse) {
+                    ClientSessions.recordRefusal(token)
+                    val refused = ClientSessions.gate.refusalResult(gateDecision)
+                    lastToolCallError = refused.optJSONArray("content")?.optJSONObject(0)?.optString("text")
+                    refreshNotification()
+                    return result(id, refused)
+                }
                 val rawArgs = args.opt("args")
                 val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
                     (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
@@ -570,12 +584,7 @@ class McpServer : Service() {
                 // content[0].text as JSON). Placed after the budget and the error capture, so neither the budget
                 // cut nor the last-error text ever sees the briefing. A null session id fails open (no briefing).
                 if (ClientSessions.markOnloadServed(verifiedSession)) {
-                    val onloadBriefing = "AppBot on-load briefing (sent once, on the first tools/call of this MCP session). " +
-                        "1) Read the screen before you act: a11y_tree or a11y_find, then press controls by their printed name, never by guessed coordinates. " +
-                        "2) Never type into, send from, buy in or delete in another app unless the phone owner asked for exactly that in this session. " +
-                        "3) One action per call; read the tree again after each action to confirm it landed. " +
-                        "4) If a control does not resolve, read the tree again and use the printed name; do not widen, move or resize windows. " +
-                        "5) Report what you did with the evidence you saw (the node text or the tool result), not what you expected."
+                    val onloadBriefing = McpActionGate.BRIEFING
                     val onloadContent = JSONObject().put("type", "text").put("text", onloadBriefing)
                     val content = r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }
                     content.put(onloadContent)
@@ -586,6 +595,11 @@ class McpServer : Service() {
             else -> error(id, -32601, "method not found: $method")
         }
     }
+
+    /** Debuggable (CI emulator) builds only: files/gate-bypass lets the stateless QA scripts reach action tools. Never in release builds. */
+    private fun gateBypassedForEmulatorQa(): Boolean =
+        (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            java.io.File(filesDir, "gate-bypass").exists()
 
     // Bind an existing authenticated notification inbox, not a caller-supplied recipient/display name.
     private fun browserControlReturn(token: String, base: String?, owner: String,

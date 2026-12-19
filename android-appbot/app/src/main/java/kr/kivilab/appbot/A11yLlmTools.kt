@@ -215,12 +215,14 @@ object A11yLlmTools {
 
     /** One line for a labelled or actionable, visible node; null for the rest. Text is what Android exposes for the node. */
     private fun compactLine(ref: String, n: AccessibilityNodeInfo): String? {
-        if (!n.isVisibleToUser) return null
         val pw = n.isPassword
         val text = n.text?.toString().orEmpty().trim()
         val desc = n.contentDescription?.toString().orEmpty().trim()
         val actionable = n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable || n.isCheckable
-        if (text.isEmpty() && desc.isEmpty() && !actionable && !pw) return null
+        val nb = boundsOf(n)
+        val wb = Rect().also { r -> runCatching { n.window?.getBoundsInScreen(r) } }
+        if (!CompactKeep.keep(n.isVisibleToUser, text.isNotEmpty() || desc.isNotEmpty(), actionable || pw,
+                intArrayOf(nb.left, nb.top, nb.right, nb.bottom), intArrayOf(wb.left, wb.top, wb.right, wb.bottom))) return null
         val sb = StringBuilder(ref).append(' ').append(role(n))
         if (text.isNotEmpty()) sb.append(" \"").append(clip(text)).append('"')
         if (desc.isNotEmpty() && desc != text) sb.append(" desc=\"").append(clip(desc)).append('"')
@@ -404,7 +406,7 @@ object A11yLlmTools {
 
     private fun snapshot(svc: AppBotA11yService, a: JSONObject, defaultCompact: Boolean): JSONObject {
         val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId"))
-            ?: return err("no_window", "No readable window for that package or windowId. Open the target app and try again.")
+            ?: return err("no_window", "No readable window for that package or windowId: the app is not on screen (Android only exposes windows that are visible); use split screen or display 1, or ask the phone owner to bring it up. This tool never launches apps by itself.")
         val max = (argInt(a, "maxNodes") ?: 400).coerceIn(1, 1500)
         val compact = if (a.has("compact")) a.optBoolean("compact", defaultCompact) else defaultCompact
         if (compact) {
@@ -860,5 +862,18 @@ object A11yLlmTools {
         }
         return JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
             .put("count", arr.length()).put("matches", arr)
+    }
+}
+
+/** Which nodes the compact tree keeps. Compose reports desc-only tabs as not "visible to user", so a labelled node
+ * whose bounds lie inside its own window still counts (item 14: ChatGPT's 채팅/Dot/둘러보기 tabs vanished from compact:true). */
+object CompactKeep {
+    fun keep(visible: Boolean, labelled: Boolean, actionableOrPassword: Boolean, node: IntArray, window: IntArray): Boolean {
+        if (!labelled && !actionableOrPassword) return false
+        if (visible) return true
+        val nonEmpty = node[2] > node[0] && node[3] > node[1]
+        val inside = window[2] > window[0] && window[3] > window[1] &&
+            node[0] < window[2] && node[2] > window[0] && node[1] < window[3] && node[3] > window[1]
+        return labelled && nonEmpty && inside
     }
 }
