@@ -1244,6 +1244,177 @@ echo "PASS: MCP session ids are server-minted at initialize, a client id on init
 # Three independent MCP sessions, using the same AppBot credential and no WkSig pairing.
 APPBOT_TEST_LOCAL_TOKEN="$TOKEN" APPBOT_TEST_BROWSER_ACTIVITY="$PKG/$NS.MainActivity" python3 android-appbot/scripts/local-ai-smoke.py
 
+# --- Positive owner UI + pairing isolation; B is still enrolled at this point. ---
+(
+  set -e
+  [ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ] || { echo "FAIL: notification sharing proof requires a disposable emulator"; exit 1; }
+  component="$PKG/$NS.AndroidNotificationCapture"
+  adb shell cmd notification allow_listener "$component" 0
+  trap 'adb shell cmd notification disallow_listener "$component" 0 >/dev/null' EXIT
+  ready=0
+  for _ in $(seq 1 20); do
+    if mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["notificationAccessGranted"] and d["notificationListenerConnected"]' 2>/dev/null; then
+      ready=1; break
+    fi
+    sleep 1
+  done
+  [ "$ready" = 1 ] || { echo "FAIL: sharing fixture listener not connected"; exit 1; }
+  adb shell cmd notification post -t WKShareFixture wksharefixture WkShareCiPayloadOnly
+  ensure_app_focus
+  settings_open_required
+  tap_scroll_required "device_notification_readers"
+  WK_QA_URL="$URL" WK_QA_A="$TOKEN" WK_QA_B="$TOKEN2" python3 - <<'PYSHARE'
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+import urllib.request
+import xml.etree.ElementTree as ET
+
+url = os.environ["WK_QA_URL"]
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url), "non-loopback test endpoint"
+a, b = [os.environ["WK_QA_" + suffix] for suffix in "AB"]
+assert a and b and a != b, "two different active fixture credentials required"
+m = "WkShareCiPayloadOnly"
+omitted = "Device notification content omitted from the session journal."
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+xml_path = "/data/local/tmp/wk-device-notification-sharing.xml"
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", "shell", *args], text=True, timeout=15)
+
+
+def rpc(token, rid, method, params, sid=None):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if sid:
+        headers["Mcp-Session-Id"] = sid
+    data = json.dumps(dict(jsonrpc="2.0", id=rid, method=method, params=params)).encode()
+    with opener.open(urllib.request.Request(url, data, headers), timeout=12) as response:
+        obj = json.load(response)
+        assert obj["id"] == rid and "result" in obj, "invalid MCP fixture response"
+        return obj["result"], response.headers.get("Mcp-Session-Id")
+
+
+def start(token, name):
+    _, sid = rpc(token, name + "-init", "initialize",
+                 dict(protocolVersion="2025-11-25", capabilities={}, clientInfo=dict(name=name, version="1")))
+    assert re.fullmatch(r"[0-9a-f]{32}", sid or ""), "MCP did not mint a session"
+    return sid
+
+
+def call(token, sid, rid, name, args=None):
+    obj, _ = rpc(token, rid, "tools/call", dict(name=name, arguments=args or {}), sid)
+    return json.loads(obj["content"][0]["text"])
+
+
+def query(token, sid, rid, cli=False):
+    if cli:
+        return call(token, sid, rid, "wkappbot_cli", {"args": ["ai", "device-notifications", "0", "100"]})
+    return call(token, sid, rid, "ai_device_notifications", {"limit": 100})
+
+
+def denied(d):
+    return d.get("ok") is False and d.get("error") == "device_notification_access_not_shared" and \
+        "notifications" not in d and m not in json.dumps(d)
+
+
+def got(d):
+    return d.get("ok") is True and any(
+        row.get("title") == "WKShareFixture" and m in row.get("content", [])
+        for row in d.get("notifications", []))
+
+
+def eventually(fn, message):
+    for _ in range(18):
+        if fn():
+            return
+        time.sleep(.35)
+    raise AssertionError(message)
+
+
+def tap(predicate, message):
+    def find_and_tap():
+        try:
+            adb("uiautomator", "dump", xml_path)
+            xml = ET.fromstring(adb("cat", xml_path))
+        except (ET.ParseError, subprocess.SubprocessError):
+            return False
+        matches = [n for n in xml.iter("node") if predicate(n)]
+        if len(matches) != 1:
+            return False
+        x, y, r, b = map(int, re.findall(r"\d+", matches[0].get("bounds", "")))
+        if x >= r or y >= b:
+            return False
+        adb("input", "tap", str((x+r)//2), str((y+b)//2))
+        return True
+    eventually(find_and_tap, message)
+
+
+def select_a(was_checked):
+    tap(lambda n: re.fullmatch("기본 · [^ ]{6}", n.get("text", "")) and n.get("checkable") == "true" and n.get("checked") == was_checked,
+        "expected state on exact A checkbox not found")
+    tap(lambda n: n.get("text") == "알림 본문 조회 허용 저장",
+        "native sharing save button not found")
+
+
+sa, sb = start(a, "archive-share-proof-a"), start(b, "archive-share-proof-b")
+assert denied(query(a, sa, "archive-q-a-before")) and denied(query(b, sb, "archive-q-b-before")), \
+    "sharing became available before the owner action"
+select_a("false")
+attempt = 0
+
+
+def granted():
+    global attempt
+    attempt += 1
+    return got(query(a, sa, f"archive-q-poll-{attempt}"))
+
+
+eventually(granted, "A did not receive synthetic body after the owner granted access")
+assert got(query(a, sa, "archive-q-a-named")), "named call did not return A's synthetic body"
+assert got(query(a, sa, "archive-q-a-cli", True)), "CLI did not return A's synthetic body"
+assert denied(query(b, sb, "archive-q-b-named")), "B could read the archive through the named tool"
+assert denied(query(b, sb, "archive-q-b-cli", True)), "B could read the archive through the CLI"
+listing = call(a, sa, "archive-journal-list", "session_list")
+journal_id = "local-" + hashlib.sha256(("appbot-local-journal:" + sa).encode()).hexdigest()[:32]
+files = [x for x in listing["sessions"] if x["file"] == f"{journal_id}.jsonl"]
+assert len(files) == 1, "exact session journal was not found"
+file = files[0]
+entry = call(a, sa, "archive-journal-read", "session_read",
+             {"client": file["client"], "file": file["file"], "maxBytes": 262144})
+journal = entry.get("text", "")
+assert entry.get("ok") is True and entry.get("done") is True and journal and m not in journal and "WKShareFixture" not in journal, \
+    "session journal missing, incomplete, or leaked fixture content"
+blocks = [x for line in journal.splitlines() for x in json.loads(line).get("message", {}).get("content", [])]
+for rid, name in (("archive-q-a-named", "ai_device_notifications"), ("archive-q-a-cli", "wkappbot_cli")):
+    assert sum(x.get("id") == rid and x.get("type") == "tool_use" and x.get("name") == name for x in blocks) == 1, \
+        "exact query not journaled"
+    res = [x for x in blocks if x.get("type") == "tool_result" and x.get("tool_use_id") == rid]
+    assert len(res) == 1 and not res[0]["is_error"] and res[0]["content"] == [{"type": "text", "text": omitted}], \
+        "exact query result was not successfully journaled and redacted"
+# The owner reopens the same native button. It remains at the same scroll position.
+tap(lambda n: n.get("resource-id", "").rsplit("/", 1)[-1] == "device_notification_readers",
+    "device sharing row was not visible for owner revocation")
+select_a("true")
+
+
+def revoked():
+    global attempt
+    attempt += 1
+    return denied(query(a, sa, f"archive-q-revoke-{attempt}"))
+
+
+eventually(revoked, "A retained shared data after owner revocation")
+assert denied(query(a, sa, "archive-q-a-revoked-cli", True)), "CLI access survived owner revocation"
+adb("rm", "-f", xml_path)
+print("PASS: owner UI grants only A synthetic device alerts, journals no source text, and revokes both routes")
+PYSHARE
+)
+
+
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
 SWIPE_FROM=500; SWIPE_TO=2100; REVERSED=""; PREV_SUM=""
