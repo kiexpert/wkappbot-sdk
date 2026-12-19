@@ -76,7 +76,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
 
         val READ_ONLY_TOOLS = setOf(
             "a11y_tree", "a11y_find", "a11y_snapshot", "a11y_windows", "a11y_window_tree", "a11y_inspect",
-            "core_status", "core_check", "ai_list", "ai_status", "ai_recv", "app_list", "app_settings_get",
+            "core_status", "core_check", "task_status", "ai_list", "ai_status", "ai_recv", "app_list", "app_settings_get",
             "perm_status", "session_list", "session_read", "session_export", "ime_status", "saf_list", "saf_stat",
         )
 

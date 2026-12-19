@@ -17,7 +17,7 @@ import java.util.UUID
  */
 internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
     data class Peer(val id: String, val name: String, val listening: Boolean, val wake: Boolean = false)
-    data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null)
+    data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null, val kind: String? = null)
     data class Result(val state: String, val id: String? = null) {
         val ok get() = state == "queued" || state == "delivered"
     }
@@ -92,7 +92,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         }.sortedWith(compareBy({ it.name }, { it.id }))
     }
 
-    @Synchronized fun send(sender: String?, to: String, text: String, key: String, senderSession: String? = null): Result {
+    @Synchronized fun send(sender: String?, to: String, text: String, key: String, senderSession: String? = null, kind: String? = null): Result {
         val now = clock()
         purge(now)
         if (text.isBlank() || text.length > MAX_TEXT || '\u0000' in text ||
@@ -109,7 +109,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
                 it.receiverSession == target.session && !it.delivered } >= 16)
             return Result("mailbox_full")
         val from = sender?.let { seats[seatKey(it, senderSession)]?.name ?: seats[it]?.name } ?: "기기 소유자"
-        val note = Note(UUID.randomUUID().toString(), from, text, now)
+        val note = Note(UUID.randomUUID().toString(), from, text, now, kind = kind)
         val entry = Entry(sender, target.owner, note, key, receiverSession = target.session,
             senderSession = senderSession.takeIf { sender != null })
         entries[note.id] = entry
@@ -127,6 +127,17 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         val id = UUID.randomUUID().toString()
         val note = Note(id, "AppBot", "브라우저 제어권이 돌아왔어요. 탭 $slot.", now, slot)
         val entry = Entry(null, token, note, id, receiverSession = session)
+        entries[id] = entry
+        wake()
+        return state(entry)
+    }
+
+    /** A device-generated notice (task_done, task_failed ...) for the exact session that started the work; survives between polls. */
+    @Synchronized fun notice(token: String, session: String?, kind: String, text: String): Result {
+        val now = clock()
+        purge(now)
+        val id = UUID.randomUUID().toString()
+        val entry = Entry(null, token, Note(id, "AppBot", text.take(MAX_TEXT), now, kind = kind), id, receiverSession = session)
         entries[id] = entry
         wake()
         return state(entry)

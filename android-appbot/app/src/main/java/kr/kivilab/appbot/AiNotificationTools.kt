@@ -78,7 +78,7 @@ internal object AiNotificationTools {
             mailbox.collect(p.id, session)
         } ?: return null
         if (notes.isEmpty()) return null
-        return JSONArray(notes.map { JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).put("trust", "data") })
+        return JSONArray(notes.map { JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).put("trust", "data").apply { it.kind?.let { k -> put("kind", k) } } })
     }
 
     fun observe(pairing: AiPairing) = mailbox.seen(pairing.id, pairing.name, pairing.id)
@@ -199,6 +199,7 @@ internal object AiNotificationTools {
                 .put("messages", JSONArray(mailbox.receive(callerId, seat,
                     (callerName ?: clientOf(session))?.let { "${caller.name} · $it" }, wait ?: AiMailbox.MAX_WAIT_MS, wake).map {
                     JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).apply {
+                        it.kind?.let { k -> put("kind", k) }
                         it.tabSlot?.let { slot -> put("event", "browser_control_returned").put("tabSlot", slot).put("trust", "data") }
                     }
                 }))
