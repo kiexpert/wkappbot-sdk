@@ -266,6 +266,7 @@ class AppBotA11yService : AccessibilityService() {
         val snapshot = windowsOnAllDisplays
         var visibleTargetWindow = false
         val seen = StringBuilder() // diagnostic for the route note: what the service could see on each secondary display
+        seen.append(" displays=").append((0 until snapshot.size()).map { snapshot.keyAt(it) })
         for (i in 0 until snapshot.size()) {
             if (!YoutubeSecondarySkipPolicy.isSecondary(snapshot.keyAt(i))) continue
             seen.append(" d").append(snapshot.keyAt(i)).append(':').append(snapshot.valueAt(i).size).append("w")
