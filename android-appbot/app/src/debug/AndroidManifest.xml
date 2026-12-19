@@ -31,5 +31,14 @@
         <activity
             android:name=".DebugNodeWriteFixtureActivity"
             android:exported="true" />
+        <activity android:name="kr.kivilab.appbot.CaptionTransportMemoActivity"
+            android:exported="false" android:label="Synthetic foreground memo" android:windowSoftInputMode="adjustResize" />
+        <service android:name="kr.kivilab.appbot.CaptionTransportFixtureIme" android:exported="true"
+            android:label="Synthetic caption transport keyboard" android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/caption_transport_fixture_ime" />
+        </service>
     </application>
+    <instrumentation android:name="kr.kivilab.appbot.CaptionTransportCanaryInstrumentation"
+        android:targetPackage="${applicationId}" />
 </manifest>

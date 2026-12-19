@@ -1,0 +1,41 @@
+name: Foreground memo caption transport synthetic x86_64 canary
+on:
+  push:
+    branches: [dot/foreground-memo-caption-transport]
+permissions:
+  contents: read
+concurrency:
+  group: foreground-memo-caption-transport
+  cancel-in-progress: true
+jobs:
+  synthetic-transport-x86:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build disposable caption transport debug fixture
+        working-directory: android-appbot
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Enable KVM on disposable runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test foreground memo with separate synthetic caption publisher
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: bash android-appbot/qa/foreground-memo-caption-transport.sh
