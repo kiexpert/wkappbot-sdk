@@ -1275,7 +1275,7 @@ echo "PASS: a revoked token gets 401"
 # card now on screen, UpdateCard (after Automations) sits even further below the fold. Scroll
 # between retries the same way, instead of assuming a single dump already saw it.
 UPDATE_BUTTON_ENABLED=""
-for i in $(seq 1 6); do
+for i in $(seq 1 12); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb pull /sdcard/ui.xml ui.xml >/dev/null
   UPDATE_BUTTON_ENABLED="$(python3 -c "
@@ -1287,7 +1287,7 @@ for n in ET.parse('ui.xml').iter('node'):
 ")"
   [ -n "$UPDATE_BUTTON_ENABLED" ] && break
   # The update card sits near the TOP of Home now (right under the 고급 설정 row) and the list is usually scrolled far down by the token steps: go up first.
-  if [ "$i" -le 3 ]; then adb shell input swipe 540 500 540 1650 300; else adb shell input swipe 540 1650 540 500 300; fi
+  if [ "$i" -le 8 ]; then adb shell input swipe 540 500 540 1650 300; else adb shell input swipe 540 1650 540 500 300; fi
   sleep 1
 done
 [ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Home even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
