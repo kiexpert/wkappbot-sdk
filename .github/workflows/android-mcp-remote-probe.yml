@@ -1,0 +1,42 @@
+name: Android MCP remote probe
+on:
+  push:
+    branches: [test/android-mcp-remote-probe]
+    paths-ignore: ['android-appbot/remote-probe-result.txt']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: android-mcp-probe
+  cancel-in-progress: true
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: test/android-mcp-remote-probe
+      - name: Probe and persist result
+        shell: bash
+        run: |
+          set -eu
+          out=android-appbot/remote-probe-result.txt
+          echo "run=$GITHUB_RUN_ID commit=$GITHUB_SHA" > "$out"
+          rc=1
+          for i in {1..5}; do
+            date -u >> "$out"
+            if bash android-appbot/scripts/remote-probe.sh https://reg-previous-sites-liquid.trycloudflare.com >> "$out" 2>&1; then
+              rc=0
+              break
+            fi
+            sleep 10
+          done
+          echo "exit=$rc" >> "$out"
+          cat "$out"
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add "$out"
+          git commit -m "test: record MCP probe result"
+          git push origin HEAD:test/android-mcp-remote-probe
+          exit "$rc"
