@@ -87,7 +87,7 @@
     <string name="settings_session_tool_calls">도구 호출 %1$d회</string>
     <string name="settings_automations_title">자동화</string>
     <string name="settings_skip_ad_label">동영상 광고 스킵</string>
-    <string name="settings_skip_ad_summary">지원하는 동영상 광고의 건너뛰기 버튼을 대신 누르고, 광고로 바뀐 화면 방향을 되돌려요.</string>
+    <string name="settings_skip_ad_summary">지원하는 동영상 광고의 건너뛰기 버튼을 대신 누르고, 광고로 바뀐 화면 방향을 되돌려요. 외부 화면의 광고를 누르면 입력 포커스가 그 화면으로 옮겨가요. 휴대폰 화면에서는 포커스가 움직이지 않아요.</string>
     <string name="settings_skip_ad_press_count">%1$d번 눌렀어요</string>
 
     <!-- Named-tunnel onboarding: owner-pasted Cloudflare tunnel token, replacing the quick

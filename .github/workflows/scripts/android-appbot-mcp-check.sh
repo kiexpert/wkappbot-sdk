@@ -1097,23 +1097,27 @@ if [ -n "$SECONDARY_PRESSED" ]; then
   # API 34 has no wm_focused_root_task here (tags seen on run 50514134667: wm_on_top_resumed_gained_called, wm_set_resumed_activity, wm_task_to_front ...).
   # The top-resumed events are the platform's own record of which activity holds the top focus; a fixture event after the click is a steal.
   grep -q 'wm_on_top_resumed_gained_called' "focus-events-$ROUND.log" || { echo "FAIL: the event log has no wm_on_top_resumed_gained_called events at all (this check would pass vacuously)"; echo "event lines captured: $(wc -l < "focus-events-$ROUND.log")"; grep -oE '(wm_[a-z_]+|am_[a-z_]+)' "focus-events-$ROUND.log" | sort | uniq -c | sort -rn | head -15; false; }
-  CLICKED_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureClickedAtEpochMs"])')"
-  SHOWN_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
   echo "focus timeline (platform event log, ms relative to the click; the fixture button was shown at $((SHOWN_MS - CLICKED_MS)) ms):"
-  FOCUS_STEAL="$(python3 - "$CLICKED_MS" "focus-events-$ROUND.log" <<'PYEV'
+  # Documented behaviour (owner ruling, measured on runs 50506833775 / 50511575095 / 50514134667): on an EXTERNAL display, pressing Skip Ad moves
+  # the input focus to that display (ACTION_CLICK and a display-addressed tap both do; no restore works). So the focus MAY move to the fixture, but
+  # nothing else may be switched: any top-resumed / resumed event in [click, click+2000 ms] must be the fixture's own.
+  FOCUS_REPORT="$(python3 - "$CLICKED_MS" "focus-events-$ROUND.log" <<'PYEV'
 import re, sys
 click, path = int(sys.argv[1]), sys.argv[2]
-steal = []
+other, moved = [], []
 for line in open(path, errors="replace"):
     m = re.match(r"\s*(\d+)\.(\d+)\s+\d+\s+\d+\s+I\s+(wm_on_top_resumed_gained_called|wm_on_top_resumed_lost_called|wm_set_resumed_activity|wm_task_to_front|wm_task_moved):\s*(.*)", line)
     if not m: continue
     t = int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, "0")); d = t - click
     if -3000 <= d <= 2500: print("  click%+dms %s %s" % (d, m.group(3), m.group(4)[:150]), file=sys.stderr)
-    if 0 <= d <= 2000 and m.group(3) == "wm_on_top_resumed_gained_called" and "DebugSkipAdFixtureActivity" in m.group(4): steal.append(d)
-print(",".join(map(str, steal)))
+    if 0 <= d <= 2000 and m.group(3) in ("wm_on_top_resumed_gained_called", "wm_set_resumed_activity"):
+        (moved if "DebugSkipAdFixtureActivity" in m.group(4) else other).append(d)
+print("moved=%s other=%s" % (",".join(map(str, moved)) or "none", ",".join(map(str, other)) or "none"))
 PYEV
 )"
-  [ -z "$FOCUS_STEAL" ] || { echo "FAIL: the fixture regained the top focus at click+${FOCUS_STEAL}ms (platform event log)"; false; }
+  echo "focus report: $FOCUS_REPORT"
+  case "$FOCUS_REPORT" in *"other=none") ;; *) echo "FAIL: the press switched something other than the fixture ($FOCUS_REPORT)"; false;; esac
+  case "$FOCUS_REPORT" in moved=none*) echo "documented behaviour: the focus stayed on display 0 this time";; *) echo "documented behaviour: pressing Skip Ad on an external display moved the focus to display $SKIP_DISPLAY (${FOCUS_REPORT%% *})";; esac
   FOCUS_APP_AFTER="$(adb shell dumpsys window | tr -d '\r' | grep -E 'mFocusedApp=' | grep -v DebugSkipAdFixtureActivity | sed 's/ t[0-9]*}//' | sort -u)"
   [ "$FOCUS_APP_AFTER" = "$FOCUS_APP_BEFORE" ] || { echo "FAIL: the display-0 focused app changed across the press: before [$FOCUS_APP_BEFORE] after [$FOCUS_APP_AFTER]"; false; }
   top_focus click-plus-2500ms
@@ -1126,9 +1130,7 @@ if [ -z "$SECONDARY_PRESSED" ]; then
   curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["skipAd"]))' || true
   false
 fi
-WINDOW_DUMP="$(adb shell dumpsys window)"
-grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
-echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused"
+echo "PASS: Skip Ad on the secondary display was pressed within 1 s and nothing but the fixture was switched (display-0 app unchanged)"
 SECONDARY_SKIP_PASSES=$((SECONDARY_SKIP_PASSES + 1))
 # the next round must see a NEWER shown time than this click
 SKIP_AD_PRESSED_AT_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"].get("fixtureClickedAtEpochMs") or 0)')"

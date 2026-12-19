@@ -320,27 +320,13 @@ class AppBotA11yService : AccessibilityService() {
         if (skipPressGuard.recentlyPressed(control, SystemClock.elapsedRealtime())) return stopped("already_pressed")
         // Check again immediately before pressing; losing identity/visibility fails closed.
         if (!control.refresh() || !actionable(control)) return stopped("target_changed")
-        // ACTION_CLICK makes the framework ACTIVATE the window it lands in; on a REAL secondary display that moves the top focus there
-        // (CI focus trace, runs 50506833775 / 50511575095). Restoring it afterwards with ACCESSIBILITY_FOCUS did not bring display 0 back
-        // (run 50512906909). Experiment: press a control on another display with a tap gesture addressed to THAT display instead
-        // (GestureDescription.Builder.setDisplayId, API 30+); the focus timeline judges it.
-        val targetDisplay = if (Build.VERSION.SDK_INT >= 30) displayIdOfRoot(root) ?: 0 else 0
-        val pressedByGesture = targetDisplay > 0 && tapOnDisplay(control, targetDisplay)
-        if (!pressedByGesture && !control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
-        if (pressedByGesture) YoutubeSkipAd.noteFixtureRoute(this, packageName, "gesture_dispatched_display_$targetDisplay")
+        // On a REAL external display the framework activates the window an accessibility action lands in, so the input focus moves to that
+        // display (measured on CI runs 50506833775 / 50511575095 / 50514134667: ACTION_CLICK and a display-addressed tap gesture both do; an
+        // ACCESSIBILITY_FOCUS restore does not bring it back). On the phone screen the press never moves focus. One code path: ACTION_CLICK.
+        if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
         skipPressGuard.notePressed(control, SystemClock.elapsedRealtime())
         YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")
         return true
-    }
-
-    /** One tap at the node's centre, addressed to [displayId]; false when the platform refuses the gesture. */
-    private fun tapOnDisplay(node: AccessibilityNodeInfo, displayId: Int): Boolean {
-        val r = android.graphics.Rect().also { node.getBoundsInScreen(it) }
-        if (r.isEmpty) return false
-        val path = android.graphics.Path().apply { moveTo(r.exactCenterX(), r.exactCenterY()) }
-        val builder = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 50))
-        if (Build.VERSION.SDK_INT >= 30) builder.setDisplayId(displayId)
-        return dispatchGesture(builder.build(), null, null)
     }
 
     /**
