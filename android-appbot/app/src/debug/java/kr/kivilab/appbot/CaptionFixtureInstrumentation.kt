@@ -6,6 +6,8 @@ import android.app.KeyguardManager
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.Point
+import android.graphics.Rect
 import android.os.Bundle
 import android.os.SystemClock
 import android.text.InputType
@@ -61,6 +63,19 @@ class CaptionFixtureIme : InputMethodService() {
     companion object { var instance: CaptionFixtureIme? = null; private set }
     private var generation = 0L
     private var physicalView: LinearLayout? = null
+    var touchEvents = 0
+        private set
+    var tapCallbacks = 0
+        private set
+    private var commitCalls = 0
+    private var commitAccepted: Boolean? = null
+    private var lastTapState = "none"
+
+    fun diagnostics(): String =
+        "imeShown=$isInputViewShown generation=$generation activeField=${currentInputEditorInfo?.fieldId}" +
+            " imeWindowFocus=${physicalView?.hasWindowFocus()} rows=${visibleRows.size}" +
+            " touch=$touchEvents tap=$tapCallbacks commitCalls=$commitCalls" +
+            " commitAccepted=$commitAccepted lease=[$lastTapState]"
     private val rows = (1L..12).map {
         CaptionImeInsertion.Row(CaptionImeInsertion.RowId(1, it), "검증 문장 $it")
     }
@@ -137,14 +152,27 @@ class CaptionFixtureIme : InputMethodService() {
         for (row in recent) {
             panel.addView(Button(this).apply {
                 text = if (row.id.sequence == 12L) "B: ${row.finalText}" else row.finalText
+                setOnTouchListener { _, _ -> touchEvents++; false }
                 setOnClickListener {
-                    val active = current() ?: return@setOnClickListener
-                    val connection = currentInputConnection ?: return@setOnClickListener
-                    if (active.lease.connectionIdentity !== connection) return@setOnClickListener
+                    tapCallbacks++
+                    val active = current()
+                    val connection = currentInputConnection
+                    lastTapState = "renderGen=${rendered.lease.generation}" +
+                        " liveGen=${active?.lease?.generation} renderField=${rendered.lease.fieldId}" +
+                        " liveField=${active?.lease?.fieldId} visible=${active?.visible}" +
+                        " unlocked=${active?.unlocked} private=${active?.privateHint}" +
+                        " selection=${active?.selectionOrComposition} kind=${active?.kind}" +
+                        " sameConnection=${rendered.lease.connectionIdentity === active?.lease?.connectionIdentity}"
+                    if (active == null || connection == null || active.lease.connectionIdentity !== connection) {
+                        return@setOnClickListener
+                    }
                     CaptionImeInsertion.insert(true,
                         CaptionImeInsertion.Choice(rendered.lease, row.id),
                         active, recent,
-                    ) { connection.commitText(it, 1) }
+                    ) { text ->
+                        commitCalls++
+                        connection.commitText(text, 1).also { commitAccepted = it }
+                    }
                 }
             })
         }
@@ -173,13 +201,19 @@ class CaptionFixtureInstrumentation : Instrumentation() {
             runOnMainSync { cm.addPrimaryClipChangedListener(watcher); a.focus(a.one) }
             try {
                 waitFor("selected test IME and nine visible model rows") {
-                    CaptionFixtureIme.instance?.visibleRows?.map { it.text.toString() } ==
-                        (12 downTo 4).map { if (it == 12) "B: 검증 문장 12" else "검증 문장 $it" }
+                    val visibleRows = CaptionFixtureIme.instance?.visibleRows.orEmpty()
+                    a.one.hasFocus() && visibleRows.firstOrNull()?.let { it.isAttachedToWindow &&
+                        it.isShown && it.getGlobalVisibleRect(Rect()) } == true &&
+                        visibleRows.map { it.text.toString() } ==
+                            (12 downTo 4).map { if (it == 12) "B: 검증 문장 12" else "검증 문장 $it" }
                 }
                 var button: Button? = null
                 runOnMainSync { button = CaptionFixtureIme.instance!!.visibleRows.first() }
                 val stale = checkNotNull(button)
                 tap(stale)
+                waitFor("native touch delivered to caption view") {
+                    CaptionFixtureIme.instance?.tapCallbacks == 1
+                }
                 waitFor("exact selected caption in editor one only") {
                     a.one.text.toString() == "검증 문장 12" && a.two.text.isEmpty() &&
                         a.sensitive.text.isEmpty() && a.sendCount == 0 && clipboardChanges == 0
@@ -202,6 +236,15 @@ class CaptionFixtureInstrumentation : Instrumentation() {
                     check(a.sensitive.text.isEmpty() && a.sendCount == 0 && clipboardChanges == 0)
                 }
                 finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "Caption IME fixture passed.") })
+            } catch (failure: Throwable) {
+                var details = ""
+                runOnMainSync {
+                    details = "appFocus=${a.hasWindowFocus()} targetFocus=${a.one.hasFocus()}" +
+                        " targetField=${a.one.id} matches=${a.one.text.toString() == "검증 문장 12"}" +
+                        " otherEmpty=${a.two.text.isEmpty()} privateEmpty=${a.sensitive.text.isEmpty()}" +
+                        " send=${a.sendCount} clipboardEvents=$clipboardChanges ${CaptionFixtureIme.instance?.diagnostics()}"
+                }
+                throw IllegalStateException("Synthetic fixture diagnostics: $details", failure)
             } finally {
                 runOnMainSync { cm.removePrimaryClipChangedListener(watcher) }
             }
@@ -228,10 +271,18 @@ class CaptionFixtureInstrumentation : Instrumentation() {
         var x = 0f
         var y = 0f
         runOnMainSync {
-            check(button.isShown && button.width > 0 && button.height > 0)
+            val visible = Rect()
+            val rootOffset = Point()
+            check(button.isAttachedToWindow && button.isShown &&
+                button.getGlobalVisibleRect(visible, rootOffset) && !visible.isEmpty)
             button.getLocationOnScreen(location)
-            x = location[0] + button.width / 2f
-            y = location[1] + button.height / 2f
+            x = location[0] + visible.centerX() - rootOffset.x.toFloat()
+            y = location[1] + visible.centerY() - rootOffset.y.toFloat()
+            val tapWithin = x >= location[0] && x < location[0] + button.width &&
+                y >= location[1] && y < location[1] + button.height
+            check(tapWithin) { "Clipped native tap outside row bounds" }
+            android.util.Log.i("CaptionFixture", "tap=($x,$y) screenOrigin=${location.contentToString()}" +
+                " rootVisible=$visible rootOffset=$rootOffset attached=${button.isAttachedToWindow}")
         }
         val automation = checkNotNull(getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES))
         val now = SystemClock.uptimeMillis()
@@ -239,6 +290,7 @@ class CaptionFixtureInstrumentation : Instrumentation() {
             val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0)
             event.source = InputDevice.SOURCE_TOUCHSCREEN
             try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
+            if (action == MotionEvent.ACTION_DOWN) SystemClock.sleep(60)
         }
     }
 }
