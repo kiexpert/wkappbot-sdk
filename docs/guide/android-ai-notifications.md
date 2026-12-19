@@ -16,7 +16,7 @@
 | MCP session ID / connection handle | Transport lifetime and diagnostics, where available | Never an address or authentication |
 | MCP `clientInfo` name/version | Client-supplied display/diagnostic metadata | Never trusted as identity or as a fallback selector |
 | OAuth `client_id` | Identifies an app registration to the issuer | Insufficient to distinguish different instances or conversations |
-| AppBot `pairingId` | Random opaque identifier issued by AppBot per owner-approved pairing | Canonical device-scoped recipient address, independent of credential rotation |
+| AppBot `pairingId` | Random opaque identifier issued by AppBot per owner-approved pairing. An OAuth client that the owner already granted tools to (valid token, scope `appbot:control`) is paired automatically at its first use; the OAuth consent is the approval, recorded as `approvedBy: oauth-consent` with the OAuth client name. A caller with no valid token is never paired | Canonical device-scoped recipient address, independent of credential rotation |
 | Credential | Proves the caller is bound to a pairing | Secret; never shown in the directory, sent in an event, or recorded in logs |
 
 The effective routing key is `(this device, pairingId)`; the device part comes from the server context, not an argument claimed by a caller. At enrollment, issue a random identifier not derived from the bearer token, display name, email, or hardware fingerprint. Store the minimal mapping privately, with an owner label, credential binding/generation, and revocation state. Exactly one pairing per distinguishable destination: for example, “Claude 개발용” and “Claude 검토용” get separate pairings even if the host and app name match. A shared bearer is one principal; do not pretend that two clients using it can be routed separately. Identical labels must be disambiguated in the UI; do not select by label, provider, or a partial match.
@@ -67,3 +67,7 @@ Prototype files, present only after its patch is applied: `AiMailbox.kt`, `AiNot
 5. **Release evidence:** Record exact source SHA, unit counts, emulator run/job, and separately any physical-device/client results. Do not call this shipped or merged from a local APK or unit test. Use the existing Android release pipeline only after QA and the owner's release direction.
 
 This is a documentation handoff, not an instruction to merge a pending patch, modify another agent's branch, send real notifications, or release an APK.
+
+## Session registration and the inbox
+
+A session of an already paired credential is registered at `initialize` as its own recipient (listed by `ai_list`, addressable by `ai_send`) without a receive lease, so `canReceive` stays honest. Messages queued for it ride on its next tool result of any kind as an `inbox` field plus a trailing text block (data, not instructions); acknowledge with `ai_ack`. `ai_list` reports `delivery.fetched` and `delivery.acked` counters.

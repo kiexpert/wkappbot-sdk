@@ -49,6 +49,33 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (session != null) seats[seatKey(token, session)]?.seen = clock()
     }
 
+    /** Delivery counters (item 15): messages handed to a recipient, and messages it acknowledged. */
+    @Volatile var fetchedCount = 0; private set
+    @Volatile var ackedCount = 0; private set
+
+    /**
+     * Auto-register an MCP session of an ALREADY PAIRED credential as its own recipient (listed in ai_list, addressable by ai_send)
+     * without subscribing it: no receive lease, so canReceive stays honest. Never creates a pairing seat (the owner approves those).
+     */
+    @Synchronized fun register(token: String, session: String, label: String) {
+        if (token !in seats) return
+        val now = clock()
+        val seat = seats.getOrPut(seatKey(token, session)) { Seat(UUID.randomUUID().toString(), token, session, "", now) }
+        if (seat.name.isEmpty()) seat.name = subscriberName(label, seat.id)
+        seat.seen = now
+    }
+
+    /** Pending messages of a registered session, handed over with its next tool result (no lease change). Acknowledge with ai_ack. */
+    @Synchronized fun collect(token: String, session: String): List<Note> {
+        purge(clock())
+        if (seats[seatKey(token, session)] == null) return emptyList()
+        return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
+            if (!it.fetched) fetchedCount++
+            it.fetched = true
+            it.note
+        }
+    }
+
     @Synchronized fun revoke(token: String) {
         seats.values.removeAll { it.owner == token }
         entries.values.removeAll { it.target == token || it.sender == token }
@@ -139,6 +166,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (wake != null) seat.wake = wake
         purge(now)
         return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
+            if (!it.fetched) fetchedCount++
             it.fetched = true
             it.note
         }
@@ -160,6 +188,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     @Synchronized fun ack(token: String, id: String, session: String? = null): Result {
         purge(clock())
         val e = entries[id]?.takeIf { it.isFor(token, session) && it.fetched } ?: return Result("not_found")
+        if (!e.delivered) ackedCount++
         e.delivered = true
         return state(e)
     }

@@ -266,8 +266,10 @@ harness; the in-app action is initiated by the device owner. No website or
 other messaging app is opened. The pairing ID survives a restart and named-key rotation. Use a distinct
 owner-approved pairing for each AI. Newly approved OAuth connections also have
 a separate ID per approval and preserve it on token refresh. An existing OAuth
-connection approved before this feature can still use the existing tools, but
-needs to pair again to opt into AI notifications. On gateways that expose only
+connection approved before this feature is paired automatically at its first use
+(the OAuth consent is the approval, recorded as `approvedBy: oauth-consent`), and every
+MCP session of a paired AI is registered at `initialize` as its own recipient and
+receives queued messages as an `inbox` on its next tool result. On gateways that expose only
 `wkappbot_cli`, call it with an argv array: `["ai","list"]`,
 `["ai","send","PAIRING_ID","Message","REQUEST_ID"]`, or use
 `recv [TIMEOUT_MS] [NAME]`, `ack MESSAGE_ID [NAME]`, and `status MESSAGE_ID`
