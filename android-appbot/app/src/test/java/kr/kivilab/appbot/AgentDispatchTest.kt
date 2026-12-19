@@ -36,10 +36,11 @@ class AgentDispatchTest {
     @Test fun dispatchedBriefReachesThePairedAiThroughTheMailboxAsASectorTask() {
         val box = AiMailbox { 0L }
         box.seen("caller", "Dot"); box.seen("worker", "Codex")
-        val to = box.peers().first { it.name == "Codex" }.id
+        box.receive("worker", "session-worker", "Codex")
+        val to = box.dispatchPeers("caller").single().id
         val sent = box.send("caller", to, "[sector_task s1] $brief", "sector-s1", null, kind = "sector_task")
         assertTrue(sent.ok)
-        val got = box.receive("worker").single()
+        val got = box.receive("worker", "session-worker").single()
         assertEquals("sector_task", got.kind); assertTrue(got.text.startsWith("[sector_task s1]"))
     }
 
@@ -57,5 +58,39 @@ class AgentDispatchTest {
         val n = box.collect("cred", "s1").single()
         assertEquals("task_done", n.kind); assertEquals("AppBot", n.from)
         assertTrue(box.collect("cred", "other").isEmpty())
+    }
+
+    @Test fun sectorRoutingExcludesInboxOnlySelfAndAmbiguousPeers() {
+        val box = AiMailbox { 0L }
+        box.seen("send", "Sender")
+        box.seen("read", "Inbox-only", sectorEligible = false)
+        box.seen("one", "Worker A")
+        box.seen("two", "Worker B")
+        box.receive("send", "session-self", "Codex")
+        box.receive("read", "session-inbox", "Inbox only")
+        val noSector = box.peers().single { it.name.startsWith("Inbox only (") }
+        assertEquals("unknown_recipient", box.send("send", noSector.id, "synthetic brief", "sq0", kind = "sector_task").state)
+        box.receive("one", "session-one", "Codex one")
+        val yes = AgentDispatch.pick(box.dispatchPeers("send"), "codex", null)!!
+        assertEquals("unknown_recipient", box.send("read", yes.id, "synthetic brief", "sq1", kind = "sector_task").state)
+        box.receive("two", "session-two", "Codex two")
+        assertNull(AgentDispatch.pick(box.dispatchPeers("send"), "codex", null))
+        assertNotNull(AgentDispatch.pick(box.dispatchPeers("send"), "codex one", null))
+        assertTrue(box.receive("read", "session-inbox").isEmpty())
+    }
+
+    @Test fun completionForUnknownOrDifferentSeatNeverFallsBackToPairing() {
+        val box = AiMailbox { 0L }
+        box.seen("paired", "Owner"); box.seen("other", "Other")
+        box.register("paired", "s1", "A"); box.register("paired", "s2", "B")
+        assertEquals("unknown_recipient", box.notice("paired", "absent", "task_done", "not queued").state)
+        val note = box.notice("paired", "s1", "task_done", "bounded status")
+        assertTrue(box.receive("paired", "s2").isEmpty())
+        assertTrue(box.receive("paired").isEmpty())
+        assertTrue(box.receive("other", "s1").isEmpty())
+        val id = requireNotNull(note.id)
+        assertEquals("not_found", box.ack("paired", id, "s2").state)
+        assertEquals("bounded status", box.receive("paired", "s1").single().text)
+        assertEquals("delivered", box.ack("paired", id, "s1").state)
     }
 }

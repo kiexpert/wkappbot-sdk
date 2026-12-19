@@ -45,9 +45,9 @@ internal object AgentDispatch {
         if (skillRead.findAll(brief).count() >= MIN_SKILL_READS) null
         else "brief_guard: the brief must include at least $MIN_SKILL_READS `wkappbot skill read <id>` lines (the sector reads them first); nothing was sent."
 
-    /** The first peer whose name contains [model], never the caller itself. */
+    /** Resolve one subscribed match. Ambiguous display names never receive the brief. */
     fun pick(peers: List<AiMailbox.Peer>, model: String, selfId: String?): AiMailbox.Peer? =
-        peers.firstOrNull { it.id != selfId && it.name.contains(model, ignoreCase = true) }
+        peers.filter { it.listening && it.id != selfId && it.name.contains(model, ignoreCase = true) }.singleOrNull()
 
     /** Reads --file only from the app's own files folder (no path can leave it). */
     fun fileReader(filesDir: File): (String) -> String? = { name ->

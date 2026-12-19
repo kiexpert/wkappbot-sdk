@@ -33,4 +33,25 @@ class OAuthApprovalTest {
         a.cancelPending()
         assertNull(a.pending()); assertFalse(a.decide(pend.id, true)); assertNull(a.consume(pend.id))
     }
+
+    @Test fun inboxChoiceIsBoundToOnePhoneDecisionAndCannotBeRescoped() {
+        val approvals = OAuthApproval()
+        val p = approvals.request(mapOf("client_id" to "fixture"), "Fixture", "localhost")!!
+        org.junit.Assert.assertTrue(approvals.decide(p.id, true, true))
+        org.junit.Assert.assertFalse(approvals.decide(p.id, true, false))
+        org.junit.Assert.assertTrue(approvals.consume(p.id)!!.receiveInbox)
+        org.junit.Assert.assertNull(approvals.consume(p.id))
+        org.junit.Assert.assertEquals(1, approvals.consentEvents)
+    }
+    @Test fun noInboxWhenToolsOnlyOrDenied() {
+        val a = OAuthApproval()
+        val tools = a.request(mapOf("client_id" to "fixture-tools"), "Tool", "localhost")!!
+        org.junit.Assert.assertTrue(a.decide(tools.id, true))
+        org.junit.Assert.assertFalse(a.consume(tools.id)!!.receiveInbox)
+        val deny = a.request(mapOf("client_id" to "fixture-deny"), "Deny", "localhost")!!
+        org.junit.Assert.assertTrue(a.decide(deny.id, false, true))
+        org.junit.Assert.assertFalse(deny.receiveInbox)
+        org.junit.Assert.assertNull(a.consume(deny.id))
+    }
+
 }
