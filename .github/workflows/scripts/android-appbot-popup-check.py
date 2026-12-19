@@ -31,6 +31,16 @@ pages = {
     "/link": "<title>WK Link Child</title><p>LINK-CHILD-BODY</p>",
 }
 requested = set()
+served = set()
+FIXTURE_ROUTES = ("/root", "/sibling", "/script", "/link", "/unsolicited")
+FIXTURE_RESOURCES = (
+    "appbot_guide_tab", "appbot_sdk_tab", "appbot_sdk_page", "appbot_web_tab_2", "appbot_web_tab_3",
+)
+FIXTURE_LABELS = (
+    "OPEN-SCRIPT", "OPEN-LINK", "root-initial", "root-state-preserved", "unsolicited-attempt-finished",
+    "SCRIPT-CHILD-BODY", "LINK-CHILD-BODY", "SIBLING-BODY", "OPENER-ROOT", "NO-OPENER",
+    "연결된 창 1개", "연결된 창 2개", "연결된 창 닫기", "확인된 웹 주소 없음",
+)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -46,6 +56,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+        served.add(self.path)
 
     def log_message(self, *_):
         pass
@@ -87,19 +98,60 @@ def find(nodes, text=None, resource=None):
     return None
 
 
+def diagnostics(nodes, labels, resource, samples, dump_errors):
+    # Do not expose arbitrary UI text, package names, URLs, or error command output in CI logs.
+    # Expected labels are represented by index (including the runtime fixture origin).
+    return {
+        "samples": samples,
+        "dumpErrors": dump_errors,
+        "expectedLabelPresent": [find(nodes, text=value) is not None for value in labels],
+        "expectedResourcePresent": None if resource is None else find(nodes, resource=resource) is not None,
+        "knownLabels": {value: find(nodes, text=value) is not None for value in FIXTURE_LABELS},
+        "knownRows": {
+            value: {
+                "present": (row := find(nodes, resource=value)) is not None,
+                "selected": row is not None and row.get("selected") == "true",
+            }
+            for value in FIXTURE_RESOURCES
+        },
+        "containsWebView": any(node.get("class") == "android.webkit.WebView" for node in nodes),
+        "fixtureRequested": {route: route in requested for route in FIXTURE_ROUTES},
+        "fixtureServed": {route: route in served for route in FIXTURE_ROUTES},
+    }
+
+
+def app_focus():
+    try:
+        windows = adb("shell", "dumpsys", "window", "windows")
+    except (OSError, subprocess.SubprocessError):
+        return "unavailable"
+    focused = next((line for line in windows.splitlines() if "mCurrentFocus=" in line), None)
+    if not focused or focused.split("mCurrentFocus=", 1)[1].strip() == "null":
+        return "none"
+    if f"{PKG}/kr.kivilab.appbot.MainActivity" in focused or f"{PKG}/.MainActivity" in focused:
+        return "appbot_main"
+    return "other"
+
+
 def observe(*labels, resource=None):
     deadline = time.monotonic() + 30
+    nodes = []
+    samples = dump_errors = 0
     while time.monotonic() < deadline:
         try:
             nodes = hierarchy()
+            samples += 1
             if all(find(nodes, text=t) is not None for t in labels) and (
                 resource is None or find(nodes, resource=resource) is not None
             ):
                 return nodes
         except (subprocess.SubprocessError, ET.ParseError):
-            pass
+            dump_errors += 1
         time.sleep(0.4)
-    raise AssertionError(f"emulator UI did not show labels {labels} and resource {resource}")
+    state = diagnostics(nodes, labels, resource, samples, dump_errors)
+    state["focus"] = app_focus()
+    raise AssertionError("popup fixture UI did not reach expected state (booleans in assertion order): "
+                         + json.dumps(state, ensure_ascii=False, sort_keys=True))
 
 
 def tap(text=None, resource=None):
