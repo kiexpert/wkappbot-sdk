@@ -34,7 +34,7 @@ opener = urllib.request.build_opener(NoRedirect)
 checks = 0
 
 
-def req(path, method="GET", data=None, token=None):
+def req(path, method="GET", data=None, token=None, session=None):
     headers = {"Accept": "application/json, text/event-stream"}
     if data is not None:
         if isinstance(data, dict):
@@ -46,6 +46,8 @@ def req(path, method="GET", data=None, token=None):
             headers["Content-Type"] = "application/json"
     if token is not None:
         headers["Authorization"] = "Bearer " + token
+    if session is not None:
+        headers["Mcp-Session-Id"] = session
     request = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
     try:
         with opener.open(request, timeout=10) as response:
@@ -128,10 +130,10 @@ refresh = tokens["refresh_token"]
 check("PKCE code exchange", status == 200 and len(access) == 64 and len(refresh) == 64)
 check("authorization code replay denied", req("/token", "POST", token_params)[0] == 400)
 
-def mcp(token=None, method="tools/list", params=None):
+def mcp(token=None, method="tools/list", params=None, session=None):
     payload = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
                           "params": params or {}}).encode()
-    return req("/mcp", "POST", payload, token)
+    return req("/mcp", "POST", payload, token, session)
 
 
 def oauth_pairing_id(token):
@@ -167,6 +169,75 @@ check("MCP ping", status == 200 and json.loads(body)["result"] == {})
 check("GET /mcp correctly reports unsupported SSE", req("/mcp")[0] == 405)
 pairing_id = oauth_pairing_id(access)
 check("explicit OAuth enrollment has its own AI pairing address", pairing_id is not None)
+
+# Actual approved OAuth route, through request parsing and the Android mailbox, not a mocked token store.
+# Both OAuth sessions share one approved pairing; sender C is a separate emulator-local named pairing.
+def audit_session(label):
+    code, hdr, _ = mcp(access, "initialize", {
+        "protocolVersion": "2025-11-25", "capabilities": {},
+        "clientInfo": {"name": label, "version": "1"},
+    })
+    sid = next((v for k, v in hdr.items() if k.lower() == "mcp-session-id"), "")
+    check("verified OAuth notification session " + label, code == 200 and bool(re.fullmatch(r"[0-9a-f]{32}", sid)))
+    return sid
+
+def audit_call(token, session, name, args, expect_error=False):
+    status, _, body = mcp(token, "tools/call", {"name": name, "arguments": args}, session)
+    check("notification RPC accepted: " + name, status == 200 and "result" in json.loads(body))
+    result = json.loads(body)["result"]
+    check("expected notification result: " + name, (result.get("isError") is True) == expect_error)
+    return result
+
+def audit_data(token, session, name, args, expect_error=False):
+    return json.loads(audit_call(token, session, name, args, expect_error)["content"][0]["text"])
+
+def audit_recv(token, session):
+    received = audit_data(token, session, "ai_recv", {"timeoutMs": 0})
+    check("actual ai_recv returned message list", received.get("ok") is True and isinstance(received.get("messages"), list))
+    return received["messages"]
+
+sender = os.environ.pop("APPBOT_OAUTH_TEST_SENDER", "")
+check("separate emulator named pairing provided", bool(sender) and sender != access)
+label_a, label_b = "oauth-audit-A", "oauth-audit-B"
+session_a, session_b = audit_session(label_a), audit_session(label_b)
+check("different OAuth sessions", session_a != session_b)
+peers = audit_data(sender, None, "ai_list", {})["recipients"]
+destinations = [p for p in peers if p["name"].startswith(label_a + " (")]
+check("approved exact session visible without opting into a receive lease",
+      len(destinations) == 1 and destinations[0].get("canReceive") is False)
+dest_a = destinations[0]["recipientId"]
+
+def audit_send(suffix):
+    sent = audit_data(sender, None, "ai_send", {
+        "recipientId": dest_a, "requestId": "oauth-notification-ci-" + suffix, "text": "synthetic " + suffix,
+    })
+    check("synthetic isolated message queued", sent.get("ok") is True and sent.get("state") == "queued")
+    return sent["messageId"]
+
+def isolated(obj, mid):
+    return all(x.get("messageId") != mid for x in obj)
+
+msg = audit_send("poll")
+check("same-credential second session cannot fetch exact A note", isolated(audit_recv(access, session_b), msg))
+check("distinct approved pairing cannot fetch exact A note", isolated(audit_recv(sender, None), msg))
+check("A fetches its exact note via ai_recv",
+      [n["text"] for n in audit_recv(access, session_a) if n["messageId"] == msg] == ["synthetic poll"])
+check("same-credential second session cannot ACK A note",
+      audit_data(access, session_b, "ai_ack", {"messageId": msg}, True).get("error") == "not_found")
+check("A ACKs its exact received note",
+      audit_data(access, session_a, "ai_ack", {"messageId": msg}).get("state") == "delivered")
+
+pushed = audit_send("inbox")
+check("second session has no piggyback note",
+      isolated(audit_call(access, session_b, "core_status", {}).get("inbox", []), pushed))
+check("A collects exact note via ordinary tool result",
+      [n["text"] for n in audit_call(access, session_a, "core_status", {}).get("inbox", [])
+       if n["messageId"] == pushed] == ["synthetic inbox"])
+check("same canonical A seat can ACK piggyback note",
+      audit_data(access, session_a, "ai_ack", {"messageId": pushed}).get("state") == "delivered")
+check("ACKed notes do not return via ai_recv",
+      all(isolated(audit_recv(access, session_a), mid) for mid in (msg, pushed)))
+print("PASS: explicit OAuth inbox uses one verified seat for registration, ai_recv, piggyback and ACK; other seats isolated")
 
 status, _, body = mcp(access, "tools/call", {
     "name": "a11y_find", "arguments": {"query": "__appbot_oauth_probe_not_found__"}
