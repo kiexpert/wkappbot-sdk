@@ -1920,30 +1920,76 @@ echo "PASS: saf_read offset/length reads a whole 700 KB file in odd-sized chunks
 
 # Output budget (owner order): every read tool result is bounded by the core's output stage; keep terms survive, the cut is marked.
 BUD_SAF="$(mcp_tool saf_read '{"label":"documents","path":"saf-big.txt","budget":1000,"keep":["end"]}')"
-BUD_DEF="$(mcp_tool a11y_tree '{}')"
-BUD_TREE="$(mcp_tool a11y_tree '{"budget":1000}')"
-BUD_FULL="$(mcp_tool a11y_tree '{"budget":60000}')"
-SAF_BIG_JSON="$BUD_SAF" TREE_DEF_TEXT="$BUD_DEF" TREE_JSON="$BUD_TREE" TREE_FULL_JSON="$BUD_FULL" python3 - <<'PYBUD'
-import json, os
-def text(env):
-    # mcp_tool already unwrapped the JSON-RPC result's first text block.
-    return os.environ[env]
+# Select a controlled window in the emulator, but do NOT pass target arguments to a11y_tree:
+# those select the snapshot code path instead of this legacy tool + output budget contract.
+adb shell am start -W --display 0 -a android.settings.SETTINGS >/dev/null
+APPBOT_BUDGET_TOKEN="$TOKEN" APPBOT_BUDGET_URL="$URL" SAF_BIG_JSON="$BUD_SAF" python3 - <<'PYBUD'
+import json, os, re, time, urllib.request
+
+url = os.environ.pop("APPBOT_BUDGET_URL")
+token = os.environ.pop("APPBOT_BUDGET_TOKEN")
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url) and token
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+package = "com.android.settings"
+
+def read(rid, name, args):
+    body = json.dumps(dict(jsonrpc="2.0", id=rid, method="tools/call",
+        params=dict(name=name, arguments=args))).encode()
+    request = urllib.request.Request(url, body, {
+        "Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with client.open(request, timeout=15) as response:
+        envelope = json.load(response)
+    assert envelope.get("id") == rid and "result" in envelope, f"no MCP result: {rid}"
+    result = envelope["result"]
+    raw = result["content"][0]["text"]
+    # Do not log accessibility text when setup or sampling fails.
+    try:
+        tree = json.loads(raw)
+    except (ValueError, TypeError):
+        raise AssertionError(f"accessibility result is not JSON: {rid}") from None
+    return raw, tree, result.get("isError") is True
+
+def snapshot(rid):
+    _, observed, error = read(rid, "a11y_snapshot", dict(displayId=0, package=package))
+    if not error and isinstance(observed, dict) and observed.get("ok") is True and observed.get("package") == package:
+        wid = observed.get("windowId")
+        if type(wid) is int and wid >= 0:
+            return wid
+    return None
+
+for attempt in range(12):
+    window = snapshot("budget-ready-" + str(attempt))
+    if window is not None:
+        break
+    time.sleep(0.5)
+assert window is not None, "Settings fixture window did not become readable"
+
+def same_tree(rid, args):
+    raw, tree, error = read(rid, "a11y_tree", args)
+    assert not error and isinstance(tree, dict) and "error" not in tree, f"tree did not succeed: {rid}"
+    assert tree.get("packageName") == package and tree.get("windowId") == window, f"legacy tree sampled another window: {rid}"
+    assert type(tree.get("treeNodeCount")) is int and tree["treeNodeCount"] > 0, f"legacy tree was empty: {rid}"
+    return raw
+
+d = same_tree("budget-default", {})
+tree = same_tree("budget-1000", {"budget": 1000})
+full = same_tree("budget-full", {"budget": 60000})
+assert snapshot("budget-after") == window, "Settings fixture changed during tree reads"
+
 ALLOW = 240
-saf = text("SAF_BIG_JSON")
+saf = os.environ["SAF_BIG_JSON"]
 assert len(saf.encode()) <= 1000 + ALLOW, ("saf_read budget 1000 returned", len(saf.encode()))
 o = json.loads(saf)  # a JSON result stays JSON
 assert "_budget" in o and o["_budget"]["cut"]["strings"] >= 1, o
 assert "end" in o["text"], "keep term lost"
 assert o["preview"] is True and o["truncated"] is True and "nextOffset" not in o
-d = text("TREE_DEF_TEXT")
 assert len(d.encode()) <= 48000 + ALLOW, ("default tree budget 48000 not applied", len(d.encode()))
-tree = text("TREE_JSON")
 assert len(tree.encode()) <= 1000 + ALLOW, ("a11y_tree budget 1000 returned", len(tree.encode()))
-full = text("TREE_FULL_JSON")
 print("budget: saf_read %dB (limit 1000), a11y_tree default %dB (limit 48000), a11y_tree %dB (limit 1000) vs full %dB" % (len(saf.encode()), len(d.encode()), len(tree.encode()), len(full.encode())))
 assert len(full.encode()) >= len(tree.encode())
-if len(full.encode()) > 1000 + ALLOW:
-    assert "dropped" in tree or "_budget" in tree or "budget" in tree, "a11y_tree was cut without a marker"
+assert len(full.encode()) > 1000 + ALLOW, "Settings fixture was too small to test trimming"
+assert len(tree.encode()) < len(full.encode()), "a11y_tree budget did not reduce the tree"
+assert "dropped" in tree or "_budget" in tree or "budget" in tree, "a11y_tree was cut without a marker"
 PYBUD
 echo "PASS: read tools honour budget (1000, the 6000 default and the 48000 a11y_tree default), keep terms survive, a cut is marked and JSON stays JSON"
 PERM_OUT="$(mcp_tool perm_status '{}')"
