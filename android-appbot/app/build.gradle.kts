@@ -138,6 +138,8 @@ android {
 }
 
 dependencies {
+    // Isolated, hash-verified canary artifact. No production or default app dependency.
+    debugImplementation(files("silero-canary-deps/onnxruntime-android-1.23.2.aar"))
     // Play Billing: only the play build type links it (the direct build verifies a signed license key instead).
     "playImplementation"("com.android.billingclient:billing:7.0.0")
     testImplementation("junit:junit:4.13.2")

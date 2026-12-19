@@ -32,4 +32,6 @@
             android:name=".DebugNodeWriteFixtureActivity"
             android:exported="true" />
     </application>
+    <instrumentation android:name="kr.kivilab.appbot.SileroVadCanaryInstrumentation"
+        android:targetPackage="${applicationId}" />
 </manifest>

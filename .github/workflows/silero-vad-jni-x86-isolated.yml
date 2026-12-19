@@ -1,0 +1,65 @@
+name: Silero VAD Android JNI synthetic x86_64 canary
+on:
+  push:
+    branches: [dot/silero-vad-jni-x86-canary]
+permissions:
+  contents: read
+concurrency:
+  group: silero-vad-jni-synthetic-x86-only
+  cancel-in-progress: true
+jobs:
+  synthetic-x86:
+    name: Android API34 x86_64 / CPU / no microphone
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Pin and verify official model and Android AAR
+        working-directory: android-appbot/app
+        run: |
+          set -euo pipefail
+          mkdir -p silero-canary-deps src/debug/assets/silero_canary/v6.3
+          curl -fsSL --retry 2 --max-time 60 https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.23.2/onnxruntime-android-1.23.2.aar -o silero-canary-deps/onnxruntime-android-1.23.2.aar
+          curl -fsSL --retry 2 --max-time 60 https://raw.githubusercontent.com/snakers4/silero-vad/v6.3/src/silero_vad/data/silero_vad.onnx -o src/debug/assets/silero_canary/v6.3/silero_vad.onnx
+          echo '82048d1f462218adae4ba76477089ab0ba76093d84f733540066db1a8ba6b827  silero-canary-deps/onnxruntime-android-1.23.2.aar' | sha256sum -c -
+          echo 'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31  src/debug/assets/silero_canary/v6.3/silero_vad.onnx' | sha256sum -c -
+      - name: Assemble debug and check exact APK contents
+        working-directory: android-appbot
+        run: |
+          set -euo pipefail
+          gradle :app:assembleDebug --no-daemon
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:?missing Android SDK root}}
+          aapt=$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name aapt -type f | sort -V | tail -n 1)
+          test -x "$aapt"
+          perms=$("$aapt" dump permissions "$apk")
+          if grep -Fq 'android.permission.RECORD_AUDIO' <<<"$perms"; then exit 1; fi
+          manifest=$("$aapt" dump xmltree "$apk" AndroidManifest.xml)
+          grep -F 'kr.kivilab.appbot.SileroVadCanaryInstrumentation' <<<"$manifest"
+          entries=$(unzip -Z1 "$apk")
+          for f in assets/silero_canary/v6.3/silero_vad.onnx lib/x86_64/libonnxruntime.so lib/x86_64/libonnxruntime4j_jni.so; do
+            grep -Fx "$f" <<<"$entries"
+          done
+      - name: Enable KVM for disposable emulator runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run exact Android JNI canary with generated RAM fixture
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
+          disable-animations: true
+          script: bash android-appbot/qa/silero-jni-x86-canary.sh
