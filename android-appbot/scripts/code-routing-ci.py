@@ -36,7 +36,18 @@ def check(name, ok):
     total += 1; checks += bool(ok)
     print(("PASS: " if ok else "FAIL: ") + name, flush=True)
     if not ok:
+        diag()
         print("CODE ROUTING RESULT %d/%d" % (checks, total)); sys.exit(1)
+
+
+def diag():
+    # Failure evidence only (codes are redacted by the app): listener state, the app's routing log, the posted notifications.
+    try:
+        print("--- diag: enabled listeners ---"); print(adb("cmd", "notification", "list_listeners") or adb("settings", "get", "secure", "enabled_notification_listeners"))
+        print("--- diag: AppBotCode log ---"); print(subprocess.run(["adb", "logcat", "-d", "-s", "AppBotCode:I"], capture_output=True, text=True).stdout[-1500:])
+        print("--- diag: last task_status ---"); print(json.dumps(globals().get("st", {}))[:600])
+        print("--- diag: notifications ---"); print("\n".join(l for l in adb("dumpsys", "notification", "--noredact").splitlines() if "ci_code" in l or "pkg=" in l and "shell" in l)[:1500])
+    except Exception as e: print("diag failed:", e)
 
 
 def adb(*a): return subprocess.run(["adb", "shell", *a], capture_output=True, text=True).stdout
