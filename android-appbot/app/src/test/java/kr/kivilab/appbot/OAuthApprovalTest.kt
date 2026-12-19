@@ -27,4 +27,10 @@ class OAuthApprovalTest {
         assertEquals(OAuthApproval.State.EXPIRED, a.state(e.id)); assertFalse(a.decide(e.id, true)); assertNull(a.consume(e.id))
     }
     @Test fun anUnknownIdCannotApprove() { a.request(p, "A", "x"); assertFalse(a.decide("0".repeat(32), true)); assertEquals(0, a.consentEvents) }
+
+    @Test fun aCardCancelledByTheCodeRoadIsNoLongerPending() {
+        val pend = a.request(p, "A", "x")!!
+        a.cancelPending()
+        assertNull(a.pending()); assertFalse(a.decide(pend.id, true)); assertNull(a.consume(pend.id))
+    }
 }

@@ -30,6 +30,9 @@ class OAuthApproval(private val clock: () -> Long = System::currentTimeMillis) {
         return Pending(id, params, clientName.ifBlank { "AI" }.take(40), redirectHost, now + TTL_MS).also { current = it }
     }
 
+    /** The pairing-code road approved this connection another way: drop the open card. */
+    @Synchronized fun cancelPending() { current = null }
+
     @Synchronized fun pending(): Pending? = current?.takeIf { clock() < it.expiresAt && it.state == State.PENDING }
 
     @Synchronized fun decide(id: String, allow: Boolean): Boolean {

@@ -30,6 +30,12 @@ class OAuthConsentActivity : Activity() {
         Button(this).apply { text = "Allow"; setOnClickListener { decide(pend.id, true) }; page.addView(this) }
         Button(this).apply { text = "Deny"; setOnClickListener { decide(pend.id, false) }; page.addView(this) }
         setContentView(page)
+        // the card closes itself when its request is decided elsewhere (notification button, pairing code) or expires
+        val h = android.os.Handler(android.os.Looper.getMainLooper())
+        h.post(object : Runnable { override fun run() {
+            if (isFinishing) return
+            if (ChatGptOAuth.approval.pending()?.id != pend.id) finish() else h.postDelayed(this, 500)
+        } })
     }
 
     private fun decide(id: String, allow: Boolean) {

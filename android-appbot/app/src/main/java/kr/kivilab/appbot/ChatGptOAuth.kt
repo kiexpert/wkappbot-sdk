@@ -226,6 +226,8 @@ else{document.getElementById("s").textContent="This request was "+j.state+". Sta
                     "Content-Security-Policy" to "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'"))
             }
             if (!consumePairing(p["owner_code"].orEmpty())) return error(403, "owner_approval_required")
+            approval.cancelPending() // approved by code: no consent card may stay in front of the owner
+            ConsentLauncher.clear(ctx)
             return issueCode(ctx, p, base)
         }
         if (method == "GET" && path == "/authorize/status") {
