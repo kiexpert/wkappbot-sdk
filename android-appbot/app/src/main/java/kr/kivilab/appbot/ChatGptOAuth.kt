@@ -143,12 +143,13 @@ object ChatGptOAuth {
     }
 
     /** Mint the one-time authorization code for an approved request and answer with the redirect (302 + Location). */
-    private fun issueCode(ctx: Context, p: Map<String, String>, base: String): Reply {
+    private fun issueCode(ctx: Context, p: Map<String, String>, base: String, receiveInbox: Boolean = false): Reply {
         val code = hex(32)
         val codes = live(ctx, CODES)
         codes.put(JSONObject().put("hash", hash(code)).put("client_id", p["client_id"])
             .put("redirect_uri", p["redirect_uri"]).put("challenge", p["code_challenge"])
-            .put("pairing_id", AiPairing.newId())
+            .put(OAuthNotificationConsent.RECEIVE_INBOX, receiveInbox)
+            .apply { if (receiveInbox) put("pairing_id", AiPairing.newId()) }
             .put("resource", p["resource"]).put("expires", System.currentTimeMillis() + 120000L))
         put(ctx, CODES, codes)
         val redirect = p["redirect_uri"]!! + "?code=" + enc(code) +
@@ -218,7 +219,8 @@ else{document.getElementById("s").textContent="This request was "+j.state+". Sta
                 return Reply(200, """<!doctype html><html><head><meta charset="utf-8">
 <title>WKAppBot connection</title></head><body>
 <h2>Connect to this phone</h2>""" + waiting + """
-<details><summary>Use a pairing code instead</summary>
+<details><summary>Use a pairing code for tools only</summary>
+<p>This does not enable inbox messages or app wake.</p>
 <form method="post" action="/authorize">""" + inputs + """
 <label>One-time approval code <input name="owner_code" autocomplete="off" maxlength="24"></label>
 <button type="submit">Approve</button></form></details></body></html>""",
@@ -235,7 +237,7 @@ else{document.getElementById("s").textContent="This request was "+j.state+". Sta
             val st = approval.state(id)
             if (st == OAuthApproval.State.APPROVED) {
                 val pend = approval.consume(id) ?: return Reply(200, JSONObject().put("state", "approved").toString(), "application/json", mapOf("Cache-Control" to "no-store"))
-                val r = issueCode(ctx, pend.params, base)
+                val r = issueCode(ctx, pend.params, base, pend.receiveInbox)
                 return Reply(200, JSONObject().put("state", "approved").put("redirect", r.headers["Location"].orEmpty()).toString(),
                     "application/json", mapOf("Cache-Control" to "no-store"))
             }
@@ -296,6 +298,8 @@ else{document.getElementById("s").textContent="This request was "+j.state+". Sta
                 tokens.put(withAccess(JSONObject().put("client_id", id).put("refresh_hash", hash(refreshOut))
                     .put("resource", resource).put("expires", REFRESH_NEVER)
                     .put("pairing_id", matched.optString("pairing_id"))
+                    .apply { if (matched.has(OAuthNotificationConsent.RECEIVE_INBOX))
+                        put(OAuthNotificationConsent.RECEIVE_INBOX, matched.optBoolean(OAuthNotificationConsent.RECEIVE_INBOX)) }
                     .put("pairing_label", if (matched.optString("redirect_uri").startsWith("https://claude")) "Claude" else "ChatGPT"),
                     hash(access), issuedAt + ACCESS_MS))
                 put(ctx, TOKENS, tokens)
@@ -314,48 +318,19 @@ else{document.getElementById("s").textContent="This request was "+j.state+". Sta
     @Synchronized internal fun <T> withPairing(ctx: Context, token: String, base: String, block: (AiPairing) -> T): T? =
         observePairing(ctx, token, base, false, block)
 
-    /**
-     * A client the owner already granted tools to (valid access token, scope appbot:control, minted after the owner's OAuth consent)
-     * gets its pairing here, at its first use, so ai_recv and the inbox work with no second step. The OAuth consent IS the approval:
-     * recorded as approvedBy "oauth-consent" with the OAuth client name. A token that is not valid never gets one.
-     */
-    @Synchronized private fun adoptPairing(ctx: Context, token: String, base: String): JSONObject? {
-        if (!Regex("^[0-9a-f]{64}$").matches(token)) return null
-        val given = hash(token)
-        val tokens = live(ctx, TOKENS)
-        for (i in 0 until tokens.length()) {
-            val t = tokens.optJSONObject(i) ?: continue
-            if (!resourceAllowed(t.optString("resource"), base) || !holdsAccess(t, given)) continue
-            if (!OAuthAutoPair.adopt(t, client(ctx, t.optString("client_id"))?.optString("client_name"))) return t
-            put(ctx, TOKENS, tokens)
-            return t
-        }
-        return null
-    }
-
-    private fun holdsAccess(t: JSONObject, given: String): Boolean {
-        if (t.optLong("access_expires") > now() && eq(given, t.optString("access_hash"))) return true
-        val list = t.optJSONArray("accesses") ?: return false
-        for (j in 0 until list.length()) {
-            val a = list.optJSONObject(j) ?: continue
-            if (a.optLong("exp") > now() && eq(given, a.optString("h"))) return true
-        }
-        return false
-    }
-
     @Synchronized internal fun <T> observePairing(
         ctx: Context, token: String, base: String, toolCall: Boolean, block: (AiPairing) -> T,
     ): T? {
-        val entry = accessEntry(ctx, token, base)?.let { if (it.optString("pairing_id").let(AiPairing::validId)) it else adoptPairing(ctx, token, base) ?: it }
-            ?: return null
-        val pairingId = entry.optString("pairing_id").takeIf(AiPairing::validId)
+        val entry = accessEntry(ctx, token, base) ?: return null
+        val pairingId = OAuthNotificationConsent.explicitPairingId(entry)
         if (toolCall) {
             // Stable across MCP sessions and access refresh; never retain or return a bearer.
             entry.optString("refresh_hash").takeIf { it.isNotBlank() }?.let {
                 unpairedPresence.record(hash("presence:$it"), pairingId != null)
             }
         }
-        return pairingId?.let { block(AiPairing(it, entry.optString("pairing_label").ifBlank { "연결된 AI" })) }
+        return pairingId?.let { block(AiPairing(it, entry.optString("pairing_label").ifBlank { "연결된 AI" },
+            allowWake = OAuthNotificationConsent.mayWake(entry), inboxOnly = entry.has(OAuthNotificationConsent.RECEIVE_INBOX))) }
     }
 
     internal fun unpairedActivity() = unpairedPresence.snapshot()
