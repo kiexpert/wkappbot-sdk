@@ -1018,9 +1018,13 @@ printf '%s' "$FIXTURE_WM" | grep -Eq "mDisplayId=${SKIP_DISPLAY}([[:space:]]|$)"
 printf '%s' "$FIXTURE_WM" | grep -q 'mHasSurface=true'
 # A real (non-overlay) secondary display keeps the focus it got when its activity started, and a touch did not move it (run 50498243331,
 # mTopFocusedDisplayId=3). A FRESH launch on display 0 does: stop Settings so `am start` creates a new task instead of fronting an old one.
-adb shell am force-stop com.android.settings
-adb shell am start -W -f 0x10008000 --display 0 -a android.settings.SETTINGS >/dev/null
-for _ in $(seq 1 10); do adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' && break; sleep 0.5; done
+for attempt in 1 2 3; do
+  adb shell am force-stop com.android.settings
+  adb shell am start -W -f 0x10008000 --display 0 -a android.settings.SETTINGS >/dev/null
+  for _ in $(seq 1 8); do adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' && break 2; sleep 0.5; done
+  echo "display 0 did not take the top focus on attempt $attempt; retrying"
+  adb shell input -d 0 keyevent KEYCODE_WAKEUP
+done
 WINDOW_DUMP="$(adb shell dumpsys window)"
 grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
 # Same precedent as the read-only inventory step above ("some emulator images present the overlay to WindowManager but not
