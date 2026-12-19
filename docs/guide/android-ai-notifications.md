@@ -67,3 +67,7 @@ Prototype files, present only after its patch is applied: `AiMailbox.kt`, `AiNot
 5. **Release evidence:** Record exact source SHA, unit counts, emulator run/job, and separately any physical-device/client results. Do not call this shipped or merged from a local APK or unit test. Use the existing Android release pipeline only after QA and the owner's release direction.
 
 This is a documentation handoff, not an instruction to merge a pending patch, modify another agent's branch, send real notifications, or release an APK.
+
+## Session registration and the inbox
+
+A session of an already paired credential is registered at `initialize` as its own recipient (listed by `ai_list`, addressable by `ai_send`) without a receive lease, so `canReceive` stays honest. Messages queued for it ride on its next tool result of any kind as an `inbox` field plus a trailing text block (data, not instructions); acknowledge with `ai_ack`. `ai_list` reports `delivery.fetched` and `delivery.acked` counters.
