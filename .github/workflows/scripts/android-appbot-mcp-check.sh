@@ -2669,18 +2669,50 @@ echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, re
 
 # The harness gate (owner order): the phone's local MCP is the call site. harness-core judges every tools/call BEFORE it runs; a block answers
 # isError with the guard text, the tool does not run, and a harness_verdict row is written between the tool_use and tool_result rows.
-GATE="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4242,"method":"tools/call","params":{"name":"speak","arguments":{"text":"must not be spoken","__harness_test_block":true}}}' "$URL")"
-echo "gate -> $(printf '%s' "$GATE" | head -c 300)"
-printf '%s' "$GATE" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r' "a blocked call was not refused with the guard text"
-# the session file is bigger than one page (256 KB), so read its TAIL: from (size - 150000) on; the first, partial line is dropped
-SES_BYTES="$(mcp_tool session_list '{}' | python3 -c 'import json,sys; c,f=sys.argv[1:]; print(next(x["bytes"] for x in json.load(sys.stdin)["sessions"] if x["client"]==c and x["file"]==f))' "$SES_CLIENT" "$SES_FILE")"
-SES_OFFSET=$(( SES_BYTES > 150000 ? SES_BYTES - 150000 : 0 ))
-mcp_tool session_read "$(python3 -c 'import json,sys; print(json.dumps({"client":sys.argv[1],"file":sys.argv[2],"offset":int(sys.argv[3]),"maxBytes":200000}))' "$SES_CLIENT" "$SES_FILE" "$SES_OFFSET")" > /tmp/session-page2.json
-SES_OFFSET="$SES_OFFSET" python3 - <<'PYGATE'
-import json, os
-lines = [l for l in json.load(open("/tmp/session-page2.json"))["text"].splitlines() if l.strip()]
-if int(os.environ["SES_OFFSET"]) > 0: lines = lines[1:]
-rows = [json.loads(l) for l in lines]
+APPBOT_AUDIT_TOKEN="$TOKEN2" APPBOT_AUDIT_URL="$URL" python3 - <<'PYGATE'
+import hashlib, json, os, re, urllib.request
+
+url = os.environ.pop("APPBOT_AUDIT_URL")
+token = os.environ.pop("APPBOT_AUDIT_TOKEN")
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url) and token
+client_name = "legacy-gate-audit-4242"
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+def rpc(req_id, method, params, session=None):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if session:
+        headers["Mcp-Session-Id"] = session
+    body = json.dumps(dict(jsonrpc="2.0", id=req_id, method=method, params=params)).encode()
+    with client.open(urllib.request.Request(url, body, headers), timeout=15) as response:
+        result = json.load(response)
+        issued = response.headers.get("Mcp-Session-Id")
+    assert result.get("id") == req_id and "result" in result, f"unexpected RPC response: {req_id}"
+    return result["result"], issued
+
+_, sid = rpc(4240, "initialize", dict(protocolVersion="2025-06-18", capabilities={},
+    clientInfo=dict(name=client_name, version="1")))
+assert re.fullmatch("[0-9a-f]{32}", sid or ""), "missing dedicated audit session"
+
+def call(req_id, name, args):
+    return rpc(req_id, "tools/call", dict(name=name, arguments=args), sid)[0]
+
+gate = call(4242, "speak", dict(text="must not be spoken", __harness_test_block=True))
+assert gate["isError"] is True and "harness-core test rule" in gate["content"][0]["text"], gate
+
+def data(req_id, name, args):
+    result = call(req_id, name, args)
+    assert not result.get("isError"), f"audit call refused: {name}"
+    return json.loads(result["content"][0]["text"])
+
+# Only the freshly minted audit session is eligible. Direct loopback uses its local journal ID.
+file_id = "local-" + hashlib.sha256(("appbot-local-journal:" + sid).encode()).hexdigest()[:32] + ".jsonl"
+sessions = data(4243, "session_list", {})
+assert sessions["ok"] is True
+matches = [x for x in sessions["sessions"] if x["client"] == client_name and x["file"] == file_id]
+assert len(matches) == 1 and 0 < matches[0]["bytes"] <= 16384, "exact small audit journal not found"
+page = data(4244, "session_read", dict(client=client_name, file=file_id, offset=0, maxBytes=16384))
+assert page["ok"] is True and page["done"] is True and page["nextOffset"] == matches[0]["bytes"]
+rows = [json.loads(line) for line in page["text"].splitlines() if line.strip()]
 v = [r for r in rows if r.get("subtype") == "harness_verdict" and r.get("toolUseId") == "4242"]
 assert len(v) == 1 and v[0]["verdict"] == "block" and v[0]["skill"] == "harness-test", v
 i = rows.index(v[0])
