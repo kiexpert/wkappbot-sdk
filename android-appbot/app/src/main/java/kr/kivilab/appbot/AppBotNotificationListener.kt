@@ -9,10 +9,14 @@ import android.service.notification.StatusBarNotification
  * A matched notification is dismissed so the owner never sees or types the code; nothing is logged but its redacted form.
  */
 class AppBotNotificationListener : NotificationListenerService() {
+    override fun onListenerConnected() { android.util.Log.i("AppBotCode", "listener connected") }
+
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val text = (extras.getCharSequence("android.bigText") ?: extras.getCharSequence("android.text"))?.toString().orEmpty()
+        // Never the text: only the package, whether a code shape was seen and the pending-flow count.
+        android.util.Log.i("AppBotCode", "posted from ${sbn.packageName}: code_shape=${PendingCodeFlows.extractCode("$title $text") != null} pending=${CodeRouting.flows(applicationContext).pending()}")
         val flow = CodeRouting.flows(applicationContext).offer(PendingCodeFlows.Notice(sbn.packageName.orEmpty(), title, text)) ?: return
         android.util.Log.i("AppBotCode", "routed a code for flow ${flow.id} (${flow.service}) from ${sbn.packageName}: ${PendingCodeFlows.redacted(flow.code)}")
         runCatching { cancelNotification(sbn.key) }

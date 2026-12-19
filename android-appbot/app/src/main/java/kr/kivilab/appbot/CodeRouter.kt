@@ -30,6 +30,8 @@ class PendingCodeFlows(private val clock: () -> Long = System::currentTimeMillis
         return Flow(UUID.randomUUID().toString().take(8), owner, svc, clock() + ttlMs.coerceIn(1_000, WINDOW_MS)).also { flows[it.id] = it }
     }
 
+    @Synchronized fun pending(): Int { purge(); return flows.size }
+
     @Synchronized fun cancel(flow: Flow) { flows.remove(flow.id) }
 
     /** Offers one notification. Returns the matched flow (its code is set and its waiter woken) or null when nothing was waiting for it. */

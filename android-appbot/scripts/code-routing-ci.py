@@ -43,7 +43,7 @@ def check(name, ok):
 def diag():
     # Failure evidence only (codes are redacted by the app): listener state, the app's routing log, the posted notifications.
     try:
-        print("--- diag: enabled listeners ---"); print(adb("cmd", "notification", "list_listeners") or adb("settings", "get", "secure", "enabled_notification_listeners"))
+        print("--- diag: enabled listeners ---"); print(adb("settings", "get", "secure", "enabled_notification_listeners") + "\n".join(l for l in adb("dumpsys", "notification").splitlines() if "isten" in l)[:1200])
         print("--- diag: AppBotCode log ---"); print(subprocess.run(["adb", "logcat", "-d", "-s", "AppBotCode:I"], capture_output=True, text=True).stdout[-1500:])
         print("--- diag: last task_status ---"); print(json.dumps(globals().get("st", {}))[:600])
         print("--- diag: notifications ---"); print("\n".join(l for l in adb("dumpsys", "notification", "--noredact").splitlines() if "ci_code" in l or "pkg=" in l and "shell" in l)[:1500])
