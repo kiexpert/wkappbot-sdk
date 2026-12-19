@@ -71,6 +71,11 @@ class DebugSkipAdFixtureActivity : Activity() {
             setBackgroundColor(Color.BLACK)
             addView(overlays)
         }
+        // no_focus: the fixture window never takes focus. Its own relayouts (the late button, the "Done" text) otherwise let the window
+        // manager hand the TOP focus to this display (focus-trace on CI run 50506833775: display 0 -> 3 within the 74 ms show->press
+        // window), which says nothing about the press. The press itself performs ACTION_CLICK only, never a focus action.
+        if (intent.getBooleanExtra("no_focus", false))
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
         setContentView(player)
         // delay_ms: show the button late, so a test can first move focus to another window and prove
         // the press still lands in this unfocused one (DeX / split / freeform).

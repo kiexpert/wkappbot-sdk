@@ -1009,7 +1009,7 @@ print(max((int(x) for x in re.findall(r"mDisplayId=(\d+)", sys.stdin.read())), d
 [ "$SKIP_DISPLAY" -gt 0 ]
 adb shell am force-stop com.android.settings
 adb shell am start -W -f 0x18008000 --display "$SKIP_DISPLAY" --windowingMode 5 \
-  -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 10000
+  -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 10000 --ez no_focus true
 FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
   /Window #[0-9]+ Window/ { fixture = ($0 ~ /DebugSkipAdFixtureActivity/) }
   fixture && (/mDisplayId|mHasSurface/) { print }
