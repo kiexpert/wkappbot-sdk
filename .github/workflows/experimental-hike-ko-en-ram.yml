@@ -1,4 +1,4 @@
-name: Experimental Korean-English RAM-only SenseVoice
+name: Experimental Korean-English RAM-only vocabulary A-B
 on:
   push:
     branches: [dot/hike-ko-en-ram-proof-1219]
@@ -21,7 +21,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m venv "$RUNNER_TEMP/asr-proof-env"
-          "$RUNNER_TEMP/asr-proof-env/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary=:all: "sherpa-onnx==2.0.3" "numpy==2.2.6" "huggingface_hub==0.34.4"
+          "$RUNNER_TEMP/asr-proof-env/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary=:all: "faster-whisper==1.2.1" "ctranslate2==4.6.0" "numpy==2.2.6" "huggingface_hub==0.34.4"
           "$RUNNER_TEMP/asr-proof-env/bin/python" -B - <<'PY'
           import gc, hashlib, io, json, os, re, statistics, time, unicodedata, urllib.parse, urllib.request, wave
           from collections import Counter
@@ -124,6 +124,81 @@ jobs:
                   del model
                   gc.collect()
           if __name__ == "__main__":
+              try:
+                  main()
+              except Exception as exc:
+                  raise SystemExit("Benchmark aborted ("+type(exc).__name__+"); no transcript published.") from None
+          PY          # Disjoint holdout: first two distinctly matched positive technical word/phrase clips
+          # and first no-term clips in technical/travel categories, across the first 300 rows.
+          cases = [[0,"positive","phrase","software development","7a5c70c9-9792-4871-968d-8b58a7e807d8","fc527c9af1af4c24dbd4f37b388badfbcd20888e374e4154b55ac93297927111","a664e0f25b192b798ac5d37f99e906f38e8a0a614682e88ff7f663af56a042c1",116160,["api"]],[200,"positive","phrase","software development","6228cf6e-8eaf-4396-bcf5-ffb3f1da6bb2","3704614e4c46a61d62439cba195ea638fce052520a23f17e58db609510c787e8","f5031df452288d57af6296361fb180216d46645e08a75cafcd5e76ac1fcc9cce",143040,["ci"]],[200,"positive","word","software development","9d5ef02f-398f-4c6d-aca2-a71878424b28","c598ab6ac7f05215ce274357f381f981efdfd571143d6fcd8e12723ea98e00ee","bd20e52a1ef45bccbabf75d738eb00dba25736bb85c89ebd0dcb50ffc4d49ed8",129600,["api"]],[0,"negative","phrase","software development","48a360f2-2924-488a-8866-6b649cf7d997","857e99fcda318aa8acc0a89425ad75981940017dd760bacbe3d2ab8836cf8879","c316b7db2e4875417ef525cb30cd1c4bcddd4b46153503dee03e4579f66a91f1",118080,[]],[0,"negative","word","travel and culture","0e51d048-f871-4c5c-bbaa-cef39019e6e5","8b9b09b0bc6cba2917b7dd16af050c0e6d5ecaac6ab3c580736a070c7c3545ff","4d9cb38e098a6f732bbb36408b5adc66919324cf06da702e4f5b3d9b275e4681",121920,[]]]
+          predeclared = "SDK API CI PR Android Kotlin GitHub OAuth Docker Kubernetes Git React SQL HTTP JSON JWT TCP TLS CPU GPU".split()
+          terms = set(x.lower() for x in predeclared)
+          hotwords = ", ".join(predeclared)
+          def digest(b):
+              return hashlib.sha256(b).hexdigest()
+          def new_stats():
+              return {"clips": 0, "ref_tokens": 0, "mixed_edits": 0, "true_domain_exact": 0, "true_domain_count": 0, "extra_domain_terms": 0, "english_exact": 0, "english_count": 0}
+          def count_terms(ts):
+              return Counter(x for x in ts if x in terms)
+          def domain_stats(ref,hyp):
+              expected, observed = count_terms(ref), count_terms(hyp)
+              return sum((expected & observed).values()), sum(expected.values()), sum((observed - expected).values())
+          def main():
+              ensure(domain_stats(["api", "api"], ["api", "sdk", "sdk"]) == (1, 2, 2), "bad metric")
+              ensure(domain_stats(["회의"], ["ci"]) == (0, 0, 1), "bad false insertion metric")
+              paths="?dataset=thetaone-ai%2FHiKE&config=default&split=test"
+              docs = {}
+              for offset in sorted(set(x[0] for x in cases)):
+                  path = "first-rows"+paths if offset == 0 else "rows"+paths+"&offset="+str(offset)+"&length=100"
+                  docs[offset] = {x["row"]["sample_id"]:x["row"] for x in json.loads(bounded_public_get("https://"+dataset_host+"/"+path, 6_000_000))["rows"]}
+              fixtures=[]
+              verified=set()
+              for offset, group, level, category, sample_id, ref_digest, audio_digest, frames, expected_terms in cases:
+                  ensure(sample_id not in verified and sample_id.split("-")[0] not in {"444f370a","24bcd29a","c17e3991","3702362b"},"not held out")
+                  verified.add(sample_id)
+                  row=docs[offset][sample_id]
+                  ensure(row["cs_level"]==level and row["category"]==category and digest(row["text"].encode())==ref_digest,"held-out metadata changed")
+                  raw=bounded_public_get(row["audio"][0]["src"],1_500_000)
+                  ensure(digest(raw)==audio_digest,"held-out sample changed")
+                  with wave.open(io.BytesIO(raw),"rb") as wav:
+                      ensure((wav.getnchannels(),wav.getframerate(),wav.getsampwidth(),wav.getnframes())==(1,16000,2,frames),"unexpected WAV format")
+                      samples=np.frombuffer(wav.readframes(frames),dtype="<i2").astype(np.float32)/32768
+                  ref=tokens(row["text"])
+                  ensure(any(x.isascii() and x.isalpha() for x in ref) and any("가"<=x<="힣" for x in ref),"not mixed")
+                  expected=Counter(expected_terms)
+                  ensure(count_terms(ref)==expected and bool(expected)==(group=="positive"),"unexpected lexicon occurrence")
+                  fixtures.append((group, ref, samples))
+              ensure(len(fixtures)==5 and len(set(x for case in cases for x in case[-1]))>=2,"vocabulary evaluation underpowered")
+              path=snapshot_download("Systran/faster-whisper-small",revision="536b0662742c02347bc0e980a01041f333bce120",cache_dir=str(Path(os.environ["RUNNER_TEMP"])/"appbot-hike-weights"),allow_patterns=["model.bin","config.json","tokenizer.json","vocabulary.txt","preprocessor_config.json"])
+              model=WhisperModel(path,device="cpu",compute_type="int8",cpu_threads=2,local_files_only=True)
+              stats={condition:{group:new_stats() for group in ("all","positive","negative")} for condition in ("baseline","fixed_hotwords")}
+              timings={condition:[] for condition in stats}
+              paired=[]
+              for i, (group,ref,sample) in enumerate(fixtures):
+                  results={}
+                  order=("baseline","fixed_hotwords") if i%2==0 else ("fixed_hotwords","baseline")
+                  for condition in order:
+                      start=time.perf_counter()
+                      hint=hotwords if condition=="fixed_hotwords" else None
+                      segments,_=model.transcribe(sample,language=None,task="transcribe",beam_size=5,condition_on_previous_text=False,vad_filter=False,hotwords=hint,prefix=None)
+                      hyp=tokens(" ".join(s.text for s in segments))
+                      timings[condition].append(round((time.perf_counter()-start)*1000))
+                      hit,total,extra=domain_stats(ref,hyp)
+                      edits=distance(ref,hyp)
+                      ref_en=Counter(x for x in ref if x.isascii() and x.isalpha())
+                      en_ok=sum((ref_en & Counter(hyp)).values())
+                      results[condition]=(hit,extra,edits)
+                      for g in ("all",group):
+                          s=stats[condition][g]
+                          for k,n in {"clips":1,"ref_tokens":len(ref),"mixed_edits":edits,"true_domain_exact":hit,"true_domain_count":total,"extra_domain_terms":extra,"english_exact":en_ok,"english_count":sum(ref_en.values())}.items():
+                              s[k]+=n
+                  paired.append(tuple(x-y for x,y in zip(results["fixed_hotwords"],results["baseline"])))
+              for condition, groups in stats.items():
+                  for s in groups.values():
+                      s["mixed_error_rate_pct"]=round(100*s["mixed_edits"]/s["ref_tokens"],2)
+                  print(json.dumps({"model":"whisper-small","condition":condition,"duration_s":sum(len(samples) for _,_,samples in fixtures)/16000,"compute_type":"cpu-int8","first_cpu_ms":timings[condition][0],"median_cpu_ms":statistics.median(timings[condition]),"groups":groups,"raw_audio_files":0,"model_api_calls":0}),flush=True)
+              print(json.dumps({"paired_clips":len(paired),"true_domain_recall_improved":sum(x[0]>0 for x in paired),"true_domain_recall_worsened":sum(x[0]<0 for x in paired),"extra_domain_terms_increased":sum(x[1]>0 for x in paired),"mixed_edits_worsened":sum(x[2]>0 for x in paired)}),flush=True)
+          if __name__=="__main__":
               try:
                   main()
               except Exception as exc:
