@@ -8,6 +8,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { WK_LIMIT = WK_GIT_TEXT_LIMIT, WK_PATH = 1024, WK_SEGMENT = 255 };
@@ -176,6 +177,33 @@ end:
     free(output);
     return result;
 }
+/* A SIGKILL mid-commit leaves `<gitdir>/<ref>.lock` (or index.lock) behind and libgit2 never removes it, so every later commit failed with
+ * GIT_ELOCKED (CI: the Owner Git host stress, rounds after a kill). But a live writer on a slow phone can hold a lock for seconds (a large
+ * index write, an fsync), and removing a live lock corrupts the repository. So a lock is declared dead only when BOTH hold: it is older than
+ * WK_LOCK_DEAD_AGE_SEC, and two looks at least WK_LOCK_LOOK_GAP_SEC apart saw the same mtime and size (nobody is writing to it). Until then we
+ * only wait. [relative] is the path under the git dir. */
+enum { WK_LOCK_DEAD_AGE_SEC = 10, WK_LOCK_LOOK_GAP_SEC = 2, WK_LOCK_WAIT_SEC = 16 };
+struct lock_watch { int seen; time_t looked_at; time_t mtime; off_t size; };
+static int lock_is_dead(git_repository *repo, const char *relative, struct lock_watch *w)
+{
+    char path[1536];
+    struct stat st;
+    if (snprintf(path, sizeof(path), "%s%s.lock", git_repository_path(repo), relative) >= (int)sizeof(path)) return 0;
+    if (lstat(path, &st) || !S_ISREG(st.st_mode)) { w->seen = 0; return 0; }
+    time_t now = time(NULL);
+    if (difftime(now, st.st_mtime) < WK_LOCK_DEAD_AGE_SEC) { w->seen = 0; return 0; }
+    if (!w->seen || w->mtime != st.st_mtime || w->size != st.st_size) {
+        w->seen = 1; w->looked_at = now; w->mtime = st.st_mtime; w->size = st.st_size;
+        return 0;
+    }
+    if (difftime(now, w->looked_at) < WK_LOCK_LOOK_GAP_SEC) return 0;
+    return unlink(path) == 0;
+}
+static void wait_for_lock(void)
+{
+    struct timespec pause = { 0, 200 * 1000 * 1000 };
+    nanosleep(&pause, NULL);
+}
 static int commit_selected(git_repository *repo, const git_reference *head, const char *file, const char *message,
                            char *out, size_t out_size)
 {
@@ -214,13 +242,29 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
     if (git_commit_create(&commit_id, repo, NULL, author, author, NULL, message, new_tree, 1, parents)) goto end;
     /* Atomic expected-tip compare-and-swap; never rewrite a different checkout branch. */
     git_reference *updated = NULL;
-    if (git_reference_create_matching(&updated, repo, git_reference_name(head), &commit_id, 1, oid, "AppBot test commit"))
-        goto end;
+    int ref_rc = 0;
+    struct lock_watch ref_watch = {0};
+    for (time_t start = time(NULL); ; ) {
+        ref_rc = git_reference_create_matching(&updated, repo, git_reference_name(head), &commit_id, 1, oid, "AppBot test commit");
+        if (ref_rc != GIT_ELOCKED || difftime(time(NULL), start) >= WK_LOCK_WAIT_SEC) break;
+        lock_is_dead(repo, git_reference_name(head), &ref_watch);
+        wait_for_lock();
+    }
+    if (ref_rc) goto end;
     git_reference_free(updated);
     /* The commit was built from an in-memory index, so the checkout's own index still describes the OLD tip: `git status` would list the file just
      * committed as untracked and every earlier committed file as a staged deletion. Bring the on-disk index to the new tree (only the committed state;
      * the worktree is untouched, so uncommitted files stay uncommitted). */
-    if (git_repository_index(&disk, repo) || git_index_read_tree(disk, new_tree) || git_index_write(disk)) goto end;
+    if (git_repository_index(&disk, repo) || git_index_read_tree(disk, new_tree)) goto end;
+    int index_rc = 0;
+    struct lock_watch index_watch = {0};
+    for (time_t start = time(NULL); ; ) {
+        index_rc = git_index_write(disk);
+        if (index_rc != GIT_ELOCKED || difftime(time(NULL), start) >= WK_LOCK_WAIT_SEC) break;
+        lock_is_dead(repo, "index", &index_watch);
+        wait_for_lock();
+    }
+    if (index_rc) goto end;
     rc = git_oid_tostr(out, out_size, &commit_id) ? WK_GIT_OK : WK_GIT_INTERNAL;
 end:
     free(data);
