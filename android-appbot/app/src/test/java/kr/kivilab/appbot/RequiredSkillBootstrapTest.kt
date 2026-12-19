@@ -55,11 +55,13 @@ class RequiredSkillBootstrapTest {
         assertEquals("required_skills_not_read", reason(send(read)))
         assertEquals("required_skills_not_read", reason(send(write)))
         assertEquals(bodies[one], content(send(skill(one))))
+        assertEquals("required_skills_not_read", reason(send(read)))
         assertEquals("required_skills_not_read", reason(send(write)))
         assertEquals(bodies[two], content(send(skill(two))))
         assertNull(send(read))
         assertNull(send(write))
         assertEquals("required_skills_not_read", reason(send(read, b)))
+        assertEquals("required_skills_not_read", reason(send(write, b)))
     }
 
     @Test fun serverFailureFilteredReadUnauthenticatedAndSearchNeverCredit() {
@@ -84,6 +86,7 @@ class RequiredSkillBootstrapTest {
             fail("expected output interruption")
         } catch (_: IOException) {}
         send(skill(one), complete = false) // e.g. transport replaced or truncated the response
+        assertEquals("required_skills_not_read", reason(send(read)))
         assertEquals("required_skills_not_read", reason(send(write)))
         assertEquals(bodies[one], content(send(skill(one))))
         assertEquals(bodies[two], content(send(skill(two))))
