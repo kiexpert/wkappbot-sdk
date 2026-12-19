@@ -241,7 +241,12 @@ class CaptionMemoFixtureIme : InputMethodService() {
     @Volatile private var generation = 0L
     internal fun isGeneration(expected: Long) = generation == expected
     private var layout: LinearLayout? = null
-    internal val buttons: List<Button> get() = layout?.let { l -> (0 until l.childCount).map { l.getChildAt(it) as Button } }.orEmpty()
+    internal val buttons: List<Button> get() = layout?.let { l ->
+        (0 until l.childCount).flatMap { index ->
+            val row = l.getChildAt(index) as LinearLayout
+            (0 until row.childCount).map { row.getChildAt(it) as Button }
+        }
+    }.orEmpty()
 
     override fun onCreate() { super.onCreate(); instance = this }
     override fun onDestroy() { instance = null; super.onDestroy() }
@@ -249,6 +254,8 @@ class CaptionMemoFixtureIme : InputMethodService() {
     override fun onEvaluateFullscreenMode() = false
     override fun onCreateInputView(): View = LinearLayout(this).apply {
         window?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        orientation = LinearLayout.VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_LTR
         layout = this
     }
     override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
@@ -261,11 +268,17 @@ class CaptionMemoFixtureIme : InputMethodService() {
         panel.removeAllViews()
         val rendered = live() ?: return
         if (rendered.kind != CaptionImeInsertion.Kind.VERIFIED_NORMAL_TEXT || rendered.privateHint) return
-        CaptionMemoFixtureActivity.instance?.rows()?.forEach { row ->
-            panel.addView(Button(this).apply {
-                text = row.finalText
-                setOnClickListener { CaptionMemoFixtureActivity.instance?.tapped(row, rendered.lease) }
-            })
+        // Equal-width two-column rows prevent later synthetic rows from clipping horizontally.
+        CaptionMemoFixtureActivity.instance?.rows()?.chunked(2)?.forEach { chunk ->
+            panel.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                for (row in chunk) {
+                    addView(Button(this@CaptionMemoFixtureIme).apply {
+                        text = row.finalText
+                        setOnClickListener { CaptionMemoFixtureActivity.instance?.tapped(row, rendered.lease) }
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+            }, LinearLayout.LayoutParams(-1, -2))
         }
     }
     override fun onFinishInputView(finishingInput: Boolean) {
@@ -353,12 +366,9 @@ class CaptionMemoFixtureInstrumentation : Instrumentation() {
                 val original = listOf("회의 API", "Memo item 3")
                 val corrected = listOf("회의 APJ", "Memo item 4")
                 for (i in original.indices) {
-                    var row: View? = null
-                    waitFor("exact native IME synthetic memo row") {
-                        row = CaptionMemoFixtureIme.instance?.buttons?.singleOrNull { it.text.toString() == original[i] }
-                        row?.let { it.isAttachedToWindow && it.isShown && it.getGlobalVisibleRect(android.graphics.Rect()) } == true
+                    nativeTap(a, "positive-row-${i + 1}", requireIme = true) {
+                        CaptionMemoFixtureIme.instance?.buttons?.singleOrNull { it.text.toString() == original[i] }
                     }
-                    nativeTap(checkNotNull(row), requireIme = true)
                     waitFor("tracked exact native insert and memo text") {
                         a.phase == "tracked" && a.field.text.toString() == "앞:" + original[i] + ":뒤"
                     }
@@ -370,9 +380,9 @@ class CaptionMemoFixtureInstrumentation : Instrumentation() {
                         (text == "앞:" + corrected[i] + ":뒤" ||
                             (i == 0 && text == "앞:회의 APj:뒤")) && a.revision(i) == null
                     }
-                    nativeTap(a.apply, requireIme = false)
+                    nativeTap(a, "preview-positive", requireIme = false) { a.apply }
                     waitFor("explicit private preview before approval") { a.phase == "preview" && a.revision(i) == null && a.apply.text == "수정 반영 확인" }
-                    nativeTap(a.apply, requireIme = false)
+                    nativeTap(a, "approve-positive", requireIme = false) { a.apply }
                     waitFor("exactly one private revision; immutable original and editor unchanged") {
                         val revised = a.revision(i)
                         a.phase == "mirrored" && a.original(i) == original[i] && revised?.revision == 1L &&
@@ -380,23 +390,23 @@ class CaptionMemoFixtureInstrumentation : Instrumentation() {
                     }
                     runOnMainSync { a.resetPrimary() }
                 }
-                insertNegativeFixture(a, "Test range 7")
+                insertNegativeFixture(a, "foreign-row", "Test range 7")
                 runOnMainSync { a.field.setSelection(1) }
                 sendKeyDownUpSync(KeyEvent.KEYCODE_X)
                 waitFor("foreign edit demonstrably modifies the prefix") {
                     !a.field.text.toString().startsWith("앞:") && a.phase == "tracked"
                 }
-                nativeTap(a.apply, requireIme = false)
+                nativeTap(a, "foreign-denial", requireIme = false) { a.apply }
                 waitFor("active tracked copy rejects a genuine foreign prefix edit") {
                     a.phase == "denied" && a.revision(2) == null && a.original(2) == "Test range 7"
                 }
                 runOnMainSync { a.resetPrimary() }
-                insertNegativeFixture(a, "Check identity 8")
+                insertNegativeFixture(a, "same-id-row", "Check identity 8")
                 runOnMainSync { a.focus(a.sameIdOther) }
                 waitFor("same view ID but different memo editor") {
                     a.sameIdOther.hasFocus() && a.sameIdOther.id == a.field.id
                 }
-                nativeTap(a.apply, requireIme = false)
+                nativeTap(a, "same-id-denial", requireIme = false) { a.apply }
                 waitFor("same-ID wrong document denied") {
                     a.phase == "denied" && a.sameIdOther.text.isEmpty() && a.revision(3) == null
                 }
@@ -406,7 +416,7 @@ class CaptionMemoFixtureInstrumentation : Instrumentation() {
                 }
                 var clicks = 0
                 runOnMainSync { clicks = a.applyClicks }
-                nativeTap(a.apply, requireIme = false)
+                nativeTap(a, "protected-denial", requireIme = false) { a.apply }
                 waitFor("protected synthetic touch and no external effect") {
                     a.applyClicks == clicks + 1 && a.phase == "denied" && a.protectedField.text.isEmpty() &&
                         a.sends == 0 && clipboardChanges == 0 && a.commits == 4 &&
@@ -423,13 +433,10 @@ class CaptionMemoFixtureInstrumentation : Instrumentation() {
         )
     }
 
-    private fun insertNegativeFixture(a: CaptionMemoFixtureActivity, text: String) {
-        var row: View? = null
-        waitFor("negative control exact row in actual IME") {
-            row = CaptionMemoFixtureIme.instance?.buttons?.singleOrNull { it.text.toString() == text }
-            a.field.hasFocus() && row?.isShown == true
+    private fun insertNegativeFixture(a: CaptionMemoFixtureActivity, tag: String, text: String) {
+        nativeTap(a, tag, requireIme = true) {
+            CaptionMemoFixtureIme.instance?.buttons?.singleOrNull { it.text.toString() == text }
         }
-        nativeTap(checkNotNull(row), requireIme = true)
         waitFor("negative control starts with genuinely tracked copy") {
             a.phase == "tracked" && a.field.text.toString() == "앞:" + text + ":뒤"
         }
@@ -446,36 +453,62 @@ class CaptionMemoFixtureInstrumentation : Instrumentation() {
         error("Timed out: $label")
     }
 
-    private fun nativeTap(button: View, requireIme: Boolean) {
+    private data class TouchTarget(val view: View, val windowId: Int?, val bounds: android.graphics.Rect)
+    private data class TouchView(
+        val objectRef: View, val bounds: android.graphics.Rect, val insetsImeVisible: Boolean,
+    )
+
+    private fun nativeTap(a: CaptionMemoFixtureActivity, tag: String, requireIme: Boolean, resolve: () -> View?) {
         val automation = checkNotNull(getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES))
         automation.serviceInfo = automation.serviceInfo.apply {
             flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
         }
-        fun candidate(): android.graphics.Rect? {
-            var b: android.graphics.Rect? = null
+        var latest = "not sampled"
+        fun candidate(): TouchTarget? {
+            var view: TouchView? = null
+            var memo = ""
             runOnMainSync {
+                val actual = resolve()
                 val r = android.graphics.Rect()
                 val offset = android.graphics.Point()
-                if (button.isAttachedToWindow && button.isShown && button.getGlobalVisibleRect(r, offset)) {
+                val imeInsets = a.window.decorView.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+                memo = "phase=${a.phase} focus=${a.hasWindowFocus()} editorFocused=${a.field.hasFocus()}" +
+                    " imeInsets=$imeInsets imeStarted=${CaptionMemoFixtureIme.instance != null}" +
+                    " children=${CaptionMemoFixtureIme.instance?.buttons?.size}" +
+                    " exists=${actual != null} shown=${actual?.isShown} attached=${actual?.isAttachedToWindow}" +
+                    " commits=${a.commits} applyClicks=${a.applyClicks}"
+                if (a.hasWindowFocus() && (!requireIme || (imeInsets && a.field.hasFocus())) &&
+                    actual?.isAttachedToWindow == true && actual.isShown &&
+                    actual.getGlobalVisibleRect(r, offset) && !r.isEmpty
+                ) {
                     val location = IntArray(2)
-                    button.getLocationOnScreen(location)
+                    actual.getLocationOnScreen(location)
                     r.offset(location[0] - offset.x, location[1] - offset.y)
-                    b = r
+                    view = TouchView(actual, r, imeInsets)
                 }
             }
-            val bounds = b ?: return null
-            val imes = automation.windows.orEmpty().filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
-            if (!requireIme) return bounds.takeIf {
-                imes.none { w -> android.graphics.Rect().also(w::getBoundsInScreen).contains(bounds.centerX(), bounds.centerY()) }
+            val windows = automation.windows.orEmpty()
+            val sample = view
+            val regions = windows.map { w ->
+                val b = android.graphics.Rect().also(w::getBoundsInScreen)
+                Triple(w.type, w.id, b)
+            }
+            latest = "$memo row=${sample?.bounds} windows=$regions"
+            if (sample == null) return null
+            val imes = regions.filter { it.first == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+            if (!requireIme) return TouchTarget(sample.objectRef, null, sample.bounds).takeIf {
+                imes.none { w -> w.third.contains(sample.bounds.centerX(), sample.bounds.centerY()) }
             }
             return imes.mapNotNull { w ->
-                android.graphics.Rect().also(w::getBoundsInScreen).takeIf { it.intersect(bounds) && it.width() >= 8 && it.height() >= 8 }
+                val overlap = android.graphics.Rect(w.third)
+                if (overlap.intersect(sample.bounds) && overlap.width() >= 8 && overlap.height() >= 8)
+                    TouchTarget(sample.objectRef, w.second, overlap) else null
             }.singleOrNull()
         }
-        var target: android.graphics.Rect? = null
-        var previous: android.graphics.Rect? = null
+        var target: TouchTarget? = null
+        var previous: TouchTarget? = null
         var stable = 0
-        val until = SystemClock.uptimeMillis() + 8000L
+        val until = SystemClock.uptimeMillis() + 10_000L
         while (SystemClock.uptimeMillis() < until) {
             val next = candidate()
             stable = if (next != null && next == previous) stable + 1 else if (next != null) 1 else 0
@@ -483,12 +516,18 @@ class CaptionMemoFixtureInstrumentation : Instrumentation() {
             if (stable >= 4) { target = next; break }
             SystemClock.sleep(75)
         }
-        val bounds = checkNotNull(target) { "No stable visible bound for fixture tap" }
+        val chosen = checkNotNull(target) { "No stable native touch [$tag] samples=$stable $latest" }
+        val last = candidate()
+        check(last == chosen) { "Native fixture moved before touch [$tag] previous=$chosen current=$latest" }
+        android.util.Log.i("CaptionMemoFixture", "native tap [$tag] window=${chosen.windowId}" +
+            " bounds=${chosen.bounds} $latest")
         val down = SystemClock.uptimeMillis()
         for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, bounds.exactCenterX(), bounds.exactCenterY(), 0)
+            val e = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                chosen.bounds.exactCenterX(), chosen.bounds.exactCenterY(), 0)
             e.source = InputDevice.SOURCE_TOUCHSCREEN
-            try { check(automation.injectInputEvent(e, true)) } finally { e.recycle() }
+            try { check(automation.injectInputEvent(e, true)) { "Native input rejected [$tag] action=$action $latest" } }
+            finally { e.recycle() }
             if (action == MotionEvent.ACTION_DOWN) SystemClock.sleep(75)
         }
     }
