@@ -17,6 +17,7 @@ class BrowserActivity : AppCompatActivity() {
     private var tab: Button? = null
     private var ownerFinished = false
     private var priorAutofillMode: Int? = null
+    private var displayedView: android.webkit.WebView? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,6 +56,7 @@ class BrowserActivity : AppCompatActivity() {
             else getString(R.string.browser_banner, reason ?: "")
         tab?.isEnabled = !privateLogin
         val w = BrowserController.webView(this)
+        displayedView = w
         (w.parent as? ViewGroup)?.removeView(w)
         if (android.os.Build.VERSION.SDK_INT >= 26 && privateLogin && priorAutofillMode == null) {
             priorAutofillMode = w.importantForAutofill
@@ -75,7 +77,7 @@ class BrowserActivity : AppCompatActivity() {
     }
 
     private fun refreshTab() {
-        val title = BrowserController.webView(this).title?.take(60)?.ifBlank { null } ?: "브라우저 탭"
+        val title = displayedView?.title?.take(60)?.ifBlank { null } ?: "브라우저 탭"
         tab?.text = if (BrowserController.privateLoginActive()) getString(R.string.browser_private_login)
             else if (BrowserController.humanReason == null) "$title · 앱봇 조작 중"
             else "$title · 눌러서 앱봇에 맡기기"
@@ -101,18 +103,16 @@ class BrowserActivity : AppCompatActivity() {
     override fun onPause() { super.onPause(); BrowserController.release() }
 
     override fun onDestroy() {
-        // Detach so the WebView survives (offscreen) for the next MCP call.
-        BrowserController.webView(this).let {
-            if (it.parent === root) {
-                it.setOnTouchListener(null)
-                if (android.os.Build.VERSION.SDK_INT >= 26)
-                    priorAutofillMode?.let { old -> it.importantForAutofill = old }
-                priorAutofillMode = null
-                root?.removeView(it)
-            }
+        // A stale finishing Activity must not end the handoff shown by a different Activity.
+        displayedView?.takeIf { it.parent === root }?.let { w ->
+            w.setOnTouchListener(null)
+            if (android.os.Build.VERSION.SDK_INT >= 26)
+                priorAutofillMode?.let { old -> w.importantForAutofill = old }
+            priorAutofillMode = null
+            root?.removeView(w)
+            if (isFinishing) BrowserController.humanDoneFrom(w, ownerFinished)
         }
-        if (isFinishing) BrowserController.humanDone(
-            completed = ownerFinished || !BrowserController.privateLoginActive())
+        displayedView = null
         super.onDestroy()
     }
 }

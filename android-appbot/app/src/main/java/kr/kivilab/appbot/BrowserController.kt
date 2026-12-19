@@ -74,14 +74,17 @@ object BrowserController {
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.webViewClient = object : WebViewClient() {
             override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+                if (v !== web) return
                 handoff.record(Stage.NAVIGATION_STARTED)
             }
             override fun onPageFinished(v: WebView, url: String) {
+                if (v !== web) return
                 CookieManager.getInstance().flush()
                 handoff.record(Stage.PAGE_READY)
                 loadLatch?.countDown()
             }
             override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
+                if (v !== web) return
                 if (req.isForMainFrame) {
                     handoff.record(Stage.NAVIGATION_FAILED)
                     loadError = "${e.errorCode} ${e.description}"
@@ -90,6 +93,7 @@ object BrowserController {
             }
 
             override fun onReceivedHttpError(v: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (v !== web) return
                 if (request.isForMainFrame) handoff.record(Stage.NAVIGATION_FAILED)
             }
         }
@@ -231,17 +235,20 @@ object BrowserController {
     fun open(ctx: Context, url: String, controlReturn: ((Int) -> Unit)? = null): JSONObject {
         require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
         val latch = CountDownLatch(1)
-        onMain {
+        val openingView = onMain {
             requireAgentControl()
             loadError = null
             loadLatch = latch
-            view(ctx).loadUrl(url)
+            val page = view(ctx)
+            page.loadUrl(url)
             ownership.bindControlReturn(controlReturn?.let { callback -> { callback(1) } })
             hasRequestedNavigation = true
+            page
         }
         val finished = latch.await(45, TimeUnit.SECONDS)
         val r = JSONObject().put("url", url).put("finished", finished)
             .put("authenticationVerified", false)
+        if (onMain { web !== openingView }) return r.put("error", "page_replaced").put("navigationState", "navigation_failed")
         loadError?.let { return r.put("error", it).put("navigationState", "navigation_failed") }
         r.put("navigationState", if (finished) "load_finished" else "load_timed_out")
         // Navigation Timing L2 carries the main document's HTTP status (Chromium 109+).
@@ -343,6 +350,10 @@ object BrowserController {
         }
     }
 
+    internal fun humanDoneFrom(page: WebView, ownerFinished: Boolean) = onMain {
+        if (page === web) humanDone(completed = ownerFinished || !protectedUiActive)
+    }
+
     fun humanDone(notify: Boolean = true, completed: Boolean = true) = onMain {
         if (protectedUiActive) {
             // End the DOM session before unlocking. Even Done might leave an OTP or
@@ -351,6 +362,7 @@ object BrowserController {
             val old = web
             web = null
             hasRequestedNavigation = false
+            loadLatch?.countDown()
             loadLatch = null
             loadError = null
             runCatching {

@@ -77,6 +77,16 @@ class BrowserHandoffProgressTest {
         assertFalse(BrowserHandoffProgress.permits("wkappbot_cli", listOf("exec", "bash", "-c", "x")))
     }
 
+    @Test fun cliInspectionNeverSendsCapabilityToGenericShellPreflight() {
+        val token = "a".repeat(64)
+        val original = listOf("browser", "status", token, "0")
+        assertEquals(listOf("browser", "status", "redacted-handoff-token", "0"),
+            BrowserHandoffProgress.redactStatusArgv(original))
+        assertEquals(token, original[2])
+        val invalid = listOf("browser", "status", "; not a token")
+        assertEquals(invalid, BrowserHandoffProgress.redactStatusArgv(invalid))
+    }
+
     @Test fun protectedOwnershipSurvivesAppSwitchUntilExplicitReturn() {
         val owner = BrowserOwnership()
         assertTrue(owner.takeOver("private sign-in", explicit = true))

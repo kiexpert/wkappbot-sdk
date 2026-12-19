@@ -21,6 +21,11 @@ internal class BrowserHandoffProgress(private val now: () -> Long) {
             "app_list", "perm_status", "app_settings_get", "apk_update_status"
         )
 
+        fun redactStatusArgv(argv: List<String>): List<String> =
+            if (argv.size in 3..4 && argv.take(2) == listOf("browser", "status") &&
+                argv[2].matches(Regex("[a-f0-9]{64}"))) argv.toMutableList().also { it[2] = "redacted-handoff-token" }
+            else argv
+
         // Only during the owner's explicit protected sign-in. Screen/IME, arbitrary shell,
         // aliases and unknown core tools cannot see or interact with the private page.
         fun permits(tool: String, argv: List<String> = emptyList()): Boolean {

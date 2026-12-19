@@ -821,7 +821,8 @@ class McpServer : Service() {
             val shell = shCommand(raw)
             // exec bash -c "<cmd>": the harness judges the command text itself, exactly like `sh <cmd>`
             val execRun = ExecTool.parse(argv) as? ExecTool.Parsed.Run
-            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell ?: execRun?.command)) != null) {
+            val inspectedArgv = BrowserHandoffProgress.redactStatusArgv(argv)
+            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(inspectedArgv, shell ?: execRun?.command)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
             // Reuse the host's APK tools when a client has not refreshed its named MCP tools.
