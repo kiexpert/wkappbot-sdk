@@ -30,13 +30,14 @@ object ClientSessions {
         @Volatile var clientInfo: JSONObject? = null
         @Volatile var lastToolCallAtEpochMs: Long? = null
         @Volatile var toolCallCount: Int = 0
+        @Volatile var lockRefusals: Int = 0
     }
 
     private val sessions = ConcurrentHashMap<String, Session>() // keyed by token value
 
     // On-load briefing lock: track which MCP session ids have been served the agent-on-load briefing text.
     // Returns true only on the first call with each unique session id (fail-open if session id is null).
-    private val onloadServed = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    val gate = McpActionGate()
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
 
@@ -128,6 +129,9 @@ object ClientSessions {
     fun claudeSessionFor(token: String): String? = claudeSessions[token]
     fun rememberClaudeSession(token: String, id: String) { claudeSessions[token] = id }
 
+    /** Count one on-load/intent-lock refusal against this token's live session (shown in /health sessions). */
+    fun recordRefusal(token: String) { sessions[token]?.let { it.lockRefusals += 1 } }
+
     fun recordToolCall(token: String) {
         sessions[token]?.let {
             it.toolCallCount += 1
@@ -137,8 +141,7 @@ object ClientSessions {
 
     // On-load lock: mark this session id as having received the on-load briefing.
     // Returns true only on the first call; subsequent calls return false (fail-open if id is null).
-    fun markOnloadServed(id: String?): Boolean =
-        if (id != null) onloadServed.add(id) else false
+    fun markOnloadServed(id: String?): Boolean = gate.markOnloadServed(id)
 
     /** Live sessions this run only, as typed objects for the Settings screen -- see [sessionsJson]
      * for the /health JSON equivalent. Neither ever includes the token value itself. */
@@ -155,6 +158,7 @@ object ClientSessions {
                     .put("startedAtEpochMs", s.startedAtEpochMs)
                     .put("lastToolCallAtEpochMs", s.lastToolCallAtEpochMs ?: JSONObject.NULL)
                     .put("toolCallCount", s.toolCallCount)
+                    .put("lockRefusals", s.lockRefusals)
             )
         }
         return arr

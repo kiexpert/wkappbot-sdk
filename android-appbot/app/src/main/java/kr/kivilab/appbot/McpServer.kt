@@ -543,6 +543,15 @@ class McpServer : Service() {
                 val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
+                // ON-LOAD + INTENT LOCKS: refuse action tools on the device (clients like claude.ai run no hooks).
+                val gateDecision = ClientSessions.gate.check(verifiedSession, name, args)
+                if (gateDecision is McpActionGate.Decision.Refuse) {
+                    ClientSessions.recordRefusal(token)
+                    val refused = ClientSessions.gate.refusalResult(gateDecision)
+                    lastToolCallError = refused.optJSONArray("content")?.optJSONObject(0)?.optString("text")
+                    refreshNotification()
+                    return result(id, refused)
+                }
                 val rawArgs = args.opt("args")
                 val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
                     (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
@@ -570,12 +579,7 @@ class McpServer : Service() {
                 // content[0].text as JSON). Placed after the budget and the error capture, so neither the budget
                 // cut nor the last-error text ever sees the briefing. A null session id fails open (no briefing).
                 if (ClientSessions.markOnloadServed(verifiedSession)) {
-                    val onloadBriefing = "AppBot on-load briefing (sent once, on the first tools/call of this MCP session). " +
-                        "1) Read the screen before you act: a11y_tree or a11y_find, then press controls by their printed name, never by guessed coordinates. " +
-                        "2) Never type into, send from, buy in or delete in another app unless the phone owner asked for exactly that in this session. " +
-                        "3) One action per call; read the tree again after each action to confirm it landed. " +
-                        "4) If a control does not resolve, read the tree again and use the printed name; do not widen, move or resize windows. " +
-                        "5) Report what you did with the evidence you saw (the node text or the tool result), not what you expected."
+                    val onloadBriefing = McpActionGate.BRIEFING
                     val onloadContent = JSONObject().put("type", "text").put("text", onloadBriefing)
                     val content = r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }
                     content.put(onloadContent)
