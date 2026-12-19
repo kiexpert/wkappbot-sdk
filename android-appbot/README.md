@@ -355,7 +355,9 @@ switch would require exact current-field identity that survives focus-race check
 user confirmation, and tests that reject stale or protected targets. This diagnostic adds no
 typing, Enter, or send fallback. Existing AppBot keyboard actions are unchanged.
 
-The app opens on **안내** (the existing setup and status screen). **SDK** first displays the official SDK site in the same AppBot WebView, unless the browser already has a page. Touch the page to take control; touch the active SDK tab again to return control to AppBot without navigating or clearing cookies. While the owner has control, browser tools do not run. This is one WebView, not a separate browser session for each app tab.
+The app opens on **안내** (the existing setup and status screen). **SDK** first displays the official SDK site in the same AppBot WebView, unless the browser already has a page. Touch the page to take control; touch the active SDK tab again to return control to AppBot without navigating or clearing cookies. While the owner has control, browser tools do not run. The SDK tab uses the same root WebView as MCP slot 1. Numbered slots keep their own root.
+
+A page can open a connected window from a visible user gesture, for example a login or verification link. The child is a separate Chromium WebView under the tab that opened it, not a new numbered slot or an external activity. Use **연결된 창 N개** in the upper right to switch between the original and its child windows; **연결된 창 닫기** or Back closes the active child and returns to its opener. The app displays the actual web origin separately from the site-provided title. Background popup requests are refused; MCP/CDP still addresses only the original page. Closing an authentication or payment window does not itself confirm success.
 
 `wkappbot_cli` also accepts `browser open|eval|screenshot|type|click|show|human ...` and `youtube skip` (presses YouTube's Skip control: node, then clickable ancestor, then clickable owner by bounds, then a gesture tap).
 
