@@ -2687,6 +2687,44 @@ sleep 2
 adb shell am force-stop com.android.settings
 sleep 1
 
+# Disposable emulator only. Android delivers a synthetic shell notification; no real account or
+# manual approval is needed in CI. Production has no code path to grant itself this permission.
+[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ] || { echo "FAIL: notification archive proof needs a disposable emulator"; exit 1; }
+ARCHIVE_COMPONENT="$PKG/$NS.AndroidNotificationCapture"
+adb shell cmd notification allow_listener "$ARCHIVE_COMPONENT" 0
+ARCHIVE_READY=""
+for _ in $(seq 1 20); do
+  ARCHIVE_READY="$(mcp_tool notification_archive_status '{}')"
+  if printf '%s' "$ARCHIVE_READY" | grep -q '"notificationListenerConnected":true'; then break; fi
+  sleep 1
+done
+printf '%s' "$ARCHIVE_READY" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["notificationAccessGranted"] and d["notificationListenerConnected"] and d["gitUpdated"],d'
+adb shell cmd notification post -t WKArchiveFixture wkarchivefixture WkArchiveCiPayload
+DB_COPY="$(mktemp)"
+ARCHIVE_FOUND=0
+for _ in $(seq 1 20); do
+  adb exec-out run-as "$PKG" cat no_backup/notification-local-archive/archive.sqlite > "$DB_COPY"
+  if python3 - "$DB_COPY" <<'PYARCH'
+import json, sqlite3, sys
+with sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True) as db:
+    rows = db.execute("SELECT payload FROM event WHERE source='android_notification'").fetchall()
+assert any(json.loads(payload).get("extras", {}).get("android.text") == "WkArchiveCiPayload" for payload, in rows)
+PYARCH
+  then ARCHIVE_FOUND=1; break; fi
+  sleep 1
+done
+rm -f "$DB_COPY"
+adb shell cmd notification disallow_listener "$ARCHIVE_COMPONENT" 0
+[ "$ARCHIVE_FOUND" = 1 ] || { echo "FAIL: synthetic Android notification payload not saved"; exit 1; }
+mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["gitUpdated"] and d["gitSequence"]>0 and d["android_notification"]>0 and d["accessibility_viewport"]==1 and not d["notificationAccessGranted"],d'
+echo "PASS: Android notification access delivers synthetic non-Kakao text to the private journal and local Git"
+
+# Existing pairing is not consent to read private OS notifications. Both routes must refuse
+# without owner-selected sharing and must not return any archived content.
+mcp_tool ai_device_notifications '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not d["ok"] and d["error"] == "device_notification_access_not_shared" and "notifications" not in d,d'
+mcp_tool wkappbot_cli '{"args":["ai","device-notifications"]}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not d["ok"] and d["error"] == "device_notification_access_not_shared" and "notifications" not in d,d'
+echo "PASS: neither named nor CLI AI notification queries expose an archive without sharing to that pairing"
+
 # --- Post-update self-relaunch proof: no notification, MainActivity comes to the front by itself. ---
 # Leg A: overlay granted (direct start from AppReplacedReceiver). Leg B: overlay denied, a11y still on
 # (AppBotA11yService.onServiceConnected finishes the launch after the system rebinds it).
@@ -2737,41 +2775,3 @@ relaunch_leg "overlay-denied-a11y-on" 25
 printf '<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map>\n    <boolean name="refuse_direct_start" value="true" />\n</map>\n' | adb shell "run-as $PKG sh -c 'cat > shared_prefs/appbot_debug.xml'"
 relaunch_leg "direct-start-refused-a11y-finishes" 25 refused-then-a11y
 adb shell "run-as $PKG rm -f shared_prefs/appbot_debug.xml" || true
-
-# Disposable emulator only. Android delivers a synthetic shell notification; no real account or
-# manual approval is needed in CI. Production has no code path to grant itself this permission.
-[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ] || { echo "FAIL: notification archive proof needs a disposable emulator"; exit 1; }
-ARCHIVE_COMPONENT="$PKG/$NS.AndroidNotificationCapture"
-adb shell cmd notification allow_listener "$ARCHIVE_COMPONENT" 0
-ARCHIVE_READY=""
-for _ in $(seq 1 20); do
-  ARCHIVE_READY="$(mcp_tool notification_archive_status '{}')"
-  if printf '%s' "$ARCHIVE_READY" | grep -q '"notificationListenerConnected":true'; then break; fi
-  sleep 1
-done
-printf '%s' "$ARCHIVE_READY" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["notificationAccessGranted"] and d["notificationListenerConnected"] and d["gitUpdated"],d'
-adb shell cmd notification post -t WKArchiveFixture wkarchivefixture WkArchiveCiPayload
-DB_COPY="$(mktemp)"
-ARCHIVE_FOUND=0
-for _ in $(seq 1 20); do
-  adb exec-out run-as "$PKG" cat no_backup/notification-local-archive/archive.sqlite > "$DB_COPY"
-  if python3 - "$DB_COPY" <<'PYARCH'
-import json, sqlite3, sys
-with sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True) as db:
-    rows = db.execute("SELECT payload FROM event WHERE source='android_notification'").fetchall()
-assert any(json.loads(payload).get("extras", {}).get("android.text") == "WkArchiveCiPayload" for payload, in rows)
-PYARCH
-  then ARCHIVE_FOUND=1; break; fi
-  sleep 1
-done
-rm -f "$DB_COPY"
-adb shell cmd notification disallow_listener "$ARCHIVE_COMPONENT" 0
-[ "$ARCHIVE_FOUND" = 1 ] || { echo "FAIL: synthetic Android notification payload not saved"; exit 1; }
-mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["gitUpdated"] and d["gitSequence"]>0 and d["android_notification"]>0 and d["accessibility_viewport"]==1 and not d["notificationAccessGranted"],d'
-echo "PASS: Android notification access delivers synthetic non-Kakao text to the private journal and local Git"
-
-# Existing pairing is not consent to read private OS notifications. Both routes must refuse
-# without owner-selected sharing and must not return any archived content.
-mcp_tool ai_device_notifications '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not d["ok"] and d["error"] == "device_notification_access_not_shared" and "notifications" not in d,d'
-mcp_tool wkappbot_cli '{"args":["ai","device-notifications"]}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not d["ok"] and d["error"] == "device_notification_access_not_shared" and "notifications" not in d,d'
-echo "PASS: neither named nor CLI AI notification queries expose an archive without sharing to that pairing"
