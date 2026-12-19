@@ -1753,6 +1753,75 @@ printf '%s' "$SAF_RD" | grep -q 'saf-seed' || { echo "FAIL: saf_read did not ret
 SAF_WR="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt","text":"saf proof ok"}')"
 printf '%s' "$SAF_WR" | grep -q '"ok":true' || { echo "FAIL: saf_write failed: $SAF_WR"; exit 1; }
 adb shell cat /sdcard/Documents/appbot/saf-proof.txt | grep -q 'saf proof ok' || { echo "FAIL: written file is not on the device"; exit 1; }
+
+# A debug-emulator fixture representing a completed historical action whose post review never ran.
+[ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ] || { echo "FAIL: queued precheck proof requires an emulator"; exit 1; }
+APPBOT_QUEUED_QA_TOKEN="$TOKEN" python3 - "$PKG" "$URL" "$SID1" "$SID2" <<'PYQUEUED'
+import json, os, re, subprocess, sys, urllib.request
+pkg, url, a, b = sys.argv[1:]
+token = os.environ.pop("APPBOT_QUEUED_QA_TOKEN")
+assert re.fullmatch(r"kr\.kivilab\.appbot\.debug", pkg)
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url)
+assert a != b and all(re.fullmatch("[0-9a-f]{32}", sid) for sid in (a, b))
+
+def shell(*args, check=True, data=None):
+    return subprocess.run(["adb", "shell", *args], input=data, capture_output=True, check=check, timeout=15)
+
+def own(command, data=None, check=True):
+    return shell("-T", f"run-as {pkg} sh -c '" + command + "'", check=check, data=data)
+
+def rpc(sid, rid, name, args=None):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json", "Mcp-Session-Id": sid}
+    body = {"jsonrpc":"2.0", "id":rid, "method":"tools/call", "params":{"name":name, "arguments":args or {}}}
+    with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), headers), timeout=15) as reply:
+        answer = json.load(reply)
+    assert answer["id"] == rid
+    return answer["result"]
+
+def seed(path, id, name, args, output, is_error):
+    rows = [
+        {"type":"assistant", "uuid":id + "-use", "message":{"role":"assistant","content":[{"type":"tool_use","id":id,"name":name,"input":args}]}},
+        {"type":"user", "uuid":id + "-result", "message":{"role":"user","content":[{"type":"tool_result","tool_use_id":id,"content":[{"type":"text","text":output}],"is_error":is_error}]}},
+    ]
+    own("cat >> " + path, ("\n".join(json.dumps(row) for row in rows) + "\n").encode())
+
+assert own("test -e files/harness/review.json", check=False).returncode == 1, "fixture requires default review mode"
+assert own("test -e files/harness/rules/precheck-queue-test.md", check=False).returncode == 1
+own("mkdir -p files/harness/rules")
+own("cat > files/harness/review.json", b'{"mode":"block"}\n')
+own("cat > files/harness/rules/precheck-queue-test.md",
+    b"## harness:block ^Bash\\(qa-deferred-probe\\)$\n-> fixture-study\n")
+try:
+    anchor = "qa-queue-unique-a"
+    assert not rpc(a, anchor, "core_status")["isError"]
+    paths = own("find files/sessions -type f -name \"*.jsonl\"").stdout.decode().splitlines()
+    found = []
+    for path in paths:
+        if not re.fullmatch(r"files/sessions/[a-zA-Z0-9_./-]+\.jsonl", path):
+            continue
+        if anchor.encode() in own("cat " + path).stdout:
+            found.append(path)
+    assert len(found) == 1, "exact A fixture transcript not found"
+    path = found[0]
+    seed(path, "fixture-not-implemented", "FixtureUnsupported", {}, "not_implemented", True)
+    assert not rpc(a, "qa-not-implemented-allowed", "core_status")["isError"]
+
+    target = "appbot/precheck-queued-proof.txt"
+    physical = "/sdcard/Documents/" + target
+    assert shell("test", "-e", physical, check=False).returncode == 1
+    seed(path, "fixture-unreviewed-receipt", "Bash", {"command":"qa-deferred-probe"}, "synthetic completion", False)
+    blocked = rpc(a, "qa-queue-a-denied", "saf_write", {"label":"documents","path":target,"text":"must-not-save"})
+    assert blocked["isError"] and "an earlier call in this session matched a harness block rule" in blocked["content"][0]["text"]
+    assert shell("test", "-e", physical, check=False).returncode == 1, "denied write ran"
+    saved = rpc(b, "qa-queue-b-allowed", "saf_write", {"label":"documents","path":target,"text":"only-B-saved"})
+    assert not saved["isError"]
+    assert shell("cat", physical).stdout.strip() == b"only-B-saved", "safe write read-back failed"
+    shell("rm", "-f", physical)
+finally:
+    own("rm -f files/harness/review.json files/harness/rules/precheck-queue-test.md")
+print("PASS: next precheck catches missed post review before A write; ordinary not_implemented and isolated B write are safe")
+PYQUEUED
+
 echo "PASS: a granted folder lists, reads and writes over MCP"
 mcp_tool saf_revoke '{"label":"documents"}' >/dev/null
 SAF_GONE="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"

@@ -13,7 +13,7 @@ const ts = () => "2026-12-14T10:00:" + String(clock++).padStart(2, "0") + ".000Z
 const user = text => ({ type: "user", uuid: "q" + clock, timestamp: ts(), message: { role: "user", content: text } });
 const say = text => ({ type: "assistant", uuid: "s" + clock, timestamp: ts(), message: { role: "assistant", content: [{ type: "text", text }] } });
 const use = (id, name, input, extra) => ({ type: "assistant", uuid: "c" + id, timestamp: ts(), message: { role: "assistant", content: [Object.assign({ type: "tool_use", id, name, input }, extra || {})] } });
-const res = (id, isError) => ({ type: "user", uuid: "r" + id, timestamp: ts(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text: "ok" }], is_error: !!isError }] } });
+const res = (id, isError, text = "ok") => ({ type: "user", uuid: "r" + id, timestamp: ts(), message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }], is_error: !!isError }] } });
 
 // A fake host: streams of rows (append-only, as hippo files grow), a cursor = rows already read, one state slot. It never writes a record.
 function fakeIo(streams) {
@@ -180,6 +180,36 @@ test("a normal tool error gets recorded but does not create a sanction", () => {
   assert.equal(post.matched, 0);
   assert.equal(post.debt, null);
   assert.equal(gate(io, { ...input, current: cur("two", "a11y_tree", {}) }, review).block, false);
+});
+
+
+test("missed post check: next precheck consumes queued history once and isolates block debt", () => {
+  const aRows = { appbot: [] }, bRows = { appbot: [] };
+  const a = fakeIo(aRows), b = fakeIo(bRows);
+  const mode = "block", platform = "android";
+  const ruleTexts = ["## harness:block ^Bash\\(qa-deferred-probe\\)$\n-> fixture-study"];
+  const next = (id, io, pickedMode = mode) => gate(io, {
+    mode: pickedMode, platform, ruleTexts,
+    current: cur(id, "saf_write", { path: "appbot/precheck-fixture.txt" })
+  }, review);
+  assert.equal(next("prime-a", a).block, false);
+  assert.equal(next("prime-b", b).block, false);
+  aRows.appbot.push(use("deferred", "Bash", { command: "qa-deferred-probe" }), res("deferred"));
+  bRows.appbot.push(use("ordinary-error", "saf_read", {}), res("ordinary-error", true, "not_implemented"));
+  const caught = next("next-a", a);
+  assert.equal(caught.block, true);
+  assert.deepEqual(caught.warnings.map(w => [w.toolUseId, w.current]), [["deferred", false]]);
+  assert.deepEqual(a.state.cursors, { appbot: 2 });
+  assert.equal(next("next-b", b).block, false);
+  assert.equal(b.state.debt, null);
+  const again = next("again-a", a);
+  assert.equal(again.block, true, "record cursor advances but policy debt is retained");
+  assert.equal(again.warnings.length, 0, "same historical record is not evaluated twice");
+  aRows.appbot.push(use("not-implemented", "FixtureUnsupported", {}), res("not-implemented", true, "not_implemented"));
+  assert.equal(next("still-owed-a", a).block, true, "ordinary tool error does not clear existing debt");
+  const advisory = fakeIo(aRows);
+  assert.equal(next("warn-a", advisory, "warn").block, false);
+  assert.equal(advisory.state.debt, null);
 });
 
 console.log(`RESULT trail ${count}/${count}`);
