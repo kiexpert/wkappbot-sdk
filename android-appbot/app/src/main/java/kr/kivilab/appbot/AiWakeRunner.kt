@@ -15,25 +15,30 @@ internal object AiWakeRunner {
 
     /** After a queued ai_send: wake the recipient once a minute, in the background. Returns at once. */
     fun onQueued(ctx: Context, recipientId: String, target: WakeTarget) {
-        if (!debounce.tryAcquire(recipientId)) return
+        // The message is already queued. Do not foreground another app over a private sign-in.
+        if (BrowserController.privateLoginActive() || !debounce.tryAcquire(recipientId)) return
         val app = ctx.applicationContext
         pool.execute { Log.i(TAG, "wake ${target.app}: " + runCatching { run(app, target) }.getOrElse { "error ${it.javaClass.simpleName}" }) }
     }
 
     internal fun run(ctx: Context, t: WakeTarget): String {
+        if (BrowserController.privateLoginActive()) return "owner_sign_in_active"
         val svc = AppBotA11yService.instance ?: return "accessibility_unavailable"
         val previous = svc.rootInActiveWindow?.packageName?.toString()
         val action = WakePolicy.decide(findInput(svc, t) != null)
         if (action == WakeAction.LAUNCH_THEN_TYPE) {
             val intent = ctx.packageManager.getLaunchIntentForPackage(t.app) ?: return "not_launchable"
+            if (BrowserController.privateLoginActive()) return "owner_sign_in_active"
             svc.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         }
         val input = awaitInput(svc, t) ?: return "input_not_found"
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, t.text) }
+        if (BrowserController.privateLoginActive()) return "owner_sign_in_active"
         if (!input.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "type_rejected"
         val send = awaitNode(svc, t, t.send) ?: return "send_not_found"
         var node: AccessibilityNodeInfo? = send
         while (node != null && !node.isClickable) node = node.parent
+        if (BrowserController.privateLoginActive()) return "owner_sign_in_active"
         if (node == null || !node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "send_rejected"
         if (action == WakeAction.LAUNCH_THEN_TYPE) restore(ctx, svc, previous, t.app)
         return "sent"
@@ -43,6 +48,7 @@ internal object AiWakeRunner {
     private fun restore(ctx: Context, svc: AppBotA11yService, previous: String?, target: String) {
         if (previous == null || previous == target || previous == ctx.packageName) return
         Thread.sleep(800)
+        if (BrowserController.privateLoginActive()) return
         ctx.packageManager.getLaunchIntentForPackage(previous)
             ?.let { svc.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }

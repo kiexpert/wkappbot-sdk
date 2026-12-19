@@ -489,7 +489,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","browser_handoff_status","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
     if tool["name"].startswith("github_"):
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
@@ -690,6 +690,20 @@ bcall browser_click '{"selector":"#b"}' | grep -q clicked || { echo "FAIL: brows
 B_SHOT="$(bcall browser_screenshot '{}' | python3 -c 'import json,sys; print(len(json.loads(json.load(sys.stdin)["result"]["content"][0]["text"])["result"]))')"
 [ "$B_SHOT" -gt 1000 ] || { echo "FAIL: browser_screenshot too small ($B_SHOT)"; exit 1; }
 echo "PASS: in-app browser open/type/eval/click/screenshot"
+bcall browser_need_human '{"privateLogin":true}' | python3 -c '
+import json,sys
+r=json.load(sys.stdin)["result"]
+p=json.loads(r["content"][0]["text"])
+assert r["isError"] and not p["ok"] and "HTTPS" in p["error"] and "handoffToken" not in p,p
+'
+bcall browser_handoff_status '{"handoffToken":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","after":0}' | python3 -c '
+import json,sys
+r=json.load(sys.stdin)["result"]
+p=json.loads(r["content"][0]["text"])
+assert r["isError"] and p == {"ok":False,"error":"handoff_not_found"},p
+'
+echo "PASS: protected login rejects non-HTTPS and unknown progress tokens without exposing page data"
+
 # DeepSeek proof (owner order): the in-app browser, driven over the same bearer-token MCP route this job already uses, opens a
 # real chat site. The proof line reports what the site really answered (HTTP status, page title, whether a chat textarea exists);
 # only a malformed tool answer fails the job, because a third-party site that is down or shows a bot check is not this app's defect.
