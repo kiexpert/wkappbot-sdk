@@ -320,7 +320,15 @@ class AppBotA11yService : AccessibilityService() {
         if (skipPressGuard.recentlyPressed(control, SystemClock.elapsedRealtime())) return stopped("already_pressed")
         // Check again immediately before pressing; losing identity/visibility fails closed.
         if (!control.refresh() || !actionable(control)) return stopped("target_changed")
+        // The framework activates the window an accessibility action lands in; on a REAL secondary display that moves the top focus there
+        // (CI focus trace, runs 50506833775 / 50511575095: display 0 -> 3 right after the click). The press must not switch focus, so
+        // remember the window that was active before and hand the activation back to it afterwards.
+        val previouslyActive = runCatching { allWindows().firstOrNull { it.isActive && it.id != root.windowId } }.getOrNull()
         if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
+        previouslyActive?.let { w ->
+            runCatching { w.root?.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS) }
+            YoutubeSkipAd.noteFixtureRoute(this, packageName, "focus_restore_requested")
+        }
         skipPressGuard.notePressed(control, SystemClock.elapsedRealtime())
         YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")
         return true
