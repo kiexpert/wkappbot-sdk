@@ -71,7 +71,11 @@ for _ in range(40):
     status = js(call(TOK, A, "task_status", {"task_id": tid}))
     if status.get("status") != "running": break
     time.sleep(0.1)
-notes = js(call(TOK, A, "ai_recv", {"timeoutMs": 0})).get("messages", [])
+# the task is marked done first and its notice is posted right after: wait for the notice (long-poll), never assume it is already there
+notes = []
+for _ in range(25):
+    notes += js(call(TOK, A, "ai_recv", {"timeoutMs": 200})).get("messages", [])
+    if any(m.get("kind") == "task_done" for m in notes): break
 check("background=true returns a task id, task_status reaches done, and a task_done notice arrives in ai_recv",
       bg.get("status") == "running" and status.get("status") == "done" and any(m.get("kind") == "task_done" for m in notes))
 
