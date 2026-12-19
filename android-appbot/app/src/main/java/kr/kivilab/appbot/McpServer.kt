@@ -718,10 +718,11 @@ class McpServer : Service() {
     private fun windowInventoryResult(args: JSONObject = JSONObject()): JSONObject {
         if (args.length() == 0) {
             val inventory = WindowInventory.read()
-            return textResult(inventory.toString(), inventory.has("error"))
+            return accessibilityReadResult(inventory.toString(), inventory.has("error"))
         }
         val target = AccessibilityWindowProbe.androidPackage(args.opt("packageName"))
-        if (args.length() != 1 || target == null) return textResult("invalid_arguments", true)
+        if (args.length() != 1 || target == null) return accessibilityReadResult(
+            """{"ok":false,"error":"invalid_arguments"}""", true)
         val result = AccessibilityWindowProbe.android(target, WindowInventory.read())
         return textResult(result.toString(), false).also { it.put("structuredContent", result) }
     }
@@ -778,7 +779,7 @@ class McpServer : Service() {
         if (name == "a11y_windows") return windowInventoryResult(a)
         if (name == "a11y_window_tree") {
             val tree = WindowInventory.tree(a)
-            return textResult(tree.toString(), tree.has("error"))
+            return accessibilityReadResult(tree.toString(), tree.has("error"))
         }
         if (name in GitHubReadTools.names || name in GitHubExtraReads.specs) {
             val argv = (GitHubReadTools.argv(name, a) ?: GitHubExtraReads.argv(name, a)) ?: return textResult("invalid_arguments", true)
@@ -969,7 +970,11 @@ class McpServer : Service() {
             return textResult(j.toString(), !j.optBoolean("ok"))
         }
         if (name == "a11y_screenshot") return A11yLlmTools.screenshotResult(a)
-        A11yLlmTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        A11yLlmTools.call(applicationContext, name, a)?.let {
+            val failed = it.contains("\"ok\":false")
+            return if (name in setOf("a11y_snapshot", "a11y_tree", "a11y_find"))
+                accessibilityReadResult(it, failed) else textResult(it, failed)
+        }
         if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         if (name == "wkappbot_cli") {
             val argv = argvOf(a.opt("args"))
@@ -1137,6 +1142,21 @@ class McpServer : Service() {
     private fun guardedNodeWrite(a: JSONObject): JSONObject {
         val result = performNodeTextWrite(AppBotA11yService.instance, a)
         return textResult(result.json(), !result.ok)
+    }
+
+    // Preserve typed, non-sensitive diagnostics for relays that omit failed tools' text.
+    // Keep the original content and MCP isError bit for existing clients; never mirror node text.
+    private fun accessibilityReadResult(text: String, failed: Boolean): JSONObject {
+        val response = textResult(text, failed)
+        if (!failed) return response
+        val code = runCatching { JSONObject(text).optString("error") }.getOrDefault("")
+        if (code in setOf("invalid_arguments", "invalid_target", "invalid_limits",
+                "accessibility_unavailable", "no_window", "window_not_available",
+                "tree_unavailable", "window_changed")) {
+            response.put("structuredContent", JSONObject()
+                .put("schemaVersion", 1).put("ok", false).put("error", code))
+        }
+        return response
     }
 
     private fun textResult(text: String, isError: Boolean) = JSONObject()

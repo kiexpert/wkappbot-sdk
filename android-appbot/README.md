@@ -499,6 +499,13 @@ The probe returns only the target's Android-exposed application windows. A
 means the accessibility service was not available. No text, screenshots,
 focus changes or new permission requests are performed.
 
+Targeted read errors still set MCP `isError` and return the existing text
+message. Relays can use the versioned `structuredContent.error` code, such
+as `no_window` or `window_not_available`. Refresh the inventory before
+retrying an unavailable window; do not fall back to a different app.
+If the client still advertises the older inventory schema with no
+`packageName` field, use the CLI form above with an updated AppBot host.
+
 For other platforms the reusable part is the versioned `platform`,
 `target.appId`, `availability`, and `coverage` envelope. Window references
 and scope come from each OS adapter; Android display IDs are not portable.

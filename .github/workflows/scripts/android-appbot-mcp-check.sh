@@ -409,6 +409,21 @@ sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
+mcp_tool_raw() {
+  curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+    --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL"
+}
+assert_a11y_read_error() {
+  python3 -c '
+import json, sys
+r=json.load(sys.stdin)["result"]
+code=sys.argv[1]
+assert r["isError"] is True, r
+assert r["structuredContent"] == {"schemaVersion":1,"ok":False,"error":code}, r
+legacy=json.loads(r["content"][0]["text"])
+assert legacy["error"] == code and not any(k in legacy for k in ("nodes","lines","tree","windows","matches")), r
+' "$1"
+}
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
 CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST --data "$BODY" "$URL")"
@@ -650,6 +665,14 @@ print("PASS: exact MCP tree recovered the editor capability and carried no text,
 NARROW_TARGET="$(printf '%s' "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); x.update(maxNodes=1);print(json.dumps(x))')"
 mcp_tool a11y_window_tree "$NARROW_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["nodeCount"]==1 and x["truncated"],x'
 WRONG_DISPLAY="$(printf '%s' "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); x.update(displayId=0 if x["displayId"] else 31337);print(json.dumps(x))')"
+PINNED_WRONG="$(printf '%s' "$WRONG_DISPLAY" | python3 -c 'import json,sys; x=json.load(sys.stdin); x["package"]=x.pop("packageName"); print(json.dumps(x))')"
+mcp_tool_raw a11y_snapshot "$PINNED_WRONG" | assert_a11y_read_error no_window
+mcp_tool_raw a11y_find "$PINNED_WRONG" | assert_a11y_read_error no_window
+mcp_tool_raw a11y_snapshot '{"windowId":2147483647}' | assert_a11y_read_error no_window
+mcp_tool_raw a11y_snapshot '{"package":"com.example.appbot.notinstalled"}' | assert_a11y_read_error no_window
+mcp_tool_raw a11y_window_tree "$WRONG_DISPLAY" | assert_a11y_read_error window_not_available
+mcp_tool_raw a11y_windows '{"packageName":"invalid package"}' | assert_a11y_read_error invalid_arguments
+echo "PASS: missing and wrong-display Android targets preserve typed MCP errors without returning other window data"
 mcp_tool a11y_window_tree "$WRONG_DISPLAY" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
 mcp_tool a11y_window_tree '{"packageName":"com.kakao.talk","displayId":0}' | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="invalid_target",x; assert "windowId" in x["message"] and "displayId" not in x["message"].split(":")[1],x'
 adb shell pm uninstall com.kakao.talk >/dev/null
