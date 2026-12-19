@@ -30,21 +30,21 @@ internal object AccessibilityWindowProbe {
                 .put("focused", w.getBoolean("focused")).put("treeAvailable", w.getBoolean("treeAvailable")))
         }
         val summaries = snapshot.getJSONArray("displaySummary")
-        var unresolvedCount = 0
+        var hasUnresolvedWindows = false
         for (i in 0 until summaries.length()) {
             val outcomes = summaries.getJSONObject(i).getJSONObject("applicationOutcomes")
-            unresolvedCount += unresolved.sumOf { outcomes.optInt(it) }
+            hasUnresolvedWindows = hasUnresolvedWindows || unresolved.any { outcomes.optInt(it) > 0 }
         }
         val truncated = snapshot.getBoolean("truncated")
         val allDisplays = snapshot.getBoolean("allDisplaysSupported")
         val coverage = JSONObject().put("source", "os_exposed_windows")
             .put("allDisplaysSupported", allDisplays)
-            .put("truncated", truncated).put("unresolvedWindows", unresolvedCount)
+            .put("truncated", truncated).put("hasUnresolvedWindows", hasUnresolvedWindows)
         val anyReadable = (0 until rows.length()).any { rows.getJSONObject(it).getBoolean("treeAvailable") }
         val status = when {
             anyReadable -> "readable"
             rows.length() > 0 -> "window_only"
-            truncated || !allDisplays || unresolvedCount > 0 -> "indeterminate"
+            truncated || !allDisplays || hasUnresolvedWindows -> "indeterminate"
             else -> "not_exposed"
         }
         return out.put("availability", status).put("coverage", coverage)

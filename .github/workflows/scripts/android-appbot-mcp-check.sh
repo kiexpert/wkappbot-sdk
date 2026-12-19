@@ -612,6 +612,8 @@ assert w["treeAvailable"] is True,w
 print(json.dumps({k:w[k] for k in ("packageName","displayId","windowId")}))
 ' "$PILOT_PROOF_DISPLAY")"
 PROBE='{"packageName":"com.kakao.talk"}'
+PROBE_FOCUS_BEFORE="$(top_focus_line)"
+[ -n "$PROBE_FOCUS_BEFORE" ] || { echo "FAIL: no focus evidence before scoped window probe"; exit 1; }
 for PROBE_RESULT in "$(mcp_tool a11y_windows "$PROBE")" "$(mcp_tool wkappbot_cli '{"args":["a11y","windows","com.kakao.talk"]}')"; do
   printf '%s' "$PROBE_RESULT" | python3 -c '
 import json, sys
@@ -623,7 +625,8 @@ assert all(w["packageName"] == target["packageName"] and "text" not in w for w i
 assert any(w["displayId"] == target["displayId"] and w["windowId"] == target["windowId"] and w["treeAvailable"] for w in r["windows"]), r
 ' "$PILOT_TARGET"
 done
-echo "PASS: scoped MCP/CLI window probe finds the fixture on its exact display without reading text"
+[ "$(top_focus_line)" = "$PROBE_FOCUS_BEFORE" ] || { echo "FAIL: scoped window probe changed the focused window"; exit 1; }
+echo "PASS: scoped MCP/CLI window probe finds the fixture on its exact display without reading text or changing focus"
 mcp_tool a11y_window_tree "$PILOT_TARGET" | python3 -c '
 import json,sys
 raw=sys.stdin.read()

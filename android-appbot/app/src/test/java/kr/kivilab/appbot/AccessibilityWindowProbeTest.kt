@@ -41,6 +41,11 @@ class AccessibilityWindowProbeTest {
         }
     }
 
+    @Test fun probeDoesNotDiscloseUnrelatedWindowCounts() {
+        assertEquals(probe(inventory(unreadable = 1)).toString(), probe(inventory(unreadable = 9)).toString())
+        assertTrue(probe(inventory(unreadable = 9)).getJSONObject("coverage").getBoolean("hasUnresolvedWindows"))
+    }
+
     @Test fun unavailableServiceIsNotAnEmptyWindowListClaim() {
         val result = probe(JSONObject().put("error", "accessibility_unavailable"))
         assertEquals("unavailable", result.getString("availability"))
