@@ -55,10 +55,10 @@ def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=20).strip()
 
 
-def cdp(*args):
+def cdp_open(url, slot):
     data = json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": "wkappbot_cli", "arguments": {"args": ["cdp", *args]}},
+        "params": {"name": "wkappbot_cli", "arguments": {"args": ["cdp", "open", url, "--tab", str(slot)]}},
     }).encode()
     req = urllib.request.Request(os.environ["WK_MCP_URL"], data=data, headers={
         "Authorization": "Bearer " + os.environ["WK_MCP_TOKEN"],
@@ -68,8 +68,7 @@ def cdp(*args):
         result = json.load(response)["result"]
     assert not result.get("isError"), "emulator CDP call returned an MCP error"
     value = json.loads(result["content"][0]["text"])
-    assert value["ok"], value
-    return value
+    assert value.get("slot") == slot and value.get("tabId") == f"web-{slot}", value
 
 
 def hierarchy():
@@ -122,8 +121,8 @@ def run():
         serving.start()
         try:
             origin = f"http://10.0.2.2:{server.server_port}"
-            assert cdp("open", origin + "/root", "--tab", "2")["slot"] == 2
-            assert cdp("open", origin + "/sibling", "--tab", "3")["slot"] == 3
+            cdp_open(origin + "/root", 2)
+            cdp_open(origin + "/sibling", 3)
             adb("shell", "am", "start", "-W", "-n", PKG + "/kr.kivilab.appbot.MainActivity")
             tap(resource="appbot_web_tab_2")
             nodes = observe("OPEN-SCRIPT", "unsolicited-attempt-finished", origin)
