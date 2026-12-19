@@ -1,0 +1,47 @@
+name: Isolated two-UID mic arbitration QA
+on:
+  push:
+    branches: [dot/mic-two-uid-fixture-1220]
+    paths: ['qa/mic-two-uid/**', '.github/workflows/dot-mic-two-uid-fixture-1220.yml']
+permissions:
+  contents: read
+jobs:
+  mic-arbitration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+          cache-disabled: true
+      - name: Build only the two QA APKs and prove no host sound device
+        run: |
+          test ! -e /dev/snd
+          test ! -S "${XDG_RUNTIME_DIR:-/run/user/$UID}/pulse/native"
+          test ! -S "${XDG_RUNTIME_DIR:-/run/user/$UID}/pipewire-0"
+          sdkmanager "platforms;android-34"
+          gradle --no-daemon -p qa/mic-two-uid :app:assembleEndpointADebug :app:assembleEndpointBDebug
+      - name: Enable standard emulator virtualization
+        run: |
+          printf 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"\n' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run normal permission UI and OS arbitration callbacks
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: |
+            adb install qa/mic-two-uid/app/build/outputs/apk/endpointA/debug/app-endpointA-debug.apk
+            adb install qa/mic-two-uid/app/build/outputs/apk/endpointB/debug/app-endpointB-debug.apk
+            python3 qa/mic-two-uid/probe.py

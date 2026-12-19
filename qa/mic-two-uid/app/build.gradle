@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' version '8.5.2' }
+android {
+    namespace 'test.appbot.micfixture'
+    compileSdk 34
+    defaultConfig {
+        minSdk 29
+        targetSdk 34
+    }
+    buildFeatures { buildConfig true }
+    flavorDimensions += "side"
+    productFlavors {
+        endpointA {
+            dimension "side"
+            applicationId "test.appbot.micfixture.endpointA"
+            manifestPlaceholders = [fixtureLabel: "Mic Fixture A"]
+        }
+        endpointB {
+            dimension "side"
+            applicationId "test.appbot.micfixture.endpointB"
+            manifestPlaceholders = [fixtureLabel: "Mic Fixture B"]
+        }
+    }
+}
+androidComponents {
+    beforeVariants(selector().withBuildType("release")) { it.enable = false }
+}
