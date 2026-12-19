@@ -1,0 +1,244 @@
+package kr.kivilab.appbot
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.app.KeyguardManager
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.os.SystemClock
+import android.text.InputType
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.inputmethodservice.InputMethodService
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+
+/** Standalone debug fixture; no archive, microphone, networking, A11y service, or AppBot MCP. */
+class CaptionFixtureActivity : Activity() {
+    lateinit var one: EditText
+    lateinit var two: EditText
+    lateinit var sensitive: EditText
+    var sendCount = 0
+        private set
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
+        }
+        fun field(name: String, type: Int) = EditText(this).apply {
+            id = View.generateViewId()
+            hint = name
+            inputType = type
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            setOnEditorActionListener { _, _, _ -> sendCount++; true }
+            content.addView(this)
+        }
+        one = field("Fixture editor one", InputType.TYPE_CLASS_TEXT)
+        two = field("Fixture editor two", InputType.TYPE_CLASS_TEXT)
+        sensitive = field("Fixture password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        setContentView(content)
+        content.requestFocus()
+    }
+
+    fun focus(field: EditText) {
+        field.requestFocus()
+        getSystemService(InputMethodManager::class.java).showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+    }
+}
+
+/** The emulator must explicitly select this test IME, not the real AppBot IME. */
+class CaptionFixtureIme : InputMethodService() {
+    companion object { var instance: CaptionFixtureIme? = null; private set }
+    private var generation = 0L
+    private var physicalView: LinearLayout? = null
+    private val rows = (1L..12).map {
+        CaptionImeInsertion.Row(CaptionImeInsertion.RowId(1, it), "검증 문장 $it")
+    }
+    private val interim = "표시 금지: 미확정"
+    var lastDetachedButton: Button? = null
+        private set
+    val visibleRows: List<Button> get() = physicalView?.let { v ->
+        (0 until v.childCount).map { v.getChildAt(it) as Button }
+    }.orEmpty()
+
+    override fun onCreate() { super.onCreate(); instance = this }
+    override fun onDestroy() { instance = null; super.onDestroy() }
+
+    override fun onEvaluateFullscreenMode() = false
+    override fun onEvaluateInputViewShown() = true
+    override fun onCreateInputView(): View {
+        // Capture protection only. A dedicated AppBot forwarding test is still required.
+        window?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        physicalView = list
+        return ScrollView(this).apply {
+            addView(list)
+            layoutParams = android.view.ViewGroup.LayoutParams(-1, dp(230))
+        }
+    }
+
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInput(info, restarting)
+        generation++
+    }
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        render()
+    }
+    override fun onFinishInputView(finishingInput: Boolean) {
+        invalidate()
+        super.onFinishInputView(finishingInput)
+    }
+    override fun onFinishInput() {
+        invalidate()
+        super.onFinishInput()
+    }
+
+    private fun invalidate() {
+        generation++
+        lastDetachedButton = visibleRows.firstOrNull() ?: lastDetachedButton
+        physicalView?.removeAllViews()
+    }
+
+    private fun current(): CaptionImeInsertion.Editor? {
+        val info = currentInputEditorInfo ?: return null
+        val connection = currentInputConnection ?: return null
+        if (info.packageName != packageName) return null // fixture cannot target other apps
+        val isPlain = info.inputType and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION) ==
+            InputType.TYPE_CLASS_TEXT
+        val kind = if (isPlain) CaptionImeInsertion.Kind.VERIFIED_NORMAL_TEXT
+            else CaptionImeInsertion.Kind.UNKNOWN
+        return CaptionImeInsertion.Editor(
+            CaptionImeInsertion.EditorLease(generation, info.packageName, info.fieldId, connection),
+            kind = kind, visible = isInputViewShown,
+            unlocked = getSystemService(KeyguardManager::class.java).isKeyguardLocked.not(),
+            privateHint = info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0,
+            selectionOrComposition = info.initialSelStart != info.initialSelEnd,
+        )
+    }
+
+    private fun render() {
+        val panel = physicalView ?: return
+        lastDetachedButton = visibleRows.firstOrNull() ?: lastDetachedButton
+        panel.removeAllViews()
+        val rendered = current() ?: return
+        if (rendered.kind != CaptionImeInsertion.Kind.VERIFIED_NORMAL_TEXT || rendered.privateHint) return
+        val recent = rows.takeLast(9).asReversed()
+        for (row in recent) {
+            panel.addView(Button(this).apply {
+                text = if (row.id.sequence == 12L) "B: ${row.finalText}" else row.finalText
+                setOnClickListener {
+                    val active = current() ?: return@setOnClickListener
+                    val connection = currentInputConnection ?: return@setOnClickListener
+                    if (active.lease.connectionIdentity !== connection) return@setOnClickListener
+                    CaptionImeInsertion.insert(true,
+                        CaptionImeInsertion.Choice(rendered.lease, row.id),
+                        active, recent,
+                    ) { connection.commitText(it, 1) }
+                }
+            })
+        }
+        check(visibleRows.none { it.text.toString() == interim })
+    }
+
+    private fun dp(px: Int) = (px * resources.displayMetrics.density).toInt()
+}
+
+/** Uses only framework instrumentation; executes on a disposable emulator, never a real phone. */
+class CaptionFixtureInstrumentation : Instrumentation() {
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        start()
+    }
+
+    override fun onStart() {
+        var activity: CaptionFixtureActivity? = null
+        try {
+            val a = startActivitySync(Intent(targetContext, CaptionFixtureActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as CaptionFixtureActivity
+            activity = a
+            val cm = a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            var clipboardChanges = 0
+            val watcher = ClipboardManager.OnPrimaryClipChangedListener { clipboardChanges++ }
+            runOnMainSync { cm.addPrimaryClipChangedListener(watcher); a.focus(a.one) }
+            try {
+                waitFor("selected test IME and nine visible model rows") {
+                    CaptionFixtureIme.instance?.visibleRows?.map { it.text.toString() } ==
+                        (12 downTo 4).map { if (it == 12) "B: 검증 문장 12" else "검증 문장 $it" }
+                }
+                var button: Button? = null
+                runOnMainSync { button = CaptionFixtureIme.instance!!.visibleRows.first() }
+                val stale = checkNotNull(button)
+                tap(stale)
+                waitFor("exact selected caption in editor one only") {
+                    a.one.text.toString() == "검증 문장 12" && a.two.text.isEmpty() &&
+                        a.sensitive.text.isEmpty() && a.sendCount == 0 && clipboardChanges == 0
+                }
+                runOnMainSync { a.focus(a.two) }
+                waitFor("a different editor has rebound all caption buttons") {
+                    a.two.hasFocus() && CaptionFixtureIme.instance?.visibleRows?.firstOrNull()
+                        ?.let { it !== stale } == true
+                }
+                runOnMainSync { stale.performClick() }
+                waitFor("stale callback cannot insert into editor two") {
+                    a.two.text.isEmpty() && a.one.text.toString() == "검증 문장 12"
+                }
+                runOnMainSync { a.focus(a.sensitive) }
+                waitFor("password hides captions") {
+                    a.sensitive.hasFocus() && CaptionFixtureIme.instance?.visibleRows?.isEmpty() == true
+                }
+                runOnMainSync {
+                    stale.performClick()
+                    check(a.sensitive.text.isEmpty() && a.sendCount == 0 && clipboardChanges == 0)
+                }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "Caption IME fixture passed.") })
+            } finally {
+                runOnMainSync { cm.removePrimaryClipChangedListener(watcher) }
+            }
+        } catch (failure: Throwable) {
+            finish(Activity.RESULT_CANCELED, Bundle().apply { putString("stream", failure.stackTraceToString()) })
+        } finally {
+            activity?.let { a -> runOnMainSync { a.finish() } }
+        }
+    }
+
+    private fun waitFor(description: String, check: () -> Boolean) {
+        val deadline = SystemClock.uptimeMillis() + 5_000L
+        do {
+            var ok = false
+            runOnMainSync { ok = check() }
+            if (ok) return
+            SystemClock.sleep(40)
+        } while (SystemClock.uptimeMillis() < deadline)
+        error("Timed out: $description")
+    }
+
+    private fun tap(button: Button) {
+        val location = IntArray(2)
+        var x = 0f
+        var y = 0f
+        runOnMainSync {
+            check(button.isShown && button.width > 0 && button.height > 0)
+            button.getLocationOnScreen(location)
+            x = location[0] + button.width / 2f
+            y = location[1] + button.height / 2f
+        }
+        val automation = checkNotNull(getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES))
+        val now = SystemClock.uptimeMillis()
+        for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action, x, y, 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            try { check(automation.injectInputEvent(event, true)) } finally { event.recycle() }
+        }
+    }
+}

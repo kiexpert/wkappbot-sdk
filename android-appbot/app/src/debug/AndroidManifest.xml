@@ -31,5 +31,13 @@
         <activity
             android:name=".DebugNodeWriteFixtureActivity"
             android:exported="true" />
+        <activity android:name=".CaptionFixtureActivity" android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+        <service android:name=".CaptionFixtureIme" android:exported="true"
+            android:permission="android.permission.BIND_INPUT_METHOD" android:label="Debug synthetic caption IME">
+            <intent-filter><action android:name="android.view.InputMethod" /></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/caption_fixture_ime" />
+        </service>
     </application>
+    <instrumentation android:name=".CaptionFixtureInstrumentation" android:targetPackage="${applicationId}" />
 </manifest>

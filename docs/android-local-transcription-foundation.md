@@ -1,0 +1,13 @@
+# AppBot local transcription foundation (unregistered)
+
+The foundation composes four isolated components: an ambient-agnostic bounded PCM bridge; a finalized-text controller with nine display slots and volatile interim text; a local Android SQLite final store under the app's no-backup directory; and a final-only, explicit-tap IME eligibility policy. Synthetic JVM assembly covers the bridge, controller, and IME against a fake store. SQL fixtures exercise schema/ordering/reopening/deletion separately. Android storage and instrumentation sources type-check; this is not an installed APK or Android instrumentation run.
+
+## Remaining platform acceptance
+
+- Connect the secure Guide opt-in flow and a dedicated visible, non-sticky microphone foreground service. Do not open the microphone from accessibility, MCP, boot, notification replay or background start. Permission loss and Stop must terminate capture without fallback; retain already completed local text. See [capture candidate](android-local-transcription-capture-candidate.md).
+- Keep SQLite and recognition on workers. Render at most nine confirmed rows; immediately clear detached UI/IME snapshots when records are deleted, keyboard/editor changes, screen locks, private input is entered or the feature is disabled. The future Android adapter must verify the live InputConnection and local tap, fail closed, and commit only the still-visible selected final. Never send, press keys, copy to clipboard, silently insert, or fetch surrounding text. Test editor generation, privacy, deletion races and keyboard hide with an actual test app before enabling.
+- Do not load a network provider. Select an offline model only after Korean-first, same-utterance English term retention, accuracy, latency and battery tests on target hardware. A supported language list is not a code-switching result. Do not tie archive behavior to the selected engine. No recording files, PCM persistence, backups or exports. Do not log mic buffers or recognized text.
+- Speaker labels are optional, anonymous and scoped to a meeting/session; preserve the final text without a label. Stereo routing/overlap and diarization need separate device tests; no speaker enrollment, stored embeddings or voiceprints are included.
+- Confirm actual app-private SQLite reopen and deletion with the disposable instrumentation fixture. Exercise explicitly approved permission denial/stop paths, receipt of final and interim in airplane mode, retention of all finals with a nine-row view, full local deletion, and explicit IME insertion on physical hardware before release.
+
+No permission, service, receiver, model weights, export API, or existing AppBot UI is registered by this integration patch.
