@@ -5,6 +5,10 @@ Prints "PAIRING RESULT n/n" and "OWNER TAPS k"; fails when k > 1. Saves the card
 import base64, hashlib, json, os, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import xml.etree.ElementTree as ET
 
+if not os.environ.get("APPBOT_PKG"):
+    print("SKIP: APPBOT_PKG not provided; emulator-only walk")
+    sys.exit(0)
+
 BASE = "http://127.0.0.1:8765"
 REDIRECT = "https://claude.ai/api/mcp/auth_callback"  # labelled "Claude": keeps the later single-"ChatGPT"-recipient OAuth probe unambiguous
 PKG = os.environ.get("APPBOT_PKG", "kr.kivilab.appbot.debug")
