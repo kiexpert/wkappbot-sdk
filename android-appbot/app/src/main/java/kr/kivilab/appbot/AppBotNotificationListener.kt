@@ -8,15 +8,26 @@ import android.service.notification.StatusBarNotification
  * access): that one system toggle cannot be granted by an app, so code_wait answers notification_access_required with that remedy until it is on.
  * A matched notification is dismissed so the owner never sees or types the code; nothing is logged but its redacted form.
  */
+/** Every text a notification carries (title, text, big text, sub text, summary, inbox lines, messaging-style messages): messaging apps put the code in any of them. */
+internal fun allText(extras: android.os.Bundle): String {
+    val parts = ArrayList<String>()
+    for (k in listOf("android.text", "android.bigText", "android.subText", "android.summaryText", "android.infoText")) extras.getCharSequence(k)?.let { parts += it.toString() }
+    extras.getCharSequenceArray("android.textLines")?.forEach { parts += it.toString() }
+    @Suppress("DEPRECATION") (extras.getParcelableArray("android.messages"))?.forEach { m ->
+        (m as? android.os.Bundle)?.getCharSequence("text")?.let { parts += it.toString() }
+    }
+    return parts.distinct().joinToString(" ")
+}
+
 class AppBotNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() { android.util.Log.i("AppBotCode", "listener connected") }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val extras = sbn.notification?.extras ?: return
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
-        val text = (extras.getCharSequence("android.bigText") ?: extras.getCharSequence("android.text"))?.toString().orEmpty()
+        val text = allText(extras)
         // Never the text: only the package, whether a code shape was seen and the pending-flow count.
-        android.util.Log.i("AppBotCode", "posted from ${sbn.packageName}: code_shape=${PendingCodeFlows.extractCode("$title $text") != null} pending=${CodeRouting.flows(applicationContext).pending()}")
+        android.util.Log.i("AppBotCode", "posted from ${sbn.packageName}: code_shape=${PendingCodeFlows.extractCode("$title $text") != null} keys=${extras.keySet().filter { extras.get(it) is CharSequence || extras.get(it) is Array<*> }.joinToString(",") { it.removePrefix("android.") + ":" + (extras.get(it)?.toString()?.length ?: 0) }} pending=${CodeRouting.flows(applicationContext).pending()}")
         val flow = CodeRouting.flows(applicationContext).offer(PendingCodeFlows.Notice(sbn.packageName.orEmpty(), title, text)) ?: return
         android.util.Log.i("AppBotCode", "routed a code for flow ${flow.id} (${flow.service}) from ${sbn.packageName}: ${PendingCodeFlows.redacted(flow.code)}")
         runCatching { cancelNotification(sbn.key) }
