@@ -85,4 +85,43 @@ class McpActionGateTest {
         allowed(g.check("s1", "wkappbot_cli", cli("skill", "search", "a", "b", "c")))
         allowed(g.check("s1", "a11y_tap", tap))
     }
+
+    // Owner's three tests (wksig PR 76 question 2): completion is owned by this gate, keyed by the verified MCP session id.
+    @Test fun aPartialSkillSearchKeepsActionToolsBlockedAndChangesNothing() {
+        val g = gate(); g.markOnloadServed("s1")
+        allowed(g.check("s1", "wkappbot_cli", cli("skill", "search", "only", "two")))
+        refused(g.check("s1", "a11y_tap", tap), "intent")
+        allowed(g.check("s1", "wkappbot_cli", cli("skill", "read", "some-skill"))) // a bare read is not intent either
+        refused(g.check("s1", "a11y_tap", tap), "intent")
+    }
+    @Test fun theFullSkillSearchUnlocksThatSession() {
+        val g = gate(); g.markOnloadServed("s1")
+        allowed(g.check("s1", "wkappbot_cli", cli("skill", "search", "open", "chatgpt", "app")))
+        allowed(g.check("s1", "a11y_tap", tap))
+    }
+    @Test fun anotherSessionStaysLockedAfterTheFullSearch() {
+        val g = gate(); g.markOnloadServed("s1"); g.markOnloadServed("s2")
+        allowed(g.check("s1", "wkappbot_cli", cli("skill", "search", "open", "chatgpt", "app")))
+        allowed(g.check("s1", "a11y_tap", tap)); refused(g.check("s2", "a11y_tap", tap), "intent")
+    }
+
+    // Item 13 acceptance: the six calls of the recorded device sessions, each on a fresh MCP session. An action tool's first call is refused.
+    @Test fun replayOfTheSixRecordedDeviceCallsGivesSixOfSix() {
+        val g = gate()
+        data class Row(val session: String, val tool: String, val refusedFirst: Boolean)
+        val rows = listOf(Row("52ef78cd", "a11y_windows", false), Row("52ef78cd", "app_launch", true), Row("8345c050", "core_status", false),
+            Row("8345c050", "ai_list", false), Row("1ca3ac13", "speak", true), Row("67e7c566", "intent", true))
+        var pass = 0
+        for (r in rows) {
+            val fresh = "fresh-" + r.session + "-" + r.tool
+            val d = g.check(fresh, r.tool, JSONObject())
+            val ok = (d is McpActionGate.Decision.Refuse) == r.refusedFirst &&
+                (d !is McpActionGate.Decision.Refuse || g.refusalResult(d).let { it.getBoolean("isError") && Regex("on-load|intent|skill search").containsMatchIn(it.getJSONArray("content").getJSONObject(0).getString("text")) })
+            // after a 3-word skill search the same action is allowed
+            val after = if (r.refusedFirst) { g.check(fresh, "wkappbot_cli", cli("skill", "search", "any", "three", "words")); g.check(fresh, r.tool, JSONObject()) } else McpActionGate.Decision.Allow
+            if (ok && after === McpActionGate.Decision.Allow) pass++ else System.out.println("REPLAY FAIL ${r.tool}")
+        }
+        System.out.println("RESULT $pass/6")
+        assertEquals(6, pass)
+    }
 }

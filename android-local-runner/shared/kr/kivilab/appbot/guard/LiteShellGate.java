@@ -38,7 +38,7 @@ public final class LiteShellGate {
                     .put("tool_name", "Bash")
                     .put("cwd", cwd.getAbsolutePath())
                     .put("tool_input", new JSONObject().put("command", command));
-            ProcessBuilder pb = new ProcessBuilder(TOYBOX, "timeout", "-k", "1", "3",
+            ProcessBuilder pb = new ProcessBuilder(TOYBOX, "timeout", "-k", "1", "8",
                     SHELL, script.getAbsolutePath(), "pre").directory(cwd)
                     .redirectErrorStream(true);
             Map<String, String> env = pb.environment();
@@ -55,12 +55,10 @@ public final class LiteShellGate {
                 try (java.io.OutputStream input = process.getOutputStream()) {
                     input.write(request.toString().replace("\\/", "/").getBytes(StandardCharsets.UTF_8));
                 }
-                if (!process.waitFor(5, TimeUnit.SECONDS)) return "하네스 응답 시간 초과";
+                if (!process.waitFor(10, TimeUnit.SECONDS)) return "하네스 응답 시간 초과";
                 String output = collect.get(1, TimeUnit.SECONDS).trim();
                 int exit = process.exitValue();
-                if (exit == 2) return output.isEmpty() ? "하네스에서 거절했어요." : output;
-                if (exit != 0 || !output.isEmpty()) return "하네스 판정 오류 (종료 코드 " + exit + ")";
-                return null;
+                return verdictFor(exit, output);
             } finally {
                 if (process.isAlive()) process.destroyForcibly();
                 reader.interrupt();
@@ -72,6 +70,14 @@ public final class LiteShellGate {
             deleteTree(new File(root, ".tmp"));
             root.delete();
         }
+    }
+
+    /** Exit code + output of the judge -> refusal text (null = allowed). 124/137 is the timeout kill: a named, retryable refusal, never a bare code. */
+    public static String verdictFor(int exit, String output) {
+        if (exit == 2) return output.isEmpty() ? "하네스에서 거절했어요." : output;
+        if (exit == 124 || exit == 137) return "하네스 판정이 시간 초과됐어요 (phone busy, harness_timeout). 명령은 실행되지 않았어요. 잠시 후 같은 요청(같은 requestId)을 다시 보내세요.";
+        if (exit != 0 || !output.isEmpty()) return "하네스 판정 오류 (종료 코드 " + exit + ")";
+        return null;
     }
 
     private static void deleteTree(File path) {
