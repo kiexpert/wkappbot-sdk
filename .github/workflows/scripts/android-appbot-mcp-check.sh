@@ -1055,6 +1055,13 @@ fi
 WINDOW_DUMP="$(adb shell dumpsys window)"
 grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
 [ "$SECONDARY_PRESSED" != unverified ] && echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused" || echo "SKIPPED: Skip Ad secondary-display press unverified (display not exposed to the accessibility service on this image)"
+# Drop the synthetic overlay display and bring AppBot back on display 0 before the UI-driven steps below (a lingering display or a service
+# reconnect left MainActivity without a readable Settings screen: "settings_open state=none").
+adb shell settings delete global overlay_display_devices
+sleep 2
+adb shell input keyevent KEYCODE_HOME
+adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
+sleep 2
 
 # ON-LOAD + INTENT LOCK proof on the real device (runs after the display steps and before the app-restart legs; probes only): with the debug-only bypass off, action tools are refused until the briefing was
 # served and a 3+ word skill search ran. Calls carry __gate_probe, so no tool runs and no device state changes.
