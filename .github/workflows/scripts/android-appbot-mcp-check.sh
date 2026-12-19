@@ -1005,6 +1005,10 @@ adb shell settings put global enable_freeform_support 1
 SECONDARY_SKIP_PASSES=0
 for ROUND in 1 2 3; do
 echo "== secondary Skip Ad round $ROUND of 3"
+# Exact focus timeline from the platform's own event log (no polling): wm_focused_root_task = [user, displayId, taskId, lastTaskId, reason].
+adb logcat -b events -c
+adb logcat -b events -v epoch -s wm_focused_root_task:I > focus-events-$ROUND.log 2>&1 &
+FOCUS_LOG_PID=$!
 add_secondary_display 1280 800 240
 sleep 2
 SKIP_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
@@ -1034,6 +1038,8 @@ for attempt in 1 2 3 4 5; do
   adb shell input -d 0 keyevent KEYCODE_WAKEUP
 done
 echo "display 0 focus tries: $FOCUS_TRIES"; top_focus after-tries
+FOCUS_APP_BEFORE="$(adb shell dumpsys window | tr -d '\r' | grep -E 'mFocusedApp=' | grep -v DebugSkipAdFixtureActivity | sed 's/ t[0-9]*}//' | sort -u)"
+echo "display-0 focused app before the press: $FOCUS_APP_BEFORE"
 WINDOW_DUMP="$(adb shell dumpsys window)"
 grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
 # Same precedent as the read-only inventory step above ("some emulator images present the overlay to WindowManager but not
@@ -1084,20 +1090,33 @@ sys.exit(0 if s.get("fixtureDisplayId") == display and old < shown <= clicked an
 done
 top_focus after-press-wait
 if [ -n "$SECONDARY_PRESSED" ]; then
-  # Sample the top focused display for 2 s, timestamps taken on the DEVICE and compared with the fixture's own clicked time (not with the end of
-  # the press wait). Every sample within 500 ms of the click must say display 0; each change is printed with its delay and the focused window.
+  sleep 2.5  # let the platform log everything up to click+2 s
+  kill "$FOCUS_LOG_PID" 2>/dev/null || true
   CLICKED_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureClickedAtEpochMs"])')"
-  PRESS_FOCUS_LAST=""; PRESS_FOCUS_BAD=""
-  for _ in $(seq 1 60); do
-    SAMPLE="$(adb shell 'date +%s%3N; dumpsys window' | tr -d '\r' | awk 'NR==1{print "T="$0} /mTopFocusedDisplayId=/{print} /mCurrentFocus=Window/{print}' )"
-    NOW_MS="$(sed -n 's/^T=//p' <<< "$SAMPLE")"; TOP="$(grep -o 'mTopFocusedDisplayId=[0-9]*' <<< "$SAMPLE" | head -1)"
-    DELTA=$((NOW_MS - CLICKED_MS))
-    if [ "$TOP" != "$PRESS_FOCUS_LAST" ]; then echo "press-focus click+${DELTA}ms $TOP focused: $(grep -m2 'mCurrentFocus=' <<< "$SAMPLE" | tr '\n' ' ' | cut -c1-200)"; PRESS_FOCUS_LAST="$TOP"; fi
-    if [ "$DELTA" -le 500 ] && [ "$TOP" != "mTopFocusedDisplayId=0" ]; then PRESS_FOCUS_BAD="click+${DELTA}ms $TOP"; fi
-    [ "$DELTA" -ge 2000 ] && break
-  done
-  [ -z "$PRESS_FOCUS_BAD" ] || { echo "FAIL: the top focus left display 0 within 500 ms of the click ($PRESS_FOCUS_BAD)"; false; }
+  SHOWN_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
+  grep -q wm_focused_root_task "focus-events-$ROUND.log" || { echo "FAIL: the event log has no wm_focused_root_task events at all (tag unavailable: this check would pass vacuously)"; head -5 "focus-events-$ROUND.log"; false; }
+  echo "focus timeline (platform event log, ms relative to the click; shown at $((SHOWN_MS - CLICKED_MS)) ms):"
+  # Every wm_focused_root_task event for the fixture's display from the click to click+2000 ms is a focus steal.
+  FOCUS_STEAL="$(python3 - "$CLICKED_MS" "$SKIP_DISPLAY" "focus-events-$ROUND.log" <<'PYEV'
+import re, sys
+click, disp, path = int(sys.argv[1]), sys.argv[2], sys.argv[3]
+steal = []
+for line in open(path, errors="replace"):
+    m = re.match(r"\s*(\d+)\.(\d+)\s+.*wm_focused_root_task.*?\[(.*?)\]", line)
+    if not m: continue
+    t = int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, "0")); f = [x.strip() for x in m.group(3).split(",")]
+    d = t - click
+    print("  click%+dms displayId=%s %s" % (d, f[1] if len(f) > 1 else "?", m.group(3)), file=sys.stderr)
+    if 0 <= d <= 2000 and len(f) > 1 and f[1] == disp: steal.append(d)
+print(",".join(map(str, steal)))
+PYEV
+)"
+  [ -z "$FOCUS_STEAL" ] || { echo "FAIL: the press took the focus to display $SKIP_DISPLAY at click+${FOCUS_STEAL}ms (platform event log)"; false; }
+  FOCUS_APP_AFTER="$(adb shell dumpsys window | tr -d '\r' | grep -E 'mFocusedApp=' | grep -v DebugSkipAdFixtureActivity | sed 's/ t[0-9]*}//' | sort -u)"
+  [ "$FOCUS_APP_AFTER" = "$FOCUS_APP_BEFORE" ] || { echo "FAIL: the display-0 focused app changed across the press: before [$FOCUS_APP_BEFORE] after [$FOCUS_APP_AFTER]"; false; }
+  top_focus click-plus-2500ms
 fi
+kill "$FOCUS_LOG_PID" 2>/dev/null || true
 if [ -z "$SECONDARY_PRESSED" ]; then
   echo "FAIL: no new Skip Ad fixture callback on secondary display $SKIP_DISPLAY within 1s"
   echo "-- diagnostics: windows the accessibility service may see per display"
