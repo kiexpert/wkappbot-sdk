@@ -125,15 +125,22 @@ if main_activity:
         adb("uiautomator", "dump", "/sdcard/chat-ui.xml")
         return ET.fromstring(adb("cat", "/sdcard/chat-ui.xml"))
 
+    def bounds(node):
+        return tuple(map(int, re.findall(r"-?\d+", node.get("bounds", ""))))
+
     def center(node):
-        l, t, r, b = map(int, re.findall(r"\d+", node.get("bounds")))
+        l, t, r, b = bounds(node)
+        assert r > l and b > t, "UI target must have visible bounds"
         return (l + r) // 2, (t + b) // 2
+
+    def tag(node):
+        # Android may export either the bare Compose test tag or a qualified resource name.
+        return (node.get("resource-id") or "").rsplit(":id/", 1)[-1]
 
     def find(root, rid, text=None):
         for n in root.iter("node"):
-            if (n.get("resource-id") or "").endswith(rid) or (n.get("resource-id") or "") == rid:
-                if text is None or any(text in (d.get("text") or "") for d in n.iter("node")):
-                    return n
+            if tag(n) == rid and (text is None or any(text in (d.get("text") or "") for d in n.iter("node"))):
+                return n
         return None
 
     def tap(node):
@@ -143,11 +150,70 @@ if main_activity:
     def ui(check, message):
         return eventually(lambda: check(dump()), message)
 
-    # chips are polled once a second: wait until B appears, select it, then type + send
-    chip = ui(lambda r: next((n for n in r.iter("node") if (n.get("resource-id") or "").startswith("chat_peer_")
-                              and any("local-proof-B" in (d.get("text") or "") for d in n.iter("node"))), None),
-              "the chat bar never listed the connected AI local-proof-B")
+    # Bringing the activity forward does not select the Guide tab; select it by its own test tag.
+    guide = ui(lambda r: find(r, "appbot_guide_tab"), "AppBot Guide tab not visible after app_focus")
+    tap(guide)
+    ui(lambda r: find(r, "chat_input"), "Guide did not show its chat input")
+    ready = call(a, "ai_list")
+    recipient = [p for p in ready["recipients"] if p["recipientId"] == target]
+    assert len(recipient) == 1 and recipient[0]["name"] == "local-proof-B", "exact B seat not registered for A"
+    wanted = recipient[0]["name"]
+
+    def visible_chips(root):
+        return [n for n in root.iter("node") if re.fullmatch(r"chat_peer_\d+", tag(n))
+                and len(bounds(n)) == 4 and all(x > 0 for x in
+                    (bounds(n)[2] - bounds(n)[0], bounds(n)[3] - bounds(n)[1]))]
+
+    def chip_for(peers):
+        return next((n for n in peers if any(d.get("text") == wanted for d in n.iter("node"))), None)
+
+    def scroll_row(root, peers):
+        parents = {child: p for p in root.iter("node") for child in p}
+        n = peers[0]
+        while n in parents:
+            n = parents[n]
+            rect = bounds(n)
+            if n.get("scrollable") == "true" and len(rect) == 4:
+                l, t, r, btm = rect
+                if r - l > btm - t > 0:
+                    return rect
+        # Without the scrollable semantics node, the chip proves the row's y-range
+        # and its immediately preceding target label gives the screen-aligned horizontal extent.
+        title = find(root, "chat_target")
+        assert title is not None and len(bounds(title)) == 4, "chat peer row could not be located"
+        l, _, r, _ = bounds(title)
+        field = find(root, "chat_input")
+        assert field is not None and len(bounds(field)) == 4, "chat input bounds missing below peer row"
+        # A single-line label can be narrower than the scroll row; the input is aligned to the same left edge.
+        r = max(r, bounds(field)[2])
+        _, t, _, btm = bounds(peers[0])
+        assert r - l > btm - t > 0, "chat peer row has no horizontal swipe span"
+        return l, t, r, btm
+
+    def guide_with_peers():
+        r = dump()
+        return r if visible_chips(r) else None
+
+    root = eventually(guide_with_peers, "Guide chat mounted, but no peer chip was visible for verified local seats")
+    chip = None
+    # The chip row is horizontal, so an offscreen recipient is absent from the visible UI tree.
+    # Use its actual bounds; stop if a swipe cannot advance, and still require the exact B chip.
+    for _ in range(len(ready["recipients"]) + 1):
+        peers = visible_chips(root)
+        assert peers, "Guide chat peer row disappeared while scrolling"
+        chip = chip_for(peers)
+        if chip is not None:
+            break
+        l, t, r, btm = scroll_row(root, peers)
+        y, dx = (t + btm) // 2, (r - l) // 6
+        previous = [(tag(n), bounds(n)) for n in peers]
+        adb("input", "swipe", str(r - dx), str(y), str(l + dx), str(y), "350")
+        root = dump()
+        if [(tag(n), bounds(n)) for n in visible_chips(root)] == previous:
+            break
+    assert chip is not None, "Guide chat exposed peer chips but not the exact verified B chip"
     tap(chip)
+    ui(lambda r: find(r, "chat_target", wanted), "Guide chat did not select exact B")
     field = ui(lambda r: find(r, "chat_input"), "chat input missing")
     tap(field)
     adb("input", "text", "hello%sfrom%sowner")
