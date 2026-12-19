@@ -21,16 +21,8 @@ internal class AiNotificationCore(
     private val onWakeQueued: (recipientId: String, wake: WakeTarget) -> Unit,
     val mailbox: AiMailbox = AiMailbox(),
 ) {
-    private const val LIST = "ai_list"
-    private const val SEND = "ai_send"
-    private const val RECEIVE = "ai_recv"
-    private const val ACK = "ai_ack"
-    private const val STATUS = "ai_status"
     /** Optional long-poll argument of receive (same name as a11y_wait's). */
-    private const val WAIT = "timeoutMs"
     /** Optional caller name (display, and the seat of a caller without a session header). */
-    private const val NAME = "name"
-    private const val MAX_NAME = 40
     /** Optional wake target of receive; all four together or none. The CLI spells them `--wake-app` ... `--wake-text`. */
     private val WAKE_KEYS = listOf("wakeApp", "wakeInput", "wakeSend", "wakeText")
     /** Tools that take [NAME]: the ones that act as one receiving seat. */
@@ -165,6 +157,14 @@ internal class AiNotificationCore(
      * name is the credential's own seat, as before.
      */
     companion object {
+        private const val LIST = "ai_list"
+        private const val SEND = "ai_send"
+        private const val RECEIVE = "ai_recv"
+        private const val ACK = "ai_ack"
+        private const val STATUS = "ai_status"
+        private const val WAIT = "timeoutMs"
+        private const val NAME = "name"
+        private const val MAX_NAME = 40
         internal fun seatOf(session: String?, name: String?): String? = session ?: name?.let { "name:$it" }
     }
 

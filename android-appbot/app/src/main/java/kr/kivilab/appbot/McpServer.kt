@@ -452,8 +452,9 @@ class McpServer : Service() {
         override fun toolList() = this@McpServer.toolList()
         override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) =
             this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn)
-        override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) =
+        override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {
             ChatGptOAuth.observePairing(this@McpServer, token, publicBase, toolCall, AiNotificationTools::observe)
+        }
         override fun codeWait(owner: String, service: String, timeoutMs: Long) = CodeRouting.wait(applicationContext, owner, service, timeoutMs)
         override fun coreBudget(request: String) = CoreHost.budget(applicationContext, request)
         override fun filesDir() = this@McpServer.filesDir
@@ -480,6 +481,16 @@ class McpServer : Service() {
     private fun gateBypassedForEmulatorQa(): Boolean =
         (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
             java.io.File(filesDir, "gate-bypass").exists()
+
+    /** Host-owned background-task verbs, advertised whether or not a signed core is present. */
+    private val TASK_TOOLS: List<Triple<String, String, JSONObject>> = listOf(
+        Triple("task_status", "Read a background task started with background=true: status running|done|failed|cancelled, plus its result or first error line. Scoped to the client that started it.",
+            JSONObject().put("task_id", JSONObject().put("type", "string"))),
+        Triple("code_wait", "Wait for a one-time code that arrives as a phone notification (an SMS-style text from the messaging app, a mail or a login notice) for a login YOU just started: service github|google|openai|cloudflare|appbot, timeoutMs up to 60000 (use background=true for long waits). Only an allowlisted source naming that service, inside the window, once, is accepted; the code is returned to this caller only and the notification is dismissed. Needs the owner's one-time Settings > Notification access switch (answers notification_access_required with that remedy until then).",
+            JSONObject().put("service", JSONObject().put("type", "string")).put("timeoutMs", JSONObject().put("type", "integer"))),
+        Triple("task_cancel", "Stop a background task started with background=true (only the client that started it). Completion arrives as an ai_recv notice, kind task_done or task_failed.",
+            JSONObject().put("task_id", JSONObject().put("type", "string"))),
+    )
 
     private fun toolList(): JSONArray {
         fun tool(name: String, desc: String, props: JSONObject = JSONObject()) = JSONObject()
