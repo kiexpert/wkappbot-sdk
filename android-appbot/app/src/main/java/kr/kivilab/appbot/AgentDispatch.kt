@@ -7,7 +7,7 @@ import java.io.File
  * delivered to a paired, subscribed AI chosen by --model (kind sector_task), a sector id comes back at once, and the answer returns
  * through ai_recv. The same front door runs first: the device locks (McpActionGate) and the brief guard (three skill reads).
  */
-object AgentDispatch {
+internal object AgentDispatch {
     const val MIN_SKILL_READS = 3
     private val skillRead = Regex("""(?m)\bskill\s+read\s+\S+""")
 
