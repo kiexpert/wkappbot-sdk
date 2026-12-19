@@ -1007,7 +1007,7 @@ for ROUND in 1 2 3; do
 echo "== secondary Skip Ad round $ROUND of 3"
 # Exact focus timeline from the platform's own event log (no polling): wm_focused_root_task = [user, displayId, taskId, lastTaskId, reason].
 adb logcat -b events -c
-adb logcat -b events -v epoch -s wm_focused_root_task:I > focus-events-$ROUND.log 2>&1 &
+adb logcat -b events -v epoch > focus-events-$ROUND.log 2>&1 &
 FOCUS_LOG_PID=$!
 add_secondary_display 1280 800 240
 sleep 2
@@ -1094,7 +1094,7 @@ if [ -n "$SECONDARY_PRESSED" ]; then
   kill "$FOCUS_LOG_PID" 2>/dev/null || true
   CLICKED_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureClickedAtEpochMs"])')"
   SHOWN_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
-  grep -q wm_focused_root_task "focus-events-$ROUND.log" || { echo "FAIL: the event log has no wm_focused_root_task events at all (tag unavailable: this check would pass vacuously)"; head -5 "focus-events-$ROUND.log"; false; }
+  grep -q 'wm_focused_root_task' "focus-events-$ROUND.log" || { echo "FAIL: the event log has no wm_focused_root_task events at all (tag unavailable: this check would pass vacuously)"; echo "event lines captured: $(wc -l < "focus-events-$ROUND.log")"; echo "tags seen:"; grep -oE '(wm_[a-z_]+|am_[a-z_]+)' "focus-events-$ROUND.log" | sort | uniq -c | sort -rn | head -15; head -5 "focus-events-$ROUND.log"; false; }
   echo "focus timeline (platform event log, ms relative to the click; shown at $((SHOWN_MS - CLICKED_MS)) ms):"
   # Every wm_focused_root_task event for the fixture's display from the click to click+2000 ms is a focus steal.
   FOCUS_STEAL="$(python3 - "$CLICKED_MS" "$SKIP_DISPLAY" "focus-events-$ROUND.log" <<'PYEV'
