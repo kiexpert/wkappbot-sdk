@@ -268,6 +268,7 @@ jobs:
           SMOKE_TIER: advisory
         run: bash .github/scripts/portable-smoke.sh "$RUNNER_TEMP/bin/wkappbot" ${{ matrix.rid }}
       - name: REQUIRED kih harness install + QA (installer wires the runner, then wk-harness-qa.sh)
+        timeout-minutes: 25   # ~14 min on a healthy run; osx-arm64 once hung 46 min (2026-12-19) with no timeout(1) on macOS
         shell: bash
         env:
           # read-only clone: fall back to the core token while KIH_PUSH_PAT is not set
@@ -316,6 +317,7 @@ jobs:
           $s = Invoke-Budget @('skill', 'read', 'on-load') 'skill-read'
           if ($s -notmatch 'on-load') { throw 'skill read on-load did not print the skill' }
       - name: REQUIRED kih harness install + QA (installer wires the runner, then wk-harness-qa.sh)
+        timeout-minutes: 25   # ~14 min on a healthy run; osx-arm64 once hung 46 min (2026-12-19) with no timeout(1) on macOS
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.KIH_PUSH_PAT || secrets.WKAPPBOT_CORE_PAT }}
