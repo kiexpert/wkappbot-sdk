@@ -176,7 +176,7 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
     int rc = WK_GIT_INTERNAL;
     git_commit *parent = NULL;
     git_tree *old_tree = NULL, *new_tree = NULL;
-    git_index *index = NULL;
+    git_index *index = NULL, *disk = NULL;
     git_signature *author = NULL;
     char *data = NULL;
     git_oid tree_id, commit_id;
@@ -211,11 +211,16 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
     if (git_reference_create_matching(&updated, repo, git_reference_name(head), &commit_id, 1, oid, "AppBot test commit"))
         goto end;
     git_reference_free(updated);
+    /* The commit was built from an in-memory index, so the checkout's own index still describes the OLD tip: `git status` would list the file just
+     * committed as untracked and every earlier committed file as a staged deletion. Bring the on-disk index to the new tree (only the committed state;
+     * the worktree is untouched, so uncommitted files stay uncommitted). */
+    if (git_repository_index(&disk, repo) || git_index_read_tree(disk, new_tree) || git_index_write(disk)) goto end;
     rc = git_oid_tostr(out, out_size, &commit_id) ? WK_GIT_OK : WK_GIT_INTERNAL;
 end:
     free(data);
     git_signature_free(author);
     git_index_free(index);
+    git_index_free(disk);
     git_tree_free(old_tree);
     git_tree_free(new_tree);
     git_commit_free(parent);
