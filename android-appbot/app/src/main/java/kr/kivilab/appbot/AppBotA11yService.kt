@@ -40,6 +40,8 @@ class AppBotA11yService : AccessibilityService() {
 
     private val youtubeRotation by lazy { YoutubeRotationRecovery(this) }
     private val secondarySkip by lazy { YoutubeSecondarySkipPoller(this) }
+    private val passiveKakao = KakaoPassiveArchive(this)
+    internal fun cancelKakaoPassiveCapture() = passiveKakao.cancel()
     private val skipPressGuard = YoutubeSkipTarget.PressGuard()
 
     internal fun updateYoutubeRotationRecovery() {
@@ -59,6 +61,7 @@ class AppBotA11yService : AccessibilityService() {
         }
         AppReplacedReceiver.finishRelaunchFromA11y(applicationContext)
         instance = this
+        passiveKakao.start()
         secondarySkip.start()
         updateYoutubeRotationRecovery()
     }
@@ -66,11 +69,12 @@ class AppBotA11yService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         A11yLlmTools.noteEvent()
         youtubeRotation.onEvent(event)
-        // Tree is read on demand by the MCP server; no event caching here.
+        // Normal MCP accessibility reads remain on-demand; the opt-in Kakao observer only copies exact scope.
         // Skip-ad is the one thing driven by the event stream itself, not polled on demand: the
         // button must be pressed the moment it appears, not whenever an AI next happens to call
         // a11y_tree.
         event ?: return
+        passiveKakao.observe(event)
         val packageName = event.packageName?.toString() ?: return
         if (YoutubeSkipAd.targetPackageMatches(this, packageName)) {
             YoutubeSkipAd.maybeSkip(this, this, packageName, event.windowId)
@@ -80,12 +84,14 @@ class AppBotA11yService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onDestroy() {
+        passiveKakao.destroy()
         secondarySkip.stop()
         youtubeRotation.stop()
         super.onDestroy()
     }
 
     override fun onUnbind(intent: android.content.Intent?): Boolean {
+        passiveKakao.stop()
         secondarySkip.stop()
         youtubeRotation.stop()
         instance = null

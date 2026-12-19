@@ -64,6 +64,7 @@ object KakaoTools {
                 .put("notificationAccessGranted", AndroidNotificationCapture.accessGranted(ctx))
                 .put("notificationListenerConnected", AndroidNotificationCapture.connected)
                 .put("notificationWriteError", AndroidNotificationCapture.storageError)
+                .put("kakaoAutoBackfillEnabled", KakaoPassiveArchive.enabled(ctx))
         }
         "kakao_rooms" -> withWindow(a) { rooms(it, a.optInt("limit", 50).coerceIn(1, 200)) }
         "kakao_read" -> withWindow(a) { read(it, a.optInt("pages", 0).coerceIn(0, 5)) }

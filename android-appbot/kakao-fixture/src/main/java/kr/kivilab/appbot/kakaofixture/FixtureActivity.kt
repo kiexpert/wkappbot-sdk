@@ -41,7 +41,8 @@ class FixtureActivity : Activity() {
             })
             return
         }
-        val chat = intent.getStringExtra("screen") == "chat"
+        val passiveArchive = intent.getStringExtra("screen") == "archive-chat"
+        val chat = passiveArchive || intent.getStringExtra("screen") == "chat"
         val list = ListView(this)
         list.adapter = object : BaseAdapter() {
             override fun getCount() = if (chat) 60 else 40
@@ -53,7 +54,11 @@ class FixtureActivity : Activity() {
                 return LinearLayout(this@FixtureActivity).apply {
                     orientation = if (chat) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
                     gravity = Gravity.START
-                    if (chat) addView(label("message $n")) else {
+                    if (passiveArchive) {
+                        orientation = LinearLayout.VERTICAL
+                        addView(label("Archive fixture sender").apply { id = R.id.archive_sender_name })
+                        addView(label("Archive fixture message $n").apply { id = R.id.archive_message_text })
+                    } else if (chat) addView(label("message $n")) else {
                         addView(label("Fixture room $n"))
                         addView(label("last message $n"))
                         addView(label("12:%02d".format(n % 60)))
@@ -62,7 +67,13 @@ class FixtureActivity : Activity() {
             }
         }
         if (chat) list.isStackFromBottom = true
-        setContentView(list)
+        if (passiveArchive) {
+            setContentView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(EditText(context).apply { setText("Archive fixture draft, never store") })
+            })
+        } else setContentView(list)
     }
 
     private var skipAdRoot: LinearLayout? = null

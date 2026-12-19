@@ -2719,6 +2719,92 @@ adb shell cmd notification disallow_listener "$ARCHIVE_COMPONENT" 0
 mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["gitUpdated"] and d["gitSequence"]>0 and d["android_notification"]>0 and d["accessibility_viewport"]==1 and not d["notificationAccessGranted"],d'
 echo "PASS: Android notification access delivers synthetic non-Kakao text to the private journal and local Git"
 
+# Automatic Kakao backfill: opt in through the actual AppBot switch and manually foreground the
+# already-used synthetic chat fixture. Do not call a backfill tool or send UI actions to Kakao.
+mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["kakaoAutoBackfillEnabled"] is False,d'
+adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+settings_open_required
+PASSIVE_TOGGLE=""
+for _ in $(seq 1 8); do
+  if tap_by_resid "kakao_passive_archive_toggle"; then PASSIVE_TOGGLE=1; break; fi
+  adb shell input swipe 540 1900 540 650 300
+done
+[ -n "$PASSIVE_TOGGLE" ] || { echo "FAIL: Kakao passive archive switch not visible"; exit 1; }
+mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["kakaoAutoBackfillEnabled"] is True,d'
+# The earlier Kakao coverage deliberately uninstalls this same synthetic fixture.
+[ -s "$PLIST_APK" ] || { echo "FAIL: synthetic Kakao APK missing"; exit 1; }
+adb install -r "$PLIST_APK" >/dev/null
+if ! PASSIVE_LAUNCH="$(adb shell am start -S -W --display 0 --windowingMode 1 \
+  -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen archive-chat 2>&1)" ||
+   ! grep -q '^Status: ok' <<< "$PASSIVE_LAUNCH"; then
+  printf 'FAIL: synthetic Kakao Activity failed to start on display 0\n%s\n' "$PASSIVE_LAUNCH"
+  exit 1
+fi
+PASSIVE_WIN=""
+PASSIVE_INVENTORY=""
+for _ in $(seq 1 15); do
+  PASSIVE_INVENTORY="$(mcp_tool a11y_windows '{}')"
+  PASSIVE_WIN="$(printf '%s' "$PASSIVE_INVENTORY" | python3 -c '
+import json,sys
+rows=json.load(sys.stdin)["windows"]
+matches=[w for w in rows if w["displayId"]==0 and w["packageName"]=="com.kakao.talk"
+         and w["focused"] and w["treeAvailable"]]
+if len(matches)==1:
+    print(matches[0]["windowId"])
+' || true)"
+  [ -n "$PASSIVE_WIN" ] && break
+  sleep 1
+done
+[ -n "$PASSIVE_WIN" ] || { echo "FAIL: synthetic Kakao fixture is not uniquely focused and readable on display 0: $PASSIVE_INVENTORY"; exit 1; }
+PASSIVE_OK=""
+PASSIVE_DB="$(mktemp)"
+for _ in $(seq 1 20); do
+  adb exec-out run-as "$PKG" cat no_backup/notification-local-archive/archive.sqlite > "$PASSIVE_DB"
+  if PASSIVE_SEQUENCE="$(python3 - "$PASSIVE_DB" "$PASSIVE_WIN" <<'PYPASSIVE'
+import json, sqlite3, sys
+with sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True) as db:
+    rows = db.execute("SELECT sequence,payload FROM event WHERE source='accessibility_viewport' ORDER BY sequence DESC").fetchall()
+for seq, raw in rows:
+    v = json.loads(raw)
+    if v.get("capture") != "passive":
+        continue
+    if v.get("displayId") != 0 or v.get("windowId") != int(sys.argv[2]):
+        continue
+    assert v.get("focusedAtCapture") is True
+    assert "Archive fixture draft" not in raw
+    assert any(m.get("senderDisplayName") == "Archive fixture sender" and m.get("body", "").startswith("Archive fixture message ")
+               for m in v.get("messages", [])), "fixture sender/body not attributed"
+    print(seq)
+    break
+else:
+    raise SystemExit(1)
+PYPASSIVE
+  )"; then
+    PASSIVE_OK=1
+    break
+  fi
+  sleep 1
+done
+rm -f "$PASSIVE_DB"
+[ -n "$PASSIVE_OK" ] || { echo "FAIL: no passively archived focused chat with sender and body evidence"; exit 1; }
+# Do not call archive status here: it retries Git writes and would mask failed automatic commits.
+PASSIVE_GIT="no_backup/notification-local-archive/archive.git"
+PASSIVE_COMMIT=""
+for _ in $(seq 1 10); do
+  PASSIVE_REF="$(adb shell run-as "$PKG" cat "$PASSIVE_GIT/refs/heads/archive" | tr -d '\r')"
+  if [[ "$PASSIVE_REF" =~ ^[a-f0-9]{40}$ ]] &&
+     adb exec-out run-as "$PKG" cat "$PASSIVE_GIT/objects/${PASSIVE_REF:0:2}/${PASSIVE_REF:2}" |
+       python3 -c 'import re,sys,zlib; m=re.search(rb"\n\narchive event (\d+)\n$",zlib.decompress(sys.stdin.buffer.read())); assert m and int(m.group(1))==int(sys.argv[1]), "automatic commit not present at archive ref"' "$PASSIVE_SEQUENCE"; then
+    PASSIVE_COMMIT=1
+    break
+  fi
+  sleep 1
+done
+[ -n "$PASSIVE_COMMIT" ] || { echo "FAIL: passive viewport row exists but automatic Git commit is missing"; exit 1; }
+adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -q 'com.kakao.talk/'
+adb shell pm uninstall com.kakao.talk >/dev/null
+echo "PASS: passive Kakao fixture automatically committed sender and body while focus stayed on Kakao"
+
 # --- Post-update self-relaunch proof: no notification, MainActivity comes to the front by itself. ---
 # Leg A: overlay granted (direct start from AppReplacedReceiver). Leg B: overlay denied, a11y still on
 # (AppBotA11yService.onServiceConnected finishes the launch after the system rebinds it).

@@ -182,6 +182,19 @@ class MainActivity : ComponentActivity() {
                                         },
                                         modifier = androidx.compose.ui.Modifier.testTag("kakao_archive_notification_access"),
                                     ) { androidx.compose.material3.Text("안드로이드 알림 로컬 보관 설정") }
+                                    var automatic by androidx.compose.runtime.remember {
+                                        mutableStateOf(KakaoPassiveArchive.enabled(this@MainActivity))
+                                    }
+                                    androidx.compose.material3.Text("카톡 자동 보충: 평소처럼 열어 본 대화 화면을 이 기기의 로컬 Git에 저장해요. 채팅방을 대신 열거나 스크롤하지 않아요.")
+                                    androidx.compose.material3.Switch(
+                                        checked = automatic,
+                                        onCheckedChange = {
+                                            KakaoPassiveArchive.setEnabled(this@MainActivity, it)
+                                            automatic = it
+                                        },
+                                        modifier = androidx.compose.ui.Modifier.testTag("kakao_passive_archive_toggle"),
+                                    )
+
                                 }
                                 settingsItems(
                                     onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },

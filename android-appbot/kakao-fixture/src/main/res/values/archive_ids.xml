@@ -1,0 +1,4 @@
+<resources>
+    <item name="archive_sender_name" type="id" />
+    <item name="archive_message_text" type="id" />
+</resources>

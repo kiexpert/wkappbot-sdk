@@ -52,10 +52,10 @@ internal object WindowInventory {
         if (w.type == AccessibilityWindowInfo.TYPE_APPLICATION || w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD)
             inspect(display, w, ownPackage) else null
 
-    internal fun kakaoWindows(svc: AppBotA11yService): List<KakaoWindow<AccessibilityNodeInfo>> =
+    internal fun kakaoWindows(svc: AppBotA11yService, focusedOnly: Boolean = false): List<KakaoWindow<AccessibilityNodeInfo>> =
         displays(svc).flatMap { (display, windows) ->
             windows.mapNotNull { info ->
-                if (info.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@mapNotNull null
+                if (info.type != AccessibilityWindowInfo.TYPE_APPLICATION || (focusedOnly && !info.isFocused)) return@mapNotNull null
                 val scan = inspect(display, info, svc.packageName)
                 val w = scan.window?.takeIf { scan.readable && it.pkg == KakaoTools.PKG }
                     ?: return@mapNotNull null
