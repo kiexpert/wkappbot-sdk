@@ -1756,13 +1756,13 @@ adb shell cat /sdcard/Documents/appbot/saf-proof.txt | grep -q 'saf proof ok' ||
 
 # A debug-emulator fixture representing a completed historical action whose post review never ran.
 [ "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1 ] || { echo "FAIL: queued precheck proof requires an emulator"; exit 1; }
-APPBOT_QUEUED_QA_TOKEN="$TOKEN" python3 - "$PKG" "$URL" "$SID1" "$SID2" <<'PYQUEUED'
+APPBOT_QUEUED_QA_TOKEN="$TOKEN" python3 - "$PKG" "$URL" <<'PYQUEUED'
 import json, os, re, subprocess, sys, urllib.request
-pkg, url, a, b = sys.argv[1:]
+pkg, url = sys.argv[1:]
 token = os.environ.pop("APPBOT_QUEUED_QA_TOKEN")
 assert re.fullmatch(r"kr\.kivilab\.appbot\.debug", pkg)
 assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url)
-assert a != b and all(re.fullmatch("[0-9a-f]{32}", sid) for sid in (a, b))
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 def shell(*args, check=True, data=None):
     return subprocess.run(["adb", "shell", *args], input=data, capture_output=True, check=check, timeout=15)
@@ -1770,13 +1770,27 @@ def shell(*args, check=True, data=None):
 def own(command, data=None, check=True):
     return shell("-T", f"run-as {pkg} sh -c '" + command + "'", check=check, data=data)
 
-def rpc(sid, rid, name, args=None):
-    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json", "Mcp-Session-Id": sid}
-    body = {"jsonrpc":"2.0", "id":rid, "method":"tools/call", "params":{"name":name, "arguments":args or {}}}
-    with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), headers), timeout=15) as reply:
+def request(rid, method, params, sid=None):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if sid:
+        headers["Mcp-Session-Id"] = sid
+    body = {"jsonrpc": "2.0", "id": rid, "method": method, "params": params}
+    with client.open(urllib.request.Request(url, json.dumps(body).encode(), headers), timeout=15) as reply:
         answer = json.load(reply)
-    assert answer["id"] == rid
-    return answer["result"]
+        session = reply.headers.get("Mcp-Session-Id")
+    assert answer.get("id") == rid and "result" in answer, f"unexpected RPC response: {rid}"
+    return answer["result"], session
+
+def initialize(label):
+    _, session = request("qa-init-" + label, "initialize", {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "queued-proof-" + label, "version": "1"},
+    })
+    assert re.fullmatch("[0-9a-f]{32}", session or ""), f"missing fixture session {label}"
+    return session
+
+def rpc(sid, rid, name, args=None):
+    return request(rid, "tools/call", {"name": name, "arguments": args or {}}, sid)[0]
 
 def seed(path, id, name, args, output, is_error):
     rows = [
@@ -1792,6 +1806,9 @@ own("cat > files/harness/review.json", b'{"mode":"block"}\n')
 own("cat > files/harness/rules/precheck-queue-test.md",
     b"## harness:block ^Bash\\(qa-deferred-probe\\)$\n-> fixture-study\n")
 try:
+    # Earlier phases may restart the MCP service. Mint sessions at point of use.
+    a, b = initialize("a"), initialize("b")
+    assert a != b, "expected independent fixture sessions"
     anchor = "qa-queue-unique-a"
     assert not rpc(a, anchor, "core_status")["isError"]
     paths = own("find files/sessions -type f -name \"*.jsonl\"").stdout.decode().splitlines()
