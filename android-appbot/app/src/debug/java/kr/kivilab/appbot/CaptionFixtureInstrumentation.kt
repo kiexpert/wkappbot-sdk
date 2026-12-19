@@ -24,7 +24,8 @@ import android.inputmethodservice.InputMethodService
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.widget.HorizontalScrollView
+import android.widget.TextView
 
 /** Standalone debug fixture; no archive, microphone, networking, A11y service, or AppBot MCP. */
 class CaptionFixtureActivity : Activity() {
@@ -66,6 +67,16 @@ class CaptionFixtureIme : InputMethodService() {
     companion object { var instance: CaptionFixtureIme? = null; private set }
     private var generation = 0L
     private var physicalView: LinearLayout? = null
+    private var finalStrip: HorizontalScrollView? = null
+    private var previewView: TextView? = null
+    var previewVisibleNs: Long = 0
+        private set
+    var finalVisibleNs: Long = 0
+        private set
+    var previewInputNs: Long = 0
+        private set
+    var utteranceEndNs: Long = 0
+        private set
     var touchEvents = 0
         private set
     var tapCallbacks = 0
@@ -81,7 +92,7 @@ class CaptionFixtureIme : InputMethodService() {
             " commitAccepted=$commitAccepted lease=[$lastTapState]"
     private val rows = (1L..12).map {
         CaptionImeInsertion.Row(CaptionImeInsertion.RowId(1, it), "검증 문장 $it")
-    }
+    }.toMutableList()
     private val interim = "표시 금지: 미확정"
     var lastDetachedButton: Button? = null
         private set
@@ -97,11 +108,29 @@ class CaptionFixtureIme : InputMethodService() {
     override fun onCreateInputView(): View {
         // Capture protection only. A dedicated AppBot forwarding test is still required.
         window?.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        physicalView = list
-        return ScrollView(this).apply {
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val strip = HorizontalScrollView(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
             addView(list)
-            layoutParams = android.view.ViewGroup.LayoutParams(-1, dp(230))
+        }
+        val preview = TextView(this).apply {
+            isClickable = false
+            isFocusable = false
+            visibility = View.GONE
+        }
+        physicalView = list
+        finalStrip = strip
+        previewView = preview
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            // Deliberately force an RTL parent to prove that transcript chronology
+            // does not flip with surrounding layout direction.
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            addView(preview)
+            addView(strip, LinearLayout.LayoutParams(-1, -2))
         }
     }
 
@@ -126,6 +155,59 @@ class CaptionFixtureIme : InputMethodService() {
         generation++
         lastDetachedButton = visibleRows.firstOrNull() ?: lastDetachedButton
         physicalView?.removeAllViews()
+        previewView?.apply { text = ""; visibility = View.GONE }
+    }
+
+    fun showSyntheticInterim() {
+        previewInputNs = SystemClock.elapsedRealtimeNanos()
+        previewVisibleNs = 0
+        previewView?.apply {
+            text = interim
+            visibility = View.VISIBLE
+            afterVisibleDraw(this) { previewVisibleNs = SystemClock.elapsedRealtimeNanos() }
+        }
+    }
+
+    fun previewIsSeparate(): Boolean =
+        previewView?.let { it.isShown && !it.isClickable && !it.isFocusable &&
+            it.text.toString() == interim && visibleRows.none { row -> row.text.toString() == interim } } == true
+
+    fun finishSyntheticUtterance() {
+        utteranceEndNs = SystemClock.elapsedRealtimeNanos()
+        previewView?.apply { text = ""; visibility = View.GONE }
+        rows.add(CaptionImeInsertion.Row(CaptionImeInsertion.RowId(1, 13L), "검증 문장 13"))
+        render()
+        visibleRows.firstOrNull()?.let { newest ->
+            afterVisibleDraw(newest) {
+                if (newest.isEnabled && newest.isClickable) finalVisibleNs = SystemClock.elapsedRealtimeNanos()
+            }
+        }
+    }
+
+    private fun afterVisibleDraw(view: View, callback: () -> Unit) {
+        view.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                if (view.isAttachedToWindow && view.isShown && view.getGlobalVisibleRect(Rect())) {
+                    view.viewTreeObserver.removeOnPreDrawListener(this)
+                    callback()
+                }
+                return true
+            }
+        })
+    }
+
+    fun firstTwoIncreaseInPhysicalX(): Boolean {
+        val items = visibleRows
+        if (items.size != 9 || finalStrip?.scrollX != 0 || physicalView?.layoutDirection !=
+            View.LAYOUT_DIRECTION_LTR || finalStrip?.layoutDirection != View.LAYOUT_DIRECTION_LTR
+        ) return false
+        val first = IntArray(2)
+        val second = IntArray(2)
+        if (!items[0].getGlobalVisibleRect(Rect()) || !items[1].getGlobalVisibleRect(Rect())) return false
+        items[0].getLocationOnScreen(first)
+        items[1].getLocationOnScreen(second)
+        return first[0] < second[0] && physicalView?.parent?.let { it is HorizontalScrollView &&
+            (it.parent as? LinearLayout)?.layoutDirection == View.LAYOUT_DIRECTION_RTL } == true
     }
 
     private fun current(): CaptionImeInsertion.Editor? {
@@ -171,13 +253,17 @@ class CaptionFixtureIme : InputMethodService() {
                     }
                     CaptionImeInsertion.insert(true,
                         CaptionImeInsertion.Choice(rendered.lease, row.id),
-                        active, recent,
+                        active, rows.takeLast(9).asReversed(),
                     ) { text ->
                         commitCalls++
                         connection.commitText(text, 1).also { commitAccepted = it }
                     }
                 }
             })
+        }
+        finalStrip?.let { strip ->
+            strip.scrollTo(0, 0)
+            strip.post { if (strip.isAttachedToWindow) strip.scrollTo(0, 0) }
         }
         check(visibleRows.none { it.text.toString() == interim })
     }
@@ -205,7 +291,8 @@ class CaptionFixtureInstrumentation : Instrumentation() {
             try {
                 waitFor("selected test IME and nine visible model rows") {
                     val visibleRows = CaptionFixtureIme.instance?.visibleRows.orEmpty()
-                    a.one.hasFocus() && visibleRows.firstOrNull()?.let { it.isAttachedToWindow &&
+                    CaptionFixtureIme.instance?.firstTwoIncreaseInPhysicalX() == true &&
+                        a.one.hasFocus() && visibleRows.firstOrNull()?.let { it.isAttachedToWindow &&
                         it.isShown && it.getGlobalVisibleRect(Rect()) } == true &&
                         visibleRows.map { it.text.toString() } ==
                             (12 downTo 4).map { if (it == 12) "B: 검증 문장 12" else "검증 문장 $it" }
@@ -220,6 +307,30 @@ class CaptionFixtureInstrumentation : Instrumentation() {
                 waitFor("exact selected caption in editor one only") {
                     a.one.text.toString() == "검증 문장 12" && a.two.text.isEmpty() &&
                         a.sensitive.text.isEmpty() && a.sendCount == 0 && clipboardChanges == 0
+                }
+                runOnMainSync { CaptionFixtureIme.instance!!.showSyntheticInterim() }
+                waitFor("in-progress preview rendered separately without insertion") {
+                    val ime = CaptionFixtureIme.instance!!
+                    ime.previewVisibleNs > ime.previewInputNs && ime.previewIsSeparate() &&
+                        ime.visibleRows.size == 9 && a.one.text.toString() == "검증 문장 12" &&
+                        a.sendCount == 0 && clipboardChanges == 0
+                }
+                runOnMainSync { CaptionFixtureIme.instance!!.finishSyntheticUtterance() }
+                waitFor("new final activated left of prior under RTL with no automatic insertion") {
+                    val ime = CaptionFixtureIme.instance!!
+                    ime.finalVisibleNs > ime.utteranceEndNs && !ime.previewIsSeparate() &&
+                        ime.firstTwoIncreaseInPhysicalX() &&
+                        ime.visibleRows.map { it.text.toString() } ==
+                            (13 downTo 5).map { if (it == 12) "B: 검증 문장 12" else "검증 문장 $it" } &&
+                        a.one.text.toString() == "검증 문장 12"
+                }
+                var timing = ""
+                runOnMainSync {
+                    val ime = CaptionFixtureIme.instance!!
+                    timing = "Synthetic UI only: input-to-preview-predraw-ns=" +
+                        (ime.previewVisibleNs - ime.previewInputNs) +
+                        " utterance-end-to-enabled-final-predraw-ns=" +
+                        (ime.finalVisibleNs - ime.utteranceEndNs)
                 }
                 runOnMainSync { a.focus(a.two) }
                 waitFor("a different editor has rebound all caption buttons") {
@@ -238,7 +349,7 @@ class CaptionFixtureInstrumentation : Instrumentation() {
                     stale.performClick()
                     check(a.sensitive.text.isEmpty() && a.sendCount == 0 && clipboardChanges == 0)
                 }
-                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "Caption IME fixture passed.") })
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "Caption IME fixture passed."); putString("timing", timing) })
             } catch (failure: Throwable) {
                 var details = ""
                 runOnMainSync {
