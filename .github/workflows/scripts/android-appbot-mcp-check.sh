@@ -410,30 +410,6 @@ tap_home_switch "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
-# ON-LOAD + INTENT LOCK proof on the real device: with the debug-only bypass off, action tools are refused until the briefing was
-# served and a 3+ word skill search ran; then the bypass is switched on for the stateless QA calls below.
-adb shell run-as $PKG rm -f files/gate-bypass
-URL="$URL" TOKEN="$TOKEN" python3 - <<'PYGATE'
-import json, os, urllib.request
-url, tok = os.environ["URL"], os.environ["TOKEN"]
-def post(body, sid=None):
-    h = {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}
-    if sid: h["Mcp-Session-Id"] = sid
-    with urllib.request.urlopen(urllib.request.Request(url, json.dumps(body).encode(), h)) as r:
-        return r.headers.get("Mcp-Session-Id"), json.loads(r.read())
-def call(sid, name, args): return post({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":name,"arguments":args}}, sid)[1]["result"]
-def text(r): return r["content"][0]["text"]
-sid, _ = post({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"gate-proof","version":"1"}}})
-assert sid, "initialize issued no Mcp-Session-Id"
-r = call(None, "a11y_click", {}); assert r["isError"] and text(r).startswith("REFUSED[no-session-lock]"), r
-r = call(sid, "a11y_click", {}); assert r["isError"] and text(r).startswith("REFUSED[on-load-lock]") and "on-load briefing" in text(r), r
-r = call(sid, "a11y_click", {}); assert r["isError"] and text(r).startswith("REFUSED[intent-lock]"), r
-r = call(sid, "wkappbot_cli", {"args": ["skill", "search", "two", "words"]}); assert not text(r).startswith("REFUSED"), r
-r = call(sid, "a11y_click", {}); assert text(r).startswith("REFUSED[intent-lock]"), "2 words must not unlock: " + text(r)
-call(sid, "wkappbot_cli", {"args": ["skill", "search", "tap", "the", "button"]})
-r = call(sid, "a11y_click", {}); assert not text(r).startswith("REFUSED"), "3-word search must unlock: " + text(r)
-print("PASS: on-load lock and intent lock refuse on the device and open after a 3-word skill search")
-PYGATE
 adb shell "run-as $PKG touch files/gate-bypass"
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
@@ -1793,6 +1769,102 @@ SAF_WR="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt"
 printf '%s' "$SAF_WR" | grep -q '"ok":true' || { echo "FAIL: saf_write failed: $SAF_WR"; exit 1; }
 adb shell cat /sdcard/Documents/appbot/saf-proof.txt | grep -q 'saf proof ok' || { echo "FAIL: written file is not on the device"; exit 1; }
 echo "PASS: a granted folder lists, reads and writes over MCP"
+
+# Prove the device's action gate with a scoped, already-granted SAF fixture.
+LOCK_FIXTURE="$(mcp_tool saf_write '{"label":"documents","path":"appbot/mcp-lock-proof.txt","text":"saf proof ok"}')"
+printf '%s' "$LOCK_FIXTURE" | grep -q '"ok":true' || { echo "FAIL: could not seed lock QA fixture"; exit 1; }
+# Temporarily turn off this script's existing stateless fixture configuration.
+adb shell run-as "$PKG" rm -f files/gate-bypass
+URL="$URL" TOKEN="$TOKEN" python3 - <<'PYGATE'
+import itertools
+import json
+import os
+import subprocess
+import urllib.request
+
+url, token = os.environ["URL"], os.environ["TOKEN"]
+request_ids = itertools.count(1)
+target = {"label": "documents", "path": "appbot/mcp-lock-proof.txt"}
+disk_path = "/sdcard/Documents/appbot/mcp-lock-proof.txt"
+seed = "saf proof ok"
+allowed = "onload intent QA: session A committed"
+
+def rpc(method, params, sid=None):
+    request_id = next(request_ids)
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if sid is not None:
+        headers["Mcp-Session-Id"] = sid
+    request = urllib.request.Request(url, json.dumps({
+        "jsonrpc": "2.0", "id": request_id, "method": method, "params": params
+    }).encode(), headers)
+    with urllib.request.urlopen(request, timeout=60) as response:
+        body = json.load(response)
+        assert body.get("id") == request_id and "result" in body, body
+        return response.headers.get("Mcp-Session-Id"), body["result"]
+
+def initialize(name):
+    sid, result = rpc("initialize", {"protocolVersion": "2025-03-26",
+        "capabilities": {}, "clientInfo": {"name": name, "version": "1"}})
+    assert sid and result.get("protocolVersion"), "missing verified MCP session"
+    return sid
+
+def call(sid, name, args):
+    return rpc("tools/call", {"name": name, "arguments": args}, sid)[1]
+
+def text(result):
+    return result["content"][0]["text"]
+
+def data(result):
+    assert not result.get("isError"), result
+    payload = json.loads(text(result))
+    assert payload.get("ok") is True, payload
+    return payload
+
+def disk_equals(expected):
+    observed = subprocess.check_output(["adb", "exec-out", "cat", disk_path])
+    assert observed == expected.encode("utf-8"), (observed, expected)
+
+def deny(sid, lock, unchanged):
+    result = call(sid, "saf_write", dict(target, text="must not be written"))
+    assert result.get("isError") is True and text(result).startswith(
+        "REFUSED[" + lock + "-lock]"), result
+    structured = result.get("structuredContent")
+    expected_reason = {"on-load": "on_load_lock", "intent": "intent_lock"}[lock]
+    assert structured == {"ok": False, "error": "mcp_action_gate_blocked",
+                          "phase": "pre_execution", "reason": expected_reason}, structured
+    disk_equals(unchanged)
+    return result
+
+# A starts with a real action; B starts with a valid read and gets the briefing.
+a = initialize("lock-proof-a")
+b = initialize("lock-proof-b")
+assert a != b, "session isolation requires distinct session IDs"
+disk_equals(seed)
+assert "on-load briefing" in text(deny(a, "on-load", seed))
+deny(a, "intent", seed)
+read = call(b, "saf_list", {"label": "documents", "path": "appbot"})
+assert not read.get("isError") and "mcp-lock-proof.txt" in text(read), read
+assert any("on-load briefing" in block.get("text", "")
+           for block in read["content"][1:]), "first read did not deliver briefing"
+deny(b, "intent", seed)
+short = call(a, "wkappbot_cli", {"args": ["skill", "search", "file", "write"]})
+assert not short.get("isError") and not text(short).startswith("REFUSED"), short
+deny(a, "intent", seed)
+
+# This is only the documented #1019 readiness precondition, not verification
+# that the authorized current owner turn covers the action.
+ready = call(a, "wkappbot_cli", {"args": ["skill", "search", "write", "test", "file"]})
+assert not ready.get("isError") and not text(ready).startswith("REFUSED"), ready
+data(call(a, "saf_write", dict(target, text=allowed)))
+disk_equals(allowed)
+assert data(call(a, "saf_read", target))["text"] == allowed
+deny(b, "intent", allowed)
+# Reads must remain usable without authorizing writes for the reader.
+assert data(call(b, "saf_read", target))["text"] == allowed
+print("PASS: valid SAF write refused without disk changes, documented readiness permits write/readback, and session B stays isolated")
+PYGATE
+adb shell "run-as $PKG touch files/gate-bypass"
+adb shell rm -f /sdcard/Documents/appbot/mcp-lock-proof.txt
 mcp_tool saf_revoke '{"label":"documents"}' >/dev/null
 SAF_GONE="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
 printf '%s' "$SAF_GONE" | grep -q '"needsGrant":true' || { echo "FAIL: a revoked grant must ask for a new grant: $SAF_GONE"; exit 1; }
