@@ -1182,6 +1182,21 @@ sleep 1
 # An earlier (advisory) proof can leave the app on another screen: one Back returns to Home.
 settings_open || { adb shell input keyevent KEYCODE_BACK; sleep 1; settings_open_required; }
 sleep 1
+# The text currently in the add-token field ("" when the field is not on screen), read from a fresh UI dump.
+add_field_text() {
+  adb shell rm -f /sdcard/ui-field.xml; rm -f ui-field.xml
+  adb shell uiautomator dump /sdcard/ui-field.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui-field.xml ui-field.xml >/dev/null 2>&1 || { echo -n ""; return 0; }
+  python3 - <<'PYF'
+import xml.etree.ElementTree as ET
+try:
+    for n in ET.parse("ui-field.xml").iter("node"):
+        if (n.get("resource-id") or "") == "settings_add_token_field":
+            print(n.get("text") or "", end=""); break
+except Exception:
+    pass
+PYF
+}
 FOUND_ADD_FIELD=""
 for i in $(seq 1 7); do
   if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; break; fi
@@ -1199,7 +1214,17 @@ for attempt in 1 2 3; do
     adb shell input keyevent KEYCODE_MOVE_END
     for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done   # clear anything typed before the tap failed
   fi
-  adb shell input text "proof-second"
+  # Text typed before the keyboard's input connection is up is silently dropped (red run 50545749728: three attempts, no token): wait for the IME,
+  # type, then READ the field back and retype until it holds exactly the name before any tap on the add button.
+  sleep 2
+  for typed in 1 2 3; do
+    adb shell input text "proof-second"; sleep 1
+    [ "$(add_field_text)" = "proof-second" ] && break
+    echo "add field holds '$(add_field_text)' after typing (try $typed); clearing and typing again"
+    tap_by_resid "settings_add_token_field" || true; sleep 1
+    adb shell input keyevent KEYCODE_MOVE_END
+    for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done
+  done
   # The soft keyboard or the scroll position can hide the button after typing (red run 50521342105): close the keyboard when it is up, scroll, retry the tap.
   ADD_BTN=""
   for _ in $(seq 1 4); do
@@ -1225,7 +1250,8 @@ print(matches[0] if matches else '', end='')
 done
 [ -n "$TOKEN2" ] || {
   echo "FAIL: second named token (proof-second) not found after adding it"
-  adb shell uiautomator dump /sdcard/ui-token.xml >/dev/null 2>&1; adb shell cat /sdcard/ui-token.xml 2>/dev/null | grep -o 'resource-id="[^"]*settings[^"]*"[^>]*text="[^"]*"' | head -10 || true
+  echo "add field text now: '$(add_field_text)'"
+  adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -E "mInputShown|mCurMethodId|mServedView|mCurFocusedWindow" | head -6 || true
   adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 || true
   adb logcat -d 2>/dev/null | grep -E "AppBotSkip|AndroidRuntime|FATAL|am_kill|am_proc_died|am_crash|ANR in" | tail -40 || true
   exit 1
