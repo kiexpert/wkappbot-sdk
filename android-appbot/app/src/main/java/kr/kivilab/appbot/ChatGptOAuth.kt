@@ -299,6 +299,15 @@ This connection allows screen reading, taps and text input. Only approve your ow
         return pairingId?.let { block(AiPairing(it, entry.optString("pairing_label").ifBlank { "연결된 AI" })) }
     }
 
+    @Synchronized internal fun pairedArchiveReaders(ctx: Context): List<AiPairing> {
+        val tokens = live(ctx, TOKENS)
+        return (0 until tokens.length()).mapNotNull { index ->
+            val row = tokens.optJSONObject(index) ?: return@mapNotNull null
+            val id = row.optString("pairing_id").takeIf(AiPairing::validId) ?: return@mapNotNull null
+            AiPairing(id, row.optString("pairing_label").ifBlank { "연결된 AI" })
+        }.distinctBy { it.id }
+    }
+
     internal fun unpairedActivity() = unpairedPresence.snapshot()
 
     private fun accessEntry(ctx: Context, token: String, base: String): JSONObject? {

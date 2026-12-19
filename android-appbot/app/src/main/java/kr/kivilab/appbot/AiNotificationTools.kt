@@ -27,7 +27,7 @@ internal object AiNotificationTools {
         Triple(ACK, "Acknowledge receipt of one fetched message; does not mean the AI read or acted on it.", listOf("messageId")),
         Triple(STATUS, "Check delivery of a message sent by this identity.", listOf("messageId")),
     )
-    private val names = specs.map { it.first }.toSet()
+    private val names = specs.map { it.first }.toSet() + AiDeviceNotifications.NAME
 
     /** ai_list/ai_send/ai_ack/ai_status are also the local-session mailbox names; only a local session gets those. */
     fun owns(name: String) = name in names
@@ -63,7 +63,7 @@ internal object AiNotificationTools {
                 .put("annotations", JSONObject().put("readOnlyHint", name == LIST || name == STATUS)
                     .put("destructiveHint", false).put("openWorldHint", name == SEND)))
         }
-        return arr
+        return arr.put(AiDeviceNotifications.schema())
     }
 
     fun observe(pairing: AiPairing) = mailbox.seen(pairing.id, pairing.name, pairing.id)
@@ -73,6 +73,10 @@ internal object AiNotificationTools {
             ?: base?.let { ChatGptOAuth.withPairing(ctx, token, it, task) }
 
     fun cli(ctx: Context, token: String, base: String?, argv: List<String>, session: String? = null): JSONObject {
+        if (AiDeviceNotifications.isQuery("wkappbot_cli", argv)) {
+            return withCaller(ctx, token, base) { AiDeviceNotifications.cli(ctx, it, argv) }
+                ?: failure("pairing_required")
+        }
         val tool = when (argv.getOrNull(1)) {
             "list" -> LIST
             "send" -> SEND
@@ -140,6 +144,10 @@ internal object AiNotificationTools {
 
     fun call(ctx: Context, token: String, base: String?, name: String, args: JSONObject, session: String? = null): JSONObject? {
         if (name !in names) return null
+        if (name == AiDeviceNotifications.NAME) {
+            return withCaller(ctx, token, base) { AiDeviceNotifications.query(ctx, it, args) }
+                ?: failure("pairing_required")
+        }
         if (withCaller(ctx, token, base) { true } != true) return failure("pairing_required")
         val keys = specs.first { it.first == name }.third
         val wait = if (name == RECEIVE) waitOf(args) else null

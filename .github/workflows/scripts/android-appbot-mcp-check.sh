@@ -489,7 +489,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status","ai_device_notifications") or tool["name"] in github_read), (tool["name"], a)
     if tool["name"].startswith("github_"):
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
@@ -2769,3 +2769,9 @@ adb shell cmd notification disallow_listener "$ARCHIVE_COMPONENT" 0
 [ "$ARCHIVE_FOUND" = 1 ] || { echo "FAIL: synthetic Android notification payload not saved"; exit 1; }
 mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["gitUpdated"] and d["gitSequence"]>0 and d["android_notification"]>0 and d["accessibility_viewport"]==1 and not d["notificationAccessGranted"],d'
 echo "PASS: Android notification access delivers synthetic non-Kakao text to the private journal and local Git"
+
+# Existing pairing is not consent to read private OS notifications. Both routes must refuse
+# without owner-selected sharing and must not return any archived content.
+mcp_tool ai_device_notifications '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not d["ok"] and d["error"] == "device_notification_access_not_shared" and "notifications" not in d,d'
+mcp_tool wkappbot_cli '{"args":["ai","device-notifications"]}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert not d["ok"] and d["error"] == "device_notification_access_not_shared" and "notifications" not in d,d'
+echo "PASS: neither named nor CLI AI notification queries expose an archive without sharing to that pairing"

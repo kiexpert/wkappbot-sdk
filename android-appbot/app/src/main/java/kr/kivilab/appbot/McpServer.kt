@@ -493,6 +493,20 @@ class McpServer : Service() {
                     val args = params.optJSONObject("arguments") ?: JSONObject()
                     // 1. JUDGE FIRST: the guard never depends on the recorder working
                     val v = HarnessCore.decide(applicationContext, name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
+                    val argv = args.optJSONArray("args")?.let(::argvOf).orEmpty()
+                    val privateNotificationRead = AiDeviceNotifications.isQuery(name, argv)
+                    if (privateNotificationRead) {
+                        // Keep pre/post trajectory markers without copying device content into the session journal.
+                        return SessionRec({
+                            runCatching { log.recordToolUse(caller, sid, id, name, JSONObject(), claudeToolUseId) }
+                            if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
+                        }, { reply -> reply?.optJSONObject("result")?.let { res ->
+                            runCatching { log.recordToolResult(caller, sid, id, JSONObject()
+                                .put("isError", res.optBoolean("isError"))
+                                .put("content", JSONArray().put(JSONObject().put("type", "text")
+                                    .put("text", "Device notification content omitted from the session journal.")))) }
+                        } }, v)
+                    }
                     if (name in SessionTools.NAMES || LocalAiTools.owns(name)) SessionRec({}, {}, v) // reading the log is not logged into the log
                     else SessionRec({
                         runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
@@ -561,7 +575,7 @@ class McpServer : Service() {
                     else AiNotificationTools.call(applicationContext, token, publicBase, name, args, sessionKey)
                 val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
                     else callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
-                if (budget != null) OutputBudget.apply(budget, r) { CoreHost.budget(applicationContext, it) }
+                if (budget != null && !AiDeviceNotifications.isQuery(name, notificationArgv)) OutputBudget.apply(budget, r) { CoreHost.budget(applicationContext, it) }
                 lastToolCallError = if (r.optBoolean("isError", false)) {
                     r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
                 } else null
