@@ -1084,10 +1084,19 @@ sys.exit(0 if s.get("fixtureDisplayId") == display and old < shown <= clicked an
 done
 top_focus after-press-wait
 if [ -n "$SECONDARY_PRESSED" ]; then
-  # focus must still be on display 0 half a second AFTER the click (the press itself must not take it)
-  sleep 0.5
-  top_focus click-plus-500ms
-  adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' || { echo "FAIL: the press took the top focus from display 0 within 500 ms"; false; }
+  # Sample the top focused display for 2 s, timestamps taken on the DEVICE and compared with the fixture's own clicked time (not with the end of
+  # the press wait). Every sample within 500 ms of the click must say display 0; each change is printed with its delay and the focused window.
+  CLICKED_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureClickedAtEpochMs"])')"
+  PRESS_FOCUS_LAST=""; PRESS_FOCUS_BAD=""
+  for _ in $(seq 1 60); do
+    SAMPLE="$(adb shell 'date +%s%3N; dumpsys window' | tr -d '\r' | awk 'NR==1{print "T="$0} /mTopFocusedDisplayId=/{print} /mCurrentFocus=Window/{print}' )"
+    NOW_MS="$(sed -n 's/^T=//p' <<< "$SAMPLE")"; TOP="$(grep -o 'mTopFocusedDisplayId=[0-9]*' <<< "$SAMPLE" | head -1)"
+    DELTA=$((NOW_MS - CLICKED_MS))
+    if [ "$TOP" != "$PRESS_FOCUS_LAST" ]; then echo "press-focus click+${DELTA}ms $TOP focused: $(grep -m2 'mCurrentFocus=' <<< "$SAMPLE" | tr '\n' ' ' | cut -c1-200)"; PRESS_FOCUS_LAST="$TOP"; fi
+    if [ "$DELTA" -le 500 ] && [ "$TOP" != "mTopFocusedDisplayId=0" ]; then PRESS_FOCUS_BAD="click+${DELTA}ms $TOP"; fi
+    [ "$DELTA" -ge 2000 ] && break
+  done
+  [ -z "$PRESS_FOCUS_BAD" ] || { echo "FAIL: the top focus left display 0 within 500 ms of the click ($PRESS_FOCUS_BAD)"; false; }
 fi
 if [ -z "$SECONDARY_PRESSED" ]; then
   echo "FAIL: no new Skip Ad fixture callback on secondary display $SKIP_DISPLAY within 1s"
