@@ -1,0 +1,77 @@
+name: skill rehome proof
+
+# Spokesman 1219 order 2026-12-19: build core PR 295 (skill read/search/list fall back to the home checkout) on windows-latest and macos-latest, run
+# selftest-skill-rehome-read.sh, and read a REAL rehomed skill (haiku-reflection from the kih repo) with `wkappbot skill read` from a cwd outside the repo.
+# The private core and kih are cloned with the existing secrets; no token is printed. Nothing is published.
+# round 1
+on:
+  workflow_dispatch:
+    inputs:
+      core_ref: { description: 'core ref (PR 295 head)', default: '9faa32a30877f15976ceb14f7ce9bb8237863a50' }
+  push:
+    branches: [claude/skill-rehome-proof]
+    paths: ['.github/workflows/skill-rehome-proof.yml']
+
+permissions:
+  contents: read
+
+env:
+  CORE_REPO: kiexpert/WKAppBot
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Clone core at the PR head and kih
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          KIH_TOKEN: ${{ secrets.KIH_PUSH_PAT || secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REF: ${{ inputs.core_ref || '9faa32a30877f15976ceb14f7ce9bb8237863a50' }}
+        run: |
+          set -euo pipefail
+          bash .github/scripts/clone-core.sh 2>&1 | sed -E 's#x-access-token:[^@]*@#***@#g'
+          GH_TOKEN="$KIH_TOKEN" bash .github/scripts/clone-kih.sh 2>&1 | sed -E 's#x-access-token:[^@]*@#***@#g'
+      - name: Build the core for this OS
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = Windows ]; then
+            dotnet publish core/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -p:PublishSingleFile=true -p:SkipDeployCore=true -o out --verbosity minimal 2>&1 | tail -2
+            echo "BIN=$PWD/out/wkappbot-core.exe" >> "$GITHUB_ENV"
+          else
+            dotnet publish core/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o out --verbosity minimal 2>&1 | tail -2
+            echo "BIN=$PWD/out/wkappbot" >> "$GITHUB_ENV"
+          fi
+          ls -l out | awk '{print $5, $9}' | grep -a 'wkappbot' | head -3
+      - name: selftest-skill-rehome-read.sh
+        run: bash core/csharp/src/WKAppBot.CLI.Linux/selftest-skill-rehome-read.sh "$BIN"
+      - name: Live - read a rehomed skill (haiku-reflection, repo copy only) from a cwd outside the repo
+        run: |
+          set +e
+          K="$PWD/kih"; [ -n "$(command -v cygpath)" ] && K="$(cygpath -m "$K")"
+          echo "repo copy present: $(ls kih/skills/*/haiku-reflection.skill.json kih/skills/haiku-reflection.skill.json 2>/dev/null | head -1)"
+          T="$(mktemp -d)"; [ -n "$(command -v cygpath)" ] && T="$(cygpath -m "$T")"; mkdir -p "$T/hq" "$T/outside"
+          export WKAPPBOT_HQ_DIR="$T/hq"          # an HQ with NO copy of the skill: the post-rehome state
+          echo "== outside cwd, no home checkout configured (must be Not found: this is the old behaviour)"
+          ( cd "$T/outside" && "$BIN" skill read haiku-reflection 2>&1 | head -3 )
+          echo "== outside cwd, WKAPPBOT_SKILL_REPOS=<kih clone>"
+          out="$( cd "$T/outside" && WKAPPBOT_SKILL_REPOS="$K" "$BIN" skill read haiku-reflection 2>&1 )"; echo "$out" | head -6
+          echo "$out" | grep -aq 'Not found' && { echo "LIVE RED: haiku-reflection not found from outside"; exit 1; }
+          echo "$out" | grep -aqi 'reflection' || { echo "LIVE RED: output does not look like the skill"; exit 1; }
+          echo "== inside the repo, for comparison (same body expected)"
+          in="$( cd kih && "$BIN" skill read haiku-reflection 2>&1 )"
+          a="$(printf '%s\n' "$out" | grep -av '^{"_"\|^,"\|^{"pid\|^},{"pid\|^}\]}\|^\s*$')"; b="$(printf '%s\n' "$in" | grep -av '^{"_"\|^,"\|^{"pid\|^},{"pid\|^}\]}\|^\s*$')"
+          [ "$a" = "$b" ] && echo "LIVE OK: the skill read from outside is byte-identical to the read from inside the repo ($(printf '%s' "$a" | wc -c) bytes)" || { echo "LIVE RED: outside and inside reads differ"; diff <(printf '%s\n' "$a") <(printf '%s\n' "$b") | head -10; exit 1; }
