@@ -39,12 +39,18 @@ def poll(action, why, max_wait=40):
     raise RuntimeError(why)
 
 
-def tap(marker, by_text=False):
+def read_screen():
     if adb("shell", "uiautomator", "dump", DEVICE_XML, check=False).returncode:
-        return False
+        return None
     try:
-        screen = ET.fromstring(adb("exec-out", "cat", DEVICE_XML).stdout)
+        return ET.fromstring(adb("exec-out", "cat", DEVICE_XML).stdout)
     except (RuntimeError, ET.ParseError):
+        return None
+
+
+def tap(marker, by_text=False):
+    screen = read_screen()
+    if screen is None:
         return False
     for node in screen.iter("node"):
         item = node.get("text" if by_text else "resource-id", "").split("/")[-1]
@@ -55,6 +61,30 @@ def tap(marker, by_text=False):
             x1, y1, x2, y2 = map(int, bounds.groups())
             adb("shell", "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
             return True
+    return False
+
+
+def scroll_home_down():
+    dimensions = re.findall(rb"(\d+)x(\d+)", adb("shell", "wm", "size").stdout)
+    assert dimensions, "emulator screen dimensions unavailable"
+    width, height = map(int, dimensions[-1])
+    adb("shell", "input", "swipe", str(width // 2), str(height * 4 // 5),
+        str(width // 2), str(height * 2 // 5), "420")
+
+
+def find_home_control(marker):
+    # Wizard sits above the settings button; LazyColumn does not expose off-screen tags.
+    for attempt in range(8):
+        if tap(marker):
+            return True
+        if attempt < 2 and tap("consent_continue_button"):
+            time.sleep(2)
+            continue
+        scroll_home_down()
+        time.sleep(1)
+    screen = read_screen()
+    tags = {node.get("resource-id", "").split("/")[-1] for node in screen.iter("node")} if screen is not None else set()
+    print("Visible app fixture control tags:", sorted(tag for tag in tags if tag.startswith(("home_", "consent_", "appbot_guide"))), flush=True)
     return False
 
 
@@ -104,8 +134,8 @@ try:
             return False
 
     if not ready() and not tap("home_mcp_switch"):
-        poll(lambda: tap("home_advanced_toggle"), "MCP settings not visible")
-        poll(lambda: tap("home_mcp_switch"), "MCP switch not visible")
+        assert find_home_control("home_advanced_toggle"), "MCP settings not visible"
+        assert find_home_control("home_mcp_switch"), "MCP switch not visible"
     poll(ready, "proof APK did not open the local MCP port")
     with tempfile.TemporaryDirectory(prefix="strict-onload-") as tmp:
         seed = Path(tmp) / "proof.txt"
@@ -121,6 +151,7 @@ try:
     driver.serve(seat, driver.TWO)
     grant = driver.tool("saf_grant", {"label": "documents"}, seat)
     assert grant["isError"] is False and json.loads(grant["content"][0]["text"])["launched"], "SAF picker did not start"
+    grant_verified = False
     try:
         attempt = 0
         while attempt < 3:
@@ -138,12 +169,24 @@ try:
             return not ls["isError"] and json.loads(ls["content"][0]["text"]).get("ok") is True
 
         poll(granted, "disposable Documents grant not persisted")
+        grant_verified = True
         print("PASS: disposable proof package, local bearer and Documents grant prepared")
         driver.run_proof()
     finally:
-        revoked = driver.tool("saf_revoke", {"label": "documents"}, seat)
-        assert revoked["isError"] is False and json.loads(revoked["content"][0]["text"])["ok"], "test grant cleanup failed"
-        print("PASS: disposable test grant revoked")
+        test_failed = sys.exc_info()[0] is not None
+        try:
+            revoked = driver.tool("saf_revoke", {"label": "documents"}, seat)
+            row = json.loads(revoked["content"][0]["text"])
+            assert revoked["isError"] is False and row["ok"], "test grant cleanup failed"
+            if grant_verified:
+                assert row["revoked"] is True, "grant no longer persisted before cleanup"
+                ungranted = driver.tool("saf_list", {"label": "documents"}, seat)
+                assert ungranted["isError"] and json.loads(ungranted["content"][0]["text"])["needsGrant"], "grant retained after revoke"
+                print("PASS: disposable test grant revoked and no longer available")
+        except Exception:
+            if not test_failed:
+                raise
+            print("Fixture cleanup continued by uninstall after a test failure", flush=True)
 finally:
     if forwarded:
         adb("forward", "--remove", "tcp:" + PORT, check=False)
