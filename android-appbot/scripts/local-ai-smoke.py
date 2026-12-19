@@ -212,9 +212,44 @@ if main_activity:
         if [(tag(n), bounds(n)) for n in visible_chips(root)] == previous:
             break
     assert chip is not None, "Guide chat exposed peer chips but not the exact verified B chip"
-    tap(chip)
-    ui(lambda r: find(r, "chat_target", wanted), "Guide chat did not select exact B")
-    field = ui(lambda r: find(r, "chat_input"), "chat input missing")
+    exact_tag = tag(chip)
+    app_package = main_activity.split("/", 1)[0]
+
+    def descendants(node):
+        yield node
+        for child in node.get("children", []):
+            yield from descendants(child)
+
+    def peer_snapshot():
+        snap = call(a, "a11y_snapshot", package=app_package, displayId=0, compact=False, maxNodes=800, budget=48000)
+        if snap.get("ok") is not True or snap.get("package") != app_package or type(snap.get("windowId")) is not int:
+            return None
+        nodes = list(descendants(snap["tree"]))
+        matches = [n for n in nodes if (n.get("id") or "").rsplit(":id/", 1)[-1] == exact_tag
+                   and any(d.get("text") == wanted for d in descendants(n))]
+        if len(matches) == 1 and matches[0].get("clickable") is True and matches[0].get("ref"):
+            return snap["windowId"], matches[0]
+        return None
+
+    # A clipped Compose peer chip can appear in a UI dump yet not get a coordinate tap.
+    # Use that very chip's accessible click action on the exact current Guide window.
+    win, b_action = eventually(peer_snapshot, "exact B chip did not expose a readable click action")
+    pressed = call(a, "a11y_click", ref=b_action["ref"], package=app_package, windowId=win, displayId=0)
+    assert pressed.get("ok") is True and pressed.get("performed"), "exact B chip click was not accepted"
+    assert (pressed.get("screen") or {}).get("windowId") == win, "Guide window changed during B selection"
+
+    def selected_input():
+        tree = dump()
+        field = find(tree, "chat_input")
+        if field is None or field.get("enabled") != "true":
+            return None
+        if find(tree, "chat_target", wanted) is not None:
+            return field
+        # Device/Compose versions may expose the chosen state on the chip rather than the label.
+        observed = peer_snapshot()
+        return field if observed is not None and observed[0] == win and observed[1].get("selected") is True else None
+
+    field = eventually(selected_input, "exact B click completed but Guide did not report B selected with enabled input")
     tap(field)
     adb("input", "text", "hello%sfrom%sowner")
     ui(lambda r: find(r, "chat_send"), "send button missing")
