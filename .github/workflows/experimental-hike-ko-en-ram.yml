@@ -1,4 +1,4 @@
-name: Experimental Korean-English RAM-only ASR smoke
+name: Experimental Korean-English RAM-only ASR comparison
 on:
   push:
     branches: [dot/hike-ko-en-ram-proof-1219]
@@ -8,7 +8,7 @@ permissions:
 jobs:
   isolated-smoke:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: In-process public sample and aggregate results only
         shell: bash
@@ -23,7 +23,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/asr-proof-env"
           "$RUNNER_TEMP/asr-proof-env/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary=:all: "faster-whisper==1.2.1" "ctranslate2==4.6.0" "numpy==2.2.6" "huggingface_hub==0.34.4"
           "$RUNNER_TEMP/asr-proof-env/bin/python" -B - <<'PY'
-          import hashlib, io, json, os, re, time, unicodedata, urllib.parse, urllib.request, wave
+          import gc, hashlib, io, json, os, re, statistics, time, unicodedata, urllib.parse, urllib.request, wave
           from collections import Counter
           from pathlib import Path
           import numpy as np
@@ -31,11 +31,6 @@ jobs:
           from huggingface_hub import snapshot_download
           
           dataset_host = "datasets-server.huggingface.co"
-          sample_id = "444f370a-2929-40bc-9039-777467ad9c9c"
-          artifact_id = "Systran/faster-whisper-small"
-          artifact_revision = "536b0662742c02347bc0e980a01041f333bce120"
-          reference = "이번 bug는 session management logic에 문제가 있었어."
-          audio_sha = "32dd6a407c6fb05c493b80b36bf5ffd1f8075dc00ec2f83b243d605f298f77ae"
           def ensure(condition, message):
               if not condition:
                   raise RuntimeError(message)
@@ -62,30 +57,68 @@ jobs:
                       row.append(min(row[-1]+1, previous[j]+1, previous[j-1]+(x != y)))
                   previous = row
               return previous[-1]
+          # Frozen: first phrase-level and word-level nonempty/script-mixed rows in the two
+          # predeclared HiKE categories. References and audio are independently pinned.
+          cases = [
+              ("phrase", "software development", "ko", "444f370a-2929-40bc-9039-777467ad9c9c", "e0dfaed3de871f41de12de10ea81d7288227635e9ad4ec69801dbd967bbb3498", "32dd6a407c6fb05c493b80b36bf5ffd1f8075dc00ec2f83b243d605f298f77ae", 65280),
+              ("phrase", "travel and culture", "ko", "24bcd29a-efdf-4b88-95bf-548d9c35411a", "1b7610268e0b5efdb54c317fc045899d9aa1f6e75af8e853248280826f2620d0", "b3c670ea9d8c86545d9c54b3166f98eed715fe28cea59544debea5ba023bf498", 87360),
+              ("word", "software development", "ko", "c17e3991-27e9-4d54-8f44-fe45de5de666", "4a22576a498c4beb416957158fc8a2b0ff1f05074249ff6fe33ece7ab76ab825", "eccf0baac21a61371175ddd1f420571d8b819de5135d5acfd962f8832de3951d", 108480),
+              ("word", "travel and culture", "en", "3702362b-2bba-45b5-ab28-7f76e3deab83", "5c6374100a5d8385220f28c126377179fcb624077365e62dd344daeb1e313746", "e6174c162902b5825cf5ef13935d27378a324a776a85c4d900c1e3a678907781", 84480),
+          ]
+          models = [
+              ("small", "536b0662742c02347bc0e980a01041f333bce120"),
+              ("medium", "08e178d48790749d25932bbc082711ddcfdfbc4f"),
+          ]
+          def digest(data):
+              return hashlib.sha256(data).hexdigest()
+          def counter():
+              return {"clips": 0, "ref_tokens": 0, "mixed_edits": 0, "embedded_english_exact": 0, "embedded_english_total": 0, "embedded_korean_exact": 0, "embedded_korean_total": 0}
+          def english(tok):
+              return tok.isascii() and tok.isalpha()
+          def korean(tok):
+              return "가" <= tok <= "힣"
           def main():
-              manifest = json.loads(bounded_public_get("https://"+dataset_host+"/first-rows?dataset=thetaone-ai%2FHiKE&config=default&split=test", 6_000_000))
-              row = next(x["row"] for x in manifest["rows"] if x["row"]["sample_id"] == sample_id)
-              ensure(row["cs_level"] == "phrase" and row["text"] == reference, "wrong fixture provenance")
-              source = bounded_public_get(row["audio"][0]["src"], 1_000_000)
-              ensure(hashlib.sha256(source).hexdigest() == audio_sha, "fixture sample changed")
-              with wave.open(io.BytesIO(source), 'rb') as wav:
-                  ensure((wav.getnchannels(), wav.getframerate(), wav.getsampwidth(), wav.getnframes()) == (1, 16000, 2, 65280), 'fixture audio format changed')
-                  pcm = wav.readframes(65280)
-              ensure(len(pcm) == 130560, "fixture audio length changed")
-              samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
-              weights_path = snapshot_download(artifact_id, revision=artifact_revision, cache_dir=str(Path(os.environ["RUNNER_TEMP"])/"appbot-hike-weights"), allow_patterns=["model.bin","config.json","tokenizer.json","vocabulary.txt","preprocessor_config.json"])
-              model = WhisperModel(weights_path, device="cpu", compute_type="int8", cpu_threads=2, local_files_only=True)
-              ref = tokens(reference)
-              ref_terms = Counter(x for x in ref if x.isascii() and x.isalpha())
-              ensure(sum(ref_terms.values()) == 4, "fixture lacks expected four English words")
-              for hint in (None, "ko"):
-                  start = time.perf_counter()
-                  segments, _ = model.transcribe(samples, language=hint, task="transcribe", beam_size=5, condition_on_previous_text=False, vad_filter=False)
-                  hyp = tokens(" ".join(s.text for s in segments))
-                  elapsed = time.perf_counter()-start
-                  ensure(bool(hyp), "empty ASR output")
-                  correct = sum((ref_terms & Counter(hyp)).values())
-                  print(json.dumps({"mode":hint or "auto","samples":1,"duration_s":4.08,"ref_tokens":len(ref),"mixed_edits":distance(ref,hyp),"english_tokens_exact":correct,"english_tokens_total":4,"cpu_inference_ms":round(elapsed*1000),"raw_audio_files":0,"model_api_calls":0}), flush=True)
+              url = "https://"+dataset_host+"/first-rows?dataset=thetaone-ai%2FHiKE&config=default&split=test"
+              rows = {x["row"]["sample_id"]: x["row"] for x in json.loads(bounded_public_get(url, 6_000_000))["rows"]}
+              fixtures = []
+              for level, category, carrier, sample_id, ref_sha, audio_sha, frames in cases:
+                  row = rows[sample_id]
+                  ensure(row["cs_level"] == level and row["category"] == category and digest(row["text"].encode("utf-8")) == ref_sha, "fixture source drift")
+                  source = bounded_public_get(row["audio"][0]["src"], 1_000_000)
+                  ensure(digest(source) == audio_sha, "fixture audio drift")
+                  with wave.open(io.BytesIO(source), "rb") as wav:
+                      ensure((wav.getnchannels(),wav.getframerate(),wav.getsampwidth(),wav.getnframes()) == (1,16000,2,frames), "fixture audio format changed")
+                      samples = np.frombuffer(wav.readframes(frames), dtype="<i2").astype(np.float32) / 32768
+                  ref = tokens(row["text"])
+                  ensure(any(map(english, ref)) and any(map(korean, ref)), "not a mixed utterance")
+                  fixtures.append((level,carrier,ref,samples))
+              for size, revision in models:
+                  path = snapshot_download("Systran/faster-whisper-"+size, revision=revision, cache_dir=str(Path(os.environ["RUNNER_TEMP"])/"appbot-hike-weights"), allow_patterns=["model.bin","config.json","tokenizer.json","vocabulary.txt","preprocessor_config.json"])
+                  model = WhisperModel(path, device="cpu", compute_type="int8", cpu_threads=2, local_files_only=True)
+                  stats_by_level = {name:counter() for name in ("all","phrase","word")}
+                  timings = []
+                  for level, carrier, ref, samples in fixtures:
+                      t = time.perf_counter()
+                      segs, _ = model.transcribe(samples, language=None, task="transcribe", beam_size=5, condition_on_previous_text=False, vad_filter=False)
+                      hyp = tokens(" ".join(s.text for s in segs))
+                      timings.append(round((time.perf_counter()-t)*1000))
+                      # An empty hypothesis counts as all deletions; it is not filtered out.
+                      edits = distance(ref,hyp)
+                      bag = Counter(hyp)
+                      selector, lang = (english,"english") if carrier == "ko" else (korean,"korean")
+                      embedded = Counter(x for x in ref if selector(x))
+                      for group in ("all",level):
+                          stats = stats_by_level[group]
+                          stats["clips"] += 1
+                          stats["ref_tokens"] += len(ref)
+                          stats["mixed_edits"] += edits
+                          stats["embedded_"+lang+"_exact"] += sum((embedded & bag).values())
+                          stats["embedded_"+lang+"_total"] += sum(embedded.values())
+                  for stats in stats_by_level.values():
+                      stats["mixed_error_rate_pct"] = round(stats["mixed_edits"]*100/stats["ref_tokens"], 2)
+                  print(json.dumps({"model":size,"mode":"auto","compute_type":"cpu-int8","duration_s":21.6,"first_cpu_ms":timings[0],"median_cpu_ms":statistics.median(timings),"groups":stats_by_level,"raw_audio_files":0,"model_api_calls":0}), flush=True)
+                  del model
+                  gc.collect()
           if __name__ == "__main__":
               try:
                   main()
