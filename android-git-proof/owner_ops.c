@@ -8,6 +8,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { WK_LIMIT = WK_GIT_TEXT_LIMIT, WK_PATH = 1024, WK_SEGMENT = 255 };
@@ -176,6 +177,23 @@ end:
     free(output);
     return result;
 }
+/* A SIGKILL mid-commit leaves `<gitdir>/<ref>.lock` (or index.lock) behind and libgit2 never removes it, so every later commit failed with
+ * GIT_ELOCKED (CI: the Owner Git host stress, round 6 and 7 after a kill). A writer holds such a lock for milliseconds, so a lock still present
+ * after [WK_LOCK_STALE_SEC] seconds belongs to a dead process: remove it, then retry. A live writer is never raced: we only wait and, past the
+ * age, delete. [relative] is the path under the git dir. */
+enum { WK_LOCK_STALE_SEC = 1, WK_LOCK_TRIES = 25 };
+static void remove_stale_lock(git_repository *repo, const char *relative)
+{
+    char path[1536];
+    struct stat st;
+    if (snprintf(path, sizeof(path), "%s%s.lock", git_repository_path(repo), relative) >= (int)sizeof(path)) return;
+    if (!lstat(path, &st) && S_ISREG(st.st_mode) && difftime(time(NULL), st.st_mtime) >= WK_LOCK_STALE_SEC) unlink(path);
+}
+static void wait_for_lock(void)
+{
+    struct timespec pause = { 0, 100 * 1000 * 1000 };
+    nanosleep(&pause, NULL);
+}
 static int commit_selected(git_repository *repo, const git_reference *head, const char *file, const char *message,
                            char *out, size_t out_size)
 {
@@ -214,13 +232,27 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
     if (git_commit_create(&commit_id, repo, NULL, author, author, NULL, message, new_tree, 1, parents)) goto end;
     /* Atomic expected-tip compare-and-swap; never rewrite a different checkout branch. */
     git_reference *updated = NULL;
-    if (git_reference_create_matching(&updated, repo, git_reference_name(head), &commit_id, 1, oid, "AppBot test commit"))
-        goto end;
+    int ref_rc = 0;
+    for (int attempt = 0; attempt < WK_LOCK_TRIES; attempt++) {
+        ref_rc = git_reference_create_matching(&updated, repo, git_reference_name(head), &commit_id, 1, oid, "AppBot test commit");
+        if (ref_rc != GIT_ELOCKED) break;
+        remove_stale_lock(repo, git_reference_name(head));
+        wait_for_lock();
+    }
+    if (ref_rc) goto end;
     git_reference_free(updated);
     /* The commit was built from an in-memory index, so the checkout's own index still describes the OLD tip: `git status` would list the file just
      * committed as untracked and every earlier committed file as a staged deletion. Bring the on-disk index to the new tree (only the committed state;
      * the worktree is untouched, so uncommitted files stay uncommitted). */
-    if (git_repository_index(&disk, repo) || git_index_read_tree(disk, new_tree) || git_index_write(disk)) goto end;
+    if (git_repository_index(&disk, repo) || git_index_read_tree(disk, new_tree)) goto end;
+    int index_rc = 0;
+    for (int attempt = 0; attempt < WK_LOCK_TRIES; attempt++) {
+        index_rc = git_index_write(disk);
+        if (index_rc != GIT_ELOCKED) break;
+        remove_stale_lock(repo, "index");
+        wait_for_lock();
+    }
+    if (index_rc) goto end;
     rc = git_oid_tostr(out, out_size, &commit_id) ? WK_GIT_OK : WK_GIT_INTERNAL;
 end:
     free(data);

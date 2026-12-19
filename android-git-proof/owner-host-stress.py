@@ -152,9 +152,10 @@ def main():
                 rw, _ = nat(krepo.encode(), kslug.encode(), 1, b"after-kill.txt", f"after kill {rnd_i}\n".encode())
                 rc, oid = nat(krepo.encode(), kslug.encode(), 3, b"after-kill.txt", f"after kill commit {rnd_i}".encode())
                 if rw != 0 or rc != 0:
-                    after_bad.append((rnd_i, rw, rc, (Path(krepo) / ".git" / "index.lock").exists()))
+                    locks = sorted(str(q.relative_to(krepo)) for q in (Path(krepo) / ".git").rglob("*.lock"))
+                    after_bad.append((rnd_i, rw, rc, (Path(krepo) / ".git" / "index.lock").exists(), locks))
             check("B1 git fsck --strict clean after every kill", not fsck_bad, fsck_bad[:2])
-            check("B2 the next native write + commit succeeds after every kill (no stale index.lock blocks it)", not after_bad,
+            check("B2 the next native write + commit succeeds after every kill (no stale lock file blocks it)", not after_bad,
                   f"{after_bad[:2]} (index.lock was present after {lock_seen} of 8 kills)")
             print(f"INFO index.lock present right after the kill in {lock_seen} of 8 rounds")
         finally:
