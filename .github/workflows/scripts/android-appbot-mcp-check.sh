@@ -1197,7 +1197,14 @@ for attempt in 1 2 3; do
     for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done   # clear anything typed before the tap failed
   fi
   adb shell input text "proof-second"
-  tap_by_resid_required "settings_add_token_button"
+  # The soft keyboard or the scroll position can hide the button after typing (red run 50521342105): close the keyboard when it is up, scroll, retry the tap.
+  ADD_BTN=""
+  for _ in $(seq 1 4); do
+    if tap_by_resid "settings_add_token_button"; then ADD_BTN=1; break; fi
+    if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent KEYCODE_BACK; fi
+    sleep 1; adb shell input swipe 540 1650 540 700 300; sleep 1
+  done
+  [ -n "$ADD_BTN" ] || tap_by_resid_required "settings_add_token_button"
   for i in $(seq 1 6); do
     PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
     TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
