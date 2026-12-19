@@ -483,3 +483,11 @@ The app records which app called each MCP tool and keeps the conversation that p
 ## Real-phone suite
 
 `android-appbot/scripts/phone-suite.sh` runs the read-only a11y cases against a REAL phone's AppBot MCP endpoint (`APPBOT_URL`, `APPBOT_TOKEN` from the environment of whoever runs it; no secret lives in the repo and none in Actions) and prints one PASS/FAIL/SLOW line with the latency per case, then `RESULT n/m`. With `SKIP_AD_WAIT=<seconds>` it also waits for a REAL YouTube ad to be skipped (play a video with ads first; it reports the press-count change from `/health`). It only reads the screen and scrolls once; it never types, taps or launches anything. Without the two variables it prints SKIP and exits 0 (so the generic script self-test passes).
+
+### Android notification archive and KakaoTalk backfill
+
+Open **안내 → 고급 설정 → 안드로이드 알림 로컬 보관 설정** and grant AppBot notification access in Android Settings. AppBot records supported data from all notifications delivered to this listener, with no app or conversation allowlist. It does not click notification actions or open attachments. Opaque Android objects are marked as such, and text that Android or the source app did not expose cannot be recovered from the listener. Revoking notification access stops live capture without deleting history.
+
+Records are written to an app-private SQLite journal and mirrored in order to its own bare local Git repository. It has no remote and is outside Android backups. Each commit stores one event in `event.json`; exact notification revision replay does not create a duplicate. If Git cannot be written, the SQLite journal retains the pending records. `notification archive status` retries the pending commits and returns counts and permission state, never raw notification text.
+
+For missing KakaoTalk material, use `a11y_windows` and then `kakao archive backfill <displayId> <windowId>` on an already open KakaoTalk window. It saves the currently visible accessibility text separately, without scrolling, typing, or changing screens. Repeating an identical snapshot does not add another entry. It is evidence from the visible window, not a claim that the whole conversation has been synchronized.

@@ -120,6 +120,8 @@
   "intent",
   "kakao_files",
   "kakao_open",
+  "kakao_archive_backfill",
+  "notification_archive_status",
   "kakao_read",
   "kakao_rooms",
   "open_portal",
