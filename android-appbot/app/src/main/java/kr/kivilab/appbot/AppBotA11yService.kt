@@ -320,6 +320,9 @@ class AppBotA11yService : AccessibilityService() {
         if (skipPressGuard.recentlyPressed(control, SystemClock.elapsedRealtime())) return stopped("already_pressed")
         // Check again immediately before pressing; losing identity/visibility fails closed.
         if (!control.refresh() || !actionable(control)) return stopped("target_changed")
+        // On a REAL external display the framework activates the window an accessibility action lands in, so the input focus moves to that
+        // display (measured on CI runs 50506833775 / 50511575095 / 50514134667: ACTION_CLICK and a display-addressed tap gesture both do; an
+        // ACCESSIBILITY_FOCUS restore does not bring it back). On the phone screen the press never moves focus. One code path: ACTION_CLICK.
         if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
         skipPressGuard.notePressed(control, SystemClock.elapsedRealtime())
         YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")

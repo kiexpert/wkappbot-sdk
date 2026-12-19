@@ -192,3 +192,19 @@ restoring a snapshot does not create a remote or push content.
 4. Add a new recipe only when it has reproducible evidence. Include the test path
    and environment; omit credentials, private screen content, and release claims
    for drafts.
+
+## Secondary (external) display: Skip Ad press and input focus
+
+Measured on the CI emulator (API 34, `adb emu multidisplay add`; CI runs 50506833775, 50511575095, 50514134667):
+
+- Create the second display with the emulator console, not `overlay_display_devices`. Android's accessibility manager ignores
+  `TYPE_OVERLAY` displays (`dumpsys accessibility`: "Accessibility Display Listener: 1 valid display: 0"), so the service never lists their windows.
+- On a real external display, `AccessibilityNodeInfo.performAction(ACTION_CLICK)` and a display-addressed tap gesture both move the **top
+  focused display** to that display (first seen 245 ms to ~1.2 s after the click). `ACTION_ACCESSIBILITY_FOCUS` on the previously active window does
+  not bring display 0 back, and a synthetic tap on display 0 is not allowed (it would press in whatever the owner has open there).
+- Documented behaviour (owner ruling 2026-12-19): on an external display, pressing Skip Ad moves the input focus to that display; on the phone
+  screen the press never moves focus. The emulator proof asserts: the press lands within 1 s, nothing other than the fixture is switched
+  (`wm_on_top_resumed_gained_called` / `wm_set_resumed_activity` in the events log), and the display-0 `mFocusedApp` is unchanged.
+- `wm_focused_root_task` is absent from the events log on this image; use `wm_on_top_resumed_gained_called`, `wm_set_resumed_activity` and
+  `wm_task_to_front` (`adb logcat -b events -v epoch`).
+- The debug fixture takes `keep_open` (do not finish after the press: finishing hands a real display's focus to its launcher) and `delay_ms`.

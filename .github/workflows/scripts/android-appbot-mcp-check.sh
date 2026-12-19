@@ -412,6 +412,22 @@ adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
 # Stateless QA calls below carry no MCP session: the debug-only bypass lets them through. The lock proof itself runs at the END of this script (no live action is run by it).
 adb shell "run-as $PKG touch files/gate-bypass"
+# NOTE: the multi-display steps below fail loudly (with dumpsys output) instead of skipping when the service cannot list a display.
+# Secondary display for the multi-display steps. Android's accessibility manager ignores TYPE_OVERLAY displays (what
+# overlay_display_devices makes: "Accessibility Display Listener: 1 valid display: 0" in dumpsys accessibility), so ask the emulator for a
+# real multi-display first (emulator console: multidisplay add), and keep the overlay only as the fallback when the console refuses.
+top_focus() { echo "top-focused-display[$1]=$(adb shell dumpsys window | grep -o 'mTopFocusedDisplayId=[0-9]*' | head -1)"; }
+add_secondary_display() { # width height dpi
+  if adb emu multidisplay add 1 "$1" "$2" "$3" 0 2>&1 | tee /dev/stderr | grep -qiE "^OK|ok$"; then
+    echo "secondary display: emulator multidisplay $1x$2/$3"; return 0
+  fi
+  echo "secondary display: emulator console refused multidisplay; falling back to overlay_display_devices"
+  adb shell settings put global overlay_display_devices "$1x$2/$3"
+}
+remove_secondary_display() {
+  adb emu multidisplay del 1 >/dev/null 2>&1 || true
+  adb shell settings delete global overlay_display_devices
+}
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
@@ -532,7 +548,7 @@ PLIST_APK="$(find fixture -maxdepth 1 -name '*.apk' -type f -print -quit)"
 adb install -r "$PLIST_APK" >/dev/null
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global enable_freeform_support 1
-adb shell settings put global overlay_display_devices "1920x1080/320"
+add_secondary_display 1920 1080 320
 sleep 2
 PLIST_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
 import re,sys
@@ -593,7 +609,7 @@ r=json.load(sys.stdin)
 assert int(sys.argv[1]) not in r["displayIds"],r
 ' "$PLIST_DISPLAY"
   echo "::warning::Android Accessibility did not expose the synthetic overlay display; testing the same exact-tree contracts on primary. Secondary-display QA remains unverified."
-  adb shell settings delete global overlay_display_devices
+  remove_secondary_display
   adb shell am force-stop com.kakao.talk
   adb shell am start -W --display 0 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen exact-tree
   PILOT_PROOF_DISPLAY=0
@@ -643,7 +659,7 @@ mcp_tool a11y_window_tree '{"packageName":"com.kakao.talk","displayId":0}' | pyt
 adb shell pm uninstall com.kakao.talk >/dev/null
 mcp_tool a11y_window_tree "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
 echo "PASS: exact MCP trees disclose truncation and fail closed for a missing, wrong-display, or stale target"
-adb shell settings delete global overlay_display_devices
+remove_secondary_display
 adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
 sleep 2
 
@@ -984,7 +1000,16 @@ print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 # is captured before launch so an accidental primary-display press cannot pass the new timing check.
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global enable_freeform_support 1
-adb shell settings put global overlay_display_devices "1280x800/240"
+# Three rounds in ONE job (a fresh display and a fresh fixture each time), every assertion strict each time: the check is intermittent,
+# so one pass proves little (owner rule: fixed, not skipped).
+SECONDARY_SKIP_PASSES=0
+for ROUND in 1 2 3; do
+echo "== secondary Skip Ad round $ROUND of 3"
+# Exact focus timeline from the platform's own event log (no polling): wm_focused_root_task = [user, displayId, taskId, lastTaskId, reason].
+adb logcat -b events -c
+adb logcat -b events -v epoch > focus-events-$ROUND.log 2>&1 &
+FOCUS_LOG_PID=$!
+add_secondary_display 1280 800 240
 sleep 2
 SKIP_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
 import re,sys
@@ -993,7 +1018,7 @@ print(max((int(x) for x in re.findall(r"mDisplayId=(\d+)", sys.stdin.read())), d
 [ "$SKIP_DISPLAY" -gt 0 ]
 adb shell am force-stop com.android.settings
 adb shell am start -W -f 0x18008000 --display "$SKIP_DISPLAY" --windowingMode 5 \
-  -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 10000
+  -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 10000 --ez keep_open true
 FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
   /Window #[0-9]+ Window/ { fixture = ($0 ~ /DebugSkipAdFixtureActivity/) }
   fixture && (/mDisplayId|mHasSurface/) { print }
@@ -1001,9 +1026,22 @@ FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
 printf 'Skip fixture expected display %s\n%s\n' "$SKIP_DISPLAY" "$FIXTURE_WM"
 printf '%s' "$FIXTURE_WM" | grep -Eq "mDisplayId=${SKIP_DISPLAY}([[:space:]]|$)"
 printf '%s' "$FIXTURE_WM" | grep -q 'mHasSurface=true'
-adb shell am start -W --display 0 -a android.settings.SETTINGS >/dev/null
+# A real (non-overlay) secondary display keeps the focus it got when its activity started, and a touch did not move it (run 50498243331,
+# mTopFocusedDisplayId=3). A FRESH launch on display 0 does: stop Settings so `am start` creates a new task instead of fronting an old one.
+FOCUS_TRIES=0
+for attempt in 1 2 3 4 5; do
+  FOCUS_TRIES=$attempt
+  adb shell am force-stop com.android.settings
+  adb shell am start -W -f 0x10008000 --display 0 -a android.settings.SETTINGS >/dev/null
+  for _ in 1 2 3 4; do adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' && break 2; sleep 0.5; done
+  echo "display 0 did not take the top focus on attempt $attempt of 5; retrying"
+  adb shell input -d 0 keyevent KEYCODE_WAKEUP
+done
+echo "display 0 focus tries: $FOCUS_TRIES"; top_focus after-tries
+FOCUS_APP_BEFORE="$(adb shell dumpsys window | tr -d '\r' | grep -E 'mFocusedApp=' | grep -v DebugSkipAdFixtureActivity | sed 's/ t[0-9]*}//' | sort -u)"
+echo "display-0 focused app before the press: $FOCUS_APP_BEFORE"
 WINDOW_DUMP="$(adb shell dumpsys window)"
-grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
+grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
 # Same precedent as the read-only inventory step above ("some emulator images present the overlay to WindowManager but not
 # Accessibility"): wait until the service lists the fixture window on that display (poll, no fixed sleep). If the service never
 # exposes the display on this image, say so loudly and leave the click unverified; when it IS exposed the 1 s assertion below is strict.
@@ -1025,15 +1063,20 @@ sys.exit(0 if any(x["packageName"]==sys.argv[2] and x["displayId"]==int(sys.argv
   sleep 1
 done
 if [ -z "$SKIP_EXPOSED" ]; then
-  echo "::warning::Android Accessibility did not expose the Skip Ad fixture window on display $SKIP_DISPLAY; the secondary-display click is UNVERIFIED on this emulator image."
+  echo "FAIL: Android Accessibility did not expose the Skip Ad fixture window on display $SKIP_DISPLAY (a flaky check is fixed, never skipped)."
   echo "-- diagnostics: what the service can see"
   mcp_tool a11y_windows '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); print("displayIds", d.get("displayIds"), "windows", [(x["packageName"], x["displayId"]) for x in d["windows"]])' || true
   adb shell dumpsys accessibility | tr -d '\r' | grep -iE "display|flags|retrieve" | head -30 || true
 fi
+[ -n "$SKIP_EXPOSED" ] || { adb shell dumpsys display | tr -d '\r' | grep -E "mDisplayId|DisplayDeviceInfo" | head -12; false; }
+top_focus before-press-wait
 SECONDARY_PRESSED=""
-[ -n "$SKIP_EXPOSED" ] || SECONDARY_PRESSED=unverified
+LAST_TOP=""
 for i in $(seq 1 100); do
   [ -z "$SECONDARY_PRESSED" ] || break
+  # trace every change of the top focused display during the wait (which step takes the focus back from display 0?)
+  NOW_TOP="$(adb shell dumpsys window | grep -o 'mTopFocusedDisplayId=[0-9]*' | head -1)"
+  if [ "$NOW_TOP" != "$LAST_TOP" ]; then echo "focus-trace try=$i $(date +%T.%N | cut -c1-12) $NOW_TOP skipAd=$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; s=json.load(sys.stdin)["skipAd"]; print(s.get("fixtureShownAtEpochMs"), s.get("fixtureClickedAtEpochMs"), s.get("fixtureRoute"))' 2>/dev/null)"; LAST_TOP="$NOW_TOP"; fi
   if curl -fsS http://127.0.0.1:8765/health | python3 -c '
 import json,sys
 s=json.load(sys.stdin)["skipAd"]
@@ -1045,6 +1088,41 @@ sys.exit(0 if s.get("fixtureDisplayId") == display and old < shown <= clicked an
 ' "$SKIP_AD_PRESSED_AT_MS" "$SKIP_DISPLAY"; then SECONDARY_PRESSED=1; break; fi
   sleep 0.2
 done
+top_focus after-press-wait
+if [ -n "$SECONDARY_PRESSED" ]; then
+  sleep 2.5  # let the platform log everything up to click+2 s
+  kill "$FOCUS_LOG_PID" 2>/dev/null || true
+  CLICKED_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureClickedAtEpochMs"])')"
+  SHOWN_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
+  # API 34 has no wm_focused_root_task here (tags seen on run 50514134667: wm_on_top_resumed_gained_called, wm_set_resumed_activity, wm_task_to_front ...).
+  # The top-resumed events are the platform's own record of which activity holds the top focus; a fixture event after the click is a steal.
+  grep -q 'wm_on_top_resumed_gained_called' "focus-events-$ROUND.log" || { echo "FAIL: the event log has no wm_on_top_resumed_gained_called events at all (this check would pass vacuously)"; echo "event lines captured: $(wc -l < "focus-events-$ROUND.log")"; grep -oE '(wm_[a-z_]+|am_[a-z_]+)' "focus-events-$ROUND.log" | sort | uniq -c | sort -rn | head -15; false; }
+  echo "focus timeline (platform event log, ms relative to the click; the fixture button was shown at $((SHOWN_MS - CLICKED_MS)) ms):"
+  # Documented behaviour (owner ruling, measured on runs 50506833775 / 50511575095 / 50514134667): on an EXTERNAL display, pressing Skip Ad moves
+  # the input focus to that display (ACTION_CLICK and a display-addressed tap both do; no restore works). So the focus MAY move to the fixture, but
+  # nothing else may be switched: any top-resumed / resumed event in [click, click+2000 ms] must be the fixture's own.
+  FOCUS_REPORT="$(python3 - "$CLICKED_MS" "focus-events-$ROUND.log" <<'PYEV'
+import re, sys
+click, path = int(sys.argv[1]), sys.argv[2]
+other, moved = [], []
+for line in open(path, errors="replace"):
+    m = re.match(r"\s*(\d+)\.(\d+)\s+\d+\s+\d+\s+I\s+(wm_on_top_resumed_gained_called|wm_on_top_resumed_lost_called|wm_set_resumed_activity|wm_task_to_front|wm_task_moved):\s*(.*)", line)
+    if not m: continue
+    t = int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, "0")); d = t - click
+    if -3000 <= d <= 2500: print("  click%+dms %s %s" % (d, m.group(3), m.group(4)[:150]), file=sys.stderr)
+    if 0 <= d <= 2000 and m.group(3) in ("wm_on_top_resumed_gained_called", "wm_set_resumed_activity"):
+        (moved if "DebugSkipAdFixtureActivity" in m.group(4) else other).append(d)
+print("moved=%s other=%s" % (",".join(map(str, moved)) or "none", ",".join(map(str, other)) or "none"))
+PYEV
+)"
+  echo "focus report: $FOCUS_REPORT"
+  case "$FOCUS_REPORT" in *"other=none") ;; *) echo "FAIL: the press switched something other than the fixture ($FOCUS_REPORT)"; false;; esac
+  case "$FOCUS_REPORT" in moved=none*) echo "documented behaviour: the focus stayed on display 0 this time";; *) echo "documented behaviour: pressing Skip Ad on an external display moved the focus to display $SKIP_DISPLAY (${FOCUS_REPORT%% *})";; esac
+  FOCUS_APP_AFTER="$(adb shell dumpsys window | tr -d '\r' | grep -E 'mFocusedApp=' | grep -v DebugSkipAdFixtureActivity | sed 's/ t[0-9]*}//' | sort -u)"
+  [ "$FOCUS_APP_AFTER" = "$FOCUS_APP_BEFORE" ] || { echo "FAIL: the display-0 focused app changed across the press: before [$FOCUS_APP_BEFORE] after [$FOCUS_APP_AFTER]"; false; }
+  top_focus click-plus-2500ms
+fi
+kill "$FOCUS_LOG_PID" 2>/dev/null || true
 if [ -z "$SECONDARY_PRESSED" ]; then
   echo "FAIL: no new Skip Ad fixture callback on secondary display $SKIP_DISPLAY within 1s"
   echo "-- diagnostics: windows the accessibility service may see per display"
@@ -1052,12 +1130,17 @@ if [ -z "$SECONDARY_PRESSED" ]; then
   curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["skipAd"]))' || true
   false
 fi
-WINDOW_DUMP="$(adb shell dumpsys window)"
-grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
-[ "$SECONDARY_PRESSED" != unverified ] && echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused" || echo "SKIPPED: Skip Ad secondary-display press unverified (display not exposed to the accessibility service on this image)"
+echo "PASS: Skip Ad on the secondary display was pressed within 1 s and nothing but the fixture was switched (display-0 app unchanged)"
+SECONDARY_SKIP_PASSES=$((SECONDARY_SKIP_PASSES + 1))
+# the next round must see a NEWER shown time than this click
+SKIP_AD_PRESSED_AT_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"].get("fixtureClickedAtEpochMs") or 0)')"
+remove_secondary_display
+sleep 3
+done
+echo "SECONDARY SKIP RESULT $SECONDARY_SKIP_PASSES/3"
 # Drop the synthetic overlay display and bring AppBot back on display 0 before the UI-driven steps below (a lingering display or a service
 # reconnect left MainActivity without a readable Settings screen: "settings_open state=none").
-adb shell settings delete global overlay_display_devices
+remove_secondary_display
 sleep 2
 adb shell input keyevent KEYCODE_HOME
 adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
@@ -1072,8 +1155,10 @@ timeout 300 bash android-appbot/scripts/verify-background-skip-ad.sh
 )
 SKIP_AD_QA_RC=$?
 set -e
+SKIP_AD_QA_FAILED=""
 if (( SKIP_AD_QA_RC != 0 )); then
   skip_ad_qa_warn "The Skip Ad fixture suite" "$SKIP_AD_QA_RC"
+  SKIP_AD_QA_FAILED=1 # owner rule: a "did not pass" warning inside a green job is red; the cleanup below runs first, then the job fails
 fi
 # Cleanup stays required because the rest of this job uses the same emulator.
 SKIP_AD_FIXTURE_INSTALLED="$(adb shell pm list packages com.kakao.talk)"
@@ -1082,11 +1167,12 @@ if grep -qx 'package:com.kakao.talk' <<< "$(printf '%s' "$SKIP_AD_FIXTURE_INSTAL
 fi
 adb shell am start -n "$PKG/$NS.MainActivity" --ez debug_skip_ad_fixture_mode false
 # Secondary-display overlay must not outlive the advisory block, even when it failed midway.
-adb shell settings delete global overlay_display_devices
+remove_secondary_display
 sleep 1
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
 sleep 1
+[ -z "$SKIP_AD_QA_FAILED" ] || { echo "FAIL: the Skip Ad fixture suite did not pass (exit $SKIP_AD_QA_RC)"; exit 1; }
 
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
