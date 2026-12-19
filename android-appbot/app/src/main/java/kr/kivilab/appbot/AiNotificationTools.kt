@@ -66,6 +66,21 @@ internal object AiNotificationTools {
         return arr
     }
 
+    /** At initialize: a session of a paired credential becomes its own recipient. An unpaired OAuth client is NOT paired here (owner approval). */
+    fun registerSession(ctx: Context, token: String, base: String?, session: String) {
+        withCaller(ctx, token, base) { p -> mailbox.register(p.id, session, clientOf(session) ?: p.name) }
+    }
+
+    /** Pending messages for this session, to ride on its next tool result of any kind; null when none or unpaired. */
+    fun inboxFor(ctx: Context, token: String, base: String?, session: String): JSONArray? {
+        val notes = withCaller(ctx, token, base) { p ->
+            mailbox.register(p.id, session, clientOf(session) ?: p.name)
+            mailbox.collect(p.id, session)
+        } ?: return null
+        if (notes.isEmpty()) return null
+        return JSONArray(notes.map { JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).put("trust", "data") })
+    }
+
     fun observe(pairing: AiPairing) = mailbox.seen(pairing.id, pairing.name, pairing.id)
 
     fun <T> withCaller(ctx: Context, token: String, base: String?, task: (AiPairing) -> T): T? =
@@ -140,7 +155,7 @@ internal object AiNotificationTools {
 
     fun call(ctx: Context, token: String, base: String?, name: String, args: JSONObject, session: String? = null): JSONObject? {
         if (name !in names) return null
-        if (withCaller(ctx, token, base) { true } != true) return failure("pairing_required")
+        if (withCaller(ctx, token, base) { true } != true) return pairingRequired()
         val keys = specs.first { it.first == name }.third
         val wait = if (name == RECEIVE) waitOf(args) else null
         if (wait == -1L) return failure("invalid_arguments")
@@ -165,10 +180,11 @@ internal object AiNotificationTools {
             observe(pairing)
             mailbox.touch(pairing.id, seat)
             pairing
-        } ?: return failure("pairing_required")
+        } ?: return pairingRequired()
         val callerId = caller.id
         return when (name) {
-            LIST -> JSONObject().put("ok", true).put("recipients", JSONArray(mailbox.peers().map {
+            LIST -> JSONObject().put("ok", true).put("delivery", JSONObject().put("fetched", mailbox.fetchedCount).put("acked", mailbox.ackedCount))
+                .put("recipients", JSONArray(mailbox.peers().map {
                 JSONObject().put("recipientId", it.id).put("name", it.name).put("canReceive", it.listening)
                     .apply { if (it.wake) put("wake", true) }
             }))
@@ -193,5 +209,8 @@ internal object AiNotificationTools {
 
     private fun result(r: AiMailbox.Result): JSONObject = if (!r.ok) failure(r.state)
         else JSONObject().put("ok", true).put("messageId", r.id).put("state", r.state)
+    /** Tools work for this credential but it has no owner-approved pairing: say what to do, never auto-approve. */
+    private fun pairingRequired() = failure("pairing_required").put("remedy",
+        "Your tool calls are allowed, but receiving needs the phone owner to approve this AI in AppBot (Settings, Connected AIs). Ask the owner; AppBot never pairs a client by itself.")
     private fun failure(s: String) = JSONObject().put("ok", false).put("error", s)
 }
