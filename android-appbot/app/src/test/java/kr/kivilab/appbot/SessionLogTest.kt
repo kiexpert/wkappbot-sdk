@@ -389,9 +389,11 @@ class SessionRedactAndExportTest {
         val sha7 = "0e83942"
         val token48 = "a".repeat(24) + "1".repeat(24)
         val sha256 = "ab".repeat(32)
-        val out = Redact.json(JSONObject().put("expected_head_sha", sha40).put("short", sha7).put("note", "token=$token48 and $sha256").put("api_key", "abc12345")) as JSONObject
+        val out = Redact.json(JSONObject().put("expected_head_sha", sha40).put("note", "token=$token48 and $sha256").put("api_key", "abc12345")) as JSONObject
         org.junit.Assert.assertEquals(sha40, out.getString("expected_head_sha"))
-        org.junit.Assert.assertEquals(sha7, out.getString("short"))
+        org.junit.Assert.assertEquals(sha7, Redact.json(JSONObject().put("commit", sha7)).let { (it as JSONObject).getString("commit") })
+        org.junit.Assert.assertTrue("a 40-hex token in free text is still masked", Redact.string("token $sha40 here").contains("sha256:"))
+        org.junit.Assert.assertTrue("a secret-named key is masked even when its value is hex", (Redact.json(JSONObject().put("token", sha7)) as JSONObject).getString("token").startsWith("sha256:"))
         org.junit.Assert.assertFalse(out.getString("note").contains(token48)); org.junit.Assert.assertFalse(out.getString("note").contains(sha256))
         org.junit.Assert.assertTrue(out.getString("api_key").startsWith("sha256:"))
         org.junit.Assert.assertTrue(Redact.string("Authorization: Bearer abcdefgh12345678").contains("sha256:"))

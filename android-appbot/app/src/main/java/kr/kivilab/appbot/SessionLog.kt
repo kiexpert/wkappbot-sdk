@@ -179,14 +179,20 @@ object Canonical {
 object Redact {
     private val secretKey = Regex("(?i)(token|authorization|password|passwd|secret|api[_-]?key|bearer|credential|cookie|private[_-]?key)")
     private val bearer = Regex("(?i)(bearer\\s+)([A-Za-z0-9._~+/=-]{8,})")
-    // 41+ hex: a token / sha256 / key. A git sha (7..40 hex, e.g. expected_head_sha) stays readable; secret-NAMED keys are masked by name above.
-    private val longHex = Regex("\\b[0-9a-fA-F]{41,}\\b")
+    // 40+ hex in free text = token / sha256 / key (the Worker fixture pins this). A git sha stays readable only under a sha-named key (see gitShaKey).
+    private val longHex = Regex("\\b[0-9a-fA-F]{40,}\\b")
+    private val gitShaKey = Regex("(?i)(^|[_-])(sha|oid|commit|head|rev)([_-]|$)|sha$|_sha_")
+    private val gitSha = Regex("^[0-9a-fA-F]{7,40}$")
     private fun tag(s: String) = "sha256:" + SessionLog.sha(s).take(12)
     fun string(s: String): String = s.replace(bearer) { it.groupValues[1] + tag(it.groupValues[2]) }.replace(longHex) { tag(it.value) }
     fun json(v: Any?): Any? = when (v) {
         is JSONObject -> JSONObject().also { o -> v.keys().forEach { k ->
             val x = v.get(k)
-            o.put(k, if (x is String && secretKey.containsMatchIn(k)) tag(x) else json(x))
+            o.put(k, when {
+                x is String && secretKey.containsMatchIn(k) -> tag(x)
+                x is String && gitShaKey.containsMatchIn(k) && gitSha.matches(x) -> x // expected_head_sha etc.: a git sha is evidence, not a secret
+                else -> json(x)
+            })
         } }
         is JSONArray -> JSONArray().also { a -> for (i in 0 until v.length()) a.put(json(v.get(i))) }
         is String -> string(v)

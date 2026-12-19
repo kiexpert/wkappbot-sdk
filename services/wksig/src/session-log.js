@@ -7,11 +7,11 @@
 //   blocks: { type: 'tool_use', id, name, input } | { type: 'tool_result', tool_use_id, content: [{type:'text', text}], is_error } | { type: 'text', text }
 //
 // Redaction: a Bearer value, a value under a key named like token/authorization/password/secret/api key/credential/cookie/private key, and any run
-// of 41 or more hex characters (a 7..40 hex git sha stays readable) become `sha256:<12 hex>`. The ciphertext `message.d` of the bell is base64url, not hex, and stays as it arrived.
+// of 40 or more hex characters become `sha256:<12 hex>`. The ciphertext `message.d` of the bell is base64url, not hex, and stays as it arrived.
 export const ROW_KEYS = ["type", "uuid", "parentUuid", "sessionId", "timestamp", "cwd", "version"];
 const SECRET_KEY = /(token|authorization|password|passwd|secret|api[_-]?key|bearer|credential|cookie|private[_-]?key)/i;
 const BEARER = /(bearer\s+)([A-Za-z0-9._~+/=-]{8,})/gi;
-const LONG_HEX = /\b[0-9a-fA-F]{41,}\b/g;
+const LONG_HEX = /\b[0-9a-fA-F]{40,}\b/g;
 
 export async function sha256Hex(text) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, "0")).join("");

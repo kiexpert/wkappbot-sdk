@@ -35,7 +35,7 @@ Android AppBot writes locally (schema: `src/session-log.js`, pinned by `docs/gui
 - **Caller**: taken only from the verified Bearer (ownerId, pairingId, label) plus the MCP `initialize` `clientInfo`. One session per pairing per MCP
   session id (`Mcp-Session-Id` header; `initialize` mints one and returns it in that header). `cwd` is `wksig://<ownerId>/<label>`.
 - **Rows**: `initialize` -> a `system`/`init` row; each tool call -> a `tool_use` row, a `text` row when it carries a body, and a `tool_result` row,
-  chained by `parentUuid`. Ciphertext `message.d` stays ciphertext. Bearer values, secret-named keys and 41+ hex runs (git shas of 7..40 hex stay readable) become `sha256:<12 hex>`.
+  chained by `parentUuid`. Ciphertext `message.d` stays ciphertext. Bearer values, secret-named keys and 40+ hex runs become `sha256:<12 hex>`.
 - **Retention cap**: 7 days and 20 MB per owner, oldest page dropped first.
 - **Read**: `GET /v1/sessions` (list) and `GET /v1/sessions/<pairingId>~<sessionId>.jsonl` (stream), Bearer auth. A pairing reads its own sessions;
   a pairing created with scope `sessions.read` reads every session of its own owner; never another owner's. Admin (`x-bell-admin`):
