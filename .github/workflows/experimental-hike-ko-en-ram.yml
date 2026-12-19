@@ -1,0 +1,94 @@
+name: Experimental Korean-English RAM-only ASR smoke
+on:
+  push:
+    branches: [dot/hike-ko-en-ram-proof-1219]
+    paths: [.github/workflows/experimental-hike-ko-en-ram.yml]
+permissions:
+  contents: read
+jobs:
+  isolated-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: In-process public sample and aggregate results only
+        shell: bash
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+          HF_HUB_DISABLE_TELEMETRY: '1'
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+          HF_HUB_DISABLE_XET: '1'
+          HF_HUB_DISABLE_PROGRESS_BARS: '1'
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/asr-proof-env"
+          "$RUNNER_TEMP/asr-proof-env/bin/python" -m pip install --quiet --disable-pip-version-check --only-binary=:all: "faster-whisper==1.2.1" "ctranslate2==4.6.0" "numpy==2.2.6" "huggingface_hub==0.34.4"
+          "$RUNNER_TEMP/asr-proof-env/bin/python" -B - <<'PY'
+          import hashlib, io, json, os, re, time, unicodedata, urllib.parse, urllib.request, wave
+          from collections import Counter
+          from pathlib import Path
+          import numpy as np
+          from faster_whisper import WhisperModel
+          from huggingface_hub import snapshot_download
+          
+          dataset_host = "datasets-server.huggingface.co"
+          sample_id = "444f370a-2929-40bc-9039-777467ad9c9c"
+          artifact_id = "Systran/faster-whisper-small"
+          artifact_revision = "536b0662742c02347bc0e980a01041f333bce120"
+          reference = "이번 bug는 session management logic에 문제가 있었어."
+          audio_sha = "32dd6a407c6fb05c493b80b36bf5ffd1f8075dc00ec2f83b243d605f298f77ae"
+          def ensure(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+          def bounded_public_get(url, max_bytes):
+              def allowed(candidate):
+                  p = urllib.parse.urlsplit(candidate)
+                  return p.scheme == "https" and p.hostname == dataset_host and p.username is None and p.password is None and p.port in (None, 443)
+              ensure(allowed(url), "unapproved dataset host")
+              class SameHost(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, req, fp, code, msg, headers, newurl):
+                      ensure(allowed(newurl), "unapproved dataset redirect")
+                      return super().redirect_request(req, fp, code, msg, headers, newurl)
+              with urllib.request.build_opener(SameHost()).open(url, timeout=30) as response:
+                  payload = response.read(max_bytes + 1)
+              ensure(0 < len(payload) <= max_bytes, "dataset payload out of range")
+              return payload
+          def tokens(text):
+              return re.findall(r"[a-z]+|\d+|[가-힣]", unicodedata.normalize("NFC", text).lower())
+          def distance(ref, hyp):
+              previous = list(range(len(hyp) + 1))
+              for i, x in enumerate(ref, 1):
+                  row = [i]
+                  for j, y in enumerate(hyp, 1):
+                      row.append(min(row[-1]+1, previous[j]+1, previous[j-1]+(x != y)))
+                  previous = row
+              return previous[-1]
+          def main():
+              manifest = json.loads(bounded_public_get("https://"+dataset_host+"/first-rows?dataset=thetaone-ai%2FHiKE&config=default&split=test", 6_000_000))
+              row = next(x["row"] for x in manifest["rows"] if x["row"]["sample_id"] == sample_id)
+              ensure(row["cs_level"] == "phrase" and row["text"] == reference, "wrong fixture provenance")
+              source = bounded_public_get(row["audio"][0]["src"], 1_000_000)
+              ensure(hashlib.sha256(source).hexdigest() == audio_sha, "fixture sample changed")
+              with wave.open(io.BytesIO(source), 'rb') as wav:
+                  ensure((wav.getnchannels(), wav.getframerate(), wav.getsampwidth(), wav.getnframes()) == (1, 16000, 2, 65280), 'fixture audio format changed')
+                  pcm = wav.readframes(65280)
+              ensure(len(pcm) == 130560, "fixture audio length changed")
+              samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+              weights_path = snapshot_download(artifact_id, revision=artifact_revision, cache_dir=str(Path(os.environ["RUNNER_TEMP"])/"appbot-hike-weights"), allow_patterns=["model.bin","config.json","tokenizer.json","vocabulary.txt","preprocessor_config.json"])
+              model = WhisperModel(weights_path, device="cpu", compute_type="int8", cpu_threads=2, local_files_only=True)
+              ref = tokens(reference)
+              ref_terms = Counter(x for x in ref if x.isascii() and x.isalpha())
+              ensure(sum(ref_terms.values()) == 4, "fixture lacks expected four English words")
+              for hint in (None, "ko"):
+                  start = time.perf_counter()
+                  segments, _ = model.transcribe(samples, language=hint, task="transcribe", beam_size=5, condition_on_previous_text=False, vad_filter=False)
+                  hyp = tokens(" ".join(s.text for s in segments))
+                  elapsed = time.perf_counter()-start
+                  ensure(bool(hyp), "empty ASR output")
+                  correct = sum((ref_terms & Counter(hyp)).values())
+                  print(json.dumps({"mode":hint or "auto","samples":1,"duration_s":4.08,"ref_tokens":len(ref),"mixed_edits":distance(ref,hyp),"english_tokens_exact":correct,"english_tokens_total":4,"cpu_inference_ms":round(elapsed*1000),"raw_audio_files":0,"model_api_calls":0}), flush=True)
+          if __name__ == "__main__":
+              try:
+                  main()
+              except Exception as exc:
+                  raise SystemExit("Benchmark aborted ("+type(exc).__name__+"); no transcript published.") from None
+          PY
