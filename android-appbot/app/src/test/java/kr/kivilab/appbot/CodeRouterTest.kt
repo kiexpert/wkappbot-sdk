@@ -50,4 +50,13 @@ class CodeRouterTest {
         assertNull(flows.register("o", "paypal"))
         repeat(4) { assertNotNull(flows.register("o", "github")) }; assertNull(flows.register("o", "github"))
     }
+
+    @Test fun theShellPackageIsAcceptedOnlyByDebuggableBuilds() {
+        println("allowlist debug   = ${PendingCodeFlows.SOURCES + PendingCodeFlows.extraSourcesFor(true)}")
+        println("allowlist release = ${PendingCodeFlows.SOURCES + PendingCodeFlows.extraSourcesFor(false)}")
+        assertTrue("com.android.shell" in PendingCodeFlows.extraSourcesFor(true))
+        assertTrue(PendingCodeFlows.extraSourcesFor(false).isEmpty()); assertFalse("com.android.shell" in PendingCodeFlows.SOURCES)
+        val release = PendingCodeFlows({ now }, PendingCodeFlows.extraSourcesFor(false)); release.register("o", "github")
+        assertNull(release.offer(PendingCodeFlows.Notice("com.android.shell", "GitHub", "Your GitHub code is 482913")))
+    }
 }

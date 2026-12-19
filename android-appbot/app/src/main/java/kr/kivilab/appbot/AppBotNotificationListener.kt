@@ -23,8 +23,9 @@ class AppBotNotificationListener : NotificationListenerService() {
 object CodeRouting {
     @Volatile private var instance: PendingCodeFlows? = null
     fun flows(ctx: android.content.Context): PendingCodeFlows = instance ?: synchronized(this) {
-        instance ?: PendingCodeFlows(extraSources = if (isDebuggable(ctx)) setOf("com.android.shell") else emptySet()).also { instance = it }
+        instance ?: PendingCodeFlows(extraSources = PendingCodeFlows.extraSourcesFor(isDebuggable(ctx))).also { instance = it }
     }
+    fun shellAllowed(ctx: android.content.Context) = "com.android.shell" in PendingCodeFlows.extraSourcesFor(isDebuggable(ctx))
     private fun isDebuggable(ctx: android.content.Context) = (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     fun listenerEnabled(ctx: android.content.Context): Boolean =
@@ -37,7 +38,7 @@ object CodeRouting {
         val flow = flows(ctx).register(owner, service) ?: return org.json.JSONObject().put("ok", false).put("error", "invalid_service_or_busy")
             .put("services", org.json.JSONArray(PendingCodeFlows.SERVICES.keys.toList()))
         val code = flows(ctx).await(flow, timeoutMs)
-        return if (code == null) org.json.JSONObject().put("ok", false).put("error", "no_code_in_time")
-        else org.json.JSONObject().put("ok", true).put("service", flow.service).put("source", flow.source).put("code", code)
+        return if (code == null) org.json.JSONObject().put("ok", false).put("error", "no_code_in_time").put("shellAllowed", shellAllowed(ctx))
+        else org.json.JSONObject().put("ok", true).put("service", flow.service).put("source", flow.source).put("code", code).put("shellAllowed", shellAllowed(ctx))
     }
 }

@@ -575,17 +575,22 @@ class McpServer : Service() {
                 val controlReturn = if (opensBrowser)
                     browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
                 // Background calls and the task verbs (the locks already ran above, exactly as for a foreground call).
+                // A one-time code belongs to the caller's PAIRED identity AND its session: another client can neither read nor steal it.
+                val taskOwners = listOfNotNull(verifiedSession?.let { "$ownerKey:$it" }, ownerKey)
                 if (name == "task_status" || name == "task_cancel") {
                     val tid = args.optString("task_id")
-                    val out = if (name == "task_status") backgroundTasks.status(ownerKey, tid)
-                        else if (backgroundTasks.cancel(ownerKey, tid)) JSONObject().put("ok", true).put("task_id", tid).put("status", "cancelled") else null
+                    val out = if (name == "task_status") taskOwners.firstNotNullOfOrNull { backgroundTasks.status(it, tid) }
+                        else if (taskOwners.any { backgroundTasks.cancel(it, tid) }) JSONObject().put("ok", true).put("task_id", tid).put("status", "cancelled") else null
                     return result(id, if (out != null) textResult(out.toString(), false)
                         else textResult(JSONObject().put("ok", false).put("error", "not_found").toString(), true))
                 }
+                if (name == "code_wait" && !args.optBoolean("background", false))
+                    return result(id, codeWait(args, token, publicBase, verifiedSession))
                 if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE) {
                     val plain = JSONObject(args.toString()).also { it.remove("background") }
-                    val task = backgroundTasks.start(ownerKey, name, {
-                        if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
+                    val task = backgroundTasks.start(if (name == "code_wait") taskOwners.first() else ownerKey, name, {
+                        if (name == "code_wait") codeWait(plain, token, publicBase, verifiedSession)
+                        else if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
                         else callTool(name, plain, ownerGitOAuth, ownerKey, null)
                     }) { t ->
                         val text = (if (t.status == "done" && args.optString("service").isNotEmpty() && name == "code_wait") "task ${t.id} (code_wait) done: the code arrived; read it with task_status"
@@ -643,6 +648,16 @@ class McpServer : Service() {
             java.io.File(filesDir, "gate-bypass").exists()
 
     private val backgroundTasks = BackgroundTasks()
+
+    /** code_wait: authenticated AND paired callers only; the flow's owner is that pairing plus its session, so nobody else can read or steal the code. */
+    private fun codeWait(a: JSONObject, token: String, base: String?, session: String?): JSONObject {
+        fun fail(code: String, message: String) = textResult(JSONObject().put("ok", false).put("error", code).put("message", message).toString(), true)
+        if (session == null) return fail("session_required", "code_wait belongs to one verified MCP session: initialize first and send its Mcp-Session-Id")
+        val pairing = AiNotificationTools.withCaller(applicationContext, token, base) { it.id }
+            ?: return fail("pairing_required", "code_wait runs only for a paired caller")
+        val r = CodeRouting.wait(applicationContext, "$pairing:$session", a.optString("service"), a.optLong("timeoutMs", 30_000))
+        return textResult(r.toString(), !r.optBoolean("ok"))
+    }
 
     /** Host-owned background-task verbs, advertised whether or not a signed core is present. */
     private val TASK_TOOLS: List<Triple<String, String, JSONObject>> = listOf(
@@ -838,10 +853,6 @@ class McpServer : Service() {
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
-        if (name == "code_wait") {
-            val r = CodeRouting.wait(applicationContext, callerKey, a.optString("service"), a.optLong("timeoutMs", 30_000))
-            return textResult(r.toString(), !r.optBoolean("ok"))
-        }
         // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
         if (CoreRoute.routable(name)) {
             val listed = CoreHost.toolsListJson(applicationContext)

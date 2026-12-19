@@ -85,6 +85,9 @@ class PendingCodeFlows(private val clock: () -> Long = System::currentTimeMillis
 
         fun extractCode(text: String): String? = GROUPED.find(text)?.groupValues?.get(1) ?: DIGITS.find(text)?.groupValues?.get(1)
 
+        /** The sources beyond [SOURCES]: only a debuggable build also accepts the shell package (so the emulator can post a test notification). */
+        fun extraSourcesFor(debuggable: Boolean): Set<String> = if (debuggable) setOf("com.android.shell") else emptySet()
+
         /** What may appear in a log or transcript. */
         fun redacted(code: String?) = if (code == null) "none" else "*".repeat(code.length)
     }

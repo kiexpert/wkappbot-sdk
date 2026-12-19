@@ -11,9 +11,20 @@ URL, TOK, PKG = os.environ["URL"], os.environ["TOKEN"], os.environ["APPBOT_PKG"]
 checks = total = 0
 
 
-def call(name, args):
-    body = {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": name, "arguments": args}}
+def session(name):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": name, "version": "1"}}}
     h = {"Authorization": "Bearer " + TOK, "Content-Type": "application/json"}
+    with urllib.request.urlopen(urllib.request.Request(URL, json.dumps(body).encode(), h), timeout=30) as r:
+        return r.headers.get("Mcp-Session-Id")
+
+
+SID = session("code-owner")      # the caller that owns the flow
+OTHER = session("code-thief")    # a second client of the same credential
+
+
+def call(name, args, sid=None):
+    body = {"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": name, "arguments": args}}
+    h = {"Authorization": "Bearer " + TOK, "Content-Type": "application/json", "Mcp-Session-Id": sid or SID}
     with urllib.request.urlopen(urllib.request.Request(URL, json.dumps(body).encode(), h), timeout=90) as r:
         res = json.loads(r.read())["result"]
     try: return res, json.loads(res["content"][0]["text"])
@@ -53,6 +64,14 @@ res, r = call("code_wait", {"service": "github", "timeoutMs": 45000, "background
 check("code_wait in the background returns a task id", r.get("status") == "running" and r.get("task_id"))
 tid = r["task_id"]
 time.sleep(2)
+# an allowlisted source posts a code naming a DIFFERENT service than the pending github flow: it must be ignored
+adb("cmd", "notification", "post", "-S", "bigtext", "-t", "Cloudflare", "ci_code_other_service", "Your Cloudflare verification code is 333444")
+time.sleep(3)
+_, st0 = call("task_status", {"task_id": tid})
+check("a code that names a DIFFERENT service than the pending flow is ignored (flow still running, notification stays)",
+      st0.get("status") == "running" and posted("ci_code_other_service"))
+_, thief = call("task_status", {"task_id": tid}, OTHER)
+check("a second client of the same credential can neither read nor steal the flow (not_found)", thief.get("error") == "not_found")
 adb("cmd", "notification", "post", "-S", "bigtext", "-t", "GitHub", "ci_code_live", "Your GitHub authentication code is 482913.")
 deadline = time.time() + 40; st = {}
 while time.time() < deadline:
@@ -69,5 +88,6 @@ for _ in range(10):
     time.sleep(1)
 check("the matched notification is dismissed so the owner never sees or types the code", gone)
 check("the earlier orphan code was NOT consumed by the later flow", inner.get("code") != "111222")
+check("debug build allowlist: the shell package is accepted here (a release build never accepts it; asserted by CodeRouterTest)", inner.get("shellAllowed") is True)
 print("CODE ROUTING RESULT %d/%d" % (checks, total))
 sys.exit(0 if checks == total else 1)
