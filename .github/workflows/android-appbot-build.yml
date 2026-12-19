@@ -588,6 +588,9 @@ jobs:
             -addext subjectAltName=IP:127.0.0.1 -keyout "$proof/test-key.pem" -out "$proof/test-cert.pem" 2>/dev/null
           python3 ../android-git-proof/owner-host-qa.py "$proof/owner-qa.so" \
             ../android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
+          # 200 commits with a concurrent status poller, then SIGKILL mid-commit: fsck clean and no stale index.lock (prints RESULT n/n)
+          python3 ../android-git-proof/owner-host-stress.py "$proof/owner-qa.so" \
+            ../android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
 
       - name: Build fixture-free owner Git native libraries
         run: |

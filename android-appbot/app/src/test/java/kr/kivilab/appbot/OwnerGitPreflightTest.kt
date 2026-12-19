@@ -18,7 +18,7 @@ class OwnerGitPreflightTest {
         assertNotNull(r); assertFalse("must not echo the secret", r!!.contains(ghp))
     }
     @Test fun privateKeyInCommittedFileIsRefused() =
-        assertNotNull(pf.check("commit", "kiexpert/app", "b", "k.pem", pem.toByteArray()))
+        assertNotNull(pf.check("commit", "kiexpert/app", "b", "k.pem", pem.toByteArray(), message = "Add the key"))
     @Test fun pushToWrongOwnerIsRefused() =
         assertNotNull(pf.check("push", "someoneelse/app", "b", null, null))
     @Test fun otherTokenFamiliesAreRefused() {
@@ -37,7 +37,7 @@ class OwnerGitPreflightTest {
         assertNotNull(pf.check("push", "noslash", "b", null, null))
     }
     // Controls.
-    @Test fun ordinaryAsciiFileCommits() = assertNull(pf.check("commit", "kiexpert/app", "b", "src/A.kt", "fun a() = 1\n".toByteArray()))
+    @Test fun ordinaryAsciiFileCommits() = assertNull(pf.check("commit", "kiexpert/app", "b", "src/A.kt", "fun a() = 1\n".toByteArray(), message = "Add A"))
     @Test fun allowedPushPasses() {
         assertNull(pf.check("push", "kiexpert/wkappbot-sdk", "feature", null, null))
         assertNull(pf.check("push", "KiExpert/x", "main", null, null)) // main push allowed today; kept
