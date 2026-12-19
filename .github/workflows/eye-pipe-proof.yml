@@ -1,0 +1,45 @@
+name: eye-pipe proof
+
+# Spokesman 1219 order 2026-12-19 (successor of seat 1218): prove the Windows eye-pipe-qa leg RUNS (no SKIP) and PASSES with a launcher that prints the
+# "[PIPE] route=..." line (core PR 294, WKAPPBOT_PIPE_TRACE=1). harness-windows-qa.yml's eye-pipe-qa leg downloads the PUBLISHED release, which has no trace line yet, so this
+# workflow runs the SAME script (scripts/qa/eye-pipe-timing.sh, byte for byte from main) on windows-latest against the bin-win-x64 artifact of a Platform Release run
+# built from the core branch. Nothing is published. Input run_id = that Platform Release run.
+# round 1
+on:
+  workflow_dispatch:
+    inputs:
+      run_id: { description: 'Platform Release run id whose bin-win-x64 is tested', default: '50383617608' }
+  push:
+    branches: [claude/eye-pipe-proof]
+    paths: ['.github/workflows/eye-pipe-proof.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  eye-pipe-qa-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with:
+          sparse-checkout: |
+            scripts/qa/eye-pipe-timing.sh
+          sparse-checkout-cone-mode: false
+      - name: Download the run's win-x64 binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || '50383617608' }}
+        run: |
+          set -eu
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n bin-win-x64 -D bin
+          ls -l bin | awk '{print $5, $9}'
+          echo "BIN=./bin/wkappbot.exe" >> "$GITHUB_ENV"
+      - name: Script self-test (the two SKIP paths)
+        run: bash scripts/qa/eye-pipe-timing.sh
+      - name: Eye pipe timing (the same script and arguments as the eye-pipe-qa leg)
+        run: bash scripts/qa/eye-pipe-timing.sh "$BIN"
