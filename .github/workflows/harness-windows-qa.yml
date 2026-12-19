@@ -5,7 +5,7 @@ name: Harness QA (Windows + macOS)
 # second time under /bin/bash 3.2, the shell a stock Mac starts hooks with.
 # Only RESULT and CASE lines are printed; nothing from the harness repo is published.
 # Proof run 2026-11-26: kih main e096cd5d (O11-O13: PRs 438-441) before wkappbot-code 0.3.61.
-# Proof run 2026-12-18: kih PR 859 head 3de85fe (core-overcap 76 to 63); e2e step 1 marks at 768c974; io10 diag at 9851313; ns marks at 83e87f3; io shell name and bake speed-up at 4614a19; io10 stdin, bash by name, npm fetch retries 0 at 2d36d80; CR strip, kill without pipe wait, bake signal log at 61f785f; git status and signal in the bake at 04cc585; deferred job state under HOME at 27e7f2d; roots alive diag at 911017c; prepack signal retry at d803d4e; bash 3.2 keeps the old dotsource lines at 05c2473.
+# Proof run 2026-12-18: kih PR 859 head 3de85fe (core-overcap 76 to 63); e2e step 1 marks at 768c974; io10 diag at 9851313; ns marks at 83e87f3; io shell name and bake speed-up at 4614a19; io10 stdin, bash by name, npm fetch retries 0 at 2d36d80; CR strip, kill without pipe wait, bake signal log at 61f785f; git status and signal in the bake at 04cc585; deferred job state under HOME at 27e7f2d; roots alive diag at 911017c; prepack signal retry at d803d4e; bash 3.2 keeps the old dotsource lines at 05c2473; roots alive 150 s limit at c1f2399.
 
 # RESPAWN ON A BAD NETWORK (owner 2026-11-09, the scalper-runner road; the same road as wkappbot-code-os-qa.yml): every
 # job leg first probes the hosts it needs (curl --retry 6 --retry-delay 5). A leg whose runner has a dead network does
