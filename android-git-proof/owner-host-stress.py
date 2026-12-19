@@ -158,6 +158,34 @@ def main():
             check("B2 the next native write + commit succeeds after every kill (no stale lock file blocks it)", not after_bad,
                   f"{after_bad[:2]} (index.lock was present after {lock_seen} of 8 kills)")
             print(f"INFO index.lock present right after the kill in {lock_seen} of 8 rounds")
+
+            # ---- C: a LIVE slow writer (lock held 3 s) must be waited for, never have its lock removed
+            head_ref = git("symbolic-ref", "HEAD", repo=krepo).stdout.strip()
+            lock_path = Path(krepo) / ".git" / (head_ref + ".lock")
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            held = threading.Event()
+            live = {"still_there_at_release": None}
+
+            def slow_writer():
+                lock_path.write_bytes(b"")
+                held.set()
+                time.sleep(3.0)
+                live["still_there_at_release"] = lock_path.exists()
+                try:
+                    lock_path.unlink()
+                except FileNotFoundError:
+                    pass
+
+            rw, _ = nat(krepo.encode(), kslug.encode(), 1, b"live.txt", b"live writer\n")
+            tw = threading.Thread(target=slow_writer)
+            tw.start()
+            held.wait(5)
+            t0 = time.time()
+            rc, oid = nat(krepo.encode(), kslug.encode(), 3, b"live.txt", b"live writer commit")
+            tw.join()
+            check("C1 a live writer's ref lock (held 3 s) is waited for, not removed, and the commit then succeeds",
+                  rw == 0 and rc == 0 and live["still_there_at_release"] is True and not lock_path.exists(),
+                  f"write={rw} commit={rc} lock_present_when_writer_released={live['still_there_at_release']} waited={time.time() - t0:.1f}s")
         finally:
             server.terminate()
     print(f"RESULT {sum(results)}/{len(results)}")

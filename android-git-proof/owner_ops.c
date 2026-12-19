@@ -178,20 +178,30 @@ end:
     return result;
 }
 /* A SIGKILL mid-commit leaves `<gitdir>/<ref>.lock` (or index.lock) behind and libgit2 never removes it, so every later commit failed with
- * GIT_ELOCKED (CI: the Owner Git host stress, round 6 and 7 after a kill). A writer holds such a lock for milliseconds, so a lock still present
- * after [WK_LOCK_STALE_SEC] seconds belongs to a dead process: remove it, then retry. A live writer is never raced: we only wait and, past the
- * age, delete. [relative] is the path under the git dir. */
-enum { WK_LOCK_STALE_SEC = 1, WK_LOCK_TRIES = 25 };
-static void remove_stale_lock(git_repository *repo, const char *relative)
+ * GIT_ELOCKED (CI: the Owner Git host stress, rounds after a kill). But a live writer on a slow phone can hold a lock for seconds (a large
+ * index write, an fsync), and removing a live lock corrupts the repository. So a lock is declared dead only when BOTH hold: it is older than
+ * WK_LOCK_DEAD_AGE_SEC, and two looks at least WK_LOCK_LOOK_GAP_SEC apart saw the same mtime and size (nobody is writing to it). Until then we
+ * only wait. [relative] is the path under the git dir. */
+enum { WK_LOCK_DEAD_AGE_SEC = 10, WK_LOCK_LOOK_GAP_SEC = 2, WK_LOCK_WAIT_SEC = 16 };
+struct lock_watch { int seen; time_t looked_at; time_t mtime; off_t size; };
+static int lock_is_dead(git_repository *repo, const char *relative, struct lock_watch *w)
 {
     char path[1536];
     struct stat st;
-    if (snprintf(path, sizeof(path), "%s%s.lock", git_repository_path(repo), relative) >= (int)sizeof(path)) return;
-    if (!lstat(path, &st) && S_ISREG(st.st_mode) && difftime(time(NULL), st.st_mtime) >= WK_LOCK_STALE_SEC) unlink(path);
+    if (snprintf(path, sizeof(path), "%s%s.lock", git_repository_path(repo), relative) >= (int)sizeof(path)) return 0;
+    if (lstat(path, &st) || !S_ISREG(st.st_mode)) { w->seen = 0; return 0; }
+    time_t now = time(NULL);
+    if (difftime(now, st.st_mtime) < WK_LOCK_DEAD_AGE_SEC) { w->seen = 0; return 0; }
+    if (!w->seen || w->mtime != st.st_mtime || w->size != st.st_size) {
+        w->seen = 1; w->looked_at = now; w->mtime = st.st_mtime; w->size = st.st_size;
+        return 0;
+    }
+    if (difftime(now, w->looked_at) < WK_LOCK_LOOK_GAP_SEC) return 0;
+    return unlink(path) == 0;
 }
 static void wait_for_lock(void)
 {
-    struct timespec pause = { 0, 100 * 1000 * 1000 };
+    struct timespec pause = { 0, 200 * 1000 * 1000 };
     nanosleep(&pause, NULL);
 }
 static int commit_selected(git_repository *repo, const git_reference *head, const char *file, const char *message,
@@ -233,10 +243,11 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
     /* Atomic expected-tip compare-and-swap; never rewrite a different checkout branch. */
     git_reference *updated = NULL;
     int ref_rc = 0;
-    for (int attempt = 0; attempt < WK_LOCK_TRIES; attempt++) {
+    struct lock_watch ref_watch = {0};
+    for (time_t start = time(NULL); ; ) {
         ref_rc = git_reference_create_matching(&updated, repo, git_reference_name(head), &commit_id, 1, oid, "AppBot test commit");
-        if (ref_rc != GIT_ELOCKED) break;
-        remove_stale_lock(repo, git_reference_name(head));
+        if (ref_rc != GIT_ELOCKED || difftime(time(NULL), start) >= WK_LOCK_WAIT_SEC) break;
+        lock_is_dead(repo, git_reference_name(head), &ref_watch);
         wait_for_lock();
     }
     if (ref_rc) goto end;
@@ -246,10 +257,11 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
      * the worktree is untouched, so uncommitted files stay uncommitted). */
     if (git_repository_index(&disk, repo) || git_index_read_tree(disk, new_tree)) goto end;
     int index_rc = 0;
-    for (int attempt = 0; attempt < WK_LOCK_TRIES; attempt++) {
+    struct lock_watch index_watch = {0};
+    for (time_t start = time(NULL); ; ) {
         index_rc = git_index_write(disk);
-        if (index_rc != GIT_ELOCKED) break;
-        remove_stale_lock(repo, "index");
+        if (index_rc != GIT_ELOCKED || difftime(time(NULL), start) >= WK_LOCK_WAIT_SEC) break;
+        lock_is_dead(repo, "index", &index_watch);
         wait_for_lock();
     }
     if (index_rc) goto end;
