@@ -382,3 +382,40 @@ class BudgetCoreEmbedTest {
         assertEquals(src, block)
     }
 }
+
+class SessionRedactAndExportTest {
+    @org.junit.Test fun gitShasStayReadableAndSecretsAreMasked() {
+        val sha40 = "0e83942a1b2c3d4e5f60718293a4b5c6d7e8f901"
+        val sha7 = "0e83942"
+        val token48 = "a".repeat(24) + "1".repeat(24)
+        val sha256 = "ab".repeat(32)
+        val out = Redact.json(JSONObject().put("expected_head_sha", sha40).put("short", sha7).put("note", "token=$token48 and $sha256").put("api_key", "abc12345")) as JSONObject
+        org.junit.Assert.assertEquals(sha40, out.getString("expected_head_sha"))
+        org.junit.Assert.assertEquals(sha7, out.getString("short"))
+        org.junit.Assert.assertFalse(out.getString("note").contains(token48)); org.junit.Assert.assertFalse(out.getString("note").contains(sha256))
+        org.junit.Assert.assertTrue(out.getString("api_key").startsWith("sha256:"))
+        org.junit.Assert.assertTrue(Redact.string("Authorization: Bearer abcdefgh12345678").contains("sha256:"))
+    }
+
+    @org.junit.Test fun exportCountsRowsPairsAndUnmatched() {
+        val use = { id: String -> """{"sessionId":"s1","message":{"content":[{"type":"tool_use","id":"$id"}]}}""" }
+        val res = { id: String -> """{"sessionId":"s1","message":{"content":[{"type":"tool_result","tool_use_id":"$id"}]}}""" }
+        val text = listOf("""{"sessionId":"s1","subtype":"init","appbotClient":{"claudeSessionId":"c1"}}""", use("1"), res("1"), use("2")).joinToString("\n")
+        val c = SessionExport.count(text)
+        org.junit.Assert.assertEquals(listOf(4, 2, 1, 1), listOf(c.rows, c.toolUse, c.toolResult, c.unmatched))
+        org.junit.Assert.assertTrue(c.hasInit); org.junit.Assert.assertEquals("c1", c.claudeSessionId)
+    }
+
+    @org.junit.Test fun sharedSessionIdsAcrossClientFoldersAreFlagged() {
+        val root = java.nio.file.Files.createTempDirectory("sx").toFile()
+        for (client in listOf("claude-code", "Anthropic_ClaudeAI")) {
+            File(root, client).mkdirs()
+            File(root, "$client/e1.jsonl").writeText("""{"sessionId":"e1","subtype":"init"}""" + "\n")
+            File(root, "$client/e1.owner").writeText("k")
+        }
+        val m = SessionExport.manifest(root, "k")
+        org.junit.Assert.assertEquals(2, m.getJSONObject("totals").getInt("files"))
+        org.junit.Assert.assertEquals("e1", m.getJSONArray("sharedSessionIds").getJSONObject(0).getString("sessionId"))
+        org.junit.Assert.assertEquals(0, SessionExport.manifest(root, "other").getJSONObject("totals").getInt("files"))
+    }
+}

@@ -179,7 +179,8 @@ object Canonical {
 object Redact {
     private val secretKey = Regex("(?i)(token|authorization|password|passwd|secret|api[_-]?key|bearer|credential|cookie|private[_-]?key)")
     private val bearer = Regex("(?i)(bearer\\s+)([A-Za-z0-9._~+/=-]{8,})")
-    private val longHex = Regex("\\b[0-9a-fA-F]{40,}\\b")
+    // 41+ hex: a token / sha256 / key. A git sha (7..40 hex, e.g. expected_head_sha) stays readable; secret-NAMED keys are masked by name above.
+    private val longHex = Regex("\\b[0-9a-fA-F]{41,}\\b")
     private fun tag(s: String) = "sha256:" + SessionLog.sha(s).take(12)
     fun string(s: String): String = s.replace(bearer) { it.groupValues[1] + tag(it.groupValues[2]) }.replace(longHex) { tag(it.value) }
     fun json(v: Any?): Any? = when (v) {
@@ -196,19 +197,21 @@ object Redact {
 
 /** session_list / session_read: own app only (files/sessions), paged, no path can leave that folder. */
 object SessionTools {
-    val NAMES = setOf("session_list", "session_read", "session_pull")
+    val NAMES = setOf("session_list", "session_read", "session_pull", "session_export")
     private val SAFE = Regex("^[A-Za-z0-9._-]{1,128}$")
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("session_list", "List the recorded caller sessions of this app (files under files/sessions, one folder per calling app).", JSONObject()),
         Triple("session_read", "Read one session file in pages of complete JSONL lines (the export path): client, file, offset (bytes), maxBytes (at most 262144).",
             JSONObject().put("client", JSONObject().put("type", "string")).put("file", JSONObject().put("type", "string"))
                 .put("offset", JSONObject().put("type", "integer")).put("maxBytes", JSONObject().put("type", "integer"))),
+        Triple("session_export", "Count every owned session file (rows, tool_use, tool_result, unmatched, init row present) and flag session ids that appear under two client folders. Page the redacted lines themselves with session_read (client, file, offset).", JSONObject()),
         Triple("session_pull", "Pull the session files the Cloudflare Worker recorded (GET /v1/sessions, needs a pairing token with the sessions.read scope) into files/sessions/wksig-<label>/. baseUrl (https) and token are used for the requests only and never stored, unless gate=true: then the same pairing (scope gate.answer) also starts the app gate, which answers the Worker's gate requests with harness-core; the token is then kept encrypted until gate=false.",
             JSONObject().put("baseUrl", JSONObject().put("type", "string")).put("token", JSONObject().put("type", "string")).put("gate", JSONObject().put("type", "boolean"))),
     )
     fun call(root: File, name: String, args: JSONObject, callerKey: String?): JSONObject? = when (name) {
         "session_list" -> list(root, callerKey)
         "session_read" -> read(root, args, callerKey)
+        "session_export" -> SessionExport.manifest(root, callerKey)
         "session_pull" -> SessionPull.pull(root, args.optString("baseUrl"), args.optString("token"), callerKey)
         else -> null
     }

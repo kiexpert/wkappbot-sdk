@@ -124,6 +124,16 @@ object ClientSessions {
     /** The clientInfo this token's last initialize carried (name, version), or null. */
     fun clientInfoFor(token: String): JSONObject? = sessions[token]?.clientInfo
 
+    /** clientInfo per MCP session id: clients sharing one token must not rename each other's session files. */
+    private val sessionClients = ConcurrentHashMap<String, JSONObject>()
+    private val sessionClaudeIds = ConcurrentHashMap<String, String>()
+    fun rememberSessionClient(session: String, info: JSONObject?, claudeId: String?) {
+        if (sessionClients.size > 2048) { sessionClients.clear(); sessionClaudeIds.clear() }
+        info?.let { sessionClients[session] = it }; claudeId?.let { sessionClaudeIds[session] = it }
+    }
+    fun clientInfoForSession(session: String?): JSONObject? = session?.let { sessionClients[it] }
+    fun claudeSessionForSession(session: String?): String? = session?.let { sessionClaudeIds[it] }
+
     /** The Claude client's own session id, sent once at initialize; later rows of the same token reuse it. */
     private val claudeSessions = java.util.concurrent.ConcurrentHashMap<String, String>()
     fun claudeSessionFor(token: String): String? = claudeSessions[token]
