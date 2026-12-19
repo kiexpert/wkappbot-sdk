@@ -114,6 +114,10 @@ class McpServer : Service() {
                 .put("pressCount", YoutubeSkipAd.pressCount(ctx)))
     }
 
+    // Only the isolated proof APK can install a catalog or same-connection response writer.
+    private val strictOnLoadProof by lazy { StrictOnLoadAndroidProof.create(applicationContext) }
+    private val strictProofWire = ThreadLocal<(JSONObject) -> Boolean>()
+
     private var server: ServerSocket? = null
     @Volatile var running = false
         private set
@@ -368,11 +372,27 @@ class McpServer : Service() {
             // Which app is calling: the owner of this loopback connection, when the OS lets us read it (else clientInfo alone names it).
             val callerUid = runCatching { CallerResolver.resolveUid(c.port, PORT) }.getOrNull()
             val callerPackage = callerUid?.let { CallerResolver.packageFor(this, it) }
-            val reply = dispatch(requestBody, presented!!,
-                ownerGitOAuth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev",
-                publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = sessionForCall, localTransport = directLocal)
             val sessionHeaders = mintedSession?.let { mapOf("Mcp-Session-Id" to it) } ?: emptyMap()
-            if (reply == null) respond(writer, 202, "", headers = sessionHeaders) else respond(writer, 200, reply.toString(), "application/json", sessionHeaders)
+            var fixtureReplied = false
+            val fixtureWire = directLocal && strictOnLoadProof != null
+            if (fixtureWire) strictProofWire.set { rpc ->
+                check(!fixtureReplied)
+                // Successful return means the complete UTF-8 wrapper was written and flushed.
+                respond(writer, 200, rpc.toString(), "application/json", sessionHeaders)
+                fixtureReplied = true
+                true
+            }
+            val reply = try {
+                dispatch(requestBody, presented!!,
+                    ownerGitOAuth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev",
+                    publicBase = publicBase, callerUid = callerUid, callerPackage = callerPackage, sessionHeader = sessionForCall, localTransport = directLocal)
+            } finally {
+                if (fixtureWire) strictProofWire.remove()
+            }
+            if (!fixtureReplied) {
+                if (reply == null) respond(writer, 202, "", headers = sessionHeaders)
+                else respond(writer, 200, reply.toString(), "application/json", sessionHeaders)
+            }
         }
     }
 
@@ -544,9 +564,36 @@ class McpServer : Service() {
                 val params = req.optJSONObject("params") ?: JSONObject()
                 val name = params.optString("name")
                 val args = params.optJSONObject("arguments") ?: JSONObject()
+                val proofWire = strictProofWire.get()
+                val proofFiltered = proofWire != null && (args.has("budget") || args.has("keep"))
                 val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
+                if (proofWire != null) {
+                    val array = args.optJSONArray("args")
+                    val argv = if (array != null && (0 until array.length()).all { array.opt(it) is String })
+                        argvOf(array) else emptyList()
+                    val session = verifiedSession?.let { RequiredSkillOnLoad.VerifiedSession(SessionLog.ownerKey(token), it) }
+                    var proofReply: JSONObject? = null
+                    val handled = checkNotNull(strictOnLoadProof).dispatch(session,
+                        RequiredSkillBootstrap.ToolCall(name, argv, proofFiltered)) { toolResult ->
+                        val isBootstrap = !toolResult.optBoolean("isError")
+                        if (isBootstrap) toolResult.getJSONArray("content").put(JSONObject()
+                            .put("type", "text").put("text", McpActionGate.BRIEFING))
+                        val wrapped = result(id, toolResult)
+                        val sent = proofWire(wrapped)
+                        if (sent && isBootstrap) {
+                            // Preserve the existing on-load/intent state: only the real bootstrap
+                            // search result is counted by the merged intent gate, never a fixture flag.
+                            if (argv.take(2) == listOf("skill", "search"))
+                                ClientSessions.gate.check(verifiedSession, name, args)
+                            ClientSessions.markOnloadServed(verifiedSession)
+                        }
+                        proofReply = wrapped
+                        sent
+                    }
+                    if (handled) return checkNotNull(proofReply)
+                }
                 // ON-LOAD + INTENT LOCKS: refuse action tools on the device (clients like claude.ai run no hooks).
                 val gateDecision = if (gateBypassedForEmulatorQa()) McpActionGate.Decision.Allow
                     else ClientSessions.gate.check(verifiedSession, name, args)

@@ -1,0 +1,18 @@
+# Strict on-load: disposable Android proof boundary
+
+Status: this test-only branch includes an opt-in Android proof variant. It does not register a production catalog, change standard APKs or route hosted traffic. No emulator result is implied.
+
+## Real hook, after manifest and transport review
+
+1. Build the disposable variant with `gradle :app:assembleDebug -PwkStrictOnLoadAndroidProof=true` from `android-appbot`. The proof package is `kr.kivilab.appbot.onloadproof`. The catalog is an immutable build-time fixture asset, absent from normal APKs. No HTTP headers, JSON arguments, runtime file or existing debug switch enables this code.
+2. In the handset MCP service, reuse the existing bearer and server-minted session verification (`SessionLog.ownerKey` and `McpSessionIds.check`). Preserve ordinary harness and tool authorization. After request validation and before ordinary execution, route exact unfiltered bootstrap skill search/read and typed refusal through the adapter. Do not broaden the preflight allowlist; reject stale/missing sessions and never log tokens, contents or raw session IDs for this feature.
+3. Existing socket handling calls `dispatch` to get a `JSONObject?`, then separately emits HTTP in `respond`. A trusted internal reply carrier must retain the JSON-RPC ID and a single completion callback through that boundary. Call it only once after the same response's entire UTF-8 body is emitted and flushed; signal failure if output was aborted, trimmed or replaced. Honor local entry points separately if they are to participate, rather than considering result creation to be delivery. This proves the server emitted the full content, **not** that the remote client received or understood it.
+4. Test with the normal bearer obtained by the disposable emulator's existing setup. The existing isolated Documents grant and one seeded fixture file should be set up by the instrumentation sequence. The companion script validates accepted arguments, refusal markers and disk readback on the Android emulator. No host worker, public `/skills/mcp` or user phone is involved.
+
+The test branch starts at the exact #1019 merge commit. The writer is scoped to the authenticated direct-local request thread; no shared dispatch result type is changed. The companion script expects an installed test fixture: `fixture-one` = `Fixture skill one: full.`, `fixture-two` = `Fixture skill two: full.`; seed `/sdcard/Documents/appbot/strict-onload-proof.txt` with `onload-original` (UTF-8, no newline). On endpoint `http://127.0.0.1:<forwarded-port>/mcp`, set `WK_STRICT_ONLOAD_URL`, `WK_STRICT_ONLOAD_TOKEN` and an `ANDROID_SERIAL` of the disposable emulator. The script intentionally cannot pass on a standard APK without strict opt-in instrumentation.
+
+The deployment path remains separate: agree on the product manifest and source of the exact full skill bodies, then demonstrate an authentic same-session route. Current hosted skill interception happens before phone dispatch; public reads do not grant readiness. Notification subscription is out of scope.
+
+## Combined Worker / phone proof
+
+The separate CI workflow binds a real Worker and DeviceConnection to loopback only. The device peer carries the existing framed HTTP messages to the exact disposable Android service via ADB localhost, with no new authentication or production targets. The fixture IDs are `fixture-one` and `fixture-two` to match the Worker catalog token format. Only the loopback runner sees the temporary phone bearer and issued session header. The public catalog is a local synthetic response with no credentials and no phone credit. This exercises the actual Worker and Android server, but not Cloudflare platform WebSocket enrollment or ChatGPT's hosted client.
