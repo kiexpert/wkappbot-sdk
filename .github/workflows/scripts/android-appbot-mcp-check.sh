@@ -1776,6 +1776,65 @@ saf_grant_via_picker
 SAF_AGAIN="$(mcp_tool saf_read '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 printf '%s' "$SAF_AGAIN" | grep -q 'saf proof ok' || { echo "FAIL: regrant did not restore access: $SAF_AGAIN"; exit 1; }
 echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-grants"
+
+# Real named + typed CLI writes use the existing disposable Documents grant. The blocked
+# overwrite must keep the prior bytes; the next ordinary overwrite must still take effect.
+WK_PRECHECK_URL="$URL" WK_PRECHECK_TOKEN="$TOKEN" python3 - <<'PYWRITEGATE'
+import itertools, json, os, re, subprocess, urllib.request
+
+url = os.environ["WK_PRECHECK_URL"]
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url), "loopback emulator endpoint required"
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+ids = itertools.count(4300)
+
+def call(name, args):
+    rid = next(ids)
+    body = json.dumps({"jsonrpc":"2.0", "id":rid, "method":"tools/call",
+                       "params":{"name":name, "arguments":args}}).encode()
+    req = urllib.request.Request(url, data=body, headers={
+        "Authorization":"Bearer " + os.environ["WK_PRECHECK_TOKEN"],
+        "Content-Type":"application/json"})
+    with opener.open(req, timeout=12) as response:
+        wire = json.load(response)
+    assert wire.get("id") == rid and "result" in wire, "write QA RPC failed"
+    return wire["result"]
+
+def read_back(path, expected):
+    r = call("saf_read", {"label":"documents", "path":path})
+    assert r["isError"] is False, r
+    page = json.loads(r["content"][0]["text"])
+    assert page["ok"] is True and page["truncated"] is False and page["text"] == expected, page
+    disk = subprocess.check_output(["adb", "exec-out", "cat", "/sdcard/Documents/" + path], timeout=10)
+    assert disk == expected.encode(), "disk bytes differ from named read-back"
+
+def write(route, path, marker, block=False):
+    if route == "named":
+        name, args = "saf_write", {"label":"documents", "path":path, "text":marker}
+    else:
+        name, args = "wkappbot_cli", {"args":["file", "write", path, marker]}
+    if block:
+        args["__harness_test_block"] = True
+    r = call(name, args)
+    if block:
+        assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r
+        assert r.get("structuredContent") == {
+            "ok":False, "error":"harness_precheck_blocked", "phase":"pre_execution"}, r
+    else:
+        assert r["isError"] is False, r
+        if route == "named":
+            assert json.loads(r["content"][0]["text"])["ok"] is True, r
+
+for route in ("named", "cli"):
+    path = f"appbot/precheck-{route}-write-proof.txt"
+    first, refused, latest = (f"WK precheck {route} {state}" for state in ("before", "blocked", "after"))
+    write(route, path, first)
+    read_back(path, first)
+    write(route, path, refused, block=True)
+    read_back(path, first)
+    write(route, path, latest)
+    read_back(path, latest)
+    print(f"PASS: {route} precheck allows write, blocks overwrite without changing disk, then allows write")
+PYWRITEGATE
 # wkappbot_cli verbs the JS core answers (file, suggest, help) and the app-answered app list, on the live grant above
 cli() { mcp_tool wkappbot_cli "$(python3 -c 'import json,sys; print(json.dumps({"args":sys.argv[1:]}))' "$@")"; }
 CLI_HELP="$(cli help)"
