@@ -493,3 +493,11 @@ A release or Play build always talks to `github.com` / `api.github.com`. A *debu
 fake GitHub through `adb reverse`. Only a bare `http://127.0.0.1:<port>` or `http://localhost:<port>` origin is accepted; anything else, and
 every non-debuggable build, falls back to GitHub. `GitHubEndpointsTest` proves the release rule and runs the whole device flow against a fake
 server over real HTTP; its stdout is shown in the CI log.
+
+## JVM host gate proof (runs before the emulator job)
+
+`android-appbot/jvmhost` is a plain-JVM module that compiles the app's own `McpActionGate`, `McpSessionIds` and `McpGateStage` sources (copied from
+`app/src/main/java`, so they must stay free of Android imports) and serves them over HTTP `127.0.0.1 /mcp` (bearer auth, server-minted `Mcp-Session-Id`,
+Android-only verbs answered from a fixture tree). The `jvm-host-gate` CI job runs `scripts/gate-proof.py` against it, the same script the emulator job runs
+against the phone: the on-load and intent locks, then the six-call replay (`RESULT 6/6 replay`). The emulator job needs it, so a gate regression fails in
+about a minute instead of after the emulator boots.

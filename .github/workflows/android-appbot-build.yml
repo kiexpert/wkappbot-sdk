@@ -804,9 +804,51 @@ jobs:
             DEBUG_V2_APK=$RUNNER_TEMP/upgrade-debug-v2.apk
             bash .github/workflows/scripts/android-appbot-upgrade-proof-check.sh
 
+  jvm-host-gate:
+    name: JVM host gate proof (shared gate code, no emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: android-appbot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
+        run: gradle :jvmhost:installDist --no-daemon
+      - name: On-load + intent lock proof and the item 13 replay against the host (same script as the emulator job)
+        run: |
+          set -eu
+          export HOST_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+          jvmhost/build/install/jvmhost/bin/jvmhost 0 > host.log 2>&1 &
+          HOST_PID=$!
+          trap 'kill "$HOST_PID" 2>/dev/null || true' EXIT
+          PORT=""
+          for _ in $(seq 1 30); do
+            PORT="$(sed -n 's/^READY \([0-9]*\)$/\1/p' host.log | head -1)"
+            [ -n "$PORT" ] && break
+            sleep 1
+          done
+          [ -n "$PORT" ] || { echo "FAIL: the JVM host did not start"; cat host.log; exit 1; }
+          URL="http://127.0.0.1:$PORT/mcp"
+          code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$URL")"
+          [ "$code" = 401 ] || { echo "FAIL: /mcp without a token answered $code, expected 401"; exit 1; }
+          echo "PASS: 401 without token"
+          URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/gate-proof.py | tee proof.log
+          grep -q "^PASS: on-load lock and intent lock refuse" proof.log
+          grep -q "^RESULT 6/6 replay" proof.log
+          ! grep -q "^FAIL" proof.log
+          echo "PASS: JVM host gate proof $(grep -c '^PASS' proof.log) PASS lines, RESULT 6/6 replay"
+
   emulator-mcp:
     name: Emulator MCP check (API 34)
-    needs: build-apk
+    needs: [build-apk, jvm-host-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

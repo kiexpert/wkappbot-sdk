@@ -553,18 +553,14 @@ class McpServer : Service() {
                 lastToolCallAtMs = System.currentTimeMillis()
                 lastToolName = name
                 // ON-LOAD + INTENT LOCKS: refuse action tools on the device (clients like claude.ai run no hooks).
-                val gateDecision = if (gateBypassedForEmulatorQa()) McpActionGate.Decision.Allow
-                    else ClientSessions.gate.check(verifiedSession, name, args)
-                if (gateDecision is McpActionGate.Decision.Refuse) {
+                val debuggableBuild = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                // The lock stage is the shared McpGateStage (also run by the JVM host in CI); a debuggable call carrying __gate_probe is decided without running the tool.
+                val gate = McpGateStage.before(ClientSessions.gate, verifiedSession, name, args, gateBypassedForEmulatorQa(), debuggableBuild) { refused ->
                     ClientSessions.recordRefusal(token)
-                    val refused = ClientSessions.gate.refusalResult(gateDecision)
                     lastToolCallError = refused.optJSONArray("content")?.optJSONObject(0)?.optString("text")
                     refreshNotification()
-                    return result(id, refused)
                 }
-                // Debuggable builds only: a call carrying __gate_probe proves the locks let it through WITHOUT running the tool (QA must not change device state).
-                if (args.optBoolean("__gate_probe", false) && (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
-                    return result(id, textResult("gate_probe: allowed (tool not run)", false))
+                if (gate is McpGateStage.Outcome.Answer) return result(id, gate.result)
                 val rawArgs = args.opt("args")
                 val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
                     (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
@@ -621,12 +617,7 @@ class McpServer : Service() {
                 // Appended LAST, so content[0] stays the tool's own result (clients and local-ai-smoke.py parse
                 // content[0].text as JSON). Placed after the budget and the error capture, so neither the budget
                 // cut nor the last-error text ever sees the briefing. A null session id fails open (no briefing).
-                if (ClientSessions.markOnloadServed(verifiedSession)) {
-                    val onloadBriefing = McpActionGate.BRIEFING
-                    val onloadContent = JSONObject().put("type", "text").put("text", onloadBriefing)
-                    val content = r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }
-                    content.put(onloadContent)
-                }
+                McpGateStage.appendBriefing(ClientSessions.gate, verifiedSession, r)
                 // INBOX (item 15): a registered session never has to call ai_recv; its queued messages ride on its next tool result.
                 if (verifiedSession != null && localHeader == null && !AiNotificationTools.owns(name)) {
                     AiNotificationTools.inboxFor(applicationContext, token, publicBase, verifiedSession)?.let { inbox ->
