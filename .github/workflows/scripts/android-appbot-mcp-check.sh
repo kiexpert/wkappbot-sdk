@@ -2731,8 +2731,15 @@ for _ in $(seq 1 8); do
 done
 [ -n "$PASSIVE_TOGGLE" ] || { echo "FAIL: Kakao passive archive switch not visible"; exit 1; }
 mcp_tool notification_archive_status '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["kakaoAutoBackfillEnabled"] is True,d'
-adb shell am start -S -W --display 0 --windowingMode 1 \
-  -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen archive-chat
+# The earlier Kakao coverage deliberately uninstalls this same synthetic fixture.
+[ -s "$PLIST_APK" ] || { echo "FAIL: synthetic Kakao APK missing"; exit 1; }
+adb install -r "$PLIST_APK" >/dev/null
+if ! PASSIVE_LAUNCH="$(adb shell am start -S -W --display 0 --windowingMode 1 \
+  -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen archive-chat 2>&1)" ||
+   ! grep -q '^Status: ok' <<< "$PASSIVE_LAUNCH"; then
+  printf 'FAIL: synthetic Kakao Activity failed to start on display 0\n%s\n' "$PASSIVE_LAUNCH"
+  exit 1
+fi
 PASSIVE_WIN=""
 PASSIVE_INVENTORY=""
 for _ in $(seq 1 15); do
@@ -2795,6 +2802,7 @@ for _ in $(seq 1 10); do
 done
 [ -n "$PASSIVE_COMMIT" ] || { echo "FAIL: passive viewport row exists but automatic Git commit is missing"; exit 1; }
 adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | grep -q 'com.kakao.talk/'
+adb shell pm uninstall com.kakao.talk >/dev/null
 echo "PASS: passive Kakao fixture automatically committed sender and body while focus stayed on Kakao"
 
 # --- Post-update self-relaunch proof: no notification, MainActivity comes to the front by itself. ---
