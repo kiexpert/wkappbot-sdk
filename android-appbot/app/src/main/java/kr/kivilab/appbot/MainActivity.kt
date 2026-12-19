@@ -182,6 +182,12 @@ class MainActivity : ComponentActivity() {
                                         },
                                         modifier = androidx.compose.ui.Modifier.testTag("kakao_archive_notification_access"),
                                     ) { androidx.compose.material3.Text("안드로이드 알림 로컬 보관 설정") }
+                                    androidx.compose.material3.TextButton(
+                                        onClick = ::chooseDeviceNotificationReaders,
+                                        modifier = androidx.compose.ui.Modifier.testTag("device_notification_readers"),
+                                    ) {
+                                        androidx.compose.material3.Text("기기 알림을 조회할 지능 선택")
+                                    }
                                 }
                                 settingsItems(
                                     onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },
@@ -474,6 +480,56 @@ class MainActivity : ComponentActivity() {
 
     // Shared with the Home screen's own dedicated AccessibilityWizardCard (checklist item 1's
     // button does the same thing).
+    private fun chooseDeviceNotificationReaders() {
+        // Archive catch-up can take time; never wait on disk or the archive writer on the UI thread.
+        kotlin.concurrent.thread(name = "appbot-notification-reader-choices") {
+            val choices = runCatching {
+                val pairings = (ClientSessions.list(this).map { AiPairing(it.pairingId, it.name) } +
+                    ChatGptOAuth.pairedArchiveReaders(this)).distinctBy { it.id }
+                pairings to LocalNotificationArchive.sharedPairings(this)
+            }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || !hasWindowFocus()) return@runOnUiThread
+                choices.onSuccess { (pairings, allowed) ->
+                    showDeviceNotificationReaders(pairings, allowed)
+                }.onFailure {
+                    Toast.makeText(this, "기기 알림 공유 설정을 읽지 못했어요.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private fun showDeviceNotificationReaders(pairings: List<AiPairing>, allowed: Set<String>) {
+        val checked = pairings.map { it.id in allowed }.toBooleanArray()
+        val labels = pairings.map { "${it.name} · ${it.id.takeLast(6)}" }.toTypedArray()
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("기기 알림을 읽을 지능")
+            .setNeutralButton(android.R.string.cancel, null)
+        if (pairings.isEmpty()) {
+            dialog.setMessage("연결된 지능이 없어요. 먼저 지능을 연결해 주세요.").show()
+            return
+        }
+        dialog.setCustomTitle(android.widget.TextView(this).apply {
+            val spacing = (16 * resources.displayMetrics.density).toInt()
+            setPadding(spacing, spacing, spacing, spacing)
+            text = "기기 알림을 읽을 지능 선택\n선택한 지능은 모든 앱에서 이미 저장됐거나 앞으로 저장될 알림 본문을 MCP로 읽을 수 있어요. 선택을 해제하면 조회가 중단돼요."
+            textSize = 17f
+        })
+        dialog.setMultiChoiceItems(labels, checked) { _, which, value -> checked[which] = value }
+            .setPositiveButton("알림 본문 조회 허용 저장") { _, _ ->
+                val changes = pairings.mapIndexed { i, pairing -> pairing.id to checked[i] }.toMap()
+                kotlin.concurrent.thread(name = "appbot-notification-reader-save") {
+                    val saved = runCatching { LocalNotificationArchive.share(this, changes) }.isSuccess
+                    runOnUiThread {
+                        if (!isFinishing && !isDestroyed) Toast.makeText(this,
+                            if (saved) "기기 알림 공유 설정을 저장했어요." else "기기 알림 공유 설정을 저장하지 못했어요.",
+                            Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        dialog.show()
+    }
+
     private fun openAppInfoSettings() {
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
