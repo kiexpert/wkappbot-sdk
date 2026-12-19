@@ -29,8 +29,10 @@ class RequiredSkillOnLoadTest {
 
     @Test fun allSuccessfulFullReadsRequiredBeforeOrdinaryEvenIfDuplicate() {
         expectMissing(alpha, beta)
-        gate.recordDelivery(read(alpha), ReadOutcome.FULL_SUCCESS)
-        gate.recordDelivery(read(alpha), ReadOutcome.FULL_SUCCESS)
+        val first = read(alpha)
+        gate.recordDelivery(first, ReadOutcome.FULL_SUCCESS)
+        gate.recordDelivery(first, ReadOutcome.FULL_SUCCESS) // duplicate completion of the same call
+        gate.recordDelivery(read(alpha), ReadOutcome.FULL_SUCCESS) // repeated read, same skill
         expectMissing(beta)
         gate.recordDelivery(read(beta), ReadOutcome.FULL_SUCCESS)
         assertEquals(Decision.Allow, gate.admit(a, Call.Ordinary))
@@ -88,6 +90,19 @@ class RequiredSkillOnLoadTest {
         assertEquals(Decision.Block(Reason.CONFIG_REQUIRED), gate.admit(a, Call.Ordinary))
         assertEquals(Decision.Block(Reason.VERIFIED_SESSION_REQUIRED), gate.admit(null, Call.SkillSearch))
         assertEquals(Decision.Block(Reason.CONFIG_REQUIRED), gate.admit(a, Call.FullSkillRead(alpha)))
+    }
+
+    @Test fun reinstallingEquivalentManifestRetainsProgressButDisabledConfigDropsIt() {
+        val source = mutableListOf(beta, alpha)
+        gate.installManifest(Manifest.fromConfig("v1", source))
+        gate.recordDelivery(read(alpha), ReadOutcome.FULL_SUCCESS)
+        source.clear() // external mutation does not change the installed snapshot
+        expectMissing(beta)
+        gate.installManifest(manifest("v1", alpha, beta))
+        expectMissing(beta)
+        gate.installManifest(null)
+        gate.installManifest(manifest("v1", alpha, beta))
+        expectMissing(alpha, beta)
     }
 
     @Test fun evictedInFlightReceiptNeverReopensSession() {

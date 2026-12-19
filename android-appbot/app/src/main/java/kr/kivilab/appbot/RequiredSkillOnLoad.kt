@@ -55,7 +55,8 @@ internal class RequiredSkillOnLoad(private val maxTrackedSessions: Int = 1024) {
         internal val generation: Any,
         internal val skill: String,
     ) {
-        internal var consumed = false
+        private val consumed = java.util.concurrent.atomic.AtomicBoolean(false)
+        internal fun finalizeOnce(): Boolean = consumed.compareAndSet(false, true)
     }
 
     private class Progress {
@@ -95,13 +96,9 @@ internal class RequiredSkillOnLoad(private val maxTrackedSessions: Int = 1024) {
     /** Records only the exact full response associated with a previously admitted bootstrap read. */
     @Synchronized
     fun recordDelivery(ticket: ReadTicket, outcome: ReadOutcome) {
-        if (ticket.consumed) return
-        ticket.consumed = true
-        if (outcome != ReadOutcome.FULL_SUCCESS) return
         val progress = sessions[ticket.session] ?: return
-        if (progress.generation === ticket.generation && manifest?.required?.contains(ticket.skill) == true) {
-            progress.completed.add(ticket.skill)
-        }
+        if (progress.generation !== ticket.generation || manifest?.required?.contains(ticket.skill) != true) return
+        if (ticket.finalizeOnce() && outcome == ReadOutcome.FULL_SUCCESS) progress.completed.add(ticket.skill)
     }
 
     private fun createProgress(session: VerifiedSession): Progress {
