@@ -1467,20 +1467,36 @@ echo "PASS: a revoked token gets 401"
 # card now on screen, UpdateCard (after Automations) sits even further below the fold. Scroll
 # between retries the same way, instead of assuming a single dump already saw it.
 UPDATE_BUTTON_ENABLED=""
-for i in $(seq 1 12); do
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb pull /sdcard/ui.xml ui.xml >/dev/null
+# Home keeps growing (tokens, sessions, device bridge, chat peers): a fixed 8 swipes up no longer always reaches the card under the 고급 설정 row (red run 156046300680,
+# which ended mid-list). Go to the REAL top (swipe down until two dumps show the same ids), then walk down in overlapping steps until the node shows or the list ends.
+prev_ids=""
+for _ in $(seq 1 30); do
+  adb shell input swipe 540 600 540 1800 150; sleep 0.5
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+  cur_ids="$(grep -o 'resource-id="[^"]*"' ui.xml 2>/dev/null | sort -u | md5sum)"
+  [ "$cur_ids" = "$prev_ids" ] && break
+  prev_ids="$cur_ids"
+done
+prev_ids=""
+for i in $(seq 1 40); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
   UPDATE_BUTTON_ENABLED="$(python3 -c "
 import re, sys, xml.etree.ElementTree as ET
-for n in ET.parse('ui.xml').iter('node'):
-    if (n.get('resource-id') or '') == 'settings_update_install_button':
-        print(n.get('enabled'))
-        break
+try:
+    for n in ET.parse('ui.xml').iter('node'):
+        if (n.get('resource-id') or '') == 'settings_update_install_button':
+            print(n.get('enabled'))
+            break
+except Exception:
+    pass
 ")"
   [ -n "$UPDATE_BUTTON_ENABLED" ] && break
-  # The update card sits near the TOP of Home now (right under the 고급 설정 row) and the list is usually scrolled far down by the token steps: go up first.
-  if [ "$i" -le 8 ]; then adb shell input swipe 540 500 540 1650 300; else adb shell input swipe 540 1650 540 500 300; fi
-  sleep 1
+  cur_ids="$(grep -o 'resource-id="[^"]*"' ui.xml 2>/dev/null | sort -u | md5sum)"
+  [ "$cur_ids" = "$prev_ids" ] && break   # the list ended: nothing new scrolled into view
+  prev_ids="$cur_ids"
+  adb shell input swipe 540 1650 540 900 300; sleep 1
 done
 [ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Home even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
 [ "$UPDATE_BUTTON_ENABLED" = "true" ] || { echo "FAIL: manual reinstall should be enabled even with no newer release, enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
