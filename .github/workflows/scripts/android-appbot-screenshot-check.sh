@@ -126,34 +126,7 @@ for MODE_PAIR in "no light" "yes dark"; do
     adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
     adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
     adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { echo none; return; }
-    python3 - <<'PY'
-import xml.etree.ElementTree as ET
-EXPANDED_ONLY = {"home_a11y_switch", "home_mcp_switch", "home_eye_overlay_switch", "settings_ai_notifications_button", "settings_add_token_field",
-                 "settings_add_token_button", "settings_skip_ad_switch", "core_check_button", "device_bridge_card", "home_consent_review_button"}
-state = "none"
-try:
-    ids = {}
-    for n in ET.parse("ui.xml").iter("node"):
-        rid = n.get("resource-id") or ""
-        if rid: ids[rid] = n
-    t = ids.get("home_advanced_toggle")
-    if t is not None:
-        import re
-        top = 0; tallest = -1
-        for n in ET.parse("ui.xml").iter("node"):
-            if n.get("scrollable") == "true":
-                bb = [int(x) for x in re.findall(r"\d+", n.get("bounds"))]
-                if bb[3] - bb[1] > tallest:  # the page list, not the chat bar's one-row chip scroller
-                    tallest = bb[3] - bb[1]; top = bb[1]
-        cy = (lambda b: (b[1] + b[3]) // 2)([int(x) for x in re.findall(r"\d+", t.get("bounds"))])
-        base = "open_visible" if "접기" in (t.get("text") or "") else "closed"
-        state = base + ("_clipped" if cy < top + 10 else "")
-    elif EXPANDED_ONLY & set(ids):
-        state = "open_hidden"
-except Exception:
-    pass
-print(state)
-PY
+    python3 "$(dirname "$0")/android-appbot-advanced-state.py" ui.xml
   }
   EXPANDED=""
   for i in $(seq 1 20); do

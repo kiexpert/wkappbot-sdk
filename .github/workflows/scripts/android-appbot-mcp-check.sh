@@ -160,39 +160,7 @@ advanced_state() {
   adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { echo none; return; }
-  python3 - <<'PY'
-import xml.etree.ElementTree as ET
-# open_visible / closed: the row is on screen (its own text says which). open_hidden: the row is scrolled off but expanded-only controls are on
-# screen (service switches, AI notifications, token controls). none: neither, so the list is somewhere else.
-EXPANDED_ONLY = {"home_a11y_switch", "home_mcp_switch", "home_eye_overlay_switch", "settings_ai_notifications_button", "settings_add_token_field",
-                 "settings_add_token_button", "settings_skip_ad_switch", "core_check_button", "device_bridge_card", "home_consent_review_button"}
-state = "none"
-try:
-    ids = {}
-    for n in ET.parse("ui.xml").iter("node"):
-        rid = n.get("resource-id") or ""
-        if rid: ids[rid] = n
-    t = ids.get("home_advanced_toggle")
-    if t is not None:
-        # The row can be scrolled partly or wholly under the header: its node is still in the dump, but a tap at its centre lands on the header
-        # (the red run: toggle [42,191][1038,243] over a list that starts at y=422). Compare it with the scroll container's top edge.
-        import re
-        top = 0; tallest = -1
-        for n in ET.parse("ui.xml").iter("node"):
-            if n.get("scrollable") == "true":
-                bb = [int(x) for x in re.findall(r"\d+", n.get("bounds"))]
-                if bb[3] - bb[1] > tallest:  # the page list, not the chat bar's one-row chip scroller
-                    tallest = bb[3] - bb[1]; top = bb[1]
-        cy = (lambda b: (b[1] + b[3]) // 2)([int(x) for x in re.findall(r"\d+", t.get("bounds"))])
-        clipped = cy < top + 10
-        base = "open_visible" if "접기" in (t.get("text") or "") else "closed"
-        state = base + ("_clipped" if clipped else "")
-    elif EXPANDED_ONLY & set(ids):
-        state = "open_hidden"
-except Exception:
-    pass
-print(state)
-PY
+  python3 "$(dirname "$0")/android-appbot-advanced-state.py" ui.xml
 }
 # Expand the section (no-op when already expanded); 1 when it cannot be reached.
 settings_open() {
