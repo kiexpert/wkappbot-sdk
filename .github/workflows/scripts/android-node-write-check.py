@@ -35,12 +35,18 @@ def expect_readback(desc, expected):
     # The separate MCP inspection may briefly see the previous Android snapshot.
     # Give accessibility events time to invalidate it; never repeat the write.
     deadline = time.monotonic() + 3
+    seen = None
     while True:
-        actual = [n["text"] for n in find(desc)]
-        if actual == [expected]:
-            return
+        try:
+            actual = [n["text"] for n in find(desc)]
+            seen = actual
+            if actual == [expected]:
+                return
+        except (KeyError, ValueError) as e:
+            # a snapshot in flux can answer plain text instead of JSON for a moment (red run 50552419900): look again inside the same deadline
+            seen = f"non-JSON answer ({type(e).__name__}: {e})"
         if time.monotonic() >= deadline:
-            raise AssertionError(f"{desc}: expected {[expected]!r}, observed {actual!r}")
+            raise AssertionError(f"{desc}: expected {[expected]!r}, observed {seen!r}")
         time.sleep(0.1)
 
 
