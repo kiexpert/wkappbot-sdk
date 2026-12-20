@@ -1300,13 +1300,24 @@ PY
 done
 [ -n "$AI_SEND_FOUND" ] || { echo "FAIL: enabled AI send button did not become visible after scrolling"; exit 1; }
 notify_smoke ui-verify
-# The receipt sits just below Send. Keep scrolling if the viewport still clips it.
+# Assert the tagged status on the notification screen after the paired receiver's ACK.
+# The timeline renders a prefixed label. Read (never tap) a fresh dump; don't
+# accept a stale XML file if UIAutomator fails, or a lookalike transcript row.
 RECEIPT_FOUND=""
+RECEIPT_DUMP="/sdcard/appbot-receipt-ui.xml"
 for i in $(seq 1 5); do
-  if tap_if_present "전달됐어요."; then RECEIPT_FOUND=1; break; fi
+  if adb shell rm -f "$RECEIPT_DUMP" &&
+     adb shell uiautomator dump "$RECEIPT_DUMP" >/dev/null &&
+     RECEIPT_XML="$(adb exec-out cat "$RECEIPT_DUMP")" &&
+     printf '%s' "$RECEIPT_XML" | python3 .github/workflows/scripts/android-appbot-notification-receipt.py "$PKG"; then
+    RECEIPT_FOUND=1
+    break
+  fi
   adb shell input swipe 540 1540 540 1220 250
 done
-[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the receipt"; exit 1; }
+adb shell rm -f "$RECEIPT_DUMP"
+[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the tagged delivered receipt"; exit 1; }
+echo "PASS: Android Settings rendered the delivered receipt after the paired ACK"
 
 PAIRING_BEFORE="$(notify_smoke pairing-id)"
 tap_by_resid_required "ai_notification_back"
