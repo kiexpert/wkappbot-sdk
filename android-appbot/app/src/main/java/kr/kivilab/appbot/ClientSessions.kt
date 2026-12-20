@@ -32,6 +32,9 @@ object ClientSessions {
         onRevoke = { AiNotificationTools.mailbox.revoke(it) },
         onRotate = { AiNotificationTools.mailbox.disconnect(it) })
 
+    /** Binds the token store to the app Context (idempotent) and returns the registry. */
+    fun bind(ctx: Context): ClientRegistry = bound(ctx)
+
     private fun bound(ctx: Context): ClientRegistry {
         if (late.delegate == null) synchronized(late) { if (late.delegate == null) late.delegate = PrefsStore(ctx.applicationContext ?: ctx) }
         return registry
