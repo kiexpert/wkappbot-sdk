@@ -23,6 +23,9 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     @Volatile private var required: RequiredSkills? = null
     fun setRequired(list: RequiredSkills?) { required = list }
     fun requiredVersion(): String? = required?.version
+    /** (RED step: API only, no behaviour yet) */
+    @Volatile var listRequired = false
+    fun setNotReceived(reason: String) {}
 
     /**
      * A required skill was read in [session]: through the phone's own wkappbot_cli (no [hash]/[version]: the phone served it) or through the gateway

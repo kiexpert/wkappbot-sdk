@@ -45,6 +45,7 @@ def check(label, good):
     print(("PASS: " if good else "FAIL: ") + label, flush=True)
 
 
+def list_required(on, reason=''): return req("/admin/list-required", {"on": on, "reason": reason})[2]
 def required(version): return req("/admin/required", {"version": version, "skills": [{"id": "on-load", "hash": HASH}]})[2]
 def receipt(sid, **kw): return req("/admin/receipt", {"type": "gate_receipt", "session": sid, "list_version": "v-proof-1", **kw})[2]["applied"]
 def refused_by_skills(sid):
@@ -52,24 +53,37 @@ def refused_by_skills(sid):
     return t if t.startswith("REFUSED[skills-lock]") else None
 
 
-check("the host accepts a required list (the Worker's GET /skills/required body)", required("v-proof-1") == {"applied": True, "version": "v-proof-1"})
-A, B = init("receipts-a"), init("receipts-b")
-for s in (A, B): call(s, "wkappbot_cli", {"args": ["ai", "recv"]})  # the first action of a session is refused once while the on-load briefing is served
+CLI_RECV = {"args": ["ai", "recv"]}
+def notice(sid):
+    t = text(call(sid, "wkappbot_cli", CLI_RECV))
+    return t if t.startswith("REFUSED[skills-lock]") else None
 
-r = refused_by_skills(A)
-check("session A subscribing is refused by the skills lock naming the missing id and the list version", r and "on-load" in r and "v-proof-1" in r)
-check("a receipt for A (current list version and hash) is applied", receipt(A, kind="read", skill="on-load", hash=HASH))
+# 1. the phone's release behaviour: a list is mandatory, and the last fetch failed
+list_required(True, "fetch failed: HTTP 503")
+A, B = init("receipts-a"), init("receipts-b")
+for s in (A, B): call(s, "wkappbot_cli", CLI_RECV)  # the first action of a session is refused once while the on-load briefing is served
+
+r = notice(A)
+check("(a) no list received: a non-read-only call is refused PLAINLY: required skill list not received (reason), retrying on next call", r and "required skill list not received" in r and "HTTP 503" in r and "retrying on next call" in r)
+check("(c) read-only tools stay open while the lock is closed (a11y_windows, the ai_recv tool)",
+      not text(call(A, "a11y_windows", {})).startswith("REFUSED") and not text(call(A, "ai_recv", {"timeoutMs": 0})).startswith("REFUSED"))
+check("a read receipt that arrives while no list is held is kept (applied)", receipt(A, kind="read", skill="on-load", hash=HASH))
 check("a search receipt (3 words) for A is applied", receipt(A, kind="search", words=3))
-r = text(call(A, "wkappbot_cli", {"args": ["ai", "recv"]}))
-check("the same subscribe now passes in session A (no REFUSED)", not r.startswith("REFUSED["))
-r = refused_by_skills(B)
-check("a different session B is still blocked by the skills lock", r is not None and "on-load" in r)
+r = notice(A)
+check("still closed (no list), and the refusal names the read it already holds: on-load kept", r and "not received" in r and "on-load" in r)
+
+# 2. the list arrives: what was received counts at once
+check("the host accepts the required list (the Worker's GET /skills/required body)", required("v-proof-1") == {"applied": True, "version": "v-proof-1"})
+check("(b) fetch recovered: the read received earlier counts and the same call now passes in session A", notice(A) is None and not text(call(A, "wkappbot_cli", CLI_RECV)).startswith("REFUSED"))
+check("(d) subscribing succeeds in session A: the ai_recv tool and wkappbot_cli ai recv both answer", not text(call(A, "ai_recv", {"timeoutMs": 0})).startswith("REFUSED") and notice(A) is None)
+
+# 3. other sessions and stale receipts
+r = notice(B)
+check("a different session B is still blocked and the refusal names only the missing id and the list version", r is not None and "on-load" in r and "v-proof-1" in r)
 check("a stale-version receipt for B is refused", not receipt(B, kind="read", skill="on-load", hash=HASH, list_version="v-stale"))
 check("a wrong-hash receipt for B is refused", not receipt(B, kind="read", skill="on-load", hash="d" * 64))
-r = refused_by_skills(B)
-check("B stays blocked and its refusal names the current list version", r is not None and "v-proof-1" in r)
 required("v-proof-2")
-r = refused_by_skills(A)
+r = notice(A)
 check("a new list version makes A read again; the refusal names the new version v-proof-2", r is not None and "v-proof-2" in r)
 
 print("HOST RECEIPTS RESULT %d/%d" % (ok, done))

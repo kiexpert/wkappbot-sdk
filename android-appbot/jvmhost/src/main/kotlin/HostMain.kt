@@ -118,6 +118,15 @@ private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
         if (request.startsWith("GET /health ")) return respond(200, health())
         val presented = headers["authorization"]?.removePrefix("Bearer ")?.trim()
         val authorized = presented != null && registry.isValid(presented)
+        if (request.startsWith("POST /admin/list-required ")) {
+            // QA-only: turn the phone's release behaviour on (a list is mandatory) and say why none was received, as RequiredSkillsSync does after a failed fetch
+            if (!authorized) return respond(401, "")
+            val o = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
+            registry.gate.listRequired = o.optBoolean("on", true)
+            registry.gate.setRequired(null)
+            o.optString("reason").takeIf { it.isNotEmpty() }?.let { registry.gate.setNotReceived(it) }
+            return respond(200, "{\"listRequired\":${registry.gate.listRequired}}")
+        }
         if (request.startsWith("POST /admin/required ") || request.startsWith("POST /admin/receipt ")) {
             // QA-only stand-ins for what the phone's DeviceBridge does: cache the gateway's required-skill list, apply a gateway receipt frame
             if (!authorized) return respond(401, "")
