@@ -143,6 +143,10 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return state(entry)
     }
 
+    /** [isFor] for a seat, plus notices addressed to the caller's raw MCP session ([alsoSession]): a session-bound client reads them through ai_recv too. */
+    private fun Entry.isForSeat(token: String, session: String?, alsoSession: String?): Boolean =
+        isFor(token, session) || (alsoSession != null && target == token && receiverSession == alsoSession)
+
     private fun Entry.isFor(token: String, session: String?): Boolean = target == token && when {
         receiverSession != null -> receiverSession == session
         else -> !(sender == token && senderSession == session)
@@ -154,17 +158,17 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
      * the call blocks until a message for it arrives or the wait ends (long poll, capped at
      * [MAX_WAIT_MS]); callers may keep several such calls in flight.
      */
-    fun receive(token: String, session: String? = null, label: String? = null, waitMs: Long = 0, wake: WakeTarget? = null): List<Note> {
+    fun receive(token: String, session: String? = null, label: String? = null, waitMs: Long = 0, wake: WakeTarget? = null, alsoSession: String? = null): List<Note> {
         val deadline = clock() + waitMs.coerceIn(0, MAX_WAIT_MS)
         while (true) {
-            val notes = fetch(token, session, label, wake) ?: return emptyList()
+            val notes = fetch(token, session, label, wake, alsoSession) ?: return emptyList()
             val left = deadline - clock()
             if (notes.isNotEmpty() || left <= 0) return notes
             synchronized(arrivals) { arrivals.wait(left.coerceAtMost(WAIT_SLICE_MS)) }
         }
     }
 
-    @Synchronized private fun fetch(token: String, session: String?, label: String?, wake: WakeTarget?): List<Note>? {
+    @Synchronized private fun fetch(token: String, session: String?, label: String?, wake: WakeTarget?, alsoSession: String? = null): List<Note>? {
         val now = clock()
         val pairing = seats[token] ?: return null
         pairing.seen = now
@@ -176,7 +180,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seat.receiveUntil = now + LEASE_MS
         if (wake != null) seat.wake = wake
         purge(now)
-        return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
+        return entries.values.filter { it.isForSeat(token, session, alsoSession) && !it.delivered }.map {
             if (!it.fetched) fetchedCount++
             it.fetched = true
             it.note
@@ -196,9 +200,9 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return entries.values.count { it.isFor(token, session) && !it.delivered }
     }
 
-    @Synchronized fun ack(token: String, id: String, session: String? = null): Result {
+    @Synchronized fun ack(token: String, id: String, session: String? = null, alsoSession: String? = null): Result {
         purge(clock())
-        val e = entries[id]?.takeIf { it.isFor(token, session) && it.fetched } ?: return Result("not_found")
+        val e = entries[id]?.takeIf { it.isForSeat(token, session, alsoSession) && it.fetched } ?: return Result("not_found")
         if (!e.delivered) ackedCount++
         e.delivered = true
         return state(e)

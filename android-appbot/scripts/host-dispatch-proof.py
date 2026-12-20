@@ -105,5 +105,19 @@ check("a good brief is delivered to the paired AI as kind sector_task (sector %s
 cw = js(call(TOK, A, "code_wait", {"service": "github", "timeoutMs": 100}))
 check("code_wait for a paired, session-bound caller reaches the code service (notification_access_required here)", cw.get("error") == "notification_access_required")
 
+# 9. the same task_done notice is also readable through ai_recv for that session (a client that only polls ai_recv after its own calls must not miss it)
+seen = js(call(TOK, A, "ai_recv", {"timeoutMs": 200})).get("messages", [])
+check("the task_done notice is also readable through ai_recv for the same session", any(m.get("kind") == "task_done" and "a11y_wait" in m.get("text", "") for m in seen))
+
+# 10. an AGENT-CLI needs-login line becomes a needs_login notice for the caller's session; the one-time code and the login address never reach it
+call(TOK, A, "wkappbot_cli", {"args": ["agent-cli-fixture", "login"]})
+got = js(call(TOK, A, "ai_recv", {"timeoutMs": 200})).get("messages", [])
+nl = [m for m in got if m.get("kind") == "needs_login"]
+mine2 = next(f for f in js(call(TOK, A, "session_list", {})).get("sessions", []) if f["file"] == A + ".jsonl")
+transcript = js(call(TOK, A, "session_read", {"client": mine2["client"], "file": mine2["file"], "maxBytes": 262144})).get("text", "")
+check("an AGENT-CLI needs-login line becomes a needs_login notice (ai_recv); the code and address are in no notice and no transcript",
+      len(nl) >= 1 and "codex" in nl[0]["text"] and "ABCD-1234" not in json.dumps(got) and "example.test" not in json.dumps(nl)
+      and "needs-login" in transcript and "ABCD-1234" not in transcript)
+
 print("HOST DISPATCH RESULT %d/%d" % (ok, done))
 sys.exit(0 if ok == done else 1)

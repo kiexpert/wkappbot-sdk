@@ -846,7 +846,7 @@ jobs:
           URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-sessions-proof.py | tee sessions.log
           grep -q "^HOST SESSIONS RESULT 8/8" sessions.log
           URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-dispatch-proof.py | tee dispatch.log
-          grep -q "^HOST DISPATCH RESULT 8/8" dispatch.log
+          grep -q "^HOST DISPATCH RESULT 10/10" dispatch.log
           ! grep -q "^FAIL" proof.log sessions.log dispatch.log
           echo "PASS: JVM host gate proof $(grep -c '^PASS' proof.log) PASS lines, RESULT 6/6 replay"
 

@@ -125,7 +125,7 @@ internal class McpDispatcher(
                 else backend.callTool(name, plain, ownerGitOAuth, ownerKey, null)
             }) { t ->
                 val text = (if (t.status == "done" && args.optString("service").isNotEmpty() && name == "code_wait") "task ${t.id} (code_wait) done: the code arrived; read it with task_status"
-                    else if (t.status == "done") "task ${t.id} (${t.tool}) done: " + (t.result?.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "")
+                    else if (t.status == "done") "task ${t.id} (${t.tool}) done: " + AgentCliNotices.redact(t.result?.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "")
                     else "task ${t.id} (${t.tool}) failed: " + (t.error ?: "")).take(1000)
                 notify.withCaller(token, publicBase) { p ->
                     notify.mailbox.notice(p.id, verifiedSession, if (t.status == "done") "task_done" else "task_failed", text)
@@ -139,11 +139,12 @@ internal class McpDispatcher(
         val localMessage = if (localHeader == null && notify.owns(name)) null
             else localAi.call(ownerKey, localHeader, name, args)
         val notification = if (localMessage != null) localMessage
-            else if (notificationArgv.firstOrNull() == "ai") notify.cli(token, publicBase, notificationArgv, sessionKey)
-            else notify.call(token, publicBase, name, args, sessionKey)
+            else if (notificationArgv.firstOrNull() == "ai") notify.cli(token, publicBase, notificationArgv, sessionKey, verifiedSession)
+            else notify.call(token, publicBase, name, args, sessionKey, verifiedSession)
         val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
             else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
         if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) }
+        loginNotices(token, publicBase, verifiedSession, r)
         backend.noteError(if (r.optBoolean("isError", false)) r.optJSONArray("content")?.optJSONObject(0)?.optString("text") else null)
         // On-load lock: append the on-load briefing on the first tools/call of this verified session.
         // Appended LAST, so content[0] stays the tool's own result (clients and local-ai-smoke.py parse
@@ -160,6 +161,23 @@ internal class McpDispatcher(
         }
         backend.refresh()
         return result(id, r)
+    }
+
+    private val loginSeen = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** An `AGENT-CLI <model> needs-login` line in a result becomes a needs_login notice for this caller's own session (at most one per model a minute). */
+    private fun loginNotices(token: String, base: String?, session: String?, r: JSONObject) {
+        if (session == null) return
+        val logins = AgentCliNotices.scan(AgentCliNotices.textOf(r))
+        if (logins.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (loginSeen.size > 256) loginSeen.clear()
+        for (l in logins) {
+            val key = "$session|${l.model}"
+            if (loginSeen[key]?.let { now - it < 60_000 } == true) continue
+            loginSeen[key] = now
+            notify.withCaller(token, base) { p -> notify.mailbox.notice(p.id, session, "needs_login", AgentCliNotices.noticeText(l)) }
+        }
     }
 
     /** code_wait: authenticated AND paired callers only; the flow's owner is that pairing plus its session, so nobody else can read or steal the code. */

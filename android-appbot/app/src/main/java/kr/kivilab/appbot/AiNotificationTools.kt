@@ -34,8 +34,9 @@ internal object AiNotificationTools {
     fun inboxFor(ctx: Context, token: String, base: String?, session: String): JSONArray? = bound(ctx).inboxFor(token, base, session)
     fun observe(pairing: AiPairing) = core.observe(pairing)
     fun <T> withCaller(ctx: Context, token: String, base: String?, task: (AiPairing) -> T): T? = bound(ctx).withCaller(token, base, task)
-    fun cli(ctx: Context, token: String, base: String?, argv: List<String>, session: String? = null): JSONObject = bound(ctx).cli(token, base, argv, session)
-    fun call(ctx: Context, token: String, base: String?, name: String, args: JSONObject, session: String? = null): JSONObject? =
-        bound(ctx).call(token, base, name, args, session)
+    fun cli(ctx: Context, token: String, base: String?, argv: List<String>, session: String? = null, noticeSession: String? = null): JSONObject =
+        bound(ctx).cli(token, base, argv, session, noticeSession)
+    fun call(ctx: Context, token: String, base: String?, name: String, args: JSONObject, session: String? = null, noticeSession: String? = null): JSONObject? =
+        bound(ctx).call(token, base, name, args, session, noticeSession)
     internal fun seatOf(session: String?, name: String?): String? = AiNotificationCore.seatOf(session, name)
 }

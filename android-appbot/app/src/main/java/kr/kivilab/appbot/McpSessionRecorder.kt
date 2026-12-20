@@ -51,7 +51,7 @@ class McpSessionRecorder(
                     }, { r -> r?.optJSONObject("result")?.let { res0 ->
                         // a one-time code never enters a transcript
                         val res = if (name == "code_wait") JSONObject().put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "[code_wait result: code redacted]")))
-                            .put("isError", res0.optBoolean("isError")) else res0
+                            .put("isError", res0.optBoolean("isError")) else AgentCliNotices.redactResult(res0)
                         runCatching { transcript.recordToolResult(caller, sid, id, res) } } }, v)
                 }
             }
