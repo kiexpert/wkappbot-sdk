@@ -4,10 +4,11 @@ import re
 import sqlite3
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 
 root = pathlib.Path(__file__).resolve().parents[1]
 src = root / "app/src/main/java/kr/kivilab/appbot/ui/DictationArchiveSql.java"
-sql = dict(re.findall(r'static final String (\w+) = "([^"]*)";', src.read_text()))
+sql = dict(re.findall(r'static final String (\w+) = "([^"]*)";', src.read_text(encoding="utf-8")))
 count = 0
 
 def check(expect, condition):
@@ -17,33 +18,32 @@ def check(expect, condition):
 
 with tempfile.TemporaryDirectory() as directory:
     path = pathlib.Path(directory) / "transcript.db"
-    conn = sqlite3.connect(path)
-    for key in ("CREATE", "ORDER_INDEX", "IME_INDEX"):
-        conn.execute(sql[key])
-    def add(s, n, at, text, eligible):
-        return conn.execute(sql["INSERT"], (s, n, at, text, eligible, s, n)).rowcount
-    def edit(s, n, revision, text):
-        return conn.execute(sql["EDIT"], (text, s, n, revision, text)).rowcount
-    check("append", add("a", 1, 100, "원문 API", 0) == 1)
-    check("duplicate no-op", add("a", 1, 400, "덮어쓰기 금지", 1) == 0)
-    check("same sequence in another session", add("b", 1, 101, "정확한 CI", 1) == 1)
-    check("uncertain excluded from IME", len(conn.execute(sql["SELECT_IME"]).fetchall()) == 1)
-    check("archive preserves order and original", conn.execute(sql["SELECT_RECENT"], (7,)).fetchall()[-1][2:4] == (100, "원문 API"))
-    check("no-op edit", edit("a", 1, 0, "원문 API") == 0)
-    check("explicit edit saved", edit("a", 1, 0, "수정한 API") == 1)
-    check("stale edit refused", edit("a", 1, 0, "옛 편집창") == 0)
-    check("owner edit now eligible", conn.execute(sql["SELECT_IME"]).fetchall()[-1][3:] == ("원문 API", 0, "수정한 API", 1))
-    conn.commit()
-    conn.close()
-    with sqlite3.connect(path) as conn:
+    # The transaction context commits/rolls back; closing also releases the Windows file handle.
+    with closing(sqlite3.connect(path)) as conn, conn:
+        for key in ("CREATE", "ORDER_INDEX", "IME_INDEX"):
+            conn.execute(sql[key])
+        def add(s, n, at, text, eligible):
+            return conn.execute(sql["INSERT"], (s, n, at, text, eligible, s, n)).rowcount
+        def edit(s, n, revision, text):
+            return conn.execute(sql["EDIT"], (text, s, n, revision, text)).rowcount
+        check("append", add("a", 1, 100, "원문 API", 0) == 1)
+        check("duplicate no-op", add("a", 1, 400, "덮어쓰기 금지", 1) == 0)
+        check("same sequence in another session", add("b", 1, 101, "정확한 CI", 1) == 1)
+        check("uncertain excluded from IME", len(conn.execute(sql["SELECT_IME"]).fetchall()) == 1)
+        check("archive preserves order and original", conn.execute(sql["SELECT_RECENT"], (7,)).fetchall()[-1][2:4] == (100, "원문 API"))
+        check("no-op edit", edit("a", 1, 0, "원문 API") == 0)
+        check("explicit edit saved", edit("a", 1, 0, "수정한 API") == 1)
+        check("stale edit refused", edit("a", 1, 0, "옛 편집창") == 0)
+        check("owner edit now eligible", conn.execute(sql["SELECT_IME"]).fetchall()[-1][3:] == ("원문 API", 0, "수정한 API", 1))
+    with closing(sqlite3.connect(path)) as conn, conn:
         check("reopen retains correction", conn.execute(sql["SELECT_RECENT"], (7,)).fetchall()[-1][-2:] == ("수정한 API", 1))
 
     def compete(text):
-        with sqlite3.connect(path) as db:
+        with closing(sqlite3.connect(path)) as db, db:
             return db.execute(sql["EDIT"], (text, "a", 1, 1, text)).rowcount
     with ThreadPoolExecutor(max_workers=2) as pool:
         check("exactly one concurrent edit wins", sorted(pool.map(compete, ("수정 A", "수정 B"))) == [0, 1])
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         for i in range(2, 18):
             add("a", i, 100+i, "한국어 GPU", 1)
         values = conn.execute(sql["SELECT_IME"]).fetchall()
@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as directory:
         conn.execute(sql["DELETE_SESSION"], ("a",))
         check("delete scoped to one session", [row[0] for row in conn.execute(sql["SELECT_RECENT"], (100,))] == ["b"])
         check("stale revision after deletion cannot recreate", edit("a", 1, 2, "복구 시도") == 0)
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         add("approval", 1, 200, "확인한 문장", 0)
         add("approval", 2, 201, "확인 안 한 문장", 0)
         approve = lambda key, rev, text: conn.execute(sql["APPROVE"], ("approval", key, rev, text)).rowcount
