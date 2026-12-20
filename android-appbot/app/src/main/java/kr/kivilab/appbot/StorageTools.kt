@@ -48,7 +48,13 @@ object StorageTools {
             "saf_list" -> if (a.optString("label").isBlank()) SafStore.grants(ctx) else SafStore.list(ctx, label, a.optString("path"))
             "saf_stat" -> SafStore.stat(ctx, label, a.optString("path"))
             "saf_read" -> SafStore.read(ctx, label, a.optString("path"), a.optLong("offset", 0), a.optInt("length", 256 * 1024))
-            "saf_write" -> SafStore.write(ctx, label, a.optString("path"), a.optString("text"))
+            "saf_write" -> {
+                val path = a.opt("path")
+                val text = a.opt("text")
+                if (path !is String || path.isBlank() || text !is String)
+                    JSONObject().put("ok", false).put("error", "saf_write requires a path and explicit text").toString()
+                else SafStore.write(ctx, label, path, text)
+            }
             "perm_status" -> DevicePerms.status(ctx)
             "perm_request" -> DevicePerms.launchRequest(ctx, a.optString("name"))
             else -> null
