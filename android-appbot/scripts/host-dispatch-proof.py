@@ -71,13 +71,16 @@ for _ in range(40):
     status = js(call(TOK, A, "task_status", {"task_id": tid}))
     if status.get("status") != "running": break
     time.sleep(0.1)
-# the task is marked done first and its notice is posted right after: wait for the notice (long-poll), never assume it is already there
-notes = []
+# the task is marked done first and its notice is posted right after. A session-bound client gets the notice addressed to its own session, and it rides on
+# that session's next tool result (the inbox) -- the documented route; ai_recv is the subscribing seat of the pairing, so wait for the inbox, never assume it is there
+notices = []
 for _ in range(25):
-    notes += js(call(TOK, A, "ai_recv", {"timeoutMs": 200})).get("messages", [])
-    if any(m.get("kind") == "task_done" for m in notes): break
-check("background=true returns a task id, task_status reaches done, and a task_done notice arrives in ai_recv",
-      bg.get("status") == "running" and status.get("status") == "done" and any(m.get("kind") == "task_done" for m in notes))
+    inbox = call(TOK, A, "a11y_windows", {}).get("inbox", [])
+    notices += [m for m in inbox if m.get("kind") == "task_done"]
+    if notices: break
+    time.sleep(0.2)
+check("background=true returns a task id, task_status reaches done, and a task_done notice rides on the session's next tool result",
+      bg.get("status") == "running" and status.get("status") == "done" and bool(notices) and "a11y_wait" in notices[0].get("text", ""))
 
 # 4. task_cancel stops a running task
 long = js(call(TOK, A, "a11y_wait", {"timeoutMs": 15000, "background": True}))
