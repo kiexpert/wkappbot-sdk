@@ -22,7 +22,8 @@ jobs:
       - name: Run every gateway suite
         run: |
           set -eu
-          node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
+          for f in android-appbot/cloudflare-gateway/src/*.js; do node --input-type=module --check < "$f"; done
+          for f in android-appbot/cloudflare-gateway/src/*.js; do [ "$(wc -l < "$f")" -lt 400 ] || { echo "FAIL: $f is 400+ lines (the source-file cap)"; exit 1; }; done
           for t in gateway skills seat relay-oauth auth-vault auth-vault-integration devices owner-probe required-skills; do
             node --experimental-default-type=module "android-appbot/cloudflare-gateway/test/$t-test.mjs" | tee "$t.log"
           done
