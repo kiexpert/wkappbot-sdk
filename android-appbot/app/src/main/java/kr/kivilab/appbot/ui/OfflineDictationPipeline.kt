@@ -1,0 +1,110 @@
+package kr.kivilab.appbot.ui
+
+/**
+ * Runs only on the capture worker. The trusted installed recognizer is synchronous and
+ * offline, never retains the borrowed PCM array, and discards all acoustic context on reset.
+ * This class does not choose a recognizer or start Android capture by itself.
+ */
+internal class OfflineDictationPipeline(
+    private val results: OfflineDictationResults,
+    private val lifecycle: DictationCaptureLifecycle,
+    owner: DictationCaptureLifecycle.Capture,
+    source: LocalPcmCapture.Source,
+    private val authorized: () -> Boolean,
+    private val recognizer: Recognizer,
+) : AutoCloseable {
+    interface Recognizer {
+        fun acceptPcm16(pcm: ShortArray, length: Int): Observation
+        fun reset()
+    }
+
+    sealed interface Observation {
+        data object None : Observation
+        data object Discard : Observation
+        data class Partial(val text: String) : Observation
+        data class Endpoint(val text: String, val evidence: OfflineDictationResults.Evidence) : Observation
+    }
+
+    enum class Outcome { QUIET, PREVIEW, ARCHIVED, FINAL_NOT_SAVED, CLOSED }
+
+    private var route: OfflineDictationResults.Route? = null
+    private var utterance: OfflineDictationResults.Utterance? = null
+    private var step = 0L
+    private var outcome = Outcome.QUIET
+    private val pump = LocalPcmCapture(lifecycle, owner, source, authorized, ::consume)
+
+    fun advance(): Outcome {
+        outcome = Outcome.QUIET
+        return when (pump.tick()) {
+            LocalPcmCapture.Tick.CLOSED -> {
+                clearRoute()
+                Outcome.CLOSED
+            }
+            LocalPcmCapture.Tick.WAIT -> {
+                if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING) clearRoute()
+                Outcome.QUIET
+            }
+            LocalPcmCapture.Tick.FRAME -> outcome
+        }
+    }
+
+    fun currentPreview(): LocalCaptionPreview.View? = route?.let(results::currentPreview)
+
+    private fun consume(current: OfflineDictationResults.Route, frame: ShortArray, length: Int) {
+        if (route !== current) {
+            clearRoute()
+            route = current
+        }
+        val obs = recognizer.acceptPcm16(frame, length)
+        check(authorized()) // Decode can outlast the authorization observed at the time of the read.
+        when (obs) {
+            Observation.None -> Unit
+            Observation.Discard -> endUtterance()
+            is Observation.Partial -> {
+                val key = currentUtterance(current) ?: return
+                if (results.partial(key, step++, obs.text, audioBacked = true)) outcome = Outcome.PREVIEW
+            }
+            is Observation.Endpoint -> {
+                if (obs.evidence == OfflineDictationResults.Evidence.UNVERIFIED) {
+                    endUtterance()
+                    return
+                }
+                val key = currentUtterance(current) ?: return
+                val order = step++
+                var result = results.submitFinal(key, order, obs.text, obs.evidence)
+                if (result == OfflineDictationResults.Outcome.RETRY_REQUIRED) {
+                    check(authorized())
+                    result = results.submitFinal(key, order, obs.text, obs.evidence)
+                }
+                outcome = if (result == OfflineDictationResults.Outcome.ARCHIVED) {
+                    Outcome.ARCHIVED
+                } else Outcome.FINAL_NOT_SAVED
+                endUtterance()
+            }
+        }
+    }
+
+    private fun currentUtterance(current: OfflineDictationResults.Route): OfflineDictationResults.Utterance? =
+        utterance ?: results.beginUtterance(current)?.also { utterance = it }
+
+    private fun endUtterance() {
+        utterance?.let(results::discard)
+        utterance = null
+        step = 0L
+    }
+
+    private fun clearRoute() {
+        if (route == null) return
+        endUtterance()
+        route = null
+        recognizer.reset()
+    }
+
+    override fun close() {
+        try {
+            pump.close()
+        } finally {
+            clearRoute()
+        }
+    }
+}

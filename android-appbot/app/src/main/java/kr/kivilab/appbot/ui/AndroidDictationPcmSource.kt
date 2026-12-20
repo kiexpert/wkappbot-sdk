@@ -1,0 +1,75 @@
+package kr.kivilab.appbot.ui
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Build
+
+/** Only for an authorized microphone foreground service. No ownership of permissions or UI. */
+internal class AndroidDictationPcmSource private constructor(
+    private val recorder: AudioRecord,
+) : LocalPcmCapture.Source {
+    override fun read(buffer: ShortArray): Int =
+        recorder.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
+
+    override fun activeDeviceId(): Int? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val config = recorder.activeRecordingConfiguration ?: return null
+        if (config.isClientSilenced) return null
+        return recorder.routedDevice?.id
+    }
+
+    override fun close() {
+        try {
+            if (recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING) recorder.stop()
+        } catch (_: IllegalStateException) {
+            // A disconnected route may already be stopped.
+        } finally {
+            recorder.release()
+        }
+    }
+
+    companion object {
+        /** Caller must be in the microphone service after startForeground has succeeded. */
+        @SuppressLint("MissingPermission") // Checked immediately and rechecked by the capture worker.
+        fun open(context: Context, currentForegroundSession: () -> Boolean): AndroidDictationPcmSource? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
+                !currentForegroundSession()
+            ) return null
+            val min = AudioRecord.getMinBufferSize(
+                16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            if (min <= 0) return null
+            val recorder = try {
+                AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.MIC)
+                    .setAudioFormat(AudioFormat.Builder()
+                        .setSampleRate(16_000)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                        .build())
+                    .setBufferSizeInBytes(maxOf(min, 1280))
+                    .build()
+            } catch (_: RuntimeException) {
+                return null
+            }
+            val source = AndroidDictationPcmSource(recorder)
+            var started = false
+            try {
+                if (recorder.state != AudioRecord.STATE_INITIALIZED || !currentForegroundSession()) return null
+                recorder.startRecording()
+                started = recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
+                return if (started) source else null
+            } catch (_: RuntimeException) {
+                return null
+            } finally {
+                if (!started) source.close()
+            }
+        }
+    }
+}
