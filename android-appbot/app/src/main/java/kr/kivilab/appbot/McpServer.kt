@@ -126,6 +126,7 @@ class McpServer : Service() {
     override fun onCreate() {
         super.onCreate()
         ClientSessions.ensureAtLeastOne(this)
+        AiLifecycleHost.started(this) // one "back online" notice to the pairings the last graceful stop saved
         startTimeMs = System.currentTimeMillis()
         instance = this
     }
@@ -135,6 +136,7 @@ class McpServer : Service() {
             // Stop is the in-app kill switch (Home > Advanced > MCP server switch); the notification no longer carries it.
             // Prevent a later package replacement or sticky restart from reconnecting.
             DeviceBridge.setOwnerEnabled(this, false)
+            AiLifecycleHost.stopping(this, "exit")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -147,6 +149,7 @@ class McpServer : Service() {
     override fun onDestroy() {
         running = false
         instance = null
+        AiLifecycleHost.stopping(this, "stopped") // no-op when exit/update already notified in this process
         AiNotificationTools.mailbox.disconnectReceivers()
         DeviceBridge.stop() // remote reverse WebSocket is also stopped by MCP kill switch
         TunnelManager.stop() // the kill switch (Stop MCP server) also tears down the tunnel
