@@ -13,7 +13,23 @@ internal partial class LauncherJsonContext : JsonSerializerContext { }
 internal static class EyeCmdPipeClient
 {
     internal const string PipeName = "WKAppBotCmdPipe";
-    internal const string EndMarker = "\x00END";
+    /// <summary>The end-of-output marker line the Eye/Core writes before the exit code. NOTE the bytes: C# <c>\x</c> escapes are variable length, so the old
+    /// literal <c>"\x00END"</c> was really U+000E + "ND" (0E 4E 44), and the Core sends exactly those bytes. This literal spells the same three characters
+    /// explicitly (<c>\u000E</c> is always four digits) so the wire value is unchanged and the trap is gone.</summary>
+    internal const string EndMarker = "\u000END";
+
+    /// <summary>Splits a pipe line at the end marker. The marker is NOT always at the start of a line: a command whose last output has no trailing newline
+    /// (the trimmed-output footer "... raw: PATH (full output; widen ...)") gets the marker glued to its end, and a start-of-line test then reports a perfectly
+    /// good run as "pipe closed without EndMarker" with exit -1 (Windows "Fresh-User Install" red since 2026-12-18).</summary>
+    internal static bool TrySplitEndMarker(string line, out string before, out int exitCode)
+    {
+        before = line; exitCode = 0;
+        int at = line.IndexOf(EndMarker, StringComparison.Ordinal);
+        if (at < 0) return false;
+        before = line.Substring(0, at);
+        int.TryParse(line.AsSpan(at + EndMarker.Length).Trim(), out exitCode);
+        return true;
+    }
 
     /// <summary>How long a CONNECTED pipe may stay silent before the launcher calls the Eye hung and re-runs the command through Core. Spawning the 75 MB core
     /// costs far more than waiting for a loaded Eye (owner field report 2026-12-18: under EDR load 100 ms fired almost every time), and the payload is already
@@ -179,17 +195,18 @@ internal static class EyeCmdPipeClient
                 foreach (var line in Lines())
                 {
                     if (line == null) break;
-                    if (line.StartsWith(EndMarker))
+                    var text = line;
+                    bool endHere = TrySplitEndMarker(line, out var beforeMarker, out var markerExit);
+                    if (endHere) { text = beforeMarker; exitCode = markerExit; gotEndMarker = true; }
+                    if (!endHere || text.Length > 0)
                     {
-                        int.TryParse(line.AsSpan(EndMarker.Length).Trim(), out exitCode);
-                        gotEndMarker = true;
-                        break;
+                        if (heldLines != null && !text.StartsWith("{\"_\":\"LAUNCH\"") && !text.StartsWith("{\"_\": \"LAUNCH\"")) heldLines.Add(text);
+                        else writeLine(text);
+                        // LAUNCH JSON is a sentinel header -- don't count as real output
+                        if (!text.StartsWith("{\"_\":\"LAUNCH\"") && !text.StartsWith("{\"_\": \"LAUNCH\""))
+                            outputLines++;
                     }
-                    if (heldLines != null && !line.StartsWith("{\"_\":\"LAUNCH\"") && !line.StartsWith("{\"_\": \"LAUNCH\"")) heldLines.Add(line);
-                    else writeLine(line);
-                    // LAUNCH JSON is a sentinel header -- don't count as real output
-                    if (!line.StartsWith("{\"_\":\"LAUNCH\"") && !line.StartsWith("{\"_\": \"LAUNCH\""))
-                        outputLines++;
+                    if (endHere) break;
                 }
                 if (timedOut) exitCode = timeoutExitCode;
             }

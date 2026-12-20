@@ -70,11 +70,26 @@ jobs:
       shell: pwsh
       run: |
         $out = & wkappbot skill list 2>&1
+        $code = $LASTEXITCODE   # the native exit code, before any other command can touch it
         $out | Out-File -FilePath qa-skill-list.txt -Encoding utf8
         Write-Host "=== wkappbot skill list (first 20 lines) ==="
         Get-Content qa-skill-list.txt | Select-Object -First 20
-        if ($LASTEXITCODE -ne 0) {
-          Write-Error "::error::wkappbot skill list exited $LASTEXITCODE"
+        if ($code -ne 0) {
+          # Red since 2026-12-18 (run 50237260327): the list prints, the command logs result=ok, then the launcher reports
+          # "[PIPE] incomplete -- pipe closed without EndMarker" and exits -1, the marker's first byte missing ("...ND 0").
+          # Keep the evidence the core team needs: the tail bytes of the output and the core's own raw log of this call.
+          Write-Host "=== last lines of the output ==="
+          Get-Content qa-skill-list.txt | Select-Object -Last 8
+          Write-Host "=== last 96 bytes of the output (hex) ==="
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path qa-skill-list.txt))
+          $bytes[([Math]::Max(0, $bytes.Length - 96))..($bytes.Length - 1)] | Format-Hex | Out-String | Write-Host
+          $rawLogs = Get-ChildItem -Path (Join-Path $env:GITHUB_WORKSPACE "bin\wkappbot.hq\logs") -Recurse -Filter "*skill*.log" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 3
+          foreach ($l in $rawLogs) {
+            Write-Host "=== core raw log: $($l.FullName) (last 20 lines) ==="
+            Get-Content $l.FullName -Tail 20
+            Copy-Item $l.FullName -Destination ("qa-core-" + $l.Name) -ErrorAction SilentlyContinue
+          }
+          Write-Error "::error::wkappbot skill list exited $code"
           exit 1
         }
         Write-Host "PASS: skill list returned"
@@ -177,6 +192,7 @@ jobs:
           qa-version.txt
           qa-skill-list.txt
           qa-help.txt
+          qa-core-*.log
         retention-days: 30
 
     # ── 10. Job summary ───────────────────────────────────────────────────
