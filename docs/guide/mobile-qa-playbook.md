@@ -208,3 +208,14 @@ Measured on the CI emulator (API 34, `adb emu multidisplay add`; CI runs 5050683
 - `wm_focused_root_task` is absent from the events log on this image; use `wm_on_top_resumed_gained_called`, `wm_set_resumed_activity` and
   `wm_task_to_front` (`adb logcat -b events -v epoch`).
 - The debug fixture takes `keep_open` (do not finish after the press: finishing hands a real display's focus to its launcher) and `delay_ms`.
+
+## Recipe: the emulator MCP check is red right after a Worker deploy (skills-lock instead of intent-lock)
+
+Seen 2026-12-20 on `android-appbot-build` run 50592024113 (main a56fc876, job "Emulator MCP check (API 34)", step "Run emulator and check MCP"): `gate-proof.py` failed with `REFUSED[skills-lock]: ... required skills (list version 802dd8bad516) ... on-load` where it expected `REFUSED[intent-lock]`. Cause: the debug app on the emulator fetched the live `GET /skills/required` (served by the Worker only after the PR 1057 merge deployed it) and enforced it, so every emulator proof that passed before the deploy hit the new lock. Not a flake and not an infrastructure failure: the PR head had passed because the Worker route did not exist yet.
+
+How to read it: open the failing job log, search for `FAIL: command failed (exit 1) at line N` (the script's ERR trap prints the failing command); the Python traceback above it quotes the refusal text. A `REFUSED[<lock>-lock]` of a lock the proof did not expect names the cause.
+
+Fix and rule: a debug build loads and fetches the required list only when `files/required-skills-enforce` exists in the app's files dir (`RequiredSkillsSync`); release and play builds always require a list and fail closed with `required skill list not received (<reason>); retrying on next call`. The fail-closed path is proven on the JVM host (`host-receipts-proof.py`, `HOST RECEIPTS RESULT 12/12`), not on the emulator. Fixed by PR 1061 (main a25046e4): `android-appbot-build` run 50596537505 passed and published release `android-appbot-r1107`.
+
+Second recipe, same day (PR 1063 job 156128282703): `FAIL: the foreground changed from 'X' to 'X X'` in the update-stays-in-background check. `dumpsys window` prints one `mCurrentFocus` line per display that has a focus; compare only the first (`| head -n 1`).
+
