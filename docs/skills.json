@@ -1742,14 +1742,21 @@
   {
     "id": "appbot-android-dictation",
     "title": "AppBot Android Dictation: On-device ASR and Smart IME",
-    "desc": "Success track for Korean-first on-device Android dictation and deliberate Smart IME insertion. Defines evaluation and release gates, not current production availability.",
+    "desc": "Korean-first AppBot Android dictation (offline speech-to-text, STT, ASR) with a private transcript and Smart IME. Covers mixed Korean-English speech, meeting transcription, and the latest nine sentences. Acceptance track, not a release claim.",
     "tags": [
       "android",
       "appbot",
       "dictation",
       "asr",
       "smart-ime",
-      "on-device"
+      "on-device",
+      "speech-to-text",
+      "stt",
+      "transcription",
+      "meeting-transcription",
+      "korean-english",
+      "offline-dictation",
+      "transcript"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run appbot-android-dictation",
