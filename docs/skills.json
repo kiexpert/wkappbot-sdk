@@ -1740,6 +1740,25 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Anti-knowledge%20pattern%20special%20management%20ref&label=daily"
   },
   {
+    "id": "appbot-android-dictation",
+    "title": "AppBot Android Dictation: On-device ASR and Smart IME",
+    "desc": "Success track for Korean-first on-device Android dictation and deliberate Smart IME insertion. Defines evaluation and release gates, not current production availability.",
+    "tags": [
+      "android",
+      "appbot",
+      "dictation",
+      "asr",
+      "smart-ime",
+      "on-device"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run appbot-android-dictation",
+    "status": "public",
+    "sourcePath": "skills/wkappbot-sdk/appbot-android-dictation.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-sdk/appbot-android-dictation.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=AppBot%20Android%20Dictation%3A%20On-device%20ASR%20and%20Smart%20IME&label=daily"
+  },
+  {
     "id": "exec-console-binding-constitution",
     "title": "AppBot exec console-binding constitution: fated to its own console",
     "desc": "Constitutional law for wkappbot exec and every process-touching command: bind only to the console you can prove you own, corroborate with a second axis, fail closed on ambiguity, defend out-of-console reach in layers, rank own-console then own-descendants first with taskkill above all, and adopt a shortcut-launched repo daemon by its published claim rather than by a CWD guess.",
