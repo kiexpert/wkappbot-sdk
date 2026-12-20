@@ -1,6 +1,7 @@
 package kr.kivilab.appbot
 
 import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * Core-first routing (owner: "temporary code outside the core must only route to the core once the core implements it").
@@ -22,6 +23,29 @@ object CoreRoute {
 
     /** True when [name] must go to the core first: it is a routable verb and the core exports it. */
     fun routeToCore(name: String, coreExports: Set<String>): Boolean = routable(name) && name in coreExports
+
+    private fun plainCoreSchema(name: String, args: JSONObject): Boolean = when (name) {
+        "a11y_tree" -> args.length() == 0
+        "a11y_click", "a11y_find" -> args.length() == 1 && args.opt("query") is String
+        else -> false
+    }
+
+    fun needsExports(name: String, args: JSONObject): Boolean =
+        routable(name) || plainCoreSchema(name, args)
+
+    fun permitsCoreDispatch(name: String, args: JSONObject, coreExports: Set<String>): Boolean = when {
+        plainCoreSchema(name, args) -> name in coreExports
+        name in POLICY_BOUND || name in APP_REF_CONTRACT -> false
+        routable(name) -> routeToCore(name, coreExports)
+        else -> true
+    }
+
+    /** A missing export may use the host; a lost reply after a consequential attempt may not. */
+    fun <T> dispatch(name: String, args: JSONObject, coreExports: Set<String>,
+                     invoke: () -> T?, ambiguous: () -> T): T? {
+        if (!permitsCoreDispatch(name, args, coreExports)) return null
+        return invoke() ?: if (name in setOf("global_action", "open_portal", "a11y_click")) ambiguous() else null
+    }
 
     fun exportsOf(toolsListJson: String?): Set<String> = runCatching {
         val arr = JSONArray(toolsListJson ?: return emptySet())

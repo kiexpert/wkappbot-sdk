@@ -637,13 +637,6 @@ class McpServer : Service() {
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
-        // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
-        if (CoreRoute.routable(name)) {
-            val listed = CoreHost.toolsListJson(applicationContext)
-            if (CoreRoute.routeToCore(name, coreExportsCache.get(listed))) {
-                CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
-            }
-        }
         if (name in UPDATE_TOOLS) {
             val ctx = applicationContext
             if (name != "apk_update_request" && a.length() != 0) return textResult("unexpected_arguments", true)
@@ -890,7 +883,14 @@ class McpServer : Service() {
                 }
             }
         }
-        CoreHost.callTool(applicationContext, name, coreArgs.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
+        val coreExports = if (CoreRoute.needsExports(name, a))
+            coreExportsCache.get(CoreHost.toolsListJson(applicationContext)) else emptySet()
+        CoreRoute.dispatch(name, a, coreExports, invoke = {
+            CoreHost.callTool(applicationContext, name, coreArgs.toString())
+                ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        }, ambiguous = {
+            textResult("core_outcome_unknown: the tool may have run; inspect state before retrying", true)
+        })?.let { return it }
         if (name == "ime_type" || name == "ime_key") return imeCall(name, a)
         StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
         MediaTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
