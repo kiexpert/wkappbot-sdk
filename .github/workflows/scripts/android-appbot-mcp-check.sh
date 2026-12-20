@@ -1467,20 +1467,36 @@ echo "PASS: a revoked token gets 401"
 # card now on screen, UpdateCard (after Automations) sits even further below the fold. Scroll
 # between retries the same way, instead of assuming a single dump already saw it.
 UPDATE_BUTTON_ENABLED=""
-for i in $(seq 1 12); do
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb pull /sdcard/ui.xml ui.xml >/dev/null
+# Home keeps growing (tokens, sessions, device bridge, chat peers): a fixed 8 swipes up no longer always reaches the card under the 고급 설정 row (red run 156046300680,
+# which ended mid-list). Go to the REAL top (swipe down until two dumps show the same ids), then walk down in overlapping steps until the node shows or the list ends.
+prev_ids=""
+for _ in $(seq 1 30); do
+  adb shell input swipe 540 600 540 1800 150; sleep 0.5
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+  cur_ids="$(grep -o 'resource-id="[^"]*"' ui.xml 2>/dev/null | sort -u | md5sum)"
+  [ "$cur_ids" = "$prev_ids" ] && break
+  prev_ids="$cur_ids"
+done
+prev_ids=""
+for i in $(seq 1 40); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
   UPDATE_BUTTON_ENABLED="$(python3 -c "
 import re, sys, xml.etree.ElementTree as ET
-for n in ET.parse('ui.xml').iter('node'):
-    if (n.get('resource-id') or '') == 'settings_update_install_button':
-        print(n.get('enabled'))
-        break
+try:
+    for n in ET.parse('ui.xml').iter('node'):
+        if (n.get('resource-id') or '') == 'settings_update_install_button':
+            print(n.get('enabled'))
+            break
+except Exception:
+    pass
 ")"
   [ -n "$UPDATE_BUTTON_ENABLED" ] && break
-  # The update card sits near the TOP of Home now (right under the 고급 설정 row) and the list is usually scrolled far down by the token steps: go up first.
-  if [ "$i" -le 8 ]; then adb shell input swipe 540 500 540 1650 300; else adb shell input swipe 540 1650 540 500 300; fi
-  sleep 1
+  cur_ids="$(grep -o 'resource-id="[^"]*"' ui.xml 2>/dev/null | sort -u | md5sum)"
+  [ "$cur_ids" = "$prev_ids" ] && break   # the list ended: nothing new scrolled into view
+  prev_ids="$cur_ids"
+  adb shell input swipe 540 1650 540 900 300; sleep 1
 done
 [ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Home even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
 [ "$UPDATE_BUTTON_ENABLED" = "true" ] || { echo "FAIL: manual reinstall should be enabled even with no newer release, enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
@@ -2688,6 +2704,23 @@ for n in ("a11y_tree","a11y_find","a11y_click","a11y_type","a11y_scroll","a11y_s
 adb shell input keyevent KEYCODE_HOME; sleep 1
 echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, swipe answer, stale ref and off-screen refusals"
 
+# empty-tree reason (item 12): a window that draws its own pixels exposes no nodes; the read answers WHY instead of looking like a broken tool
+adb shell am start -W -n $PKG/$NS.DebugCanvasFixtureActivity >/dev/null
+sleep 3
+mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | tee /tmp/canvas-snapshot.json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["lines"]==[] and d["nodes"]==0, d
+code=d.get("reason","").split(":")[0]
+assert code in ("no_child_nodes","no_visible_nodes","no_labelled_nodes"), d
+assert "a11y_screenshot" in d["reason"], d
+print("PASS: an empty window read says why: reason=" + code)' || { echo "FAIL: the empty read of a pixels-only window carries no reason"; head -c 800 /tmp/canvas-snapshot.json; exit 1; }
+mcp_tool a11y_tree "{\"package\":\"$PKG\"}" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+snap=json.load(open("/tmp/canvas-snapshot.json"))
+assert d["ok"] and d.get("reason","").split(":")[0]==snap["reason"].split(":")[0], (d.get("reason"), snap["reason"])
+print("PASS: the full tree of the same window carries the same reason code (nodes=%d)" % d["nodes"])' || { echo "FAIL: a11y_tree of the pixels-only window has no reason"; exit 1; }
 # clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
 # field B, cut empties A; the password input answers whatever Android does
 adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null

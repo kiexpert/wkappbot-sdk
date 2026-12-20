@@ -9,22 +9,31 @@ import org.json.JSONObject
  * only the approval-code road: the caller starts `code_wait` and the code is delivered to that flow's owner (PendingCodeFlows). Pure Kotlin.
  */
 internal object AgentCliNotices {
-    private val LINE = Regex("""(?m)^[ \t]*AGENT-CLI[ \t]+(\S+)[ \t]+needs-login\b([^\r\n]*)$""")
+    // Two spellings of the same line: the Agent.cmd contract `AGENT-CLI status=needs-login run='codex login --device-auth'` (the model is the first word of the run
+    // command) and the short `AGENT-CLI <model> needs-login ...`.
+    private val LINE = Regex("""(?m)^[ \t]*AGENT-CLI[ \t]+(status=needs-login|\S+[ \t]+needs-login)\b([^\r\n]*)$""")
+    private val RUN = Regex("""\brun=(?:'([^']*)'|"([^"]*)"|(\S+))""")
     private val URLISH = Regex("""https?://\S+""")
 
     data class Login(val model: String)
 
-    fun scan(text: String): List<Login> = LINE.findAll(text).map { Login(it.groupValues[1].take(40)) }.distinct().toList()
+    private fun modelOf(kind: String, rest: String): String {
+        if (!kind.startsWith("status=")) return kind.substringBefore(' ').substringBefore('\t').take(40)
+        val run = RUN.find(rest)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] }.ifEmpty { it.groupValues[3] } }.orEmpty()
+        return run.trim().substringBefore(' ').substringAfterLast('/').substringAfterLast('\\').removeSuffix(".cmd").removeSuffix(".exe").lowercase().take(40).ifEmpty { "agent-cli" }
+    }
+
+    fun scan(text: String): List<Login> = LINE.findAll(text).map { Login(modelOf(it.groupValues[1], it.groupValues[2])) }.distinct().toList()
 
     /** What the caller is told: who needs a login and which road carries the code. Never the code, never the login address. */
     fun noticeText(l: Login): String =
         "AGENT-CLI ${l.model} needs a login. The one-time code is not shown here: start code_wait for the service the login page names; the code is delivered to that waiting flow only."
 
-    /** The text with every one-time code (and login address) on needs-login lines masked. */
+    /** The text with every one-time code (and login address) on needs-login lines masked; the line's own words (the run command) stay. */
     fun redact(text: String): String = LINE.replace(text) { m ->
         val rest = URLISH.replace(m.groupValues[2], "[login-url]") // the address first: it may carry digits that look like a code
         val masked = PendingCodeFlows.extractCode(rest)?.let { c -> rest.replace(c, PendingCodeFlows.redacted(c)) } ?: rest
-        "AGENT-CLI ${m.groupValues[1]} needs-login$masked"
+        "AGENT-CLI ${m.groupValues[1]}$masked"
     }
 
     /** A tool result with its text parts redacted; the same object when nothing needed it. */
