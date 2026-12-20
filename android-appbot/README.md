@@ -501,3 +501,10 @@ server over real HTTP; its stdout is shown in the CI log.
 Android-only verbs answered from a fixture tree). The `jvm-host-gate` CI job runs `scripts/gate-proof.py` against it, the same script the emulator job runs
 against the phone: the on-load and intent locks, then the six-call replay (`RESULT 6/6 replay`). The emulator job needs it, so a gate regression fails in
 about a minute instead of after the emulator boots.
+
+## Empty reads say why
+
+`a11y_snapshot`, `a11y_tree` and `a11y_inspect` used to return an empty list for a window that draws its own pixels (a game, a video, a canvas), which looked like a
+broken tool. They now add `reason` (`<code>: <what it means and what to do>`): `no_child_nodes` (the window exposes no nodes below its root), `no_visible_nodes` (nodes
+exist but none is visible to the user) or `no_labelled_nodes` (visible nodes, none with text, a description or an action). The emulator job proves it on a debug
+fixture window that draws pixels only (`DebugCanvasFixtureActivity`).
