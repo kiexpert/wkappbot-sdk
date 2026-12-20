@@ -1631,7 +1631,16 @@ check_update_stays_background() {
   return 0
 }
 mcp_tool wkappbot_cli '{"args":["apk-update","status"]}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["mcpInstallEnabled"] is True'
-mcp_tool wkappbot_cli '{"args":["apk-update","check"]}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+# Keep the complete envelope here so a refused CLI call isn't misdiagnosed as a JSON parse error.
+# Do not print the response body or retry: the update must accept the first check.
+UPDATE_CHECK_RPC='{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"wkappbot_cli","arguments":{"args":["apk-update","check"]}}}'
+if UPDATE_CHECK_REPLY="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$UPDATE_CHECK_RPC" "$URL")"; then
+  printf '%s' "$UPDATE_CHECK_REPLY" | python3 .github/workflows/scripts/android-appbot-update-result.py
+else
+  rc=$?
+  echo "FAIL: Android emulator APK update check: HTTP transport failed (curl exit $rc)"
+  exit "$rc"
+fi
 check_update_stays_background
 for i in $(seq 1 15); do
   STATE="$(mcp_tool apk_update_status '{}')"
