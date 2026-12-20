@@ -504,9 +504,11 @@ class MainActivity : ComponentActivity() {
                 .putExtra(":settings:show_fragment_args", highlight),
             Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
         )
-        for (intent in rungs) {
+        for ((index, intent) in rungs.withIndex()) {
             try {
                 startActivity(intent)
+                // which rung opened (1 = AppBot's own details page, 2 = the list with AppBot highlighted, 3 = the plain list): one line, no personal data
+                android.util.Log.i("AppBot", "accessibility settings opened via rung ${index + 1} of ${rungs.size}")
                 return
             } catch (_: Exception) {
                 // try the next rung
