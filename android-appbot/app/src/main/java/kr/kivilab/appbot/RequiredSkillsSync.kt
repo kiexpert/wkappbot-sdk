@@ -23,19 +23,24 @@ object RequiredSkillsSync {
     private val running = AtomicBoolean(false)
     @Volatile private var lastStartMs = 0L
     @Volatile private var app: Context? = null
+    /** False in a debug build without `files/required-skills-enforce`: such a build neither loads nor fetches the list (CI emulator proofs run against the live Worker and must not be gated by it). */
+    @Volatile private var enforcing = false
     private val client by lazy { OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(8, TimeUnit.SECONDS).build() }
 
     fun start(ctx: Context) {
         val c = ctx.applicationContext ?: ctx
         app = c
         val gate = ClientSessions.gate
-        gate.listRequired = !BuildConfig.DEBUG || File(c.filesDir, ENFORCE_FILE).exists()
+        enforcing = !BuildConfig.DEBUG || File(c.filesDir, ENFORCE_FILE).exists()
+        gate.listRequired = enforcing
+        if (!enforcing) return
         gate.onListMissing = { refreshAsync() }
         load(c)
         refreshAsync()
     }
 
     fun load(ctx: Context) {
+        if (!enforcing) return
         val text = runCatching { File(ctx.filesDir, FILE).takeIf { it.isFile && it.length() < MAX }?.readText() }.getOrNull() ?: return
         RequiredSkills.parse(text)?.let { ClientSessions.gate.setRequired(it) }
     }
@@ -43,6 +48,7 @@ object RequiredSkillsSync {
     /** Fetches the list in the background (one at a time, at most once per 2 s). */
     fun refreshAsync(@Suppress("UNUSED_PARAMETER") ctx: Context? = null, @Suppress("UNUSED_PARAMETER") unused: OkHttpClient? = null) {
         val c = app ?: return
+        if (!enforcing) return
         val now = System.currentTimeMillis()
         if (now - lastStartMs < MIN_GAP_MS || !running.compareAndSet(false, true)) return
         lastStartMs = now
