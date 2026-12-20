@@ -23,9 +23,10 @@ jobs:
         run: |
           set -eu
           node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
-          for t in gateway skills seat relay-oauth auth-vault auth-vault-integration devices required-skills; do
+          for t in gateway skills seat relay-oauth auth-vault auth-vault-integration devices owner-probe required-skills; do
             node --experimental-default-type=module "android-appbot/cloudflare-gateway/test/$t-test.mjs" | tee "$t.log"
           done
           grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log
+          grep -q "^GATEWAY OWNER-PROBE RESULT 3/3" owner-probe.log
           grep -q "^GATEWAY REQUIRED RESULT 6/6" required-skills.log
-          echo "PASS: all 8 gateway suites, GATEWAY DEVICES RESULT 9/9, GATEWAY REQUIRED RESULT 6/6"
+          echo "PASS: all 9 gateway suites, GATEWAY DEVICES 9/9, OWNER-PROBE 3/3, REQUIRED 6/6"
