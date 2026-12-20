@@ -30,6 +30,7 @@ class AiLifecycleTest {
         val next = AiLifecycle(fresh, store, "1.0.2", { it in live }, sleep = { now += it })
         assertEquals(2, next.onStarted())
         assertNull(store.v)                                                  // the list is cleared
+        fresh.seen(a, "a")                                                   // the AI's next call re-creates its pairing seat (observe), then it subscribes again
         assertEquals("AppBot back online 1.0.2, register again with ai_recv", fresh.receive(a).single().text)
         assertEquals(0, next.onStarted())                                    // one notice only
     }
@@ -40,6 +41,7 @@ class AiLifecycleTest {
         live.remove(revoked)
         val fresh = AiMailbox { now }
         assertEquals(1, AiLifecycle(fresh, store, "1.0.2", { it in live }).onStarted())
+        fresh.seen(revoked, "r"); fresh.seen(a, "a")
         assertTrue(fresh.receive(revoked).isEmpty())
         assertEquals(1, fresh.receive(a).size)
     }
