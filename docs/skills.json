@@ -5237,6 +5237,24 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Dispatch%20omega-locked%20CLI%20target%20scoping&label=daily"
   },
   {
+    "id": "dot-app-reflection",
+    "title": "Dot App Reflection",
+    "desc": "Task-scoped reflection for ChatGPT Dot work with AppBot. Separate external skill guidance, review, on-load, and actual results.",
+    "tags": [
+      "dot",
+      "reflection",
+      "appbot",
+      "guard",
+      "verification"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run dot-app-reflection",
+    "status": "public",
+    "sourcePath": "skills/wkappbot-workflow/dot-app-reflection.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-workflow/dot-app-reflection.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Dot%20App%20Reflection&label=daily"
+  },
+  {
     "id": "ev-draft-2056315",
     "title": "Draft Test ev-draft-2056315",
     "desc": "draft persistence evidence",
