@@ -23,7 +23,12 @@ def call(name, args):
 
 
 def content(result):
-    return json.loads(result["content"][0]["text"])
+    text = result["content"][0]["text"]
+    try:
+        return json.loads(text)
+    except ValueError:
+        # say WHAT the tool answered instead of JSON (the bare JSONDecodeError hid it in the red runs 50552419900 and D2 job 156153365310)
+        raise ValueError("plain text answer: " + text[:200].replace("\n", " | "))
 
 
 def find(desc):

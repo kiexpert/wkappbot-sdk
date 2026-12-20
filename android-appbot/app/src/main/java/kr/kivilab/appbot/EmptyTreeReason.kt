@@ -23,11 +23,11 @@ object EmptyTreeReason {
 
     private fun text(code: String) = when (code) {
         NO_CHILD_NODES -> "the window exposes no accessibility nodes below its root: the app draws its own pixels (a game, a video, a canvas, or a view with accessibility off). " +
-            "Read it with a11y_screenshot and act with a11y_tap at coordinates; text drawn into pixels cannot be read from the tree."
+            "Read its text with a11y_ocr (on-device OCR: lines with the x,y to tap) or look at a11y_screenshot, and act with a11y_tap at coordinates; text drawn into pixels cannot be read from the tree."
         NO_VISIBLE_NODES -> "the window has nodes but none is visible to the user (covered, animating or an overlay in the way). " +
-            "Wait a moment and read again, or look at a11y_screenshot."
+            "Wait a moment and read again, or look at a11y_screenshot (a11y_ocr reads the text in it)."
         else -> "the window has visible nodes but none carries text, a description or an action (an icon-only or custom-drawn screen). " +
-            "Use a11y_screenshot to see it and a11y_tap at coordinates."
+            "Use a11y_ocr to read its text, or a11y_screenshot to see it, and a11y_tap at coordinates."
     }
 
     /** The `reason` field value: `<code>: <what it means and what to do>`, the same shape as a11y_history's reasons. */
