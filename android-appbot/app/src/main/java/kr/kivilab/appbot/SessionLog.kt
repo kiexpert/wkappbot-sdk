@@ -40,8 +40,6 @@ object CallerResolver {
         }
         return null
     }
-    fun packageFor(ctx: android.content.Context, uid: Int): String? =
-        runCatching { ctx.packageManager.getPackagesForUid(uid)?.firstOrNull() ?: ctx.packageManager.getNameForUid(uid) }.getOrNull()
 }
 
 /**
@@ -251,14 +249,5 @@ object SessionTools {
         if (offset + buf.size < bytes) { val nl = buf.lastIndexOf('\n'.code.toByte()); if (nl >= 0) end = nl + 1 else return JSONObject().put("ok", false).put("error", "line_too_long").put("message", "raise maxBytes") }
         val next = offset + end
         return JSONObject().put("ok", true).put("text", String(buf, 0, end, Charsets.UTF_8)).put("nextOffset", next).put("done", next >= bytes)
-    }
-}
-
-/** The app-wide session log under files/sessions. */
-object SessionLogs {
-    @Volatile private var log: SessionLog? = null
-    fun root(ctx: android.content.Context): File = File(ctx.filesDir, "sessions")
-    fun get(ctx: android.content.Context): SessionLog = log ?: synchronized(this) {
-        log ?: SessionLog(root(ctx), BuildConfig.VERSION_NAME).also { log = it }
     }
 }

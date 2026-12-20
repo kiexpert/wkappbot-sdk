@@ -86,7 +86,7 @@ class MainActivity : ComponentActivity() {
     private var updateInstallPhase by mutableStateOf(UpdateManager.InstallPhase.IDLE)
     private var updateDownloadPercent by mutableStateOf(0)
     private var mcpInstallEnabled by mutableStateOf(false)
-    private var tokens by mutableStateOf<List<ClientSessions.TokenEntry>>(emptyList())
+    private var tokens by mutableStateOf<List<ClientRegistry.TokenEntry>>(emptyList())
     private var sessions by mutableStateOf<List<SessionUi>>(emptyList())
     private var eyeOverlayRunning by mutableStateOf(false)
     private var skipAdEnabled by mutableStateOf(false)

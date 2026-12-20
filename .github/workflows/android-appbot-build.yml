@@ -843,7 +843,9 @@ jobs:
           URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/gate-proof.py | tee proof.log
           grep -q "^PASS: on-load lock and intent lock refuse" proof.log
           grep -q "^RESULT 6/6 replay" proof.log
-          ! grep -q "^FAIL" proof.log
+          URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-sessions-proof.py | tee sessions.log
+          grep -q "^HOST SESSIONS RESULT 8/8" sessions.log
+          ! grep -q "^FAIL" proof.log sessions.log
           echo "PASS: JVM host gate proof $(grep -c '^PASS' proof.log) PASS lines, RESULT 6/6 replay"
 
   emulator-mcp:
