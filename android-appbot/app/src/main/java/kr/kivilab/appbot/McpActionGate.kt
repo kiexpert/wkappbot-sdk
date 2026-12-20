@@ -2,6 +2,8 @@ package kr.kivilab.appbot
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -179,8 +181,50 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         /** Word count of a `skill search ...` command, or null when argv is not a skill search. */
         fun skillSearchWords(argv: List<String>): Int? {
             if (argv.size < 2 || argv[0] != "skill" || argv[1] != "search") return null
-            return argv.drop(2).flatMap { it.trim().split(Regex("\\s+")) }.count { it.isNotEmpty() && !it.startsWith("--") }
+            val query = ArrayList<String>()
+            var i = 2
+            while (i < argv.size) {
+                val term = argv[i++]
+                if (term.equals("--keep", ignoreCase = true) && i < argv.size) i++
+                else query.add(term)
+            }
+            val terms = query.flatMap { it.split(QUERY_SPACE) }
+                .filter { it.isNotEmpty() && !it.startsWith("--") }
+            val assigned = terms.filter { '=' in it }
+            val canonical = assigned.any { term -> term.count { it == '=' } >= 2 } ||
+                (assigned.size >= 2 && assigned.any { !ORDINARY_ASSIGNMENT.matches(it) })
+            if (!canonical) return terms.size
+            val token = terms.singleOrNull()?.takeIf { it.length <= 4096 } ?: return 0
+            val chains = token.split('=')
+            if (chains.size != 4) return 0
+            val parts = chains.map { it.split('-') }
+            if (parts.withIndex().any { (i, chain) ->
+                val valid = if (i == 3) ENGLISH_KEYWORD else INTENT_PART
+                chain.any { !valid.matches(it) }
+            } || chains.take(3).any { !LETTER.containsMatchIn(it) }) return 0
+            val meaning = chains.take(3).map { chain -> INTENT_TERM.findAll(
+                Normalizer.normalize(chain, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+            ).joinToString("-") { it.value } }
+            if (meaning.distinct().size != 3) return 0
+            return parts[0].asSequence().flatMap { part ->
+                val normalized = Normalizer.normalize(part, Normalizer.Form.NFKC).lowercase(Locale.ROOT)
+                INTENT_TERM.findAll(normalized).map { it.value }
+            }.filter { word ->
+                word.codePointCount(0, word.length) >= 2 && LETTER.containsMatchIn(word) &&
+                    !ONLY_JAMO.matches(word) && word !in INTENT_FILLER
+            }.distinct().take(64).count()
         }
+
+        // Keep canonical full-chain validation in sync with the gateway parser in skills.js.
+        private val INTENT_FILLER = ("a an the and or of to for in on it is are i me my you your uh um well okay ok " +
+            "그냥 근데 그러니까 음 어 아 그 저 이 네 예 좀 나 너 나의 니가 내가 주인님").split(' ').toSet()
+        private val QUERY_SPACE = Regex("[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
+        private val INTENT_PART = Regex("""[\p{L}\p{M}\p{N}\p{P}\p{S}]+""")
+        private val INTENT_TERM = Regex("""[\p{L}\p{M}\p{N}]+""")
+        private val LETTER = Regex("""\p{L}""")
+        private val ONLY_JAMO = Regex("[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\ud7b0-\ud7ff]+")
+        private val ORDINARY_ASSIGNMENT = Regex("[A-Za-z_][A-Za-z0-9_.-]*=[^=]+")
+        private val ENGLISH_KEYWORD = Regex("(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]+")
 
         fun isReadOnly(tool: String, argv: List<String>): Boolean =
             tool in READ_ONLY_TOOLS || (tool == "wkappbot_cli" && argv.size >= 2 && argv[0] == "skill" && argv[1] in setOf("read", "search", "list"))

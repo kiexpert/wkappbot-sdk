@@ -305,10 +305,12 @@ object A11yLlmTools {
         else text.contains(q, true) || desc.contains(q, true) || id.contains(q, true)
     }
 
-    private fun findMatches(root: AccessibilityNodeInfo, q: String, exact: Boolean, limit: Int): List<Pair<String, AccessibilityNodeInfo>> {
+    private fun findMatches(root: AccessibilityNodeInfo, q: String, exact: Boolean, limit: Int, confineToRoot: Boolean = false): List<Pair<String, AccessibilityNodeInfo>> {
         val out = ArrayList<Pair<String, AccessibilityNodeInfo>>()
         walk(root, 2500) { ref, n ->
-            if (n.isVisibleToUser && matches(n, q, exact)) out.add(ref to n)
+            val belongsToRoot = !confineToRoot || (n.windowId == root.windowId &&
+                n.packageName?.toString() == root.packageName?.toString() && !n.isPassword)
+            if (belongsToRoot && n.isVisibleToUser && matches(n, q, exact)) out.add(ref to n)
             out.size < limit
         }
         return out
@@ -926,10 +928,25 @@ object A11yLlmTools {
     }
 
     private fun find(svc: AppBotA11yService, a: JSONObject): JSONObject {
-        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId"))
-            ?: return err("no_window", "No readable window for that package or windowId.")
+        val pkg = argStr(a, "package")
+        val win = argInt(a, "windowId")
+        val display = argInt(a, "displayId")
         val q = a.optString("query", "")
-        val list = findMatches(root, q, a.optBoolean("exact", false), 50)
+        val exact = a.optBoolean("exact", false)
+        val primary = resolveRoot(svc, pkg, win, display)
+        val result = if (exact && q.isNotBlank() && pkg != null && win == null) {
+            val exposed = (if (display == null) svc.allWindows() else svc.windowsOfDisplay(display))
+                .asSequence()
+                .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+                .mapNotNull { it.root }
+            ExactVisibleWindowSearch.find(primary, exposed, pkg,
+                { it.packageName?.toString() }, { it.windowId }) { root ->
+                findMatches(root, q, exact = true, limit = 50, confineToRoot = true)
+            }
+        } else {
+            primary?.let { ExactVisibleWindowSearch.Result(it, findMatches(it, q, exact, 50, confineToRoot = exact)) }
+        } ?: return err("no_window", "No readable window for that package or windowId.")
+        val (root, list) = result
         val arr = JSONArray()
         for ((ref, n) in list) {
             arr.put(JSONObject().put("ref", ref).put("line", compactLine(ref, n) ?: JSONObject.NULL))

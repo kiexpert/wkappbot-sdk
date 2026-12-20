@@ -1,5 +1,6 @@
 // R1 gateway half: one versioned required-skill list, and receipts for skill calls the gateway answers itself.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import gateway from "../src/index.js";
 import { requiredList, resetRequiredCache, receiptFrame } from "../src/required-skills.js";
 import { skillReceiptTarget, resetSkillCache } from "../src/skills.js";
@@ -58,6 +59,28 @@ await test("skill search sends a search receipt with the word count; --flags do 
   sent.length = 0;
   await mcp(cli("skill search on load briefing --json"));
   assert.deepEqual(sent, [{ type: "gate_receipt", session: SESSION, kind: "search", words: 3 }]);
+});
+const parity = readFileSync(new URL("../../app/src/test/resources/intent-search-parity.tsv", import.meta.url), "utf8")
+  .trimEnd().split("\n").map(line => line.split("\t"));
+await test("canonical four-chain counting matches shared Android fixtures", () => {
+  for (const [expected, query] of parity) {
+    assert.deepEqual(skillReceiptTarget(cli(["skill", "search", query])), { kind: "search", words: Number(expected) }, query);
+  }
+});
+await test("one unmodified four-chain query sends a valid count only to its authenticated session", async () => {
+  sent.length = 0;
+  const [expected, token] = parity[0];
+  const result = await mcp(cli(["skill", "search", token]));
+  assert.equal((await result.json()).result.isError, false);
+  assert.deepEqual(sent, [{ type: "gate_receipt", session: SESSION, kind: "search", words: Number(expected) }]);
+  sent.length = 0;
+  const rendered = await mcp(cli(["skill", "search", token, "--keep", "layout"]));
+  assert.equal((await rendered.json()).result.isError, false);
+  assert.deepEqual(sent, [{ type: "gate_receipt", session: SESSION, kind: "search", words: Number(expected) }]);
+  sent.length = 0;
+  assert.deepEqual(skillReceiptTarget(cli(["skill", "search", "open", "settings", "--keep", "layout"])), { kind: "search", words: 2 });
+  await mcp(cli(["skill", "search", token]), "not-a-session");
+  assert.deepEqual(sent, []);
 });
 await test("no receipt for: a failed read, a non-required skill, a call without a session, skill list, or a phone-routed call", async () => {
   sent.length = 0;
