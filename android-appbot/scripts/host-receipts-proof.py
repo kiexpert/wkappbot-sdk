@@ -48,13 +48,13 @@ def check(label, good):
 def required(version): return req("/admin/required", {"version": version, "skills": [{"id": "on-load", "hash": HASH}]})[2]
 def receipt(sid, **kw): return req("/admin/receipt", {"type": "gate_receipt", "session": sid, "list_version": "v-proof-1", **kw})[2]["applied"]
 def refused_by_skills(sid):
-    t = text(call(sid, "ai_recv", {"timeoutMs": 0}))
+    t = text(call(sid, "wkappbot_cli", {"args": ["ai", "recv"]}))
     return t if t.startswith("REFUSED[skills-lock]") else None
 
 
 check("the host accepts a required list (the Worker's GET /skills/required body)", required("v-proof-1") == {"applied": True, "version": "v-proof-1"})
 A, B = init("receipts-a"), init("receipts-b")
-for s in (A, B): call(s, "a11y_windows", {})  # the first action of a session is refused once while the on-load briefing is served
+for s in (A, B): call(s, "wkappbot_cli", {"args": ["ai", "recv"]})  # the first action of a session is refused once while the on-load briefing is served
 
 r = refused_by_skills(A)
 check("session A subscribing is refused by the skills lock naming the missing id and the list version", r and "on-load" in r and "v-proof-1" in r)
