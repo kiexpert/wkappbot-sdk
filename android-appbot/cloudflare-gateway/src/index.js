@@ -1,7 +1,8 @@
 
 import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-vault.js";
 import { summarizePortalTree, portalAddressTarget } from "./portal-summary.js";
-import { skillsHttp, interceptMcpSkill } from "./skills.js";
+import { skillsHttp, interceptMcpSkill, skillReceiptTarget } from "./skills.js";
+import { requiredHttp, receiptFrame } from "./required-skills.js";
 import { handleSeatToken, seatGate } from "./seat.js";
 import { issuePairingCode, enrollDevice, deviceKeyValid, deviceRecords, DEVICE_ID } from "./devices.js";
 import { relayHandle, relayMetadata, relayPhoneToken, revokeGrant, isRelayClient, isClaudeCallback } from "./relay-oauth.js";
@@ -196,7 +197,19 @@ async function bridgeRequest(request, env, url) {
   }
   if (url.pathname === "/mcp" && request.method === "POST" && auth) {
     const local = await interceptMcpSkill(body, env);
-    if (local) return local;
+    if (local) {
+      // The gateway answered a skill command itself: tell the phone's gate, or its on-load/skills lock never learns the session read it.
+      const session = request.headers.get("mcp-session-id") || "";
+      const target = skillReceiptTarget(body);
+      if (target && local.ok && /^[0-9a-f]{32}$/.test(session)) {
+        const answered = await local.clone().json().catch(() => null);
+        if (answered?.result && !answered.result.isError) {
+          const frame = await receiptFrame(env, session, target);
+          if (frame) await stub.fetch("https://device.internal/receipt", { method: "POST", body: JSON.stringify(frame) }).catch(() => {});
+        }
+      }
+      return local;
+    }
   }
   const headers = {};
   for (const name of ["authorization", "content-type", "accept",
@@ -310,6 +323,15 @@ export class DeviceConnection {
       else if (op === "delete") await this.ctx.storage.delete(k);
       else if (op !== "get") return new Response("Bad op", { status: 400 });
       return Response.json({ value: op === "get" ? (await this.ctx.storage.get(k)) ?? null : null }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (path === "/receipt" && request.method === "POST") {
+      // Gate receipt for a skill call the gateway answered: pushed over the device bridge only, never stored or relayed anywhere else.
+      const socket = this.onlineSocket();
+      if (!socket) return Response.json({ sent: false });
+      const text = await request.text();
+      if (text.length > 1024) return new Response("Too large", { status: 413 });
+      try { socket.send(text); } catch { return Response.json({ sent: false }); }
+      return Response.json({ sent: true });
     }
     if (path === "/status")
       return Response.json({ online: !!this.onlineSocket() });
@@ -683,6 +705,7 @@ export default {
     }
     // Public read-only skills endpoint: works with the phone offline, no credentials.
     if (url.pathname === "/skills/mcp") return skillsHttp(request, env);
+    if (url.pathname === "/skills/required") return requiredHttp(request, env);
     if (url.pathname === "/health" && request.method === "GET") {
       const online = bridgeConfigured ? await getDeviceStub(env).fetch("https://device.internal/status").then(r => r.json()).catch(() => ({ online: false })) : { online: false };
       return Response.json({ gateway: true, configured: bridgeConfigured || !!upstream,

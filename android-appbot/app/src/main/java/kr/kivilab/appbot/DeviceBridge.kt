@@ -112,6 +112,7 @@ object DeviceBridge {
                 return@thread
             }
             var delayMs = 1_000L
+            RequiredSkillsSync.load(app)
             while (enabled && serial == generation) {
                 val disconnected = CountDownLatch(1)
                 val request = Request.Builder().url(ENDPOINT)
@@ -121,6 +122,7 @@ object DeviceBridge {
                     override fun onOpen(webSocket: WebSocket, response: Response) {
                         if (enabled && serial == generation) {
                             currentSocket = webSocket
+                            RequiredSkillsSync.refreshAsync(app, client)
                             state = "CONNECTED"
                             lastError = null
                             delayMs = 1_000L
@@ -128,6 +130,14 @@ object DeviceBridge {
                     }
                     override fun onMessage(webSocket: WebSocket, text: String) {
                         if (!enabled || serial != generation || text.length > MAX_BODY * 2) return
+                        // a receipt for a skill command the gateway answered itself: one small frame, no reply (GateReceipts)
+                        if (text.length < 2048 && text.startsWith("{\"type\":\"gate_receipt\"")) {
+                            val frame = runCatching { JSONObject(text) }.getOrNull() ?: return
+                            val gate = ClientSessions.gate
+                            if (!GateReceipts.apply(gate, frame) && frame.optString("kind") == "read" &&
+                                frame.optString("list_version") != gate.requiredVersion()) RequiredSkillsSync.refreshAsync(app, client)
+                            return
+                        }
                         if (concurrent.incrementAndGet() > 16) {
                             concurrent.decrementAndGet()
                             return
