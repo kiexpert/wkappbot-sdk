@@ -1626,7 +1626,9 @@ tap_scroll_resid "settings_mcp_update_switch" && ENABLED=1
 
 adb shell input keyevent KEYCODE_HOME
 update_foreground() {
-  adb shell dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([^}]*\)}.*/\1/p'
+  # dumpsys prints one mCurrentFocus line per display that has a focus; compare the first (the default display) only: a second line appearing
+  # mid-check made the old comparison fail on two identical launcher windows (red run on PR 1063, job 156128282703)
+  adb shell dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([^}]*\)}.*/\1/p' | head -n 1
 }
 UPDATE_FOREGROUND=""
 for i in $(seq 1 10); do
