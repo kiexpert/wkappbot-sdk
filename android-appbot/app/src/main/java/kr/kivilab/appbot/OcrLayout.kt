@@ -9,7 +9,7 @@ import org.json.JSONObject
  */
 object OcrLayout {
     /** The recogniser behind the lines. Stated in every answer: the text came from pixels by a model, not from the app's accessibility tree. */
-    const val VIA = "mlkit-text-recognition (bundled model, on-device, offline; the screenshot and the text never leave the phone)"
+    const val VIA = "mlkit-text-recognition (bundled model, on-device, offline; the screenshot is never sent, the text goes only to the caller)"
     const val MAX_LINES = 300
 
     class Line(val text: String, val left: Int, val top: Int, val right: Int, val bottom: Int) {

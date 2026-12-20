@@ -66,7 +66,7 @@ object A11yLlmTools {
             JSONObject().put("maxEdge", i("Long edge in pixels, 64..1280, default 1280"))
                 .put("displayId", i("Display to capture (default 0, the phone screen; DeX/external displays have other ids)"))
                 .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows); its display is used"))),
-        Triple("a11y_ocr", "Read the text drawn on the screen (or one window) with the on-device OCR: for windows that draw their own pixels (games, video, canvas) and expose no accessibility nodes. Returns lines with the text, the screen centre x,y to pass to a11y_tap and the box; the answer carries a `via` field naming the recogniser. Runs offline on the phone: the screenshot and the text never leave it. Android 11+.",
+        Triple("a11y_ocr", "Read the text drawn on the screen (or one window) with the on-device OCR: for windows that draw their own pixels (games, video, canvas) and expose no accessibility nodes. Returns lines with the text, the screen centre x,y to pass to a11y_tap and the box; the answer carries a `via` field naming the recogniser. Runs offline on the phone: the screenshot is processed there and never sent; the recognised text is returned only to the client that called this tool, and nothing is stored. Android 11+.",
             JSONObject().put("lang", s("korean (default; reads Korean and Latin) | latin"))
                 .put("displayId", i("Display to capture (default 0)"))
                 .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows)"))),

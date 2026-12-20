@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
 /**
  * a11y_ocr: the rung below the accessibility tree. A window that draws its own pixels (a game, a video, a canvas) has no nodes to read, so the screen is
  * captured and its text recognised with ML Kit's bundled models. Everything runs on the phone: the models ship inside the APK (no download, no Play
- * Services dependency for the model), and neither the screenshot nor the recognised text is stored or sent anywhere by this tool.
+ * Services dependency for the model), and the screenshot is never sent anywhere or stored; the recognised text is returned only to the client that called the tool (which may be a remote AI through the gateway) and is not stored.
  */
 object A11yOcr {
     /** Longest edge handed to the recogniser: sharper than a11y_screenshot's 1280 (small text), bounded so a big display does not exhaust memory. */
