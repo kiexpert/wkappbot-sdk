@@ -435,7 +435,8 @@ object A11yLlmTools {
         val tree = jsonNode("0", root, 0, left)
         val out = JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
             .put("nodes", max - left[0]).put("truncated", left[0] <= 0).put("tree", tree)
-        if (max - left[0] <= 1) EmptyTreeReason.of(countFacts(root))?.let { out.put("reason", EmptyTreeReason.reason(it)) }
+        // a tree with nothing usable in it (root only, nothing visible, nothing labelled) says why, like the empty snapshot does
+        EmptyTreeReason.of(countFacts(root))?.let { out.put("reason", EmptyTreeReason.reason(it)) }
         return out
     }
 

@@ -2702,8 +2702,9 @@ print("PASS: an empty window read says why: reason=" + code)' || { echo "FAIL: t
 mcp_tool a11y_tree "{\"package\":\"$PKG\"}" | python3 -c '
 import json,sys
 d=json.load(sys.stdin)
-assert d["ok"] and d["nodes"]<=1 and d.get("reason","").startswith("no_"), d
-print("PASS: the full tree of the same window carries the reason too (nodes=%d)" % d["nodes"])' || { echo "FAIL: a11y_tree of the pixels-only window has no reason"; exit 1; }
+snap=json.load(open("/tmp/canvas-snapshot.json"))
+assert d["ok"] and d.get("reason","").split(":")[0]==snap["reason"].split(":")[0], (d.get("reason"), snap["reason"])
+print("PASS: the full tree of the same window carries the same reason code (nodes=%d)" % d["nodes"])' || { echo "FAIL: a11y_tree of the pixels-only window has no reason"; exit 1; }
 # clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
 # field B, cut empties A; the password input answers whatever Android does
 adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null
