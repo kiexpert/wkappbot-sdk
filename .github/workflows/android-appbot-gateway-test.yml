@@ -1,0 +1,30 @@
+# Test-only run of the AppBot Cloudflare gateway's node suites on every pull request that touches it. The deploy workflow (android-appbot-cloudflare.yml)
+# runs the same suites but only on pushes to main, where it also deploys the Worker; this one never deploys and needs no secrets.
+name: AppBot gateway tests
+on:
+  pull_request:
+    paths: ['android-appbot/cloudflare-gateway/**', '.github/workflows/android-appbot-gateway-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gateway-tests:
+    name: Gateway node suites (no deploy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Refresh bundled skill index
+        run: node android-appbot/cloudflare-gateway/build-skills-index.mjs
+      - name: Run every gateway suite
+        run: |
+          set -eu
+          node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
+          for t in gateway skills seat relay-oauth auth-vault auth-vault-integration devices; do
+            node --experimental-default-type=module "android-appbot/cloudflare-gateway/test/$t-test.mjs" | tee "$t.log"
+          done
+          grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log
+          echo "PASS: all 7 gateway suites, GATEWAY DEVICES RESULT 9/9"

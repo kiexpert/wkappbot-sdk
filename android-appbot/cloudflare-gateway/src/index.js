@@ -3,6 +3,7 @@ import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-va
 import { summarizePortalTree, portalAddressTarget } from "./portal-summary.js";
 import { skillsHttp, interceptMcpSkill } from "./skills.js";
 import { handleSeatToken, seatGate } from "./seat.js";
+import { issuePairingCode, enrollDevice, deviceKeyValid, deviceRecords, DEVICE_ID } from "./devices.js";
 import { relayHandle, relayMetadata, relayPhoneToken, revokeGrant, isRelayClient, isClaudeCallback } from "./relay-oauth.js";
 
 // Private bidirectional phone connection. The Android owner generates a random
@@ -64,12 +65,86 @@ function relayStore(stub) {
     delete: async key => { await call({ op: "delete", key }); }
   };
 }
+// Another enrolled device (not the phone) lives in its own Durable Object, addressed by its device id.
+function otherDeviceStub(env, id) {
+  return env.DEVICE.get(env.DEVICE.idFromName("device-" + id));
+}
+const noStore = { "Cache-Control": "no-store" };
+
+// Does the phone accept this bearer? (the same probe the relay OAuth uses)
+async function phoneAcceptsBearer(stub, token) {
+  const probe = await stub.fetch("https://device.internal/forward", { method: "POST",
+    headers: { "content-type": "application/json" }, body: JSON.stringify({ method: "POST", path: "/mcp",
+      headers: { authorization: "Bearer " + token, "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) }) });
+  return probe.status === 200;
+}
+
 async function bridgeRequest(request, env, url) {
   const stub = getDeviceStub(env);
+  const registry = relayStore(stub);
+  const phoneId = (await hexDigest(env.DEVICE_KEY)).slice(0, 24);
+  // --- more than one device behind the gateway (devices.js): the phone issues a single-use pairing code, the new device enrolls with it ---
+  if (url.pathname === "/device/pair/code") {
+    if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+    if (!(await deviceAuthorized(request, env))) return new Response("Device not authorized", { status: 401 });
+    let label = ""; try { label = (await request.json()).label; } catch {}
+    return Response.json(await issuePairingCode(registry, label, Date.now()), { headers: noStore });
+  }
+  if (url.pathname === "/device/enroll") {
+    if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: { Allow: "POST" } });
+    const raw = await request.text();
+    if (raw.length > 4096) return new Response("Request too large", { status: 413 });
+    let body = {}; try { body = JSON.parse(raw); } catch {}
+    const result = await enrollDevice(registry, body || {}, Date.now(), phoneId);
+    return Response.json(result.status === 200 ? { device_id: result.device_id, label: result.label } : { error: result.error },
+      { status: result.status, headers: noStore });
+  }
+  if (url.pathname === "/devices") {
+    if (request.method !== "GET") return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
+    const bearer = (request.headers.get("authorization") || "").match(/^Bearer (\S+)$/)?.[1] || "";
+    if (!bearer || !(await phoneAcceptsBearer(stub, bearer))) return new Response("", { status: 401, headers: noStore });
+    const onlineOf = async s => !!(await s.fetch("https://device.internal/status").then(r => r.json()).catch(() => ({}))).online;
+    const list = [{ device_id: phoneId, label: "phone", role: "phone", online: await onlineOf(stub) }];
+    for (const d of await deviceRecords(registry))
+      list.push({ device_id: d.id, label: d.label, role: "device", online: await onlineOf(otherDeviceStub(env, d.id)) });
+    return Response.json({ devices: list }, { headers: noStore });
+  }
+  const routed = url.pathname.match(/^\/d\/([0-9a-f]{24})\/mcp$/);
+  if (url.pathname.startsWith("/d/") && !routed) return new Response("Not found", { status: 404 });
+  if (routed && routed[1] === phoneId) {
+    url = new URL(url); url.pathname = "/mcp"; // the phone is also addressable by its own id
+  } else if (routed) {
+    if (!["POST", "GET"].includes(request.method)) return new Response("Method not allowed", { status: 405, headers: { Allow: "POST, GET" } });
+    if (!(await registry.get("dev:" + routed[1]))) return Response.json({ error: "device_unknown" }, { status: 404, headers: noStore });
+    const size = Number(request.headers.get("content-length") || 0);
+    if (size > MAX_BODY) return new Response("Request too large", { status: 413 });
+    const body = request.method === "POST" ? await request.text() : "";
+    if (enc.encode(body).length > MAX_BODY) return new Response("Request too large", { status: 413 });
+    const appAuth = request.headers.get("x-appbot-authorization") || "";
+    const auth = /^Bearer [\x21-\x7e]{16,4096}$/.test(appAuth) ? appAuth : request.headers.get("authorization");
+    const headers = {};
+    for (const name of ["authorization", "content-type", "accept", "mcp-protocol-version", "mcp-session-id"]) {
+      const value = name === "authorization" ? auth : request.headers.get(name);
+      if (value) headers[name] = value;
+    }
+    // The device validates the bearer itself (its own ClientRegistry); the gateway only routes by id and never sends it to another device.
+    return otherDeviceStub(env, routed[1]).fetch("https://device.internal/forward", { method: "POST",
+      headers: { "content-type": "application/json" }, redirect: "manual",
+      body: JSON.stringify({ method: request.method, path: "/mcp", headers, body }) });
+  }
   if (url.pathname === "/device/connect") {
     if (request.method !== "GET" ||
         request.headers.get("upgrade")?.toLowerCase() !== "websocket")
       return new Response("WebSocket upgrade required", { status: 426 });
+    const claimed = request.headers.get("x-appbot-device-id") || "";
+    if (claimed !== phoneId) {
+      // An enrolled device: its own key, its own Durable Object; never the phone's.
+      const key = request.headers.get("authorization")?.match(/^Device ([0-9a-f]{64})$/)?.[1];
+      if (!key || !DEVICE_ID.test(claimed) || !(await deviceKeyValid(registry, claimed, key)))
+        return new Response("Device not authorized", { status: 401 });
+      return otherDeviceStub(env, claimed).fetch(new Request("https://device.internal/connect", request));
+    }
     if (!(await deviceAuthorized(request, env)))
       return new Response("Device not authorized", { status: 401 });
     // Do not relay bearer credentials to the owner phone before checking
@@ -228,7 +303,7 @@ export class DeviceConnection {
     }
     if (path === "/relay-kv" && request.method === "POST") {
       const { op, key, value } = await request.json();
-      if (typeof key !== "string" || !/^(?:client|code|grant|refresh|access):[A-Za-z0-9_]{1,80}$/.test(key))
+      if (typeof key !== "string" || !/^(?:client|code|grant|refresh|access|dev|pair):[A-Za-z0-9_]{1,80}$/.test(key))
         return new Response("Bad key", { status: 400 });
       const k = "relay:" + key;
       if (op === "put") await this.ctx.storage.put(k, value);
