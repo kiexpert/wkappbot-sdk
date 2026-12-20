@@ -56,7 +56,10 @@ private class HostBackend(private val sessionsRoot: File, private val briefs: Fi
         return when (name) {
             "a11y_tree", "a11y_snapshot", "a11y_find", "a11y_windows" -> McpGateStage.textResult(FIXTURE_TREE, false)
             "core_status" -> McpGateStage.textResult("{\"ok\":true,\"fixture\":true}", false)
-            "wkappbot_cli" -> McpGateStage.textResult("{\"ok\":true,\"fixture\":true}", false)
+            "wkappbot_cli" -> if (args.optJSONArray("args")?.optString(0) == "agent-cli-fixture")
+                // a model CLI asking for a login (the one-time code and address on this line must never reach a notice or a transcript)
+                McpGateStage.textResult("AGENT-CLI codex needs-login https://example.test/device code ABCD-1234", false)
+            else McpGateStage.textResult("{\"ok\":true,\"fixture\":true}", false)
             "a11y_wait", "apk_update_check" -> {
                 // a long-running fixture verb: sleeps in small steps so a task_cancel (interrupt) stops it at once
                 val until = System.currentTimeMillis() + args.optLong("timeoutMs", 0).coerceIn(0, 20_000)

@@ -92,7 +92,7 @@ internal class AiNotificationCore(
 
     fun <T> withCaller(token: String, base: String?, task: (AiPairing) -> T): T? = resolver.withCaller(token, base, task)
 
-    fun cli(token: String, base: String?, argv: List<String>, session: String? = null): JSONObject {
+    fun cli(token: String, base: String?, argv: List<String>, session: String? = null, noticeSession: String? = null): JSONObject {
         val tool = when (argv.getOrNull(1)) {
             "list" -> LIST
             "send" -> SEND
@@ -128,7 +128,7 @@ internal class AiNotificationCore(
             keys.zip(rest).forEach { (key, value) -> args.put(key, value) }
             if (rest.size > keys.size) args.put(NAME, rest.last())
         }
-        return call(token, base, tool, args, session) ?: failure("invalid_arguments")
+        return call(token, base, tool, args, session, noticeSession) ?: failure("invalid_arguments")
     }
 
     /** The receive wait in ms, null when absent, or -1 when invalid. */
@@ -168,7 +168,8 @@ internal class AiNotificationCore(
         internal fun seatOf(session: String?, name: String?): String? = session ?: name?.let { "name:$it" }
     }
 
-    fun call(token: String, base: String?, name: String, args: JSONObject, session: String? = null): JSONObject? {
+    /** [session] is the seat key (the journal id of the verified MCP session); [noticeSession] the raw session id notices are addressed to, so ai_recv and ai_ack also see them. */
+    fun call(token: String, base: String?, name: String, args: JSONObject, session: String? = null, noticeSession: String? = null): JSONObject? {
         if (name !in names) return null
         if (withCaller(token, base) { true } != true) return pairingRequired()
         val keys = specs.first { it.first == name }.third
@@ -211,13 +212,13 @@ internal class AiNotificationCore(
             // The wait happens outside withCaller so a long poll never holds the pairing store lock.
             RECEIVE -> JSONObject().put("ok", true).put("leaseSeconds", 45)
                 .put("messages", JSONArray(mailbox.receive(callerId, seat,
-                    (callerName ?: clientOf(session))?.let { "${caller.name} · $it" }, wait ?: AiMailbox.MAX_WAIT_MS, wake).map {
+                    (callerName ?: clientOf(session))?.let { "${caller.name} · $it" }, wait ?: AiMailbox.MAX_WAIT_MS, wake, noticeSession).map {
                     JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).apply {
                         it.kind?.let { k -> put("kind", k) }
                         it.tabSlot?.let { slot -> put("event", "browser_control_returned").put("tabSlot", slot).put("trust", "data") }
                     }
                 }))
-            ACK -> result(mailbox.ack(callerId, args.getString("messageId"), seat))
+            ACK -> result(mailbox.ack(callerId, args.getString("messageId"), seat, noticeSession))
             else -> result(mailbox.status(callerId, args.getString("messageId")))
         }
     }
