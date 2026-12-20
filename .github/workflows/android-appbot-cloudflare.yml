@@ -40,7 +40,7 @@ jobs:
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/devices-test.mjs | tee devices.log
           grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/required-skills-test.mjs | tee required.log
-          grep -q "^GATEWAY REQUIRED RESULT 6/6" required.log
+          grep -q "^GATEWAY REQUIRED RESULT 9/9" required.log
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/owner-probe-test.mjs | tee owner-probe.log
           grep -q "^GATEWAY OWNER-PROBE RESULT 9/9" owner-probe.log
       - name: Resolve account if missing

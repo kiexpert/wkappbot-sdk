@@ -49,11 +49,11 @@ def list_required(on, reason=''): return req("/admin/list-required", {"on": on, 
 def required(version): return req("/admin/required", {"version": version, "skills": [{"id": "on-load", "hash": HASH}]})[2]
 def receipt(sid, **kw): return req("/admin/receipt", {"type": "gate_receipt", "session": sid, "list_version": "v-proof-1", **kw})[2]["applied"]
 def refused_by_skills(sid):
-    t = text(call(sid, "wkappbot_cli", {"args": ["ai", "recv"]}))
+    t = text(call(sid, "wkappbot_cli", {"args": ["ai", "recv", "0"]}))
     return t if t.startswith("REFUSED[skills-lock]") else None
 
 
-CLI_RECV = {"args": ["ai", "recv"]}
+CLI_RECV = {"args": ["ai", "recv", "0"]}
 def notice(sid):
     t = text(call(sid, "wkappbot_cli", CLI_RECV))
     return t if t.startswith("REFUSED[skills-lock]") else None
@@ -61,25 +61,43 @@ def notice(sid):
 # 1. the phone's release behaviour: a list is mandatory, and the last fetch failed
 list_required(True, "fetch failed: HTTP 503")
 A, B = init("receipts-a"), init("receipts-b")
-for s in (A, B): call(s, "wkappbot_cli", CLI_RECV)  # the first action of a session is refused once while the on-load briefing is served
 
 r = notice(A)
 check("(a) no list received: a non-read-only call is refused PLAINLY: required skill list not received (reason), retrying on next call", r and "required skill list not received" in r and "HTTP 503" in r and "retrying on next call" in r)
-check("(c) read-only tools stay open while the lock is closed (a11y_windows, the ai_recv tool)",
-      not text(call(A, "a11y_windows", {})).startswith("REFUSED") and not text(call(A, "ai_recv", {"timeoutMs": 0})).startswith("REFUSED"))
+check("(c) ordinary reads and receive are blocked; only skill bootstrap stays open",
+      text(call(A, "a11y_windows", {})).startswith("REFUSED[skills-lock]") and
+      text(call(A, "ai_recv", {"timeoutMs": 0})).startswith("REFUSED[skills-lock]") and
+      text(call(A, "ai_notification_receive", {})).startswith("REFUSED[skills-lock]") and
+      text(call(A, "ai_recipients", {})).startswith("REFUSED[skills-lock]") and
+      not text(call(A, "wkappbot_cli", {"args": ["skill", "list"]})).startswith("REFUSED"))
 check("a read receipt that arrives while no list is held is kept (applied)", receipt(A, kind="read", skill="on-load", hash=HASH))
-check("a search receipt (3 words) for A is applied", receipt(A, kind="search", words=3))
+check("a full four-chain intent can be searched on the normal CLI",
+      not text(call(A, "wkappbot_cli", {"args": ["skill", "search",
+          "상태를-확인해줘.=상태를-확인해-줘.=앱봇-상태를-확인해-줘.=appbot-android-update-status"]})).startswith("REFUSED"))
 r = notice(A)
 check("still closed (no list), and the refusal names the read it already holds: on-load kept", r and "not received" in r and "on-load" in r)
 
 # 2. the list arrives: what was received counts at once
 check("the host accepts the required list (the Worker's GET /skills/required body)", required("v-proof-1") == {"applied": True, "version": "v-proof-1"})
-check("(b) fetch recovered: the read received earlier counts and the same call now passes in session A", notice(A) is None and not text(call(A, "wkappbot_cli", CLI_RECV)).startswith("REFUSED"))
-check("(d) subscribing succeeds in session A: the ai_recv tool and wkappbot_cli ai recv both answer", not text(call(A, "ai_recv", {"timeoutMs": 0})).startswith("REFUSED") and notice(A) is None)
+check("(b) fetch recovered: the read received earlier counts and ordinary lookup and action reach the fixture in session A",
+      "Wi-Fi" in text(call(A, "a11y_windows", {})) and "a11y_tap ran" in text(call(A, "a11y_tap", {})))
+canonical = json.loads(text(call(A, "ai_recv", {"timeoutMs": 0})))
+connector = json.loads(text(call(A, "ai_notification_receive", {})))
+invalid = call(A, "ai_notification_receive", {"timeoutMs": -1})
+peers = json.loads(text(call(A, "ai_recipients", {})))
+check("(d) canonical, connector and CLI subscriptions use the same verified session and validate arguments",
+      canonical.get("ok") is True and connector.get("ok") is True and
+      canonical.get("leaseSeconds") == connector.get("leaseSeconds") == 45 and
+      peers.get("ok") is True and invalid.get("isError") is True and
+      json.loads(text(invalid)).get("error") == "invalid_arguments" and notice(A) is None)
 
 # 3. other sessions and stale receipts
 r = notice(B)
-check("a different session B is still blocked and the refusal names only the missing id and the list version", r is not None and "on-load" in r and "v-proof-1" in r)
+check("a different session B is still blocked and the refusal names only the missing id and the list version",
+      r is not None and "on-load" in r and "v-proof-1" in r and
+      text(call(B, "ai_notification_receive", {"timeoutMs": 0})).startswith("REFUSED[skills-lock]") and
+      text(call(B, "a11y_windows", {})).startswith("REFUSED[skills-lock]") and
+      text(call(B, "a11y_tap", {})).startswith("REFUSED[skills-lock]"))
 check("a stale-version receipt for B is refused", not receipt(B, kind="read", skill="on-load", hash=HASH, list_version="v-stale"))
 check("a wrong-hash receipt for B is refused", not receipt(B, kind="read", skill="on-load", hash="d" * 64))
 required("v-proof-2")

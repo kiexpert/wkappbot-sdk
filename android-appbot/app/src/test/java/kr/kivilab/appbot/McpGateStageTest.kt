@@ -24,6 +24,12 @@ class McpGateStageTest {
         assertSame(McpGateStage.Outcome.Proceed, before("s1", "a11y_click", probe, debuggable = false))
     }
 
+    @Test fun aDebugTransportFlagCannotOverrideAnExplicitlyEnforcingGate() {
+        gate.listRequired = true
+        val o = before("s1", "a11y_tree", bypassed = true) as McpGateStage.Outcome.Answer
+        assertTrue(o.refused)
+    }
+
     @Test fun theBypassSkipsTheLocksAndTheBriefingIsAppendedOnceAfterTheToolsOwnResult() {
         assertSame(McpGateStage.Outcome.Proceed, before("s2", "a11y_click", bypassed = true))
         val r = McpGateStage.textResult("{\"ok\":true}", false)

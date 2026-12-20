@@ -134,6 +134,10 @@ object DeviceBridge {
                         if (text.length < 2048 && text.startsWith("{\"type\":\"gate_receipt\"")) {
                             val frame = runCatching { JSONObject(text) }.getOrNull() ?: return
                             val gate = ClientSessions.gate
+                            // Only the non-enforcing debug fixture can talk to an older
+                            // Worker during rollout. Release receipts always bind the owner.
+                            val legacyDebug = BuildConfig.DEBUG && !gate.listRequired && !frame.has("owner")
+                            if (!legacyDebug && McpServer.instance?.acceptsGatewayReceipt(frame) != true) return
                             if (!GateReceipts.apply(gate, frame) && frame.optString("kind") == "read" &&
                                 frame.optString("list_version") != gate.requiredVersion()) RequiredSkillsSync.refreshAsync(app, client)
                             return

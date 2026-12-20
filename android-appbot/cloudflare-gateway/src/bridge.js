@@ -2,7 +2,7 @@
 import { BASE, BRIDGE_METHODS, MAX_BODY, deviceAuthorized, enc, getDeviceStub, hexDigest, noStore, otherDeviceStub, phoneAcceptsBearer, relayStore, vaultEnvironment } from "./gateway-shared.js";
 import { loadVault, saveVault } from "./auth-vault.js";
 import { interceptMcpSkill, skillReceiptTarget } from "./skills.js";
-import { receiptFrame } from "./required-skills.js";
+import { receiptFrame, receiptCallerKey } from "./required-skills.js";
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
 
@@ -121,7 +121,8 @@ export async function bridgeRequest(request, env, url) {
     auth = "Bearer " + relayGrant.phone;
   }
   if (url.pathname === "/mcp" && request.method === "POST" && auth) {
-    const local = await interceptMcpSkill(body, env);
+    let servedSkill;
+    const local = await interceptMcpSkill(body, env, skill => { servedSkill = skill; });
     if (local) {
       // The gateway answered a skill command itself: tell the phone's gate, or its on-load/skills lock never learns the session read it.
       const session = request.headers.get("mcp-session-id") || "";
@@ -129,8 +130,11 @@ export async function bridgeRequest(request, env, url) {
       if (target && local.ok && /^[0-9a-f]{32}$/.test(session)) {
         const answered = await local.clone().json().catch(() => null);
         if (answered?.result && !answered.result.isError) {
-          const frame = await receiptFrame(env, session, target);
-          if (frame) await stub.fetch("https://device.internal/receipt", { method: "POST", body: JSON.stringify(frame) }).catch(() => {});
+          const frame = await receiptFrame(env, session, target, servedSkill);
+          const owner = frame ? await receiptCallerKey(auth) : null;
+          if (frame && owner) await stub.fetch("https://device.internal/receipt", {
+            method: "POST", body: JSON.stringify({ ...frame, owner }),
+          }).catch(() => {});
         }
       }
       return local;

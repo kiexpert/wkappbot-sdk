@@ -165,6 +165,14 @@ internal class AiNotificationCore(
         private const val WAIT = "timeoutMs"
         private const val NAME = "name"
         private const val MAX_NAME = 40
+        // Older connected clients may still call the advertised long names.
+        // Normalize before policy and dispatch, so aliases use the same gate and
+        // owner-approved pairing as the canonical tools. No send alias is added.
+        internal fun canonicalToolName(name: String): String = when (name) {
+            "ai_notification_receive" -> RECEIVE
+            "ai_recipients" -> LIST
+            else -> name
+        }
         internal fun seatOf(session: String?, name: String?): String? = session ?: name?.let { "name:$it" }
     }
 

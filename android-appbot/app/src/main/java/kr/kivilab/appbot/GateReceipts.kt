@@ -12,6 +12,14 @@ import org.json.JSONObject
  */
 object GateReceipts {
     private val SKILL = Regex("[A-Za-z0-9._-]{1,120}")
+    private val HASH = Regex("[a-f0-9]{64}")
+    private val OWNER = Regex("[a-f0-9]{16}")
+
+    /** Accept delivery only for the authenticated owner of this live server-issued session. */
+    fun ownsSession(ids: McpSessionIds, frame: JSONObject): Boolean {
+        val owner = frame.optString("owner")
+        return OWNER.matches(owner) && ids.check(owner, frame.optString("session"))
+    }
 
     /** True when the frame was a well-formed receipt that the gate accepted. */
     fun apply(gate: McpActionGate, frame: JSONObject): Boolean {
@@ -21,7 +29,10 @@ object GateReceipts {
         return when (frame.optString("kind")) {
             "read" -> {
                 val skill = frame.optString("skill")
-                SKILL.matches(skill) && gate.recordRead(session, skill, frame.optString("hash"), frame.optString("list_version"))
+                val hash = frame.optString("hash")
+                val version = frame.optString("list_version")
+                SKILL.matches(skill) && HASH.matches(hash) && version.isNotBlank() &&
+                    gate.recordRead(session, skill, hash, version)
             }
             "search" -> { val words = frame.optInt("words", -1); words in 0..64 && gate.recordSearch(session, words) }
             else -> false

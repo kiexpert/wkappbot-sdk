@@ -11,6 +11,12 @@ async function sha256Hex(text) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
+// The existing phone session-owner key; no bearer is included in a receipt.
+export async function receiptCallerKey(auth) {
+  const token = typeof auth === "string" ? auth.match(/^Bearer (\S+)$/)?.[1] : null;
+  return token ? (await sha256Hex("appbot-owner|" + token)).slice(0, 16) : null;
+}
+
 // {version, skills:[{id, hash}]}; hash = sha256 of the skill JSON as the gateway serves it, version = first 12 hex of sha256 over "id:hash" lines.
 export async function requiredList(env, now = Date.now()) {
   if (cache.list && now - cache.at < TTL_MS) return cache.list;
@@ -34,13 +40,15 @@ export async function requiredHttp(request, env) {
 }
 
 // The frame the phone's GateReceipts understands, or null when the call is not a receipt-worthy skill call or required list is unavailable.
-export async function receiptFrame(env, session, target) {
+export async function receiptFrame(env, session, target, servedSkill) {
   if (!/^[0-9a-f]{32}$/.test(session || "") || !target) return null;
   if (target.kind === "search") return { type: "gate_receipt", session, kind: "search", words: target.words };
   try {
+    if (servedSkill?.id !== target.id) return null;
     const list = await requiredList(env);
     const hit = list.skills.find(s => s.id === target.id);
-    if (!hit) return null; // not a required skill: nothing to receipt
-    return { type: "gate_receipt", session, kind: "read", skill: hit.id, hash: hit.hash, list_version: list.version };
+    const hash = await sha256Hex(JSON.stringify(servedSkill));
+    if (!hit || hit.hash !== hash) return null; // the full response must match the active list
+    return { type: "gate_receipt", session, kind: "read", skill: hit.id, hash, list_version: list.version };
   } catch { return null; }
 }

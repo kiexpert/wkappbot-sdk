@@ -30,7 +30,7 @@ internal class McpDispatcher(
         val rec = parsed?.let { recorder.begin(it, token, callerUid, callerPackage, journalHeader) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
-        val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
+        val tool = if (parsed?.optString("method") == "tools/call") AiNotificationCore.canonicalToolName(parsed.optJSONObject("params")?.optString("name").orEmpty()) else ""
         val playAction = tool.isNotEmpty() && backend.playIsAction(tool)
         if (playAction && !backend.playBegin()) {
             val busy = result(parsed!!.opt("id") ?: JSONObject.NULL, textResult("The Google Play build runs one action at a time; wait for the previous action to finish.", true))
@@ -85,8 +85,12 @@ internal class McpDispatcher(
         registry.recordActivity(token)
         registry.recordToolCall(token)
         val params = req.optJSONObject("params") ?: JSONObject()
-        val name = params.optString("name")
+        val requestedName = params.optString("name")
+        val name = AiNotificationCore.canonicalToolName(requestedName)
         val args = params.optJSONObject("arguments") ?: JSONObject()
+        // The older connector's empty-input action subscribes and gets what's
+        // pending, without holding its request open for the canonical long poll.
+        if (requestedName == "ai_notification_receive" && !args.has("timeoutMs")) args.put("timeoutMs", 0)
         val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
         backend.noteCall(name)
         // ON-LOAD + INTENT LOCKS: refuse action tools on the device (clients like claude.ai run no hooks).
@@ -143,12 +147,19 @@ internal class McpDispatcher(
             else notify.call(token, publicBase, name, args, sessionKey, verifiedSession)
         val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
             else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
-        // a required skill the PHONE served for this session counts as read (the gateway's receipts record the ones it answered)
-        if (name == "wkappbot_cli" && verifiedSession != null && !r.optBoolean("isError", false)) {
-            val cli = McpActionGate.argvOf(rawArgs)
-            if (cli.size >= 3 && cli[0] == "skill" && (cli[1] == "read" || cli[1] == "show")) registry.gate.recordRead(verifiedSession, cli[2], null, null)
-        }
+        // A projected argument or a budget-truncated response is not a complete
+        // locally served skill read. Credit only what was actually returned.
+        val servedCli = if (name == "wkappbot_cli" && verifiedSession != null && !r.optBoolean("isError", false))
+            McpActionGate.argvOf(rawArgs) else emptyList()
+        val readId = McpActionGate.completeSkillRead(servedCli)
+        if (verifiedSession != null && registry.gate.listRequired)
+            McpActionGate.skillSearchWords(servedCli)?.let { registry.gate.recordSearch(verifiedSession, it) }
+        val originalSkillContent = if (readId == null) null else r.optJSONArray("content")?.toString()
         if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) }
+        if (verifiedSession != null && readId != null && originalSkillContent != null &&
+            originalSkillContent == r.optJSONArray("content")?.toString() &&
+            r.optJSONArray("content")?.optJSONObject(0)?.optString("text")?.isNotBlank() == true)
+            registry.gate.recordRead(verifiedSession, readId, null, null)
         loginNotices(token, publicBase, verifiedSession, r)
         backend.noteError(if (r.optBoolean("isError", false)) r.optJSONArray("content")?.optJSONObject(0)?.optString("text") else null)
         // On-load lock: append the on-load briefing on the first tools/call of this verified session.
