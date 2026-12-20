@@ -71,7 +71,7 @@ function contentScore(skill, queryWords) {
   return Math.min(10, s);
 }
 
-async function fetchSkill(path) {
+export async function fetchSkill(path) {
   const res = await fetch(`https://raw.githubusercontent.com/${SKILL_REPO}/main/${path}`,
     { headers: { "User-Agent": "wkappbot-mcp-gateway" } });
   if (!res.ok) throw new Error("skill fetch failed (HTTP " + res.status + ")");
@@ -262,4 +262,18 @@ export async function interceptMcpSkill(body, env) {
   const argv = toArgv(msg.params.arguments?.args ?? msg.params.arguments?.command);
   if (!isGatewayVerb(argv)) return null;
   return Response.json(await handleSkillsRpc(env, msg), { headers: { "Cache-Control": "no-store" } });
+}
+
+// What a gateway-answered skill call tells the phone's gate: {kind:"read", id} or {kind:"search", words}.
+// Pure; null for anything that is not a successful-looking skill read/search tools/call.
+export function skillReceiptTarget(body) {
+  let msg; try { msg = JSON.parse(body); } catch { return null; }
+  if (msg?.method !== "tools/call" || msg.params?.name !== "wkappbot_cli" || msg.id === undefined) return null;
+  const argv = toArgv(msg.params.arguments?.args ?? msg.params.arguments?.command);
+  if (!isGatewayVerb(argv) || argv[0].toLowerCase() !== "skill") return null;
+  const sub = (argv[1] || "").toLowerCase();
+  if (sub === "read" || sub === "show") return ID_RE.test(argv[2] || "") ? { kind: "read", id: argv[2] } : null;
+  if (sub === "search" || sub === "find")
+    return { kind: "search", words: argv.slice(2).filter(w => !w.startsWith("--")).join(" ").split(/\s+/).filter(Boolean).length };
+  return null;
 }

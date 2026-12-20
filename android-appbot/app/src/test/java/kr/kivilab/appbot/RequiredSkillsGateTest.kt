@@ -1,0 +1,133 @@
+package kr.kivilab.appbot
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class RequiredSkillsGateTest {
+    private var now = 1_800_000_000_000L
+    private val h1 = "a".repeat(64); private val h2 = "b".repeat(64)
+    private val sA = "1".repeat(32); private val sB = "2".repeat(32)
+    private fun gate(version: String = "v1", vararg ids: Pair<String, String>) = McpActionGate { now }.also { it.setRequired(RequiredSkills(version, mapOf(*ids))) }
+    private fun cli(vararg a: String) = JSONObject().put("args", JSONArray(a.toList()))
+    private val tap = JSONObject()
+    private fun text(g: McpActionGate, d: McpActionGate.Decision) = g.refusalResult(d as McpActionGate.Decision.Refuse).getJSONArray("content").getJSONObject(0).getString("text")
+    /** Serve the briefing once (the on-load lock refuses the first action) so the next refusal is the one under test. */
+    private fun pastOnload(g: McpActionGate, s: String) { g.check(s, "a11y_tap", tap) }
+
+    @Test fun theRefusalNamesTheMissingIdsAndTheListVersion() {
+        val g = gate("v7", "on-load" to h1, "wkappbot-rules" to h2)
+        pastOnload(g, sA)
+        val d = g.check(sA, "a11y_tap", tap)
+        assertEquals("skills", (d as McpActionGate.Decision.Refuse).lock)
+        val t = text(g, d)
+        println("refusal sample: $t")
+        assertTrue("v7" in t); assertTrue("on-load" in t); assertTrue("wkappbot-rules" in t); assertTrue("did NOT run" in t)
+    }
+
+    @Test fun aGatewayReceiptForTheCurrentVersionAndHashCountsOnlyForItsOwnSession() {
+        val g = gate("v7", "on-load" to h1)
+        pastOnload(g, sA); pastOnload(g, sB)
+        assertTrue(g.recordRead(sA, "on-load", h1, "v7"))
+        assertTrue(g.recordSearch(sA, 3))
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "wkappbot_cli", cli("ai", "recv")))
+        val other = g.check(sB, "wkappbot_cli", cli("ai", "recv"))
+        assertEquals("skills", (other as McpActionGate.Decision.Refuse).lock) // another session is still blocked
+    }
+
+    @Test fun aStaleVersionAWrongHashOrAnUnlistedIdIsRefusedAndTheLockNamesTheCurrentVersion() {
+        val g = gate("v8", "on-load" to h1)
+        pastOnload(g, sA)
+        assertFalse(g.recordRead(sA, "on-load", h1, "v7"))      // stale list version
+        assertFalse(g.recordRead(sA, "on-load", h2, "v8"))      // content the list does not hold
+        assertFalse(g.recordRead(sA, "not-listed", h1, "v8"))
+        assertFalse(g.recordSearch(sA, 2))                       // too few words
+        val d = g.check(sA, "a11y_tap", tap)
+        assertTrue("v8" in text(g, d))
+    }
+
+    @Test fun aSkillTheSessionReadThroughThePhoneCountsAndANewListVersionMakesItReadAgain() {
+        val g = gate("v1", "on-load" to h1)
+        pastOnload(g, sA)
+        assertTrue(g.recordRead(sA, "on-load", null, null))      // the phone served it itself
+        g.recordSearch(sA, 3)
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "a11y_tap", tap))
+        g.setRequired(RequiredSkills("v2", mapOf("on-load" to h2)))
+        assertEquals("skills", (g.check(sA, "a11y_tap", tap) as McpActionGate.Decision.Refuse).lock)
+    }
+
+    @Test fun withNoListTheOldLocksApplyUnchanged() {
+        val g = McpActionGate { now }
+        pastOnload(g, sA)
+        assertEquals("intent", (g.check(sA, "a11y_tap", tap) as McpActionGate.Decision.Refuse).lock)
+    }
+
+    @Test fun receiptFramesAreParsedStrictly() {
+        val g = gate("v7", "on-load" to h1)
+        pastOnload(g, sA)
+        fun frame(vararg kv: Pair<String, Any>) = JSONObject().also { o -> kv.forEach { (k, v) -> o.put(k, v) } }
+        assertFalse(GateReceipts.apply(g, frame("type" to "http_request")))
+        assertFalse(GateReceipts.apply(g, frame("type" to "gate_receipt", "session" to "short", "kind" to "read", "skill" to "on-load", "hash" to h1, "list_version" to "v7")))
+        assertFalse(GateReceipts.apply(g, frame("type" to "gate_receipt", "session" to sA, "kind" to "delete")))
+        assertTrue(GateReceipts.apply(g, frame("type" to "gate_receipt", "session" to sA, "kind" to "read", "skill" to "on-load", "hash" to h1, "list_version" to "v7")))
+        assertTrue(GateReceipts.apply(g, frame("type" to "gate_receipt", "session" to sA, "kind" to "search", "words" to 4)))
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "a11y_tap", tap))
+    }
+
+    @Test fun theListParsesStrictlyAndRoundTrips() {
+        val l = RequiredSkills.parse(RequiredSkills("v7", mapOf("on-load" to h1)).toJson().toString())!!
+        assertEquals("v7", l.version); assertEquals(mapOf("on-load" to h1), l.skills)
+        assertNull(RequiredSkills.parse("{\"version\":\"v7\",\"skills\":[{\"id\":\"on-load\",\"hash\":\"short\"}]}"))
+        assertNull(RequiredSkills.parse("{\"version\":\"bad version\",\"skills\":[]}"))
+        assertNull(RequiredSkills.parse("not json"))
+    }
+
+    // ---- the list was not received (owner: "못 받으면 못 받았다고 알려주고, 받은 것은 통과") ----
+    private fun closedGate() = McpActionGate { now }.also { it.listRequired = true }
+
+    @Test fun withNoListANonReadOnlyCallIsRefusedPlainlyAndAsksForAFetch() {
+        val g = closedGate(); var asked = 0; g.onListMissing = { asked++ }
+        g.setNotReceived("fetch failed: HTTP 503")
+        pastOnload(g, sA)
+        val d = g.check(sA, "a11y_tap", tap)
+        assertEquals("skills", (d as McpActionGate.Decision.Refuse).lock)
+        val t = text(g, d)
+        assertTrue(t, "required skill list not received (fetch failed: HTTP 503); retrying on next call" in t)
+        assertEquals(1, asked)
+    }
+
+    @Test fun readOnlyToolsStayOpenWhileTheListIsMissing() {
+        val g = closedGate()
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "a11y_tree", tap))
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "ai_recv", tap))
+    }
+
+    @Test fun readsAndSearchesReceivedWhileTheListIsMissingCountTheMomentItArrives() {
+        val g = closedGate()
+        pastOnload(g, sA); pastOnload(g, sB)
+        assertTrue(g.recordRead(sA, "on-load", h1, "v7")); assertTrue(g.recordSearch(sA, 3))
+        val still = text(g, g.check(sA, "a11y_tap", tap))
+        assertTrue(still, "not received" in still && "on-load" in still)            // names the read it already holds
+        g.setRequired(RequiredSkills("v7", mapOf("on-load" to h1, "wkappbot-rules" to h2)))
+        val partial = g.check(sA, "a11y_tap", tap) as McpActionGate.Decision.Refuse
+        val t = text(g, partial)
+        assertTrue(t, "wkappbot-rules" in t && "on-load" !in t.substringAfter("arrived for:"))   // only the still-missing id is named
+        assertTrue(g.recordRead(sA, "wkappbot-rules", h2, "v7"))
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "a11y_tap", tap))
+        assertEquals("skills", (g.check(sB, "a11y_tap", tap) as McpActionGate.Decision.Refuse).lock) // the other session got nothing
+    }
+
+    @Test fun aKeptReadForAnotherVersionOrHashIsDroppedWhenTheListArrives() {
+        val g = closedGate(); pastOnload(g, sA); g.recordSearch(sA, 3)
+        g.recordRead(sA, "on-load", h2, "v7")                       // wrong hash
+        g.setRequired(RequiredSkills("v7", mapOf("on-load" to h1)))
+        assertEquals("skills", (g.check(sA, "a11y_tap", tap) as McpActionGate.Decision.Refuse).lock)
+    }
+
+    @Test fun aGateThatDoesNotRequireAListKeepsTheOldLocksOnly() {
+        val g = McpActionGate { now }                                // the JVM host default / debug builds
+        pastOnload(g, sA); g.recordSearch(sA, 3)
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "a11y_tap", tap))
+    }
+}
