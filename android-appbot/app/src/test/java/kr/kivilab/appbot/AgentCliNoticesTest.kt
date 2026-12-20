@@ -15,6 +15,15 @@ class AgentCliNoticesTest {
         assertTrue(AgentCliNotices.scan("the AGENT-CLI codex needs-login word in a sentence").isEmpty())
     }
 
+    @Test fun theAgentCmdContractLineNamesTheModelFromItsRunCommand() {
+        val real = "AGENT-CLI status=needs-login run='codex login --device-auth' url=https://example.test/device?c=87654321 code=WXYZ-2345"
+        assertEquals(listOf(AgentCliNotices.Login("codex")), AgentCliNotices.scan("exit 3\n$real"))
+        assertEquals(listOf(AgentCliNotices.Login("gemini")), AgentCliNotices.scan("AGENT-CLI status=needs-login run=\"/usr/bin/gemini auth\""))
+        assertEquals(listOf(AgentCliNotices.Login("agent-cli")), AgentCliNotices.scan("AGENT-CLI status=needs-login"))
+        val red = AgentCliNotices.redact(real)
+        assertTrue("run='codex login --device-auth'" in red); assertFalse("WXYZ-2345" in red); assertFalse("example.test" in red); assertFalse("87654321" in red)
+    }
+
     @Test fun theNoticeNamesTheRoadAndNeverTheCodeOrTheAddress() {
         val n = AgentCliNotices.noticeText(AgentCliNotices.Login("codex"))
         assertTrue("code_wait" in n); assertFalse("ABCD" in n); assertFalse("example.test" in n)
