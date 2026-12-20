@@ -7,6 +7,7 @@ export class DeviceConnection {
   constructor(ctx, env) {
     this.ctx = ctx;
     this.pending = new Map();
+    this.pendingReceipts = new Map();
   }
   onlineSocket() {
     return this.ctx.getWebSockets().find(ws => ws.readyState === 1);
@@ -40,13 +41,32 @@ export class DeviceConnection {
       return Response.json({ value: op === "get" ? (await this.ctx.storage.get(k)) ?? null : null }, { headers: { "Cache-Control": "no-store" } });
     }
     if (path === "/receipt" && request.method === "POST") {
-      // Gate receipt for a skill call the gateway answered: pushed over the device bridge only, never stored or relayed anywhere else.
-      const socket = this.onlineSocket();
-      if (!socket) return Response.json({ sent: false });
+      // Internal socket only. "Sent" does not prove the phone accepted the receipt.
       const text = await request.text();
       if (text.length > 1024) return new Response("Too large", { status: 413 });
-      try { socket.send(text); } catch { return Response.json({ sent: false }); }
-      return Response.json({ sent: true });
+      let frame;
+      try { frame = JSON.parse(text); } catch { return new Response("Bad receipt", { status: 400 }); }
+      if (frame?.type !== "gate_receipt") return new Response("Bad receipt", { status: 400 });
+      // A phone may reconnect while the request body is being read.
+      const socket = this.onlineSocket();
+      if (!socket) return Response.json({ sent: false, status: "phone_offline" });
+      if (frame.kind !== "read") {
+        try { socket.send(text); return Response.json({ sent: true }); }
+        catch { return Response.json({ sent: false, status: "phone_offline" }); }
+      }
+      if (this.pendingReceipts.size >= 16) return Response.json({ sent: false, status: "phone_busy" });
+      const ack = crypto.randomUUID();
+      return new Promise(resolve => {
+        const finish = (status) => {
+          clearTimeout(timer);
+          this.pendingReceipts.delete(ack);
+          resolve(Response.json({ sent: status !== "phone_offline", status }));
+        };
+        const timer = setTimeout(() => finish("ack_timeout"), 1500);
+        this.pendingReceipts.set(ack, { socket, finish });
+        try { socket.send(JSON.stringify({ ...frame, ack })); }
+        catch { finish("phone_offline"); }
+      });
     }
     if (path === "/status")
       return Response.json({ online: !!this.onlineSocket() });
@@ -112,14 +132,24 @@ export class DeviceConnection {
     if (ws !== this.onlineSocket() || typeof message !== "string") return;
     let msg;
     try { msg = JSON.parse(message); } catch { return; }
+    if (msg.type === "gate_receipt_ack" && typeof msg.ack === "string") {
+      const wait = this.pendingReceipts.get(msg.ack);
+      if (wait?.socket === ws && ["recorded", "pending_catalog", "phone_rejected"].includes(msg.status))
+        wait.finish(msg.status);
+      return;
+    }
     if (msg.type !== "http_response" || typeof msg.id !== "string") return;
     const finish = this.pending.get(msg.id);
     if (!finish) return;
     this.pending.delete(msg.id);
     finish(msg);
   }
-  webSocketClose(ws) { this.dropPending(); }
-  webSocketError(ws) { this.dropPending(); }
+  webSocketClose(ws) { this.dropReceipts(ws); this.dropPending(); }
+  webSocketError(ws) { this.dropReceipts(ws); this.dropPending(); }
+  dropReceipts(ws) {
+    for (const wait of this.pendingReceipts.values())
+      if (wait.socket === ws) wait.finish("phone_offline");
+  }
   dropPending() {
     for (const finish of this.pending.values()) finish(null);
     this.pending.clear();

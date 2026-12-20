@@ -21,6 +21,28 @@ object GateReceipts {
         return OWNER.matches(owner) && ids.check(owner, frame.optString("session"))
     }
 
+    data class Delivery(val ack: JSONObject?, val refreshCatalogue: Boolean)
+
+    /** The bridge has checked that the frame belongs to the live, authenticated session. */
+    fun applyFromBridge(gate: McpActionGate, frame: JSONObject, ownerMatches: Boolean): Delivery {
+        val listVersion = gate.requiredVersion()
+        val accepted = ownerMatches && apply(gate, frame)
+        val read = frame.optString("kind") == "read"
+        val wantsVersion = frame.optString("list_version")
+        val current = gate.requiredVersion()
+        // The gate can accept a receipt into its pending map before any catalogue exists.
+        val refresh = ownerMatches && read && wantsVersion.isNotEmpty() && wantsVersion != current
+        val id = frame.optString("ack")
+        if (!read || id.length != 36 ||
+            !runCatching { java.util.UUID.fromString(id).toString() == id }.getOrDefault(false)) return Delivery(null, refresh)
+        val status = when {
+            !accepted -> "phone_rejected"
+            listVersion != wantsVersion || current != listVersion -> "pending_catalog"
+            else -> "recorded"
+        }
+        return Delivery(JSONObject().put("type", "gate_receipt_ack").put("ack", id).put("status", status), refresh)
+    }
+
     /** True when the frame was a well-formed receipt that the gate accepted. */
     fun apply(gate: McpActionGate, frame: JSONObject): Boolean {
         if (frame.optString("type") != "gate_receipt") return false

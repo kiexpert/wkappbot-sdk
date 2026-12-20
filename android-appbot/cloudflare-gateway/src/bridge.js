@@ -2,7 +2,7 @@
 import { BASE, BRIDGE_METHODS, MAX_BODY, deviceAuthorized, enc, getDeviceStub, hexDigest, noStore, otherDeviceStub, phoneAcceptsBearer, relayStore, vaultEnvironment } from "./gateway-shared.js";
 import { loadVault, saveVault } from "./auth-vault.js";
 import { interceptMcpSkill, skillReceiptTarget } from "./skills.js";
-import { receiptFrame, receiptCallerKey } from "./required-skills.js";
+import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS } from "./required-skills.js";
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
 
@@ -127,14 +127,39 @@ export async function bridgeRequest(request, env, url) {
       // The gateway answered a skill command itself: tell the phone's gate, or its on-load/skills lock never learns the session read it.
       const session = request.headers.get("mcp-session-id") || "";
       const target = skillReceiptTarget(body);
-      if (target && local.ok && /^[0-9a-f]{32}$/.test(session)) {
+      if (target && local.ok) {
         const answered = await local.clone().json().catch(() => null);
         if (answered?.result && !answered.result.isError) {
-          const frame = await receiptFrame(env, session, target, servedSkill);
-          const owner = frame ? await receiptCallerKey(auth) : null;
-          if (frame && owner) await stub.fetch("https://device.internal/receipt", {
-            method: "POST", body: JSON.stringify({ ...frame, owner }),
-          }).catch(() => {});
+          let status = session ? "session_header_invalid" : "session_header_missing";
+          if (/^[0-9a-f]{32}$/.test(session)) {
+            const frame = await receiptFrame(env, session, target, servedSkill);
+            const owner = frame ? await receiptCallerKey(auth) : null;
+            if (frame && owner) {
+              const delivered = await stub.fetch("https://device.internal/receipt", {
+                method: "POST", body: JSON.stringify({ ...frame, owner }),
+              }).then(r => r.json()).catch(() => null);
+              const allowed = ["recorded", "pending_catalog", "phone_rejected", "phone_offline", "phone_busy", "ack_timeout"];
+              status = allowed.includes(delivered?.status) ? delivered.status : "receipt_unconfirmed";
+            } else status = "not_receipt_eligible";
+          }
+          // Keep the exact returned skill body. Expose only an outcome, never the owner key,
+          // session header, hash, or a grant that a client could replay.
+          if (target.kind === "read" && REQUIRED_SKILL_IDS.includes(target.id)) {
+            const detail = {
+              session_header_missing: "MCP session header did not reach the bridge. Retrying the same read without a session will not clear the lock.",
+              session_header_invalid: "The bridge did not receive a valid MCP session header.",
+              pending_catalog: "The phone received the read but has not confirmed it against its current catalogue.",
+              phone_rejected: "The phone did not accept this read for the current session or catalogue.",
+              phone_offline: "The phone bridge is offline.",
+              phone_busy: "The phone bridge is busy; retry the read on the same session.",
+              ack_timeout: "The phone did not confirm receipt in time; retry the read on the same session.",
+              not_receipt_eligible: "The body did not qualify for a receipt against the active catalogue.",
+              receipt_unconfirmed: "The phone did not confirm whether it recorded this read.",
+            };
+            if (detail[status]) answered.result.content.push({ type: "text", text: "[on-load read not confirmed] " + detail[status] });
+            answered.result._meta = { ...answered.result._meta, "appbot/onLoadReceipt": { status } };
+            return Response.json(answered, { headers: local.headers });
+          }
         }
       }
       return local;

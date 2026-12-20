@@ -1,6 +1,7 @@
 // R1 gateway half: one versioned required-skill list, and receipts for skill calls the gateway answers itself.
 import assert from "node:assert/strict";
 import gateway from "../src/index.js";
+import { DeviceConnection } from "../src/device-connection.js";
 import { requiredList, resetRequiredCache, receiptFrame, receiptCallerKey } from "../src/required-skills.js";
 import { skillReceiptTarget, resetSkillCache } from "../src/skills.js";
 
@@ -14,9 +15,13 @@ globalThis.fetch = async (u) => {
   return new Response("nope", { status: 404 });
 };
 const sent = []; // frames the DO would push to the phone
+let liveReceipt = null;
 const stub = { fetch: async (uri, init) => {
   const p = new URL(String(uri.url || uri)).pathname;
-  if (p === "/receipt") { sent.push(JSON.parse(init.body)); return Response.json({ sent: true }); }
+  if (p === "/receipt") {
+    sent.push(JSON.parse(init.body));
+    return liveReceipt ? liveReceipt.fetch(new Request(String(uri), init)) : Response.json({ sent: true });
+  }
   if (p === "/forward") return Response.json({ jsonrpc: "2.0", id: 1, result: { forwardedToPhone: true } });
   if (p === "/relay-kv") return Response.json({ value: null });
   if (p === "/status") return Response.json({ online: true });
@@ -102,6 +107,78 @@ await test("a malformed session id never becomes a receipt", async () => {
   assert.equal(await receiptFrame(env, "not-a-session", { kind: "read", id: "on-load" }), null);
   assert.equal(skillReceiptTarget("not json"), null);
   assert.deepEqual(skillReceiptTarget(cli(["skill", "read", "on-load"])), { kind: "read", id: "on-load" });
+});
+await test("mandatory full body returns a visible missing-session diagnosis without recording a read", async () => {
+  sent.length = 0;
+  const r = (await (await mcp(cli(["skill", "read", "on-load"]), "")).json()).result;
+  assert.match(r.content[0].text, /one/);
+  assert.match(r.content[1].text, /session header did not reach/);
+  assert.equal(r._meta["appbot/onLoadReceipt"].status, "session_header_missing");
+  assert.deepEqual(sent, []);
+});
+await test("gateway confirms only the matching acknowledgement on the device socket", async () => {
+  const socket = { readyState: 1 };
+  const sibling = { readyState: 1 };
+  let status = "recorded";
+  let heard = 0;
+  liveReceipt = new DeviceConnection({ getWebSockets: () => [socket, sibling] }, env);
+  socket.send = (text) => {
+    heard++;
+    const f = JSON.parse(text);
+    assert.equal(f.session, SESSION);
+    assert.equal(f.owner, OWNER);
+    assert.match(f.ack, /^[a-f0-9-]{36}$/);
+    const ack = (a, result) => JSON.stringify({ type: "gate_receipt_ack", ack: a, status: result });
+    liveReceipt.webSocketMessage(sibling, ack(f.ack, "phone_rejected"));
+    liveReceipt.webSocketMessage(socket, ack(crypto.randomUUID(), "phone_rejected"));
+    queueMicrotask(() => liveReceipt.webSocketMessage(socket, ack(f.ack, status)));
+  };
+  try {
+    for (status of ["recorded", "pending_catalog", "phone_rejected"]) {
+      const r = (await (await mcp(cli(["skill", "read", "on-load"]))).json()).result;
+      assert.equal(r._meta["appbot/onLoadReceipt"].status, status);
+      assert.match(r.content[0].text, /one/);
+      assert.equal(r.content.length, status === "recorded" ? 1 : 2);
+    }
+    assert.equal(heard, 3);
+    assert.equal(liveReceipt.pendingReceipts.size, 0);
+  } finally { liveReceipt = null; }
+});
+await test("an offline phone or an older phone with no acknowledgement never reports recorded", async () => {
+  const read = async () => (await (await mcp(cli(["skill", "read", "on-load"]))).json()).result;
+  try {
+    liveReceipt = new DeviceConnection({ getWebSockets: () => [] }, env);
+    assert.equal((await read())._meta["appbot/onLoadReceipt"].status, "phone_offline");
+    liveReceipt = new DeviceConnection({ getWebSockets: () => [socket] }, env);
+    const socket = { readyState: 1, send() {} };
+    const r = await read();
+    assert.equal(r._meta["appbot/onLoadReceipt"].status, "ack_timeout");
+    assert.match(r.content[1].text, /did not confirm/);
+    assert.equal(liveReceipt.pendingReceipts.size, 0);
+  } finally { liveReceipt = null; }
+});
+await test("a reconnect during body intake uses the replacement socket", async () => {
+  let oldSends = 0;
+  const oldSocket = { readyState: 1, send() { oldSends++; } };
+  const newSocket = { readyState: 1, send(text) {
+    const { ack } = JSON.parse(text);
+    const msg = JSON.stringify({ type: "gate_receipt_ack", ack, status: "recorded" });
+    connection.webSocketClose(oldSocket);
+    connection.webSocketMessage(newSocket, msg);
+  } };
+  let online = oldSocket;
+  const connection = new DeviceConnection({ getWebSockets: () => [online] }, env);
+  let requestBody;
+  const pending = connection.fetch({
+    url: "https://device.internal/receipt",
+    method: "POST",
+    text: () => new Promise(resolve => { requestBody = resolve; }),
+  });
+  online = newSocket;
+  requestBody(JSON.stringify({ type: "gate_receipt", kind: "read" }));
+  assert.deepEqual(await (await pending).json(), { sent: true, status: "recorded" });
+  assert.equal(oldSends, 0);
+  assert.equal(connection.pendingReceipts.size, 0);
 });
 console.log("GATEWAY REQUIRED RESULT " + ok + "/" + total);
 assert.equal(ok, total);
