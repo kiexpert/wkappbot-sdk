@@ -28,5 +28,5 @@ jobs:
           done
           grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log
           grep -q "^GATEWAY OWNER-PROBE RESULT 3/3" owner-probe.log
-          grep -q "^GATEWAY REQUIRED RESULT 6/6" required-skills.log
-          echo "PASS: all 9 gateway suites, GATEWAY DEVICES 9/9, OWNER-PROBE 3/3, REQUIRED 6/6"
+          grep -q "^GATEWAY REQUIRED RESULT 9/9" required-skills.log
+          echo "PASS: all 9 gateway suites, GATEWAY DEVICES 9/9, OWNER-PROBE 3/3, REQUIRED 9/9"
