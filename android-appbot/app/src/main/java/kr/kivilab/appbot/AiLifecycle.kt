@@ -9,7 +9,7 @@ import org.json.JSONArray
  * is cleared. A crash or a force kill cannot notify from the phone: /health deviceOnline false stays the signal (see docs/guide/android-ai-notifications.md).
  * A notice is a normal mailbox entry, so it shows as delivered only once its recipient acknowledged it. Pure Kotlin, JVM-tested.
  */
-class AiLifecycle(
+internal class AiLifecycle(
     private val mailbox: AiMailbox,
     private val store: Store,
     private val version: String,
