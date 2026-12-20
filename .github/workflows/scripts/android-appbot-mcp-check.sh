@@ -1662,7 +1662,14 @@ for i in $(seq 1 15); do
   fi
   sleep 1
 done
-[ -n "$FOUND_CONFIRM" ]
+[ -n "$FOUND_CONFIRM" ] || {
+  # red run 156028872103: nothing said why the installer window never showed; print what was on screen and where the updater stood
+  echo "FAIL: the package installer confirmation window did not appear within the wait"
+  echo "focus now: $(update_foreground)"
+  echo "packages on screen: $(grep -o 'package="[^"]*"' mcp_update.xml 2>/dev/null | sort | uniq -c | sort -rn | head -6 | tr '\n' ' ')"
+  echo "update status: $(mcp_tool apk_update_status '{}' 2>&1 | head -c 700)"
+  exit 1
+}
 # Observe what the actual enabled AppBot service sees, without issuing any click.
 # Some Android images expose no action on consent windows; do not attempt a bypass.
 mcp_tool a11y_tree '{}' | python3 -c '
