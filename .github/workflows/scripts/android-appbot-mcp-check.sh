@@ -1619,8 +1619,19 @@ for i in $(seq 1 10); do
   sleep 1
 done
 [ -n "$UPDATE_FOREGROUND" ] && [[ "$UPDATE_FOREGROUND" != "$PKG/"* ]]
+# The update must never take focus: every sample over ~2 s is either the launcher's own window (as before) or momentarily EMPTY (dumpsys shows no
+# mCurrentFocus for an instant during a transition; the exact-equality check failed on that, red run 156023713261). Any other window fails, and says which.
 check_update_stays_background() {
-  [ "$(update_foreground)" = "$UPDATE_FOREGROUND" ]
+  local cur
+  for _ in 1 2 3 4 5 6 7; do
+    cur="$(update_foreground)"
+    if [ -n "$cur" ] && [ "$cur" != "$UPDATE_FOREGROUND" ]; then
+      echo "FAIL: the foreground changed from '$UPDATE_FOREGROUND' to '$cur' while the update check ran" >&2
+      return 1
+    fi
+    sleep 0.3
+  done
+  return 0
 }
 mcp_tool wkappbot_cli '{"args":["apk-update","status"]}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["mcpInstallEnabled"] is True'
 mcp_tool wkappbot_cli '{"args":["apk-update","check"]}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
