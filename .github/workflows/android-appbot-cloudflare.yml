@@ -38,6 +38,8 @@ jobs:
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-integration-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/devices-test.mjs | tee devices.log
           grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/required-skills-test.mjs | tee required.log
+          grep -q "^GATEWAY REQUIRED RESULT 6/6" required.log
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
