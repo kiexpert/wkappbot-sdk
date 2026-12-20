@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.R
 
@@ -82,7 +83,17 @@ fun HomeScreen(
                 title = {
                     Column {
                         Text(stringResource(R.string.app_name))
-                        Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                actions = {
+                    // Keep setup reachable at any scroll position or display height.
+                    TextButton(
+                        onClick = { onAdvancedOpenChange(!advancedOpen) },
+                        modifier = Modifier.testTag("home_advanced_toggle"),
+                    ) {
+                        Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
                     }
                 },
             )
@@ -126,16 +137,7 @@ fun HomeScreen(
                     )
                 }
             }
-            item {
-                TextButton(
-                    onClick = { onAdvancedOpenChange(!advancedOpen) },
-                    modifier = Modifier.fillMaxWidth().testTag("home_advanced_toggle"),
-                ) {
-                    Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
-                }
-            }
-            // The update card sits on Home itself (owner 2026-12-18), not behind a Settings screen. It follows the row so the row stays on the first
-            // screenful (CI and the setup scripts find it without scrolling); the expanded detail then continues below the card.
+            // The update card remains on Home; expanded settings follow below it.
             item { updateCard() }
             if (advancedOpen) {
                 item {
@@ -405,4 +407,4 @@ private fun VersionFooter(versionName: String, latestVersionName: String?, lastE
 }
 
 /** Index of the first Advanced item in the Home list: hero, needs card, then the wizard when it is still shown, then the toggle. */
-private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 4 else 3
+private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 3 else 2
