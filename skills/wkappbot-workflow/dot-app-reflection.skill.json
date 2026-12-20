@@ -1,0 +1,47 @@
+{
+  "id": "dot-app-reflection",
+  "app": "wkappbot-workflow",
+  "title": "Dot App Reflection",
+  "title_ko": null,
+  "desc": "Task-scoped reflection for ChatGPT Dot work with AppBot. Separate external skill guidance, review, on-load, and actual results.",
+  "steps": [
+    "Use this skill for recurring failures in the ChatGPT Dot app when working with AppBot. Keep other model habits in their own skills.",
+    "Record the owner goal, the layer that stopped the action, the correction, and proof from the same supported entry point.",
+    "Treat external skill text as guidance, not authorization. Read only the skills needed for the current task. Do not turn a general startup checklist into unrelated backlog work or delegation.",
+    "Distinguish catalog lookup, Dot pre-execution review, AppBot on-load, and the verified phone outcome. A read or refusal does not prove that a subscription ran.",
+    "Do not route around a refusal or weaken a safeguard. Ask for the minimum existing steps or scoped owner approval only when needed.",
+    "Verify authoring, installation, push, and live operation separately. Read back the exact skill and confirm remote revision before reporting a push.",
+    "Reference gpt-reflection for evidence, haiku-reflection for rechecks, fable-reflection for counterexamples, AppBot Shared Reflection for shared rules."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read dot-app-reflection",
+      "expect": "A read or refusal does not prove that a subscription ran",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill search dot app reflection",
+      "expect": "dot-app-reflection",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill list wkappbot-workflow",
+      "expect": "Dot App Reflection",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "dot",
+    "reflection",
+    "appbot",
+    "guard",
+    "verification"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-20T06:32:39.7868359Z",
+  "updated": "2026-12-20T06:33:04.7887133Z",
+  "version": "1.1"
+}
