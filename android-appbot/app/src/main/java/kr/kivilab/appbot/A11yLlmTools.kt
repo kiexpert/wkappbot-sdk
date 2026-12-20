@@ -248,6 +248,18 @@ object A11yLlmTools {
         return Snap(root.packageName?.toString().orEmpty(), root.windowId, lines, truncated || lines.size >= maxNodes)
     }
 
+    /** What a walk of the window finds, for the empty-tree reason (only computed when a read came back empty). */
+    private fun countFacts(root: AccessibilityNodeInfo): EmptyTreeReason.Facts {
+        var total = 0; var visible = 0; var useful = 0
+        walk(root, 2500) { _, n ->
+            total++
+            if (n.isVisibleToUser) visible++
+            if (!n.text.isNullOrBlank() || !n.contentDescription.isNullOrBlank() || n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable || n.isCheckable) useful++
+            true
+        }
+        return EmptyTreeReason.Facts(total, visible, useful)
+    }
+
     /** Nested JSON with refs and only the state that differs from the default. */
     private fun jsonNode(ref: String, n: AccessibilityNodeInfo, depth: Int, left: IntArray): JSONObject {
         left[0]--
@@ -413,13 +425,19 @@ object A11yLlmTools {
         val compact = if (a.has("compact")) a.optBoolean("compact", defaultCompact) else defaultCompact
         if (compact) {
             val snap = snapshotLines(root, max)
-            return JSONObject().put("ok", true).put("package", snap.pkg).put("windowId", snap.windowId)
+            val out = JSONObject().put("ok", true).put("package", snap.pkg).put("windowId", snap.windowId)
                 .put("nodes", snap.lines.size).put("truncated", snap.truncated).put("lines", JSONArray(snap.lines))
+            // an empty read says why instead of looking like a broken tool
+            if (snap.lines.isEmpty()) EmptyTreeReason.of(countFacts(root))?.let { out.put("reason", EmptyTreeReason.reason(it)) }
+            return out
         }
         val left = intArrayOf(max)
         val tree = jsonNode("0", root, 0, left)
-        return JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
+        val out = JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
             .put("nodes", max - left[0]).put("truncated", left[0] <= 0).put("tree", tree)
+        // a tree with nothing usable in it (root only, nothing visible, nothing labelled) says why, like the empty snapshot does
+        EmptyTreeReason.of(countFacts(root))?.let { out.put("reason", EmptyTreeReason.reason(it)) }
+        return out
     }
 
     private fun refNode(svc: AppBotA11yService, a: JSONObject, ref: String): Pair<AccessibilityNodeInfo, AccessibilityNodeInfo>? {

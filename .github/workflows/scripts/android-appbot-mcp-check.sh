@@ -2704,6 +2704,23 @@ for n in ("a11y_tree","a11y_find","a11y_click","a11y_type","a11y_scroll","a11y_s
 adb shell input keyevent KEYCODE_HOME; sleep 1
 echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, swipe answer, stale ref and off-screen refusals"
 
+# empty-tree reason (item 12): a window that draws its own pixels exposes no nodes; the read answers WHY instead of looking like a broken tool
+adb shell am start -W -n $PKG/$NS.DebugCanvasFixtureActivity >/dev/null
+sleep 3
+mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | tee /tmp/canvas-snapshot.json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["lines"]==[] and d["nodes"]==0, d
+code=d.get("reason","").split(":")[0]
+assert code in ("no_child_nodes","no_visible_nodes","no_labelled_nodes"), d
+assert "a11y_screenshot" in d["reason"], d
+print("PASS: an empty window read says why: reason=" + code)' || { echo "FAIL: the empty read of a pixels-only window carries no reason"; head -c 800 /tmp/canvas-snapshot.json; exit 1; }
+mcp_tool a11y_tree "{\"package\":\"$PKG\"}" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+snap=json.load(open("/tmp/canvas-snapshot.json"))
+assert d["ok"] and d.get("reason","").split(":")[0]==snap["reason"].split(":")[0], (d.get("reason"), snap["reason"])
+print("PASS: the full tree of the same window carries the same reason code (nodes=%d)" % d["nodes"])' || { echo "FAIL: a11y_tree of the pixels-only window has no reason"; exit 1; }
 # clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
 # field B, cut empties A; the password input answers whatever Android does
 adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null

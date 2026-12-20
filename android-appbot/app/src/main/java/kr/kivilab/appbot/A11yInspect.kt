@@ -277,6 +277,7 @@ object A11yInspect {
             fun cnt(n: Node, f: (Node) -> Boolean): Int { var c = if (f(n)) 1 else 0; for (ch in n.children) c += cnt(ch, f); return c }
             res.put("keep", JSONArray(terms)).put("matchedNodes", cnt(root) { it.matched }).put("protectedNodes", cnt(root) { it.hasMatch })
         }
+        if (totalNodes <= 1) res.put("reason", EmptyTreeReason.reason(EmptyTreeReason.NO_CHILD_NODES))
         res.put(if (json) "tree" else "html", if (json) JSONObject(out) else out)
         return res
     }

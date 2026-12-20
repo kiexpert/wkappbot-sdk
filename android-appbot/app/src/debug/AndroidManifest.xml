@@ -18,6 +18,12 @@
             android:name=".DebugImeFixtureActivity"
             android:exported="true"
             android:label="IME Fixture" />
+        <!-- CI-only fixture: a window that draws its own pixels and exposes no nodes; see DebugCanvasFixtureActivity. -->
+        <activity
+            android:name=".DebugCanvasFixtureActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"
+            android:label="Canvas Fixture" />
         <!-- CI-only fixture for the clipboard / selection tools; see DebugClipboardFixtureActivity. -->
         <activity
             android:name=".DebugClipboardFixtureActivity"
