@@ -6,4 +6,6 @@ Publisher / 게시자: [verified name] · Privacy contact / 문의: [verified co
 
 **KO.** Android 접근성 서비스를 켜면 WKAppBot은 Android가 제공하는 화면 글자·버튼 이름·조작 항목을 읽고, 요청한 누르기·스크롤·입력을 수행해요. 화면과 입력에 개인정보가 포함될 수 있어요. 로컬 MCP 서버는 127.0.0.1에서만 대기하며 Cloudflare 연결 없이 사용할 수 있어요. 세션 기록 기능이 포함된 버전은 도구 요청·응답과 세션 정보를 앱 전용 저장소(filesDir/sessions)에 보관해요. 앱봇 도구로 전달되지 않은 대화는 기록하지 않아요. 내보내기를 실행하면 선택한 대상에 기록이 전달돼요. 선택 사항인 Cloudflare 중계를 따로 켜고 원격 앱을 연결하면 요청에 필요한 화면·입력·응답이 그 앱으로 전송될 수 있어요. 서버에도 세션을 기록하는 버전은 그 기록과 보관 기간을 별도로 안내해야 해요. MCP 중지, 페어링 취소 또는 Android 접근성 서비스 해제로 이후 접근을 막을 수 있지만, 이미 보낸 사본은 삭제되지 않아요.
 
+Editor note (on-device OCR): `a11y_ocr` reads screen text with the bundled Google ML Kit models, on the phone only; the screenshot and the recognised text are not sent anywhere by it, but the ML Kit SDK may send anonymous diagnostics (no image, no text) to Google. Verify this against the shipped SDK, then keep "No analytics SDK" out of the policy unless it is exactly true. 
+
 Editor note: add "No ads, no analytics SDK, and no sale of personal data" only after verifying it. Do not publish before the recipients, retention, deletion, backup inclusion and the real contact are verified for the shipped build.

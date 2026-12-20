@@ -2721,6 +2721,16 @@ d=json.load(sys.stdin)
 snap=json.load(open("/tmp/canvas-snapshot.json"))
 assert d["ok"] and d.get("reason","").split(":")[0]==snap["reason"].split(":")[0], (d.get("reason"), snap["reason"])
 print("PASS: the full tree of the same window carries the same reason code (nodes=%d)" % d["nodes"])' || { echo "FAIL: a11y_tree of the pixels-only window has no reason"; exit 1; }
+# a11y_ocr (item 16): the same pixels-only window has no nodes, but the text drawn in it is read by the bundled on-device recogniser
+mcp_tool a11y_ocr '{"lang":"latin"}' | tee /tmp/canvas-ocr.json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["via"].startswith("mlkit-text-recognition") and "on-device" in d["via"], d
+text=" ".join(l["text"] for l in d["lines"]).lower()
+assert "drawn" in text or "node" in text, text
+l=next(l for l in d["lines"] if "drawn" in l["text"].lower() or "node" in l["text"].lower())
+assert 0 < l["x"] < 1200 and 0 < l["y"] < 3000 and len(l["box"]) == 4, l
+print("PASS: a11y_ocr read the pixels-only window on the device: %r at (%d,%d), via %s" % (l["text"], l["x"], l["y"], d["via"][:23]))' || { echo "FAIL: a11y_ocr did not read the text drawn in the pixels-only window"; head -c 800 /tmp/canvas-ocr.json; exit 1; }
 # clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
 # field B, cut empties A; the password input answers whatever Android does
 adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null

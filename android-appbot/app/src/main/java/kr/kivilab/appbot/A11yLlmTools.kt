@@ -66,6 +66,10 @@ object A11yLlmTools {
             JSONObject().put("maxEdge", i("Long edge in pixels, 64..1280, default 1280"))
                 .put("displayId", i("Display to capture (default 0, the phone screen; DeX/external displays have other ids)"))
                 .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows); its display is used"))),
+        Triple("a11y_ocr", "Read the text drawn on the screen (or one window) with the on-device OCR: for windows that draw their own pixels (games, video, canvas) and expose no accessibility nodes. Returns lines with the text, the screen centre x,y to pass to a11y_tap and the box; the answer carries a `via` field naming the recogniser. Runs offline on the phone: the screenshot and the text never leave it. Android 11+.",
+            JSONObject().put("lang", s("korean (default; reads Korean and Latin) | latin"))
+                .put("displayId", i("Display to capture (default 0)"))
+                .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows)"))),
         Triple("a11y_inspect", "Render one window as an HTML page that looks like the screen (or the same pruned JSON): each kept node is an absolutely positioned element with its facts in data-* attributes (data-name, data-aid, data-role, data-state, data-grap = phone:<package>/<ref>, data-win, data-display). keep steers which nodes survive the byte budget; the lowest-scored subtrees go first, each leaving one marker comment.",
             target().also { t -> A11yInspect.PROPS.keys().forEach { k -> if (!t.has(k)) t.put(k, A11yInspect.PROPS.get(k)) } }),
         Triple("a11y_select", "Select text in an input: all=true, or start and end (character offsets). The input is the node ref, else the focused input, else the first visible one.",
@@ -82,7 +86,7 @@ object A11yLlmTools {
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
     val DESTRUCTIVE: Set<String> = setOf("a11y_tap", "a11y_long_press", "a11y_swipe", "a11y_scroll_to", "ime_action", "a11y_copy", "a11y_cut", "a11y_paste")
-    val READ_ONLY: Set<String> = setOf("a11y_snapshot", "a11y_wait", "a11y_screenshot", "a11y_inspect")
+    val READ_ONLY: Set<String> = setOf("a11y_snapshot", "a11y_wait", "a11y_screenshot", "a11y_inspect", "a11y_ocr")
 
     /** New optional arguments added to the core's own tools (schema only; the core still answers calls that lack them). */
     private val EXTENDED_PROPS: Map<String, JSONObject> = mapOf(
@@ -127,7 +131,7 @@ object A11yLlmTools {
 
     // ---- results ---------------------------------------------------------------------------------------------------
 
-    private fun err(code: String, message: String) = JSONObject().put("ok", false).put("error", code).put("message", message)
+    internal fun err(code: String, message: String) = JSONObject().put("ok", false).put("error", code).put("message", message)
 
     private fun argStr(a: JSONObject, k: String): String? = a.optString(k, "").takeIf { it.isNotBlank() }
     private fun argInt(a: JSONObject, k: String): Int? = if (a.has(k) && !a.isNull(k)) (a.opt(k) as? Number)?.toInt() else null
@@ -772,6 +776,25 @@ object A11yLlmTools {
         return JSONObject().put("content", content).put("isError", isError)
     }
 
+    /** What a screen capture is aimed at: a display, optionally cropped to one window; [error] is set when the arguments name nothing capturable. */
+    internal class CaptureTarget(val display: Int, val crop: Rect?, val error: JSONObject?)
+
+    /** Resolves the displayId/windowId arguments of a screen capture (a11y_screenshot, a11y_ocr) the same way for both. */
+    internal fun captureTarget(svc: AppBotA11yService, a: JSONObject): CaptureTarget {
+        var display = argInt(a, "displayId") ?: android.view.Display.DEFAULT_DISPLAY
+        var crop: Rect? = null
+        val winId = argInt(a, "windowId")
+        if (winId != null) {
+            val w = svc.allWindows().firstOrNull { it.id == winId } ?: return CaptureTarget(display, null, err("no_window", "No window with that windowId."))
+            display = svc.displayOf(w)
+            crop = Rect().also { w.getBoundsInScreen(it) }
+            if (crop.isEmpty) return CaptureTarget(display, null, err("no_window", "That window has no visible area."))
+        } else if (display != android.view.Display.DEFAULT_DISPLAY && svc.windowsOfDisplay(display).isEmpty()) {
+            return CaptureTarget(display, null, err("no_display", "No display $display with windows this service can see."))
+        }
+        return CaptureTarget(display, crop, null)
+    }
+
     /** The whole MCP tool result for a11y_screenshot: a text part with the size and an image part (PNG, long edge <= maxEdge). */
     fun screenshotResult(a: JSONObject): JSONObject {
         fun fail(code: String, msg: String) = toolResult(err(code, msg).toString(), true)
@@ -780,26 +803,20 @@ object A11yLlmTools {
         }
         val svc = needService() ?: return fail("accessibility_unavailable", "The AppBot accessibility service is not running.")
         val maxEdge = (argInt(a, "maxEdge") ?: 1280).coerceIn(64, 1280)
-        var display = argInt(a, "displayId") ?: android.view.Display.DEFAULT_DISPLAY
-        var crop: android.graphics.Rect? = null
-        val winId = argInt(a, "windowId")
-        if (winId != null) {
-            val w = svc.allWindows().firstOrNull { it.id == winId } ?: return fail("no_window", "No window with that windowId.")
-            display = svc.displayOf(w)
-            crop = android.graphics.Rect().also { w.getBoundsInScreen(it) }
-            if (crop.isEmpty) return fail("no_window", "That window has no visible area.")
-        } else if (display != android.view.Display.DEFAULT_DISPLAY && svc.windowsOfDisplay(display).isEmpty()) {
-            return fail("no_display", "No display $display with windows this service can see.")
-        }
-        return try { shoot(svc, maxEdge, display, crop) } catch (e: Exception) { fail("internal_error", e.javaClass.simpleName + ": " + (e.message ?: "")) }
+        val target = captureTarget(svc, a)
+        if (target.error != null) return toolResult(target.error.toString(), true)
+        return try { shoot(svc, maxEdge, target.display, target.crop) } catch (e: Exception) { fail("internal_error", e.javaClass.simpleName + ": " + (e.message ?: "")) }
     }
 
+    /** One captured screen (or window crop) as a software bitmap, or why there is none. [full] is the whole capture's width and height, [cropUsed] the crop in it (all 0 = none). */
+    internal class Capture(val bitmap: Bitmap?, val failure: Int, val timedOut: Boolean, val full: IntArray, val cropUsed: IntArray)
+
     @android.annotation.TargetApi(30)
-    private fun shoot(svc: AppBotA11yService, maxEdge: Int, displayId: Int, crop: android.graphics.Rect?): JSONObject {
+    internal fun capture(svc: AppBotA11yService, displayId: Int, crop: Rect?): Capture {
         val latch = CountDownLatch(1)
-        val png = arrayOfNulls<ByteArray>(1)
-        val size = IntArray(2)
-        val cropUsed = IntArray(6) // l,t,r,b of the crop (all 0 = none), then the full capture's width and height
+        val shot = arrayOfNulls<Bitmap>(1)
+        val full = IntArray(2)
+        val cropUsed = IntArray(4) // l,t,r,b of the crop (all 0 = none)
         val failure = intArrayOf(0)
         val executor = Executors.newSingleThreadExecutor()
         try {
@@ -808,49 +825,58 @@ object A11yLlmTools {
                     try {
                         val hb = result.hardwareBuffer
                         val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
-                        val full = hw?.copy(Bitmap.Config.ARGB_8888, false)
-                        if (full != null) { cropUsed[4] = full.width; cropUsed[5] = full.height }
-                        val soft = if (full != null && crop != null) {
-                            val l = crop.left.coerceIn(0, full.width - 1); val t = crop.top.coerceIn(0, full.height - 1)
-                            val r = crop.right.coerceIn(l + 1, full.width); val b = crop.bottom.coerceIn(t + 1, full.height)
+                        val whole = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                        if (whole != null) { full[0] = whole.width; full[1] = whole.height }
+                        val soft = if (whole != null && crop != null) {
+                            val l = crop.left.coerceIn(0, whole.width - 1); val t = crop.top.coerceIn(0, whole.height - 1)
+                            val r = crop.right.coerceIn(l + 1, whole.width); val b = crop.bottom.coerceIn(t + 1, whole.height)
                             cropUsed[0] = l; cropUsed[1] = t; cropUsed[2] = r; cropUsed[3] = b
-                            Bitmap.createBitmap(full, l, t, r - l, b - t).also { if (it !== full) full.recycle() }
-                        } else full
+                            Bitmap.createBitmap(whole, l, t, r - l, b - t).also { if (it !== whole) whole.recycle() }
+                        } else whole
                         hw?.recycle()
                         hb.close()
-                        if (soft != null) {
-                            val longEdge = maxOf(soft.width, soft.height)
-                            val scale = if (longEdge > maxEdge) maxEdge.toFloat() / longEdge else 1f
-                            val nw = maxOf(1, (soft.width * scale).toInt()); val nh = maxOf(1, (soft.height * scale).toInt())
-                            val out = if (nw != soft.width || nh != soft.height) Bitmap.createScaledBitmap(soft, nw, nh, true) else soft
-                            val bos = ByteArrayOutputStream()
-                            out.compress(Bitmap.CompressFormat.PNG, 100, bos)
-                            png[0] = bos.toByteArray(); size[0] = out.width; size[1] = out.height
-                            if (out !== soft) out.recycle()
-                            soft.recycle()
-                        } else failure[0] = -1
+                        if (soft != null) shot[0] = soft else failure[0] = -1
                     } catch (_: Exception) { failure[0] = -1 }
                     latch.countDown()
                 }
                 override fun onFailure(errorCode: Int) { failure[0] = errorCode; latch.countDown() }
             })
-            if (!latch.await(6, TimeUnit.SECONDS)) return toolResult(err("timeout", "Android did not return a screenshot within 6 s.").toString(), true)
+            if (!latch.await(6, TimeUnit.SECONDS)) return Capture(null, 0, true, full, cropUsed)
         } finally {
             executor.shutdown()
         }
-        val bytes = png[0]
-        if (bytes == null) {
-            val why = when (failure[0]) {
-                2 -> "no_screenshot_access" to "The accessibility service has no screenshot capability: re-enable the AppBot accessibility service after updating the APK."
-                3 -> "too_frequent" to "Android allows one screenshot about every 333 ms: retry shortly."
-                5, 6 -> "secure_window" to "The window blocks screenshots (secure content)."
-                else -> "screenshot_failed" to "Android refused the screenshot (code ${failure[0]})."
-            }
-            return toolResult(err(why.first, why.second).toString(), true)
+        return Capture(shot[0], failure[0], false, full, cropUsed)
+    }
+
+    /** The error object for a capture that produced no bitmap (timeout, missing capability, secure window, ...). */
+    internal fun captureFailure(c: Capture): JSONObject {
+        if (c.timedOut) return err("timeout", "Android did not return a screenshot within 6 s.")
+        val why = when (c.failure) {
+            2 -> "no_screenshot_access" to "The accessibility service has no screenshot capability: re-enable the AppBot accessibility service after updating the APK."
+            3 -> "too_frequent" to "Android allows one screenshot about every 333 ms: retry shortly."
+            5, 6 -> "secure_window" to "The window blocks screenshots (secure content)."
+            else -> "screenshot_failed" to "Android refused the screenshot (code ${c.failure})."
         }
-        val res = JSONObject().put("ok", true).put("width", size[0]).put("height", size[1]).put("bytes", bytes.size)
-            .put("displayId", displayId).put("displayPx", JSONArray(listOf(cropUsed[4], cropUsed[5])))
-        if (crop != null) res.put("crop", JSONArray(listOf(cropUsed[0], cropUsed[1], cropUsed[2], cropUsed[3])))
+        return err(why.first, why.second)
+    }
+
+    @android.annotation.TargetApi(30)
+    private fun shoot(svc: AppBotA11yService, maxEdge: Int, displayId: Int, crop: Rect?): JSONObject {
+        val cap = capture(svc, displayId, crop)
+        val soft = cap.bitmap ?: return toolResult(captureFailure(cap).toString(), true)
+        val longEdge = maxOf(soft.width, soft.height)
+        val scale = if (longEdge > maxEdge) maxEdge.toFloat() / longEdge else 1f
+        val nw = maxOf(1, (soft.width * scale).toInt()); val nh = maxOf(1, (soft.height * scale).toInt())
+        val out = if (nw != soft.width || nh != soft.height) Bitmap.createScaledBitmap(soft, nw, nh, true) else soft
+        val bos = ByteArrayOutputStream()
+        out.compress(Bitmap.CompressFormat.PNG, 100, bos)
+        val bytes = bos.toByteArray()
+        val width = out.width; val height = out.height
+        if (out !== soft) out.recycle()
+        soft.recycle()
+        val res = JSONObject().put("ok", true).put("width", width).put("height", height).put("bytes", bytes.size)
+            .put("displayId", displayId).put("displayPx", JSONArray(listOf(cap.full[0], cap.full[1])))
+        if (crop != null) res.put("crop", JSONArray(cap.cropUsed.toList()))
         return toolResult(res.toString(), false, bytes)
     }
 
@@ -875,6 +901,7 @@ object A11yLlmTools {
             when (name) {
                 "a11y_snapshot" -> snapshot(svc, a, true)
                 "a11y_inspect" -> A11yInspect.run(svc, a)
+                "a11y_ocr" -> A11yOcr.run(svc, a)
                 "a11y_select" -> selectText(svc, a)
                 "a11y_copy" -> clipboardAction(svc, a, AccessibilityNodeInfo.ACTION_COPY, "copy")
                 "a11y_cut" -> clipboardAction(svc, a, AccessibilityNodeInfo.ACTION_CUT, "cut")
