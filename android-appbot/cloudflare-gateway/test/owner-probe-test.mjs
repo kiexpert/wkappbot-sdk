@@ -64,10 +64,16 @@ await saveVault({ AUTH_GITHUB_TOKEN: SECRET, AUTH_VAULT_KEY: "c".repeat(64) }, d
   device_id: deviceId, client_id: clientId, managed: true, created_at: 1, rotated_at: 1, access_token: "1".repeat(64), refresh_token: "2".repeat(64),
   access_expires_at: Date.now() - 1000, refresh_expires_at: Number.MAX_SAFE_INTEGER, scope: "appbot:control", resource: BASE + "/mcp" });
 
-await test("a managed refresh the phone refuses names the HTTP status", async () => {
+await test("an HTTP 400 on a managed refresh is a WARN, not a failure: 200 {warn: managed_session_stale} so the post-deploy steps still run", async () => {
   forward = { status: 400, body: { error: "invalid_grant" } };
   const r = await probe(); const j = await r.json();
-  assert.equal(r.status, 502); assert.equal(j.stage, "refresh"); assert.equal(j.error, "Managed token refresh failed: HTTP 400");
+  assert.equal(r.status, 200); assert.equal(j.ok, false); assert.equal(j.warn, "managed_session_stale"); assert.equal(j.stage, "refresh");
+  assert.ok(!JSON.stringify(j).includes("2".repeat(64)), "no token in the body");
+});
+for (const status of [401, 403, 500, 502]) await test("a " + status + " on a managed refresh stays red and names the status", async () => {
+  forward = { status, body: {} };
+  const r = await probe(); const j = await r.json();
+  assert.equal(r.status, 502); assert.equal(j.stage, "refresh"); assert.equal(j.error, "Managed token refresh failed: HTTP " + status); assert.equal(j.warn, undefined);
 });
 await test("a managed refresh that worked but could not be stored names the vault reason", async () => {
   forward = { status: 200, body: { access_token: "3".repeat(64), refresh_token: "4".repeat(64), token_type: "Bearer", expires_in: 600 } };

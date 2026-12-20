@@ -42,7 +42,7 @@ jobs:
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/required-skills-test.mjs | tee required.log
           grep -q "^GATEWAY REQUIRED RESULT 6/6" required.log
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/owner-probe-test.mjs | tee owner-probe.log
-          grep -q "^GATEWAY OWNER-PROBE RESULT 5/5" owner-probe.log
+          grep -q "^GATEWAY OWNER-PROBE RESULT 9/9" owner-probe.log
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
@@ -219,8 +219,16 @@ jobs:
               # The Worker answers a bounded {ok,stage,error}: print it so a red run names the failing step (never a token or a screen)
               print("owner_probe_http=%d body=%s" % (e.code, e.read(400).decode("utf-8","replace")))
               raise
-          assert data.get("ok") and data.get("tools_list") and data.get("a11y_find")
-          print("owner_mcp_relay=PASS")
+          if data.get("warn") == "managed_session_stale":
+              # The phone refused the managed session's refresh with HTTP 400 (stale or revoked refresh token): loud WARN, and the post-deploy steps still run.
+              msg = "managed session stale: re-pair on the phone (the phone refused the managed session refresh with HTTP 400)"
+              print("::warning title=Managed session stale::" + msg)
+              print("owner_mcp_relay=WARN " + msg)
+              with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as summary:
+                  summary.write("### WARN: " + msg + "\n\nThe owner relay probe could not run end to end; the post-deploy gateway checks below still ran.\n")
+          else:
+              assert data.get("ok") and data.get("tools_list") and data.get("a11y_find")
+              print("owner_mcp_relay=PASS")
           PY
           unset PROBE_KEY
       - name: Verify deployed gateway and unauthenticated MCP boundary
