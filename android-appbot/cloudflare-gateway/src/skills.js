@@ -264,16 +264,53 @@ export async function interceptMcpSkill(body, env) {
   return Response.json(await handleSkillsRpc(env, msg), { headers: { "Cache-Control": "no-store" } });
 }
 
+// The mobile gate mirrors this parser in McpActionGate. A canonical intent has four
+// hyphen-separated chains in one argv item: original, restated, reinforced, English keywords.
+// Count distinct source terms only; rephrasing, translations, and punctuation cannot add evidence.
+const INTENT_FILLER = new Set(("a an the and or of to for in on it is are i me my you your uh um well okay ok " +
+  "그냥 근데 그러니까 음 어 아 그 저 이 네 예 좀 나 너 나의 니가 내가 주인님").split(" "));
+const INTENT_PART = /^[\p{L}\p{M}\p{N}\p{P}\p{S}]+$/u;
+const INTENT_TERM = /[\p{L}\p{M}\p{N}]+/gu;
+const LETTER = /\p{L}/u;
+const ONLY_JAMO = /^[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\ud7b0-\ud7ff]+$/u;
+const ENGLISH_KEYWORD = /^(?=[A-Za-z0-9]*[A-Za-z])[A-Za-z0-9]+$/;
+
+function intentSearchWords(query) {
+  const terms = query.join(" ").split(/\s+/).filter(word => word && !word.startsWith("--"));
+  // Don't confuse ordinary key=value keywords with one malformed four-chain query.
+  const assigned = terms.filter(term => term.includes("="));
+  const canonical = assigned.some(term => (term.match(/=/g)?.length ?? 0) >= 2) ||
+    (assigned.length >= 2 && assigned.some(term => !/^[A-Za-z_][A-Za-z0-9_.-]*=[^=]+$/.test(term)));
+  if (!canonical) return terms.length;
+  if (terms.length !== 1 || terms[0].length > 4096) return 0;
+  const chains = terms[0].split("=");
+  if (chains.length !== 4) return 0;
+  const parts = chains.map(chain => chain.split("-"));
+  if (parts.some((chain, i) => chain.some(word => !(i === 3 ? ENGLISH_KEYWORD : INTENT_PART).test(word)))) return 0;
+  // A missing or punctuation-only meaning chain is not a canonical statement.
+  const meaning = chains.slice(0, 3);
+  if (meaning.some(chain => !LETTER.test(chain))) return 0;
+  if (new Set(meaning.map(chain => (chain.normalize("NFKC").toLowerCase().match(INTENT_TERM) ?? []).join("-"))).size !== 3) return 0;
+  const source = new Set();
+  for (const part of parts[0]) {
+    const words = part.normalize("NFKC").toLowerCase().match(INTENT_TERM) ?? [];
+    for (const word of words) {
+      if ([...word].length >= 2 && LETTER.test(word) && !ONLY_JAMO.test(word) && !INTENT_FILLER.has(word)) source.add(word);
+    }
+  }
+  return Math.min(source.size, 64); // The existing receipt envelope accepts at most 64.
+}
+
 // What a gateway-answered skill call tells the phone's gate: {kind:"read", id} or {kind:"search", words}.
 // Pure; null for anything that is not a successful-looking skill read/search tools/call.
 export function skillReceiptTarget(body) {
   let msg; try { msg = JSON.parse(body); } catch { return null; }
   if (msg?.method !== "tools/call" || msg.params?.name !== "wkappbot_cli" || msg.id === undefined) return null;
-  const argv = toArgv(msg.params.arguments?.args ?? msg.params.arguments?.command);
+  const [argv] = takeKeep(toArgv(msg.params.arguments?.args ?? msg.params.arguments?.command));
   if (!isGatewayVerb(argv) || argv[0].toLowerCase() !== "skill") return null;
   const sub = (argv[1] || "").toLowerCase();
   if (sub === "read" || sub === "show") return ID_RE.test(argv[2] || "") ? { kind: "read", id: argv[2] } : null;
   if (sub === "search" || sub === "find")
-    return { kind: "search", words: argv.slice(2).filter(w => !w.startsWith("--")).join(" ").split(/\s+/).filter(Boolean).length };
+    return { kind: "search", words: intentSearchWords(argv.slice(2)) };
   return null;
 }
