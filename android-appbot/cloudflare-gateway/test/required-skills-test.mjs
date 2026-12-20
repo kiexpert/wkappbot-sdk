@@ -1,7 +1,7 @@
 // R1 gateway half: one versioned required-skill list, and receipts for skill calls the gateway answers itself.
 import assert from "node:assert/strict";
 import gateway from "../src/index.js";
-import { requiredList, resetRequiredCache, receiptFrame } from "../src/required-skills.js";
+import { requiredList, resetRequiredCache, receiptFrame, receiptCallerKey } from "../src/required-skills.js";
 import { skillReceiptTarget, resetSkillCache } from "../src/skills.js";
 
 const BASE = "https://wkappbot-mcp.kiexpert.workers.dev";
@@ -24,6 +24,7 @@ const stub = { fetch: async (uri, init) => {
 } };
 const env = { DEVICE_KEY: "a".repeat(64), DEVICE: { idFromName: n => n, get: () => stub } };
 const SESSION = "1".repeat(32);
+const OWNER = await receiptCallerKey("Bearer phone-token");
 const cli = args => JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "wkappbot_cli", arguments: { args } } });
 const mcp = (body, session = SESSION) => gateway.fetch(new Request(BASE + "/mcp", { method: "POST", body, headers: {
   authorization: "Bearer phone-token", "content-type": "application/json", ...(session ? { "mcp-session-id": session } : {}) } }), env);
@@ -52,12 +53,12 @@ await test("skill read answered by the gateway sends the phone a read receipt fo
   assert.equal((await r.json()).result.isError, false);
   assert.equal(sent.length, 1);
   const list = await requiredList(env);
-  assert.deepEqual(sent[0], { type: "gate_receipt", session: SESSION, kind: "read", skill: "on-load", hash: list.skills[0].hash, list_version: list.version });
+  assert.deepEqual(sent[0], { type: "gate_receipt", session: SESSION, owner: OWNER, kind: "read", skill: "on-load", hash: list.skills[0].hash, list_version: list.version });
 });
 await test("skill search sends a search receipt with the word count; --flags do not count", async () => {
   sent.length = 0;
   await mcp(cli("skill search on load briefing --json"));
-  assert.deepEqual(sent, [{ type: "gate_receipt", session: SESSION, kind: "search", words: 3 }]);
+  assert.deepEqual(sent, [{ type: "gate_receipt", session: SESSION, owner: OWNER, kind: "search", words: 3 }]);
 });
 await test("no receipt for: a failed read, a non-required skill, a call without a session, skill list, or a phone-routed call", async () => {
   sent.length = 0;
@@ -67,6 +68,35 @@ await test("no receipt for: a failed read, a non-required skill, a call without 
   await mcp(cli("skill list"));
   await mcp(cli("a11y tree"));
   assert.deepEqual(sent, []);
+});
+await test("the complete four-chain owner intent counts as one valid search", async () => {
+  sent.length = 0;
+  const token = "상태를-확인해줘.=상태를-확인해-줘.=앱봇의-업데이트-상태를-확인해-줘.=appbot-android-update-status";
+  await mcp(cli(["skill", "search", token]));
+  assert.deepEqual(sent, [{ type: "gate_receipt", session: SESSION, owner: OWNER, kind: "search", words: 4 }]);
+  sent.length = 0;
+  await mcp(cli(["skill", "search", "원문=교정=강화=appbot--status"]));
+  await mcp(cli(["skill", "search", "first = second = final wrong english sentence"]));
+  assert.deepEqual(sent, []);
+});
+await test("a projected skill body never earns a required read receipt", async () => {
+  sent.length = 0;
+  const result = await mcp(cli(["skill", "read", "on-load", "--keep", "one"]));
+  assert.equal((await result.json()).result.isError, false);
+  assert.deepEqual(sent, []);
+});
+await test("the versioned read receipt is bound to the exact full body returned", async () => {
+  sent.length = 0;
+  const original = onLoad;
+  resetRequiredCache(); await requiredList(env);
+  onLoad = { ...original, steps: ["new body"] };
+  const result = await mcp(cli(["skill", "read", "on-load"]));
+  assert.match((await result.json()).result.content[0].text, /new body/);
+  assert.deepEqual(sent, []);
+  resetRequiredCache();
+  await mcp(cli(["skill", "read", "on-load"]));
+  assert.equal(sent.length, 1);
+  onLoad = original; resetRequiredCache();
 });
 await test("a malformed session id never becomes a receipt", async () => {
   assert.equal(await receiptFrame(env, "not-a-session", { kind: "read", id: "on-load" }), null);

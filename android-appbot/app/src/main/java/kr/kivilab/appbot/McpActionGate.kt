@@ -8,8 +8,8 @@ import java.util.concurrent.ConcurrentHashMap
  * On-device ON-LOAD LOCK and INTENT LOCK, enforced per verified MCP session id.
  *
  * claude.ai and ChatGPT clients run no kih hooks, so the phone must refuse by itself:
- *  1. ON-LOAD LOCK: the first ACTION call of a session (before the briefing was served) is refused with the
- *     briefing text; the action does not run. Read-only calls still run and carry the briefing as before.
+ *  1. ON-LOAD LOCK: with a mandatory catalog, only skill bootstrap calls run until this
+ *     verified session has every required read. Debug/legacy gates keep the first-action briefing.
  *  2. INTENT LOCK: an ACTION call is refused until the session ran a `wkappbot_cli skill search` with
  *     3+ words. The lock re-arms after [INTENT_IDLE_MS] without a skill search.
  *  3. A call with no verified session id is locked for action tools (it can never earn a skill search).
@@ -26,7 +26,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
 
     /** The gateway-owned list of skills a session must have read, or null while none was received. */
     @Volatile private var required: RequiredSkills? = null
-    /** True where a list is mandatory (the phone's release builds): with none received every non-read-only call is refused, never let through on the briefing and intent locks alone. */
+    /** Release builds fail closed for every non-bootstrap tool until their required list is satisfied. */
     @Volatile var listRequired = false
     /** Why the list was not received (the last fetch failure), for the refusal text; cleared when a list arrives. */
     @Volatile private var notReceivedReason: String? = null
@@ -82,14 +82,14 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         val skillSearchWords = skillSearchWords(argv)
         if (skillSearchWords != null) {
             // A skill search is read-only; 3+ words proves the session stated what the owner asked for.
-            if (session != null && skillSearchWords >= MIN_SEARCH_WORDS) state(session).lastSkillSearchAtMs = clock()
+            if (!listRequired && session != null && skillSearchWords >= MIN_SEARCH_WORDS) state(session).lastSkillSearchAtMs = clock()
             return Decision.Allow
         }
-        if (isReadOnly(tool, argv)) return Decision.Allow
+        if (isBootstrap(tool, argv) || (!listRequired && isReadOnly(tool, argv))) return Decision.Allow
         if (session == null) return refuse(null, "no-session", NO_SESSION_TEXT)
-        if (markOnloadServed(session)) return refuse(session, "on-load", "$BRIEFING\n\n$REMEDY_ONLOAD")
+        if (!listRequired && markOnloadServed(session)) return refuse(session, "on-load", "$BRIEFING\n\n$REMEDY_ONLOAD")
         val r = required
-        if (r == null && listRequired) {
+        if (listRequired && (r == null || r.skills.isEmpty())) {
             onListMissing?.invoke()
             return refuse(session, "skills", notReceivedText(state(session).pending.keys.sorted()))
         }
@@ -99,6 +99,10 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
             val missing = r.skills.keys.filter { st.read[it] != r.version }
             if (missing.isNotEmpty()) return refuse(session, "skills", skillsText(r.version, missing))
         }
+        // A verified complete on-load read is the release startup proof. If a
+        // future list omits it, keep the legacy first-action briefing as well.
+        if (listRequired && r?.skills?.containsKey("on-load") != true && markOnloadServed(session))
+            return refuse(session, "on-load", "$BRIEFING\n\n$REMEDY_ONLOAD")
         val last = state(session).lastSkillSearchAtMs
         if (last == null || clock() - last >= INTENT_IDLE_MS) return refuse(session, "intent", INTENT_TEXT)
         return Decision.Allow
@@ -121,7 +125,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     private fun notReceivedText(kept: List<String>) =
         "This action did NOT run: required skill list not received (${notReceivedReason ?: "not fetched yet"}); retrying on next call. " +
             (if (kept.isEmpty()) "" else "Reads already received in this session are kept (${kept.joinToString(", ")}) and count as soon as the list arrives. ") +
-            "Read-only tools stay open meanwhile."
+            "Only skill search, read, and list stay open meanwhile."
 
     private fun refuse(session: String?, lock: String, text: String): Decision.Refuse {
         if (session == null) unverifiedRefusals++ else state(session).refusals++
@@ -179,10 +183,23 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         /** Word count of a `skill search ...` command, or null when argv is not a skill search. */
         fun skillSearchWords(argv: List<String>): Int? {
             if (argv.size < 2 || argv[0] != "skill" || argv[1] != "search") return null
-            return argv.drop(2).flatMap { it.trim().split(Regex("\\s+")) }.count { it.isNotEmpty() && !it.startsWith("--") }
+            val query = argv.drop(2).filterNot { it.startsWith("--") }.joinToString(" ").trim()
+            if (query.isEmpty()) return 0
+            if ('=' !in query) return query.split(Regex("\\s+")).size
+            val parts = query.split('=')
+            val valid = parts.size == 4 && query.none { it.isWhitespace() } &&
+                parts.take(3).all { it.isNotEmpty() && "--" !in it && !it.startsWith('-') && !it.endsWith('-') } &&
+                Regex("[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}").matches(parts[3])
+            return if (valid) 4 else 0
         }
 
+        fun completeSkillRead(argv: List<String>): String? =
+            argv.getOrNull(2)?.takeIf { argv.size == 3 && argv[0] == "skill" && argv[1] in setOf("read", "show") && SKILL_ID.matches(it) }
+
+        private fun isBootstrap(tool: String, argv: List<String>): Boolean =
+            tool == "wkappbot_cli" && argv.size >= 2 && argv[0] == "skill" && argv[1] in setOf("read", "show", "search", "list")
+
         fun isReadOnly(tool: String, argv: List<String>): Boolean =
-            tool in READ_ONLY_TOOLS || (tool == "wkappbot_cli" && argv.size >= 2 && argv[0] == "skill" && argv[1] in setOf("read", "search", "list"))
+            tool in READ_ONLY_TOOLS || isBootstrap(tool, argv)
     }
 }

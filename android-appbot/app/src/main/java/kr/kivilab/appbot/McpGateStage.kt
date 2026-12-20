@@ -26,7 +26,7 @@ object McpGateStage {
      */
     fun before(gate: McpActionGate, session: String?, name: String, args: JSONObject, bypassed: Boolean, debuggable: Boolean,
                onRefusal: (JSONObject) -> Unit = {}): Outcome {
-        val decision = if (bypassed) McpActionGate.Decision.Allow else gate.check(session, name, args)
+        val decision = if (bypassed && debuggable && !gate.listRequired) McpActionGate.Decision.Allow else gate.check(session, name, args)
         if (decision is McpActionGate.Decision.Refuse) {
             val refused = gate.refusalResult(decision)
             onRefusal(refused)

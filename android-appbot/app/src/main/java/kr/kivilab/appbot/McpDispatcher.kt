@@ -143,12 +143,19 @@ internal class McpDispatcher(
             else notify.call(token, publicBase, name, args, sessionKey, verifiedSession)
         val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
             else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
-        // a required skill the PHONE served for this session counts as read (the gateway's receipts record the ones it answered)
-        if (name == "wkappbot_cli" && verifiedSession != null && !r.optBoolean("isError", false)) {
-            val cli = McpActionGate.argvOf(rawArgs)
-            if (cli.size >= 3 && cli[0] == "skill" && (cli[1] == "read" || cli[1] == "show")) registry.gate.recordRead(verifiedSession, cli[2], null, null)
-        }
+        // A projected argument or a budget-truncated response is not a complete
+        // locally served skill read. Credit only what was actually returned.
+        val servedCli = if (name == "wkappbot_cli" && verifiedSession != null && !r.optBoolean("isError", false))
+            McpActionGate.argvOf(rawArgs) else emptyList()
+        val readId = McpActionGate.completeSkillRead(servedCli)
+        if (verifiedSession != null && registry.gate.listRequired)
+            McpActionGate.skillSearchWords(servedCli)?.let { registry.gate.recordSearch(verifiedSession, it) }
+        val originalSkillContent = if (readId == null) null else r.optJSONArray("content")?.toString()
         if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) }
+        if (verifiedSession != null && readId != null && originalSkillContent != null &&
+            originalSkillContent == r.optJSONArray("content")?.toString() &&
+            r.optJSONArray("content")?.optJSONObject(0)?.optString("text")?.isNotBlank() == true)
+            registry.gate.recordRead(verifiedSession, readId, null, null)
         loginNotices(token, publicBase, verifiedSession, r)
         backend.noteError(if (r.optBoolean("isError", false)) r.optJSONArray("content")?.optJSONObject(0)?.optString("text") else null)
         // On-load lock: append the on-load briefing on the first tools/call of this verified session.

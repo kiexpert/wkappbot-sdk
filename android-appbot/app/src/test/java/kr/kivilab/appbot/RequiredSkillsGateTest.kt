@@ -89,7 +89,6 @@ class RequiredSkillsGateTest {
     @Test fun withNoListANonReadOnlyCallIsRefusedPlainlyAndAsksForAFetch() {
         val g = closedGate(); var asked = 0; g.onListMissing = { asked++ }
         g.setNotReceived("fetch failed: HTTP 503")
-        pastOnload(g, sA)
         val d = g.check(sA, "a11y_tap", tap)
         assertEquals("skills", (d as McpActionGate.Decision.Refuse).lock)
         val t = text(g, d)
@@ -97,10 +96,60 @@ class RequiredSkillsGateTest {
         assertEquals(1, asked)
     }
 
-    @Test fun readOnlyToolsStayOpenWhileTheListIsMissing() {
+    @Test fun onlySkillBootstrapStaysOpenWhileTheListIsMissing() {
         val g = closedGate()
+        assertEquals("skills", (g.check(sA, "a11y_tree", tap) as McpActionGate.Decision.Refuse).lock)
+        assertEquals("skills", (g.check(sA, "ai_recv", tap) as McpActionGate.Decision.Refuse).lock)
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "wkappbot_cli", cli("skill", "list")))
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "wkappbot_cli", cli("skill", "read", "on-load")))
+        g.setRequired(RequiredSkills("v-empty", emptyMap()))
+        assertEquals("skills", (g.check(sA, "a11y_tree", tap) as McpActionGate.Decision.Refuse).lock)
+    }
+
+    @Test fun strictGateAllowsTheFirstNormalCallOnlyAfterEveryCurrentReadAndFullIntent() {
+        val g = closedGate()
+        g.setRequired(RequiredSkills("v7", mapOf("on-load" to h1, "wkappbot-rules" to h2)))
+        val intent = "상태를-확인해줘.=상태를-확인해-줘.=앱봇의-업데이트-상태를-확인해-줘.=appbot-android-update-status"
+        fun lock(session: String, verb: String) = (g.check(session, verb, tap) as McpActionGate.Decision.Refuse).lock
+        // A second session cannot open a screen or a write via A's proofs.
+        assertEquals("skills", lock(sB, "a11y_tree"))
+        assertTrue(g.recordRead(sA, "on-load", h1, "v7"))
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "wkappbot_cli", cli("skill", "search", intent)))
+        assertTrue(g.recordSearch(sA, McpActionGate.skillSearchWords(listOf("skill", "search", intent))!!))
+        assertEquals("skills", lock(sA, "a11y_tree"))
+        assertEquals("skills", lock(sA, "a11y_tap"))
+        assertTrue(g.recordRead(sA, "wkappbot-rules", h2, "v7"))
         assertSame(McpActionGate.Decision.Allow, g.check(sA, "a11y_tree", tap))
-        assertSame(McpActionGate.Decision.Allow, g.check(sA, "ai_recv", tap))
+        assertSame(McpActionGate.Decision.Allow, g.check(sA, "a11y_tap", tap))
+        assertEquals("skills", lock(sB, "a11y_tree"))
+        assertEquals("skills", lock(sB, "a11y_tap"))
+        assertEquals("no-session", (g.check(null, "a11y_tree", tap) as McpActionGate.Decision.Refuse).lock)
+        g.setRequired(RequiredSkills("v8", mapOf("on-load" to h1, "wkappbot-rules" to h2)))
+        assertEquals("skills", lock(sA, "a11y_tree"))
+    }
+
+    @Test fun gatewayReceiptBelongsToItsLiveSessionOwner() {
+        val ids = McpSessionIds(clock = { now })
+        val ownerA = "a".repeat(16)
+        val ownerB = "b".repeat(16)
+        val sid = ids.open(ownerA)
+        val proof = JSONObject().put("session", sid)
+        assertFalse(GateReceipts.ownsSession(ids, proof))
+        assertFalse(GateReceipts.ownsSession(ids, proof.put("owner", ownerB)))
+        assertTrue(GateReceipts.ownsSession(ids, proof.put("owner", ownerA)))
+        now += McpSessionIds.TTL_MS
+        assertFalse(GateReceipts.ownsSession(ids, proof))
+    }
+
+    @Test fun malformedIntentAndProjectedReadsDoNotCreateEvidence() {
+        val g = closedGate()
+        g.setRequired(RequiredSkills("v7", mapOf("on-load" to h1)))
+        assertNull(McpActionGate.completeSkillRead(listOf("skill", "read", "on-load", "--keep", "intro")))
+        assertEquals("on-load", McpActionGate.completeSkillRead(listOf("skill", "read", "on-load")))
+        assertFalse(GateReceipts.apply(g, JSONObject("""{"type":"gate_receipt","session":"$sA","kind":"read","skill":"on-load"}""")))
+        assertTrue(g.recordRead(sA, "on-load", h1, "v7"))
+        g.check(sA, "wkappbot_cli", cli("skill", "search", "원문=교정=강화=appbot--status"))
+        assertEquals("intent", (g.check(sA, "a11y_tree", tap) as McpActionGate.Decision.Refuse).lock)
     }
 
     @Test fun readsAndSearchesReceivedWhileTheListIsMissingCountTheMomentItArrives() {
