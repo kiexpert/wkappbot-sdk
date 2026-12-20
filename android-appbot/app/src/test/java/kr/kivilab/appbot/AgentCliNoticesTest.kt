@@ -8,8 +8,10 @@ import org.junit.Test
 class AgentCliNoticesTest {
     private val line = "AGENT-CLI codex needs-login https://example.test/device?c=12345678 code ABCD-1234"
 
-    @Test fun aNeedsLoginLineNamesTheModelOnceAndOnlyLineStarts() {
-        assertEquals(listOf(AgentCliNotices.Login("codex")), AgentCliNotices.scan("noise\n$line\n$line\n  AGENT-CLI gemini needs-login"))
+    @Test fun aNeedsLoginLineNamesTheModelOnceAndOnlyAtALineStart() {
+        // a repeated line names its model once; an indented line still starts a line
+        assertEquals(listOf(AgentCliNotices.Login("codex"), AgentCliNotices.Login("gemini")),
+            AgentCliNotices.scan("noise\n$line\n$line\n  AGENT-CLI gemini needs-login"))
         assertTrue(AgentCliNotices.scan("the AGENT-CLI codex needs-login word in a sentence").isEmpty())
     }
 
