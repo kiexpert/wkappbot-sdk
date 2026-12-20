@@ -556,8 +556,11 @@ export default {
       const valid = await crypto.subtle.verify("HMAC", key,
         Uint8Array.from(sig.match(/../g), x=>parseInt(x,16)), enc.encode(signed));
       if (!valid) return deny("signature-mismatch");
+      // Which step failed, reported with the failure (stage + our own bounded message, never a token, key or response body): a bare 502 hid the cause of a deploy workflow that stayed red.
+      let stage = "refresh";
       try {
         await refreshManagedSessions(env);
+        stage = "vault";
         const v = await vaultEnvironment(env);
         const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0,24);
         for (const f of await listVaultFiles(v)) {
@@ -570,6 +573,7 @@ export default {
             if (!response.ok) throw Error("MCP unavailable");
             return (await response.json()).result;
           };
+          stage = "tools_list";
           const tools = await call("tools/list");
           if (payload.mode === "portal-summary") {
             if (!tools?.tools?.some(t=>t.name==="a11y_tree")) throw Error("Tool unavailable");
@@ -654,12 +658,17 @@ export default {
             return Response.json({ok:completed,action,performed:completed,screen},
               {status:completed?200:409,headers:{"Cache-Control":"no-store"}});
           }
+          stage = "a11y_find";
           if (!tools?.tools?.some(t=>t.name==="a11y_find")) throw Error("Tool unavailable");
           const found = await call("tools/call",{name:"a11y_find",arguments:{query:"__wkappbot_owner_probe_no_match__"}});
           return Response.json({ok:!!found?.content && !found.isError,tools_list:true,a11y_find:!!found?.content && !found.isError},{headers:{"Cache-Control":"no-store"}});
         }
-        return Response.json({ok:false},{status:503});
-      } catch { return Response.json({ok:false},{status:502}); }
+        return Response.json({ok:false,stage:"no_managed_session"},{status:503,headers:{"Cache-Control":"no-store"}});
+      } catch (e) {
+        // Every message thrown on this path is one of this Worker's own fixed strings (vault HTTP statuses, "MCP unavailable", ...); anything else reports only its class.
+        const msg = e instanceof Error && /^[A-Za-z0-9 :./,()_-]{1,120}$/.test(e.message || "") ? e.message : (e?.name || "Error");
+        return Response.json({ok:false,stage,error:msg},{status:502,headers:{"Cache-Control":"no-store"}});
+      }
     }
     // OpenAI developer portal requires this exact URL and plaintext token.
     // Value is supplied later through a Worker secret; never guess/derive it.
