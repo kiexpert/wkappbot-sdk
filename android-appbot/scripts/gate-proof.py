@@ -2,7 +2,11 @@
 """On-load lock + intent lock proof and the item 13 replay, over plain HTTP: env URL (the /mcp endpoint) and TOKEN (bearer).
 The same file runs against the phone's MCP server on the emulator and against the JVM host (android-appbot/jvmhost) that runs the shared gate code;
 calls carry __gate_probe, so no tool runs and no device state changes."""
-import json, os, urllib.request
+import json, os, sys, urllib.request
+if "URL" not in os.environ or "TOKEN" not in os.environ:
+    # Script Self-Test runs every changed script with no arguments: this one needs the /mcp endpoint and a bearer token.
+    print("SKIP: needs URL (the /mcp endpoint) and TOKEN; the full run is in android-appbot-build (JVM host gate proof / Emulator MCP check)")
+    sys.exit(0)
 url, tok = os.environ["URL"], os.environ["TOKEN"]
 def post(body, sid=None):
     h = {"Authorization": "Bearer " + tok, "Content-Type": "application/json"}

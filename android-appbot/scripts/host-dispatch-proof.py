@@ -4,6 +4,10 @@ the inbox that rides on tool results, background tasks (task_status / task_cance
 code_wait routing. Prints one PASS/FAIL line per check and 'HOST DISPATCH RESULT n/n'."""
 import json, os, sys, time, urllib.error, urllib.request
 
+if "URL" not in os.environ or "TOKEN" not in os.environ:
+    # Script Self-Test runs every changed script with no arguments: this one needs the /mcp endpoint and a bearer token.
+    print("SKIP: needs URL (the /mcp endpoint) and TOKEN; the full run is in android-appbot-build (JVM host gate proof / Emulator MCP check)")
+    sys.exit(0)
 URL, TOK = os.environ["URL"], os.environ["TOKEN"]
 BASE = URL.rsplit("/mcp", 1)[0]
 done = ok = 0

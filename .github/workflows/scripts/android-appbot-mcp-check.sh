@@ -1182,20 +1182,35 @@ sleep 1
 # An earlier (advisory) proof can leave the app on another screen: one Back returns to Home.
 settings_open || { adb shell input keyevent KEYCODE_BACK; sleep 1; settings_open_required; }
 sleep 1
-# The text currently in the add-token field ("" when the field is not on screen), read from a fresh UI dump.
-add_field_text() {
+# One attribute of the add-token field node (text, focused, bounds, ...), read from a fresh UI dump ("" when the field is not on screen).
+add_field_attr() {
   adb shell rm -f /sdcard/ui-field.xml; rm -f ui-field.xml
   adb shell uiautomator dump /sdcard/ui-field.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui-field.xml ui-field.xml >/dev/null 2>&1 || { echo -n ""; return 0; }
-  python3 - <<'PYF'
+  python3 - "$1" <<'PYF'
+import sys
 import xml.etree.ElementTree as ET
 try:
     for n in ET.parse("ui-field.xml").iter("node"):
         if (n.get("resource-id") or "") == "settings_add_token_field":
-            print(n.get("text") or "", end=""); break
+            print(n.get(sys.argv[1]) or "", end=""); break
 except Exception:
     pass
 PYF
+}
+add_field_text() { add_field_attr text; }
+# Tap the field until it reports focus (red main run 50557687230: the text never landed, the IME never showed, three retypes all read back ''): a tap that
+# does not focus the field is repeated after a small scroll, and the last attributes are printed so the next red run says why.
+focus_add_field() {
+  local i
+  for i in 1 2 3 4; do
+    tap_by_resid "settings_add_token_field" || true
+    sleep 1
+    [ "$(add_field_attr focused)" = "true" ] && return 0
+    echo "add field not focused after tap $i (bounds=$(add_field_attr bounds), enabled=$(add_field_attr enabled)); nudging the list and tapping again"
+    adb shell input swipe 540 1300 540 1050 200; sleep 1
+  done
+  return 1
 }
 FOUND_ADD_FIELD=""
 for i in $(seq 1 7); do
@@ -1204,13 +1219,14 @@ for i in $(seq 1 7); do
   sleep 1
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
+focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
 # The token is written with commit() (synchronous), so a miss here means the UI taps did not take (the red run 48963651134 of PR 870: focus on MainActivity,
 # no crash, no token). The same run steps passed on main's run 48955524190. Type + tap is retried up to 3 times, each followed by a 6 s poll of the prefs.
 TOKEN2=""
 for attempt in 1 2 3; do
   if [ "$attempt" -gt 1 ]; then
     echo "second token not in the prefs yet; retrying the add (attempt $attempt)"
-    tap_by_resid "settings_add_token_field" || true
+    focus_add_field || true
     adb shell input keyevent KEYCODE_MOVE_END
     for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done   # clear anything typed before the tap failed
   fi
@@ -1221,7 +1237,7 @@ for attempt in 1 2 3; do
     adb shell input text "proof-second"; sleep 1
     [ "$(add_field_text)" = "proof-second" ] && break
     echo "add field holds '$(add_field_text)' after typing (try $typed); clearing and typing again"
-    tap_by_resid "settings_add_token_field" || true; sleep 1
+    focus_add_field || true
     adb shell input keyevent KEYCODE_MOVE_END
     for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done
   done
@@ -1250,7 +1266,7 @@ print(matches[0] if matches else '', end='')
 done
 [ -n "$TOKEN2" ] || {
   echo "FAIL: second named token (proof-second) not found after adding it"
-  echo "add field text now: '$(add_field_text)'"
+  echo "add field now: text='$(add_field_text)' focused=$(add_field_attr focused) bounds=$(add_field_attr bounds) enabled=$(add_field_attr enabled)"
   adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -E "mInputShown|mCurMethodId|mServedView|mCurFocusedWindow" | head -6 || true
   adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 || true
   adb logcat -d 2>/dev/null | grep -E "AppBotSkip|AndroidRuntime|FATAL|am_kill|am_proc_died|am_crash|ANR in" | tail -40 || true
