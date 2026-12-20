@@ -29,6 +29,7 @@ jobs:
         run: node android-appbot/cloudflare-gateway/build-skills-index.mjs
       - name: Validate
         run: |
+          set -euo pipefail
           for f in android-appbot/cloudflare-gateway/src/*.js; do node --input-type=module --check < "$f"; done
           for f in android-appbot/cloudflare-gateway/src/*.js; do [ "$(wc -l < "$f")" -lt 400 ] || { echo "FAIL: $f is 400+ lines (the source-file cap)"; exit 1; }; done
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/gateway-test.mjs
@@ -40,7 +41,8 @@ jobs:
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/devices-test.mjs | tee devices.log
           grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/required-skills-test.mjs | tee required.log
-          grep -q "^GATEWAY REQUIRED RESULT 9/9" required.log
+          # The suite may grow, but all checks (at least the nine strict-baseline cases) must pass.
+          awk '/^GATEWAY REQUIRED RESULT/ { seen++; split($4, count, "/"); ok = ($0 ~ /^GATEWAY REQUIRED RESULT [1-9][0-9]*\/[1-9][0-9]*$/ && count[1] == count[2] && count[1] >= 9) } END { exit !(seen == 1 && ok) }' required.log
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/owner-probe-test.mjs | tee owner-probe.log
           grep -q "^GATEWAY OWNER-PROBE RESULT 9/9" owner-probe.log
       - name: Resolve account if missing

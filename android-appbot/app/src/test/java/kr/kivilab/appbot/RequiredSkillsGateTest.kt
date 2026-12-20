@@ -179,4 +179,31 @@ class RequiredSkillsGateTest {
         pastOnload(g, sA); g.recordSearch(sA, 3)
         assertSame(McpActionGate.Decision.Allow, g.check(sA, "a11y_tap", tap))
     }
+    @Test fun bridgeAcknowledgesOnlyWhatTheCurrentSessionGateActuallyRecorded() {
+        val g = closedGate()
+        val ackId = "16a381d2-4d94-4736-aded-7494a2014c09"
+        val frame = JSONObject().put("type", "gate_receipt").put("session", sA).put("kind", "read")
+            .put("skill", "on-load").put("hash", h1).put("list_version", "v7").put("ack", ackId)
+        fun status(owner: Boolean, refresh: Boolean = false): String {
+            val delivery = GateReceipts.applyFromBridge(g, frame, owner)
+            assertEquals(refresh, delivery.refreshCatalogue)
+            val ack = delivery.ack!!
+            assertEquals("gate_receipt_ack", ack.getString("type"))
+            assertEquals(ackId, ack.getString("ack"))
+            assertFalse(ack.has("session")); assertFalse(ack.has("owner"))
+            return ack.getString("status")
+        }
+        assertEquals("phone_rejected", status(false))
+        assertEquals("pending_catalog", status(true, refresh = true))
+        g.setRequired(RequiredSkills("v7", mapOf("on-load" to h1)))
+        assertEquals("recorded", status(true))
+        frame.put("hash", h2)
+        assertEquals("phone_rejected", status(true))
+        frame.put("list_version", "v8")
+        assertEquals("phone_rejected", status(false))
+        assertEquals("phone_rejected", status(true, refresh = true))
+        frame.put("ack", "malformed")
+        assertNull(GateReceipts.applyFromBridge(g, frame, true).ack)
+        assertEquals("skills", (g.check(sB, "a11y_tree", tap) as McpActionGate.Decision.Refuse).lock)
+    }
 }
