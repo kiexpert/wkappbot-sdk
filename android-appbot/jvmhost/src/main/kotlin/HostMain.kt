@@ -1,6 +1,8 @@
 package kr.kivilab.appbot.jvmhost
 
 import kr.kivilab.appbot.ClientRegistry
+import kr.kivilab.appbot.GateReceipts
+import kr.kivilab.appbot.RequiredSkills
 import kr.kivilab.appbot.HarnessVerdict
 import kr.kivilab.appbot.McpBackend
 import kr.kivilab.appbot.McpDispatcher
@@ -116,6 +118,14 @@ private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
         if (request.startsWith("GET /health ")) return respond(200, health())
         val presented = headers["authorization"]?.removePrefix("Bearer ")?.trim()
         val authorized = presented != null && registry.isValid(presented)
+        if (request.startsWith("POST /admin/required ") || request.startsWith("POST /admin/receipt ")) {
+            // QA-only stand-ins for what the phone's DeviceBridge does: cache the gateway's required-skill list, apply a gateway receipt frame
+            if (!authorized) return respond(401, "")
+            return if (request.startsWith("POST /admin/required ")) {
+                val list = RequiredSkills.parse(body)
+                if (list == null) respond(400, "{\"applied\":false}") else { registry.gate.setRequired(list); respond(200, "{\"applied\":true,\"version\":\"${list.version}\"}") }
+            } else respond(200, JSONObject().put("applied", GateReceipts.apply(registry.gate, runCatching { JSONObject(body) }.getOrDefault(JSONObject()))).toString())
+        }
         if (request.startsWith("POST /admin/token ") || request.startsWith("POST /admin/revoke ")) {
             // QA-only token management (the phone does this in its Settings screen), allowed for any valid token
             if (!authorized) return respond(401, "")

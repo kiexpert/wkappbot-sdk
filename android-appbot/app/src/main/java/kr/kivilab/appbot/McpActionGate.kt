@@ -16,7 +16,33 @@ import java.util.concurrent.ConcurrentHashMap
  * Pure Kotlin (no Android types) so it is unit-tested on the JVM.
  */
 class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
-    private class State { @Volatile var lastSkillSearchAtMs: Long? = null; @Volatile var refusals: Int = 0 }
+    /** [read]: required skill id -> the list version it was read under (a new list version means the session reads again). */
+    private class State { @Volatile var lastSkillSearchAtMs: Long? = null; @Volatile var refusals: Int = 0; val read = ConcurrentHashMap<String, String>() }
+
+    /** The gateway-owned list of skills a session must have read, or null while none is known (then only the briefing and the intent lock apply). */
+    @Volatile private var required: RequiredSkills? = null
+    fun setRequired(list: RequiredSkills?) { required = list }
+    fun requiredVersion(): String? = required?.version
+
+    /**
+     * A required skill was read in [session]: through the phone's own wkappbot_cli (no [hash]/[version]: the phone served it) or through the gateway
+     * (a receipt with the list version and the content hash it served). Counts only for the current list version and, when given, the list's own hash.
+     */
+    fun recordRead(session: String, id: String, hash: String?, version: String?): Boolean {
+        val r = required ?: return false
+        val want = r.skills[id] ?: return false
+        if (!version.isNullOrEmpty() && version != r.version) return false
+        if (!hash.isNullOrEmpty() && hash != want) return false
+        state(session).read[id] = r.version
+        return true
+    }
+
+    /** A skill search of [words] words answered by the gateway counts as the intent statement, as when the phone answers it. */
+    fun recordSearch(session: String, words: Int): Boolean {
+        if (words < MIN_SEARCH_WORDS) return false
+        state(session).lastSkillSearchAtMs = clock()
+        return true
+    }
 
     private val onloadServed = ConcurrentHashMap.newKeySet<String>()
     private val states = ConcurrentHashMap<String, State>()
@@ -45,10 +71,19 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         if (isReadOnly(tool, argv)) return Decision.Allow
         if (session == null) return refuse(null, "no-session", NO_SESSION_TEXT)
         if (markOnloadServed(session)) return refuse(session, "on-load", "$BRIEFING\n\n$REMEDY_ONLOAD")
+        required?.let { r ->
+            val read = state(session).read
+            val missing = r.skills.keys.filter { read[it] != r.version }
+            if (missing.isNotEmpty()) return refuse(session, "skills", skillsText(r.version, missing))
+        }
         val last = state(session).lastSkillSearchAtMs
         if (last == null || clock() - last >= INTENT_IDLE_MS) return refuse(session, "intent", INTENT_TEXT)
         return Decision.Allow
     }
+
+    private fun skillsText(version: String, missing: List<String>) =
+        "This action did NOT run: this session has not read the required skills (list version $version). Missing: ${missing.joinToString(", ")}. " +
+            "Read each with wkappbot_cli args \"skill read <id>\" (the phone or the gateway answers it), then retry."
 
     private fun refuse(session: String?, lock: String, text: String): Decision.Refuse {
         if (session == null) unverifiedRefusals++ else state(session).refusals++
