@@ -3,7 +3,7 @@
   "app": "wkappbot-sdk",
   "title": "AppBot Android Dictation: On-device ASR and Smart IME",
   "title_ko": null,
-  "desc": "Success track for Korean-first on-device Android dictation and deliberate Smart IME insertion. Defines evaluation and release gates, not current production availability.",
+  "desc": "Korean-first AppBot Android dictation (offline speech-to-text, STT, ASR) with a private transcript and Smart IME. Covers mixed Korean-English speech, meeting transcription, and the latest nine sentences. Acceptance track, not a release claim.",
   "steps": [
     "Start a user-authorized dictation session through standard Android microphone permission and platform indicators. Keep processing on-device, keep raw audio only in bounded memory, and provide a clear stop for that session. An active, authorized session may continue out of focus on the supported platform path; exercise interruption, visible stop, permission loss, and resumption on Android.",
     "Keep audio-backed finalized text in the private AppBot transcript. Send Smart IME only the nine most recent eligible confirmed or explicitly owner-corrected sentences, newest on the left. A deliberate tap inserts text without sending it. Prove the full chain first in a test memo editor; use explicit correction confirmation and do not inspect unrelated editor contents.",
@@ -42,12 +42,19 @@
     "dictation",
     "asr",
     "smart-ime",
-    "on-device"
+    "on-device",
+    "speech-to-text",
+    "stt",
+    "transcription",
+    "meeting-transcription",
+    "korean-english",
+    "offline-dictation",
+    "transcript"
   ],
   "source_refs": null,
   "regression_script": null,
   "author": "dot",
   "created": "2026-12-20T06:49:35.0070083Z",
-  "updated": "2026-12-20T06:55:57.6973402Z",
-  "version": "1.2"
+  "updated": "2026-12-20T07:39:02.9135471Z",
+  "version": "1.3"
 }
