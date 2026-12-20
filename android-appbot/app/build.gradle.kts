@@ -162,6 +162,10 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Embedded JS engine for the updatable core (CoreRuntime.kt); QuickJS is not thread safe, so each core owns one thread.
     implementation("app.cash.quickjs:quickjs-android:0.9.2")
+    // On-device OCR for a11y_ocr (A11yOcr.kt): the BUNDLED recognition models (Latin, and Korean which also reads Latin) ship inside the APK, so the
+    // text of a window that draws its own pixels is read offline, with no model download and no screen data sent anywhere.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
+    implementation("com.google.mlkit:text-recognition-korean:16.0.1")
 
     implementation(platform("androidx.compose:compose-bom:2024.09.03"))
     implementation("androidx.compose.material3:material3")

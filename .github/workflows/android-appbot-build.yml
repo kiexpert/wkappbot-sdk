@@ -1309,6 +1309,16 @@ jobs:
         run: |
           EXPECT_PLAY=false gradle :app:testDebugUnitTest --tests 'kr.kivilab.appbot.DistributionTest' --no-daemon
           EXPECT_PLAY=true gradle :app:testPlayUnitTest --no-daemon
+      - name: Disclosure files name the on-device OCR (a feature cannot change what is processed without the disclosure changing)
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eu
+          for f in android-appbot/PLAY.md docs/wkappbot-privacy-policy.md docs/play/privacy-policy.md docs/play/data-safety.md; do
+            grep -q "a11y_ocr" "$f" || { echo "FAIL: $f does not mention a11y_ocr"; exit 1; }
+            grep -qi "on-device\|on the phone" "$f" || { echo "FAIL: $f does not say the OCR runs on the device"; exit 1; }
+          done
+          grep -q 'text-recognition' android-appbot/app/build.gradle.kts
+          echo "PASS: all 4 disclosure files name a11y_ocr and say it runs on the device"
       - name: Build both distributions (direct = release, play = the play build type)
         run: gradle :app:assembleRelease :app:assemblePlay --no-daemon
       - name: Manifest proof (play has no MANAGE_EXTERNAL_STORAGE, no REQUEST_INSTALL_PACKAGES, no APK-install receiver; direct keeps its own)

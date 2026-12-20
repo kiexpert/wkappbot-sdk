@@ -21,4 +21,9 @@ class EmptyTreeReasonTest {
     @Test fun aWindowWithUsableNodesGivesNoReason() {
         assertNull(of(12, 9, 4))
     }
+
+    @Test fun everyReasonNamesTheOnDeviceOcrTool() {
+        for (c in listOf(EmptyTreeReason.NO_CHILD_NODES, EmptyTreeReason.NO_VISIBLE_NODES, EmptyTreeReason.NO_LABELLED_NODES))
+            assertTrue(c, "a11y_ocr" in EmptyTreeReason.reason(c) && "a11y_screenshot" in EmptyTreeReason.reason(c))
+    }
 }

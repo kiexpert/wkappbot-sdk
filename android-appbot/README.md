@@ -502,6 +502,10 @@ Android-only verbs answered from a fixture tree). The `jvm-host-gate` CI job run
 against the phone: the on-load and intent locks, then the six-call replay (`RESULT 6/6 replay`). The emulator job needs it, so a gate regression fails in
 about a minute instead of after the emulator boots.
 
+## a11y_ocr (read the pixels of a window with no nodes)
+
+`a11y_ocr {lang: korean|latin, displayId, windowId}` captures the screen (or one window) and reads its text with the bundled ML Kit models, on the phone and offline (Android 11+): the screenshot is never sent and nothing is stored, but the recognised text is returned to the calling client, which may be a remote AI through the gateway. It returns `lines` (`text`, the screen centre `x`,`y` to pass to `a11y_tap`, and the `box`) in reading order, and a `via` field naming the recogniser: the text came from pixels by a model, so treat it as less exact than a node's text. `korean` (default) reads Korean and Latin. An image with no text answers `reason: no_text_found`. The empty-read reasons below name this tool. The emulator job proves it on the pixels-only debug fixture.
+
 ## Empty reads say why
 
 `a11y_snapshot`, `a11y_tree` and `a11y_inspect` used to return an empty list for a window that draws its own pixels (a game, a video, a canvas), which looked like a

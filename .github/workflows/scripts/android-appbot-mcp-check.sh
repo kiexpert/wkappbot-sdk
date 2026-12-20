@@ -512,7 +512,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
     if tool["name"].startswith("github_"):
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
@@ -1626,7 +1626,9 @@ tap_scroll_resid "settings_mcp_update_switch" && ENABLED=1
 
 adb shell input keyevent KEYCODE_HOME
 update_foreground() {
-  adb shell dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([^}]*\)}.*/\1/p'
+  # dumpsys prints one mCurrentFocus line per display that has a focus; compare the first (the default display) only: a second line appearing
+  # mid-check made the old comparison fail on two identical launcher windows (red run on PR 1063, job 156128282703)
+  adb shell dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([^}]*\)}.*/\1/p' | head -n 1
 }
 UPDATE_FOREGROUND=""
 for i in $(seq 1 10); do
@@ -2721,6 +2723,16 @@ d=json.load(sys.stdin)
 snap=json.load(open("/tmp/canvas-snapshot.json"))
 assert d["ok"] and d.get("reason","").split(":")[0]==snap["reason"].split(":")[0], (d.get("reason"), snap["reason"])
 print("PASS: the full tree of the same window carries the same reason code (nodes=%d)" % d["nodes"])' || { echo "FAIL: a11y_tree of the pixels-only window has no reason"; exit 1; }
+# a11y_ocr (item 16): the same pixels-only window has no nodes, but the text drawn in it is read by the bundled on-device recogniser
+mcp_tool a11y_ocr '{"lang":"latin"}' | tee /tmp/canvas-ocr.json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["via"].startswith("mlkit-text-recognition") and "on-device" in d["via"], d
+text=" ".join(l["text"] for l in d["lines"]).lower()
+assert "drawn" in text or "node" in text, text
+l=next(l for l in d["lines"] if "drawn" in l["text"].lower() or "node" in l["text"].lower())
+assert 0 < l["x"] < 1200 and 0 < l["y"] < 3000 and len(l["box"]) == 4, l
+print("PASS: a11y_ocr read the pixels-only window on the device: %r at (%d,%d), via %s" % (l["text"], l["x"], l["y"], d["via"][:23]))' || { echo "FAIL: a11y_ocr did not read the text drawn in the pixels-only window"; head -c 800 /tmp/canvas-ocr.json; exit 1; }
 # clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
 # field B, cut empties A; the password input answers whatever Android does
 adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null
