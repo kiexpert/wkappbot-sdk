@@ -512,7 +512,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
     if tool["name"].startswith("github_"):
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)

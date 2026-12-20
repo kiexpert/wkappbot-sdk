@@ -1308,9 +1308,9 @@ jobs:
           EXPECT_PLAY=false gradle :app:testDebugUnitTest --tests 'kr.kivilab.appbot.DistributionTest' --no-daemon
           EXPECT_PLAY=true gradle :app:testPlayUnitTest --no-daemon
       - name: Disclosure files name the on-device OCR (a feature cannot change what is processed without the disclosure changing)
+        working-directory: ${{ github.workspace }}
         run: |
           set -eu
-          grep -q "a11y_ocr" android-appbot/PLAY.md docs/wkappbot-privacy-policy.md docs/play/privacy-policy.md docs/play/data-safety.md
           for f in android-appbot/PLAY.md docs/wkappbot-privacy-policy.md docs/play/privacy-policy.md docs/play/data-safety.md; do
             grep -q "a11y_ocr" "$f" || { echo "FAIL: $f does not mention a11y_ocr"; exit 1; }
             grep -qi "on-device\|on the phone" "$f" || { echo "FAIL: $f does not say the OCR runs on the device"; exit 1; }
