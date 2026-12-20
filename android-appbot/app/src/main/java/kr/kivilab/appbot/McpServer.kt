@@ -18,6 +18,14 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import kotlin.concurrent.thread
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import android.content.pm.ServiceInfo
+import android.content.pm.PackageManager
+import kr.kivilab.appbot.ui.DictationCanaryModels
+import kr.kivilab.appbot.ui.DictationForegroundGate
+import kr.kivilab.appbot.ui.OwnerOfflineDictation
+import java.util.concurrent.Executors
 
 /**
  * Foreground service hosting a minimal MCP endpoint (JSON-RPC 2.0 over HTTP POST /mcp).
@@ -147,6 +155,7 @@ class McpServer : Service() {
     }
 
     override fun onDestroy() {
+        dictationWorker?.requestStop()
         running = false
         instance = null
         AiLifecycleHost.stopping(this, "stopped") // no-op when exit/update already notified in this process
@@ -164,7 +173,88 @@ class McpServer : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "WKAppBot MCP", NotificationManager.IMPORTANCE_LOW))
         }
-        startForeground(NOTIF_ID, buildStatusNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (BuildConfig.DICTATION_CANARY && dictationToken != null) {
+            // An unrelated MCP start must not silently remove or regrant the microphone type.
+            return
+        }
+        startForeground(NOTIF_ID, buildStatusNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    }
+
+    private val dictationGate = DictationForegroundGate()
+    private var dictationToken: DictationForegroundGate.Token? = null
+    private var dictationWorker: OwnerOfflineDictation? = null
+    @Volatile private var dictationNoticeVisible = false
+    internal val dictationCanaryPhase get() = dictationGate.phase
+
+    /** Called only by the experimental in-app owner button, never an intent or MCP tool. */
+    internal fun startDictationCanary(activity: ComponentActivity): Boolean {
+        if (!BuildConfig.DICTATION_CANARY || !running || instance !== this ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !activity.hasWindowFocus() || !DeviceChecks.hasNotificationPermission(this)) return false
+        if (!canShowExistingMcpNotice()) return false
+        val permitted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val token = dictationGate.start(visible = true, permission = permitted) { setDictationMicType(true) }
+            ?: return false
+        dictationToken = token
+        dictationNoticeVisible = true
+        val executor = Executors.newSingleThreadExecutor { Thread(it, "appbot-offline-dictation") }
+        val owner = OwnerOfflineDictation.start(
+            context = this, ownerRequested = true, visibleAtRequest = true,
+            microphoneFgsCurrent = { instance === this && dictationNoticeVisible && dictationGate.authorized(token) },
+            model = DictationCanaryModels.asr, vadModel = DictationCanaryModels.vad, worker = executor,
+            onListening = { notifyHandler.post { dictationGate.ready(token) } },
+            afterClose = {
+                executor.shutdown()
+                notifyHandler.post {
+                    if (instance === this) finishDictationCanary(token)
+                }
+            },
+        )
+        if (owner == null) {
+            executor.shutdown()
+            finishDictationCanary(token)
+            return false
+        }
+        dictationWorker = owner
+        notifyHandler.postDelayed(object : Runnable {
+            override fun run() {
+                if (instance !== this@McpServer || !dictationGate.authorized(token)) return
+                dictationNoticeVisible = canShowExistingMcpNotice()
+                if (!dictationNoticeVisible) stopDictationCanary() else notifyHandler.postDelayed(this, 500)
+            }
+        }, 500)
+        return true
+    }
+
+    private fun canShowExistingMcpNotice(): Boolean {
+        val nm = getSystemService(NotificationManager::class.java)
+        return nm.areNotificationsEnabled() &&
+            (nm.getNotificationChannel(CHANNEL_ID)?.importance ?: NotificationManager.IMPORTANCE_NONE) >
+            NotificationManager.IMPORTANCE_NONE
+    }
+
+    internal fun stopDictationCanary() {
+        if (!BuildConfig.DICTATION_CANARY) return
+        val token = dictationToken ?: return
+        dictationGate.stop(token) { dictationWorker?.requestStop() }
+    }
+
+    private fun finishDictationCanary(token: DictationForegroundGate.Token) {
+        if (dictationToken !== token) return
+        dictationWorker = null
+        dictationNoticeVisible = false
+        if (dictationGate.finished(token) { setDictationMicType(false) }) dictationToken = null
+    }
+
+    private fun setDictationMicType(enable: Boolean): Boolean {
+        return try {
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (enable) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            // Existing, unobscured notice only; preserve the platform microphone indicator.
+            startForeground(NOTIF_ID, buildStatusNotification(), type)
+            true
+        } catch (_: RuntimeException) { false }
     }
 
     /** Re-post the one persistent notification with fresh status (at most every 2 s); same id and channel, so never a second notification. */

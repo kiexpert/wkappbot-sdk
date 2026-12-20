@@ -96,6 +96,8 @@ internal fun PrivateDictationTimeline(
         var input by remember(selected) { mutableStateOf(selected.displayedText()) }
         var busy by remember(selected) { mutableStateOf(false) }
         var failed by remember(selected) { mutableStateOf(false) }
+        val approving = !selected.eligible() && selected.correction() == null &&
+            input == selected.displayedText()
         AlertDialog(
             onDismissRequest = { if (!busy) edit = null },
             title = { Text(stringResource(R.string.dictation_edit_title)) },
@@ -111,16 +113,17 @@ internal fun PrivateDictationTimeline(
             confirmButton = {
                 TextButton(enabled = !busy && !failed && input.isNotBlank(), onClick = {
                     val proposed = input
-                    if (proposed == selected.displayedText()) edit = null
+                    if (!approving && proposed == selected.displayedText()) edit = null
                     else {
                         busy = true
                         scope.launch {
                             val saved = withContext(Dispatchers.IO) {
                                 try {
                                     PrivateDictationArchive.openExisting(context)?.use { db ->
-                                        if (db.saveEdit(selected.session(), selected.sequence(), selected.revision(), proposed)) {
-                                            db.recent(150)
-                                        } else null
+                                        val changed = if (approving) {
+                                            db.approveReviewed(selected.session(), selected.sequence(), selected.revision(), proposed)
+                                        } else db.saveEdit(selected.session(), selected.sequence(), selected.revision(), proposed)
+                                        if (changed) db.recent(150) else null
                                     }
                                 } catch (_: SQLiteException) { null }
                             }
@@ -128,7 +131,9 @@ internal fun PrivateDictationTimeline(
                             if (saved != null) { refreshEpoch++; entries = saved; edit = null } else failed = true
                         }
                     }
-                }) { Text(stringResource(R.string.dictation_edit_save)) }
+                }) {
+                    Text(stringResource(if (approving) R.string.dictation_confirm_for_keyboard else R.string.dictation_edit_save))
+                }
             },
             dismissButton = {
                 TextButton(enabled = !busy, onClick = { edit = null }) { Text(stringResource(R.string.dictation_edit_cancel)) }

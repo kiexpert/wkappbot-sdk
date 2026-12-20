@@ -8,6 +8,7 @@ final class DictationArchiveSql {
     static final String INSERT = "INSERT INTO transcript_final(session_key,sentence_seq,spoken_at,original_text,eligible) SELECT ?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM transcript_final WHERE session_key=? AND sentence_seq=?)";
     static final String SELECT_RECENT = "SELECT session_key,sentence_seq,spoken_at,original_text,eligible,edit_text,revision FROM transcript_final ORDER BY spoken_at DESC,session_key,sentence_seq DESC LIMIT ?";
     static final String SELECT_IME = "SELECT session_key,sentence_seq,spoken_at,original_text,eligible,edit_text,revision FROM transcript_final WHERE eligible=1 OR edit_text IS NOT NULL ORDER BY spoken_at DESC,session_key,sentence_seq DESC LIMIT 9";
+    static final String APPROVE = "UPDATE transcript_final SET eligible=1,revision=revision+1 WHERE session_key=? AND sentence_seq=? AND revision=? AND eligible=0 AND edit_text IS NULL AND original_text=?";
     static final String EDIT = "UPDATE transcript_final SET edit_text=?,revision=revision+1 WHERE session_key=? AND sentence_seq=? AND revision=? AND coalesce(edit_text,original_text)<>?";
     static final String DELETE_SESSION = "DELETE FROM transcript_final WHERE session_key=?";
     private DictationArchiveSql() {}

@@ -74,6 +74,18 @@ public final class PrivateDictationArchive implements AutoCloseable {
         }
     }
 
+    /** Owner explicitly confirmed the exact original visible in the local review dialog. */
+    public boolean approveReviewed(String session, long sequence, long revision, String original) {
+        if (!validKey(session, sequence) || revision < 0 || !validText(original)) return false;
+        try (SQLiteStatement s = db.compileStatement(DictationArchiveSql.APPROVE)) {
+            s.bindString(1, session);
+            s.bindLong(2, sequence);
+            s.bindLong(3, revision);
+            s.bindString(4, original);
+            return s.executeUpdateDelete() == 1;
+        }
+    }
+
     public List<Entry> recent(int limit) {
         return read(DictationArchiveSql.SELECT_RECENT, new String[]{String.valueOf(Math.max(1, Math.min(limit, 500)))});
     }

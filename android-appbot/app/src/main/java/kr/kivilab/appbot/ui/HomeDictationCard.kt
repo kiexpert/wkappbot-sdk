@@ -32,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.R
+import kr.kivilab.appbot.BuildConfig
 
 @Composable
 internal fun HomeDictationCard(visible: Boolean, onOpen: () -> Unit) {
@@ -63,8 +64,9 @@ internal fun HomeDictationCard(visible: Boolean, onOpen: () -> Unit) {
     ) {
         Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(stringResource(R.string.dictation_home_title), style = MaterialTheme.typography.titleLarge)
-            // This build has no capture engine wired to Home: never imply the mic is live.
-            Text(stringResource(R.string.dictation_home_archive_only), style = MaterialTheme.typography.labelMedium)
+            val subtitle = if (BuildConfig.DICTATION_CANARY) "실험 빌드 · 기록 화면에서 시작·중지"
+                else stringResource(R.string.dictation_home_archive_only)
+            Text(subtitle, style = MaterialTheme.typography.labelMedium)
             if (peek.latest != null) {
                 Text(stringResource(R.string.dictation_home_last_final), style = MaterialTheme.typography.labelSmall)
                 Text(peek.latest, style = MaterialTheme.typography.bodyLarge, maxLines = 2,
@@ -101,8 +103,12 @@ internal fun DictationRecordsScreen(visible: Boolean, onBack: () -> Unit) {
     }) { padding ->
         if (visible) {
             PrivateDictationTimeline(emptyDraft, Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+                DictationCanaryControls()
                 Text(stringResource(R.string.dictation_records_hint), style = MaterialTheme.typography.bodyMedium)
             }
+        } else if (BuildConfig.DICTATION_CANARY) {
+            // Hiding transcript text must never remove the owner's Stop control.
+            Column(Modifier.fillMaxSize().padding(padding).padding(16.dp)) { DictationCanaryControls() }
         }
     }
 }

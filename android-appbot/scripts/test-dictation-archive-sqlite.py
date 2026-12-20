@@ -52,4 +52,15 @@ with tempfile.TemporaryDirectory() as directory:
         conn.execute(sql["DELETE_SESSION"], ("a",))
         check("delete scoped to one session", [row[0] for row in conn.execute(sql["SELECT_RECENT"], (100,))] == ["b"])
         check("stale revision after deletion cannot recreate", edit("a", 1, 2, "복구 시도") == 0)
-print(f"DICTATION SQLITE RESULT {count}/15")
+    with sqlite3.connect(path) as conn:
+        add("approval", 1, 200, "확인한 문장", 0)
+        add("approval", 2, 201, "확인 안 한 문장", 0)
+        approve = lambda key, rev, text: conn.execute(sql["APPROVE"], ("approval", key, rev, text)).rowcount
+        check("wrong revision cannot approve", approve(1, 2, "확인한 문장") == 0)
+        check("different original cannot approve", approve(1, 0, "다른 문장") == 0)
+        check("explicit approval", approve(1, 0, "확인한 문장") == 1)
+        check("approval idempotent", approve(1, 1, "확인한 문장") == 0)
+        check("only approved original is exposed, correct revision",
+              [row[1:7] for row in conn.execute(sql["SELECT_IME"]) if row[0] == "approval"] ==
+              [(1, 200, "확인한 문장", 1, None, 1)])
+print(f"DICTATION SQLITE RESULT {count}/20")

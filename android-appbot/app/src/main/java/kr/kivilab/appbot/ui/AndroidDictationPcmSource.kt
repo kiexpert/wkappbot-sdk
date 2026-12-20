@@ -37,10 +37,10 @@ internal class AndroidDictationPcmSource private constructor(
         /** Caller must be in the microphone service after startForeground has succeeded. */
         @SuppressLint("MissingPermission") // Checked immediately and rechecked by the capture worker.
         fun open(context: Context, currentForegroundSession: () -> Boolean): AndroidDictationPcmSource? {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
-                !currentForegroundSession()
-            ) return null
+            fun authorized() =
+                context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
+                    currentForegroundSession()
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !authorized()) return null
             val min = AudioRecord.getMinBufferSize(
                 16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
             )
@@ -59,16 +59,17 @@ internal class AndroidDictationPcmSource private constructor(
                 return null
             }
             val source = AndroidDictationPcmSource(recorder)
-            var started = false
+            var handedOff = false
             try {
-                if (recorder.state != AudioRecord.STATE_INITIALIZED || !currentForegroundSession()) return null
+                if (recorder.state != AudioRecord.STATE_INITIALIZED || !authorized()) return null
                 recorder.startRecording()
-                started = recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING
-                return if (started) source else null
+                if (recorder.recordingState != AudioRecord.RECORDSTATE_RECORDING || !authorized()) return null
+                handedOff = true
+                return source
             } catch (_: RuntimeException) {
                 return null
             } finally {
-                if (!started) source.close()
+                if (!handedOff) source.close()
             }
         }
     }
