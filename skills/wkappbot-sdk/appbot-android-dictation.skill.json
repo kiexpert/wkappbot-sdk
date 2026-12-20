@@ -10,7 +10,8 @@
     "For live previews, mark the last acoustically heard position and render the speculative suffix distinctly. Only acoustic confirmation or explicit owner correction can make text eligible for the archive or IME. Use optional meeting-local anonymous speaker labels; validate real stereo channels before relying on them.",
     "Evaluate with paired real-speech Korean-English code-switch samples. Keep the same clips and decode budget across settings, and report clean speech, 15 dB noise, and pitch-preserving 1.5x speed separately. Measure mixed-token accuracy and exact English-word recall; the first target is at least 80 percent on both metrics in each condition. Also report latency and false accepted text.",
     "Validate Android and Fold5 independently with an authorized playback or microphone source. Run both speeds, foreground and background, microphone contention, no retained audio, and physical Smart IME insertion. Label CPU, emulated Android, actual handset, and production release evidence separately.",
-    "Keep the active engine version fixed during a session. Select a new local engine or model only after the relevant paired benchmark and device checks pass. Compare exact versions and measurable outcomes; this track is a path to acceptance, not proof that features shipped."
+    "Keep the active engine version fixed during a session. Select a new local engine or model only after the relevant paired benchmark and device checks pass. Compare exact versions and measurable outcomes; this track is a path to acceptance, not proof that features shipped.",
+    "For authorized handset checks, use the existing appbot-mcp-gateway Android connection guide. It owns device-connectivity instructions, not dictation acceptance. This link does not add a global startup prerequisite."
   ],
   "requirements": [
     {
@@ -27,6 +28,11 @@
       "cmd": "wkappbot skill list wkappbot-sdk",
       "expect": "AppBot Android Dictation",
       "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read appbot-mcp-gateway",
+      "expect": "Public /skills/mcp answers skill search/read/list with the phone offline",
+      "prompt": null
     }
   ],
   "primary_cmd": null,
@@ -42,6 +48,6 @@
   "regression_script": null,
   "author": "dot",
   "created": "2026-12-20T06:49:35.0070083Z",
-  "updated": "2026-12-20T06:49:35.0070334Z",
-  "version": "1.0"
+  "updated": "2026-12-20T06:55:57.6973402Z",
+  "version": "1.2"
 }
