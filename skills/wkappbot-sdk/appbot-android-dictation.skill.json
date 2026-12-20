@@ -1,0 +1,47 @@
+{
+  "id": "appbot-android-dictation",
+  "app": "wkappbot-sdk",
+  "title": "AppBot Android Dictation: On-device ASR and Smart IME",
+  "title_ko": null,
+  "desc": "Success track for Korean-first on-device Android dictation and deliberate Smart IME insertion. Defines evaluation and release gates, not current production availability.",
+  "steps": [
+    "Start a user-authorized dictation session through standard Android microphone permission and platform indicators. Keep processing on-device, keep raw audio only in bounded memory, and provide a clear stop for that session. An active, authorized session may continue out of focus on the supported platform path; exercise interruption, visible stop, permission loss, and resumption on Android.",
+    "Keep audio-backed finalized text in the private AppBot transcript. Send Smart IME only the nine most recent eligible confirmed or explicitly owner-corrected sentences, newest on the left. A deliberate tap inserts text without sending it. Prove the full chain first in a test memo editor; use explicit correction confirmation and do not inspect unrelated editor contents.",
+    "For live previews, mark the last acoustically heard position and render the speculative suffix distinctly. Only acoustic confirmation or explicit owner correction can make text eligible for the archive or IME. Use optional meeting-local anonymous speaker labels; validate real stereo channels before relying on them.",
+    "Evaluate with paired real-speech Korean-English code-switch samples. Keep the same clips and decode budget across settings, and report clean speech, 15 dB noise, and pitch-preserving 1.5x speed separately. Measure mixed-token accuracy and exact English-word recall; the first target is at least 80 percent on both metrics in each condition. Also report latency and false accepted text.",
+    "Validate Android and Fold5 independently with an authorized playback or microphone source. Run both speeds, foreground and background, microphone contention, no retained audio, and physical Smart IME insertion. Label CPU, emulated Android, actual handset, and production release evidence separately.",
+    "Keep the active engine version fixed during a session. Select a new local engine or model only after the relevant paired benchmark and device checks pass. Compare exact versions and measurable outcomes; this track is a path to acceptance, not proof that features shipped."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read appbot-android-dictation",
+      "expect": "paired real-speech Korean-English code-switch samples",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill search appbot android dictation",
+      "expect": "appbot-android-dictation",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill list wkappbot-sdk",
+      "expect": "AppBot Android Dictation",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "android",
+    "appbot",
+    "dictation",
+    "asr",
+    "smart-ime",
+    "on-device"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-20T06:49:35.0070083Z",
+  "updated": "2026-12-20T06:49:35.0070334Z",
+  "version": "1.0"
+}
