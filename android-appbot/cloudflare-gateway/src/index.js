@@ -515,8 +515,13 @@ async function refreshManagedSessions(env) {
       body
     });
     const response = await bridgeRequest(request, env, new URL(request.url));
-    if (response.status !== 200 || response.headers.get("x-appbot-vault") !== "stored")
-      throw new Error("Managed token refresh or encrypted persistence failed");
+    // Name which half failed (the phone's refresh, or storing the rotated token), with bounded values only: an HTTP status, or the vault header and reason the /token branch sets.
+    if (response.status !== 200) throw new Error("Managed token refresh failed: HTTP " + (Number.isInteger(response.status) ? response.status : 0));
+    const vault = response.headers.get("x-appbot-vault");
+    if (vault !== "stored") {
+      const bounded = v => (/^[A-Za-z0-9:_.-]{1,80}$/.test(v || "") ? v : "none");
+      throw new Error("Managed token refreshed but not stored: vault " + bounded(vault) + ", reason " + bounded(response.headers.get("x-appbot-vault-reason")));
+    }
     refreshed++;
   }
   console.log("AppBot managed OAuth sessions refreshed: " + refreshed);

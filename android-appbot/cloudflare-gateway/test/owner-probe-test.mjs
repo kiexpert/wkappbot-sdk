@@ -4,10 +4,12 @@ import gateway from "../src/index.js";
 
 const BASE = "https://wkappbot-mcp.kiexpert.workers.dev";
 const SECRET = "ghp_" + "s".repeat(36);
+let forward = { status: 200, body: {} }; // what the phone answers to the bridged /token refresh
 const stub = { fetch: async uri => {
   const p = new URL(String(uri.url || uri)).pathname;
   if (p === "/status") return Response.json({ online: true });
   if (p === "/vault-key") return new Response("c".repeat(64));
+  if (p === "/forward") return Response.json(forward.body, { status: forward.status });
   throw new Error("unexpected DO path " + p);
 } };
 const env = { DEVICE_KEY: "a".repeat(64), AUTH_GITHUB_TOKEN: SECRET, DEVICE: { idFromName: n => n, get: () => stub } };
@@ -39,6 +41,43 @@ await test("a wrong signature is still refused before anything else", async () =
   const r = await probe("x".repeat(40));
   assert.equal(r.status, 401); assert.equal(r.headers.get("x-appbot-auth-stage"), "signature-mismatch");
 });
+// ---- a managed session whose refresh fails: the error says WHICH half failed (the deploy run printed only "refresh or persistence failed") ----
+const files = new Map(); let putStatus = 201, seq = 1;
+const deviceId = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.DEVICE_KEY))).slice(0, 24);
+const clientId = "appbot_" + "b".repeat(32);
+function github(target, options = {}) {
+  const path = new URL(target).pathname.split("/contents/")[1];
+  if (options.method === "PUT") {
+    if (putStatus !== 201) return Response.json({}, { status: putStatus });
+    const prior = files.get(path);
+    files.set(path, { content: atob(JSON.parse(options.body).content), sha: "sha" + seq++ });
+    return Response.json({}, { status: prior ? 200 : 201 });
+  }
+  if (path === "appbot/auth/v1") return Response.json([{ type: "dir", name: deviceId }]);
+  if (path === "appbot/auth/v1/" + deviceId) return Response.json([{ type: "file", name: clientId + ".json" }]);
+  const f = files.get(path);
+  return f ? Response.json({ type: "file", sha: f.sha, content: btoa(f.content) }) : Response.json({}, { status: 404 });
+}
+const { saveVault } = await import("../src/auth-vault.js");
+globalThis.fetch = async (t, o) => github(t, o);
+await saveVault({ AUTH_GITHUB_TOKEN: SECRET, AUTH_VAULT_KEY: "c".repeat(64) }, deviceId, clientId, {
+  device_id: deviceId, client_id: clientId, managed: true, created_at: 1, rotated_at: 1, access_token: "1".repeat(64), refresh_token: "2".repeat(64),
+  access_expires_at: Date.now() - 1000, refresh_expires_at: Number.MAX_SAFE_INTEGER, scope: "appbot:control", resource: BASE + "/mcp" });
+
+await test("a managed refresh the phone refuses names the HTTP status", async () => {
+  forward = { status: 400, body: { error: "invalid_grant" } };
+  const r = await probe(); const j = await r.json();
+  assert.equal(r.status, 502); assert.equal(j.stage, "refresh"); assert.equal(j.error, "Managed token refresh failed: HTTP 400");
+});
+await test("a managed refresh that worked but could not be stored names the vault reason", async () => {
+  forward = { status: 200, body: { access_token: "3".repeat(64), refresh_token: "4".repeat(64), token_type: "Bearer", expires_in: 600 } };
+  putStatus = 500;
+  const r = await probe(); const text = await r.text(); const j = JSON.parse(text);
+  assert.equal(r.status, 502); assert.equal(j.stage, "refresh");
+  assert.equal(j.error, "Managed token refreshed but not stored: vault error, reason write:Private_vault_write:_HTTP_500");
+  assert.ok(!text.includes("3".repeat(64)) && !text.includes("4".repeat(64)), "no token in the body");
+});
+
 globalThis.fetch = real;
 console.log("GATEWAY OWNER-PROBE RESULT " + ok + "/" + total);
 assert.equal(ok, total);
