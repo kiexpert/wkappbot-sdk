@@ -187,6 +187,15 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         }
     }
 
+    /** Seats with a live receive lease right now: (pairing id, subscription seat key or null for the pairing's own seat). Never message text. */
+    @Synchronized fun listeningSeats(): List<Pair<String, String?>> {
+        val now = clock()
+        return seats.values.filter { it.receiveUntil > now }.map { it.owner to it.session }.distinct()
+    }
+
+    /** Notices of [kind] that were queued and not yet fetched by their recipient (the stop notice is best effort: it can wait for this to reach 0, bounded). */
+    @Synchronized fun unfetched(kind: String): Int = entries.values.count { it.note.kind == kind && !it.fetched }
+
     @Synchronized fun disconnect(pairingId: String) {
         seats.values.filter { it.owner == pairingId }.forEach { it.receiveUntil = Long.MIN_VALUE }
     }

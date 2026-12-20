@@ -847,7 +847,9 @@ jobs:
           grep -q "^HOST SESSIONS RESULT 8/8" sessions.log
           URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-dispatch-proof.py | tee dispatch.log
           grep -q "^HOST DISPATCH RESULT 10/10" dispatch.log
-          ! grep -q "^FAIL" proof.log sessions.log dispatch.log
+          URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-receipts-proof.py | tee receipts.log
+          grep -q "^HOST RECEIPTS RESULT 12/12" receipts.log
+          ! grep -q "^FAIL" proof.log sessions.log dispatch.log receipts.log
           echo "PASS: JVM host gate proof $(grep -c '^PASS' proof.log) PASS lines, RESULT 6/6 replay"
 
   emulator-mcp:

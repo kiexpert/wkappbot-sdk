@@ -1,7 +1,8 @@
 
 import { saveVault, listVaultFiles, loadVault, vaultConfigured } from "./auth-vault.js";
 import { summarizePortalTree, portalAddressTarget } from "./portal-summary.js";
-import { skillsHttp, interceptMcpSkill } from "./skills.js";
+import { skillsHttp, interceptMcpSkill, skillReceiptTarget } from "./skills.js";
+import { requiredHttp, receiptFrame } from "./required-skills.js";
 import { handleSeatToken, seatGate } from "./seat.js";
 import { issuePairingCode, enrollDevice, deviceKeyValid, deviceRecords, DEVICE_ID } from "./devices.js";
 import { relayHandle, relayMetadata, relayPhoneToken, revokeGrant, isRelayClient, isClaudeCallback } from "./relay-oauth.js";
@@ -196,7 +197,19 @@ async function bridgeRequest(request, env, url) {
   }
   if (url.pathname === "/mcp" && request.method === "POST" && auth) {
     const local = await interceptMcpSkill(body, env);
-    if (local) return local;
+    if (local) {
+      // The gateway answered a skill command itself: tell the phone's gate, or its on-load/skills lock never learns the session read it.
+      const session = request.headers.get("mcp-session-id") || "";
+      const target = skillReceiptTarget(body);
+      if (target && local.ok && /^[0-9a-f]{32}$/.test(session)) {
+        const answered = await local.clone().json().catch(() => null);
+        if (answered?.result && !answered.result.isError) {
+          const frame = await receiptFrame(env, session, target);
+          if (frame) await stub.fetch("https://device.internal/receipt", { method: "POST", body: JSON.stringify(frame) }).catch(() => {});
+        }
+      }
+      return local;
+    }
   }
   const headers = {};
   for (const name of ["authorization", "content-type", "accept",
@@ -310,6 +323,15 @@ export class DeviceConnection {
       else if (op === "delete") await this.ctx.storage.delete(k);
       else if (op !== "get") return new Response("Bad op", { status: 400 });
       return Response.json({ value: op === "get" ? (await this.ctx.storage.get(k)) ?? null : null }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (path === "/receipt" && request.method === "POST") {
+      // Gate receipt for a skill call the gateway answered: pushed over the device bridge only, never stored or relayed anywhere else.
+      const socket = this.onlineSocket();
+      if (!socket) return Response.json({ sent: false });
+      const text = await request.text();
+      if (text.length > 1024) return new Response("Too large", { status: 413 });
+      try { socket.send(text); } catch { return Response.json({ sent: false }); }
+      return Response.json({ sent: true });
     }
     if (path === "/status")
       return Response.json({ online: !!this.onlineSocket() });
@@ -493,8 +515,13 @@ async function refreshManagedSessions(env) {
       body
     });
     const response = await bridgeRequest(request, env, new URL(request.url));
-    if (response.status !== 200 || response.headers.get("x-appbot-vault") !== "stored")
-      throw new Error("Managed token refresh or encrypted persistence failed");
+    // Name which half failed (the phone's refresh, or storing the rotated token), with bounded values only: an HTTP status, or the vault header and reason the /token branch sets.
+    if (response.status !== 200) throw new Error("Managed token refresh failed: HTTP " + (Number.isInteger(response.status) ? response.status : 0));
+    const vault = response.headers.get("x-appbot-vault");
+    if (vault !== "stored") {
+      const bounded = v => (/^[A-Za-z0-9:_.-]{1,80}$/.test(v || "") ? v : "none");
+      throw new Error("Managed token refreshed but not stored: vault " + bounded(vault) + ", reason " + bounded(response.headers.get("x-appbot-vault-reason")));
+    }
     refreshed++;
   }
   console.log("AppBot managed OAuth sessions refreshed: " + refreshed);
@@ -556,8 +583,11 @@ export default {
       const valid = await crypto.subtle.verify("HMAC", key,
         Uint8Array.from(sig.match(/../g), x=>parseInt(x,16)), enc.encode(signed));
       if (!valid) return deny("signature-mismatch");
+      // Which step failed, reported with the failure (stage + our own bounded message, never a token, key or response body): a bare 502 hid the cause of a deploy workflow that stayed red.
+      let stage = "refresh";
       try {
         await refreshManagedSessions(env);
+        stage = "vault";
         const v = await vaultEnvironment(env);
         const deviceId = (await hexDigest(env.DEVICE_KEY)).slice(0,24);
         for (const f of await listVaultFiles(v)) {
@@ -570,6 +600,7 @@ export default {
             if (!response.ok) throw Error("MCP unavailable");
             return (await response.json()).result;
           };
+          stage = "tools_list";
           const tools = await call("tools/list");
           if (payload.mode === "portal-summary") {
             if (!tools?.tools?.some(t=>t.name==="a11y_tree")) throw Error("Tool unavailable");
@@ -654,12 +685,17 @@ export default {
             return Response.json({ok:completed,action,performed:completed,screen},
               {status:completed?200:409,headers:{"Cache-Control":"no-store"}});
           }
+          stage = "a11y_find";
           if (!tools?.tools?.some(t=>t.name==="a11y_find")) throw Error("Tool unavailable");
           const found = await call("tools/call",{name:"a11y_find",arguments:{query:"__wkappbot_owner_probe_no_match__"}});
           return Response.json({ok:!!found?.content && !found.isError,tools_list:true,a11y_find:!!found?.content && !found.isError},{headers:{"Cache-Control":"no-store"}});
         }
-        return Response.json({ok:false},{status:503});
-      } catch { return Response.json({ok:false},{status:502}); }
+        return Response.json({ok:false,stage:"no_managed_session"},{status:503,headers:{"Cache-Control":"no-store"}});
+      } catch (e) {
+        // Every message thrown on this path is one of this Worker's own fixed strings (vault HTTP statuses, "MCP unavailable", ...); anything else reports only its class.
+        const msg = e instanceof Error && /^[A-Za-z0-9 :./,()_-]{1,120}$/.test(e.message || "") ? e.message : (e?.name || "Error");
+        return Response.json({ok:false,stage,error:msg},{status:502,headers:{"Cache-Control":"no-store"}});
+      }
     }
     // OpenAI developer portal requires this exact URL and plaintext token.
     // Value is supplied later through a Worker secret; never guess/derive it.
@@ -674,6 +710,7 @@ export default {
     }
     // Public read-only skills endpoint: works with the phone offline, no credentials.
     if (url.pathname === "/skills/mcp") return skillsHttp(request, env);
+    if (url.pathname === "/skills/required") return requiredHttp(request, env);
     if (url.pathname === "/health" && request.method === "GET") {
       const online = bridgeConfigured ? await getDeviceStub(env).fetch("https://device.internal/status").then(r => r.json()).catch(() => ({ online: false })) : { online: false };
       return Response.json({ gateway: true, configured: bridgeConfigured || !!upstream,

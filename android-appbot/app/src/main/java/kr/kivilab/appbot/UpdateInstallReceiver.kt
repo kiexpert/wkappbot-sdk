@@ -63,6 +63,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 UpdateManager.recordError(context, "install failed: status=$status message=$msg")
                 UpdateManager.markInstallResult(success = false)
+                AiLifecycleHost.aborted(context) // the app keeps running: a later stop must notify again
                 UpdateManager.clearOpenAfterUpdate(context)
             }
         }

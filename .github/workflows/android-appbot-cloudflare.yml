@@ -38,6 +38,10 @@ jobs:
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-integration-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/devices-test.mjs | tee devices.log
           grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/required-skills-test.mjs | tee required.log
+          grep -q "^GATEWAY REQUIRED RESULT 6/6" required.log
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/owner-probe-test.mjs | tee owner-probe.log
+          grep -q "^GATEWAY OWNER-PROBE RESULT 5/5" owner-probe.log
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
@@ -203,12 +207,17 @@ jobs:
           # Signed probe: the GitHub PAT itself never leaves the runner.
           export PROBE_KEY="$chosen"
           python3 - <<'PY'
-          import os,time,hmac,hashlib,urllib.request,json
+          import os,time,hmac,hashlib,urllib.request,urllib.error,json
           stamp=str(int(time.time()*1000))
           sig=hmac.new(os.environ["PROBE_KEY"].encode(),("owner-probe:v1:"+stamp).encode(),hashlib.sha256).hexdigest()
           q=urllib.request.Request("https://wkappbot-mcp.kiexpert.workers.dev/owner-probe",method="POST",headers={"X-AppBot-Time":stamp,"X-AppBot-Signature":sig,"User-Agent":"curl/8.5.0"})
-          with urllib.request.urlopen(q,timeout=60) as r:
-              data=json.load(r)
+          try:
+              with urllib.request.urlopen(q,timeout=60) as r:
+                  data=json.load(r)
+          except urllib.error.HTTPError as e:
+              # The Worker answers a bounded {ok,stage,error}: print it so a red run names the failing step (never a token or a screen)
+              print("owner_probe_http=%d body=%s" % (e.code, e.read(400).decode("utf-8","replace")))
+              raise
           assert data.get("ok") and data.get("tools_list") and data.get("a11y_find")
           print("owner_mcp_relay=PASS")
           PY

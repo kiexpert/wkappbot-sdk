@@ -143,6 +143,11 @@ internal class McpDispatcher(
             else notify.call(token, publicBase, name, args, sessionKey, verifiedSession)
         val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
             else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
+        // a required skill the PHONE served for this session counts as read (the gateway's receipts record the ones it answered)
+        if (name == "wkappbot_cli" && verifiedSession != null && !r.optBoolean("isError", false)) {
+            val cli = McpActionGate.argvOf(rawArgs)
+            if (cli.size >= 3 && cli[0] == "skill" && (cli[1] == "read" || cli[1] == "show")) registry.gate.recordRead(verifiedSession, cli[2], null, null)
+        }
         if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) }
         loginNotices(token, publicBase, verifiedSession, r)
         backend.noteError(if (r.optBoolean("isError", false)) r.optJSONArray("content")?.optJSONObject(0)?.optString("text") else null)

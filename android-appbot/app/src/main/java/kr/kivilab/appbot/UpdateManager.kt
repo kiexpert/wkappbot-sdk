@@ -448,6 +448,8 @@ object UpdateManager {
             // Only an owner-approved in-app install may request opening the UI afterwards.
             // This survives the process being killed by PackageManager.
             check(prefs(ctx).edit().putBoolean(KEY_OPEN_AFTER_UPDATE, true).commit())
+            // Tell the subscribed AIs before PackageManager replaces (and kills) this process; best effort, bounded to 1.5 s.
+            AiLifecycleHost.stopping(ctx, "update")
             try {
                 session.commit(pi.intentSender)
             } catch (e: Exception) {
