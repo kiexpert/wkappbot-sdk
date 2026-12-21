@@ -167,7 +167,13 @@ if main_activity:
         send = ui(lambda r: find(r, "chat_send"), "send button missing")
         assert ime_visible(), "the keyboard closed before Send"
         tap(send)
-        eventually(lambda: not ime_visible(), "Send did not hide the keyboard on its own")
+        try:
+            eventually(lambda: not ime_visible(), "Send did not hide the keyboard on its own")
+        except AssertionError:
+            # Say whether Send fired at all (text cleared, focus dropped) before failing.
+            node = find(dump(), "chat_input")
+            print("diag chat_input:", None if node is None else {k: node.get(k) for k in ("text", "focused", "bounds")})
+            raise
         def input_blurred(root):
             node = find(root, "chat_input")
             return node is not None and node.get("focused") == "false"
