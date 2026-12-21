@@ -67,8 +67,31 @@ class DictationForegroundGateTest {
         while (work.isNotEmpty()) work.removeFirst().invoke()
         assertEquals(3, attempts)
         assertFalse(q.authorized(token))
-        assertNull(q.start(true, true) { error("cannot restart mic") })
         q.finishAfterWorkerRelease(token, { false }, { error("service replaced") },
             { error("touched new service") }, { error("not restored") })
+    }
+
+    @Test fun exhaustedRestoreNeverLeavesTheGateStopping() {
+        val q = DictationForegroundGate()
+        val token = q.start(true, true) { true }!!
+        val work = java.util.ArrayDeque<() -> Unit>()
+        q.finishAfterWorkerRelease(token, { true }, { work.add(it) }, { false }, { error("not restored") })
+        while (work.isNotEmpty()) work.removeFirst().invoke()
+        assertEquals(DictationForegroundGate.Phase.OFF, q.phase)
+        assertFalse(q.authorized(token))
+        assertNotNull(q.start(true, true) { true })
+    }
+
+    @Test fun exhaustedOrThrowingRestoreGivesUpExactlyOnce() {
+        val q = DictationForegroundGate()
+        val token = q.start(true, true) { true }!!
+        val work = java.util.ArrayDeque<() -> Unit>()
+        var gaveUp = 0
+        q.finishAfterWorkerRelease(token, { true }, { work.add(it) },
+            { throw IllegalStateException("startForeground refused") }, { error("not restored") }, { gaveUp++ })
+        while (work.isNotEmpty()) work.removeFirst().invoke()
+        assertEquals(1, gaveUp)
+        assertEquals(DictationForegroundGate.Phase.OFF, q.phase)
+        assertFalse(q.finished(token) { error("stale token must not restore") })
     }
 }
