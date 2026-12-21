@@ -1,0 +1,146 @@
+# Build-only side-by-side TEST variant of the reviewed dictation head (PR 1077): its own applicationId and label, offline engine enabled,
+# signed with a throwaway CI debug key. Installs next to the real AppBot (pairing and install untouched); the release signer is never used.
+# No secrets, no environment, read-only token. The variant is a test build only: never publish it, never upload it to a Release.
+name: android-appbot-dictation-test-variant
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact commit to build (full 40-hex SHA)
+        required: true
+      cloudflared_run_id:
+        description: android-appbot-build run whose checksum-verified cloudflared-jniLibs artifact to reuse
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/android-appbot-dictation-test-variant.yml
+
+permissions:
+  contents: read
+
+env:
+  # Pull-request runs (review of this workflow) build the reviewed PR 1077 head; dispatch inputs override.
+  SOURCE_SHA: ${{ inputs.source_sha || '6861e7e9dd29e8ef4e08f673ca732334bf68d95a' }}
+  CLOUDFLARED_RUN_ID: ${{ inputs.cloudflared_run_id || '50783520308' }}
+  VARIANT_ID_SUFFIX: .dictationtest
+  VARIANT_LABEL: WKAppBot Dictation Test
+
+jobs:
+  build-test-variant:
+    name: Build dictation test variant (separate applicationId, throwaway debug key)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validate inputs
+        env:
+          SRC: ${{ env.SOURCE_SHA }}
+          CF: ${{ env.CLOUDFLARED_RUN_ID }}
+        run: |
+          [[ "$SRC" =~ ^[a-f0-9]{40}$ && "$CF" =~ ^[0-9]+$ ]] || { echo "::error::malformed inputs"; exit 1; }
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with:
+          ref: ${{ env.SOURCE_SHA }}
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          run-id: ${{ env.CLOUDFLARED_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: android-appbot/app/src/main/jniLibs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build pinned offline dictation engine
+        id: engine
+        working-directory: android-appbot
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          [[ -d "$ndk" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370"
+          python3 -m venv "$RUNNER_TEMP/dictation-build-tools"
+          "$RUNNER_TEMP/dictation-build-tools/bin/python" -m pip install cmake==3.31.6 ninja==1.11.1.1
+          export PATH="$RUNNER_TEMP/dictation-build-tools/bin:$PATH"
+          sha="$(bash scripts/dictation-native/build-direct-arm64.sh "$ndk" "$RUNNER_TEMP/offline-dictation-jni")"
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      # CI-only edit of the checked-out build files (never committed): the release type gets its own id, the throwaway debug key, and a distinct label.
+      - name: Make the release variant side-by-side and debug-signed
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          p = "android-appbot/app/build.gradle.kts"
+          s = open(p).read()
+          anchor = "        release {\n"
+          assert s.count(anchor) == 1, "release block anchor not unique"
+          s = s.replace(anchor, anchor + '            applicationIdSuffix = "%s"\n            signingConfig = signingConfigs.getByName("debug")\n' % os.environ["VARIANT_ID_SUFFIX"], 1)
+          open(p, "w").write(s)
+          p = "android-appbot/app/src/main/res/values/strings.xml"
+          s = open(p).read()
+          s2 = re.sub(r'(<string name="app_name">)[^<]*(</string>)', r'\g<1>%s\g<2>' % os.environ["VARIANT_LABEL"], s, count=1)
+          assert s2 != s
+          open(p, "w").write(s2)
+          PY
+          git diff --stat
+
+      - name: Assemble the test variant
+        working-directory: android-appbot
+        env:
+          ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+          ANDROID_VERSION_CODE: "1"
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease --no-daemon \
+            "-PwkOfflineDictationJniDir=$RUNNER_TEMP/offline-dictation-jni" \
+            "-PwkOfflineDictationJniSha256=$ENGINE_SHA"
+
+      - name: Collect the APK and prove what it is
+        env:
+          SRC: ${{ env.SOURCE_SHA }}
+          ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          mkdir out
+          mapfile -t apks < <(find android-appbot/app/build/outputs/apk/release -name '*.apk' -type f)
+          [[ "${#apks[@]}" == 1 ]] || { echo "::error::expected one release APK, found ${#apks[@]}"; exit 1; }
+          cp "${apks[0]}" out/appbot-dictationtest.apk
+          apk=out/appbot-dictationtest.apk
+          badging="$("$tools/aapt2" dump badging "$apk")"
+          grep -Fq "package: name='kr.kivilab.appbot.dictationtest'" <<< "$badging"
+          grep -Fq "application-label:'WKAppBot Dictation Test'" <<< "$badging"
+          ! grep -q '^application-debuggable' <<< "$badging"
+          unzip -p "$apk" lib/arm64-v8a/libwk_dictation_whisper.so | sha256sum | grep -q "^$ENGINE_SHA "
+          cert="$("$tools/apksigner" verify --print-certs "$apk" | sed -n 's/.*Signer #1 certificate DN: //p' | head -n 1)"
+          grep -q "CN=Android Debug" <<< "$cert" || { echo "::error::variant is not signed with the throwaway debug key ($cert)"; exit 1; }
+          {
+            echo "source_sha=$SRC"
+            echo "apk_sha256=$(sha256sum "$apk" | cut -d' ' -f1)"
+            echo "package=kr.kivilab.appbot.dictationtest"
+            echo "signer=$cert (throwaway CI debug key, never the release key)"
+            echo "engine_lib_sha256=$ENGINE_SHA"
+          } | tee out/build-info.txt
+          { echo '### Dictation test variant'; echo '```'; cat out/build-info.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-dictationtest-apk
+          path: |
+            out/appbot-dictationtest.apk
+            out/build-info.txt
+          if-no-files-found: error
+          retention-days: 7
