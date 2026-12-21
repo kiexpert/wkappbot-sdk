@@ -2,6 +2,7 @@
 # Selftest for android-private-sign-verify.sh. The fixture "APK" is a zip with the one native library the script
 # reads; aapt is a stub that prints canned badging. This proves the script's decisions, not aapt's parsing.
 set -euo pipefail
+command -v zip >/dev/null || { echo "SKIP: zip is not installed on this machine (the private-sign workflow runs this on ubuntu)"; exit 0; }
 here="$(cd "$(dirname "$0")" && pwd)"
 verify="$here/android-private-sign-verify.sh"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT

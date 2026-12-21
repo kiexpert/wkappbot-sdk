@@ -3,6 +3,7 @@
 #   usage: android-private-sign-approve.sh APPROVAL_JSON RUN_ID APK_SHA256 AGE_RECIPIENT
 # An entry carries run_id, apk_sha256 and recipient_sha256 (sha256 of the age public key string, its fingerprint).
 set -euo pipefail
+if [[ $# -eq 0 ]]; then echo "usage: $0 APPROVAL_JSON RUN_ID APK_SHA256 AGE_RECIPIENT"; exit 0; fi
 [[ $# -eq 4 && -f "$1" ]] || { echo "usage: $0 APPROVAL_JSON RUN_ID APK_SHA256 AGE_RECIPIENT" >&2; exit 2; }
 fp="$(printf '%s' "$4" | sha256sum | cut -d' ' -f1)"
 python3 - "$1" "$2" "$3" "$fp" <<'PY'

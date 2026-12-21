@@ -3,7 +3,8 @@
 #   gate: secrets present, inputs well-formed, approval recorded. Touches no key material.
 #   sign: decodes the keystore, signs, checks the signer, encrypts. Refuses to start without the secrets again.
 set -euo pipefail
-mode="${1:?gate|sign}"
+if [[ $# -eq 0 ]]; then echo "usage: $0 gate|sign (environment-driven; see the private-sign workflow)"; exit 0; fi
+mode="$1"
 need_secrets() { [[ -n "${KS:-}" && -n "${KP:-}" ]] || { echo "::error::appbot-private-sign has no ANDROID_RELEASE_KEYSTORE / ANDROID_RELEASE_KEY_PASSWORD. Owner decision pending; nothing was signed."; exit 1; }; }
 case "$mode" in
   gate)
