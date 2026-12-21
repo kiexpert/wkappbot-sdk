@@ -450,6 +450,23 @@ jobs:
           (cd bin/wkhippo-lib && run python3 wkhippo_reflex_claude_blocked.py)
           exit $fail
 
+      - name: 3b. wkappbot-code install progress and npm stall watchdog self-tests (node)
+        # harness-installer-owns-all-setup-howto step 11: a step that keeps printing is never stopped,
+        # a silent one stops after the stall window; proven here on windows-latest and macos.
+        if: env.LEG_OFF != '1'
+        shell: bash
+        working-directory: kih
+        run: |
+          fail=0
+          for t in wkappbot-code/selftest-install-progress.mjs wkappbot-code/selftest-npm-progress.mjs; do
+            out=$(node "$t" 2>&1); rc=$?
+            printf '%s\n' "$out" | grep -E '^(FAIL|RESULT)' || true
+            last=$(printf '%s\n' "$out" | grep -E '^RESULT ' | tail -1)
+            set -- $last
+            if [ $rc -ne 0 ] || [ -z "$last" ] || [ "${2%%/*}" != "${2##*/}" ]; then echo "FAIL $t rc=$rc"; fail=1; fi
+          done
+          exit $fail
+
       - name: 4. Launchers -- wkhippo reflex and history-push (bash)
         if: env.LEG_OFF != '1'
         shell: bash
