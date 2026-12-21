@@ -1220,6 +1220,27 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=agent-on-load%20--%20slim%20conduct%20reflexes%20every%20subagent%20loads%20before%20acting&label=daily"
   },
   {
+    "id": "agent-cmd",
+    "title": "Agent.cmd dispatch: model routing, file briefs, guard blocks",
+    "desc": "The one delegation dispatcher. --model routes haiku/sonnet/opus/codex/gemini/ask-*; --file carries multiline non-ASCII briefs; brief-guard and tier-gate are the blocks. Recipes: agent-cmd-howto. Incidents: agent-cmd-ref.",
+    "tags": [
+      "harness",
+      " delegation",
+      " agent",
+      " dispatch",
+      " evidence",
+      " tiers",
+      " 에이전트위임",
+      " 디스패치"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run agent-cmd",
+    "status": "public",
+    "sourcePath": "skills/harness/agent-cmd.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/harness/agent-cmd.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20dispatch%3A%20model%20routing%2C%20file%20briefs%2C%20guard%20blocks&label=daily"
+  },
+  {
     "id": "agent-cmd-howto",
     "title": "Agent.cmd howto: operational dispatch recipes",
     "desc": "T2 howto for agent-cmd: heredoc and --file multiline briefs, model routing, background-for-Opus, and the 3-skill + 5-SPEC brief-guard contract. T1 core = agent-cmd; T3 incidents = agent-cmd-ref.",
@@ -1261,25 +1282,6 @@
     "sourcePath": "skills/harness/agent-cmd-ref.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/harness/agent-cmd-ref.skill.json",
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%20reference%3A%20dated%20incidents%20and%20technical%20history&label=daily"
-  },
-  {
-    "id": "agent-cmd",
-    "title": "Agent.cmd: universal delegation front door",
-    "desc": "Agent.cmd is the one dispatcher for every delegation: the model flag routes to Claude tiers, codex, gemini, and the web-ask family (ask-gpt, ask-triad). It is also the single clean signal the recursive-dialectic evidence-gate counts.",
-    "tags": [
-      "harness",
-      "delegation",
-      "agent",
-      "dispatch",
-      "evidence",
-      "tiers"
-    ],
-    "repo": "kiexpert/wkappbot-sdk",
-    "command": "wkappbot skill run agent-cmd",
-    "status": "public",
-    "sourcePath": "skills/harness/agent-cmd.skill.json",
-    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/harness/agent-cmd.skill.json",
-    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Agent.cmd%3A%20universal%20delegation%20front%20door&label=daily"
   },
   {
     "id": "agent-dispatch-preflight",
@@ -15271,6 +15273,33 @@
     "sourcePath": "skills/wkappbot/wkappbot-public-launch-checklist.skill.json",
     "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot/wkappbot-public-launch-checklist.skill.json",
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=WkAppBot%20Public%20Launch%20Readiness%20Checklist&label=daily"
+  },
+  {
+    "id": "wkappbot-release-runbook-howto",
+    "title": "WKAppBot release runbook howto: 4-phase procedure and guard resolutions",
+    "desc": "Procedure for a WKAppBot core minor bump, the wkappbot-sdk public release with notes and README, and the wkappbot-code npm publish. Spec and TODO steps split out of wkappbot-release-runbook (core). Dated session records live in wkappbot-release-runbook-ref.",
+    "tags": [
+      "release",
+      " runbook",
+      " howto",
+      " sdk",
+      " bump",
+      " changelog",
+      " wkpush",
+      " gh-release",
+      " npm",
+      " procedure",
+      " guard",
+      " phase",
+      "승인-주소-알려줘=npm-staged-publishing-approve-url-npmjs-package-page",
+      "노드로-변경-작업은-배포-후에-하세요=node-port-powershell-retire-after-npm-release-defer"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run wkappbot-release-runbook-howto",
+    "status": "public",
+    "sourcePath": "skills/personal-docs/wkappbot-release-runbook-howto.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/personal-docs/wkappbot-release-runbook-howto.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=WKAppBot%20release%20runbook%20howto%3A%204-phase%20procedure%20and%20guard%20resolutions&label=daily"
   },
   {
     "id": "wkappbot-run-process-launcher-with-integrated-tracking",
