@@ -45,51 +45,58 @@ internal object DictationAutoStartup {
     fun Run(owner: ComponentActivity, foreground: Boolean) {
         val request = revision
         LaunchedEffect(owner, foreground, request) {
-            if (!BuildConfig.OFFLINE_DICTATION || !foreground || !enabled(owner) ||
-                !McpServer.offlineDictationEngineAvailable() ||
-                owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
-                !DeviceChecks.hasNotificationPermission(owner)
-            ) return@LaunchedEffect
-            if (McpServer.instance?.dictationCanaryPhase?.let { it != DictationForegroundGate.Phase.OFF } == true) {
-                return@LaunchedEffect
-            }
-            setup = Setup.MODELS
-            if (!DictationCanaryModels.prepareInstalled(owner.applicationContext)) {
-                if (enabled(owner)) setup = Setup.FAILED_MODEL
-                return@LaunchedEffect
-            }
-
-            setup = Setup.CONNECTION
-            var requestedService = false
-            // Allow the activity to regain focus after the normal Android permission dialogue.
-            // Do not start from a receiver, a background worker, a remote command or a different app.
-            repeat(40) {
-                if (!enabled(owner) ||
+            try {
+                if (!BuildConfig.OFFLINE_DICTATION || !foreground || !enabled(owner) ||
+                    !McpServer.offlineDictationEngineAvailable() ||
                     owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
                     !DeviceChecks.hasNotificationPermission(owner)
                 ) return@LaunchedEffect
-                if (owner.hasWindowFocus()) {
-                    val service = McpServer.instance
-                    if (service?.running == true) {
-                        setup = if (service.startDictationCanary(owner)) Setup.IDLE else Setup.FAILED_START
-                        return@LaunchedEffect
-                    }
-                    if (service == null && !requestedService) {
-                        requestedService = true
-                        try {
-                            owner.startForegroundService(Intent(owner, McpServer::class.java))
-                        } catch (_: IllegalStateException) {
-                            setup = Setup.FAILED_START
-                            return@LaunchedEffect
-                        } catch (_: SecurityException) {
-                            setup = Setup.FAILED_START
+                if (McpServer.instance?.dictationCanaryPhase?.let { it != DictationForegroundGate.Phase.OFF } == true) {
+                    return@LaunchedEffect
+                }
+                setup = Setup.MODELS
+                if (!DictationCanaryModels.prepareInstalled(owner.applicationContext)) {
+                    if (revision == request && enabled(owner)) setup = Setup.FAILED_MODEL
+                    return@LaunchedEffect
+                }
+
+                if (revision != request || !enabled(owner)) return@LaunchedEffect
+                setup = Setup.CONNECTION
+                var requestedService = false
+                // Allow the activity to regain focus after the normal Android permission dialogue.
+                // Do not start from a receiver, a background worker, a remote command or a different app.
+                repeat(40) {
+                    if (revision != request || !enabled(owner) ||
+                        owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ||
+                        !DeviceChecks.hasNotificationPermission(owner)
+                    ) return@LaunchedEffect
+                    if (owner.hasWindowFocus()) {
+                        val service = McpServer.instance
+                        if (service?.running == true) {
+                            setup = if (service.startDictationCanary(owner)) Setup.IDLE else Setup.FAILED_START
                             return@LaunchedEffect
                         }
+                        if (service == null && !requestedService) {
+                            requestedService = true
+                            try {
+                                owner.startForegroundService(Intent(owner, McpServer::class.java))
+                            } catch (_: IllegalStateException) {
+                                setup = Setup.FAILED_START
+                                return@LaunchedEffect
+                            } catch (_: SecurityException) {
+                                setup = Setup.FAILED_START
+                                return@LaunchedEffect
+                            }
+                        }
                     }
+                    delay(250)
                 }
-                delay(250)
+                if (enabled(owner)) setup = Setup.FAILED_START
+            } finally {
+                if (revision == request && (setup == Setup.MODELS || setup == Setup.CONNECTION)) {
+                    setup = Setup.IDLE
+                }
             }
-            if (enabled(owner)) setup = Setup.FAILED_START
         }
     }
 }

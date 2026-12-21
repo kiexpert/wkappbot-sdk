@@ -39,6 +39,7 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
     val owner = LocalContext.current.findDictationOwner() ?: return
     var phase by remember { mutableStateOf(DictationForegroundGate.Phase.OFF) }
     var status by remember { mutableStateOf("") }
+    var pendingPermissionRevision by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(owner) {
         while (true) {
             val previous = phase
@@ -50,10 +51,14 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
         }
     }
     val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) {
-            status = ""
-            DictationAutoStartup.setEnabled(owner, true)
-        } else status = "마이크를 사용하지 않았어요."
+        val request = pendingPermissionRevision
+        pendingPermissionRevision = null
+        if (request == DictationAutoStartup.revision) {
+            if (granted) {
+                status = ""
+                DictationAutoStartup.setEnabled(owner, true)
+            } else status = "마이크를 사용하지 않았어요."
+        }
     }
     val enabled = DictationAutoStartup.enabled(owner)
     val setup = DictationAutoStartup.setup
@@ -82,11 +87,12 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
             ) { Text("받아쓰기 중지") }
         }
         if (!preparing && phase == DictationForegroundGate.Phase.OFF) {
-            TextButton(onClick = {
+            TextButton(enabled = pendingPermissionRevision == null, onClick = {
                 status = ""
                 if (!DeviceChecks.hasNotificationPermission(owner)) {
                     status = "받아쓰기 상태와 중지를 표시하려면 기존 앱봇 알림을 허용해 주세요."
                 } else if (owner.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    pendingPermissionRevision = DictationAutoStartup.revision
                     micPermission.launch(Manifest.permission.RECORD_AUDIO)
                 } else {
                     DictationAutoStartup.setEnabled(owner, true)
