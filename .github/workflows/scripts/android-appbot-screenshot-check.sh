@@ -132,22 +132,29 @@ EXPANDED_ONLY = {"home_a11y_switch", "home_mcp_switch", "home_eye_overlay_switch
                  "settings_add_token_button", "settings_skip_ad_switch", "core_check_button", "device_bridge_card", "home_consent_review_button"}
 state = "none"
 try:
-    ids = {}
-    for n in ET.parse("ui.xml").iter("node"):
-        rid = n.get("resource-id") or ""
-        if rid: ids[rid] = n
+    tree = ET.parse("ui.xml")
+    root = tree.getroot()
+    parents = {child: parent for parent in root.iter() for child in parent}
+    ids = {n.get("resource-id"): n for n in root.iter("node") if n.get("resource-id")}
     t = ids.get("home_advanced_toggle")
     if t is not None:
         import re
-        top = 0; tallest = -1
-        for n in ET.parse("ui.xml").iter("node"):
-            if n.get("scrollable") == "true":
-                bb = [int(x) for x in re.findall(r"\d+", n.get("bounds"))]
-                if bb[3] - bb[1] > tallest:  # the page list, not the chat bar's one-row chip scroller
-                    tallest = bb[3] - bb[1]; top = bb[1]
-        cy = (lambda b: (b[1] + b[3]) // 2)([int(x) for x in re.findall(r"\d+", t.get("bounds"))])
-        base = "open_visible" if "접기" in (t.get("text") or "") else "closed"
-        state = base + ("_clipped" if cy < top + 10 else "")
+        # The current toggle is pinned in the app bar, outside the scroll list.
+        # Check clipping only against an ancestor, never against a sibling list.
+        def bounds(n):
+            return [int(x) for x in re.findall(r"-?\d+", n.get("bounds") or "")]
+        l, top, r, bottom = bounds(t)
+        cx, cy = (l + r) // 2, (top + bottom) // 2
+        clipped = r <= l or bottom <= top
+        parent = parents.get(t)
+        while parent is not None:
+            if parent.get("scrollable") == "true":
+                x0, y0, x1, y1 = bounds(parent)
+                clipped |= not (x0 <= cx < x1 and y0 + 10 <= cy < y1)
+            parent = parents.get(parent)
+        labels = " ".join(n.get("text") or "" for n in t.iter("node"))
+        base = "open_visible" if "접기" in labels or EXPANDED_ONLY & set(ids) else "closed"
+        state = base + ("_clipped" if clipped else "")
     elif EXPANDED_ONLY & set(ids):
         state = "open_hidden"
 except Exception:
