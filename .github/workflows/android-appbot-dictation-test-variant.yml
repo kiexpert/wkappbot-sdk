@@ -15,6 +15,7 @@ on:
   pull_request:
     paths:
       - .github/workflows/android-appbot-dictation-test-variant.yml
+      - .github/workflows/scripts/android-dictation-coexist-check.sh
 
 permissions:
   contents: read
@@ -25,6 +26,9 @@ env:
   CLOUDFLARED_RUN_ID: ${{ inputs.cloudflared_run_id || '50783520308' }}
   VARIANT_ID_SUFFIX: .dictationtest
   VARIANT_LABEL: WKAppBot Dictation Test
+  # The variant must not share a loopback port with the installed AppBot (8765 and the quick-service relay 18765).
+  VARIANT_MCP_PORT: "8865"
+  VARIANT_RELAY_PORT: "18865"
 
 jobs:
   build-test-variant:
@@ -83,17 +87,22 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import os, re
-          p = "android-appbot/app/build.gradle.kts"
-          s = open(p).read()
+          def edit(path, old, new, count=1):
+              s = open(path).read()
+              assert s.count(old) == count, "%s: %r occurs %d times, want %d" % (path, old, s.count(old), count)
+              open(path, "w").write(s.replace(old, new))
+          g = "android-appbot/app/build.gradle.kts"
           anchor = "        release {\n"
-          assert s.count(anchor) == 1, "release block anchor not unique"
-          s = s.replace(anchor, anchor + '            applicationIdSuffix = "%s"\n            signingConfig = signingConfigs.getByName("debug")\n' % os.environ["VARIANT_ID_SUFFIX"], 1)
-          open(p, "w").write(s)
-          p = "android-appbot/app/src/main/res/values/strings.xml"
-          s = open(p).read()
+          edit(g, anchor, anchor + '            applicationIdSuffix = "%s"\n            signingConfig = signingConfigs.getByName("debug")\n' % os.environ["VARIANT_ID_SUFFIX"])
+          sr = "android-appbot/app/src/main/res/values/strings.xml"
+          s = open(sr).read()
           s2 = re.sub(r'(<string name="app_name">)[^<]*(</string>)', r'\g<1>%s\g<2>' % os.environ["VARIANT_LABEL"], s, count=1)
           assert s2 != s
-          open(p, "w").write(s2)
+          s2 = s2.replace("127.0.0.1:8765", "127.0.0.1:" + os.environ["VARIANT_MCP_PORT"])
+          open(sr, "w").write(s2)
+          kt = "android-appbot/app/src/main/java/kr/kivilab/appbot/"
+          edit(kt + "McpServer.kt", "const val PORT = 8765", "const val PORT = " + os.environ["VARIANT_MCP_PORT"])
+          edit(kt + "QuickServiceRelay.kt", "const val PORT = 18765", "const val PORT = " + os.environ["VARIANT_RELAY_PORT"])
           PY
           git diff --stat
 
@@ -131,6 +140,7 @@ jobs:
             echo "source_sha=$SRC"
             echo "apk_sha256=$(sha256sum "$apk" | cut -d' ' -f1)"
             echo "package=kr.kivilab.appbot.dictationtest"
+            echo "mcp_port=$VARIANT_MCP_PORT relay_port=$VARIANT_RELAY_PORT (the installed AppBot keeps 8765 / 18765)"
             echo "signer=$cert (throwaway CI debug key, never the release key)"
             echo "engine_lib_sha256=$ENGINE_SHA"
           } | tee out/build-info.txt
@@ -144,3 +154,40 @@ jobs:
             out/build-info.txt
           if-no-files-found: error
           retention-days: 7
+
+  coexist:
+    name: Emulator coexistence smoke (installed AppBot stand-in + test variant)
+    needs: build-test-variant
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-dictationtest-apk
+          path: variant
+      # The stand-in for the owner's installed AppBot: the debug build of the same reviewed source (its own id kr.kivilab.appbot.debug, default ports).
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-debug-apk
+          run-id: ${{ env.CLOUDFLARED_RUN_ID }}
+          github-token: ${{ github.token }}
+          path: installed
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Run both apps on one emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/workflows/scripts/android-dictation-coexist-check.sh
