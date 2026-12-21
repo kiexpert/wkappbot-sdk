@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.R
 
@@ -49,7 +50,7 @@ data class ChecklistRowUi(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     a11yEnabled: Boolean,
     onA11yRowClick: () -> Unit,
     a11yWizardRestrictedDone: Boolean,
@@ -69,6 +70,9 @@ fun HomeScreen(
     onReviewConsent: () -> Unit,
     advancedOpen: Boolean,
     onAdvancedOpenChange: (Boolean) -> Unit,
+    homeTextVisible: Boolean,
+    notificationDraft: AiNotificationDraft,
+    onOpenDictation: () -> Unit,
     updateCard: @Composable () -> Unit,
     settingsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
@@ -80,7 +84,18 @@ fun HomeScreen(
                 title = {
                     Column {
                         Text(stringResource(R.string.app_name))
-                        Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                },
+                actions = {
+                    DictationPinnedStop()
+                    // Keep setup reachable at any scroll position or display height.
+                    TextButton(
+                        onClick = { onAdvancedOpenChange(!advancedOpen) },
+                        modifier = Modifier.testTag("home_advanced_toggle"),
+                    ) {
+                        Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
                     }
                 },
             )
@@ -107,8 +122,11 @@ fun HomeScreen(
             contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item {
-                StatusHeroCard(a11yEnabled && mcpRunning, connectedAis, unpairedCount, unpairedLatestAgeSeconds)
+            item(key = "home_summary") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeDictationCard(homeTextVisible, notificationDraft, onOpenDictation)
+                    StatusHeroCard(a11yEnabled && mcpRunning, connectedAis, unpairedCount, unpairedLatestAgeSeconds)
+                }
             }
             item { NeedsAttentionCard(pending) }
             // Android 13+ sideload setup guide. Android settings control the actual permission.
@@ -121,16 +139,7 @@ fun HomeScreen(
                     )
                 }
             }
-            item {
-                TextButton(
-                    onClick = { onAdvancedOpenChange(!advancedOpen) },
-                    modifier = Modifier.fillMaxWidth().testTag("home_advanced_toggle"),
-                ) {
-                    Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
-                }
-            }
-            // The update card sits on Home itself (owner 2026-12-18), not behind a Settings screen. It follows the row so the row stays on the first
-            // screenful (CI and the setup scripts find it without scrolling); the expanded detail then continues below the card.
+            // The update card remains on Home; expanded settings follow below it.
             item { updateCard() }
             if (advancedOpen) {
                 item {
@@ -176,9 +185,8 @@ private fun StatusHeroCard(
 ) {
     val names = ais.map(String::trim).filter(String::isNotEmpty).distinct()
     val status = homeAiStatus(servicesReady, names)
-    val connected = status == HomeAiStatus.Connected
-    val container = if (connected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-    val onContainer = if (connected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val container = MaterialTheme.colorScheme.surfaceVariant
+    val onContainer = MaterialTheme.colorScheme.onSurfaceVariant
     val title = when (status) {
         HomeAiStatus.NeedsSetup -> R.string.home_status_needs_setup
         HomeAiStatus.WaitingForAi, HomeAiStatus.Connected -> R.string.home_status_ready
@@ -195,10 +203,14 @@ private fun StatusHeroCard(
         modifier = Modifier.fillMaxWidth().testTag("home_status_card"),
         colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
     ) {
-        Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.headlineSmall,
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(title), style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.testTag("home_status_title"))
-            Text(detail, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("home_status_detail"))
+            // Existing status facts stay accessible, but no longer compete with the main dictation card.
+            Text(detail, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("home_status_detail"))
+
             if (unpairedCount > 0 && unpairedLatestAgeSeconds != null) {
                 val age = UnpairedActivityLabels.age(unpairedLatestAgeSeconds)
                 val unit = when (age.unit) {
@@ -397,4 +409,4 @@ private fun VersionFooter(versionName: String, latestVersionName: String?, lastE
 }
 
 /** Index of the first Advanced item in the Home list: hero, needs card, then the wizard when it is still shown, then the toggle. */
-private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 4 else 3
+private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 3 else 2

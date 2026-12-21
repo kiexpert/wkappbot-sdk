@@ -29,7 +29,9 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import kr.kivilab.appbot.ui.AiNotificationDraft
 import kr.kivilab.appbot.ui.AiNotificationsScreen
+import kr.kivilab.appbot.ui.DictationRecordsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
 import kr.kivilab.appbot.ui.PlayDisclosureScreen
@@ -46,7 +48,7 @@ class MainActivity : ComponentActivity() {
 
     /** Home's 고급 설정 section: collapsed by default, kept open across the AI-notifications round trip. */
     private var homeAdvancedOpen by mutableStateOf(false)
-    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, AI_NOTIFICATIONS }
+    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, AI_NOTIFICATIONS, DICTATION_RECORDS }
 
     companion object {
         /** True while MainActivity is the top resumed activity; app_focus polls it to prove AppBot really came to the front. */
@@ -67,6 +69,8 @@ class MainActivity : ComponentActivity() {
     // stays as direct and readable as the View-based version it replaces -- just writing these
     // fields is what drives recomposition, no separate ViewModel needed for an app this small.
     private var screen by mutableStateOf(Screen.HOME)
+    private val notificationDraft = AiNotificationDraft()
+    private var homeTextVisible by mutableStateOf(false)
     private var a11yEnabled by mutableStateOf(false)
     private var batteryExempt by mutableStateOf(false)
     private var notifGranted by mutableStateOf(false)
@@ -155,6 +159,9 @@ class MainActivity : ComponentActivity() {
                             onReviewConsent = { screen = Screen.CONSENT },
                             advancedOpen = homeAdvancedOpen,
                             onAdvancedOpenChange = { homeAdvancedOpen = it },
+                            homeTextVisible = homeTextVisible,
+                            notificationDraft = notificationDraft,
+                            onOpenDictation = { screen = Screen.DICTATION_RECORDS },
                             updateCard = {
                                 UpdateCard(
                                     installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),
@@ -198,7 +205,12 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                         ) }
-                        Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(onBack = { screen = Screen.HOME })
+                        Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(notificationDraft, homeTextVisible, onBack = {
+                            notificationDraft.text = ""
+                            notificationDraft.peerId = null
+                            screen = Screen.HOME
+                        })
+                        Screen.DICTATION_RECORDS -> DictationRecordsScreen(homeTextVisible, notificationDraft, onBack = { screen = Screen.HOME })
                     }
                 }
             }
@@ -208,6 +220,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         topResumed = true
+        homeTextVisible = true
         AppReplacedReceiver.clearRelaunchPending(this)
         // The update button opens Settings' "install unknown apps" screen when that permission is
         // missing (see onInstallUpdate); refreshAll() below re-reads the real permission state, so
@@ -236,6 +249,7 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         topResumed = false
+        homeTextVisible = false
         ticking = false
         mainHandler.removeCallbacksAndMessages(null)
     }
