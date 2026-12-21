@@ -160,39 +160,7 @@ advanced_state() {
   adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
   adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { echo none; return; }
-  python3 - <<'PY'
-import xml.etree.ElementTree as ET
-# open_visible / closed: the row is on screen (its own text says which). open_hidden: the row is scrolled off but expanded-only controls are on
-# screen (service switches, AI notifications, token controls). none: neither, so the list is somewhere else.
-EXPANDED_ONLY = {"home_a11y_switch", "home_mcp_switch", "home_eye_overlay_switch", "settings_ai_notifications_button", "settings_add_token_field",
-                 "settings_add_token_button", "settings_skip_ad_switch", "core_check_button", "device_bridge_card", "home_consent_review_button"}
-state = "none"
-try:
-    ids = {}
-    for n in ET.parse("ui.xml").iter("node"):
-        rid = n.get("resource-id") or ""
-        if rid: ids[rid] = n
-    t = ids.get("home_advanced_toggle")
-    if t is not None:
-        # The row can be scrolled partly or wholly under the header: its node is still in the dump, but a tap at its centre lands on the header
-        # (the red run: toggle [42,191][1038,243] over a list that starts at y=422). Compare it with the scroll container's top edge.
-        import re
-        top = 0; tallest = -1
-        for n in ET.parse("ui.xml").iter("node"):
-            if n.get("scrollable") == "true":
-                bb = [int(x) for x in re.findall(r"\d+", n.get("bounds"))]
-                if bb[3] - bb[1] > tallest:  # the page list, not the chat bar's one-row chip scroller
-                    tallest = bb[3] - bb[1]; top = bb[1]
-        cy = (lambda b: (b[1] + b[3]) // 2)([int(x) for x in re.findall(r"\d+", t.get("bounds"))])
-        clipped = cy < top + 10
-        base = "open_visible" if "접기" in (t.get("text") or "") else "closed"
-        state = base + ("_clipped" if clipped else "")
-    elif EXPANDED_ONLY & set(ids):
-        state = "open_hidden"
-except Exception:
-    pass
-print(state)
-PY
+  python3 "$(dirname "$0")/android-appbot-advanced-state.py" ui.xml
 }
 # Expand the section (no-op when already expanded); 1 when it cannot be reached.
 settings_open() {
@@ -1332,13 +1300,24 @@ PY
 done
 [ -n "$AI_SEND_FOUND" ] || { echo "FAIL: enabled AI send button did not become visible after scrolling"; exit 1; }
 notify_smoke ui-verify
-# The receipt sits just below Send. Keep scrolling if the viewport still clips it.
+# Assert the tagged status on the notification screen after the paired receiver's ACK.
+# The timeline renders a prefixed label. Read (never tap) a fresh dump; don't
+# accept a stale XML file if UIAutomator fails, or a lookalike transcript row.
 RECEIPT_FOUND=""
+RECEIPT_DUMP="/sdcard/appbot-receipt-ui.xml"
 for i in $(seq 1 5); do
-  if tap_if_present "전달됐어요."; then RECEIPT_FOUND=1; break; fi
+  if adb shell rm -f "$RECEIPT_DUMP" &&
+     adb shell uiautomator dump "$RECEIPT_DUMP" >/dev/null &&
+     RECEIPT_XML="$(adb exec-out cat "$RECEIPT_DUMP")" &&
+     printf '%s' "$RECEIPT_XML" | python3 .github/workflows/scripts/android-appbot-notification-receipt.py "$PKG"; then
+    RECEIPT_FOUND=1
+    break
+  fi
   adb shell input swipe 540 1540 540 1220 250
 done
-[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the receipt"; exit 1; }
+adb shell rm -f "$RECEIPT_DUMP"
+[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the tagged delivered receipt"; exit 1; }
+echo "PASS: Android Settings rendered the delivered receipt after the paired ACK"
 
 PAIRING_BEFORE="$(notify_smoke pairing-id)"
 tap_by_resid_required "ai_notification_back"
@@ -1652,7 +1631,16 @@ check_update_stays_background() {
   return 0
 }
 mcp_tool wkappbot_cli '{"args":["apk-update","status"]}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["mcpInstallEnabled"] is True'
-mcp_tool wkappbot_cli '{"args":["apk-update","check"]}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
+# Keep the complete envelope here so a refused CLI call isn't misdiagnosed as a JSON parse error.
+# Do not print the response body or retry: the update must accept the first check.
+UPDATE_CHECK_RPC='{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"wkappbot_cli","arguments":{"args":["apk-update","check"]}}}'
+if UPDATE_CHECK_REPLY="$(curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "$UPDATE_CHECK_RPC" "$URL")"; then
+  printf '%s' "$UPDATE_CHECK_REPLY" | python3 .github/workflows/scripts/android-appbot-update-result.py
+else
+  rc=$?
+  echo "FAIL: Android emulator APK update check: HTTP transport failed (curl exit $rc)"
+  exit "$rc"
+fi
 check_update_stays_background
 for i in $(seq 1 15); do
   STATE="$(mcp_tool apk_update_status '{}')"
