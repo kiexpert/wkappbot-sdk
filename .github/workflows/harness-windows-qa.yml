@@ -877,6 +877,19 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: "${{ inputs.harness_ref || 'main' }}", token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih, fetch-depth: 50 }
+      - name: Harness ref from the commit message (push runs)
+        # Same rule as every other job: a push whose head commit message has a line "harness-ref: <kih branch or sha>"
+        # tests that kih head instead of main. Depth 50 keeps real history so the bytecap base is 20 commits back.
+        if: github.event_name == 'push'
+        shell: bash
+        working-directory: kih
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          ref=$(printf '%s\n' "$MSG" | sed -n 's/^harness-ref: *//p' | head -1 | tr -d '\r ')
+          [ -n "$ref" ] || { echo "HARNESS-REF main"; exit 0; }
+          printf '%s' "$ref" | grep -qE '^[A-Za-z0-9._/-]{1,100}$' || { echo "bad harness-ref"; exit 1; }
+          git fetch --depth=50 origin "$ref" && git checkout -q FETCH_HEAD && echo "HARNESS-REF $ref $(git log -1 --format=%h)"
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
       - name: Parse-check kih harness PowerShell scripts
