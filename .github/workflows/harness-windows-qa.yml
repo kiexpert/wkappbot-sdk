@@ -1790,6 +1790,13 @@ jobs:
               leg "wkroot summon Git Bash" bash "$WKT"
             fi
           else echo "MISSING $WKT"; fail=1; fi
+          # 2026-12-21 (seat 1221): the owner saw the wkappbot-code 1.1.10 unpack line jump from 0% to OK on Windows;
+          # prove the byte-driven unpack progress on Git Bash and macOS /bin/bash, not only on Linux.
+          UXT=wkappbot-code/selftest-unpack-xz.sh
+          if [ -f "$UXT" ]; then
+            if [ "$RUNNER_OS" = macOS ]; then leg "unpack_xz /bin/bash" /bin/bash "$UXT"
+            else leg "unpack_xz Git Bash" bash "$UXT"; fi
+          else echo "MISSING $UXT"; fail=1; fi
           exit $fail
 
       - name: Respawn this leg on a fresh runner (network down; capped at 2 respawns, the third is a real red)
