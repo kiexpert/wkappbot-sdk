@@ -244,7 +244,12 @@ class McpServer : Service() {
         if (dictationToken !== token) return
         dictationWorker = null
         dictationNoticeVisible = false
-        if (dictationGate.finished(token) { setDictationMicType(false) }) dictationToken = null
+        val restored = dictationGate.finished(token) { setDictationMicType(false) }
+        dictationToken = null // the gate is OFF either way, so the next start is clean
+        if (!restored) {
+            // Could not retype to special-use only: drop the foreground state so no mic FGS type lingers.
+            try { stopForeground(Service.STOP_FOREGROUND_DETACH) } catch (_: RuntimeException) {}
+        }
     }
 
     private fun setDictationMicType(enable: Boolean): Boolean {
