@@ -111,7 +111,7 @@ jobs:
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/unsigned
 
-      - name: Last released APK (public asset): versionCode and signer
+      - name: Last released APK (public asset), versionCode and signer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
