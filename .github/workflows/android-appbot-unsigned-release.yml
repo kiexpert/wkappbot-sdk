@@ -52,6 +52,12 @@ jobs:
           fetch-depth: 0   # the core version is a commit count
           persist-credentials: false
 
+      # The facts script comes from the commit this workflow runs from, not from the (possibly older) source tree.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with:
+          path: sign-tools
+          persist-credentials: false
+
       - name: Stamp the core version
         run: bash .github/workflows/scripts/android-core-version.sh
 
@@ -122,7 +128,7 @@ jobs:
           [[ "${#apks[@]}" == 1 ]] || { echo "::error::expected one release APK, found ${#apks[@]}"; exit 1; }
           cp "${apks[0]}" out/appbot-release-unsigned.apk
           tools="$ANDROID_HOME/build-tools/34.0.0"
-          bash .github/workflows/scripts/android-private-sign-facts.sh out/appbot-release-unsigned.apk "$tools" | tee out/facts.txt
+          bash sign-tools/.github/workflows/scripts/android-private-sign-facts.sh out/appbot-release-unsigned.apk "$tools" | tee out/facts.txt
           { echo "source_sha=$SRC"; echo "engine_lib_sha256=$ENGINE_SHA"; cat out/facts.txt; } > out/build-info.txt
           grep -qx 'debuggable: no' out/facts.txt && grep -qx 'signature_files: 0' out/facts.txt
           grep -q "^engine_lib_sha256: $ENGINE_SHA " out/facts.txt
