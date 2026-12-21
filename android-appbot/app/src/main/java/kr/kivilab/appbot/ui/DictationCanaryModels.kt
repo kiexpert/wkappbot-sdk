@@ -16,6 +16,8 @@ import java.security.MessageDigest
 
 /** Pinned, data-only canary models; not a language-quality or product catalogue claim. */
 internal object DictationCanaryModels {
+    suspend fun prepareInstalled(context: Context): Boolean = DictationModelDownload.prepare(context)
+
     val asr = OfflineWhisperSession.Model(77_691_713, "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21")
     val vad = OfflineWhisperSession.Model(885_098, "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987")
 

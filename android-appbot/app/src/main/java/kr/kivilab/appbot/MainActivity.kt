@@ -31,6 +31,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import kr.kivilab.appbot.ui.AiNotificationDraft
 import kr.kivilab.appbot.ui.AiNotificationsScreen
+import kr.kivilab.appbot.ui.DictationAutoStartup
 import kr.kivilab.appbot.ui.DictationRecordsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
@@ -69,6 +70,7 @@ class MainActivity : ComponentActivity() {
     // stays as direct and readable as the View-based version it replaces -- just writing these
     // fields is what drives recomposition, no separate ViewModel needed for an app this small.
     private var screen by mutableStateOf(Screen.HOME)
+    private var dictationForeground by mutableStateOf(false)
     private val notificationDraft = AiNotificationDraft()
     private var homeTextVisible by mutableStateOf(false)
     private var a11yEnabled by mutableStateOf(false)
@@ -126,6 +128,10 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            DictationAutoStartup.Run(
+                this@MainActivity,
+                dictationForeground && screen != Screen.CONSENT && screen != Screen.PLAY_DISCLOSURE,
+            )
             AppBotTheme {
                 Surface(modifier = Modifier.fillMaxSize().semantics { testTagsAsResourceId = true }) {
                     when (screen) {
@@ -219,6 +225,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        dictationForeground = true
         topResumed = true
         homeTextVisible = true
         AppReplacedReceiver.clearRelaunchPending(this)
@@ -247,6 +254,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        dictationForeground = false
         super.onPause()
         topResumed = false
         homeTextVisible = false
