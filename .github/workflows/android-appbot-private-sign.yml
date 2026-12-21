@@ -1,0 +1,172 @@
+# REVIEW-ONLY PROPOSAL. One-time, manually dispatched private signing of a reviewed APK build.
+# Nothing here runs on a pull request except the selftest. The sign job needs a protected environment that does not exist yet.
+name: Android AppBot private sign (one-time)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: android-appbot-build run id that produced the unsigned APK
+        required: true
+      expected_head_sha:
+        description: Commit that run must have built
+        required: true
+        default: 6861e7e9dd29e8ef4e08f673ca732334bf68d95a
+      artifact_name:
+        description: Unsigned direct-release APK artifact of that run
+        required: true
+        default: android-appbot-direct-release-unsigned-apk
+      apk_sha256:
+        description: SHA-256 of the unsigned APK the owner reviewed
+        required: true
+      native_sha256:
+        description: SHA-256 of lib/arm64-v8a/libwk_dictation_whisper.so (the reviewed offline engine)
+        required: true
+      owner_age_recipient:
+        description: Owner age PUBLIC key (age1...). The signed APK is delivered only encrypted to it.
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/android-appbot-private-sign.yml
+      - .github/workflows/scripts/android-private-sign-*.sh
+
+permissions: {}
+
+jobs:
+  selftest:
+    name: Verify-script selftest (fixture APK, no secrets)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with:
+          persist-credentials: false
+      - run: bash .github/workflows/scripts/android-private-sign-selftest.sh
+
+  appbot-private-sign:
+    name: appbot-private-sign
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Required reviewer = the owner. The environment and its copy of the keystore secret are created by the owner, not by this file.
+    environment: appbot-private-sign
+    permissions:
+      contents: read
+      actions: read   # download the artifact of another run in this repository
+    concurrency:
+      group: appbot-private-sign
+      cancel-in-progress: false
+    env:
+      LAST_RELEASE_TAG: android-appbot-v0.1.0-debug
+      LAST_RELEASE_ASSET: appbot-release.apk
+      # Signer of the already released APK (public certificate digest, same value as android-owner-git-signed-contract.sh).
+      BASELINE_SIGNER_SHA256: 25ba015503b7de8e55a018d0756923afbf17a851aa0d461825ddb75926519f02
+      BUILD_TOOLS: /usr/local/lib/android/sdk/build-tools/34.0.0
+    steps:
+      - name: Fail closed without the environment keystore secret
+        env:
+          KS: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          KP: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          [ -n "$KS" ] && [ -n "$KP" ] || { echo "::error::appbot-private-sign has no ANDROID_RELEASE_KEYSTORE / ANDROID_RELEASE_KEY_PASSWORD. Owner decision pending; nothing was signed."; exit 1; }
+
+      - name: Validate inputs
+        env:
+          RUN_ID: ${{ inputs.run_id }}
+          HEAD: ${{ inputs.expected_head_sha }}
+          ART: ${{ inputs.artifact_name }}
+          APK_SHA: ${{ inputs.apk_sha256 }}
+          NATIVE_SHA: ${{ inputs.native_sha256 }}
+          RECIP: ${{ inputs.owner_age_recipient }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ && "$HEAD" =~ ^[a-f0-9]{40}$ && "$ART" =~ ^[A-Za-z0-9._-]+$ ]]
+          [[ "$APK_SHA" =~ ^[a-f0-9]{64}$ && "$NATIVE_SHA" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$RECIP" =~ ^age1[a-z0-9]{58}$ ]] || { echo "::error::owner_age_recipient must be an age public key (age1...)"; exit 1; }
+
+      # Main only. No pull-request code is ever checked out; the verify script comes from main.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: The run is this repository's android-appbot-build on the expected head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          HEAD: ${{ inputs.expected_head_sha }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq '[.name,.head_sha,.head_repository.full_name,.conclusion]|@tsv' > "$RUNNER_TEMP/run.tsv"
+          IFS=$'\t' read -r name sha repo conclusion < "$RUNNER_TEMP/run.tsv"
+          [[ "$name" == android-appbot-build && "$sha" == "$HEAD" && "$repo" == "$GITHUB_REPOSITORY" ]] \
+            || { echo "::error::run $RUN_ID is not android-appbot-build on $HEAD in this repository"; exit 1; }
+          echo "run ok (conclusion: $conclusion)"
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Last released APK (public asset): versionCode and signer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/last"
+          gh release download "$LAST_RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern "$LAST_RELEASE_ASSET" --dir "$RUNNER_TEMP/last"
+          last="$RUNNER_TEMP/last/$LAST_RELEASE_ASSET"
+          signer="$("$BUILD_TOOLS/apksigner" verify --print-certs "$last" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          [[ "$signer" == "$BASELINE_SIGNER_SHA256" ]] || { echo "::error::released APK signer differs from the pinned baseline"; exit 1; }
+          code="$("$BUILD_TOOLS/aapt" dump badging "$last" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p" | head -n 1)"
+          [[ "$code" =~ ^[0-9]+$ ]]
+          echo "LAST_VERSION_CODE=$code" >> "$GITHUB_ENV"
+          echo "last released versionCode $code"
+
+      - name: Verify the unsigned APK
+        env:
+          APK_SHA: ${{ inputs.apk_sha256 }}
+          NATIVE_SHA: ${{ inputs.native_sha256 }}
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find "$RUNNER_TEMP/unsigned" -name '*.apk' -type f)
+          [[ "${#apks[@]}" == 1 ]] || { echo "::error::expected exactly one APK in the artifact"; exit 1; }
+          echo "UNSIGNED_APK=${apks[0]}" >> "$GITHUB_ENV"
+          bash .github/workflows/scripts/android-private-sign-verify.sh "${apks[0]}" "$BUILD_TOOLS" "$APK_SHA" "$NATIVE_SHA" "$LAST_VERSION_CODE"
+
+      - name: Sign, check the signer, encrypt to the owner key
+        env:
+          KS: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          KP: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          RECIP: ${{ inputs.owner_age_recipient }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends age >/dev/null
+          printf '%s' "$KS" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          "$BUILD_TOOLS/zipalign" -c -P 16 4 "$UNSIGNED_APK" 2>/dev/null || "$BUILD_TOOLS/zipalign" -c 4 "$UNSIGNED_APK"
+          signed="$RUNNER_TEMP/appbot-signed.apk"
+          KP="$KP" "$BUILD_TOOLS/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias release \
+            --ks-pass env:KP --key-pass env:KP --out "$signed" "$UNSIGNED_APK"
+          out="$("$BUILD_TOOLS/apksigner" verify --print-certs "$signed")"
+          digest="$(sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' <<< "$out" | head -n 1)"
+          [[ "$digest" == "$BASELINE_SIGNER_SHA256" ]] || { echo "::error::signed APK signer differs from the last released APK; nothing delivered"; exit 1; }
+          mkdir "$RUNNER_TEMP/deliver"
+          age -r "$RECIP" -o "$RUNNER_TEMP/deliver/appbot-signed.apk.age" "$signed"
+          echo "signed APK SHA-256 (plaintext, for the owner to compare after decrypting):"
+          sha256sum "$signed"
+          rm -f "$signed" "$RUNNER_TEMP/release.keystore"
+
+      # Only the age-encrypted file leaves this job: never a plain artifact, Release or update manifest.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: appbot-signed-apk-age-encrypted
+          path: ${{ runner.temp }}/deliver/appbot-signed.apk.age
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Remove key material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/appbot-signed.apk"
