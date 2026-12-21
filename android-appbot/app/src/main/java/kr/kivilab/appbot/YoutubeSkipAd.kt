@@ -71,6 +71,12 @@ object YoutubeSkipAd {
         }
     }
 
+    @Volatile
+    var lastFocusRestoredPackage: String? = null
+        private set
+
+    internal fun noteFocusRestored(ctx: Context, pkg: String) { lastFocusRestoredPackage = pkg }
+
     private fun recordPress(ctx: Context) {
         prefs(ctx).edit().putInt(KEY_PRESS_COUNT, pressCount(ctx) + 1).apply()
         lastPressedAtEpochMs = System.currentTimeMillis()
