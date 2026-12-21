@@ -625,7 +625,7 @@ jobs:
           bash ../android-git-proof/build-owner-android.sh "$ndk" "$RUNNER_TEMP/owner-git-jni"
 
       - name: Build pinned offline dictation engine for the existing direct APK
-        if: vars.WK_ANDROID_OFFLINE_DICTATION == 'true'
+        if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
         id: offline-dictation
         run: |
           set -euo pipefail
@@ -658,7 +658,7 @@ jobs:
           # Strictly increasing across every release, per the owner's auto-update spec -- see
           # app/build.gradle.kts, which falls back to 1 when this isn't set (plain local builds).
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-          ENABLE_OFFLINE_DICTATION: ${{ vars.WK_ANDROID_OFFLINE_DICTATION }}
+          ENABLE_OFFLINE_DICTATION: ${{ vars.WK_ANDROID_OFFLINE_DICTATION || 'true' }}
           OFFLINE_DICTATION_SHA: ${{ steps.offline-dictation.outputs.sha }}
         run: |
           set -euo pipefail
@@ -680,7 +680,7 @@ jobs:
             "$ANDROID_HOME/build-tools/34.0.0" "$ANDROID_VERSION_CODE"
 
       - name: Verify offline dictation in the same signed AppBot package
-        if: vars.WK_ANDROID_OFFLINE_DICTATION == 'true'
+        if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
         env:
           OFFLINE_DICTATION_SHA: ${{ steps.offline-dictation.outputs.sha }}
         run: |
