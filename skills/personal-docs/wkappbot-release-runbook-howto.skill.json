@@ -35,6 +35,11 @@
       "cmd": "wkappbot skill read wkappbot-release-runbook",
       "expect": "Phase 3 SDK sync + publish",
       "prompt": null
+    },
+    {
+      "cmd": "echo origin: HQ/personal-docs/wkappbot-release-runbook-howto",
+      "expect": "origin: HQ/personal-docs/wkappbot-release-runbook-howto",
+      "prompt": null
     }
   ],
   "primary_cmd": null,
