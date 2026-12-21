@@ -164,8 +164,17 @@ if main_activity:
         tap(field)
         eventually(ime_visible, "the keyboard was never visible before Send")
         adb("input", "text", "hello%sfrom%sowner")
-        send = ui(lambda r: find(r, "chat_send"), "send button missing")
+        # The bar rides up with the keyboard animation: tap only once Send has stopped moving.
+        seen = []
+        def settled_send(root):
+            node = find(root, "chat_send")
+            if node is None:
+                return None
+            seen.append(node.get("bounds"))
+            return node if len(seen) >= 3 and len(set(seen[-3:])) == 1 else None
+        send = ui(settled_send, "send button missing or still moving")
         assert ime_visible(), "the keyboard closed before Send"
+        print("diag chat_send:", {k: send.get(k) for k in ("bounds", "enabled")})
         tap(send)
         try:
             eventually(lambda: not ime_visible(), "Send did not hide the keyboard on its own")
@@ -173,6 +182,8 @@ if main_activity:
             # Say whether Send fired at all (text cleared, focus dropped) before failing.
             node = find(dump(), "chat_input")
             print("diag chat_input:", None if node is None else {k: node.get(k) for k in ("text", "focused", "bounds")})
+            print("diag texts:", [n.get("text") for n in dump().iter("node") if n.get("text")][-12:])
+            print("diag windows:", [l.strip() for l in adb("dumpsys", "window").splitlines() if "InputMethod" in l and "mFrame" in l][:3])
             raise
         def input_blurred(root):
             node = find(root, "chat_input")
