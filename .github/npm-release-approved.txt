@@ -187,3 +187,5 @@
 1.1.8
 # 1.1.9: kih main e882416 (approval line from scripts/npm-approve-line.sh)
 1.1.9
+# 1.1.10: kih main d9a33f3 (approval line from scripts/npm-approve-line.sh)
+1.1.10
