@@ -1336,13 +1336,36 @@ PY
 done
 [ -n "$AI_SEND_FOUND" ] || { echo "FAIL: enabled AI send button did not become visible after scrolling"; exit 1; }
 notify_smoke ui-verify
-# The receipt sits just below Send. Keep scrolling if the viewport still clips it.
+# The receipt is read-only. On the combined timeline it uses the notification summary label.
+notification_delivery_receipt_visible() {
+  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  python3 - <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+delivered = {"전달됐어요.", "알림 · 전달됐어요."}
+for node in ET.parse("ui.xml").iter("node"):
+    if node.get("resource-id") != "ai_notification_status":
+        continue
+    if (node.get("text") or "").strip() not in delivered:
+        continue
+    bounds = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds") or "")
+    if bounds:
+        left, top, right, bottom = map(int, bounds.groups())
+        if right > left and bottom > top:
+            sys.exit(0)
+sys.exit(1)
+PY
+}
 RECEIPT_FOUND=""
 for i in $(seq 1 5); do
-  if tap_if_present "전달됐어요."; then RECEIPT_FOUND=1; break; fi
+  if notification_delivery_receipt_visible; then RECEIPT_FOUND=1; break; fi
   adb shell input swipe 540 1540 540 1220 250
 done
-[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the receipt"; exit 1; }
+[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the delivered receipt"; exit 1; }
 
 PAIRING_BEFORE="$(notify_smoke pairing-id)"
 tap_by_resid_required "ai_notification_back"
