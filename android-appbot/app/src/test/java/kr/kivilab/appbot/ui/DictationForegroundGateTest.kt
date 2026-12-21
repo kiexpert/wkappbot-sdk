@@ -32,12 +32,28 @@ class DictationForegroundGateTest {
         assertTrue(q.authorized(next))
     }
 
-    @Test fun failedRestoreKeepsNextStartDisabled() {
+    @Test fun failedRestoreStillEndsOffAndReportsFailure() {
         val q = DictationForegroundGate()
         val t = q.start(true, true) { true }!!
         assertFalse(q.finished(t) { false })
-        assertNull(q.start(true, true) { error("MCP-only restore pending") })
-        assertTrue(q.finished(t) { true })
+        assertEquals(DictationForegroundGate.Phase.OFF, q.phase)
+        assertFalse(q.authorized(t))
         assertNotNull(q.start(true, true) { true })
+    }
+
+    @Test fun throwingRestoreEndsOffAndNextStartIsClean() {
+        val q = DictationForegroundGate()
+        val t = q.start(true, true) { true }!!
+        assertFalse(q.finished(t) { throw IllegalStateException("startForeground failed") })
+        assertEquals(DictationForegroundGate.Phase.OFF, q.phase)
+        assertNotNull(q.start(true, true) { true })
+    }
+
+    @Test fun doubleFinishIsRejected() {
+        val q = DictationForegroundGate()
+        val t = q.start(true, true) { true }!!
+        assertTrue(q.finished(t) { true })
+        assertFalse(q.finished(t) { error("second finish must not restore") })
+        assertEquals(DictationForegroundGate.Phase.OFF, q.phase)
     }
 }

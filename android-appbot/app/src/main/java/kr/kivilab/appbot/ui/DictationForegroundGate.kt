@@ -33,13 +33,17 @@ internal class DictationForegroundGate {
         return true
     }
 
-    /** Call after actual worker resource release, not after just posting the stop. */
+    /**
+     * Call after actual worker resource release, not after just posting the stop. Always ends
+     * at OFF with the live token cleared (a throwing or failing restore must never wedge the
+     * gate in STOPPING); returns whether the MCP-only restore succeeded. Stale tokens are rejected.
+     */
     fun finished(token: Token, restoreMcpOnly: () -> Boolean): Boolean {
         if (live !== token) return false
         phase = Phase.STOPPING
-        if (!restoreMcpOnly()) return false
-        phase = Phase.OFF
+        val restored = try { restoreMcpOnly() } catch (_: Throwable) { false }
         live = null
-        return true
+        phase = Phase.OFF
+        return restored
     }
 }
