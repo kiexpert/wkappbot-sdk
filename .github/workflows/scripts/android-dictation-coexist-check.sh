@@ -12,12 +12,12 @@ NS=kr.kivilab.appbot
 ORIG_APK="$(ls installed/*.apk | head -n 1)"; VAR_APK="$(ls variant/*.apk | head -n 1)"
 adb wait-for-device
 adb root >/dev/null 2>&1 || true; adb wait-for-device
-[[ "$(adb shell id -u | tr -d '\\r')" == 0 ]] || { echo "FAIL: adb root unavailable on this image (needed to start the unexported service and read prefs)"; exit 1; }
+[[ "$(adb shell id -u | tr -d '\r')" == 0 ]] || { echo "FAIL: adb root unavailable on this image (needed to start the unexported service and read prefs)"; exit 1; }
 adb shell input keyevent KEYCODE_WAKEUP || true; adb shell wm dismiss-keyguard || true
 adb install -r "$ORIG_APK" >/dev/null; adb install -r "$VAR_APK" >/dev/null
 for p in $ORIG $VAR; do adb shell pm grant $p android.permission.POST_NOTIFICATIONS || true; done
-adb shell pm list packages | tr -d '\\r' | grep -qx "package:$ORIG"
-adb shell pm list packages | tr -d '\\r' | grep -qx "package:$VAR"
+adb shell pm list packages | tr -d '\r' | grep -qx "package:$ORIG"
+adb shell pm list packages | tr -d '\r' | grep -qx "package:$VAR"
 echo "both packages installed side by side"
 adb forward tcp:8765 tcp:8765; adb forward tcp:8865 tcp:8865
 
@@ -28,9 +28,9 @@ wait_health() {
   echo "FAIL: no /health on port $1"; adb logcat -d -t 80 | grep -E "AppBot|kivilab|AndroidRuntime|FATAL" | tail -30; return 1
 }
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print(eval(sys.argv[1]))" "$1"; }
-pairing_of() { adb shell "cat /data/data/$1/shared_prefs/appbot.xml 2>/dev/null" | tr -d '\\r' | python3 -c "
+pairing_of() { adb shell "cat /data/data/$1/shared_prefs/appbot.xml 2>/dev/null" | tr -d '\r' | python3 -c "
 import re,sys,hashlib
-m=re.search(r'name=\\"named_tokens\\">(.*?)</string>', sys.stdin.read(), re.S)
+m=re.search(r'name=\"named_tokens\">(.*?)</string>', sys.stdin.read(), re.S)
 print(hashlib.sha256((m.group(1) if m else '').encode()).hexdigest())"; }
 
 start_service $ORIG; wait_health 8765
@@ -53,5 +53,5 @@ echo "variant: port 8865 deviceId=$V_ID pairing=$V_PAIR; installed after: device
 [[ "$V_ID" != "$O_ID_AFTER" ]] || { echo "FAIL: variant shares the installed app's device identity"; exit 1; }
 [[ "$V_PAIR" != "$O_PAIR_AFTER" ]] || { echo "FAIL: variant shares the installed app's pairing"; exit 1; }
 # the two apps own different listeners
-adb shell "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null" | tr -d '\\r' | grep -E ":(8765|8865)\\b" || true
+adb shell "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null" | tr -d '\r' | grep -E ":(8765|8865)\b" || true
 echo "PASS: two MCP servers healthy on 8765 and 8865, separate device identity and pairing, installed app unchanged before and after"
