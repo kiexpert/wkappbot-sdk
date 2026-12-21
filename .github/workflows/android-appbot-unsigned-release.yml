@@ -1,0 +1,132 @@
+# Build-only: an UNSIGNED, non-debuggable direct-release APK with the offline dictation engine, from an exact source commit.
+# No keystore, no secrets, no environment, read-only token. The signing side is android-appbot-private-sign.yml.
+name: android-appbot-unsigned-release
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact commit to build (full 40-hex SHA)
+        required: true
+      version_code:
+        description: Android versionCode (must exceed the last release; the signing job re-checks it)
+        required: true
+      cloudflared_run_id:
+        description: android-appbot-build run whose checksum-verified cloudflared-jniLibs artifact to reuse
+        required: true
+  pull_request:
+    paths:
+      - .github/workflows/android-appbot-unsigned-release.yml
+      - .github/workflows/scripts/android-private-sign-facts.sh
+
+permissions:
+  contents: read
+
+jobs:
+  build-unsigned:
+    name: Build unsigned release APK (offline engine, no key access)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Validate inputs
+        env:
+          SRC: ${{ inputs.source_sha }}
+          VC: ${{ inputs.version_code }}
+          CF: ${{ inputs.cloudflared_run_id }}
+        run: |
+          [[ "$SRC" =~ ^[a-f0-9]{40}$ && "$VC" =~ ^[0-9]{1,9}$ && "$CF" =~ ^[0-9]+$ ]] || { echo "::error::malformed inputs"; exit 1; }
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0   # the core version is a commit count
+          persist-credentials: false
+
+      - name: Stamp the core version
+        run: bash .github/workflows/scripts/android-core-version.sh
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          run-id: ${{ inputs.cloudflared_run_id }}
+          github-token: ${{ github.token }}
+          path: android-appbot/app/src/main/jniLibs
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build fixture-free owner Git native libraries
+        working-directory: android-appbot
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          [[ -d "$ndk" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+          bash ../android-git-proof/build-owner-android.sh "$ndk" "$RUNNER_TEMP/owner-git-jni"
+
+      - name: Build pinned offline dictation engine
+        id: engine
+        working-directory: android-appbot
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          [[ -d "$ndk" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370"
+          python3 -m venv "$RUNNER_TEMP/dictation-build-tools"
+          "$RUNNER_TEMP/dictation-build-tools/bin/python" -m pip install cmake==3.31.6 ninja==1.11.1.1
+          export PATH="$RUNNER_TEMP/dictation-build-tools/bin:$PATH"
+          sha="$(bash scripts/dictation-native/build-direct-arm64.sh "$ndk" "$RUNNER_TEMP/offline-dictation-jni")"
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      # No ANDROID_RELEASE_KEYSTORE_PATH: Gradle leaves the release variant unsigned.
+      - name: Assemble the unsigned release APK
+        working-directory: android-appbot
+        env:
+          ORG_GRADLE_PROJECT_wkGitHubOwnerSignIn: ${{ vars.WK_GITHUB_OWNER_SIGN_IN }}
+          ORG_GRADLE_PROJECT_wkGitHubOwnerClientId: ${{ vars.WK_GITHUB_OWNER_CLIENT_ID }}
+          ORG_GRADLE_PROJECT_wkGitHubOwnerAppId: ${{ vars.WK_GITHUB_OWNER_APP_ID }}
+          ORG_GRADLE_PROJECT_wkGitHubOwnerInstallationId: ${{ vars.WK_GITHUB_OWNER_INSTALLATION_ID }}
+          ORG_GRADLE_PROJECT_wkGitHubOwnerRepositoryIds: ${{ vars.WK_GITHUB_OWNER_REPOSITORY_IDS }}
+          ANDROID_VERSION_CODE: ${{ inputs.version_code }}
+          ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+        run: |
+          set -euo pipefail
+          gradle :app:assembleRelease --no-daemon -PwkOwnerGitRelease=true \
+            "-PwkOwnerGitReleaseLibDir=$RUNNER_TEMP/owner-git-jni" \
+            "-PwkOfflineDictationJniDir=$RUNNER_TEMP/offline-dictation-jni" \
+            "-PwkOfflineDictationJniSha256=$ENGINE_SHA"
+
+      - name: Collect the APK, record facts, check it is really unsigned
+        env:
+          SRC: ${{ inputs.source_sha }}
+          ENGINE_SHA: ${{ steps.engine.outputs.sha }}
+        run: |
+          set -euo pipefail
+          mkdir out
+          mapfile -t apks < <(find android-appbot/app/build/outputs/apk/release -name '*.apk' -type f)
+          [[ "${#apks[@]}" == 1 ]] || { echo "::error::expected one release APK, found ${#apks[@]}"; exit 1; }
+          cp "${apks[0]}" out/appbot-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/34.0.0"
+          bash .github/workflows/scripts/android-private-sign-facts.sh out/appbot-release-unsigned.apk "$tools" | tee out/facts.txt
+          { echo "source_sha=$SRC"; echo "engine_lib_sha256=$ENGINE_SHA"; cat out/facts.txt; } > out/build-info.txt
+          grep -qx 'debuggable: no' out/facts.txt && grep -qx 'signature_files: 0' out/facts.txt
+          grep -q "^engine_lib_sha256: $ENGINE_SHA " out/facts.txt
+          { echo '### Unsigned release APK'; echo '```'; cat out/build-info.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-direct-release-unsigned-apk
+          path: |
+            out/appbot-release-unsigned.apk
+            out/build-info.txt
+          if-no-files-found: error
+          retention-days: 14

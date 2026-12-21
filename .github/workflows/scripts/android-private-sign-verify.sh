@@ -6,7 +6,7 @@ set -euo pipefail
 if [[ $# -eq 0 ]]; then
   echo "usage: $0 UNSIGNED_APK BUILD_TOOLS APK_SHA256 NATIVE_SHA256 LAST_RELEASED_VERSION_CODE"; exit 0
 fi
-[[ $# -eq 5 && -f "$1" && -x "$2/aapt" && "$3" =~ ^[a-f0-9]{64}$ && "$4" =~ ^[a-f0-9]{64}$ && "$5" =~ ^[0-9]+$ ]] \
+[[ $# -eq 5 && -f "$1" && ( -x "$2/aapt2" || -x "$2/aapt" ) && "$3" =~ ^[a-f0-9]{64}$ && "$4" =~ ^[a-f0-9]{64}$ && "$5" =~ ^[0-9]+$ ]] \
   || { echo "bad arguments" >&2; exit 2; }
 apk="$1"; tools="$2"; want_sha="$3"; native_sha="$4"; last_version="$5"
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -16,7 +16,9 @@ got_sha="$(sha256sum "$apk" | cut -d' ' -f1)"
 [[ "$got_sha" == "$want_sha" ]] || fail "APK SHA-256 $got_sha differs from the requested $want_sha"
 
 # 2. package, strictly newer versionCode, not debuggable
-badging="$("$tools/aapt" dump badging "$apk")"
+# Prefer the real build-tools aapt2; plain aapt is the fallback for older tool directories.
+if [[ -x "$tools/aapt2" ]]; then aapt="$tools/aapt2"; else aapt="$tools/aapt"; fi
+badging="$("$aapt" dump badging "$apk")"
 grep -Fq "package: name='kr.kivilab.appbot'" <<< "$badging" || fail "package is not kr.kivilab.appbot"
 version="$(sed -n "s/^package: .*versionCode='\([0-9][0-9]*\)'.*/\1/p" <<< "$badging" | head -n 1)"
 [[ -n "$version" ]] || fail "no versionCode in badging"
