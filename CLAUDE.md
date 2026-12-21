@@ -523,8 +523,7 @@ wkappbot skill read claude-md-harness-rules     # Task: harness:skill rule + stu
 - ROOT, ROOKIE OR MAIN SESSION: land your files with ONE command from the repo root: wkpush.sh -m FILE1 FILE2 -> wkappbot skill read git-blocked-land-it --keep 'ROOT, ROOKIE OR MAIN SESSION: land your files with ONE command from the repo root: wkpush.sh -m FILE1 FILE2'
 - every report paragraph names a skill id or folder/file name -> wkappbot skill read harness-stop-guard --keep 'every report paragraph names a skill id or folder/file name'
 - (A) session start or post-compaction, run steps 1+2 below. -> wkappbot skill read on-load --keep '(A) session start or post-compaction, run steps 1+2 below.'
-- ARCHITECTURE + WRAPPER SET: Codex native write_file/read_file/apply_patch are hook-DENIED (exit 2) -> wkappbot skill read codex-tool-wrappers --keep 'ARCHITECTURE + WRAPPER SET: Codex native write_file/read_file/apply_patch are hook-DENIED (exit 2)'
-- Treat Codex command results as rc-sensitive: rc=0 is success -> wkappbot skill read codex-cli-wkappbot-usage --keep 'Treat Codex command results as rc-sensitive: rc=0 is success'
+- never wait for the hourly job; merge the approval line into SDK main .github/npm-release-approved.txt, whose push path starts npm-publish at once -> wkappbot skill read wkappbot-release-runbook-howto --keep 'never wait for the hourly job; merge the approval line into SDK main .github/npm-release-approved.txt, whose push path starts npm-publish at once'
 ## Pending
 
 ## harness:skill (?i)[/\\]test-cdp-connectivity\.ps1$
