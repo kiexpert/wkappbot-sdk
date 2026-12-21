@@ -1,0 +1,115 @@
+#include <jni.h>
+#include <whisper.h>
+#include <atomic>
+#include <cstdint>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+namespace {
+struct Decoder {
+    explicit Decoder(whisper_context *ptr) : model(ptr, whisper_free) {}
+    std::unique_ptr<whisper_context, decltype(&whisper_free)> model;
+    std::atomic<bool> stop{false};
+};
+void mute(enum ggml_log_level, const char *, void *) {}
+void quiet_engine() {
+    static std::once_flag quiet;
+    std::call_once(quiet, [] { whisper_log_set(mute,nullptr); });
+}
+bool stopped(void *p) { return static_cast<Decoder *>(p)->stop.load(); }
+Decoder *decoder(jlong n) { return reinterpret_cast<Decoder *>(static_cast<intptr_t>(n)); }
+template<typename T> struct Scrubbed : std::vector<T> {
+    explicit Scrubbed(size_t len) : std::vector<T>(len) {}
+    ~Scrubbed() { volatile T *p = this->data(); for (size_t i=0; i<this->size(); ++i) p[i]=0; }
+};
+}
+extern "C" JNIEXPORT jlong JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_open(JNIEnv *j, jclass, jstring path) {
+    if (!path) return 0;
+    const char *name = j->GetStringUTFChars(path, nullptr);
+    if (!name) return 0;
+    struct Text { JNIEnv *jni; jstring value; const char *bytes;
+        ~Text() { jni->ReleaseStringUTFChars(value, bytes); } } guard{j,path,name};
+    try {
+        quiet_engine();
+        auto p = whisper_context_default_params(); p.use_gpu = false;
+        auto ctx = std::unique_ptr<whisper_context,decltype(&whisper_free)>(
+            whisper_init_from_file_with_params_no_state(name,p),whisper_free);
+        if (!ctx || !whisper_is_multilingual(ctx.get())) return 0;
+        auto result = std::make_unique<Decoder>(ctx.get()); ctx.release();
+        return static_cast<jlong>(reinterpret_cast<intptr_t>(result.release()));
+    } catch (...) { return 0; }
+}
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decode(JNIEnv *j, jclass, jlong h, jshortArray data, jint n) {
+    auto *d=decoder(h);
+    if (!d || !data || n<=0 || n>288000 || n>j->GetArrayLength(data) || stopped(d)) return nullptr;
+    try {
+        Scrubbed<jshort> input(n); Scrubbed<float> samples(n);
+        j->GetShortArrayRegion(data,0,n,input.data());
+        if (j->ExceptionCheck()) return nullptr;
+        for (int i=0;i<n;++i) samples[i]=input[i]/32768.0f;
+        auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
+        p.n_threads=2; p.language="ko"; p.translate=false; p.no_context=true; p.no_timestamps=true;
+        p.print_special=p.print_progress=p.print_realtime=p.print_timestamps=false;
+        p.abort_callback=stopped; p.abort_callback_user_data=d;
+        auto state=std::unique_ptr<whisper_state,decltype(&whisper_free_state)>(
+            whisper_init_state(d->model.get()),whisper_free_state);
+        if (!state || stopped(d) || whisper_full_with_state(d->model.get(),state.get(),p,samples.data(),n) || stopped(d)) return nullptr;
+        std::string text;
+        for(int i=0;i<whisper_full_n_segments_from_state(state.get());++i) {
+            const char *s=whisper_full_get_segment_text_from_state(state.get(),i);
+            if (!s || std::strlen(s)>8192-text.size()) return nullptr;
+            text+=s;
+        }
+        if (text.empty() || stopped(d)) return nullptr;
+        auto out=j->NewByteArray(static_cast<jsize>(text.size()));
+        if(out) j->SetByteArrayRegion(out,0,static_cast<jsize>(text.size()),reinterpret_cast<const jbyte *>(text.data()));
+        return out;
+    } catch (...) {return nullptr;}
+}
+extern "C" JNIEXPORT void JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_cancel(JNIEnv *, jclass, jlong h) {
+    if (auto *d=decoder(h)) d->stop.store(true);
+}
+extern "C" JNIEXPORT void JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_close(JNIEnv *, jclass, jlong h) { delete decoder(h); }
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_openVad(JNIEnv *j, jclass, jstring path) {
+    if (!path) return 0;
+    const char *name = j->GetStringUTFChars(path,nullptr);
+    if (!name) return 0;
+    struct Text { JNIEnv *jni; jstring value; const char *bytes;
+        ~Text() { jni->ReleaseStringUTFChars(value,bytes); } } guard{j,path,name};
+    try {
+        quiet_engine();
+        auto p=whisper_vad_default_context_params(); p.n_threads=1; p.use_gpu=false;
+        return static_cast<jlong>(reinterpret_cast<intptr_t>(whisper_vad_init_from_file_with_params(name,p)));
+    } catch (...) { return 0; }
+}
+extern "C" JNIEXPORT jfloat JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_probability(JNIEnv *j, jclass, jlong h, jshortArray values) {
+    constexpr int count=512;
+    auto *v=reinterpret_cast<whisper_vad_context *>(static_cast<intptr_t>(h));
+    if (!v || !values || j->GetArrayLength(values)!=count) return -1;
+    try {
+        Scrubbed<jshort> original(count); Scrubbed<float> input(count);
+        j->GetShortArrayRegion(values,0,count,original.data());
+        if (j->ExceptionCheck()) return -1;
+        for(int i=0;i<count;++i) input[i]=original[i]/32768.0f;
+        if(!whisper_vad_detect_speech_no_reset(v,input.data(),count) || whisper_vad_n_probs(v)!=1) return -1;
+        const float *scores=whisper_vad_probs(v);
+        return scores ? scores[0] : -1;
+    } catch (...) { return -1; }
+}
+extern "C" JNIEXPORT void JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_resetVad(JNIEnv *, jclass, jlong h) {
+    if (h) whisper_vad_reset_state(reinterpret_cast<whisper_vad_context *>(static_cast<intptr_t>(h)));
+}
+extern "C" JNIEXPORT void JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_closeVad(JNIEnv *, jclass, jlong h) {
+    if (h) whisper_vad_free(reinterpret_cast<whisper_vad_context *>(static_cast<intptr_t>(h)));
+}

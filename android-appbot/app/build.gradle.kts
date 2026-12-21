@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,11 @@ plugins {
 }
 
 // Explicit build-time opt-in. Never inferred from debug or emulator instrumentation.
+val offlineDictationDir = providers.gradleProperty("wkOfflineDictationJniDir").orNull
+val offlineDictationSha = providers.gradleProperty("wkOfflineDictationJniSha256").orNull
+check((offlineDictationDir == null) == (offlineDictationSha == null)) {
+    "Supply the native dictation ABI staging path and its digest together"
+}
 val ownerGitRelease = providers.gradleProperty("wkOwnerGitRelease").orNull == "true"
 val ownerGitReleaseLibDir = providers.gradleProperty("wkOwnerGitReleaseLibDir").orNull
 if (ownerGitRelease) {
@@ -53,6 +60,7 @@ android {
         buildConfigField("String", "OWNER_GITHUB_REPOSITORIES", "\"\"")
         // false everywhere except the `play` build type below (Google Play distribution, see ../PLAY.md).
         buildConfigField("boolean", "PLAY", "false")
+        buildConfigField("boolean", "OFFLINE_DICTATION", "false")
     }
 
     // Release signing: present only when CI decodes ANDROID_RELEASE_KEYSTORE into this path
@@ -93,6 +101,7 @@ android {
             }
         }
         release {
+            buildConfigField("boolean", "OFFLINE_DICTATION", (offlineDictationDir != null).toString())
             buildConfigField("boolean", "OWNER_GIT_RELEASE", ownerGitRelease.toString())
             buildConfigField("String", "OWNER_GITHUB_CLIENT", "\"$githubOwnerClient\"")
             buildConfigField("String", "OWNER_GITHUB_APP", "\"$githubOwnerApp\"")
@@ -113,6 +122,7 @@ android {
         initWith(buildTypes.getByName("release"))
         matchingFallbacks += "release"
         buildConfigField("boolean", "PLAY", "true")
+        buildConfigField("boolean", "OFFLINE_DICTATION", "false")
         signingConfig = null
     }
 
@@ -136,6 +146,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // Package the same dictation engine bytes that the release audit hashes.
+            keepDebugSymbols += "**/libwk_dictation_whisper.so"
         }
     }
 }
@@ -183,6 +195,33 @@ val preparePublicGuard by tasks.registering(Exec::class) {
     outputs.file(packagedGuard.map { it.file("wkharness-lite.sh") })
     commandLine("python3", prepareScript, packagedGuard.get().asFile)
 }
+// Offline dictation ships in the existing direct release APK, not in a second package.
+offlineDictationDir?.let { directory ->
+    val root = file(directory)
+    val relative = "arm64-v8a/libwk_dictation_whisper.so"
+    val binary = root.resolve(relative)
+    val hash = offlineDictationSha
+    check(hash != null && hash.matches(Regex("[a-f0-9]{64}"))) { "Missing offline dictation JNI SHA-256" }
+    check(binary.isFile && root.walkTopDown().filter { it.isFile }
+        .map { it.relativeTo(root).invariantSeparatorsPath }.toList() == listOf(relative)) {
+        "Offline dictation staging directory must contain exactly the reviewed ARM64 library"
+    }
+    val bytes = binary.inputStream().use { stream ->
+        val md = MessageDigest.getInstance("SHA-256")
+        val block = ByteArray(65536)
+        while (true) { val n = stream.read(block); if (n < 0) break; md.update(block, 0, n) }
+        md.digest()
+    }
+    check(bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) } == hash) {
+        "Offline dictation native library digest differs from the reviewed artifact"
+    }
+    android.sourceSets.getByName("release").apply {
+        jniLibs.srcDir(root)
+        manifest.srcFile("src/offlineDictation/AndroidManifest.xml")
+        assets.srcDir("src/offlineDictation/assets")
+    }
+}
+
 android.sourceSets.getByName("main").java.srcDir(guardProject.resolve("shared"))
 android.sourceSets.getByName("main").assets.srcDir(packagedGuard)
 tasks.named("preBuild") { dependsOn(preparePublicGuard) }

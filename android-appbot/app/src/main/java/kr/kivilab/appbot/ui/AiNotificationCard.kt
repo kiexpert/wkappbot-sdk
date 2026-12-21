@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
@@ -29,6 +27,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import java.util.UUID
@@ -42,12 +42,12 @@ internal class AiNotificationDraft {
     var peerId by mutableStateOf<String?>(null)
     var text by mutableStateOf("")
     var result by mutableStateOf<AiMailbox.Result?>(null)
+    var submittedAt by mutableStateOf(0L)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AiNotificationsScreen(onBack: () -> Unit) {
-    val draft = remember { AiNotificationDraft() }
+internal fun AiNotificationsScreen(draft: AiNotificationDraft, visible: Boolean, onBack: () -> Unit) {
     BackHandler(onBack = onBack)
     Scaffold(topBar = {
         TopAppBar(
@@ -59,14 +59,14 @@ internal fun AiNotificationsScreen(onBack: () -> Unit) {
             },
         )
     }) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp)) {
-            AiNotificationCard(draft)
+        if (visible) PrivateDictationTimeline(draft, Modifier.fillMaxSize().padding(padding).imePadding().padding(16.dp)) {
+            AiNotificationCard(draft, showStatus = false)
         }
     }
 }
 
 @Composable
-internal fun AiNotificationCard(draft: AiNotificationDraft) {
+internal fun AiNotificationCard(draft: AiNotificationDraft, showStatus: Boolean = true) {
     val mailbox = AiNotificationTools.mailbox
     var peers by remember { mutableStateOf(mailbox.peers()) }
     var opened by remember { mutableStateOf(false) }
@@ -118,6 +118,7 @@ internal fun AiNotificationCard(draft: AiNotificationDraft) {
                         // Recheck the exact recipient's current lease in the shared mailbox; never fall back.
                         if (peer != null && McpServer.instance?.running == true) {
                             val sent = mailbox.send(null, peer.id, draft.text, UUID.randomUUID().toString())
+                            draft.submittedAt = System.currentTimeMillis()
                             draft.result = sent
                             if (sent.ok) draft.text = ""
                         }
@@ -126,16 +127,27 @@ internal fun AiNotificationCard(draft: AiNotificationDraft) {
                     modifier = Modifier.testTag("ai_notification_send"),
                 ) { Text(stringResource(R.string.ai_notify_send)) }
             }
-            draft.result?.let { record ->
-                val message = when (record.state) {
-                    "queued" -> R.string.ai_notify_queued
-                    "delivered" -> R.string.ai_notify_delivered
-                    "not_found" -> R.string.ai_notify_expired
-                    "mailbox_full" -> R.string.ai_notify_full
-                    else -> R.string.ai_notify_failed
-                }
-                Text(stringResource(message), modifier = Modifier.testTag("ai_notification_status"))
-            }
+            if (showStatus) draft.result?.let { AiNotificationStatus(it) }
         }
     }
+}
+
+
+@Composable
+internal fun AiNotificationStatus(record: AiMailbox.Result, timelineSummary: Boolean = false) {
+    val message = when (record.state) {
+        "queued" -> R.string.ai_notify_queued
+        "delivered" -> R.string.ai_notify_delivered
+        "not_found" -> R.string.ai_notify_expired
+        "mailbox_full" -> R.string.ai_notify_full
+        else -> R.string.ai_notify_failed
+    }
+    val summary = if (timelineSummary)
+        stringResource(R.string.ai_notify_feed_summary, stringResource(message)) else stringResource(message)
+    val compact = timelineSummary && useCompactNotificationLine(record.state, LocalDensity.current.fontScale)
+    Text(summary, modifier = Modifier.testTag("ai_notification_status"),
+        style = if (timelineSummary) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium,
+        maxLines = if (compact) 1 else Int.MAX_VALUE,
+        overflow = if (compact) TextOverflow.Ellipsis else TextOverflow.Clip)
+
 }
