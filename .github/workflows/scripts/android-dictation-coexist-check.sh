@@ -52,6 +52,21 @@ echo "variant: port 8865 deviceId=$V_ID pairing=$V_PAIR; installed after: device
 [[ "$O_PAIR_BEFORE" == "$O_PAIR_AFTER" ]] || { echo "FAIL: installed app's pairing (named tokens) changed"; exit 1; }
 [[ "$V_ID" != "$O_ID_AFTER" ]] || { echo "FAIL: variant shares the installed app's device identity"; exit 1; }
 [[ "$V_PAIR" != "$O_PAIR_AFTER" ]] || { echo "FAIL: variant shares the installed app's pairing"; exit 1; }
-# the two apps own different listeners
-adb shell "ss -ltnp 2>/dev/null || netstat -ltnp 2>/dev/null" | tr -d '\r' | grep -E ":(8765|8865)\b" || true
-echo "PASS: two MCP servers healthy on 8765 and 8865, separate device identity and pairing, installed app unchanged before and after"
+# Real credential isolation (not a digest of two possibly empty stores): each app's own bearer token must authenticate on its own
+# port and be refused (401) by the other app. Without any token both refuse.
+token_of() { adb shell "cat /data/data/$1/shared_prefs/appbot.xml" | tr -d '\r' | python3 -c "
+import sys,re,json,html
+m=re.search(r'name=\"named_tokens\">(.*?)</string>', sys.stdin.read(), re.S)
+t=json.loads(html.unescape(m.group(1))) if m else []
+print(t[0]['token'] if t else '', end='')"; }
+T_ORIG="$(token_of $ORIG)"; T_VAR="$(token_of $VAR)"
+[[ -n "$T_ORIG" && -n "$T_VAR" ]] || { echo "FAIL: an app has no pairing token (orig:${#T_ORIG} variant:${#T_VAR} chars)"; exit 1; }
+[[ "$T_ORIG" != "$T_VAR" ]] || { echo "FAIL: both apps share one token"; exit 1; }
+BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+code() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' ${2:+-H "Authorization: Bearer $2"} --data "$BODY" "http://127.0.0.1:$1/mcp"; }
+c1="$(code 8765 "$T_ORIG")"; c2="$(code 8865 "$T_VAR")"; c3="$(code 8865 "$T_ORIG")"; c4="$(code 8765 "$T_VAR")"; c5="$(code 8765)"; c6="$(code 8865)"
+echo "tools/list: orig-token@8765=$c1 variant-token@8865=$c2 orig-token@8865=$c3 variant-token@8765=$c4 no-token@8765=$c5 no-token@8865=$c6"
+[[ "$c1" == 200 && "$c2" == 200 ]] || { echo "FAIL: an app refused its own token"; exit 1; }
+[[ "$c3" == 401 && "$c4" == 401 && "$c5" == 401 && "$c6" == 401 ]] || { echo "FAIL: a foreign or missing token was accepted"; exit 1; }
+echo "PASS: each app's own token works only on its own port (pairing credentials are isolated); installed app's tokens unchanged before and after"
+echo "NOTE: this proves port/launch isolation, identity and credential isolation; a full new-client pairing flow on the variant is part of the Fold5 check"
