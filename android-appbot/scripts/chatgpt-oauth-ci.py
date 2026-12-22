@@ -228,7 +228,16 @@ new_access = late_access
 
 # Restore the device clock to real time, then hand root back.
 set_device_epoch(t_issue + int(time.time() - wall_issue))
-adb("unroot"); adb("wait-for-device")
+# Handing root back is teardown, not an assertion: retry, and warn (keeping every check above) if the emulator still refuses.
+for attempt in range(1, 4):
+    try:
+        adb("unroot"); adb("wait-for-device"); break
+    except subprocess.CalledProcessError as e:
+        print(f"WARN: adb unroot failed (attempt {attempt}/3, exit {e.returncode})")
+        subprocess.run(["adb", "wait-for-device"], check=False); time.sleep(2)
+else:
+    print("WARN: adb unroot still failing after 3 attempts; continuing (all assertions above already passed)")
+    subprocess.run(["adb", "wait-for-device"], check=False)
 adb("forward", "tcp:8765", "tcp:8765")
 
 # The owner revokes OAuth on the actual app Settings screen, not through an HTTP test hook.

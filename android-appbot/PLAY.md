@@ -16,6 +16,10 @@ It is a build type, not a flavor, so every `assembleDebug`/`assembleRelease` tas
 
 `core_status` reports `distribution` (`play`/`direct`) and `license` (`source`, `state` valid|expired|invalid|none|unavailable, `until`). The licence is **reported, not enforced**: turning enforcement on is a product decision.
 
+## On-device OCR (`a11y_ocr`)
+
+`a11y_ocr` reads the text of a window that exposes no accessibility nodes (a game, a video, a canvas) with Google ML Kit text recognition using the **bundled** models (`com.google.mlkit:text-recognition` and `-korean`): offline, no model download, the screenshot is processed on the phone and never sent anywhere, the recognised text is returned only to the client that called the tool (which may be a remote AI through the gateway), and nothing is stored. The disclosure files carry it: `docs/wkappbot-privacy-policy.md`, `docs/play/privacy-policy.md` and the Data safety row in `docs/play/data-safety.md` (the ML Kit SDK's own anonymous diagnostics are called out there for the owner to verify before the form is filled). CI (`play-build`) fails when those files stop naming the OCR tool, so a feature cannot change what is processed without the disclosure changing in the same PR.
+
 ## Accessibility API policy risk
 
 The Play Accessibility API policy forbids autonomous AI planning or execution through the API. The play build therefore never chains actions on its own: each request carries one user-requested action, runs it alone, and returns. If a reviewer decides this is still too autonomous, that flavor is not submitted; the direct build is unaffected.

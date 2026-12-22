@@ -17,3 +17,4 @@ dependencyResolutionManagement {
 rootProject.name = "android-appbot"
 include(":app")
 include(":kakao-fixture")
+include(":jvmhost")

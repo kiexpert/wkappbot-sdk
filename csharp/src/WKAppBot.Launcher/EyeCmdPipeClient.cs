@@ -13,11 +13,49 @@ internal partial class LauncherJsonContext : JsonSerializerContext { }
 internal static class EyeCmdPipeClient
 {
     internal const string PipeName = "WKAppBotCmdPipe";
-    internal const string EndMarker = "\x00END";
+    /// <summary>The end-of-output marker line the Eye/Core writes before the exit code. NOTE the bytes: C# <c>\x</c> escapes are variable length, so the old
+    /// literal <c>"\x00END"</c> was really U+000E + "ND" (0E 4E 44), and the Core sends exactly those bytes. This literal spells the same three characters
+    /// explicitly (<c>\u000E</c> is always four digits) so the wire value is unchanged and the trap is gone.</summary>
+    internal const string EndMarker = "\u000END";
+
+    /// <summary>Splits a pipe line at the end marker. The marker is NOT always at the start of a line: a command whose last output has no trailing newline
+    /// (the trimmed-output footer "... raw: PATH (full output; widen ...)") gets the marker glued to its end, and a start-of-line test then reports a perfectly
+    /// good run as "pipe closed without EndMarker" with exit -1 (Windows "Fresh-User Install" red since 2026-12-18).</summary>
+    internal static bool TrySplitEndMarker(string line, out string before, out int exitCode)
+    {
+        before = line; exitCode = 0;
+        int at = line.IndexOf(EndMarker, StringComparison.Ordinal);
+        if (at < 0) return false;
+        before = line.Substring(0, at);
+        int.TryParse(line.AsSpan(at + EndMarker.Length).Trim(), out exitCode);
+        return true;
+    }
+
+    /// <summary>How long a CONNECTED pipe may stay silent before the launcher calls the Eye hung and re-runs the command through Core. Spawning the 75 MB core
+    /// costs far more than waiting for a loaded Eye (owner field report 2026-12-18: under EDR load 100 ms fired almost every time), and the payload is already
+    /// written to the Eye by then, so a short guard could run one command twice. This is a hung-Eye detector, not a latency target.</summary>
+    internal const int FirstOutputGuardMs = 3000;
 
     /// <summary>Why the last TryDelegate returned false (null after a delegated call). Printed by the launcher as one
     /// "[launcher] eye unavailable: reason, core spawned" line.</summary>
     internal static string? LastFallbackReason;
+
+    /// <summary>One-line reason for a pipe that connected and then threw: "eye pipe broke after connect: IOException " + the first 80
+    /// characters of the message with anything path-like or token-like removed (no paths, no tokens in a line users paste into issues).</summary>
+    internal static string BrokenAfterConnectReason(Exception ex)
+    {
+        var words = (ex.Message ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        var kept = new List<string>();
+        foreach (var w in words)
+        {
+            if (w.Contains('\\') || w.Contains('/')) continue; // a path
+            if (w.Length >= 24 && w.All(c => char.IsLetterOrDigit(c) || c == '_' || c == '-')) continue; // a token-like blob
+            kept.Add(w);
+        }
+        var msg = string.Join(' ', kept);
+        if (msg.Length > 80) msg = msg.Substring(0, 80);
+        return "eye pipe broke after connect: " + ex.GetType().Name + (msg.Length > 0 ? " " + msg : "");
+    }
 
     /// <summary>An Eye write that failed because its image is stale/tainted (AV or access denied) is re-run by Core.</summary>
     internal static bool IsAccessDeniedText(string text) =>
@@ -105,11 +143,12 @@ internal static class EyeCmdPipeClient
             string? peekedLine2 = null;
             if (firstOutputTimeoutMs > 0)
             {
+                var guardClock = System.Diagnostics.Stopwatch.StartNew();
                 var firstReadTask = Task.Run(() => r.ReadLine());
                 if (!firstReadTask.Wait(firstOutputTimeoutMs))
                 {
                     try { pipe.Close(); } catch { }
-                    LastFallbackReason = $"no first output within {firstOutputTimeoutMs} ms";
+                    LastFallbackReason = $"no first output within {firstOutputTimeoutMs} ms (waited {guardClock.ElapsedMilliseconds} ms)";
                     return false; // no LAUNCH JSON -> Core fallback
                 }
                 peekedLine = firstReadTask.Result;
@@ -121,7 +160,7 @@ internal static class EyeCmdPipeClient
                     // LAUNCH JSON came but [CMD] didn't -> Eye stuck after dispatch
                     try { pipe.Close(); } catch { }
                     Console.Error.WriteLine("[PIPE] no [CMD] within timeout -- falling back to Core");
-                    LastFallbackReason = $"no [CMD] within {firstOutputTimeoutMs} ms";
+                    LastFallbackReason = $"no [CMD] within {firstOutputTimeoutMs} ms (waited {guardClock.ElapsedMilliseconds} ms)";
                     return false;
                 }
                 peekedLine2 = secondReadTask.Result;
@@ -156,17 +195,18 @@ internal static class EyeCmdPipeClient
                 foreach (var line in Lines())
                 {
                     if (line == null) break;
-                    if (line.StartsWith(EndMarker))
+                    var text = line;
+                    bool endHere = TrySplitEndMarker(line, out var beforeMarker, out var markerExit);
+                    if (endHere) { text = beforeMarker; exitCode = markerExit; gotEndMarker = true; }
+                    if (!endHere || text.Length > 0)
                     {
-                        int.TryParse(line.AsSpan(EndMarker.Length).Trim(), out exitCode);
-                        gotEndMarker = true;
-                        break;
+                        if (heldLines != null && !text.StartsWith("{\"_\":\"LAUNCH\"") && !text.StartsWith("{\"_\": \"LAUNCH\"")) heldLines.Add(text);
+                        else writeLine(text);
+                        // LAUNCH JSON is a sentinel header -- don't count as real output
+                        if (!text.StartsWith("{\"_\":\"LAUNCH\"") && !text.StartsWith("{\"_\": \"LAUNCH\""))
+                            outputLines++;
                     }
-                    if (heldLines != null && !line.StartsWith("{\"_\":\"LAUNCH\"") && !line.StartsWith("{\"_\": \"LAUNCH\"")) heldLines.Add(line);
-                    else writeLine(line);
-                    // LAUNCH JSON is a sentinel header -- don't count as real output
-                    if (!line.StartsWith("{\"_\":\"LAUNCH\"") && !line.StartsWith("{\"_\": \"LAUNCH\""))
-                        outputLines++;
+                    if (endHere) break;
                 }
                 if (timedOut) exitCode = timeoutExitCode;
             }
@@ -209,9 +249,13 @@ internal static class EyeCmdPipeClient
             }
             return true;
         }
-        catch
+        catch (Exception ex)
         {
-            if (!connected) LastFallbackReason = "eye pipe not running (connect failed within 300 ms)";
+            // The pipe connected and then threw (broken on write, reset on read): name that, never "unknown" (owner 2026-12-18).
+            LastFallbackReason = connected
+                ? BrokenAfterConnectReason(ex)
+                : "eye pipe not running (connect failed within 300 ms)";
+            if (connected) Console.Error.WriteLine($"[PIPE] Eye IPC failed after connect -- {LastFallbackReason}");
             return connected; // false = Eye not running; true = connected but read failed
         }
         finally

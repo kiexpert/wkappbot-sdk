@@ -18,6 +18,14 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import kotlin.concurrent.thread
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import android.content.pm.ServiceInfo
+import android.content.pm.PackageManager
+import kr.kivilab.appbot.ui.DictationCanaryModels
+import kr.kivilab.appbot.ui.DictationForegroundGate
+import kr.kivilab.appbot.ui.OwnerOfflineDictation
+import java.util.concurrent.Executors
 
 /**
  * Foreground service hosting a minimal MCP endpoint (JSON-RPC 2.0 over HTTP POST /mcp).
@@ -28,6 +36,9 @@ class McpServer : Service() {
 
     companion object {
         const val PORT = 8765
+
+        internal fun offlineDictationEngineAvailable() =
+            BuildConfig.OFFLINE_DICTATION && Build.SUPPORTED_ABIS.contains("arm64-v8a")
         const val CHANNEL_ID = "appbot_mcp"
         const val NOTIF_ID = 8765
         const val ACTION_STOP = "kr.kivilab.appbot.STOP"
@@ -126,6 +137,7 @@ class McpServer : Service() {
     override fun onCreate() {
         super.onCreate()
         ClientSessions.ensureAtLeastOne(this)
+        AiLifecycleHost.started(this) // one "back online" notice to the pairings the last graceful stop saved
         startTimeMs = System.currentTimeMillis()
         instance = this
     }
@@ -135,6 +147,7 @@ class McpServer : Service() {
             // Stop is the in-app kill switch (Home > Advanced > MCP server switch); the notification no longer carries it.
             // Prevent a later package replacement or sticky restart from reconnecting.
             DeviceBridge.setOwnerEnabled(this, false)
+            AiLifecycleHost.stopping(this, "exit")
             stopSelf()
             return START_NOT_STICKY
         }
@@ -145,8 +158,10 @@ class McpServer : Service() {
     }
 
     override fun onDestroy() {
+        dictationWorker?.requestStop()
         running = false
         instance = null
+        AiLifecycleHost.stopping(this, "stopped") // no-op when exit/update already notified in this process
         AiNotificationTools.mailbox.disconnectReceivers()
         DeviceBridge.stop() // remote reverse WebSocket is also stopped by MCP kill switch
         TunnelManager.stop() // the kill switch (Stop MCP server) also tears down the tunnel
@@ -161,7 +176,98 @@ class McpServer : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, "WKAppBot MCP", NotificationManager.IMPORTANCE_LOW))
         }
-        startForeground(NOTIF_ID, buildStatusNotification(), android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        if (BuildConfig.OFFLINE_DICTATION && dictationToken != null) {
+            // An unrelated MCP start must not silently remove or regrant the microphone type.
+            return
+        }
+        startForeground(NOTIF_ID, buildStatusNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    }
+
+    private val dictationGate = DictationForegroundGate()
+    private var dictationToken: DictationForegroundGate.Token? = null
+    private var dictationWorker: OwnerOfflineDictation? = null
+    @Volatile private var dictationNoticeVisible = false
+    internal val dictationCanaryPhase get() = dictationGate.phase
+
+    /** Called only by the experimental in-app owner button, never an intent or MCP tool. */
+    internal fun startDictationCanary(activity: ComponentActivity): Boolean {
+        if (!offlineDictationEngineAvailable() || !running || instance !== this ||
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !activity.hasWindowFocus() || !DeviceChecks.hasNotificationPermission(this)) return false
+        if (!canShowExistingMcpNotice()) return false
+        val permitted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val token = dictationGate.start(visible = true, permission = permitted) { setDictationMicType(true) }
+            ?: return false
+        dictationToken = token
+        dictationNoticeVisible = true
+        val executor = Executors.newSingleThreadExecutor { Thread(it, "appbot-offline-dictation") }
+        val owner = OwnerOfflineDictation.start(
+            context = this, ownerRequested = true, visibleAtRequest = true,
+            microphoneFgsCurrent = { instance === this && dictationNoticeVisible && dictationGate.authorized(token) },
+            model = DictationCanaryModels.asr, vadModel = DictationCanaryModels.vad, worker = executor,
+            onListening = { notifyHandler.post { dictationGate.ready(token) } },
+            afterClose = {
+                executor.shutdown()
+                notifyHandler.post {
+                    if (instance === this) finishDictationCanary(token)
+                }
+            },
+        )
+        if (owner == null) {
+            executor.shutdown()
+            finishDictationCanary(token)
+            return false
+        }
+        dictationWorker = owner
+        notifyHandler.postDelayed(object : Runnable {
+            override fun run() {
+                if (instance !== this@McpServer || !dictationGate.authorized(token)) return
+                dictationNoticeVisible = canShowExistingMcpNotice()
+                if (!dictationNoticeVisible) stopDictationCanary() else notifyHandler.postDelayed(this, 500)
+            }
+        }, 500)
+        return true
+    }
+
+    private fun canShowExistingMcpNotice(): Boolean {
+        val nm = getSystemService(NotificationManager::class.java)
+        return nm.areNotificationsEnabled() &&
+            (nm.getNotificationChannel(CHANNEL_ID)?.importance ?: NotificationManager.IMPORTANCE_NONE) >
+            NotificationManager.IMPORTANCE_NONE
+    }
+
+    internal fun stopDictationCanary() {
+        if (!BuildConfig.OFFLINE_DICTATION) return
+        val token = dictationToken ?: return
+        dictationGate.stop(token) { dictationWorker?.requestStop() }
+    }
+
+    private fun finishDictationCanary(token: DictationForegroundGate.Token) {
+        if (dictationToken !== token) return
+        dictationWorker = null
+        dictationNoticeVisible = false
+        dictationGate.finishAfterWorkerRelease(
+            token, serviceCurrent = { instance === this && dictationToken === token },
+            defer = { retry -> notifyHandler.postDelayed({ retry() }, 250) },
+            restoreMcpOnly = { setDictationMicType(false) },
+            onRestored = { dictationToken = null },
+            onGiveUp = {
+                // Could not retype to special-use only: drop the foreground state so no mic FGS type lingers.
+                try { stopForeground(Service.STOP_FOREGROUND_DETACH) } catch (_: RuntimeException) {}
+                dictationToken = null
+            },
+        )
+    }
+
+    private fun setDictationMicType(enable: Boolean): Boolean {
+        return try {
+            var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            if (enable) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            // Existing, unobscured notice only; preserve the platform microphone indicator.
+            startForeground(NOTIF_ID, buildStatusNotification(), type)
+            true
+        } catch (_: RuntimeException) { false }
     }
 
     /** Re-post the one persistent notification with fresh status (at most every 2 s); same id and channel, so never a second notification. */
@@ -425,7 +531,10 @@ class McpServer : Service() {
     }
 
     private val sessionIds = McpSessionIds()
-    private val localAi = LocalAiTools(sessionIds::isLocal, { DeviceBridgeKeys.id(applicationContext).takeLast(8) })
+
+    internal fun acceptsGatewayReceipt(frame: JSONObject): Boolean =
+        GateReceipts.ownsSession(sessionIds, frame)
+    private val localAi = LocalAiTools(sessionIds::isLocal, { DeviceBridgeKeys.id(applicationContext).takeLast(8) }).also { t -> AppChat.tools = t; t.onIncoming = { id, name, text -> if (!MainActivity.topResumed) AiReplyNotification.post(applicationContext, id, name, text) } }
 
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {
         val reason = when (code) { 200 -> "OK"; 201 -> "Created"; 202 -> "Accepted"; 302 -> "Found"; 400 -> "Bad Request"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 405 -> "Method Not Allowed"; 429 -> "Too Many Requests"; 503 -> "Service Unavailable"; else -> "Not Found" }
@@ -437,171 +546,60 @@ class McpServer : Service() {
         w.flush()
     }
 
-    /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller
-     * for ClientSessions (step 7) -- never logged or echoed back, just used to key its session. */
+    /** The session recorder + harness judge; the same class the JVM host runs (only the judge, the log and the unlogged-tool test are the phone's own). */
+    private val recorder by lazy {
+        McpSessionRecorder(ClientSessions.registry, { SessionLogs.get(applicationContext) },
+            { tool, args, caller, recent -> HarnessCore.decide(applicationContext, tool, args, caller, recent) },
+            { name -> name in SessionTools.NAMES || LocalAiTools.owns(name) })
+    }
+
+    /** What the shared [McpDispatcher] needs from the phone: the Android verbs, the foreground-service status hooks and the Play action guard. */
+    private val backend = object : McpBackend {
+        override val debuggable: Boolean get() = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        override fun gateBypassed() = gateBypassedForEmulatorQa()
+        override fun serverVersion() = DeviceChecks.appVersionName(applicationContext)
+        override fun toolList() = this@McpServer.toolList()
+        override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) =
+            this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn)
+        override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {
+            ChatGptOAuth.observePairing(this@McpServer, token, publicBase, toolCall, AiNotificationTools::observe)
+        }
+        override fun codeWait(owner: String, service: String, timeoutMs: Long) = CodeRouting.wait(applicationContext, owner, service, timeoutMs)
+        override fun coreBudget(request: String) = CoreHost.budget(applicationContext, request)
+        override fun filesDir() = this@McpServer.filesDir
+        override fun noteCall(name: String) { lastToolCallAtMs = System.currentTimeMillis(); lastToolName = name }
+        override fun noteError(text: String?) { lastToolCallError = text }
+        override fun refresh() = refreshNotification()
+        override fun playIsAction(tool: String) = Distribution.PLAY && Distribution.isAction(tool)
+        override fun playBegin() = Distribution.beginAction()
+        override fun playEnd() = Distribution.endAction()
+    }
+
+    private val dispatcher by lazy {
+        ClientSessions.bind(applicationContext)
+        McpDispatcher(ClientSessions.registry, sessionIds, AiNotificationTools.bind(applicationContext), localAi, recorder, backend)
+    }
+
+    /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller for the registry -- never logged or echoed back. */
     internal fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
                           publicBase: String? = null, callerUid: Int? = null, callerPackage: String? = null,
-                          sessionHeader: String? = null, localTransport: Boolean = false): JSONObject? {
-        // Record the conversation that passes through this app (the caller's turns that never reach a tool are invisible to it).
-        val parsed = runCatching { JSONObject(raw) }.getOrNull()
-        val owner = SessionLog.ownerKey(token)
-        val verifiedSession = sessionHeader?.takeIf { sessionIds.check(owner, it) }
-        val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
-        val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
-        val rec = parsed?.let { sessionRecorder(it, token, callerUid, callerPackage, journalHeader) }
-        rec?.request()
-        // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
-        val tool = if (parsed?.optString("method") == "tools/call") parsed.optJSONObject("params")?.optString("name").orEmpty() else ""
-        val playAction = Distribution.PLAY && tool.isNotEmpty() && Distribution.isAction(tool)
-        if (playAction && !Distribution.beginAction()) {
-            val busy = result(parsed!!.opt("id") ?: JSONObject.NULL, textResult("The Google Play build runs one action at a time; wait for the previous action to finish.", true))
-            rec?.reply(busy)
-            return busy
-        }
-        // the harness gate: a block verdict answers here and the tool never runs
-        val reply = try {
-            if (rec?.verdict?.blocks == true) result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
-            else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession)
-        } finally { if (playAction) Distribution.endAction() }
-        rec?.reply(reply)
-        return reply
-    }
+                          sessionHeader: String? = null, localTransport: Boolean = false): JSONObject? =
+        dispatcher.dispatch(raw, token, ownerGitOAuth, publicBase, callerUid, callerPackage, sessionHeader, localTransport)
 
-    private class SessionRec(val request: () -> Unit, val reply: (JSONObject?) -> Unit, val verdict: HarnessVerdict = HarnessVerdict("allow"))
+    /** Debuggable (CI emulator) builds only: files/gate-bypass lets the stateless QA scripts reach action tools. Never in release builds. */
+    private fun gateBypassedForEmulatorQa(): Boolean =
+        (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 &&
+            java.io.File(filesDir, "gate-bypass").exists()
 
-    private fun sessionRecorder(req: JSONObject, token: String, uid: Int?, pkg: String?, header: String?): SessionRec? {
-        val method = req.optString("method")
-        if (method != "initialize" && method != "tools/call") return null
-        val params = req.optJSONObject("params") ?: JSONObject()
-        val ci = (if (method == "initialize") params.optJSONObject("clientInfo") else null) ?: ClientSessions.clientInfoFor(token)
-        // a Claude client may pass its own session id (initialize clientInfo._meta / params._meta) and the tool_use id of the call (params._meta)
-        val meta = params.optJSONObject("_meta")
-        val claudeSid = (meta?.optString("claudeSessionId") ?: ci?.optJSONObject("_meta")?.optString("claudeSessionId"))?.takeIf { it.isNotEmpty() && it.length <= 128 }
-            ?: ClientSessions.claudeSessionFor(token)
-        if (claudeSid != null && method == "initialize") ClientSessions.rememberClaudeSession(token, claudeSid)
-        val caller = Caller(ci?.optString("name")?.ifEmpty { null }, ci?.optString("version")?.ifEmpty { null }, pkg, uid, claudeSid, SessionLog.ownerKey(token))
-        val claudeToolUseId = meta?.optString("claudeToolUseId")?.takeIf { it.isNotEmpty() } ?: meta?.optString("claudecode/toolUseId")?.takeIf { it.isNotEmpty() }
-        val sid = header?.takeIf { it.isNotBlank() } ?: SessionLog.derivedSessionId(token, caller.name)
-        val log = SessionLogs.get(applicationContext)
-        val id = req.opt("id")?.toString()
-        return when (method) {
-            "initialize" -> SessionRec({ runCatching { log.recordInit(caller, sid, params.optString("protocolVersion"), params.optJSONObject("clientInfo")) } }, {})
-            else -> {
-                val name = params.optString("name")
-                if (id == null) null
-                else {
-                    val args = params.optJSONObject("arguments") ?: JSONObject()
-                    // 1. JUDGE FIRST: the guard never depends on the recorder working
-                    val v = HarnessCore.decide(applicationContext, name, args, caller, runCatching { log.recent(caller, sid) }.getOrDefault(emptyList()))
-                    if (name in SessionTools.NAMES || LocalAiTools.owns(name)) SessionRec({}, {}, v) // reading the log is not logged into the log
-                    else SessionRec({
-                        runCatching { log.recordToolUse(caller, sid, id, name, args, claudeToolUseId) }
-                        if (v.verdict != "allow") runCatching { log.recordVerdict(caller, sid, id, v.verdict, v.text, v.skill, v.source, v.coreVersion) }
-                    }, { r -> r?.optJSONObject("result")?.let { res -> runCatching { log.recordToolResult(caller, sid, id, res) } } }, v)
-                }
-            }
-        }
-    }
-
-    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?): JSONObject? {
-        val req = try { JSONObject(raw) } catch (_: Exception) {
-            return error(JSONObject.NULL, -32700, "parse error")
-        }
-        val id = req.opt("id") ?: return null
-        val method = req.optString("method")
-        if (publicBase != null && !ClientSessions.isValid(this, token)) {
-            ChatGptOAuth.withPairing(this, token, publicBase, AiNotificationTools::observe)
-        }
-        return when (method) {
-            "initialize" -> {
-                val requested = req.optJSONObject("params")?.optString("protocolVersion").orEmpty()
-                val versions = setOf("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28")
-                val selected = if (requested in versions) requested else "2025-11-25"
-                val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
-                ClientSessions.recordActivity(this, token, clientInfo)
-                // Display label of this session's notification seat: clients sharing one token each get their own.
-                verifiedSession?.let { AiNotificationTools.rememberClient(LocalAiTools.journalId(it), clientInfo?.optString("name")) }
-                localHeader?.let { localAi.register(SessionLog.ownerKey(token), it, clientInfo?.optString("name").orEmpty()) }
-                refreshNotification()
-                result(id, JSONObject()
-                    .put("protocolVersion", selected)
-                    .put("serverInfo", JSONObject().put("name", "appbot-android").put("version", DeviceChecks.appVersionName(applicationContext)))
-                    .put("capabilities", JSONObject().put("tools", JSONObject())))
-            }
-            "ping" -> result(id, JSONObject())
-            "tools/list" -> {
-                ClientSessions.recordActivity(this, token)
-                result(id, JSONObject().put("tools", toolList().let { if (localHeader != null) LocalAiTools.addTools(it) else it })
-                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json())))
-            }
-            "tools/call" -> {
-                ClientSessions.recordActivity(this, token)
-                ClientSessions.recordToolCall(token)
-                val params = req.optJSONObject("params") ?: JSONObject()
-                val name = params.optString("name")
-                val args = params.optJSONObject("arguments") ?: JSONObject()
-                val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
-                lastToolCallAtMs = System.currentTimeMillis()
-                lastToolName = name
-                val rawArgs = args.opt("args")
-                val notificationArgv = if (name == "wkappbot_cli" && rawArgs is JSONArray &&
-                    (0 until rawArgs.length()).all { rawArgs.opt(it) is String }) argvOf(rawArgs) else emptyList()
-                val ownerKey = SessionLog.ownerKey(token)
-                val sessionKey = verifiedSession?.let(LocalAiTools::journalId)
-                val opensBrowser = name == "browser_open" || notificationArgv.take(2) == listOf("cdp", "open") ||
-                    notificationArgv.take(2) == listOf("browser", "open")
-                val controlReturn = if (opensBrowser)
-                    browserControlReturn(token, publicBase, ownerKey, verifiedSession, localHeader) else null
-                // The local mailbox shares the short ai_* names; a caller without a local session gets the pairing tools.
-                val localMessage = if (localHeader == null && AiNotificationTools.owns(name)) null
-                    else localAi.call(ownerKey, localHeader, name, args)
-                val notification = if (localMessage != null) localMessage
-                    else if (notificationArgv.firstOrNull() == "ai")
-                    AiNotificationTools.cli(applicationContext, token, publicBase, notificationArgv, sessionKey)
-                    else AiNotificationTools.call(applicationContext, token, publicBase, name, args, sessionKey)
-                val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
-                    else callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
-                if (budget != null) OutputBudget.apply(budget, r) { CoreHost.budget(applicationContext, it) }
-                lastToolCallError = if (r.optBoolean("isError", false)) {
-                    r.optJSONArray("content")?.optJSONObject(0)?.optString("text")
-                } else null
-                // On-load lock: append the on-load briefing on the first tools/call of this verified session.
-                // Appended LAST, so content[0] stays the tool's own result (clients and local-ai-smoke.py parse
-                // content[0].text as JSON). Placed after the budget and the error capture, so neither the budget
-                // cut nor the last-error text ever sees the briefing. A null session id fails open (no briefing).
-                if (ClientSessions.markOnloadServed(verifiedSession)) {
-                    val onloadBriefing = "AppBot on-load briefing (sent once, on the first tools/call of this MCP session). " +
-                        "1) Read the screen before you act: a11y_tree or a11y_find, then press controls by their printed name, never by guessed coordinates. " +
-                        "2) Never type into, send from, buy in or delete in another app unless the phone owner asked for exactly that in this session. " +
-                        "3) One action per call; read the tree again after each action to confirm it landed. " +
-                        "4) If a control does not resolve, read the tree again and use the printed name; do not widen, move or resize windows. " +
-                        "5) Report what you did with the evidence you saw (the node text or the tool result), not what you expected."
-                    val onloadContent = JSONObject().put("type", "text").put("text", onloadBriefing)
-                    val content = r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }
-                    content.put(onloadContent)
-                }
-                refreshNotification()
-                result(id, r)
-            }
-            else -> error(id, -32601, "method not found: $method")
-        }
-    }
-
-    // Bind an existing authenticated notification inbox, not a caller-supplied recipient/display name.
-    private fun browserControlReturn(token: String, base: String?, owner: String,
-                                     session: String?, localHeader: String?): ((Int) -> Unit)? {
-        if (session == null) return null // never guess which stateless client opened the tab
-        if (localHeader != null) return { slot -> localAi.controlReturned(owner, localHeader, slot) }
-        val target = AiNotificationTools.withCaller(applicationContext, token, base) { pairing ->
-            AiNotificationTools.observe(pairing)
-            pairing.id
-        } ?: return null
-        val recipientSession = LocalAiTools.journalId(session)
-        return { slot ->
-            if (sessionIds.check(owner, session))
-                AiNotificationTools.mailbox.controlReturned(target, recipientSession, slot)
-        }
-    }
+    /** Host-owned background-task verbs, advertised whether or not a signed core is present. */
+    private val TASK_TOOLS: List<Triple<String, String, JSONObject>> = listOf(
+        Triple("task_status", "Read a background task started with background=true: status running|done|failed|cancelled, plus its result or first error line. Scoped to the client that started it.",
+            JSONObject().put("task_id", JSONObject().put("type", "string"))),
+        Triple("code_wait", "Wait for a one-time code that arrives as a phone notification (an SMS-style text from the messaging app, a mail or a login notice) for a login YOU just started: service github|google|openai|cloudflare|appbot, timeoutMs up to 60000 (use background=true for long waits). Only an allowlisted source naming that service, inside the window, once, is accepted; the code is returned to this caller only and the notification is dismissed. Needs the owner's one-time Settings > Notification access switch (answers notification_access_required with that remedy until then).",
+            JSONObject().put("service", JSONObject().put("type", "string")).put("timeoutMs", JSONObject().put("type", "integer"))),
+        Triple("task_cancel", "Stop a background task started with background=true (only the client that started it). Completion arrives as an ai_recv notice, kind task_done or task_failed.",
+            JSONObject().put("task_id", JSONObject().put("type", "string"))),
+    )
 
     private fun toolList(): JSONArray {
         fun tool(name: String, desc: String, props: JSONObject = JSONObject()) = JSONObject()
@@ -649,6 +647,7 @@ class McpServer : Service() {
             AppLaunchTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SpeakTool.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             SessionTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
+            TASK_TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(tool(n, d, p)) }
             A11yLlmTools.extendSchemas(arr)
             OutputBudget.extendSchemas(arr)
             A11yLlmTools.TOOLS.filter { it.first !in have }.forEach { (n, d, p) -> arr.put(llmTool(tool(n, d, p))) }
@@ -657,6 +656,7 @@ class McpServer : Service() {
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
             .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
+            .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
@@ -740,9 +740,19 @@ class McpServer : Service() {
                 .put("destructiveHint", request).put("openWorldHint", name != "apk_update_status"))
     }
 
+    private val coreExportsCache = object { private var key: String? = null; private var value: Set<String> = emptySet()
+        @Synchronized fun get(listed: String?): Set<String> { if (listed != key) { key = listed; value = CoreRoute.exportsOf(listed) }; return value } }
+
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
+        // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
+        if (CoreRoute.routable(name)) {
+            val listed = CoreHost.toolsListJson(applicationContext)
+            if (CoreRoute.routeToCore(name, coreExportsCache.get(listed))) {
+                CoreHost.callTool(applicationContext, name, a.toString())?.let { s -> runCatching { JSONObject(s) }.getOrNull()?.let { return it } }
+            }
+        }
         if (name in UPDATE_TOOLS) {
             val ctx = applicationContext
             if (name != "apk_update_request" && a.length() != 0) return textResult("unexpected_arguments", true)
@@ -965,7 +975,13 @@ class McpServer : Service() {
         }
         if (name == "a11y_screenshot") return A11yLlmTools.screenshotResult(a)
         A11yLlmTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
-        if (name == "saf_stat") StorageTools.call(applicationContext, name, a)?.let { return textResult(it, it.contains("\"ok\":false")) }
+        if (name == "saf_stat" || name == "saf_write") {
+            // SAF is a host contract. Do not let the embedded core shadow the host's write verification.
+            val out = StorageTools.call(applicationContext, name, a)
+                ?: return textResult("Android storage tool unavailable", true)
+            val ok = runCatching { JSONObject(out).optBoolean("ok", false) }.getOrDefault(false)
+            return textResult(out, !ok)
+        }
         if (name == "wkappbot_cli") {
             val argv = argvOf(a.opt("args"))
             if (argv == listOf("a11y", "windows")) return windowInventoryResult()
@@ -1025,20 +1041,7 @@ class McpServer : Service() {
     }
 
     /** Tokenise a command line like a shell (quotes group words); argv arrays pass through. */
-    private fun argvOf(raw: Any?): List<String> {
-        if (raw is JSONArray) return (0 until raw.length()).map { raw.optString(it) }
-        val out = ArrayList<String>(); val cur = StringBuilder(); var q = 0.toChar(); var has = false
-        for (ch in raw?.toString().orEmpty()) {
-            when {
-                q != 0.toChar() -> if (ch == q) q = 0.toChar() else cur.append(ch)
-                ch == '"' || ch == '\'' -> { q = ch; has = true }
-                ch.isWhitespace() -> { if (cur.isNotEmpty() || has) out.add(cur.toString()); cur.clear(); has = false }
-                else -> cur.append(ch)
-            }
-        }
-        if (cur.isNotEmpty() || has) out.add(cur.toString())
-        return out
-    }
+    private fun argvOf(raw: Any?): List<String> = McpArgs.argvOf(raw)
 
     /** The shell command text after a leading "sh" verb, taken verbatim (not re-tokenised by
      *  argvOf) so the command's own quoting/pipes/redirects survive -- or null when `raw` is not

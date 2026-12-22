@@ -43,8 +43,8 @@ partial class Program
         var hasEvalJs = forwardArgs.Any(a => a.Equals("--eval-js", StringComparison.OrdinalIgnoreCase));
         // Placement is only triggered for commands that actually open/use a CDP connection
         // for AI prompt delivery: `ask` (triad/gpt/gemini/claude) and `cdp` (explicit cdp open).
-        // Commands like `a11y`, `web`, `windows`, `file`, `gc`, `skill`, `suggest`, `eye`,
-        // `slack` MUST NOT trigger caller validation or placement -- they don't move Chrome,
+        // Commands like `a11y`, `web`, `windows`, `file`, `gc`, `skill`, `suggest`, `eye`
+        // MUST NOT trigger caller validation or placement -- they don't move Chrome,
         // and running GetForegroundWindow / ancestor walk on every a11y call is unnecessary overhead.
         var isCdpFamily = cmd is "cdp" or "ask";
         if (isCdpFamily) DiagnoseExcessiveChromeProcesses(cmd);

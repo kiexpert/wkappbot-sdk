@@ -17,7 +17,7 @@ import java.util.UUID
  */
 internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
     data class Peer(val id: String, val name: String, val listening: Boolean, val wake: Boolean = false)
-    data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null)
+    data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null, val kind: String? = null)
     data class Result(val state: String, val id: String? = null) {
         val ok get() = state == "queued" || state == "delivered"
     }
@@ -49,6 +49,33 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (session != null) seats[seatKey(token, session)]?.seen = clock()
     }
 
+    /** Delivery counters (item 15): messages handed to a recipient, and messages it acknowledged. */
+    @Volatile var fetchedCount = 0; private set
+    @Volatile var ackedCount = 0; private set
+
+    /**
+     * Auto-register an MCP session of an ALREADY PAIRED credential as its own recipient (listed in ai_list, addressable by ai_send)
+     * without subscribing it: no receive lease, so canReceive stays honest. Never creates a pairing seat (the owner approves those).
+     */
+    @Synchronized fun register(token: String, session: String, label: String) {
+        if (token !in seats) return
+        val now = clock()
+        val seat = seats.getOrPut(seatKey(token, session)) { Seat(UUID.randomUUID().toString(), token, session, "", now) }
+        if (seat.name.isEmpty()) seat.name = subscriberName(label, seat.id)
+        seat.seen = now
+    }
+
+    /** Pending messages of a registered session, handed over with its next tool result (no lease change). Acknowledge with ai_ack. */
+    @Synchronized fun collect(token: String, session: String): List<Note> {
+        purge(clock())
+        if (seats[seatKey(token, session)] == null) return emptyList()
+        return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
+            if (!it.fetched) fetchedCount++
+            it.fetched = true
+            it.note
+        }
+    }
+
     @Synchronized fun revoke(token: String) {
         seats.values.removeAll { it.owner == token }
         entries.values.removeAll { it.target == token || it.sender == token }
@@ -65,7 +92,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         }.sortedWith(compareBy({ it.name }, { it.id }))
     }
 
-    @Synchronized fun send(sender: String?, to: String, text: String, key: String, senderSession: String? = null): Result {
+    @Synchronized fun send(sender: String?, to: String, text: String, key: String, senderSession: String? = null, kind: String? = null): Result {
         val now = clock()
         purge(now)
         if (text.isBlank() || text.length > MAX_TEXT || '\u0000' in text ||
@@ -82,7 +109,7 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
                 it.receiverSession == target.session && !it.delivered } >= 16)
             return Result("mailbox_full")
         val from = sender?.let { seats[seatKey(it, senderSession)]?.name ?: seats[it]?.name } ?: "기기 소유자"
-        val note = Note(UUID.randomUUID().toString(), from, text, now)
+        val note = Note(UUID.randomUUID().toString(), from, text, now, kind = kind)
         val entry = Entry(sender, target.owner, note, key, receiverSession = target.session,
             senderSession = senderSession.takeIf { sender != null })
         entries[note.id] = entry
@@ -105,6 +132,21 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return state(entry)
     }
 
+    /** A device-generated notice (task_done, task_failed ...) for the exact session that started the work; survives between polls. */
+    @Synchronized fun notice(token: String, session: String?, kind: String, text: String): Result {
+        val now = clock()
+        purge(now)
+        val id = UUID.randomUUID().toString()
+        val entry = Entry(null, token, Note(id, "AppBot", text.take(MAX_TEXT), now, kind = kind), id, receiverSession = session)
+        entries[id] = entry
+        wake()
+        return state(entry)
+    }
+
+    /** [isFor] for a seat, plus notices addressed to the caller's raw MCP session ([alsoSession]): a session-bound client reads them through ai_recv too. */
+    private fun Entry.isForSeat(token: String, session: String?, alsoSession: String?): Boolean =
+        isFor(token, session) || (alsoSession != null && target == token && receiverSession == alsoSession)
+
     private fun Entry.isFor(token: String, session: String?): Boolean = target == token && when {
         receiverSession != null -> receiverSession == session
         else -> !(sender == token && senderSession == session)
@@ -116,17 +158,17 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
      * the call blocks until a message for it arrives or the wait ends (long poll, capped at
      * [MAX_WAIT_MS]); callers may keep several such calls in flight.
      */
-    fun receive(token: String, session: String? = null, label: String? = null, waitMs: Long = 0, wake: WakeTarget? = null): List<Note> {
+    fun receive(token: String, session: String? = null, label: String? = null, waitMs: Long = 0, wake: WakeTarget? = null, alsoSession: String? = null): List<Note> {
         val deadline = clock() + waitMs.coerceIn(0, MAX_WAIT_MS)
         while (true) {
-            val notes = fetch(token, session, label, wake) ?: return emptyList()
+            val notes = fetch(token, session, label, wake, alsoSession) ?: return emptyList()
             val left = deadline - clock()
             if (notes.isNotEmpty() || left <= 0) return notes
             synchronized(arrivals) { arrivals.wait(left.coerceAtMost(WAIT_SLICE_MS)) }
         }
     }
 
-    @Synchronized private fun fetch(token: String, session: String?, label: String?, wake: WakeTarget?): List<Note>? {
+    @Synchronized private fun fetch(token: String, session: String?, label: String?, wake: WakeTarget?, alsoSession: String? = null): List<Note>? {
         val now = clock()
         val pairing = seats[token] ?: return null
         pairing.seen = now
@@ -138,11 +180,21 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seat.receiveUntil = now + LEASE_MS
         if (wake != null) seat.wake = wake
         purge(now)
-        return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
+        return entries.values.filter { it.isForSeat(token, session, alsoSession) && !it.delivered }.map {
+            if (!it.fetched) fetchedCount++
             it.fetched = true
             it.note
         }
     }
+
+    /** Seats with a live receive lease right now: (pairing id, subscription seat key or null for the pairing's own seat). Never message text. */
+    @Synchronized fun listeningSeats(): List<Pair<String, String?>> {
+        val now = clock()
+        return seats.values.filter { it.receiveUntil > now }.map { it.owner to it.session }.distinct()
+    }
+
+    /** Notices of [kind] that were queued and not yet fetched by their recipient (the stop notice is best effort: it can wait for this to reach 0, bounded). */
+    @Synchronized fun unfetched(kind: String): Int = entries.values.count { it.note.kind == kind && !it.fetched }
 
     @Synchronized fun disconnect(pairingId: String) {
         seats.values.filter { it.owner == pairingId }.forEach { it.receiveUntil = Long.MIN_VALUE }
@@ -157,9 +209,10 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         return entries.values.count { it.isFor(token, session) && !it.delivered }
     }
 
-    @Synchronized fun ack(token: String, id: String, session: String? = null): Result {
+    @Synchronized fun ack(token: String, id: String, session: String? = null, alsoSession: String? = null): Result {
         purge(clock())
-        val e = entries[id]?.takeIf { it.isFor(token, session) && it.fetched } ?: return Result("not_found")
+        val e = entries[id]?.takeIf { it.isForSeat(token, session, alsoSession) && it.fetched } ?: return Result("not_found")
+        if (!e.delivered) ackedCount++
         e.delivered = true
         return state(e)
     }

@@ -120,3 +120,4 @@ bin/_append_test*/
 resolve-24-output.txt
 resolve-output.txt
 !bin/wkappbot.hq/doctor/*.ps1
+android-appbot/.gradle/

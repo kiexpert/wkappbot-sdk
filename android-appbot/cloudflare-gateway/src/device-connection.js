@@ -1,0 +1,157 @@
+// The Durable Object that holds the phone socket (see DeviceConnection).
+import { seatGate } from "./seat.js";
+
+// Single-owner Durable Object: one phone socket and a bounded number of
+// in-flight HTTP requests. WebSocket hibernation avoids always-on CPU billing.
+export class DeviceConnection {
+  constructor(ctx, env) {
+    this.ctx = ctx;
+    this.pending = new Map();
+    this.pendingReceipts = new Map();
+  }
+  onlineSocket() {
+    return this.ctx.getWebSockets().find(ws => ws.readyState === 1);
+  }
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/vault-key") {
+      // Unreachable from the public Worker router; only the Worker holds a DO stub.
+      return this.ctx.blockConcurrencyWhile(async () => {
+        let key = await this.ctx.storage.get("oauth-vault-master-v1");
+        if (!key) {
+          key = [...crypto.getRandomValues(new Uint8Array(32))]
+            .map(v => v.toString(16).padStart(2, "0")).join("");
+          await this.ctx.storage.put("oauth-vault-master-v1", key);
+        }
+        return new Response(key, { headers: { "Cache-Control": "no-store" } });
+      });
+    }
+    if (path === "/seat-gate" && request.method === "POST") {
+      const { seat, nonce, now } = await request.json();
+      return this.ctx.blockConcurrencyWhile(async () => Response.json(await seatGate(this.ctx.storage, seat, nonce, now)));
+    }
+    if (path === "/relay-kv" && request.method === "POST") {
+      const { op, key, value } = await request.json();
+      if (typeof key !== "string" || !/^(?:client|code|grant|refresh|access|dev|pair):[A-Za-z0-9_]{1,80}$/.test(key))
+        return new Response("Bad key", { status: 400 });
+      const k = "relay:" + key;
+      if (op === "put") await this.ctx.storage.put(k, value);
+      else if (op === "delete") await this.ctx.storage.delete(k);
+      else if (op !== "get") return new Response("Bad op", { status: 400 });
+      return Response.json({ value: op === "get" ? (await this.ctx.storage.get(k)) ?? null : null }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (path === "/receipt" && request.method === "POST") {
+      // Internal socket only. "Sent" does not prove the phone accepted the receipt.
+      const text = await request.text();
+      if (text.length > 1024) return new Response("Too large", { status: 413 });
+      let frame;
+      try { frame = JSON.parse(text); } catch { return new Response("Bad receipt", { status: 400 }); }
+      if (frame?.type !== "gate_receipt") return new Response("Bad receipt", { status: 400 });
+      // A phone may reconnect while the request body is being read.
+      const socket = this.onlineSocket();
+      if (!socket) return Response.json({ sent: false, status: "phone_offline" });
+      if (frame.kind !== "read") {
+        try { socket.send(text); return Response.json({ sent: true }); }
+        catch { return Response.json({ sent: false, status: "phone_offline" }); }
+      }
+      if (this.pendingReceipts.size >= 16) return Response.json({ sent: false, status: "phone_busy" });
+      const ack = crypto.randomUUID();
+      return new Promise(resolve => {
+        const finish = (status) => {
+          clearTimeout(timer);
+          this.pendingReceipts.delete(ack);
+          resolve(Response.json({ sent: status !== "phone_offline", status }));
+        };
+        const timer = setTimeout(() => finish("ack_timeout"), 1500);
+        this.pendingReceipts.set(ack, { socket, finish });
+        try { socket.send(JSON.stringify({ ...frame, ack })); }
+        catch { finish("phone_offline"); }
+      });
+    }
+    if (path === "/status")
+      return Response.json({ online: !!this.onlineSocket() });
+    if (path === "/connect") {
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket")
+        return new Response("WebSocket required", { status: 426 });
+      for (const ws of this.ctx.getWebSockets()) {
+        try { ws.close(4001, "Replaced by authenticated device"); } catch {}
+      }
+      const pair = new WebSocketPair();
+      const client = pair[0], server = pair[1];
+      this.ctx.acceptWebSocket(server);
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    if (path !== "/forward" || request.method !== "POST")
+      return new Response("Not found", { status: 404 });
+    const socket = this.onlineSocket();
+    if (!socket) return Response.json({ error: "device_offline" }, { status: 503 });
+    if (this.pending.size >= 16)
+      return Response.json({ error: "device_busy" }, { status: 429 });
+    let payload;
+    try { payload = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
+    const id = crypto.randomUUID();
+    return new Promise(resolve => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        resolve(Response.json({ error: "device_timeout" }, { status: 504 }));
+      }, 25_000);
+      this.pending.set(id, reply => {
+        clearTimeout(timer);
+        if (reply === null) {
+          resolve(Response.json({ error: "device_disconnected" }, { status: 503 }));
+          return;
+        }
+        const status = Number(reply.status);
+        if (!Number.isInteger(status) || status < 200 || status > 599) {
+          resolve(new Response("Invalid phone response", { status: 502 }));
+          return;
+        }
+        const outgoing = new Headers();
+        for (const header of ["content-type", "location", "www-authenticate", "cache-control"]) {
+          if (typeof reply.headers?.[header] === "string")
+            outgoing.set(header, reply.headers[header]);
+        }
+        const issued = reply.headers?.["mcp-session-id"];
+        if (status === 200 && payload.method === "POST" && typeof payload.path === "string" && payload.path.split("?", 1)[0] === "/mcp" &&
+            typeof payload.headers?.authorization === "string" && typeof issued === "string" &&
+            /^[0-9a-f]{32}$/.test(issued)) outgoing.set("Mcp-Session-Id", issued);
+        outgoing.set("Cache-Control", "no-store");
+        resolve(new Response(typeof reply.body === "string" ? reply.body : "", {
+          status, headers: outgoing
+        }));
+      });
+      try { socket.send(JSON.stringify({ type: "http_request", id, ...payload })); }
+      catch {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        resolve(Response.json({ error: "device_disconnected" }, { status: 503 }));
+      }
+    });
+  }
+  webSocketMessage(ws, message) {
+    if (ws !== this.onlineSocket() || typeof message !== "string") return;
+    let msg;
+    try { msg = JSON.parse(message); } catch { return; }
+    if (msg.type === "gate_receipt_ack" && typeof msg.ack === "string") {
+      const wait = this.pendingReceipts.get(msg.ack);
+      if (wait?.socket === ws && ["recorded", "pending_catalog", "phone_rejected"].includes(msg.status))
+        wait.finish(msg.status);
+      return;
+    }
+    if (msg.type !== "http_response" || typeof msg.id !== "string") return;
+    const finish = this.pending.get(msg.id);
+    if (!finish) return;
+    this.pending.delete(msg.id);
+    finish(msg);
+  }
+  webSocketClose(ws) { this.dropReceipts(ws); this.dropPending(); }
+  webSocketError(ws) { this.dropReceipts(ws); this.dropPending(); }
+  dropReceipts(ws) {
+    for (const wait of this.pendingReceipts.values())
+      if (wait.socket === ws) wait.finish("phone_offline");
+  }
+  dropPending() {
+    for (const finish of this.pending.values()) finish(null);
+    this.pending.clear();
+  }
+}

@@ -29,13 +29,22 @@ jobs:
         run: node android-appbot/cloudflare-gateway/build-skills-index.mjs
       - name: Validate
         run: |
-          node --input-type=module --check < android-appbot/cloudflare-gateway/src/index.js
+          set -euo pipefail
+          for f in android-appbot/cloudflare-gateway/src/*.js; do node --input-type=module --check < "$f"; done
+          for f in android-appbot/cloudflare-gateway/src/*.js; do [ "$(wc -l < "$f")" -lt 400 ] || { echo "FAIL: $f is 400+ lines (the source-file cap)"; exit 1; }; done
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/gateway-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/skills-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/seat-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/relay-oauth-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-test.mjs
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/auth-vault-integration-test.mjs
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/devices-test.mjs | tee devices.log
+          grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/required-skills-test.mjs | tee required.log
+          # The suite may grow, but all checks (at least the nine strict-baseline cases) must pass.
+          awk '/^GATEWAY REQUIRED RESULT/ { seen++; split($4, count, "/"); ok = ($0 ~ /^GATEWAY REQUIRED RESULT [1-9][0-9]*\/[1-9][0-9]*$/ && count[1] == count[2] && count[1] >= 9) } END { exit !(seen == 1 && ok) }' required.log
+          node --experimental-default-type=module android-appbot/cloudflare-gateway/test/owner-probe-test.mjs | tee owner-probe.log
+          grep -q "^GATEWAY OWNER-PROBE RESULT 9/9" owner-probe.log
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
@@ -201,14 +210,27 @@ jobs:
           # Signed probe: the GitHub PAT itself never leaves the runner.
           export PROBE_KEY="$chosen"
           python3 - <<'PY'
-          import os,time,hmac,hashlib,urllib.request,json
+          import os,time,hmac,hashlib,urllib.request,urllib.error,json
           stamp=str(int(time.time()*1000))
           sig=hmac.new(os.environ["PROBE_KEY"].encode(),("owner-probe:v1:"+stamp).encode(),hashlib.sha256).hexdigest()
           q=urllib.request.Request("https://wkappbot-mcp.kiexpert.workers.dev/owner-probe",method="POST",headers={"X-AppBot-Time":stamp,"X-AppBot-Signature":sig,"User-Agent":"curl/8.5.0"})
-          with urllib.request.urlopen(q,timeout=60) as r:
-              data=json.load(r)
-          assert data.get("ok") and data.get("tools_list") and data.get("a11y_find")
-          print("owner_mcp_relay=PASS")
+          try:
+              with urllib.request.urlopen(q,timeout=60) as r:
+                  data=json.load(r)
+          except urllib.error.HTTPError as e:
+              # The Worker answers a bounded {ok,stage,error}: print it so a red run names the failing step (never a token or a screen)
+              print("owner_probe_http=%d body=%s" % (e.code, e.read(400).decode("utf-8","replace")))
+              raise
+          if data.get("warn") == "managed_session_stale":
+              # The phone refused the managed session's refresh with HTTP 400 (stale or revoked refresh token): loud WARN, and the post-deploy steps still run.
+              msg = "managed session stale: re-pair on the phone (the phone refused the managed session refresh with HTTP 400)"
+              print("::warning title=Managed session stale::" + msg)
+              print("owner_mcp_relay=WARN " + msg)
+              with open(os.environ.get("GITHUB_STEP_SUMMARY", os.devnull), "a") as summary:
+                  summary.write("### WARN: " + msg + "\n\nThe owner relay probe could not run end to end; the post-deploy gateway checks below still ran.\n")
+          else:
+              assert data.get("ok") and data.get("tools_list") and data.get("a11y_find")
+              print("owner_mcp_relay=PASS")
           PY
           unset PROBE_KEY
       - name: Verify deployed gateway and unauthenticated MCP boundary

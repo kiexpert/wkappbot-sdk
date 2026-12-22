@@ -1,0 +1,34 @@
+# Test-only run of the AppBot Cloudflare gateway's node suites on every pull request that touches it. The deploy workflow (android-appbot-cloudflare.yml)
+# runs the same suites but only on pushes to main, where it also deploys the Worker; this one never deploys and needs no secrets.
+name: AppBot gateway tests
+on:
+  pull_request:
+    paths: ['android-appbot/cloudflare-gateway/**', '.github/workflows/android-appbot-gateway-test.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gateway-tests:
+    name: Gateway node suites (no deploy)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Refresh bundled skill index
+        run: node android-appbot/cloudflare-gateway/build-skills-index.mjs
+      - name: Run every gateway suite
+        run: |
+          set -euo pipefail
+          for f in android-appbot/cloudflare-gateway/src/*.js; do node --input-type=module --check < "$f"; done
+          for f in android-appbot/cloudflare-gateway/src/*.js; do [ "$(wc -l < "$f")" -lt 400 ] || { echo "FAIL: $f is 400+ lines (the source-file cap)"; exit 1; }; done
+          for t in gateway skills seat relay-oauth auth-vault auth-vault-integration devices owner-probe required-skills; do
+            node --experimental-default-type=module "android-appbot/cloudflare-gateway/test/$t-test.mjs" | tee "$t.log"
+          done
+          grep -q "^GATEWAY DEVICES RESULT 9/9" devices.log
+          grep -q "^GATEWAY OWNER-PROBE RESULT 9/9" owner-probe.log
+          # The suite may grow, but all checks (at least the nine strict-baseline cases) must pass.
+          awk '/^GATEWAY REQUIRED RESULT/ { seen++; split($4, count, "/"); ok = ($0 ~ /^GATEWAY REQUIRED RESULT [1-9][0-9]*\/[1-9][0-9]*$/ && count[1] == count[2] && count[1] >= 9) } END { exit !(seen == 1 && ok) }' required-skills.log
+          echo "PASS: all 9 gateway suites, GATEWAY DEVICES 9/9, OWNER-PROBE 9/9, all required-skill checks"

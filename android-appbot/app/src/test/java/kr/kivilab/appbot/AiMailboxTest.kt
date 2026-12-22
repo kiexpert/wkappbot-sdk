@@ -197,4 +197,24 @@ class AiMailboxTest {
         assertEquals(named.name, box.receive("default").single().from)
         assertTrue(box.receive("default", duet).isEmpty())
     }
+
+    @Test fun aRegisteredSessionThatNeverCalledReceiveGetsItsMessageOnTheNextToolResult() {
+        box.seen("cred", "Claude")
+        box.register("cred", "sess-chatgpt", "ChatGPT")
+        val addr = box.peers().first { it.name.startsWith("ChatGPT") }
+        assertFalse("registered, not subscribed", addr.listening)
+        assertEquals("queued", box.send(null, addr.id, "hello dot", "k1").state)
+        val got = box.collect("cred", "sess-chatgpt").single()
+        assertEquals("hello dot", got.text)
+        assertEquals("another session of the same credential sees nothing", 0, box.collect("cred", "sess-other").size)
+        assertEquals(1, box.fetchedCount); assertEquals(0, box.ackedCount)
+        assertEquals("delivered", box.ack("cred", got.id, "sess-chatgpt").state)
+        assertEquals(1, box.ackedCount)
+        assertTrue("acked messages are not handed over again", box.collect("cred", "sess-chatgpt").isEmpty())
+    }
+
+    @Test fun registerNeverCreatesAPairingSeat() {
+        box.register("unpaired", "s", "x")
+        assertTrue(box.peers().isEmpty()); assertTrue(box.collect("unpaired", "s").isEmpty())
+    }
 }

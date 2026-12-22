@@ -545,6 +545,32 @@ jobs:
         if: always()
         run: rm -f "$RUNNER_TEMP/core-private.pem" "$RUNNER_TEMP/derived-pub.txt" "$RUNNER_TEMP/sig.der"
 
+  owner-git-host-stress:
+    name: Owner Git host QA + stress (native libgit2, every PR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # The same C code the app ships, built for the host against the synthetic loopback origin (no secrets, no emulator).
+      - name: Build the native owner Git library for the host
+        run: |
+          set -euo pipefail
+          proof="$RUNNER_TEMP/owner-git-host"
+          cmake -S android-git-proof -B "$proof" -DWK_GIT_NATIVE_HTTPS=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$proof" --target wk_git_owner -j 4
+          cc -shared -o "$proof/owner-qa.so" -Wl,--whole-archive "$proof/libwk_git_owner.a" \
+            -Wl,--no-whole-archive "$proof/_deps/libgit2-build/libgit2.a" -lssl -lcrypto -lpthread
+          openssl req -new -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
+            -addext subjectAltName=IP:127.0.0.1 -keyout "$proof/test-key.pem" -out "$proof/test-cert.pem" 2>/dev/null
+      - name: Native owner Git behaviour (existing host QA)
+        run: |
+          proof="$RUNNER_TEMP/owner-git-host"
+          python3 android-git-proof/owner-host-qa.py "$proof/owner-qa.so" android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
+      - name: 200 commits + concurrent status poll, then SIGKILL mid-commit (prints RESULT n/n)
+        run: |
+          proof="$RUNNER_TEMP/owner-git-host"
+          python3 android-git-proof/owner-host-stress.py "$proof/owner-qa.so" android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
+
   build-release-apk:
     name: Build signed release APK
     needs: [check-release-secret, fetch-cloudflared]
@@ -598,6 +624,22 @@ jobs:
           fi
           bash ../android-git-proof/build-owner-android.sh "$ndk" "$RUNNER_TEMP/owner-git-jni"
 
+      - name: Build pinned offline dictation engine for the existing direct APK
+        if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
+        id: offline-dictation
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370"
+          fi
+          python3 -m venv "$RUNNER_TEMP/dictation-build-tools"
+          "$RUNNER_TEMP/dictation-build-tools/bin/python" -m pip install cmake==3.31.6 ninja==1.11.1.1
+          export PATH="$RUNNER_TEMP/dictation-build-tools/bin:$PATH"
+          sha="$(bash scripts/dictation-native/build-direct-arm64.sh "$ndk" "$RUNNER_TEMP/offline-dictation-jni")"
+          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       - name: Decode the release keystore (GitHub masks secrets.* automatically; nothing extra to mask)
         run: echo "${{ secrets.ANDROID_RELEASE_KEYSTORE }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
 
@@ -616,10 +658,18 @@ jobs:
           # Strictly increasing across every release, per the owner's auto-update spec -- see
           # app/build.gradle.kts, which falls back to 1 when this isn't set (plain local builds).
           ANDROID_VERSION_CODE: ${{ github.run_number }}
-        run: >-
-          gradle :app:assembleRelease --no-daemon
-          -PwkOwnerGitRelease=true
-          -PwkOwnerGitReleaseLibDir="${{ runner.temp }}/owner-git-jni"
+          ENABLE_OFFLINE_DICTATION: ${{ vars.WK_ANDROID_OFFLINE_DICTATION || 'true' }}
+          OFFLINE_DICTATION_SHA: ${{ steps.offline-dictation.outputs.sha }}
+        run: |
+          set -euo pipefail
+          extra=()
+          if [[ "$ENABLE_OFFLINE_DICTATION" == true ]]; then
+            [[ "$OFFLINE_DICTATION_SHA" =~ ^[a-f0-9]{64}$ ]]
+            extra+=("-PwkOfflineDictationJniDir=$RUNNER_TEMP/offline-dictation-jni"
+                    "-PwkOfflineDictationJniSha256=$OFFLINE_DICTATION_SHA")
+          fi
+          gradle :app:assembleRelease --no-daemon -PwkOwnerGitRelease=true \
+            "-PwkOwnerGitReleaseLibDir=$RUNNER_TEMP/owner-git-jni" "${extra[@]}"
 
       - name: Audit exact signed APK identity and fixture-free Git payload
         env:
@@ -628,6 +678,15 @@ jobs:
           bash ../.github/workflows/scripts/android-owner-git-signed-contract.sh \
             app/build/outputs/apk/release/app-release.apk \
             "$ANDROID_HOME/build-tools/34.0.0" "$ANDROID_VERSION_CODE"
+
+      - name: Verify offline dictation in the same signed AppBot package
+        if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
+        env:
+          OFFLINE_DICTATION_SHA: ${{ steps.offline-dictation.outputs.sha }}
+        run: |
+          bash scripts/dictation-native/check-direct-apk.sh \
+            app/build/outputs/apk/release/app-release.apk \
+            "$ANDROID_HOME/build-tools/34.0.0" "$OFFLINE_DICTATION_SHA" --signed
 
       - uses: actions/upload-artifact@v4
         with:
@@ -778,9 +837,57 @@ jobs:
             DEBUG_V2_APK=$RUNNER_TEMP/upgrade-debug-v2.apk
             bash .github/workflows/scripts/android-appbot-upgrade-proof-check.sh
 
+  jvm-host-gate:
+    name: JVM host gate proof (shared gate code, no emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: android-appbot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build the JVM host (compiles the app's McpActionGate, McpSessionIds and McpGateStage sources)
+        run: gradle :jvmhost:installDist --no-daemon
+      - name: On-load + intent lock proof and the item 13 replay against the host (same script as the emulator job)
+        run: |
+          set -eu
+          export HOST_TOKEN="$(python3 -c 'import secrets; print(secrets.token_hex(16))')"
+          jvmhost/build/install/jvmhost/bin/jvmhost 0 > host.log 2>&1 &
+          HOST_PID=$!
+          trap 'kill "$HOST_PID" 2>/dev/null || true' EXIT
+          PORT=""
+          for _ in $(seq 1 30); do
+            PORT="$(sed -n 's/^READY \([0-9]*\)$/\1/p' host.log | head -1)"
+            [ -n "$PORT" ] && break
+            sleep 1
+          done
+          [ -n "$PORT" ] || { echo "FAIL: the JVM host did not start"; cat host.log; exit 1; }
+          URL="http://127.0.0.1:$PORT/mcp"
+          code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"ping"}' "$URL")"
+          [ "$code" = 401 ] || { echo "FAIL: /mcp without a token answered $code, expected 401"; exit 1; }
+          echo "PASS: 401 without token"
+          URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/gate-proof.py | tee proof.log
+          grep -q "^PASS: on-load lock and intent lock refuse" proof.log
+          grep -q "^RESULT 6/6 replay" proof.log
+          URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-sessions-proof.py | tee sessions.log
+          grep -q "^HOST SESSIONS RESULT 8/8" sessions.log
+          URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-dispatch-proof.py | tee dispatch.log
+          grep -q "^HOST DISPATCH RESULT 10/10" dispatch.log
+          URL="$URL" TOKEN="$HOST_TOKEN" python3 scripts/host-receipts-proof.py | tee receipts.log
+          grep -q "^HOST RECEIPTS RESULT 12/12" receipts.log
+          ! grep -q "^FAIL" proof.log sessions.log dispatch.log receipts.log
+          echo "PASS: JVM host gate proof $(grep -c '^PASS' proof.log) PASS lines, RESULT 6/6 replay"
+
   emulator-mcp:
     name: Emulator MCP check (API 34)
-    needs: build-apk
+    needs: [build-apk, jvm-host-gate]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -879,6 +986,14 @@ jobs:
         with:
           name: android-appbot-inspect-render
           path: inspect-render/
+          if-no-files-found: ignore
+
+      - name: Upload the OAuth consent card screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-consent-card
+          path: consent-render/
           if-no-files-found: ignore
 
       - name: Upload the notification-shade screenshot
@@ -1227,6 +1342,16 @@ jobs:
         run: |
           EXPECT_PLAY=false gradle :app:testDebugUnitTest --tests 'kr.kivilab.appbot.DistributionTest' --no-daemon
           EXPECT_PLAY=true gradle :app:testPlayUnitTest --no-daemon
+      - name: Disclosure files name the on-device OCR (a feature cannot change what is processed without the disclosure changing)
+        working-directory: ${{ github.workspace }}
+        run: |
+          set -eu
+          for f in android-appbot/PLAY.md docs/wkappbot-privacy-policy.md docs/play/privacy-policy.md docs/play/data-safety.md; do
+            grep -q "a11y_ocr" "$f" || { echo "FAIL: $f does not mention a11y_ocr"; exit 1; }
+            grep -qi "on-device\|on the phone" "$f" || { echo "FAIL: $f does not say the OCR runs on the device"; exit 1; }
+          done
+          grep -q 'text-recognition' android-appbot/app/build.gradle.kts
+          echo "PASS: all 4 disclosure files name a11y_ocr and say it runs on the device"
       - name: Build both distributions (direct = release, play = the play build type)
         run: gradle :app:assembleRelease :app:assemblePlay --no-daemon
       - name: Manifest proof (play has no MANAGE_EXTERNAL_STORAGE, no REQUEST_INSTALL_PACKAGES, no APK-install receiver; direct keeps its own)

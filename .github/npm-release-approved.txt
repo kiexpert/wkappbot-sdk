@@ -162,3 +162,36 @@
 1.0.24
 # 1.0.25: kih main 053d0e2cf803e658ae2c4f1b4b9b5162cb60bd3d (approval line from scripts/npm-approve-line.sh)
 1.0.25
+# 1.0.26: kih main 5b108db1ae969464721359eb51a5f99eb2c05631 (approval line from scripts/npm-approve-line.sh)
+1.0.26
+# 1.0.27: kih main f3a64d685187a8f8871520710e320affae9610c6 (owner order 2026-12-17: release when complete)
+1.0.27
+# 1.0.27 re-gate: kih main a1cabb4d60b4165734243f5e88f427c82708cae3 (PR 830: the harness manifest ships judge/sector-silence.js; run 50176237973 refused the pack bake). Same approved version, comment only, pushed to start the gate now.
+# 1.1.0: kih main e452c147937f958df9a4bad01f75b1e4533f6437 (approval line from scripts/npm-approve-line.sh)
+1.1.0
+# 1.1.1: kih main d72a0ec855384955f9ada41dc4d784eaf5492191 (approval line from scripts/npm-approve-line.sh)
+1.1.1
+# 1.1.2: kih main c39452de0e711ca8621df1a084e3e96fc907d39a (approval line from scripts/npm-approve-line.sh)
+1.1.2
+# 1.1.3: kih main 0e1207d8367f956cae7a98a5c1e02e479714211a (approval line from scripts/npm-approve-line.sh)
+1.1.3
+# 1.1.4: kih main cd545a664ec1241a5e1a68c7e796ac9b14da8d4d (approval line from scripts/npm-approve-line.sh)
+1.1.4
+# 1.1.5: kih main 68bb3b4f6cf21ba69c43f058404f67e025d8ff2c (approval line from scripts/npm-approve-line.sh)
+1.1.5
+# 1.1.6: kih main 7c3f4a0e7eb331bed52ecd6f4356187a5cf94b2b (approval line from scripts/npm-approve-line.sh)
+1.1.6
+# 1.1.7: kih main 5657c08 (approval line from scripts/npm-approve-line.sh)
+1.1.7
+# 1.1.8: kih main 62b437f (approval line from scripts/npm-approve-line.sh)
+1.1.8
+# 1.1.9: kih main e882416 (approval line from scripts/npm-approve-line.sh)
+1.1.9
+# 1.1.10: kih main d9a33f3 (approval line from scripts/npm-approve-line.sh)
+1.1.10
+# 1.1.11: kih main 42c36d4 (approval line from scripts/npm-approve-line.sh)
+1.1.11
+# 1.1.12: kih main 6e85767 (approval line from scripts/npm-approve-line.sh)
+1.1.12
+# 1.1.13: kih main 968d62f803bf47534cc48a230955916acc50e2da (approval line from scripts/npm-approve-line.sh)
+1.1.13

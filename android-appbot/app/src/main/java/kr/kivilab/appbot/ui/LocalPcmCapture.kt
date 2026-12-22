@@ -1,0 +1,69 @@
+package kr.kivilab.appbot.ui
+
+/**
+ * One nonblocking pull at a time on the capture worker. This owns a single rolling PCM buffer,
+ * never opens files, and lends the buffer only for the synchronous decoder callback.
+ */
+internal class LocalPcmCapture(
+    private val lifecycle: DictationCaptureLifecycle,
+    private val owner: DictationCaptureLifecycle.Capture,
+    private val source: Source,
+    private val authorized: () -> Boolean,
+    private val consume: (OfflineDictationResults.Route, ShortArray, Int) -> Unit,
+) : AutoCloseable {
+    interface Source : AutoCloseable {
+        fun read(buffer: ShortArray): Int
+        /** Null: route not known or currently silenced. */
+        fun activeDeviceId(): Int?
+    }
+    enum class Tick { FRAME, WAIT, CLOSED }
+
+    private val input = lifecycle.attachInput(owner)
+    private val buffer = ShortArray(320)
+    private var closed = false
+    private var lastDevice: Int? = null
+
+    fun tick(): Tick {
+        if (closed) return Tick.CLOSED
+        try {
+            val key = input ?: return finish()
+            if (!lifecycle.isCurrentInput(key) || !authorized()) return finish()
+            val before = source.activeDeviceId()
+            if (before == null || (lastDevice != null && lastDevice != before)) {
+                lifecycle.read(key, 0, silenced = true)
+            }
+            val count = source.read(buffer)
+            if (count < 0 || count > buffer.size || !authorized()) return finish()
+            val after = source.activeDeviceId()
+            lastDevice = after
+            if (before == null || before != after) {
+                lifecycle.read(key, count, silenced = true)
+                return Tick.WAIT
+            }
+            val route = lifecycle.read(key, count, silenced = false) ?: return Tick.WAIT
+            consume(route, buffer, count)
+            return Tick.FRAME
+        } catch (failure: RuntimeException) {
+            // Do not log the failure here: inference backends can embed transcript data in it.
+            return finish()
+        } finally {
+            buffer.fill(0)
+        }
+    }
+
+    private fun finish(): Tick {
+        close()
+        return Tick.CLOSED
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        buffer.fill(0)
+        try {
+            if (input?.let(lifecycle::isCurrentInput) == true) lifecycle.stop(owner)
+        } finally {
+            source.close()
+        }
+    }
+}

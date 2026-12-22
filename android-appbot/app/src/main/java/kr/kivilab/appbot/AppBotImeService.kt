@@ -1,10 +1,20 @@
 package kr.kivilab.appbot
 
+import android.database.sqlite.SQLiteException
 import android.inputmethodservice.InputMethodService
+import android.os.Handler
+import android.os.Looper
+import android.text.InputType
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.widget.Button
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
 import android.widget.TextView
+import java.util.concurrent.Executors
+import kr.kivilab.appbot.ui.PrivateDictationArchive
 import org.json.JSONObject
 
 /**
@@ -19,22 +29,180 @@ class AppBotImeService : InputMethodService() {
             private set
     }
 
+    private val ui = Handler(Looper.getMainLooper())
+    private val archiveIo = Executors.newSingleThreadExecutor()
+    private var editorEpoch = 0L
+    private var viewActive = false
+    private var loading = false
+    private var inserting = false
+    private var strip: LinearLayout? = null
+    private var rendered = emptyList<PrivateDictationArchive.Entry>()
+    private val refresh = Runnable { loadStrip() }
+
     override fun onCreate() {
         super.onCreate()
         instance = this
     }
 
     override fun onDestroy() {
-        super.onDestroy()
+        resetStrip()
+        strip = null
+        archiveIo.shutdownNow()
         instance = null
+        super.onDestroy()
     }
 
     override fun onCreateInputView(): View {
-        val view = TextView(this)
-        view.text = "AppBot IME active"
-        view.textSize = 14f
-        view.setPadding(16, 16, 16, 16)
-        return view
+        val host = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        host.addView(TextView(this).apply {
+            text = "AppBot IME active"
+            textSize = 14f
+            setPadding(16, 16, 16, 16)
+        })
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val scroller = HorizontalScrollView(this).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            addView(row)
+        }
+        strip = row
+        rendered = emptyList()
+        host.addView(scroller)
+        if (viewActive) loadStrip()
+        return host
+    }
+
+    override fun onStartInput(info: EditorInfo?, restarting: Boolean) {
+        resetStrip()
+        super.onStartInput(info, restarting)
+    }
+
+    override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
+        super.onStartInputView(info, restarting)
+        resetStrip()
+        viewActive = true
+        loadStrip()
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        resetStrip()
+        super.onFinishInputView(finishingInput)
+    }
+
+    override fun onFinishInput() {
+        resetStrip()
+        super.onFinishInput()
+    }
+
+    private fun resetStrip() {
+        editorEpoch++
+        viewActive = false
+        loading = false
+        inserting = false
+        rendered = emptyList()
+        ui.removeCallbacks(refresh)
+        strip?.removeAllViews()
+    }
+
+    private fun acceptsCaptions(info: EditorInfo?): Boolean {
+        if (!viewActive || info == null || info.packageName.isNullOrBlank()) return false
+        if (info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0) return false
+        if (info.inputType and InputType.TYPE_MASK_CLASS != InputType.TYPE_CLASS_TEXT) return false
+        return when (info.inputType and InputType.TYPE_MASK_VARIATION) {
+            InputType.TYPE_TEXT_VARIATION_NORMAL,
+            InputType.TYPE_TEXT_VARIATION_SHORT_MESSAGE,
+            InputType.TYPE_TEXT_VARIATION_LONG_MESSAGE -> true
+            else -> false
+        }
+    }
+
+    private fun clearStripButtons() {
+        rendered = emptyList()
+        strip?.removeAllViews()
+    }
+
+    private fun scheduleStripRefresh() {
+        if (!viewActive) return
+        ui.removeCallbacks(refresh)
+        ui.postDelayed(refresh, 1000)
+    }
+
+    private fun loadStrip() {
+        val row = strip ?: return
+        if (!viewActive || loading || inserting) return
+        val expectedEditor = currentInputEditorInfo
+        if (expectedEditor != null && !acceptsCaptions(expectedEditor)) {
+            clearStripButtons()
+            return
+        }
+        val expectedConnection = currentInputConnection
+        if (expectedEditor == null || expectedConnection == null) {
+            clearStripButtons()
+            scheduleStripRefresh()
+            return
+        }
+        val epoch = editorEpoch
+        loading = true
+        archiveIo.execute {
+            val next = latestCaptions()
+            ui.post {
+                if (editorEpoch != epoch) return@post
+                loading = false
+                if (row !== strip || !acceptsCaptions(currentInputEditorInfo) ||
+                    expectedEditor !== currentInputEditorInfo || expectedConnection !== currentInputConnection) {
+                    clearStripButtons()
+                    scheduleStripRefresh()
+                    return@post
+                }
+                if (rendered != next) {
+                    row.removeAllViews()
+                    rendered = next
+                    for (entry in next) row.addView(Button(this).apply {
+                        text = entry.displayedText()
+                        maxLines = 2
+                        maxWidth = (240 * resources.displayMetrics.density).toInt()
+                        setOnClickListener { insertCaption(entry, epoch, expectedEditor, expectedConnection) }
+                    })
+                }
+                scheduleStripRefresh()
+            }
+        }
+    }
+
+    private fun latestCaptions(): List<PrivateDictationArchive.Entry> = try {
+        PrivateDictationArchive.openExisting(applicationContext)?.use { it.imeNine() }.orEmpty()
+    } catch (_: SQLiteException) { emptyList() }
+
+    private fun insertCaption(
+        entry: PrivateDictationArchive.Entry,
+        epoch: Long,
+        editor: EditorInfo,
+        connection: InputConnection,
+    ) {
+        if (editorEpoch != epoch || inserting) return
+        if (editor !== currentInputEditorInfo || connection !== currentInputConnection ||
+            !acceptsCaptions(currentInputEditorInfo)) {
+            clearStripButtons()
+            scheduleStripRefresh()
+            return
+        }
+        inserting = true
+        ui.removeCallbacks(refresh)
+        archiveIo.execute {
+            val current = latestCaptions().any { it == entry }
+            ui.post {
+                if (editorEpoch != epoch) return@post
+                inserting = false
+                if (current && acceptsCaptions(currentInputEditorInfo) &&
+                    editor === currentInputEditorInfo && connection === currentInputConnection) {
+                    // Do not retry a failed or invalid connection, and never send an editor action.
+                    try { connection.commitText(entry.displayedText(), 1) } catch (_: RuntimeException) { }
+                }
+                loadStrip()
+            }
+        }
     }
 
     /**
@@ -46,12 +214,9 @@ class AppBotImeService : InputMethodService() {
     fun typeText(text: String, compose: Boolean = false): String {
         val ic = currentInputConnection ?: return jsonError("no input connection")
         return try {
-            if (compose) {
-                ic.setComposingText(text, 1)
-            } else {
-                ic.commitText(text, 1)
-            }
-            JSONObject().put("ok", true).put("len", text.length).toString()
+            val accepted = if (compose) ic.setComposingText(text, 1) else ic.commitText(text, 1)
+            if (accepted) JSONObject().put("ok", true).put("len", text.length).toString()
+            else jsonError("editor rejected text")
         } catch (e: Exception) {
             jsonError(e.message ?: "unknown error")
         }

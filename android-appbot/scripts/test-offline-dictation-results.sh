@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Synthetic source proof. No device, microphone, network recognizer or deploy action.
+# Populate WK_FRAMEWORK_CACHE with the pinned API34 Robolectric memo proof dependencies.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+cache="$(cd "${WK_FRAMEWORK_CACHE:?Point to the pinned API34 Robolectric memo proof jar cache}" && pwd)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+classes="$work/classes"
+mkdir -p "$classes"
+api="$cache/android-all-14-robolectric-10818077.jar"
+stdlib="$cache/kotlin-stdlib-2.0.20.jar"
+junit="$cache/junit-4.13.2.jar:$cache/hamcrest-core-1.3.jar"
+src=app/src/main/java/kr/kivilab/appbot/ui
+test=app/src/test/java/kr/kivilab/appbot/ui
+kotlin="$cache/kotlin-compiler-embeddable-2.0.20.jar:$stdlib"
+for jar in kotlin-script-runtime-2.0.20 kotlin-reflect-1.6.10 trove4j-1.0.20200330 kotlinx-coroutines-core-jvm-1.6.4 annotations-13.0; do kotlin+=":$cache/$jar.jar"; done
+java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -Xlint:-options -cp "$api" -d "$classes" \
+    "$src"/{DictationArchiveSql,PrivateDictationArchive}.java
+java -cp "$kotlin" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 -no-stdlib -no-reflect \
+    -d "$classes" -classpath "$api:$classes:$stdlib:$junit" \
+    "$src"/{LocalCaptionPreview,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,OfflineDictationPipeline}.kt \
+    "$test"/{LocalCaptionPreviewTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest}.kt
+java -cp "$classes:$stdlib:$junit" org.junit.runner.JUnitCore \
+    kr.kivilab.appbot.ui.LocalCaptionPreviewTest kr.kivilab.appbot.ui.OfflineDictationResultsTest \
+    kr.kivilab.appbot.ui.DictationCaptureLifecycleTest kr.kivilab.appbot.ui.LocalPcmCaptureTest \
+    kr.kivilab.appbot.ui.OfflineDictationPipelineTest
+PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-dictation-archive-sqlite.py
+framework="$api:$classes:$stdlib"
+for jar in "$cache"/*.jar; do
+  case "${jar##*/}" in
+    android-all-*|kotlin-*|trove4j*|annotations-13.0*) ;;
+    *) framework+=":$jar" ;;
+  esac
+done
+java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -Xlint:-options -cp "$framework" -d "$classes" \
+    scripts/dictation-offline-framework/OfflineResultSqliteFrameworkTest.java
+java -Drobolectric.dependency.dir="$cache" -Drobolectric.offline=true -cp "$framework" \
+    org.junit.runner.JUnitCore kr.kivilab.appbot.ui.OfflineResultSqliteFrameworkTest

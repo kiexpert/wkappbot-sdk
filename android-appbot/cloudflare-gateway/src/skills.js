@@ -71,7 +71,7 @@ function contentScore(skill, queryWords) {
   return Math.min(10, s);
 }
 
-async function fetchSkill(path) {
+export async function fetchSkill(path) {
   const res = await fetch(`https://raw.githubusercontent.com/${SKILL_REPO}/main/${path}`,
     { headers: { "User-Agent": "wkappbot-mcp-gateway" } });
   if (!res.ok) throw new Error("skill fetch failed (HTTP " + res.status + ")");
@@ -97,7 +97,7 @@ export async function searchSkills(env, query, limit = 8) {
 
 // `--keep FRAGMENT` (repeatable; a comma splits keywords inside one value, as on the desktop) keeps only the steps
 // that contain one of the terms, numbered as in the skill; with no matching step every step is shown.
-export async function readSkill(env, id, keep = []) {
+export async function readSkill(env, id, keep = [], onFullRead) {
   if (!ID_RE.test(id)) throw new Error("invalid skill id");
   const entries = await skillTree(env);
   const hit = entries.find(e => e.id === id) || entries.find(e => e.id.toLowerCase() === id.toLowerCase());
@@ -107,6 +107,7 @@ export async function readSkill(env, id, keep = []) {
   const terms = keep.flatMap(k => k.includes(",") ? k.split(",") : [k]).map(k => k.trim().toLowerCase()).filter(Boolean);
   const kept = terms.length ? all.filter(([, s]) => terms.some(t => s.toLowerCase().includes(t))) : all;
   const shown = kept.length ? kept : all;
+  if (!terms.length && all.length) onFullRead?.(sk);
   const note = terms.length ? (kept.length ? `(--keep: ${kept.length} of ${all.length} steps)\n` : "(--keep matched no step; all steps shown)\n") : "";
   const steps = shown.map(([n, s]) => `${n}. ${s}`).join("\n");
   return `# ${sk.id} (${hit.app})\n${sk.title || ""}\n\n${sk.desc || ""}\n\n## Steps\n${note}${steps}\n` +
@@ -186,7 +187,7 @@ function takeKeep(argv) {
 export const isGatewayVerb = (argv) => argv.length > 0 && ["skill", "reflex"].includes(argv[0].toLowerCase());
 
 // Returns {text,isError} when argv is a `skill ...` or `reflex ...` command, else null.
-export async function runSkillCommand(env, argvIn) {
+export async function runSkillCommand(env, argvIn, onFullRead) {
   if (!isGatewayVerb(argvIn)) return null;
   const [argv, keep] = takeKeep(argvIn);
   if (argv[0].toLowerCase() === "reflex") {
@@ -202,7 +203,7 @@ export async function runSkillCommand(env, argvIn) {
       if (!hits.length) return { text: "no matching skills", isError: false };
       return { text: hits.map(h => `${h.id}  [${h.app}]  score=${h.score}\n  ${h.title}\n  ${String(h.desc).slice(0, 200)}`).join("\n"), isError: false };
     }
-    if (sub === "read" || sub === "show") return { text: await readSkill(env, argv[2] || "", keep), isError: false };
+    if (sub === "read" || sub === "show") return { text: await readSkill(env, argv[2] || "", keep, onFullRead), isError: false };
     if (sub === "list" || sub === "ls") return { text: await listSkills(env, argv[2]), isError: false };
   } catch (e) { return { text: String(e.message || e), isError: true }; }
   return { text: "usage: skill search <topic> | skill read <id> [--keep FRAGMENT] | skill list [app] | reflex <words>" +
@@ -216,7 +217,7 @@ const CLI_TOOL = { name: "wkappbot_cli",
 export const SKILLS_TOOLS = [CLI_TOOL];
 
 // Handles one JSON-RPC message for the public /skills/mcp endpoint.
-export async function handleSkillsRpc(env, msg) {
+export async function handleSkillsRpc(env, msg, onFullRead) {
   const id = msg?.id ?? null;
   const ok = (result) => ({ jsonrpc: "2.0", id, result });
   const bad = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
@@ -230,7 +231,7 @@ export async function handleSkillsRpc(env, msg) {
       const p = msg.params || {};
       if (p.name !== "wkappbot_cli") return bad(-32602, "unknown tool: " + p.name);
       const argv = toArgv(p.arguments?.args ?? p.arguments?.command);
-      const r = await runSkillCommand(env, argv);
+      const r = await runSkillCommand(env, argv, onFullRead);
       if (!r) return ok({ content: [{ type: "text", text: "Phone offline endpoint: only `skill search|read|list` and `reflex <words>` are available here. Connect via /mcp for a11y commands." }], isError: true });
       return ok({ content: [{ type: "text", text: r.text }], isError: r.isError });
     }
@@ -256,10 +257,33 @@ export async function skillsHttp(request, env) {
 
 // For authenticated /mcp POSTs: if the body is a wkappbot_cli `skill ...` call,
 // answer it here (phone may be offline). Returns a Response or null.
-export async function interceptMcpSkill(body, env) {
+export async function interceptMcpSkill(body, env, onFullRead) {
   let msg; try { msg = JSON.parse(body); } catch { return null; }
   if (msg?.method !== "tools/call" || msg.params?.name !== "wkappbot_cli" || msg.id === undefined) return null;
   const argv = toArgv(msg.params.arguments?.args ?? msg.params.arguments?.command);
   if (!isGatewayVerb(argv)) return null;
-  return Response.json(await handleSkillsRpc(env, msg), { headers: { "Cache-Control": "no-store" } });
+  return Response.json(await handleSkillsRpc(env, msg, onFullRead), { headers: { "Cache-Control": "no-store" } });
+}
+
+// What a gateway-answered skill call tells the phone's gate: {kind:"read", id} or {kind:"search", words}.
+// Pure; null for anything that is not a successful-looking skill read/search tools/call.
+export function skillReceiptTarget(body) {
+  let msg; try { msg = JSON.parse(body); } catch { return null; }
+  if (msg?.method !== "tools/call" || msg.params?.name !== "wkappbot_cli" || msg.id === undefined) return null;
+  const argv = toArgv(msg.params.arguments?.args ?? msg.params.arguments?.command);
+  if (!isGatewayVerb(argv) || argv[0].toLowerCase() !== "skill") return null;
+  const sub = (argv[1] || "").toLowerCase();
+  if (sub === "read" || sub === "show")
+    return argv.length === 3 && ID_RE.test(argv[2] || "") ? { kind: "read", id: argv[2] } : null;
+  if (sub === "search" || sub === "find") {
+    const query = argv.slice(2).filter(w => !w.startsWith("--")).join(" ").trim();
+    const parts = query.split("=");
+    const count = !query ? 0 : query.includes("=") ? (
+      parts.length === 4 && !/\s/u.test(query) &&
+      parts.slice(0, 3).every(p => p.length > 0 && !p.includes("--") && !p.startsWith("-") && !p.endsWith("-")) &&
+      /^[a-z0-9]+(?:-[a-z0-9]+){2,}$/i.test(parts[3]) ? 4 : 0
+    ) : query.split(/\s+/u).length;
+    return count >= 3 ? { kind: "search", words: Math.min(count, 64) } : null;
+  }
+  return null;
 }

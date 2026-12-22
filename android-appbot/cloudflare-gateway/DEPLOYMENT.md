@@ -41,3 +41,23 @@ sessions keep the phone-owned flow. Selftest: `test/relay-oauth-test.mjs`.
 | Seat token (cloud session) | at most 1 hour, on purpose: it is minted by an HMAC-signed request with no owner present, never comes with a refresh token, is rate limited and can be stopped with `SEAT_REVOKED=1` | `src/seat.js` `SEAT_MAX_TTL_S` |
 
 The emulator job proves it: issue, advance the device clock 2 hours (past the old TTL), refresh, retry the refresh, advance 366 days, refresh again, list tools, then revoke from the Settings screen and expect 401 (`android-appbot/scripts/chatgpt-oauth-ci.py`).
+
+
+## More than one device (device id routing)
+
+The phone stays the owner device: its `DEVICE_KEY` secret, its Durable Object `owner-device-v1`, and `/mcp` are unchanged. Another device (a Linux VM, a desktop)
+enrolls once and is then reached at `/d/<deviceId>/mcp`; `/d/<phone id>/mcp` is the phone itself.
+
+1. **Pairing code (the phone only).** `POST /device/pair/code` with the phone's `Authorization: Device <key>` and `X-AppBot-Device-Id`, body `{"label":"Linux VM"}`
+   returns `{"code":"ABCD-EFGH","expires_in":300}`. The code is single use; only its hash is stored.
+2. **Enroll (the new device).** The device generates its own random 256-bit key (64 hex), then `POST /device/enroll` `{"code":"ABCD-EFGH","key":"<64 hex>"}`
+   returns `{"device_id":"<first 24 hex of sha256(key)>","label":"Linux VM"}`. The id is derived from the key exactly as the phone's is; the gateway stores
+   only the SHA-256 of the key. Five failed attempts lock enrollment for ten minutes (even the right code); at most eight devices; the phone's own id is refused.
+3. **Connect.** `GET /device/connect` (WebSocket) with `X-AppBot-Device-Id: <id>` and `Authorization: Device <key>`. The id must match the key and the record. A device
+   connects to its own Durable Object `device-<id>`; its key can never claim the phone.
+4. **Reach it.** MCP clients call `POST|GET /d/<deviceId>/mcp` with their bearer; the gateway routes by id and forwards the request to that device only. The device
+   validates the bearer itself (its own named tokens), so a bearer for one device is never sent to another. `GET /devices` (any bearer the phone accepts) lists
+   the phone and the enrolled devices with their online state.
+
+Not in this step: Worker-side OAuth for a non-phone device (clients use a token issued by the device itself), removing an enrolled device (the registry function exists,
+the endpoint comes with the phone's Settings screen), and the device-side connector (the JVM host and the Node handler dial `/device/connect`).

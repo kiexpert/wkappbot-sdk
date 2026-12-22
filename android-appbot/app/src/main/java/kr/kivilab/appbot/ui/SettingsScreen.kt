@@ -55,10 +55,11 @@ data class SessionUi(
     val lastToolCallAtEpochMs: Long?,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SettingsScreen(
-    onBack: () -> Unit,
+/**
+ * The technical detail the old Settings screen held, now inline on Home under "고급 설정" (owner 2026-12-18: one screen only).
+ * Every control keeps its testTag. The update card moved to Home itself (see [UpdateCard]).
+ */
+fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
     onOpenAiNotifications: () -> Unit,
     chatGptPairingCode: String?,
     chatGptPairingSeconds: Long,
@@ -81,37 +82,13 @@ fun SettingsScreen(
     skipAdEnabled: Boolean,
     skipAdPressCount: Int,
     onSkipAdToggle: (Boolean) -> Unit,
-    installedVersionCode: Long,
-    latestVersionCode: Long?,
-    updateInstallPhase: UpdateManager.InstallPhase,
-    updateDownloadPercent: Int,
-    updateErrorText: String?,
-    onInstallUpdate: () -> Unit,
-    onRecheckUpdate: () -> Unit,
-    mcpInstallEnabled: Boolean,
-    onMcpInstallChanged: (Boolean) -> Unit,
+
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
-                actions = {
-                    TextButton(onClick = onOpenAiNotifications, modifier = Modifier.testTag("settings_ai_notifications_button")) {
-                        Text(stringResource(R.string.ai_notify_title))
-                    }
-                },
-                navigationIcon = {
-                    TextButton(onClick = onBack, modifier = Modifier.testTag("settings_back_button")) {
-                        Text(stringResource(R.string.settings_back))
-                    }
-                },
-            )
-        },
-    ) { padding ->
-        LazyColumn(
-            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
+            item {
+                TextButton(onClick = onOpenAiNotifications, modifier = Modifier.testTag("settings_ai_notifications_button")) {
+                    Text(stringResource(R.string.ai_notify_title))
+                }
+            }
             item { ConnectionInfoCard(endpoint, eventsEndpoint) }
             item { CoreCard() }
             item { ChatGptPairingCard(chatGptPairingCode, chatGptPairingSeconds, onGenerateChatGptCode, onRevokeChatGpt) }
@@ -133,21 +110,6 @@ fun SettingsScreen(
                     onSkipToggle = onSkipAdToggle,
                 )
             }
-            item {
-                UpdateCard(
-                    installedVersionCode = installedVersionCode,
-                    latestVersionCode = latestVersionCode,
-                    installPhase = updateInstallPhase,
-                    downloadPercent = updateDownloadPercent,
-                    errorText = updateErrorText,
-                    onInstall = onInstallUpdate,
-                    onRecheck = onRecheckUpdate,
-                    mcpInstallEnabled = mcpInstallEnabled,
-                    onMcpInstallChanged = onMcpInstallChanged,
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -335,7 +297,7 @@ private fun VideoAdCard(
 }
 
 @Composable
-private fun UpdateCard(
+internal fun UpdateCard(
     installedVersionCode: Long,
     latestVersionCode: Long?,
     installPhase: UpdateManager.InstallPhase,

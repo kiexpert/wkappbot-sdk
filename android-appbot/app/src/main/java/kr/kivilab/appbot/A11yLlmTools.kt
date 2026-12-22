@@ -66,6 +66,10 @@ object A11yLlmTools {
             JSONObject().put("maxEdge", i("Long edge in pixels, 64..1280, default 1280"))
                 .put("displayId", i("Display to capture (default 0, the phone screen; DeX/external displays have other ids)"))
                 .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows); its display is used"))),
+        Triple("a11y_ocr", "Read the text drawn on the screen (or one window) with the on-device OCR: for windows that draw their own pixels (games, video, canvas) and expose no accessibility nodes. Returns lines with the text, the screen centre x,y to pass to a11y_tap and the box; the answer carries a `via` field naming the recogniser. Runs offline on the phone: the screenshot is processed there and never sent; the recognised text is returned only to the client that called this tool, and nothing is stored. Android 11+.",
+            JSONObject().put("lang", s("korean (default; reads Korean and Latin) | latin"))
+                .put("displayId", i("Display to capture (default 0)"))
+                .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows)"))),
         Triple("a11y_inspect", "Render one window as an HTML page that looks like the screen (or the same pruned JSON): each kept node is an absolutely positioned element with its facts in data-* attributes (data-name, data-aid, data-role, data-state, data-grap = phone:<package>/<ref>, data-win, data-display). keep steers which nodes survive the byte budget; the lowest-scored subtrees go first, each leaving one marker comment.",
             target().also { t -> A11yInspect.PROPS.keys().forEach { k -> if (!t.has(k)) t.put(k, A11yInspect.PROPS.get(k)) } }),
         Triple("a11y_select", "Select text in an input: all=true, or start and end (character offsets). The input is the node ref, else the focused input, else the first visible one.",
@@ -76,11 +80,13 @@ object A11yLlmTools {
             target().put("ref", s("Node ref of the input"))),
         Triple("a11y_paste", "Paste the clipboard into an input at its cursor (ACTION_PASTE).",
             target().put("ref", s("Node ref of the input"))),
+        Triple("a11y_history", "Read a chat's past messages without typing or tapping: read the visible messages, scroll UP one page at a time (accessibility scroll), dedupe, stop when no new message appears, maxPages is reached or the scroll fails. Returns messages oldest first and a VIA line (a11y). Panes without text nodes answer reason no_text_nodes (they need the OCR rung).",
+            target().put("maxPages", i("Pages to read at most (default 8, max 30)"))),
         Triple("ime_action", "Press the focused input's IME action (search / send / done) with ACTION_IME_ENTER (Android 11+). Returns the settled screen change.", JSONObject())
     )
     val NAMES: Set<String> = TOOLS.map { it.first }.toSet()
     val DESTRUCTIVE: Set<String> = setOf("a11y_tap", "a11y_long_press", "a11y_swipe", "a11y_scroll_to", "ime_action", "a11y_copy", "a11y_cut", "a11y_paste")
-    val READ_ONLY: Set<String> = setOf("a11y_snapshot", "a11y_wait", "a11y_screenshot", "a11y_inspect")
+    val READ_ONLY: Set<String> = setOf("a11y_snapshot", "a11y_wait", "a11y_screenshot", "a11y_inspect", "a11y_ocr")
 
     /** New optional arguments added to the core's own tools (schema only; the core still answers calls that lack them). */
     private val EXTENDED_PROPS: Map<String, JSONObject> = mapOf(
@@ -125,7 +131,7 @@ object A11yLlmTools {
 
     // ---- results ---------------------------------------------------------------------------------------------------
 
-    private fun err(code: String, message: String) = JSONObject().put("ok", false).put("error", code).put("message", message)
+    internal fun err(code: String, message: String) = JSONObject().put("ok", false).put("error", code).put("message", message)
 
     private fun argStr(a: JSONObject, k: String): String? = a.optString(k, "").takeIf { it.isNotBlank() }
     private fun argInt(a: JSONObject, k: String): Int? = if (a.has(k) && !a.isNull(k)) (a.opt(k) as? Number)?.toInt() else null
@@ -215,12 +221,14 @@ object A11yLlmTools {
 
     /** One line for a labelled or actionable, visible node; null for the rest. Text is what Android exposes for the node. */
     private fun compactLine(ref: String, n: AccessibilityNodeInfo): String? {
-        if (!n.isVisibleToUser) return null
         val pw = n.isPassword
         val text = n.text?.toString().orEmpty().trim()
         val desc = n.contentDescription?.toString().orEmpty().trim()
         val actionable = n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable || n.isCheckable
-        if (text.isEmpty() && desc.isEmpty() && !actionable && !pw) return null
+        val nb = boundsOf(n)
+        val wb = Rect().also { r -> runCatching { n.window?.getBoundsInScreen(r) } }
+        if (!CompactKeep.keep(n.isVisibleToUser, text.isNotEmpty() || desc.isNotEmpty(), actionable || pw,
+                intArrayOf(nb.left, nb.top, nb.right, nb.bottom), intArrayOf(wb.left, wb.top, wb.right, wb.bottom))) return null
         val sb = StringBuilder(ref).append(' ').append(role(n))
         if (text.isNotEmpty()) sb.append(" \"").append(clip(text)).append('"')
         if (desc.isNotEmpty() && desc != text) sb.append(" desc=\"").append(clip(desc)).append('"')
@@ -242,6 +250,18 @@ object A11yLlmTools {
             lines.size < maxNodes
         }
         return Snap(root.packageName?.toString().orEmpty(), root.windowId, lines, truncated || lines.size >= maxNodes)
+    }
+
+    /** What a walk of the window finds, for the empty-tree reason (only computed when a read came back empty). */
+    private fun countFacts(root: AccessibilityNodeInfo): EmptyTreeReason.Facts {
+        var total = 0; var visible = 0; var useful = 0
+        walk(root, 2500) { _, n ->
+            total++
+            if (n.isVisibleToUser) visible++
+            if (!n.text.isNullOrBlank() || !n.contentDescription.isNullOrBlank() || n.isClickable || n.isLongClickable || n.isEditable || n.isScrollable || n.isCheckable) useful++
+            true
+        }
+        return EmptyTreeReason.Facts(total, visible, useful)
     }
 
     /** Nested JSON with refs and only the state that differs from the default. */
@@ -404,18 +424,24 @@ object A11yLlmTools {
 
     private fun snapshot(svc: AppBotA11yService, a: JSONObject, defaultCompact: Boolean): JSONObject {
         val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId"))
-            ?: return err("no_window", "No readable window for that package or windowId. Open the target app and try again.")
+            ?: return err("no_window", "No readable window for that package or windowId: the app is not on screen (Android only exposes windows that are visible); use split screen or display 1, or ask the phone owner to bring it up. This tool never launches apps by itself.")
         val max = (argInt(a, "maxNodes") ?: 400).coerceIn(1, 1500)
         val compact = if (a.has("compact")) a.optBoolean("compact", defaultCompact) else defaultCompact
         if (compact) {
             val snap = snapshotLines(root, max)
-            return JSONObject().put("ok", true).put("package", snap.pkg).put("windowId", snap.windowId)
+            val out = JSONObject().put("ok", true).put("package", snap.pkg).put("windowId", snap.windowId)
                 .put("nodes", snap.lines.size).put("truncated", snap.truncated).put("lines", JSONArray(snap.lines))
+            // an empty read says why instead of looking like a broken tool
+            if (snap.lines.isEmpty()) EmptyTreeReason.of(countFacts(root))?.let { out.put("reason", EmptyTreeReason.reason(it)) }
+            return out
         }
         val left = intArrayOf(max)
         val tree = jsonNode("0", root, 0, left)
-        return JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
+        val out = JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
             .put("nodes", max - left[0]).put("truncated", left[0] <= 0).put("tree", tree)
+        // a tree with nothing usable in it (root only, nothing visible, nothing labelled) says why, like the empty snapshot does
+        EmptyTreeReason.of(countFacts(root))?.let { out.put("reason", EmptyTreeReason.reason(it)) }
+        return out
     }
 
     private fun refNode(svc: AppBotA11yService, a: JSONObject, ref: String): Pair<AccessibilityNodeInfo, AccessibilityNodeInfo>? {
@@ -639,6 +665,32 @@ object A11yLlmTools {
         return if (shifts.isEmpty()) null else shifts[shifts.size / 2]
     }
 
+    private fun history(svc: AppBotA11yService, a: JSONObject): JSONObject {
+        val pkg = argStr(a, "package"); val win = argInt(a, "windowId"); val disp = argInt(a, "displayId")
+        val maxPages = (argInt(a, "maxPages") ?: 8).coerceIn(1, 30)
+        val merge = HistoryReader.Merge()
+        var pages = 0; var stop = "max_pages"
+        while (pages < maxPages) {
+            val root = resolveRoot(svc, pkg, win, disp) ?: return if (pages == 0)
+                err("no_window", "No readable window for that package or windowId: the app is not on screen; use split screen or display 1.") else
+                historyResult(merge, pages, "window_gone")
+            val page = HistoryReader.page(snapshotLines(root, 400).lines)
+            pages++
+            val fresh = merge.add(page)
+            if (pages == 1 && page.isEmpty()) return historyResult(merge, pages, "no_text_nodes")
+            if (pages > 1 && fresh == 0) { stop = "no_new_messages"; break }
+            val node = firstScrollable(root) ?: run { stop = "no_scrollable"; null } ?: break
+            if (!node.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)) { stop = "scroll_failed"; break }
+            settle()
+        }
+        return historyResult(merge, pages, stop)
+    }
+
+    private fun historyResult(m: HistoryReader.Merge, pages: Int, stop: String) = JSONObject().put("ok", m.messages.isNotEmpty() || stop != "no_text_nodes")
+        .put("via", "a11y").put("VIA", "a11y").put("pages", pages).put("stop", stop)
+        .also { if (stop == "no_text_nodes") it.put("reason", "no_text_nodes: the window exposes no text or description nodes (needs the OCR rung)") }
+        .put("messages", JSONArray(m.messages.map { it.text }))
+
     private fun firstScrollable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         var hit: AccessibilityNodeInfo? = null
         walk(root, 2500) { _, n -> if (hit == null && n.isScrollable && n.isVisibleToUser) hit = n; hit == null }
@@ -724,6 +776,25 @@ object A11yLlmTools {
         return JSONObject().put("content", content).put("isError", isError)
     }
 
+    /** What a screen capture is aimed at: a display, optionally cropped to one window; [error] is set when the arguments name nothing capturable. */
+    internal class CaptureTarget(val display: Int, val crop: Rect?, val error: JSONObject?)
+
+    /** Resolves the displayId/windowId arguments of a screen capture (a11y_screenshot, a11y_ocr) the same way for both. */
+    internal fun captureTarget(svc: AppBotA11yService, a: JSONObject): CaptureTarget {
+        var display = argInt(a, "displayId") ?: android.view.Display.DEFAULT_DISPLAY
+        var crop: Rect? = null
+        val winId = argInt(a, "windowId")
+        if (winId != null) {
+            val w = svc.allWindows().firstOrNull { it.id == winId } ?: return CaptureTarget(display, null, err("no_window", "No window with that windowId."))
+            display = svc.displayOf(w)
+            crop = Rect().also { w.getBoundsInScreen(it) }
+            if (crop.isEmpty) return CaptureTarget(display, null, err("no_window", "That window has no visible area."))
+        } else if (display != android.view.Display.DEFAULT_DISPLAY && svc.windowsOfDisplay(display).isEmpty()) {
+            return CaptureTarget(display, null, err("no_display", "No display $display with windows this service can see."))
+        }
+        return CaptureTarget(display, crop, null)
+    }
+
     /** The whole MCP tool result for a11y_screenshot: a text part with the size and an image part (PNG, long edge <= maxEdge). */
     fun screenshotResult(a: JSONObject): JSONObject {
         fun fail(code: String, msg: String) = toolResult(err(code, msg).toString(), true)
@@ -732,26 +803,20 @@ object A11yLlmTools {
         }
         val svc = needService() ?: return fail("accessibility_unavailable", "The AppBot accessibility service is not running.")
         val maxEdge = (argInt(a, "maxEdge") ?: 1280).coerceIn(64, 1280)
-        var display = argInt(a, "displayId") ?: android.view.Display.DEFAULT_DISPLAY
-        var crop: android.graphics.Rect? = null
-        val winId = argInt(a, "windowId")
-        if (winId != null) {
-            val w = svc.allWindows().firstOrNull { it.id == winId } ?: return fail("no_window", "No window with that windowId.")
-            display = svc.displayOf(w)
-            crop = android.graphics.Rect().also { w.getBoundsInScreen(it) }
-            if (crop.isEmpty) return fail("no_window", "That window has no visible area.")
-        } else if (display != android.view.Display.DEFAULT_DISPLAY && svc.windowsOfDisplay(display).isEmpty()) {
-            return fail("no_display", "No display $display with windows this service can see.")
-        }
-        return try { shoot(svc, maxEdge, display, crop) } catch (e: Exception) { fail("internal_error", e.javaClass.simpleName + ": " + (e.message ?: "")) }
+        val target = captureTarget(svc, a)
+        if (target.error != null) return toolResult(target.error.toString(), true)
+        return try { shoot(svc, maxEdge, target.display, target.crop) } catch (e: Exception) { fail("internal_error", e.javaClass.simpleName + ": " + (e.message ?: "")) }
     }
 
+    /** One captured screen (or window crop) as a software bitmap, or why there is none. [full] is the whole capture's width and height, [cropUsed] the crop in it (all 0 = none). */
+    internal class Capture(val bitmap: Bitmap?, val failure: Int, val timedOut: Boolean, val full: IntArray, val cropUsed: IntArray)
+
     @android.annotation.TargetApi(30)
-    private fun shoot(svc: AppBotA11yService, maxEdge: Int, displayId: Int, crop: android.graphics.Rect?): JSONObject {
+    internal fun capture(svc: AppBotA11yService, displayId: Int, crop: Rect?): Capture {
         val latch = CountDownLatch(1)
-        val png = arrayOfNulls<ByteArray>(1)
-        val size = IntArray(2)
-        val cropUsed = IntArray(6) // l,t,r,b of the crop (all 0 = none), then the full capture's width and height
+        val shot = arrayOfNulls<Bitmap>(1)
+        val full = IntArray(2)
+        val cropUsed = IntArray(4) // l,t,r,b of the crop (all 0 = none)
         val failure = intArrayOf(0)
         val executor = Executors.newSingleThreadExecutor()
         try {
@@ -760,49 +825,58 @@ object A11yLlmTools {
                     try {
                         val hb = result.hardwareBuffer
                         val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
-                        val full = hw?.copy(Bitmap.Config.ARGB_8888, false)
-                        if (full != null) { cropUsed[4] = full.width; cropUsed[5] = full.height }
-                        val soft = if (full != null && crop != null) {
-                            val l = crop.left.coerceIn(0, full.width - 1); val t = crop.top.coerceIn(0, full.height - 1)
-                            val r = crop.right.coerceIn(l + 1, full.width); val b = crop.bottom.coerceIn(t + 1, full.height)
+                        val whole = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                        if (whole != null) { full[0] = whole.width; full[1] = whole.height }
+                        val soft = if (whole != null && crop != null) {
+                            val l = crop.left.coerceIn(0, whole.width - 1); val t = crop.top.coerceIn(0, whole.height - 1)
+                            val r = crop.right.coerceIn(l + 1, whole.width); val b = crop.bottom.coerceIn(t + 1, whole.height)
                             cropUsed[0] = l; cropUsed[1] = t; cropUsed[2] = r; cropUsed[3] = b
-                            Bitmap.createBitmap(full, l, t, r - l, b - t).also { if (it !== full) full.recycle() }
-                        } else full
+                            Bitmap.createBitmap(whole, l, t, r - l, b - t).also { if (it !== whole) whole.recycle() }
+                        } else whole
                         hw?.recycle()
                         hb.close()
-                        if (soft != null) {
-                            val longEdge = maxOf(soft.width, soft.height)
-                            val scale = if (longEdge > maxEdge) maxEdge.toFloat() / longEdge else 1f
-                            val nw = maxOf(1, (soft.width * scale).toInt()); val nh = maxOf(1, (soft.height * scale).toInt())
-                            val out = if (nw != soft.width || nh != soft.height) Bitmap.createScaledBitmap(soft, nw, nh, true) else soft
-                            val bos = ByteArrayOutputStream()
-                            out.compress(Bitmap.CompressFormat.PNG, 100, bos)
-                            png[0] = bos.toByteArray(); size[0] = out.width; size[1] = out.height
-                            if (out !== soft) out.recycle()
-                            soft.recycle()
-                        } else failure[0] = -1
+                        if (soft != null) shot[0] = soft else failure[0] = -1
                     } catch (_: Exception) { failure[0] = -1 }
                     latch.countDown()
                 }
                 override fun onFailure(errorCode: Int) { failure[0] = errorCode; latch.countDown() }
             })
-            if (!latch.await(6, TimeUnit.SECONDS)) return toolResult(err("timeout", "Android did not return a screenshot within 6 s.").toString(), true)
+            if (!latch.await(6, TimeUnit.SECONDS)) return Capture(null, 0, true, full, cropUsed)
         } finally {
             executor.shutdown()
         }
-        val bytes = png[0]
-        if (bytes == null) {
-            val why = when (failure[0]) {
-                2 -> "no_screenshot_access" to "The accessibility service has no screenshot capability: re-enable the AppBot accessibility service after updating the APK."
-                3 -> "too_frequent" to "Android allows one screenshot about every 333 ms: retry shortly."
-                5, 6 -> "secure_window" to "The window blocks screenshots (secure content)."
-                else -> "screenshot_failed" to "Android refused the screenshot (code ${failure[0]})."
-            }
-            return toolResult(err(why.first, why.second).toString(), true)
+        return Capture(shot[0], failure[0], false, full, cropUsed)
+    }
+
+    /** The error object for a capture that produced no bitmap (timeout, missing capability, secure window, ...). */
+    internal fun captureFailure(c: Capture): JSONObject {
+        if (c.timedOut) return err("timeout", "Android did not return a screenshot within 6 s.")
+        val why = when (c.failure) {
+            2 -> "no_screenshot_access" to "The accessibility service has no screenshot capability: re-enable the AppBot accessibility service after updating the APK."
+            3 -> "too_frequent" to "Android allows one screenshot about every 333 ms: retry shortly."
+            5, 6 -> "secure_window" to "The window blocks screenshots (secure content)."
+            else -> "screenshot_failed" to "Android refused the screenshot (code ${c.failure})."
         }
-        val res = JSONObject().put("ok", true).put("width", size[0]).put("height", size[1]).put("bytes", bytes.size)
-            .put("displayId", displayId).put("displayPx", JSONArray(listOf(cropUsed[4], cropUsed[5])))
-        if (crop != null) res.put("crop", JSONArray(listOf(cropUsed[0], cropUsed[1], cropUsed[2], cropUsed[3])))
+        return err(why.first, why.second)
+    }
+
+    @android.annotation.TargetApi(30)
+    private fun shoot(svc: AppBotA11yService, maxEdge: Int, displayId: Int, crop: Rect?): JSONObject {
+        val cap = capture(svc, displayId, crop)
+        val soft = cap.bitmap ?: return toolResult(captureFailure(cap).toString(), true)
+        val longEdge = maxOf(soft.width, soft.height)
+        val scale = if (longEdge > maxEdge) maxEdge.toFloat() / longEdge else 1f
+        val nw = maxOf(1, (soft.width * scale).toInt()); val nh = maxOf(1, (soft.height * scale).toInt())
+        val out = if (nw != soft.width || nh != soft.height) Bitmap.createScaledBitmap(soft, nw, nh, true) else soft
+        val bos = ByteArrayOutputStream()
+        out.compress(Bitmap.CompressFormat.PNG, 100, bos)
+        val bytes = bos.toByteArray()
+        val width = out.width; val height = out.height
+        if (out !== soft) out.recycle()
+        soft.recycle()
+        val res = JSONObject().put("ok", true).put("width", width).put("height", height).put("bytes", bytes.size)
+            .put("displayId", displayId).put("displayPx", JSONArray(listOf(cap.full[0], cap.full[1])))
+        if (crop != null) res.put("crop", JSONArray(cap.cropUsed.toList()))
         return toolResult(res.toString(), false, bytes)
     }
 
@@ -827,6 +901,7 @@ object A11yLlmTools {
             when (name) {
                 "a11y_snapshot" -> snapshot(svc, a, true)
                 "a11y_inspect" -> A11yInspect.run(svc, a)
+                "a11y_ocr" -> A11yOcr.run(svc, a)
                 "a11y_select" -> selectText(svc, a)
                 "a11y_copy" -> clipboardAction(svc, a, AccessibilityNodeInfo.ACTION_COPY, "copy")
                 "a11y_cut" -> clipboardAction(svc, a, AccessibilityNodeInfo.ACTION_CUT, "cut")
@@ -840,6 +915,7 @@ object A11yLlmTools {
                 "a11y_long_press" -> gestureAt(svc, a, true)
                 "a11y_swipe" -> swipe(svc, a)
                 "a11y_wait" -> waitFor(svc, a)
+                "a11y_history" -> history(svc, a)
                 "a11y_scroll_to" -> scrollTo(svc, a)
                 "ime_action" -> imeAction(svc, a)
                 else -> return null
@@ -860,5 +936,18 @@ object A11yLlmTools {
         }
         return JSONObject().put("ok", true).put("package", root.packageName?.toString().orEmpty()).put("windowId", root.windowId)
             .put("count", arr.length()).put("matches", arr)
+    }
+}
+
+/** Which nodes the compact tree keeps. Compose reports desc-only tabs as not "visible to user", so a labelled node
+ * whose bounds lie inside its own window still counts (item 14: ChatGPT's 채팅/Dot/둘러보기 tabs vanished from compact:true). */
+object CompactKeep {
+    fun keep(visible: Boolean, labelled: Boolean, actionableOrPassword: Boolean, node: IntArray, window: IntArray): Boolean {
+        if (!labelled && !actionableOrPassword) return false
+        if (visible) return true
+        val nonEmpty = node[2] > node[0] && node[3] > node[1]
+        val inside = window[2] > window[0] && window[3] > window[1] &&
+            node[0] < window[2] && node[2] > window[0] && node[1] < window[3] && node[3] > window[1]
+        return labelled && nonEmpty && inside
     }
 }

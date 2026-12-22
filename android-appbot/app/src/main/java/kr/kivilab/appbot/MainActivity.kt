@@ -29,23 +29,30 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import kr.kivilab.appbot.ui.AiNotificationDraft
 import kr.kivilab.appbot.ui.AiNotificationsScreen
+import kr.kivilab.appbot.ui.DictationRecordsScreen
 import kr.kivilab.appbot.ui.ChecklistRowUi
 import kr.kivilab.appbot.ui.ConsentScreen
 import kr.kivilab.appbot.ui.PlayDisclosureScreen
 import kr.kivilab.appbot.ui.HomeScreen
 import kr.kivilab.appbot.ui.HomeSdkTabs
 import kr.kivilab.appbot.ui.SessionUi
-import kr.kivilab.appbot.ui.SettingsScreen
+import kr.kivilab.appbot.ui.UpdateCard
+import kr.kivilab.appbot.ui.settingsItems
 import kr.kivilab.appbot.ui.TokenUi
 import kr.kivilab.appbot.ui.theme.AppBotTheme
 import java.util.concurrent.TimeUnit
 
 class MainActivity : ComponentActivity() {
 
-    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, SETTINGS, AI_NOTIFICATIONS }
+    /** Home's 고급 설정 section: collapsed by default, kept open across the AI-notifications round trip. */
+    private var homeAdvancedOpen by mutableStateOf(false)
+    private enum class Screen { PLAY_DISCLOSURE, CONSENT, HOME, AI_NOTIFICATIONS, DICTATION_RECORDS }
 
     companion object {
+        /** True while MainActivity is the top resumed activity; app_focus polls it to prove AppBot really came to the front. */
+        @Volatile var topResumed = false
         private const val KEY_DISCLOSURE_SHOWN = "disclosure_shown"
         private const val KEY_PLAY_DISCLOSURE_ACCEPTED = "play_disclosure_accepted"
         private const val KEY_NOTIF_REQUESTED = "notif_permission_requested"
@@ -62,12 +69,15 @@ class MainActivity : ComponentActivity() {
     // stays as direct and readable as the View-based version it replaces -- just writing these
     // fields is what drives recomposition, no separate ViewModel needed for an app this small.
     private var screen by mutableStateOf(Screen.HOME)
+    private val notificationDraft = AiNotificationDraft()
+    private var homeTextVisible by mutableStateOf(false)
     private var a11yEnabled by mutableStateOf(false)
     private var batteryExempt by mutableStateOf(false)
     private var notifGranted by mutableStateOf(false)
     private var installUnknownApps by mutableStateOf(false)
     private var overlayGranted by mutableStateOf(false)
     private var mcpRunning by mutableStateOf(false)
+    private var unpairedActivity by mutableStateOf(UnpairedToolPresence.Snapshot())
     private var deviceBridgeEnabled by mutableStateOf(false)
     private var deviceBridgeState by mutableStateOf("OFF")
     private var deviceBridgeId by mutableStateOf("")
@@ -80,7 +90,7 @@ class MainActivity : ComponentActivity() {
     private var updateInstallPhase by mutableStateOf(UpdateManager.InstallPhase.IDLE)
     private var updateDownloadPercent by mutableStateOf(0)
     private var mcpInstallEnabled by mutableStateOf(false)
-    private var tokens by mutableStateOf<List<ClientSessions.TokenEntry>>(emptyList())
+    private var tokens by mutableStateOf<List<ClientRegistry.TokenEntry>>(emptyList())
     private var sessions by mutableStateOf<List<SessionUi>>(emptyList())
     private var eyeOverlayRunning by mutableStateOf(false)
     private var skipAdEnabled by mutableStateOf(false)
@@ -141,50 +151,66 @@ class MainActivity : ComponentActivity() {
                             onEyeOverlayToggle = ::onEyeOverlayToggle,
                             checklistRows = buildChecklistRows(),
                             connectedAis = connectedAiNames(),
+                            unpairedCount = unpairedActivity.count,
+                            unpairedLatestAgeSeconds = unpairedActivity.latestAgeSeconds,
                             versionName = DeviceChecks.appVersionName(this@MainActivity),
                             updateLatestVersionName = updateLatestVersionName,
                             updateLastError = updateLastError,
                             onReviewConsent = { screen = Screen.CONSENT },
-                            onOpenSettings = { screen = Screen.SETTINGS },
-                        ) }
-                        Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(onBack = { screen = Screen.SETTINGS })
-                        Screen.SETTINGS -> SettingsScreen(
-                            onBack = { screen = Screen.HOME },
-                            onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },
-                            chatGptPairingCode = chatGptPairingCode,
-                            chatGptPairingSeconds = chatGptPairingSeconds,
-                            onGenerateChatGptCode = ::generateChatGptCode,
-                            onRevokeChatGpt = ::revokeChatGpt,
-                            deviceBridgeEnabled = deviceBridgeEnabled,
-                            deviceBridgeState = deviceBridgeState,
-                            deviceBridgeId = deviceBridgeId,
-                            deviceBridgeError = deviceBridgeError,
-                            onDeviceBridgeToggle = ::onDeviceBridgeToggle,
-                            onCopyDeviceBridgeKey = ::copyDeviceBridgeKey,
-                            endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
-                            eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
-                            tokens = tokens.map { TokenUi(it.token, it.name) },
-                            onCopyToken = ::copyToken,
-                            onAddToken = ::addToken,
-                            onRevokeToken = ::revokeToken,
-                            onRotateToken = ::rotateToken,
-                            sessions = sessions,
-                            skipAdEnabled = skipAdEnabled,
-                            skipAdPressCount = skipAdPressCount,
-                            onSkipAdToggle = ::onSkipAdToggle,
-                            installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),
-                            latestVersionCode = updateLatestVersionCode,
-                            updateInstallPhase = updateInstallPhase,
-                            updateDownloadPercent = updateDownloadPercent,
-                            updateErrorText = updateLastError,
-                            onInstallUpdate = ::onInstallUpdate,
-                            onRecheckUpdate = ::onRecheckUpdate,
-                            mcpInstallEnabled = mcpInstallEnabled,
-                            onMcpInstallChanged = { enabled ->
-                                UpdateManager.setMcpInstallEnabled(this@MainActivity, enabled)
-                                refreshAll()
+                            advancedOpen = homeAdvancedOpen,
+                            onAdvancedOpenChange = { homeAdvancedOpen = it },
+                            homeTextVisible = homeTextVisible,
+                            notificationDraft = notificationDraft,
+                            onOpenDictation = { screen = Screen.DICTATION_RECORDS },
+                            updateCard = {
+                                UpdateCard(
+                                    installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),
+                                    latestVersionCode = updateLatestVersionCode,
+                                    installPhase = updateInstallPhase,
+                                    downloadPercent = updateDownloadPercent,
+                                    errorText = updateLastError,
+                                    onInstall = ::onInstallUpdate,
+                                    onRecheck = ::onRecheckUpdate,
+                                    mcpInstallEnabled = mcpInstallEnabled,
+                                    onMcpInstallChanged = { enabled ->
+                                        UpdateManager.setMcpInstallEnabled(this@MainActivity, enabled)
+                                        refreshAll()
+                                    },
+                                )
                             },
-                        )
+                            settingsContent = {
+                                settingsItems(
+                                    onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },
+                                    chatGptPairingCode = chatGptPairingCode,
+                                    chatGptPairingSeconds = chatGptPairingSeconds,
+                                    onGenerateChatGptCode = ::generateChatGptCode,
+                                    onRevokeChatGpt = ::revokeChatGpt,
+                                    deviceBridgeEnabled = deviceBridgeEnabled,
+                                    deviceBridgeState = deviceBridgeState,
+                                    deviceBridgeId = deviceBridgeId,
+                                    deviceBridgeError = deviceBridgeError,
+                                    onDeviceBridgeToggle = ::onDeviceBridgeToggle,
+                                    onCopyDeviceBridgeKey = ::copyDeviceBridgeKey,
+                                    endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
+                                    eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
+                                    tokens = tokens.map { TokenUi(it.token, it.name) },
+                                    onCopyToken = ::copyToken,
+                                    onAddToken = ::addToken,
+                                    onRevokeToken = ::revokeToken,
+                                    onRotateToken = ::rotateToken,
+                                    sessions = sessions,
+                                    skipAdEnabled = skipAdEnabled,
+                                    skipAdPressCount = skipAdPressCount,
+                                    onSkipAdToggle = ::onSkipAdToggle,
+                                )
+                            },
+                        ) }
+                        Screen.AI_NOTIFICATIONS -> AiNotificationsScreen(notificationDraft, homeTextVisible, onBack = {
+                            notificationDraft.text = ""
+                            notificationDraft.peerId = null
+                            screen = Screen.HOME
+                        })
+                        Screen.DICTATION_RECORDS -> DictationRecordsScreen(homeTextVisible, notificationDraft, onBack = { screen = Screen.HOME })
                     }
                 }
             }
@@ -193,6 +219,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        topResumed = true
+        homeTextVisible = true
         AppReplacedReceiver.clearRelaunchPending(this)
         // The update button opens Settings' "install unknown apps" screen when that permission is
         // missing (see onInstallUpdate); refreshAll() below re-reads the real permission state, so
@@ -208,6 +236,7 @@ class MainActivity : ComponentActivity() {
     // Android 10+ also reports focus changes between visible split-screen / DeX activities.
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
+        topResumed = isTopResumedActivity
         if (!isTopResumedActivity) BrowserController.appLostFocus(this)
     }
 
@@ -219,6 +248,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        topResumed = false
+        homeTextVisible = false
         ticking = false
         mainHandler.removeCallbacksAndMessages(null)
     }
@@ -298,6 +329,7 @@ class MainActivity : ComponentActivity() {
         installUnknownApps = DeviceChecks.canInstallUnknownApps(this)
         overlayGranted = Settings.canDrawOverlays(this)
         mcpRunning = McpServer.instance?.running == true
+        unpairedActivity = if (mcpRunning) ChatGptOAuth.unpairedActivity() else UnpairedToolPresence.Snapshot()
         deviceBridgeEnabled = DeviceBridge.ownerEnabled(this)
         deviceBridgeState = DeviceBridge.state
         deviceBridgeError = DeviceBridge.lastError
@@ -473,16 +505,29 @@ class MainActivity : ComponentActivity() {
 
     private fun openAccessibilityDetailsSettings() {
         if (playDisclosurePending()) { screen = Screen.PLAY_DISCLOSURE; return } // never open the settings intent before the disclosure was agreed
-        val cn = ComponentName(this, AppBotA11yService::class.java)
-        try {
-            val intent = Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
-                .putExtra(Intent.EXTRA_COMPONENT_NAME, cn.flattenToString())
-            startActivity(intent)
-            return
-        } catch (_: Exception) {
-            // fall through to the generic list below
+        val key = ComponentName(this, AppBotA11yService::class.java).flattenToString()
+        // Owner 2026-12-17: the settings button must land on AppBot's own row. Rung 1 is the
+        // details screen with the toggle; rung 2 is the list with AppBot's row highlighted
+        // (:settings:fragment_args_key, honoured by AOSP and Samsung Settings); rung 3 the plain list.
+        val highlight = Bundle().apply { putString(":settings:fragment_args_key", key) }
+        val rungs = listOf(
+            Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+                .putExtra(Intent.EXTRA_COMPONENT_NAME, key),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                .putExtra(":settings:fragment_args_key", key)
+                .putExtra(":settings:show_fragment_args", highlight),
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+        )
+        for ((index, intent) in rungs.withIndex()) {
+            try {
+                startActivity(intent)
+                // which rung opened (1 = AppBot's own details page, 2 = the list with AppBot highlighted, 3 = the plain list): one line, no personal data
+                android.util.Log.i("AppBot", "accessibility settings opened via rung ${index + 1} of ${rungs.size}")
+                return
+            } catch (_: Exception) {
+                // try the next rung
+            }
         }
-        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     private fun buildChecklistRows(): List<ChecklistRowUi> = listOf(

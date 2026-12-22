@@ -121,22 +121,29 @@ jobs:
       - name: Size and cold start, main vs picked (same script as pr-core-qa; summary lines only)
         shell: pwsh
         run: |
-          ./head/.github/scripts/core-size-coldstart.ps1 -BaseDir out/base -HeadDir out/head *>&1 |
-            Where-Object { "$_" -match '^(PASS|FAIL|== |\||size|cold|main|head|base|bytes)' } | ForEach-Object { Write-Host $_ }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # The QA script runs in its own pwsh so $LASTEXITCODE is THE SCRIPT's exit code: a script that ends normally never resets
+          # it, so after an in-process run a stale non-zero code from an inner native call failed a green QA (warm pool 8/8, then exit 1).
+          $o = & pwsh -NoProfile -File ./head/.github/scripts/core-size-coldstart.ps1 -BaseDir out/base -HeadDir out/head 2>&1
+          $rc = $LASTEXITCODE
+          $o | Where-Object { "$_" -match '^(PASS|FAIL|== |\||size|cold|main|head|base|bytes)' } | ForEach-Object { Write-Host $_ }
+          if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: Hot-swap QA cases 3-5 (eye logs filtered, pass/fail lines only)
         shell: pwsh
         run: |
-          ./head/.github/scripts/eye-hotswap-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/base/wkappbot-core.exe).Path *>&1 |
-            Where-Object { "$_" -match '^(PASS|FAIL|== )' } | ForEach-Object { Write-Host $_ }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $headDir = (Resolve-Path out/head).Path; $otherCore = (Resolve-Path out/base/wkappbot-core.exe).Path
+          $o = & pwsh -NoProfile -File ./head/.github/scripts/eye-hotswap-qa.ps1 -HeadDir $headDir -OtherCore $otherCore 2>&1
+          $rc = $LASTEXITCODE
+          $o | Where-Object { "$_" -match '^(PASS|FAIL|== )' } | ForEach-Object { Write-Host $_ }
+          if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: Warm core pool QA (E3; runs only when the checked-out ref has the script)
         if: ${{ !cancelled() && hashFiles('head/.github/scripts/warm-pool-qa.ps1') != '' }}
         shell: pwsh
         run: |
-          ./head/.github/scripts/warm-pool-qa.ps1 -HeadDir (Resolve-Path out/head).Path -OtherCore (Resolve-Path out/base/wkappbot-core.exe).Path *>&1 |
-            Where-Object { "$_" -match '^(PASS|FAIL|WARM POOL|TIMING|hand-off)' } | ForEach-Object { Write-Host $_ }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $headDir = (Resolve-Path out/head).Path; $otherCore = (Resolve-Path out/base/wkappbot-core.exe).Path
+          $o = & pwsh -NoProfile -File ./head/.github/scripts/warm-pool-qa.ps1 -HeadDir $headDir -OtherCore $otherCore 2>&1
+          $rc = $LASTEXITCODE
+          $o | Where-Object { "$_" -match '^(PASS|FAIL|WARM POOL|TIMING|hand-off)' } | ForEach-Object { Write-Host $_ }
+          if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: In-process rg / git vs native (E4; runs only when the checked-out ref has the script)
         if: ${{ !cancelled() && hashFiles('head/.github/scripts/inproc-bench.ps1') != '' }}
         shell: pwsh
@@ -151,9 +158,11 @@ jobs:
           dotnet publish sdk/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release -p:SkipDeployLauncher=true -o out/launcher *> build-launcher.log
           if ($LASTEXITCODE -ne 0) { Write-Host 'BUILD launcher: FAIL'; exit 1 }
           Write-Host 'BUILD launcher: PASS'
-          ./head/.github/scripts/launcher-timing.ps1 -Launcher (Resolve-Path out/launcher/wkappbot.exe).Path -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Runs 10 -Label after *>&1 |
-            Where-Object { "$_" -match '^(PASS|FAIL|RESULT|TIMING|\||==|eye|launcher|label)' } | ForEach-Object { Write-Host $_ }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $launcher = (Resolve-Path out/launcher/wkappbot.exe).Path; $coreExe = (Resolve-Path out/head/wkappbot-core.exe).Path
+          $o = & pwsh -NoProfile -File ./head/.github/scripts/launcher-timing.ps1 -Launcher $launcher -Core $coreExe -Runs 10 -Label after 2>&1
+          $rc = $LASTEXITCODE
+          $o | Where-Object { "$_" -match '^(PASS|FAIL|RESULT|TIMING|\||==|eye|launcher|label)' } | ForEach-Object { Write-Host $_ }
+          if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: CJK font for Edge (Korean glyphs must not be tofu)
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -168,9 +177,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |
-          ./head/.github/scripts/a11y-inspect-html-qa.ps1 -Core (Resolve-Path out/head/wkappbot-core.exe).Path -Out html-qa *>&1 |
-            Where-Object { "$_" -match '^(PASS|FAIL|== |bytes:|label 7 computed style)' } | ForEach-Object { Write-Host $_ }
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $coreExe = (Resolve-Path out/head/wkappbot-core.exe).Path
+          $o = & pwsh -NoProfile -File ./head/.github/scripts/a11y-inspect-html-qa.ps1 -Core $coreExe -Out html-qa 2>&1
+          $rc = $LASTEXITCODE
+          $o | Where-Object { "$_" -match '^(PASS|FAIL|== |bytes:|label 7 computed style)' } | ForEach-Object { Write-Host $_ }
+          if ($rc -ne 0) { Write-Host "script exit code $rc"; exit 1 }
       - name: phone selftest (fake phone MCP, WPF render)
         if: ${{ !cancelled() }}
         shell: pwsh

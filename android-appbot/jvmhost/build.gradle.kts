@@ -1,0 +1,25 @@
+// A plain-JVM host of the phone's MCP gate: the SAME McpActionGate / McpSessionIds / McpGateStage sources the app compiles, behind HTTP 127.0.0.1 /mcp,
+// so CI proves the on-load and intent locks (and the item 13 replay) in a fast job BEFORE the emulator job. No Android plugin, no Android types.
+plugins {
+    id("org.jetbrains.kotlin.jvm")
+    application
+}
+
+dependencies {
+    implementation("org.json:json:20240303")
+}
+
+// Shared source set: copy exactly these app files (they must stay free of Android imports) and compile them here.
+val sharedFromApp = listOf("McpActionGate.kt", "McpSessionIds.kt", "McpGateStage.kt", "AiPairing.kt", "ClientRegistry.kt", "HarnessVerdict.kt",
+    "McpSessionRecorder.kt", "SessionLog.kt", "SessionExport.kt", "SessionPull.kt", "AiNotificationCore.kt", "AiMailbox.kt", "AiWake.kt", "LocalAiTools.kt",
+    "OutputBudget.kt", "ParityTable.kt", "BackgroundTasks.kt", "AgentDispatch.kt", "AgentCliNotices.kt", "CodeRouter.kt", "McpArgs.kt", "RequiredSkills.kt", "GateReceipts.kt", "McpBackend.kt", "McpDispatcher.kt")
+val sharedSources = tasks.register<Sync>("sharedAppSources") {
+    from("../app/src/main/java/kr/kivilab/appbot") { include(sharedFromApp) }
+    into(layout.buildDirectory.dir("shared-kotlin"))
+}
+kotlin.sourceSets.getByName("main").kotlin.srcDir(sharedSources)
+tasks.named("compileKotlin") { dependsOn(sharedSources) }
+
+application {
+    mainClass.set("kr.kivilab.appbot.jvmhost.HostMainKt")
+}

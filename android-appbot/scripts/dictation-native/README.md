@@ -1,0 +1,43 @@
+# Offline dictation in the existing direct AppBot app
+
+The package stays `kr.kivilab.appbot`. Capture controls, recent finalized
+sentences, and the existing app notice are in AppBot's Home and records
+screens. The existing IME shows the latest nine eligible sentences only;
+an owner must explicitly confirm or correct an exact revision before it
+becomes eligible. No auto-send, PCM files, or bundled speech model.
+
+## Build and QA (no second APK package)
+
+Build the pinned native engine with the project script and provide its
+stage directory and digest to **the normal** `:app:assembleRelease`.
+The native build needs Android NDK 30.0.16248370, CMake 3.31.6, Ninja
+1.11.1 and GNU tooling. Local build without a signing key is QA only.
+Use the existing AppBot signing key and monotonic version in the
+approved direct release pipeline; never substitute a debug key.
+
+```sh
+sha=$(bash scripts/dictation-native/build-direct-arm64.sh "$ANDROID_NDK_HOME" "$stage")
+gradle :app:assembleRelease :app:processPlayMainManifest \
+  "-PwkOfflineDictationJniDir=$stage" "-PwkOfflineDictationJniSha256=$sha"
+bash scripts/dictation-native/check-direct-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk \
+  "$ANDROID_HOME/build-tools/34.0.0" "$sha"
+```
+
+Add `--signed` to the audit for a signed release. The direct feature
+adds the microphone permissions and engine only to `release` when
+its exact stage is supplied. Standard debug fixtures and Play keep
+capture disabled. The Android ABI gate limits capture to devices
+supporting the supplied ARM64 library. The browser, portal, app updater,
+and existing package stay unchanged.
+
+Before publication, use the official signing pipeline and verify on
+Fold5 that the approved upgrade keeps old AppBot data, owner-selected
+capture survives a switch to Notes, old IME buttons can't insert into
+a different input field, and the visible microphone Stop works.
+The first use requires importing the two verified model files into
+the actual AppBot package and Android’s standard permission. Allowing
+the permission alone must not start listening.
+
+The existing signed release job enables this stage only when the owner-approved
+repository setting `WK_ANDROID_OFFLINE_DICTATION` is true. Leave it off until
+the integrated build passes device QA and review.

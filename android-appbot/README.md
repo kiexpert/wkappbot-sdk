@@ -73,6 +73,11 @@ optimization exemption, (Android 13+) the notification permission, and "install 
 (needed for the auto-update below to actually offer an install). A row's button disappears once
 that gate reads done.
 
+There is one screen only. The update card sits on Home itself; the technical detail (endpoint and port,
+core version, ChatGPT pairing, the fixed Cloudflare bridge, tokens, connected clients, the automations
+and the AI-notification settings) is under the collapsed **고급 설정** row on Home, which expands inline
+below the row and stays open when you come back from the AI-notification screen.
+
 ## Connect a model
 
 1. Install the APK, open WKAppBot, acknowledge the Consent screen, then toggle the **손쉬운 사용
@@ -261,8 +266,10 @@ harness; the in-app action is initiated by the device owner. No website or
 other messaging app is opened. The pairing ID survives a restart and named-key rotation. Use a distinct
 owner-approved pairing for each AI. Newly approved OAuth connections also have
 a separate ID per approval and preserve it on token refresh. An existing OAuth
-connection approved before this feature can still use the existing tools, but
-needs to pair again to opt into AI notifications. On gateways that expose only
+connection approved before this feature is paired automatically at its first use
+(the OAuth consent is the approval, recorded as `approvedBy: oauth-consent`), and every
+MCP session of a paired AI is registered at `initialize` as its own recipient and
+receives queued messages as an `inbox` on its next tool result. On gateways that expose only
 `wkappbot_cli`, call it with an argv array: `["ai","list"]`,
 `["ai","send","PAIRING_ID","Message","REQUEST_ID"]`, or use
 `recv [TIMEOUT_MS] [NAME]`, `ack MESSAGE_ID [NAME]`, and `status MESSAGE_ID`
@@ -478,3 +485,30 @@ The app records which app called each MCP tool and keeps the conversation that p
 ## Real-phone suite
 
 `android-appbot/scripts/phone-suite.sh` runs the read-only a11y cases against a REAL phone's AppBot MCP endpoint (`APPBOT_URL`, `APPBOT_TOKEN` from the environment of whoever runs it; no secret lives in the repo and none in Actions) and prints one PASS/FAIL/SLOW line with the latency per case, then `RESULT n/m`. With `SKIP_AD_WAIT=<seconds>` it also waits for a REAL YouTube ad to be skipped (play a video with ads first; it reports the press-count change from `/health`). It only reads the screen and scrolls once; it never types, taps or launches anything. Without the two variables it prints SKIP and exits 0 (so the generic script self-test passes).
+
+## Debug-only GitHub endpoint override (CI fake device flow)
+
+A release or Play build always talks to `github.com` / `api.github.com`. A *debuggable* build reads one optional file, `files/github-base`
+(for example `http://127.0.0.1:8099`), and sends the owner device flow and the installation/repository reads there instead, so CI can run a
+fake GitHub through `adb reverse`. Only a bare `http://127.0.0.1:<port>` or `http://localhost:<port>` origin is accepted; anything else, and
+every non-debuggable build, falls back to GitHub. `GitHubEndpointsTest` proves the release rule and runs the whole device flow against a fake
+server over real HTTP; its stdout is shown in the CI log.
+
+## JVM host gate proof (runs before the emulator job)
+
+`android-appbot/jvmhost` is a plain-JVM module that compiles the app's own `McpActionGate`, `McpSessionIds` and `McpGateStage` sources (copied from
+`app/src/main/java`, so they must stay free of Android imports) and serves them over HTTP `127.0.0.1 /mcp` (bearer auth, server-minted `Mcp-Session-Id`,
+Android-only verbs answered from a fixture tree). The `jvm-host-gate` CI job runs `scripts/gate-proof.py` against it, the same script the emulator job runs
+against the phone: the on-load and intent locks, then the six-call replay (`RESULT 6/6 replay`). The emulator job needs it, so a gate regression fails in
+about a minute instead of after the emulator boots.
+
+## a11y_ocr (read the pixels of a window with no nodes)
+
+`a11y_ocr {lang: korean|latin, displayId, windowId}` captures the screen (or one window) and reads its text with the bundled ML Kit models, on the phone and offline (Android 11+): the screenshot is never sent and nothing is stored, but the recognised text is returned to the calling client, which may be a remote AI through the gateway. It returns `lines` (`text`, the screen centre `x`,`y` to pass to `a11y_tap`, and the `box`) in reading order, and a `via` field naming the recogniser: the text came from pixels by a model, so treat it as less exact than a node's text. `korean` (default) reads Korean and Latin. An image with no text answers `reason: no_text_found`. The empty-read reasons below name this tool. The emulator job proves it on the pixels-only debug fixture.
+
+## Empty reads say why
+
+`a11y_snapshot`, `a11y_tree` and `a11y_inspect` used to return an empty list for a window that draws its own pixels (a game, a video, a canvas), which looked like a
+broken tool. They now add `reason` (`<code>: <what it means and what to do>`): `no_child_nodes` (the window exposes no nodes below its root), `no_visible_nodes` (nodes
+exist but none is visible to the user) or `no_labelled_nodes` (visible nodes, none with text, a description or an action). The emulator job proves it on a debug
+fixture window that draws pixels only (`DebugCanvasFixtureActivity`).

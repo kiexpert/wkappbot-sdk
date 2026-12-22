@@ -265,11 +265,14 @@ class AppBotA11yService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 30 || !YoutubeSkipAd.isEnabled(this)) return
         val snapshot = windowsOnAllDisplays
         var visibleTargetWindow = false
+        val seen = StringBuilder() // diagnostic for the route note: what the service could see on each secondary display
+        seen.append(" displays=").append((0 until snapshot.size()).map { snapshot.keyAt(it) })
         for (i in 0 until snapshot.size()) {
             if (!YoutubeSecondarySkipPolicy.isSecondary(snapshot.keyAt(i))) continue
+            seen.append(" d").append(snapshot.keyAt(i)).append(':').append(snapshot.valueAt(i).size).append("w")
             for (window in snapshot.valueAt(i)) {
                 if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-                val root = window.root ?: continue
+                val root = window.root ?: run { seen.append("(noroot)"); null } ?: continue
                 val pkg = root.packageName?.toString() ?: continue
                 if (root.windowId != window.id || !YoutubeSkipAd.targetPackageMatches(this, pkg)) continue
                 visibleTargetWindow = true
@@ -277,7 +280,7 @@ class AppBotA11yService : AccessibilityService() {
                 YoutubeSkipAd.maybeSkip(this, this, pkg, window.id)
             }
         }
-        if (!visibleTargetWindow) YoutubeSkipAd.noteFixtureRoute(this, packageName, "secondary_no_exposed_target_window")
+        if (!visibleTargetWindow) YoutubeSkipAd.noteFixtureRoute(this, packageName, "secondary_no_exposed_target_window" + seen)
     }
 
     /** Automatic presses are bound to the exact window, never a coordinate or a focused fallback. */
@@ -317,6 +320,9 @@ class AppBotA11yService : AccessibilityService() {
         if (skipPressGuard.recentlyPressed(control, SystemClock.elapsedRealtime())) return stopped("already_pressed")
         // Check again immediately before pressing; losing identity/visibility fails closed.
         if (!control.refresh() || !actionable(control)) return stopped("target_changed")
+        // On a REAL external display the framework activates the window an accessibility action lands in, so the input focus moves to that
+        // display (measured on CI runs 50506833775 / 50511575095 / 50514134667: ACTION_CLICK and a display-addressed tap gesture both do; an
+        // ACCESSIBILITY_FOCUS restore does not bring it back). On the phone screen the press never moves focus. One code path: ACTION_CLICK.
         if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
         skipPressGuard.notePressed(control, SystemClock.elapsedRealtime())
         YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")

@@ -30,6 +30,7 @@ object ChatGptOAuth {
     private const val REFRESH_NEVER = Long.MAX_VALUE
     private const val MAX_LIVE_ACCESS = 4
     private val random = SecureRandom()
+    private val unpairedPresence = UnpairedToolPresence(android.os.SystemClock::elapsedRealtime)
     private fun now() = System.currentTimeMillis()
 
     /** Adds one access token to an entry, keeping the newest [MAX_LIVE_ACCESS] unexpired ones (a retry never invalidates the previous answer). */
@@ -44,6 +45,8 @@ object ChatGptOAuth {
         entry.remove("access_hash"); entry.remove("access_expires")
         return entry
     }
+    /** One phone-side consent per connection (see OAuthApproval). */
+    internal val approval = OAuthApproval()
     private var pairing: String? = null
     private var pairingExpires = 0L
     private var attempts = 0
@@ -103,6 +106,7 @@ object ChatGptOAuth {
         attempts = 0
         val existing = arr(ctx, TOKENS)
         if (!prefs(ctx).edit().clear().commit()) return
+        unpairedPresence.clear()
         for (i in 0 until existing.length()) {
             existing.optJSONObject(i)?.optString("pairing_id")?.let(AiNotificationTools.mailbox::revoke)
         }
@@ -138,6 +142,20 @@ object ChatGptOAuth {
         return null
     }
 
+    /** Mint the one-time authorization code for an approved request and answer with the redirect (302 + Location). */
+    private fun issueCode(ctx: Context, p: Map<String, String>, base: String): Reply {
+        val code = hex(32)
+        val codes = live(ctx, CODES)
+        codes.put(JSONObject().put("hash", hash(code)).put("client_id", p["client_id"])
+            .put("redirect_uri", p["redirect_uri"]).put("challenge", p["code_challenge"])
+            .put("pairing_id", AiPairing.newId())
+            .put("resource", p["resource"]).put("expires", System.currentTimeMillis() + 120000L))
+        put(ctx, CODES, codes)
+        val redirect = p["redirect_uri"]!! + "?code=" + enc(code) +
+            (p["state"]?.let { "&state=" + enc(it) } ?: "") + "&iss=" + enc(base)
+        return Reply(302, "", headers = mapOf("Location" to redirect, "Cache-Control" to "no-store"))
+    }
+
     @Synchronized fun route(ctx: Context, method: String, path: String,
                             query: String, body: String, base: String): Reply? {
         if (method == "GET" && path in setOf("/.well-known/oauth-protected-resource",
@@ -168,7 +186,8 @@ object ChatGptOAuth {
             val all = arr(ctx, CLIENTS)
             if (all.length() >= 20) return error(429, "registration_limit")
             val id = "appbot_" + hex(16)
-            all.put(JSONObject().put("client_id", id).put("redirect_uris", uris))
+            all.put(JSONObject().put("client_id", id).put("redirect_uris", uris)
+                .put("client_name", d.optString("client_name").filter { !it.isISOControl() }.trim().take(40)))
             put(ctx, CLIENTS, all)
             return Reply(201, JSONObject().put("client_id", id).put("redirect_uris", uris)
                 .put("client_id_issued_at", System.currentTimeMillis() / 1000)
@@ -187,28 +206,40 @@ object ChatGptOAuth {
                 val inputs = p.filterKeys { it in names }.entries.joinToString("\n") {
                     "<input type=\"hidden\" name=\"" + escape(it.key) + "\" value=\"" + escape(it.value) + "\">"
                 }
+                val regd = client(ctx, p["client_id"].orEmpty())
+                val host = Regex("^https://([^/]+)").find(p["redirect_uri"].orEmpty())?.groupValues?.get(1).orEmpty()
+                val pend = approval.request(p.filterKeys { it in names }, regd?.optString("client_name").orEmpty(), host)
+                if (pend != null) ConsentLauncher.show(ctx, pend.id)
+                val waiting = if (pend != null) """<p id="s">Waiting for approval on your phone&hellip; tap <b>Allow</b> on the WKAppBot card.</p>
+<script>const id="${pend.id}";(function poll(){fetch("/authorize/status?id="+id,{cache:"no-store"}).then(r=>r.json()).then(j=>{
+if(j.state==="approved"&&j.redirect){location.href=j.redirect}else if(j.state==="pending"){setTimeout(poll,1000)}
+else{document.getElementById("s").textContent="This request was "+j.state+". Start the connection again."}}).catch(()=>setTimeout(poll,2000))})()</script>"""
+                    else "<p>Another connection request is waiting on the phone. Try again in two minutes.</p>"
                 return Reply(200, """<!doctype html><html><head><meta charset="utf-8">
-<title>WKAppBot ChatGPT connection</title></head><body>
-<h2>Approve ChatGPT access to this phone</h2>
-<p>On your phone open WKAppBot Settings, generate a ChatGPT pairing code and enter it here.
-This connection allows screen reading, taps and text input. Only approve your own request.</p>
+<title>WKAppBot connection</title></head><body>
+<h2>Connect to this phone</h2>""" + waiting + """
+<details><summary>Use a pairing code instead</summary>
 <form method="post" action="/authorize">""" + inputs + """
-<label>One-time approval code <input name="owner_code" autocomplete="off" required maxlength="24"></label>
-<button type="submit">Approve</button></form></body></html>""",
+<label>One-time approval code <input name="owner_code" autocomplete="off" maxlength="24"></label>
+<button type="submit">Approve</button></form></details></body></html>""",
                     "text/html; charset=utf-8", mapOf("Cache-Control" to "no-store",
-                    "Content-Security-Policy" to "default-src 'none'; form-action 'self'; frame-ancestors 'none'"))
+                    "Content-Security-Policy" to "default-src 'none'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'"))
             }
             if (!consumePairing(p["owner_code"].orEmpty())) return error(403, "owner_approval_required")
-            val code = hex(32)
-            val codes = live(ctx, CODES)
-            codes.put(JSONObject().put("hash", hash(code)).put("client_id", p["client_id"])
-                .put("redirect_uri", p["redirect_uri"]).put("challenge", p["code_challenge"])
-                .put("pairing_id", AiPairing.newId())
-                .put("resource", p["resource"]).put("expires", System.currentTimeMillis() + 120000L))
-            put(ctx, CODES, codes)
-            val redirect = p["redirect_uri"]!! + "?code=" + enc(code) +
-                (p["state"]?.let { "&state=" + enc(it) } ?: "") + "&iss=" + enc(base)
-            return Reply(302, "", headers = mapOf("Location" to redirect, "Cache-Control" to "no-store"))
+            approval.cancelPending() // approved by code: no consent card may stay in front of the owner
+            ConsentLauncher.clear(ctx)
+            return issueCode(ctx, p, base)
+        }
+        if (method == "GET" && path == "/authorize/status") {
+            val id = form(query)["id"].orEmpty()
+            val st = approval.state(id)
+            if (st == OAuthApproval.State.APPROVED) {
+                val pend = approval.consume(id) ?: return Reply(200, JSONObject().put("state", "approved").toString(), "application/json", mapOf("Cache-Control" to "no-store"))
+                val r = issueCode(ctx, pend.params, base)
+                return Reply(200, JSONObject().put("state", "approved").put("redirect", r.headers["Location"].orEmpty()).toString(),
+                    "application/json", mapOf("Cache-Control" to "no-store"))
+            }
+            return Reply(200, JSONObject().put("state", st.name.lowercase()).toString(), "application/json", mapOf("Cache-Control" to "no-store"))
         }
         if (method == "POST" && path == "/token") {
             val p = try { form(body) } catch (_: Exception) { return error(400, "invalid_request") }
@@ -280,11 +311,54 @@ This connection allows screen reading, taps and text input. Only approve your ow
     @Synchronized fun isAccessValid(ctx: Context, token: String, base: String): Boolean =
         accessEntry(ctx, token, base) != null
 
-    @Synchronized internal fun <T> withPairing(ctx: Context, token: String, base: String, block: (AiPairing) -> T): T? {
-        val entry = accessEntry(ctx, token, base) ?: return null
-        val pairingId = entry.optString("pairing_id").takeIf(AiPairing::validId) ?: return null
-        return block(AiPairing(pairingId, entry.optString("pairing_label").ifBlank { "연결된 AI" }))
+    @Synchronized internal fun <T> withPairing(ctx: Context, token: String, base: String, block: (AiPairing) -> T): T? =
+        observePairing(ctx, token, base, false, block)
+
+    /**
+     * A client the owner already granted tools to (valid access token, scope appbot:control, minted after the owner's OAuth consent)
+     * gets its pairing here, at its first use, so ai_recv and the inbox work with no second step. The OAuth consent IS the approval:
+     * recorded as approvedBy "oauth-consent" with the OAuth client name. A token that is not valid never gets one.
+     */
+    @Synchronized private fun adoptPairing(ctx: Context, token: String, base: String): JSONObject? {
+        if (!Regex("^[0-9a-f]{64}$").matches(token)) return null
+        val given = hash(token)
+        val tokens = live(ctx, TOKENS)
+        for (i in 0 until tokens.length()) {
+            val t = tokens.optJSONObject(i) ?: continue
+            if (!resourceAllowed(t.optString("resource"), base) || !holdsAccess(t, given)) continue
+            if (!OAuthAutoPair.adopt(t, client(ctx, t.optString("client_id"))?.optString("client_name"))) return t
+            put(ctx, TOKENS, tokens)
+            return t
+        }
+        return null
     }
+
+    private fun holdsAccess(t: JSONObject, given: String): Boolean {
+        if (t.optLong("access_expires") > now() && eq(given, t.optString("access_hash"))) return true
+        val list = t.optJSONArray("accesses") ?: return false
+        for (j in 0 until list.length()) {
+            val a = list.optJSONObject(j) ?: continue
+            if (a.optLong("exp") > now() && eq(given, a.optString("h"))) return true
+        }
+        return false
+    }
+
+    @Synchronized internal fun <T> observePairing(
+        ctx: Context, token: String, base: String, toolCall: Boolean, block: (AiPairing) -> T,
+    ): T? {
+        val entry = accessEntry(ctx, token, base)?.let { if (it.optString("pairing_id").let(AiPairing::validId)) it else adoptPairing(ctx, token, base) ?: it }
+            ?: return null
+        val pairingId = entry.optString("pairing_id").takeIf(AiPairing::validId)
+        if (toolCall) {
+            // Stable across MCP sessions and access refresh; never retain or return a bearer.
+            entry.optString("refresh_hash").takeIf { it.isNotBlank() }?.let {
+                unpairedPresence.record(hash("presence:$it"), pairingId != null)
+            }
+        }
+        return pairingId?.let { block(AiPairing(it, entry.optString("pairing_label").ifBlank { "연결된 AI" })) }
+    }
+
+    internal fun unpairedActivity() = unpairedPresence.snapshot()
 
     private fun accessEntry(ctx: Context, token: String, base: String): JSONObject? {
         if (!Regex("^[0-9a-f]{64}$").matches(token)) return null

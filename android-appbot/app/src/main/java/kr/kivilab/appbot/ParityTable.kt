@@ -14,9 +14,9 @@ object ParityTable {
 
     val ROWS: List<JSONObject> = listOf(
         row("a11y", "partial",
-            listOf("a11y_snapshot", "a11y_inspect", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "a11y_scroll_to", "a11y_wait",
+            listOf("a11y_snapshot", "a11y_inspect", "a11y_ocr", "a11y_tree", "a11y_find", "a11y_click", "a11y_type", "a11y_scroll", "a11y_scroll_to", "a11y_wait",
                 "a11y_windows", "a11y_window_tree", "a11y_tap", "a11y_long_press", "a11y_swipe", "global_action", "ime_type", "ime_key", "ime_action"),
-            "Every verb targets a package, windowId or displayId. Coordinate gestures (a11y_tap by x,y, a11y_swipe) need the accessibility service re-enabled once after an update that turned them on. Gaps: no OCR (take a11y_screenshot and read it client-side); no window move/resize/maximize (Android accessibility cannot move another app's window)."),
+            "Every verb targets a package, windowId or displayId. Coordinate gestures (a11y_tap by x,y, a11y_swipe) need the accessibility service re-enabled once after an update that turned them on. a11y_ocr reads the text of a window that draws its own pixels (on-device, offline); gaps: no window move/resize/maximize (Android accessibility cannot move another app's window)."),
         row("file", "partial", listOf("saf_grant", "saf_list", "saf_read", "saf_write", "saf_stat", "saf_revoke"),
             "Scoped storage: only folders the owner grants through the system picker (Documents, Download); text read is capped at 256 KiB; no grep, glob, edit or undo verbs."),
         row("skill", "partial", listOf("wkappbot_cli"),
@@ -30,8 +30,8 @@ object ParityTable {
         row("notification", "partial", listOf("perm_status", "perm_request", "global_action", "ai_list", "ai_send",
             "ai_recv", "ai_ack", "ai_status"),
             "Paired AI messages support delivery acknowledgments. Android notification permission can be checked and requested, and global_action opens the shade; reading other apps' notifications needs a NotificationListenerService the owner has not enabled."),
-        row("app launch", "full", listOf("app_list", "app_launch"),
-            "Launches an app by package or unique label and verifies its foreground window; only apps this uid may start."),
+        row("app launch", "full", listOf("app_list", "app_launch", "app_focus"),
+            "Launches an app by package or unique label and verifies its foreground window; only apps this uid may start. app_focus brings AppBot's own screen to the front and verifies it is the top resumed activity."),
         row("intent", "full", listOf("intent"),
             "Fires a generic intent (action, data URI, string extras); only intents Android lets this app start without a permission it lacks."),
         row("settings", "partial", listOf("app_launch", "intent", "perm_request", "open_portal"),

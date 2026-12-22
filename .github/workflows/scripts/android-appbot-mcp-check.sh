@@ -6,6 +6,9 @@
 # comment retriggers the same code on a fresh runner to tell an adb/emulator flake from a
 # regression, same as this file's own wait_for_settings_focus has done before (PR 748).
 set -eu
+# A bare assertion under set -e used to end the script with exit 1 and no message (run 50538882609, auto-update proof): name the command and line.
+set -E
+trap 'rc=$?; echo "FAIL: command failed (exit $rc) at line $LINENO: $BASH_COMMAND" >&2' ERR
 # Guard for the generic cross-repo Script Self-Test harness (script-selftest.yml /
 # script-selftest-artifact.yml), which runs every changed *.sh file standalone on a plain Windows
 # runner to self-test it -- this script instead needs the emulator-runner job's adb and the
@@ -152,16 +155,103 @@ tap_scroll_required() {
   exit 1
 }
 scroll_home_top() { for _ in 1 2 3 4 5 6; do adb shell input swipe 540 600 540 1800 200; done; sleep 1; }
+# The old Settings screen is now Home's "고급 설정" section (owner 2026-12-18: one screen only). The toggle's own text says the state: "접기" = expanded.
+advanced_state() {
+  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml   # a failed dump must not leave the previous screen to be read again
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || { echo none; return; }
+  python3 - <<'PY'
+import xml.etree.ElementTree as ET
+# open_visible / closed: the row is on screen (its own text says which). open_hidden: the row is scrolled off but expanded-only controls are on
+# screen (service switches, AI notifications, token controls). none: neither, so the list is somewhere else.
+EXPANDED_ONLY = {"home_a11y_switch", "home_mcp_switch", "home_eye_overlay_switch", "settings_ai_notifications_button", "settings_add_token_field",
+                 "settings_add_token_button", "settings_skip_ad_switch", "core_check_button", "device_bridge_card", "home_consent_review_button"}
+state = "none"
+try:
+    tree = ET.parse("ui.xml")
+    root = tree.getroot()
+    parents = {child: parent for parent in root.iter() for child in parent}
+    ids = {n.get("resource-id"): n for n in root.iter("node") if n.get("resource-id")}
+    t = ids.get("home_advanced_toggle")
+    if t is not None:
+        import re
+        # The current toggle is pinned in the app bar, outside the scroll list.
+        # Check clipping only against an ancestor, never against a sibling list.
+        def bounds(n):
+            return [int(x) for x in re.findall(r"-?\d+", n.get("bounds") or "")]
+        l, top, r, bottom = bounds(t)
+        cx, cy = (l + r) // 2, (top + bottom) // 2
+        clipped = r <= l or bottom <= top
+        parent = parents.get(t)
+        while parent is not None:
+            if parent.get("scrollable") == "true":
+                x0, y0, x1, y1 = bounds(parent)
+                clipped |= not (x0 <= cx < x1 and y0 + 10 <= cy < y1)
+            parent = parents.get(parent)
+        labels = " ".join(n.get("text") or "" for n in t.iter("node"))
+        base = "open_visible" if "접기" in labels or EXPANDED_ONLY & set(ids) else "closed"
+        state = base + ("_clipped" if clipped else "")
+    elif EXPANDED_ONLY & set(ids):
+        state = "open_hidden"
+except Exception:
+    pass
+print(state)
+PY
+}
+# Expand the section (no-op when already expanded); 1 when it cannot be reached.
+settings_open() {
+  local i st
+  for i in 1 2 3 4 5 6 7 8; do
+    st="$(advanced_state)"
+    echo "settings_open step $i: state=$st" >&2
+    case "$st" in
+      open_visible|open_clipped|open_hidden) return 0 ;;
+      closed_clipped) adb shell input swipe 540 900 540 1500 300; sleep 1 ;;   # bring the row out from under the header first
+      closed) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
+      *) if [ "$i" -le 4 ]; then adb shell input swipe 540 1700 540 700 300; else scroll_home_top; fi; sleep 1 ;;
+    esac
+  done
+  return 1
+}
+# Collapse the section again (the layout the rest of the script expects); 1 when it cannot be reached. The expanded list is long: scroll up until the row shows.
+settings_close() {
+  local i st
+  for i in $(seq 1 16); do
+    st="$(advanced_state)"
+    case "$st" in
+      closed|closed_clipped) return 0 ;;
+      open_visible) tap_by_resid "home_advanced_toggle" || true; sleep 1 ;;
+      *) adb shell input swipe 540 600 540 1800 200; sleep 1 ;;
+    esac
+  done
+  return 1
+}
+# Diagnostics for a failed expand: the toggle node as the dump shows it, and the windows on screen.
+settings_diag() {
+  python3 - <<'PY' >&2
+import xml.etree.ElementTree as ET
+try:
+    for n in ET.parse("ui.xml").iter("node"):
+        if (n.get("resource-id") or "") == "home_advanced_toggle":
+            print("DIAG toggle node:", n.attrib)
+except Exception as e:
+    print("DIAG no ui.xml:", e)
+PY
+  adb shell dumpsys window windows 2>/dev/null | tr -d '\r' | grep -E "Window #|mFrame|isOnScreen|touchable" | head -24 >&2 || true
+}
+settings_open_required() { settings_open || { echo "FAIL: could not expand Home's 고급 설정 section" >&2; cat ui.xml >&2 2>/dev/null; exit 1; }; }
+settings_close_required() { settings_close || { echo "FAIL: could not collapse Home's 고급 설정 section" >&2; exit 1; }; }
 # The Home screen keeps the service switches under a collapsed "Advanced" section: tap one of them,
 # opening Advanced first when the switch is not on screen, and closing it again so the layout the
 # rest of the script expects is restored.
 tap_home_switch() {
   if tap_by_resid "$1"; then return 0; fi
-  tap_scroll_required "home_advanced_toggle"
-  sleep 2
+  # State-aware (the old Settings screen is the same expandable section now): expand only when it is collapsed, collapse again afterwards.
+  settings_open_required
+  sleep 1
   tap_scroll_required "$1"
   sleep 1
-  tap_scroll_resid "home_advanced_toggle" || true
+  settings_close || true
   scroll_home_top
 }
 # dismiss_anr_and_relaunch is defined in android-appbot-anr-guard.sh (sourced above) -- moved
@@ -327,6 +417,24 @@ tap_home_switch "home_mcp_switch"
 sleep 5
 adb forward tcp:8765 tcp:8765
 URL=http://127.0.0.1:8765/mcp
+# Stateless QA calls below carry no MCP session: the debug-only bypass lets them through. The lock proof itself runs at the END of this script (no live action is run by it).
+adb shell "run-as $PKG touch files/gate-bypass"
+# NOTE: the multi-display steps below fail loudly (with dumpsys output) instead of skipping when the service cannot list a display.
+# Secondary display for the multi-display steps. Android's accessibility manager ignores TYPE_OVERLAY displays (what
+# overlay_display_devices makes: "Accessibility Display Listener: 1 valid display: 0" in dumpsys accessibility), so ask the emulator for a
+# real multi-display first (emulator console: multidisplay add), and keep the overlay only as the fallback when the console refuses.
+top_focus() { echo "top-focused-display[$1]=$(adb shell dumpsys window | grep -o 'mTopFocusedDisplayId=[0-9]*' | head -1)"; }
+add_secondary_display() { # width height dpi
+  if adb emu multidisplay add 1 "$1" "$2" "$3" 0 2>&1 | tee /dev/stderr | grep -qiE "^OK|ok$"; then
+    echo "secondary display: emulator multidisplay $1x$2/$3"; return 0
+  fi
+  echo "secondary display: emulator console refused multidisplay; falling back to overlay_display_devices"
+  adb shell settings put global overlay_display_devices "$1x$2/$3"
+}
+remove_secondary_display() {
+  adb emu multidisplay del 1 >/dev/null 2>&1 || true
+  adb shell settings delete global overlay_display_devices
+}
 mcp_tool() { curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"tools/call\",\"params\":{\"name\":\"$1\",\"arguments\":$2}}" "$URL" | python3 -c 'import json,sys; r=json.load(sys.stdin)["result"]; print(r["content"][0]["text"])'; }
 BODY='{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 
@@ -408,7 +516,7 @@ for tool in tools:
     a = tool.get("annotations") or {}
     for key in ("readOnlyHint", "destructiveHint", "openWorldHint"):
         assert type(a.get(key)) is bool, f"missing {key} for {tool[chr(110)+chr(97)+chr(109)+chr(101)]}"
-    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
+    assert a["readOnlyHint"] == (tool["name"] in ("a11y_tree","a11y_find","apk_update_status","app_settings_get","a11y_window_tree","a11y_windows","ime_status","kakao_rooms","kakao_read","kakao_files","saf_stat","a11y_snapshot","a11y_wait","a11y_screenshot","a11y_inspect","a11y_ocr","app_list","ai_list","ai_status") or tool["name"] in github_read), (tool["name"], a)
     if tool["name"].startswith("github_"):
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
@@ -447,7 +555,7 @@ PLIST_APK="$(find fixture -maxdepth 1 -name '*.apk' -type f -print -quit)"
 adb install -r "$PLIST_APK" >/dev/null
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global enable_freeform_support 1
-adb shell settings put global overlay_display_devices "1920x1080/320"
+add_secondary_display 1920 1080 320
 sleep 2
 PLIST_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
 import re,sys
@@ -508,7 +616,7 @@ r=json.load(sys.stdin)
 assert int(sys.argv[1]) not in r["displayIds"],r
 ' "$PLIST_DISPLAY"
   echo "::warning::Android Accessibility did not expose the synthetic overlay display; testing the same exact-tree contracts on primary. Secondary-display QA remains unverified."
-  adb shell settings delete global overlay_display_devices
+  remove_secondary_display
   adb shell am force-stop com.kakao.talk
   adb shell am start -W --display 0 -n com.kakao.talk/kr.kivilab.appbot.kakaofixture.FixtureActivity --es screen exact-tree
   PILOT_PROOF_DISPLAY=0
@@ -558,7 +666,7 @@ mcp_tool a11y_window_tree '{"packageName":"com.kakao.talk","displayId":0}' | pyt
 adb shell pm uninstall com.kakao.talk >/dev/null
 mcp_tool a11y_window_tree "$PILOT_TARGET" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["error"]=="window_not_available",x'
 echo "PASS: exact MCP trees disclose truncation and fail closed for a missing, wrong-display, or stale target"
-adb shell settings delete global overlay_display_devices
+remove_secondary_display
 adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
 sleep 2
 
@@ -652,7 +760,7 @@ echo "PASS: 401 without token, $EXPECTED_COUNT tools with token, /health ok and 
 # OAuth device-pairing end-to-end: generate the owner-only code via actual Compose UI,
 # exercise PKCE/DCR/token exchange/MCP and finally revoke via that same UI.
 # Never print the temporary code, OAuth access/refresh tokens or browser redirect code.
-tap_by_resid_required "home_settings_button"
+settings_open_required
 sleep 1
 # Settings shows the guarded version autonomously. Compare it with both read-only
 # MCP version paths using the existing emulator connection; never start a new service.
@@ -668,6 +776,8 @@ for n in ET.fromstring(sys.stdin.read()).iter("node"):
         break
 ')"
   [ -z "$UI_CORE_VERSION" ] || break
+  # The core card sits a few cards below the row on the expanded Home: scroll down a step per miss.
+  adb shell input swipe 540 1700 540 900 300
   sleep 1
 done
 [ -n "$UI_CORE_VERSION" ] || { echo "FAIL: Settings did not render the running core without a button"; exit 1; }
@@ -678,7 +788,7 @@ MCP_CLI_VERSION="$(mcp_tool wkappbot_cli '{"args":["version"]}')"
   echo "FAIL: Settings and authenticated MCP disagree about the running core"; exit 1;
 }
 echo "PASS: Settings, core_status, and guarded MCP version agree: $UI_CORE_VERSION"
-tap_by_resid_required "chatgpt_generate_code"
+tap_scroll_required "chatgpt_generate_code"
 sleep 1
 adb shell uiautomator dump /sdcard/appbot-oauth-ui.xml >/dev/null
 PAIRING_CODE="$(adb shell cat /sdcard/appbot-oauth-ui.xml | python3 -c '
@@ -694,7 +804,7 @@ for item in root.iter("node"):
 [ -n "$PAIRING_CODE" ] || { echo "FAIL: owner pairing code not shown on phone Settings UI"; exit 1; }
 APPBOT_PAIRING_CODE="$PAIRING_CODE" python3 android-appbot/scripts/chatgpt-oauth-ci.py
 unset PAIRING_CODE
-tap_by_resid_required "settings_back_button"
+settings_close_required
 echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
 
 # AppBot Eye floating overlay: grant SYSTEM_ALERT_WINDOW the same way other ungrantable-by-dialog
@@ -747,25 +857,25 @@ echo "PASS: AppBot Eye overlay started after the Home toggle (SYSTEM_ALERT_WINDO
 # worked around: a single overlay window covering both the status line and the stop button
 # swallowed every tap anywhere on it, including the status line (nothing to click there) --
 # on the owner's own phone this would have blocked his own taps on whatever sits underneath,
-# the same way it blocked home_settings_button here. EyeOverlayService now splits the overlay
+# the same way it blocked the old Settings button here. EyeOverlayService now splits the overlay
 # into two separate windows: the status line carries FLAG_NOT_TOUCHABLE (every tap passes
 # straight through it), and only the small, separate stop-button window is actually touchable.
 # Proof: leave the overlay ON (do not toggle it off first) and tap Home's own Settings button
 # straight through it -- landing on Settings is the proof that only the stop button's own small
 # footprint is touchable now, not the whole overlay. tap_by_resid itself performs the tap, so the
-# same call that confirms arrival on Settings (finding settings_back_button) also navigates back
+# same call that confirms arrival on Settings (finding the Home 고급 설정 row) also navigates back
 # to Home, leaving the rest of this script exactly where it expects to start.
-tap_by_resid_required "home_settings_button"
 FOUND_SETTINGS_WITH_OVERLAY_ON=""
 for i in $(seq 1 5); do
-  if tap_by_resid "settings_back_button"; then
+  if settings_open; then
+    settings_close || true
     FOUND_SETTINGS_WITH_OVERLAY_ON=1
     break
   fi
   sleep 1
 done
-[ -n "$FOUND_SETTINGS_WITH_OVERLAY_ON" ] || { echo "FAIL: tapping home_settings_button with the Eye overlay on did not reach the Settings screen (still touch-blocked)"; exit 1; }
-echo "PASS: tapped through the Eye overlay to reach Settings (only the stop button's own footprint is touchable now)"
+[ -n "$FOUND_SETTINGS_WITH_OVERLAY_ON" ] || { settings_diag; echo "FAIL: tapping Home's 고급 설정 row with the Eye overlay on did not expand the section (still touch-blocked)"; exit 1; }
+echo "PASS: tapped through the Eye overlay to expand Home's 고급 설정 section (only the stop button's own footprint is touchable now)"
 curl -s -m 2 http://127.0.0.1:8765/health >/dev/null || { echo "FAIL: McpServer stopped unexpectedly -- the tap likely landed on the overlay's stop button instead of passing through"; exit 1; }
 echo "PASS: McpServer is still running -- the tap passed through the overlay, it did not hit the stop button"
 
@@ -818,7 +928,7 @@ sleep 1
 # above it, so uiautomator's dump genuinely never contains it until the list is scrolled. Swipe up
 # (scrolls content down) between retries instead of just waiting.
 if ! tap_by_resid "settings_skip_ad_switch"; then
-  tap_by_resid_required "home_settings_button"
+  settings_open_required
   sleep 1
   FOUND_SKIP_AD_SWITCH=""
   for i in $(seq 1 6); do
@@ -826,7 +936,7 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
       FOUND_SKIP_AD_SWITCH=1
       break
     fi
-    adb shell input swipe 540 2100 540 500 300
+    adb shell input swipe 540 1650 540 500 300
     sleep 1
   done
   if [ -z "$FOUND_SKIP_AD_SWITCH" ]; then
@@ -836,7 +946,7 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
     echo "--- end resource-ids ---"
     exit 1
   fi
-  tap_by_resid_required "settings_back_button"
+  settings_close_required
 fi
 sleep 1
 # Real failure, PR 667's own run 46261076351: measuring from the `am start` command itself
@@ -897,7 +1007,16 @@ print('PASS: /health reflects the skip-ad press count ->', h['skipAd'])
 # is captured before launch so an accidental primary-display press cannot pass the new timing check.
 adb shell settings put global development_settings_enabled 1
 adb shell settings put global enable_freeform_support 1
-adb shell settings put global overlay_display_devices "1280x800/240"
+# Three rounds in ONE job (a fresh display and a fresh fixture each time), every assertion strict each time: the check is intermittent,
+# so one pass proves little (owner rule: fixed, not skipped).
+SECONDARY_SKIP_PASSES=0
+for ROUND in 1 2 3; do
+echo "== secondary Skip Ad round $ROUND of 3"
+# Exact focus timeline from the platform's own event log (no polling): wm_focused_root_task = [user, displayId, taskId, lastTaskId, reason].
+adb logcat -b events -c
+adb logcat -b events -v epoch > focus-events-$ROUND.log 2>&1 &
+FOCUS_LOG_PID=$!
+add_secondary_display 1280 800 240
 sleep 2
 SKIP_DISPLAY="$(adb shell dumpsys display | tr -d '\r' | python3 -c '
 import re,sys
@@ -906,7 +1025,7 @@ print(max((int(x) for x in re.findall(r"mDisplayId=(\d+)", sys.stdin.read())), d
 [ "$SKIP_DISPLAY" -gt 0 ]
 adb shell am force-stop com.android.settings
 adb shell am start -W -f 0x18008000 --display "$SKIP_DISPLAY" --windowingMode 5 \
-  -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 10000
+  -n "$PKG/$NS.DebugSkipAdFixtureActivity" --el delay_ms 10000 --ez keep_open true
 FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
   /Window #[0-9]+ Window/ { fixture = ($0 ~ /DebugSkipAdFixtureActivity/) }
   fixture && (/mDisplayId|mHasSurface/) { print }
@@ -914,11 +1033,57 @@ FIXTURE_WM="$(adb shell dumpsys window windows | tr -d '\r' | awk '
 printf 'Skip fixture expected display %s\n%s\n' "$SKIP_DISPLAY" "$FIXTURE_WM"
 printf '%s' "$FIXTURE_WM" | grep -Eq "mDisplayId=${SKIP_DISPLAY}([[:space:]]|$)"
 printf '%s' "$FIXTURE_WM" | grep -q 'mHasSurface=true'
-adb shell am start -W --display 0 -a android.settings.SETTINGS >/dev/null
+# A real (non-overlay) secondary display keeps the focus it got when its activity started, and a touch did not move it (run 50498243331,
+# mTopFocusedDisplayId=3). A FRESH launch on display 0 does: stop Settings so `am start` creates a new task instead of fronting an old one.
+FOCUS_TRIES=0
+for attempt in 1 2 3 4 5; do
+  FOCUS_TRIES=$attempt
+  adb shell am force-stop com.android.settings
+  adb shell am start -W -f 0x10008000 --display 0 -a android.settings.SETTINGS >/dev/null
+  for _ in 1 2 3 4; do adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' && break 2; sleep 0.5; done
+  echo "display 0 did not take the top focus on attempt $attempt of 5; retrying"
+  adb shell input -d 0 keyevent KEYCODE_WAKEUP
+done
+echo "display 0 focus tries: $FOCUS_TRIES"; top_focus after-tries
+FOCUS_APP_BEFORE="$(adb shell dumpsys window | tr -d '\r' | grep -E 'mFocusedApp=' | grep -v DebugSkipAdFixtureActivity | sed 's/ t[0-9]*}//' | sort -u)"
+echo "display-0 focused app before the press: $FOCUS_APP_BEFORE"
 WINDOW_DUMP="$(adb shell dumpsys window)"
-grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
+grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP" || { echo "FAIL: display 0 is not the top focused display"; grep -E 'mTopFocusedDisplayId|mFocusedApp|mCurrentFocus|Display #' <<< "$WINDOW_DUMP" | head -12; false; }
+# Same precedent as the read-only inventory step above ("some emulator images present the overlay to WindowManager but not
+# Accessibility"): wait until the service lists the fixture window on that display (poll, no fixed sleep). If the service never
+# exposes the display on this image, say so loudly and leave the click unverified; when it IS exposed the 1 s assertion below is strict.
+SKIP_EXPOSED=""
+for n in $(seq 1 20); do
+  if mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+sys.exit(0 if any(x["packageName"]==sys.argv[2] and x["displayId"]==int(sys.argv[1]) for x in d["windows"]) else 1)
+' "$SKIP_DISPLAY" "$PKG"; then SKIP_EXPOSED=1; break; fi
+  if [ "$n" = 6 ]; then
+    # Measured on the CI emulator: "Accessibility Display Listener: 1 valid display: 0" -- the platform's accessibility manager never
+    # registered the hot-added overlay display. Same repair the read-only inventory step uses: reconnect the enabled debug service once.
+    adb shell settings delete secure enabled_accessibility_services
+    sleep 1
+    adb shell settings put secure enabled_accessibility_services "$PKG/$NS.AppBotA11yService"
+    adb shell settings put secure accessibility_enabled 1
+  fi
+  sleep 1
+done
+if [ -z "$SKIP_EXPOSED" ]; then
+  echo "FAIL: Android Accessibility did not expose the Skip Ad fixture window on display $SKIP_DISPLAY (a flaky check is fixed, never skipped)."
+  echo "-- diagnostics: what the service can see"
+  mcp_tool a11y_windows '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); print("displayIds", d.get("displayIds"), "windows", [(x["packageName"], x["displayId"]) for x in d["windows"]])' || true
+  adb shell dumpsys accessibility | tr -d '\r' | grep -iE "display|flags|retrieve" | head -30 || true
+fi
+[ -n "$SKIP_EXPOSED" ] || { adb shell dumpsys display | tr -d '\r' | grep -E "mDisplayId|DisplayDeviceInfo" | head -12; false; }
+top_focus before-press-wait
 SECONDARY_PRESSED=""
+LAST_TOP=""
 for i in $(seq 1 100); do
+  [ -z "$SECONDARY_PRESSED" ] || break
+  # trace every change of the top focused display during the wait (which step takes the focus back from display 0?)
+  NOW_TOP="$(adb shell dumpsys window | grep -o 'mTopFocusedDisplayId=[0-9]*' | head -1)"
+  if [ "$NOW_TOP" != "$LAST_TOP" ]; then echo "focus-trace try=$i $(date +%T.%N | cut -c1-12) $NOW_TOP skipAd=$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; s=json.load(sys.stdin)["skipAd"]; print(s.get("fixtureShownAtEpochMs"), s.get("fixtureClickedAtEpochMs"), s.get("fixtureRoute"))' 2>/dev/null)"; LAST_TOP="$NOW_TOP"; fi
   if curl -fsS http://127.0.0.1:8765/health | python3 -c '
 import json,sys
 s=json.load(sys.stdin)["skipAd"]
@@ -930,14 +1095,64 @@ sys.exit(0 if s.get("fixtureDisplayId") == display and old < shown <= clicked an
 ' "$SKIP_AD_PRESSED_AT_MS" "$SKIP_DISPLAY"; then SECONDARY_PRESSED=1; break; fi
   sleep 0.2
 done
+top_focus after-press-wait
+if [ -n "$SECONDARY_PRESSED" ]; then
+  sleep 2.5  # let the platform log everything up to click+2 s
+  kill "$FOCUS_LOG_PID" 2>/dev/null || true
+  CLICKED_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureClickedAtEpochMs"])')"
+  SHOWN_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"]["fixtureShownAtEpochMs"])')"
+  # API 34 has no wm_focused_root_task here (tags seen on run 50514134667: wm_on_top_resumed_gained_called, wm_set_resumed_activity, wm_task_to_front ...).
+  # The top-resumed events are the platform's own record of which activity holds the top focus; a fixture event after the click is a steal.
+  grep -q 'wm_on_top_resumed_gained_called' "focus-events-$ROUND.log" || { echo "FAIL: the event log has no wm_on_top_resumed_gained_called events at all (this check would pass vacuously)"; echo "event lines captured: $(wc -l < "focus-events-$ROUND.log")"; grep -oE '(wm_[a-z_]+|am_[a-z_]+)' "focus-events-$ROUND.log" | sort | uniq -c | sort -rn | head -15; false; }
+  echo "focus timeline (platform event log, ms relative to the click; the fixture button was shown at $((SHOWN_MS - CLICKED_MS)) ms):"
+  # Documented behaviour (owner ruling, measured on runs 50506833775 / 50511575095 / 50514134667): on an EXTERNAL display, pressing Skip Ad moves
+  # the input focus to that display (ACTION_CLICK and a display-addressed tap both do; no restore works). So the focus MAY move to the fixture, but
+  # nothing else may be switched: any top-resumed / resumed event in [click, click+2000 ms] must be the fixture's own.
+  FOCUS_REPORT="$(python3 - "$CLICKED_MS" "focus-events-$ROUND.log" <<'PYEV'
+import re, sys
+click, path = int(sys.argv[1]), sys.argv[2]
+other, moved = [], []
+for line in open(path, errors="replace"):
+    m = re.match(r"\s*(\d+)\.(\d+)\s+\d+\s+\d+\s+I\s+(wm_on_top_resumed_gained_called|wm_on_top_resumed_lost_called|wm_set_resumed_activity|wm_task_to_front|wm_task_moved):\s*(.*)", line)
+    if not m: continue
+    t = int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, "0")); d = t - click
+    if -3000 <= d <= 2500: print("  click%+dms %s %s" % (d, m.group(3), m.group(4)[:150]), file=sys.stderr)
+    if 0 <= d <= 2000 and m.group(3) in ("wm_on_top_resumed_gained_called", "wm_set_resumed_activity"):
+        (moved if "DebugSkipAdFixtureActivity" in m.group(4) else other).append(d)
+print("moved=%s other=%s" % (",".join(map(str, moved)) or "none", ",".join(map(str, other)) or "none"))
+PYEV
+)"
+  echo "focus report: $FOCUS_REPORT"
+  case "$FOCUS_REPORT" in *"other=none") ;; *) echo "FAIL: the press switched something other than the fixture ($FOCUS_REPORT)"; false;; esac
+  case "$FOCUS_REPORT" in moved=none*) echo "documented behaviour: the focus stayed on display 0 this time";; *) echo "documented behaviour: pressing Skip Ad on an external display moved the focus to display $SKIP_DISPLAY (${FOCUS_REPORT%% *})";; esac
+  FOCUS_APP_AFTER="$(adb shell dumpsys window | tr -d '\r' | grep -E 'mFocusedApp=' | grep -v DebugSkipAdFixtureActivity | sed 's/ t[0-9]*}//' | sort -u)"
+  [ "$FOCUS_APP_AFTER" = "$FOCUS_APP_BEFORE" ] || { echo "FAIL: the display-0 focused app changed across the press: before [$FOCUS_APP_BEFORE] after [$FOCUS_APP_AFTER]"; false; }
+  top_focus click-plus-2500ms
+fi
+kill "$FOCUS_LOG_PID" 2>/dev/null || true
 if [ -z "$SECONDARY_PRESSED" ]; then
   echo "FAIL: no new Skip Ad fixture callback on secondary display $SKIP_DISPLAY within 1s"
+  echo "-- diagnostics: windows the accessibility service may see per display"
+  adb shell dumpsys accessibility | tr -d '\r' | grep -iE "display|windowId|flags|retrieve" | head -40 || true
   curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.dumps(json.load(sys.stdin)["skipAd"]))' || true
   false
 fi
-WINDOW_DUMP="$(adb shell dumpsys window)"
-grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' <<< "$WINDOW_DUMP"
-echo "PASS: Skip Ad on secondary display was pressed with display 0 remaining focused"
+echo "PASS: Skip Ad on the secondary display was pressed within 1 s and nothing but the fixture was switched (display-0 app unchanged)"
+SECONDARY_SKIP_PASSES=$((SECONDARY_SKIP_PASSES + 1))
+# the next round must see a NEWER shown time than this click
+SKIP_AD_PRESSED_AT_MS="$(curl -fsS http://127.0.0.1:8765/health | python3 -c 'import json,sys; print(json.load(sys.stdin)["skipAd"].get("fixtureClickedAtEpochMs") or 0)')"
+remove_secondary_display
+sleep 3
+done
+echo "SECONDARY SKIP RESULT $SECONDARY_SKIP_PASSES/3"
+# Drop the synthetic overlay display and bring AppBot back on display 0 before the UI-driven steps below (a lingering display or a service
+# reconnect left MainActivity without a readable Settings screen: "settings_open state=none").
+remove_secondary_display
+sleep 2
+adb shell input keyevent KEYCODE_HOME
+adb shell am start -W --display 0 -n "$PKG/$NS.MainActivity" >/dev/null
+sleep 2
+
 
 # Dot's synthetic background Skip Ad QA: a separate package's foreground fixture, AppBot in the background, three clicks within 2 s each.
 # The debug kakao fixture was uninstalled by the exact-tree proof above; the script needs it again, and it is removed afterwards to leave the state as it was.
@@ -947,8 +1162,10 @@ timeout 300 bash android-appbot/scripts/verify-background-skip-ad.sh
 )
 SKIP_AD_QA_RC=$?
 set -e
+SKIP_AD_QA_FAILED=""
 if (( SKIP_AD_QA_RC != 0 )); then
   skip_ad_qa_warn "The Skip Ad fixture suite" "$SKIP_AD_QA_RC"
+  SKIP_AD_QA_FAILED=1 # owner rule: a "did not pass" warning inside a green job is red; the cleanup below runs first, then the job fails
 fi
 # Cleanup stays required because the rest of this job uses the same emulator.
 SKIP_AD_FIXTURE_INSTALLED="$(adb shell pm list packages com.kakao.talk)"
@@ -957,36 +1174,85 @@ if grep -qx 'package:com.kakao.talk' <<< "$(printf '%s' "$SKIP_AD_FIXTURE_INSTAL
 fi
 adb shell am start -n "$PKG/$NS.MainActivity" --ez debug_skip_ad_fixture_mode false
 # Secondary-display overlay must not outlive the advisory block, even when it failed midway.
-adb shell settings delete global overlay_display_devices
+remove_secondary_display
 sleep 1
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
 sleep 1
+[ -z "$SKIP_AD_QA_FAILED" ] || { echo "FAIL: the Skip Ad fixture suite did not pass (exit $SKIP_AD_QA_RC)"; exit 1; }
 
 # Per-AI identity (step 7): add a second named token through the real Settings UI, prove it gets
 # its own named session in /health, then revoke it through the same UI and prove it now gets 401.
 # An earlier (advisory) proof can leave the app on another screen: one Back returns to Home.
-tap_by_resid "home_settings_button" || { adb shell input keyevent KEYCODE_BACK; sleep 1; tap_by_resid_required "home_settings_button"; }
+settings_open || { adb shell input keyevent KEYCODE_BACK; sleep 1; settings_open_required; }
 sleep 1
+# One attribute of the add-token field node (text, focused, bounds, ...), read from a fresh UI dump ("" when the field is not on screen).
+add_field_attr() {
+  adb shell rm -f /sdcard/ui-field.xml; rm -f ui-field.xml
+  adb shell uiautomator dump /sdcard/ui-field.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui-field.xml ui-field.xml >/dev/null 2>&1 || { echo -n ""; return 0; }
+  python3 - "$1" <<'PYF'
+import sys
+import xml.etree.ElementTree as ET
+try:
+    for n in ET.parse("ui-field.xml").iter("node"):
+        if (n.get("resource-id") or "") == "settings_add_token_field":
+            print(n.get(sys.argv[1]) or "", end=""); break
+except Exception:
+    pass
+PYF
+}
+add_field_text() { add_field_attr text; }
+# Tap the field until it reports focus (red main run 50557687230: the text never landed, the IME never showed, three retypes all read back ''): a tap that
+# does not focus the field is repeated after a small scroll, and the last attributes are printed so the next red run says why.
+focus_add_field() {
+  local i
+  for i in 1 2 3 4; do
+    tap_by_resid "settings_add_token_field" || true
+    sleep 1
+    [ "$(add_field_attr focused)" = "true" ] && return 0
+    echo "add field not focused after tap $i (bounds=$(add_field_attr bounds), enabled=$(add_field_attr enabled)); nudging the list and tapping again"
+    adb shell input swipe 540 1300 540 1050 200; sleep 1
+  done
+  return 1
+}
 FOUND_ADD_FIELD=""
 for i in $(seq 1 7); do
   if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; break; fi
-  adb shell input swipe 540 2100 540 500 300
+  adb shell input swipe 540 1650 540 500 300
   sleep 1
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
+focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
 # The token is written with commit() (synchronous), so a miss here means the UI taps did not take (the red run 48963651134 of PR 870: focus on MainActivity,
 # no crash, no token). The same run steps passed on main's run 48955524190. Type + tap is retried up to 3 times, each followed by a 6 s poll of the prefs.
 TOKEN2=""
 for attempt in 1 2 3; do
   if [ "$attempt" -gt 1 ]; then
     echo "second token not in the prefs yet; retrying the add (attempt $attempt)"
-    tap_by_resid "settings_add_token_field" || true
+    focus_add_field || true
     adb shell input keyevent KEYCODE_MOVE_END
     for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done   # clear anything typed before the tap failed
   fi
-  adb shell input text "proof-second"
-  tap_by_resid_required "settings_add_token_button"
+  # Text typed before the keyboard's input connection is up is silently dropped (red run 50545749728: three attempts, no token): wait for the IME,
+  # type, then READ the field back and retype until it holds exactly the name before any tap on the add button.
+  sleep 2
+  for typed in 1 2 3; do
+    adb shell input text "proof-second"; sleep 1
+    [ "$(add_field_text)" = "proof-second" ] && break
+    echo "add field holds '$(add_field_text)' after typing (try $typed); clearing and typing again"
+    focus_add_field || true
+    adb shell input keyevent KEYCODE_MOVE_END
+    for _ in $(seq 1 30); do adb shell input keyevent KEYCODE_DEL; done
+  done
+  # The soft keyboard or the scroll position can hide the button after typing (red run 50521342105): close the keyboard when it is up, scroll, retry the tap.
+  ADD_BTN=""
+  for _ in $(seq 1 4); do
+    if tap_by_resid "settings_add_token_button"; then ADD_BTN=1; break; fi
+    if adb shell dumpsys input_method | grep -q "mInputShown=true"; then adb shell input keyevent KEYCODE_BACK; fi
+    sleep 1; adb shell input swipe 540 1650 540 700 300; sleep 1
+  done
+  [ -n "$ADD_BTN" ] || tap_by_resid_required "settings_add_token_button"
   for i in $(seq 1 6); do
     PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
     TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
@@ -1004,7 +1270,8 @@ print(matches[0] if matches else '', end='')
 done
 [ -n "$TOKEN2" ] || {
   echo "FAIL: second named token (proof-second) not found after adding it"
-  adb shell uiautomator dump /sdcard/ui-token.xml >/dev/null 2>&1; adb shell cat /sdcard/ui-token.xml 2>/dev/null | grep -o 'resource-id="[^"]*settings[^"]*"[^>]*text="[^"]*"' | head -10 || true
+  echo "add field now: text='$(add_field_text)' focused=$(add_field_attr focused) bounds=$(add_field_attr bounds) enabled=$(add_field_attr enabled)"
+  adb shell dumpsys input_method 2>/dev/null | tr -d '\r' | grep -E "mInputShown|mCurMethodId|mServedView|mCurFocusedWindow" | head -6 || true
   adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E "mCurrentFocus|mFocusedApp" | head -4 || true
   adb logcat -d 2>/dev/null | grep -E "AppBotSkip|AndroidRuntime|FATAL|am_kill|am_proc_died|am_crash|ANR in" | tail -40 || true
   exit 1
@@ -1029,7 +1296,7 @@ notify_smoke() {
   APPBOT_TEST_SENDER="$TOKEN" APPBOT_TEST_RECEIVER="$TOKEN2" python3 android-appbot/scripts/ai-notification-smoke.py "$@"
 }
 notify_smoke
-tap_by_resid_required "settings_ai_notifications_button"
+tap_scroll_required "settings_ai_notifications_button"
 notify_smoke ui-ready
 tap_by_resid_required "ai_notification_recipient"
 tap_if_present "proof-second · 수신 가능" || { echo "FAIL: paired receiver not selectable in Settings"; exit 1; }
@@ -1069,13 +1336,36 @@ PY
 done
 [ -n "$AI_SEND_FOUND" ] || { echo "FAIL: enabled AI send button did not become visible after scrolling"; exit 1; }
 notify_smoke ui-verify
-# The receipt sits just below Send. Keep scrolling if the viewport still clips it.
+# The receipt is read-only. On the combined timeline it uses the notification summary label.
+notification_delivery_receipt_visible() {
+  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || return 1
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 1
+  python3 - <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+delivered = {"전달됐어요.", "알림 · 전달됐어요."}
+for node in ET.parse("ui.xml").iter("node"):
+    if node.get("resource-id") != "ai_notification_status":
+        continue
+    if (node.get("text") or "").strip() not in delivered:
+        continue
+    bounds = re.fullmatch(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]", node.get("bounds") or "")
+    if bounds:
+        left, top, right, bottom = map(int, bounds.groups())
+        if right > left and bottom > top:
+            sys.exit(0)
+sys.exit(1)
+PY
+}
 RECEIPT_FOUND=""
 for i in $(seq 1 5); do
-  if tap_if_present "전달됐어요."; then RECEIPT_FOUND=1; break; fi
+  if notification_delivery_receipt_visible; then RECEIPT_FOUND=1; break; fi
   adb shell input swipe 540 1540 540 1220 250
 done
-[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the receipt"; exit 1; }
+[ -n "$RECEIPT_FOUND" ] || { echo "FAIL: Android Settings did not show the delivered receipt"; exit 1; }
 
 PAIRING_BEFORE="$(notify_smoke pairing-id)"
 tap_by_resid_required "ai_notification_back"
@@ -1160,15 +1450,27 @@ echo "PASS: MCP session ids are server-minted at initialize, a client id on init
 
 # Three independent MCP sessions, using the same AppBot credential and no WkSig pairing.
 APPBOT_TEST_LOCAL_TOKEN="$TOKEN" APPBOT_TEST_BROWSER_ACTIVITY="$PKG/$NS.MainActivity" python3 android-appbot/scripts/local-ai-smoke.py
+# ON-LOAD + INTENT LOCK proof on the real device (runs right after local-ai-smoke: its fresh sessions register as local chat-bar peers and would crowd the chips; probes only): with the debug-only bypass off, action tools are refused until the briefing was
+# served and a 3+ word skill search ran. Calls carry __gate_probe, so no tool runs and no device state changes.
+adb shell run-as $PKG rm -f files/gate-bypass
+URL="$URL" TOKEN="$TOKEN" python3 android-appbot/scripts/gate-proof.py
+adb shell "run-as $PKG touch files/gate-bypass"
+# The whole connect road with ONE owner tap (no PIN, no copy-paste): register, consent card/notification Allow, token, initialize, first call.
+# After local-ai-smoke and the lock proof so its local session cannot crowd the chat-bar peers; the debug bypass is on again here.
+APPBOT_PKG="$PKG" python3 android-appbot/scripts/oauth-consent-ci.py
+# Agent.cmd routing to a paired AI + background tasks (bypass is on; the brief guard is not a lock and still applies).
+URL="$URL" TOKEN="$TOKEN" python3 android-appbot/scripts/agent-dispatch-ci.py
+# One-time codes that arrive as notifications reach only the waiting flow (SMS-style text, no READ_SMS).
+URL="$URL" TOKEN="$TOKEN" APPBOT_PKG="$PKG" python3 android-appbot/scripts/code-routing-ci.py
 
 FOUND_REVOKE=""
 # Up to 15 swipes; when the list stops moving (identical UI dump after a swipe) reverse direction once.
-SWIPE_FROM=500; SWIPE_TO=2100; REVERSED=""; PREV_SUM=""
+SWIPE_FROM=500; SWIPE_TO=1650; REVERSED=""; PREV_SUM=""
 for i in $(seq 1 15); do
   if tap_by_resid "token_revoke_proof-second"; then FOUND_REVOKE=1; break; fi
   SUM="$(md5sum ui.xml 2>/dev/null | cut -d' ' -f1)"
   if [ -n "$PREV_SUM" ] && [ "$SUM" = "$PREV_SUM" ] && [ -z "$REVERSED" ]; then
-    SWIPE_FROM=2100; SWIPE_TO=500; REVERSED=1
+    SWIPE_FROM=1650; SWIPE_TO=500; REVERSED=1
   fi
   PREV_SUM="$SUM"
   adb shell input swipe 540 "$SWIPE_FROM" 540 "$SWIPE_TO" 300
@@ -1192,25 +1494,42 @@ echo "PASS: a revoked token gets 401"
 # card now on screen, UpdateCard (after Automations) sits even further below the fold. Scroll
 # between retries the same way, instead of assuming a single dump already saw it.
 UPDATE_BUTTON_ENABLED=""
-for i in $(seq 1 6); do
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null
-  adb pull /sdcard/ui.xml ui.xml >/dev/null
+# Home keeps growing (tokens, sessions, device bridge, chat peers): a fixed 8 swipes up no longer always reaches the card under the 고급 설정 row (red run 156046300680,
+# which ended mid-list). Go to the REAL top (swipe down until two dumps show the same ids), then walk down in overlapping steps until the node shows or the list ends.
+prev_ids=""
+for _ in $(seq 1 30); do
+  adb shell input swipe 540 600 540 1800 150; sleep 0.5
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+  cur_ids="$(grep -o 'resource-id="[^"]*"' ui.xml 2>/dev/null | sort -u | md5sum)"
+  [ "$cur_ids" = "$prev_ids" ] && break
+  prev_ids="$cur_ids"
+done
+prev_ids=""
+for i in $(seq 1 40); do
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
   UPDATE_BUTTON_ENABLED="$(python3 -c "
 import re, sys, xml.etree.ElementTree as ET
-for n in ET.parse('ui.xml').iter('node'):
-    if (n.get('resource-id') or '') == 'settings_update_install_button':
-        print(n.get('enabled'))
-        break
+try:
+    for n in ET.parse('ui.xml').iter('node'):
+        if (n.get('resource-id') or '') == 'settings_update_install_button':
+            print(n.get('enabled'))
+            break
+except Exception:
+    pass
 ")"
   [ -n "$UPDATE_BUTTON_ENABLED" ] && break
-  adb shell input swipe 540 2100 540 500 300
-  sleep 1
+  cur_ids="$(grep -o 'resource-id="[^"]*"' ui.xml 2>/dev/null | sort -u | md5sum)"
+  [ "$cur_ids" = "$prev_ids" ] && break   # the list ended: nothing new scrolled into view
+  prev_ids="$cur_ids"
+  adb shell input swipe 540 1650 540 900 300; sleep 1
 done
-[ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Settings screen even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
+[ -n "$UPDATE_BUTTON_ENABLED" ] || { echo "FAIL: settings_update_install_button not found on Home even after scrolling"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
 [ "$UPDATE_BUTTON_ENABLED" = "true" ] || { echo "FAIL: manual reinstall should be enabled even with no newer release, enabled=$UPDATE_BUTTON_ENABLED"; exit 1; }
 echo "PASS: settings_update_install_button permits deliberate reinstall of the latest version"
 
-tap_by_resid_required "settings_back_button"
+settings_close_required
 sleep 1
 
 # Public remote connectivity is served by the fixed Cloudflare Worker + owner-initiated
@@ -1325,16 +1644,18 @@ with open(sys.argv[1], "w") as f:
 MCPJSON
 adb shell am start -n $PKG/$NS.MainActivity --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/mcp.json" --ez debug_update_metadata_only true
 dismiss_anr_and_relaunch
-tap_by_resid_required "home_settings_button"
+settings_open_required
 ENABLED=""
-for i in $(seq 1 9); do
-  if tap_by_resid "settings_mcp_update_switch"; then ENABLED=1; break; fi
-  adb shell input swipe 540 2100 540 500 300
-done
-[ -n "$ENABLED" ]
+# The update card sits right under the 고급 설정 row (near the top of Home) while the list may be scrolled anywhere: search both ways (down from here,
+# then from the very top down), the same helper every other Home lookup uses.
+tap_scroll_resid "settings_mcp_update_switch" && ENABLED=1
+[ -n "$ENABLED" ] || { echo "FAIL: settings_mcp_update_switch not found on Home after scrolling both ways"; grep -o 'resource-id="[^"]*"' ui.xml | sort -u; exit 1; }
+
 adb shell input keyevent KEYCODE_HOME
 update_foreground() {
-  adb shell dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([^}]*\)}.*/\1/p'
+  # dumpsys prints one mCurrentFocus line per display that has a focus; compare the first (the default display) only: a second line appearing
+  # mid-check made the old comparison fail on two identical launcher windows (red run on PR 1063, job 156128282703)
+  adb shell dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* u[0-9]* \([^}]*\)}.*/\1/p' | head -n 1
 }
 UPDATE_FOREGROUND=""
 for i in $(seq 1 10); do
@@ -1343,8 +1664,19 @@ for i in $(seq 1 10); do
   sleep 1
 done
 [ -n "$UPDATE_FOREGROUND" ] && [[ "$UPDATE_FOREGROUND" != "$PKG/"* ]]
+# The update must never take focus: every sample over ~2 s is either the launcher's own window (as before) or momentarily EMPTY (dumpsys shows no
+# mCurrentFocus for an instant during a transition; the exact-equality check failed on that, red run 156023713261). Any other window fails, and says which.
 check_update_stays_background() {
-  [ "$(update_foreground)" = "$UPDATE_FOREGROUND" ]
+  local cur
+  for _ in 1 2 3 4 5 6 7; do
+    cur="$(update_foreground)"
+    if [ -n "$cur" ] && [ "$cur" != "$UPDATE_FOREGROUND" ]; then
+      echo "FAIL: the foreground changed from '$UPDATE_FOREGROUND' to '$cur' while the update check ran" >&2
+      return 1
+    fi
+    sleep 0.3
+  done
+  return 0
 }
 mcp_tool wkappbot_cli '{"args":["apk-update","status"]}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["mcpInstallEnabled"] is True'
 mcp_tool wkappbot_cli '{"args":["apk-update","check"]}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
@@ -1375,7 +1707,14 @@ for i in $(seq 1 15); do
   fi
   sleep 1
 done
-[ -n "$FOUND_CONFIRM" ]
+[ -n "$FOUND_CONFIRM" ] || {
+  # red run 156028872103: nothing said why the installer window never showed; print what was on screen and where the updater stood
+  echo "FAIL: the package installer confirmation window did not appear within the wait"
+  echo "focus now: $(update_foreground)"
+  echo "packages on screen: $(grep -o 'package="[^"]*"' mcp_update.xml 2>/dev/null | sort | uniq -c | sort -rn | head -6 | tr '\n' ' ')"
+  echo "update status: $(mcp_tool apk_update_status '{}' 2>&1 | head -c 700)"
+  exit 1
+}
 # Observe what the actual enabled AppBot service sees, without issuing any click.
 # Some Android images expose no action on consent windows; do not attempt a bypass.
 mcp_tool a11y_tree '{}' | python3 -c '
@@ -1438,26 +1777,22 @@ dismiss_anr_and_relaunch
 # Confirm the transition before scrolling: a tap can be delivered while Home is still settling.
 ensure_app_focus || exit 1
 ON_UPDATE_SETTINGS=""
-for _ in $(seq 1 6); do
-  adb shell rm -f /sdcard/appbot-update-settings.xml
-  if adb shell uiautomator dump /sdcard/appbot-update-settings.xml >/dev/null 2>&1 &&
-     adb pull /sdcard/appbot-update-settings.xml ui.xml >/dev/null 2>&1 &&
-     grep -q 'resource-id="settings_back_button"' ui.xml; then
+for i in $(seq 1 8); do
+  # Home being in front is the whole transition (the update card is on Home; the section may be open and scrolled anywhere): any Home control counts.
+  st="$(advanced_state)"
+  echo "return-to-Home step $i: state=$st"
+  if [ "$st" != none ] || grep -q 'resource-id="settings_update_install_button"' ui.xml 2>/dev/null; then
     ON_UPDATE_SETTINGS=1
     break
   fi
-  if grep -q 'resource-id="home_settings_button"' ui.xml; then
-    tap_by_resid "home_settings_button" || true
-  else
-    adb shell input swipe 540 2060 540 660 300
-  fi
+  if [ "$i" -le 4 ]; then adb shell input swipe 540 500 540 1650 300; else adb shell input swipe 540 1650 540 660 300; fi
   sleep 1
 done
 [ -n "$ON_UPDATE_SETTINGS" ] || { echo "FAIL: could not return to app Settings while the installer is pending"; exit 1; }
 # Same LazyColumn-viewport reasoning as the first settings_update_install_button check above --
 # scroll between retries rather than assume a single dump already sees a card this far down.
 BUTTON_ENABLED_AFTER_CHECK=""
-UPD_FROM=2100; UPD_TO=500; UPD_REVERSED=""; UPD_PREV=""
+UPD_FROM=1650; UPD_TO=500; UPD_REVERSED=""; UPD_PREV=""
 for i in $(seq 1 12); do
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null
   adb pull /sdcard/ui.xml ui.xml >/dev/null
@@ -1471,7 +1806,7 @@ for n in ET.parse('ui.xml').iter('node'):
   [ -n "$BUTTON_ENABLED_AFTER_CHECK" ] && break
   # The Settings list may already be scrolled past the card (kept position): when a swipe changes nothing, go the other way once.
   UPD_SUM="$(md5sum ui.xml | cut -d' ' -f1)"
-  if [ -n "$UPD_PREV" ] && [ "$UPD_SUM" = "$UPD_PREV" ] && [ -z "$UPD_REVERSED" ]; then UPD_FROM=500; UPD_TO=2100; UPD_REVERSED=1; fi
+  if [ -n "$UPD_PREV" ] && [ "$UPD_SUM" = "$UPD_PREV" ] && [ -z "$UPD_REVERSED" ]; then UPD_FROM=500; UPD_TO=1650; UPD_REVERSED=1; fi
   UPD_PREV="$UPD_SUM"
   adb shell input swipe 540 "$UPD_FROM" 540 "$UPD_TO" 300
   sleep 1
@@ -1683,8 +2018,12 @@ printf '%s' "$SAF_LS" | grep -q 'saf-seed.txt' || { echo "FAIL: granted Document
 SAF_RD="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
 printf '%s' "$SAF_RD" | grep -q 'saf-seed' || { echo "FAIL: saf_read did not return the seed text: $SAF_RD"; exit 1; }
 SAF_WR="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt","text":"saf proof ok"}')"
-printf '%s' "$SAF_WR" | grep -q '"ok":true' || { echo "FAIL: saf_write failed: $SAF_WR"; exit 1; }
-adb shell cat /sdcard/Documents/appbot/saf-proof.txt | grep -q 'saf proof ok' || { echo "FAIL: written file is not on the device"; exit 1; }
+printf '%s' "$SAF_WR" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["verified"] is True,d' || { echo "FAIL: saf_write did not report verified storage"; exit 1; }
+SAF_MISSING="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt"}')"
+printf '%s' "$SAF_MISSING" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "explicit text" in d["error"],d' || { echo "FAIL: missing text did not return an explicit SAF error"; exit 1; }
+SAF_WRONG_TYPE="$(mcp_tool saf_write '{"label":"documents","path":"appbot/saf-proof.txt","text":42}')"
+printf '%s' "$SAF_WRONG_TYPE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and "explicit text" in d["error"],d' || { echo "FAIL: non-string text was accepted by SAF"; exit 1; }
+[ "$(adb shell cat /sdcard/Documents/appbot/saf-proof.txt)" = "saf proof ok" ] || { echo "FAIL: the device file differs from the exact text after rejected writes"; exit 1; }
 echo "PASS: a granted folder lists, reads and writes over MCP"
 mcp_tool saf_revoke '{"label":"documents"}' >/dev/null
 SAF_GONE="$(mcp_tool saf_read '{"label":"documents","path":"saf-seed.txt"}')"
@@ -2213,7 +2552,9 @@ STALE="$(mcp_tool a11y_click "{\"ref\":\"0.99.99\",\"package\":\"$SET_PKG\"}")"
 printf '%s' "$STALE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="stale_ref", d' "a stale ref was not refused"
 CLK="$(mcp_tool a11y_click "{\"ref\":\"$ROW_REF\",\"package\":\"$SET_PKG\"}")"
 echo "a11y_click by ref -> $(printf '%s' "$CLK" | head -c 500)"
-printf '%s' "$CLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["performed"] in ("node","ancestor","bounds","gesture") and d["changed"], d' "click by ref did not change the screen"
+# During the Settings window transition the immediate snapshot may be unavailable.
+# Require an accepted click, then independently prove the old screen disappears and the target appears below.
+printf '%s' "$CLK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["performed"] in ("node","ancestor","bounds","gesture") and (d.get("changed") is True or ("screen" in d and d["screen"] is None and "changed" not in d)), d' "click by ref failed or reported an unchanged screen"
 W2="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"gone\":true,\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
 printf '%s' "$W2" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"] and d["gone"], d' "Settings home did not go away after the click"
 W3="$(mcp_tool a11y_wait "{\"text\":\"Airplane\",\"package\":\"$SET_PKG\",\"timeoutMs\":15000}")"
@@ -2398,6 +2739,33 @@ for n in ("a11y_tree","a11y_find","a11y_click","a11y_type","a11y_scroll","a11y_s
 adb shell input keyevent KEYCODE_HOME; sleep 1
 echo "PASS: a11y LLM tools: Settings compact tree, click by ref, wait, scroll_to, swipe answer, stale ref and off-screen refusals"
 
+# empty-tree reason (item 12): a window that draws its own pixels exposes no nodes; the read answers WHY instead of looking like a broken tool
+adb shell am start -W -n $PKG/$NS.DebugCanvasFixtureActivity >/dev/null
+sleep 3
+mcp_tool a11y_snapshot "{\"package\":\"$PKG\"}" | tee /tmp/canvas-snapshot.json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["lines"]==[] and d["nodes"]==0, d
+code=d.get("reason","").split(":")[0]
+assert code in ("no_child_nodes","no_visible_nodes","no_labelled_nodes"), d
+assert "a11y_screenshot" in d["reason"], d
+print("PASS: an empty window read says why: reason=" + code)' || { echo "FAIL: the empty read of a pixels-only window carries no reason"; head -c 800 /tmp/canvas-snapshot.json; exit 1; }
+mcp_tool a11y_tree "{\"package\":\"$PKG\"}" | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+snap=json.load(open("/tmp/canvas-snapshot.json"))
+assert d["ok"] and d.get("reason","").split(":")[0]==snap["reason"].split(":")[0], (d.get("reason"), snap["reason"])
+print("PASS: the full tree of the same window carries the same reason code (nodes=%d)" % d["nodes"])' || { echo "FAIL: a11y_tree of the pixels-only window has no reason"; exit 1; }
+# a11y_ocr (item 16): the same pixels-only window has no nodes, but the text drawn in it is read by the bundled on-device recogniser
+mcp_tool a11y_ocr '{"lang":"latin"}' | tee /tmp/canvas-ocr.json | python3 -c '
+import json,sys
+d=json.load(sys.stdin)
+assert d["ok"] and d["via"].startswith("mlkit-text-recognition") and "on-device" in d["via"], d
+text=" ".join(l["text"] for l in d["lines"]).lower()
+assert "drawn" in text or "node" in text, text
+l=next(l for l in d["lines"] if "drawn" in l["text"].lower() or "node" in l["text"].lower())
+assert 0 < l["x"] < 1200 and 0 < l["y"] < 3000 and len(l["box"]) == 4, l
+print("PASS: a11y_ocr read the pixels-only window on the device: %r at (%d,%d), via %s" % (l["text"], l["x"], l["y"], d["via"][:23]))' || { echo "FAIL: a11y_ocr did not read the text drawn in the pixels-only window"; head -c 800 /tmp/canvas-ocr.json; exit 1; }
 # clipboard and selection through node actions (PC parity: clipboard, select): type in field A, select all, copy, paste into
 # field B, cut empties A; the password input answers whatever Android does
 adb shell am start -W -n $PKG/$NS.DebugClipboardFixtureActivity >/dev/null

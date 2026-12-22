@@ -64,6 +64,12 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".OAuthConsentActivity" android:exported="false"
+            android:launchMode="singleTop" android:excludeFromRecents="true" android:showWhenLocked="true" android:turnScreenOn="true"
+            android:label="Connection request" />
+
+        <receiver android:name=".ConsentReceiver" android:exported="false" />
+
         <!-- A separate private task survives relaunching the singleTask MainActivity while GitHub is open. -->
         <activity android:name=".OwnerGitEnrollmentActivity" android:exported="false"
             android:launchMode="singleTask" android:taskAffinity="${applicationId}.ownerGitEnrollment"
@@ -97,6 +103,17 @@
             <meta-data
                 android:name="android.accessibilityservice"
                 android:resource="@xml/a11y_config" />
+        </service>
+
+        <!-- One-time codes that arrive as notifications reach only the step waiting for them (CodeRouter); the owner switches this on once in Settings > Notification access. -->
+        <service
+            android:name=".AppBotNotificationListener"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
         </service>
 
         <service
@@ -136,6 +153,7 @@
         <!-- Target of the PendingIntent passed to PackageInstaller.Session.commit() in
              UpdateManager; the system alone invokes it, never another app or an external intent. -->
         <receiver android:name=".UpdateInstallReceiver" android:exported="false" />
+        <receiver android:name=".AiReplyReceiver" android:exported="false" />
 
     </application>
 

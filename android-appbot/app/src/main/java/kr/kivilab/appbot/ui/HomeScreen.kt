@@ -13,7 +13,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CardDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.lazy.items
@@ -32,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.R
 
@@ -47,7 +50,7 @@ data class ChecklistRowUi(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     a11yEnabled: Boolean,
     onA11yRowClick: () -> Unit,
     a11yWizardRestrictedDone: Boolean,
@@ -59,45 +62,72 @@ fun HomeScreen(
     onEyeOverlayToggle: (Boolean) -> Unit,
     checklistRows: List<ChecklistRowUi>,
     connectedAis: List<String>,
+    unpairedCount: Int,
+    unpairedLatestAgeSeconds: Long?,
     versionName: String,
     updateLatestVersionName: String?,
     updateLastError: String?,
     onReviewConsent: () -> Unit,
-    onOpenSettings: () -> Unit,
+    advancedOpen: Boolean,
+    onAdvancedOpenChange: (Boolean) -> Unit,
+    homeTextVisible: Boolean,
+    notificationDraft: AiNotificationDraft,
+    onOpenDictation: () -> Unit,
+    updateCard: @Composable () -> Unit,
+    settingsContent: androidx.compose.foundation.lazy.LazyListScope.() -> Unit,
 ) {
+    val chat = rememberAppChat()
     Scaffold(
+        bottomBar = { AppChatBar(chat) },
         topBar = {
             TopAppBar(
                 title = {
                     Column {
                         Text(stringResource(R.string.app_name))
-                        Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall)
+                        Text(stringResource(R.string.app_tagline), style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 },
                 actions = {
-                    TextButton(onClick = onOpenSettings, modifier = Modifier.testTag("home_settings_button")) {
-                        Text(stringResource(R.string.home_settings_button))
+                    DictationPinnedStop()
+                    // Keep setup reachable at any scroll position or display height.
+                    TextButton(
+                        onClick = { onAdvancedOpenChange(!advancedOpen) },
+                        modifier = Modifier.testTag("home_advanced_toggle"),
+                    ) {
+                        Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
                     }
                 },
             )
         },
     ) { padding ->
-        var advancedOpen by rememberSaveable { mutableStateOf(false) }
+        // The expanded state is owned by the Activity so that coming back from the AI-notifications screen (opened from inside the section) lands on the open section.
         val listState = rememberLazyListState()
         // Opening Advanced scrolls it into view: its rows must be composed for the setup scripts and the owner alike.
         val wizardShown = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !a11yEnabled
         LaunchedEffect(advancedOpen, wizardShown) {
             if (advancedOpen) listState.animateScrollToItem(advancedItemIndex(wizardShown))
         }
+        // A new bubble scrolls the list to the newest line, like a chat; the first composition does not move the list.
+        var seenLines by remember { mutableIntStateOf(chat.lines.size) }
+        LaunchedEffect(chat.lines.size) {
+            if (chat.lines.size > seenLines) listState.animateScrollToItem((listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0))
+            seenLines = chat.lines.size
+        }
         val pending = checklistRows.filter {
             !it.done && it.buttonLabel != null && !(wizardShown && (it.testTag == "checklist_button_1" || it.testTag == "checklist_button_2"))
         }
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = 16.dp),
+            contentPadding = PaddingValues(start = 16.dp, top = padding.calculateTopPadding(), end = 16.dp, bottom = padding.calculateBottomPadding() + 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item { StatusHeroCard(servicesReady = a11yEnabled && mcpRunning, ais = connectedAis) }
+            item(key = "home_summary") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HomeDictationCard(homeTextVisible, notificationDraft, onOpenDictation)
+                    StatusHeroCard(a11yEnabled && mcpRunning, connectedAis, unpairedCount, unpairedLatestAgeSeconds)
+                }
+            }
             item { NeedsAttentionCard(pending) }
             // Android 13+ sideload setup guide. Android settings control the actual permission.
             if (wizardShown) {
@@ -109,14 +139,8 @@ fun HomeScreen(
                     )
                 }
             }
-            item {
-                TextButton(
-                    onClick = { advancedOpen = !advancedOpen },
-                    modifier = Modifier.fillMaxWidth().testTag("home_advanced_toggle"),
-                ) {
-                    Text(stringResource(if (advancedOpen) R.string.home_advanced_close else R.string.home_advanced_open))
-                }
-            }
+            // The update card remains on Home; expanded settings follow below it.
+            item { updateCard() }
             if (advancedOpen) {
                 item {
                     ServiceStateCard(
@@ -128,6 +152,8 @@ fun HomeScreen(
                         onEyeOverlayToggle = onEyeOverlayToggle,
                     )
                 }
+                // Everything the old Settings screen held, inline below the row (token, port, tunnel, sessions, pairing, bridge, ...).
+                settingsContent()
                 item {
                     TextButton(onClick = onReviewConsent, modifier = Modifier.fillMaxWidth().testTag("home_consent_review_button")) {
                         Text(stringResource(R.string.home_consent_review_button))
@@ -135,6 +161,8 @@ fun HomeScreen(
                 }
                 item { VersionFooter(versionName, updateLatestVersionName, updateLastError) }
             }
+            // Chat history last: the newest bubble sits at the bottom of the list, just above the prompt bar.
+            appChatFeed(chat)
         }
     }
 }
@@ -149,12 +177,16 @@ internal fun homeAiStatus(servicesReady: Boolean, aiNames: List<String>): HomeAi
 }
 
 @Composable
-private fun StatusHeroCard(servicesReady: Boolean, ais: List<String>) {
+private fun StatusHeroCard(
+    servicesReady: Boolean,
+    ais: List<String>,
+    unpairedCount: Int,
+    unpairedLatestAgeSeconds: Long?,
+) {
     val names = ais.map(String::trim).filter(String::isNotEmpty).distinct()
     val status = homeAiStatus(servicesReady, names)
-    val connected = status == HomeAiStatus.Connected
-    val container = if (connected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant
-    val onContainer = if (connected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val container = MaterialTheme.colorScheme.surfaceVariant
+    val onContainer = MaterialTheme.colorScheme.onSurfaceVariant
     val title = when (status) {
         HomeAiStatus.NeedsSetup -> R.string.home_status_needs_setup
         HomeAiStatus.WaitingForAi, HomeAiStatus.Connected -> R.string.home_status_ready
@@ -171,10 +203,34 @@ private fun StatusHeroCard(servicesReady: Boolean, ais: List<String>) {
         modifier = Modifier.fillMaxWidth().testTag("home_status_card"),
         colors = CardDefaults.cardColors(containerColor = container, contentColor = onContainer),
     ) {
-        Column(modifier = Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(title), style = MaterialTheme.typography.headlineSmall,
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(stringResource(title), style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier.testTag("home_status_title"))
-            Text(detail, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("home_status_detail"))
+            // Existing status facts stay accessible, but no longer compete with the main dictation card.
+            Text(detail, style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("home_status_detail"))
+
+            if (unpairedCount > 0 && unpairedLatestAgeSeconds != null) {
+                val age = UnpairedActivityLabels.age(unpairedLatestAgeSeconds)
+                val unit = when (age.unit) {
+                    UnpairedActivityLabels.Unit.SECOND -> R.string.home_activity_seconds
+                    UnpairedActivityLabels.Unit.MINUTE -> R.string.home_activity_minutes
+                    UnpairedActivityLabels.Unit.HOUR -> R.string.home_activity_hours
+                    UnpairedActivityLabels.Unit.DAY -> R.string.home_activity_days
+                    UnpairedActivityLabels.Unit.MONTH -> R.string.home_activity_months
+                    UnpairedActivityLabels.Unit.YEAR -> R.string.home_activity_years
+                }
+                Text(
+                    stringResource(
+                        R.string.home_status_unpaired_recent,
+                        UnpairedActivityLabels.count(unpairedCount),
+                        stringResource(unit, age.amount),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("home_status_unpaired_recent"),
+                )
+            }
         }
     }
 }
@@ -353,4 +409,4 @@ private fun VersionFooter(versionName: String, latestVersionName: String?, lastE
 }
 
 /** Index of the first Advanced item in the Home list: hero, needs card, then the wizard when it is still shown, then the toggle. */
-private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 4 else 3
+private fun advancedItemIndex(wizardShown: Boolean): Int = if (wizardShown) 3 else 2
