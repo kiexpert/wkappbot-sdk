@@ -173,7 +173,10 @@ jobs:
         run: |
           $bytes = [IO.File]::ReadAllBytes("$PWD/launcher-publish/wkappbot.exe")
           $hay = [Text.Encoding]::Latin1.GetString($bytes)
+          # NativeAOT packs runs of zero bytes in its data section: the last character's zero high byte can join the
+          # terminator run, so the needle stops before it.
           $needle = [Text.Encoding]::Latin1.GetString([Text.Encoding]::Unicode.GetBytes('.wkappbot-code-install'))
+          $needle = $needle.Substring(0, $needle.Length - 1)
           if ($hay.IndexOf($needle, [StringComparison]::Ordinal) -lt 0) { throw 'wkappbot.exe does not contain .wkappbot-code-install (UTF-16)' }
           Write-Host "marker present; sha256=$((Get-FileHash launcher-publish/wkappbot.exe).Hash.ToLower())"
       - name: REQUIRED launcher-symlink-proof on this exact wkappbot.exe
