@@ -204,6 +204,8 @@ internal object OwnerGitWorkspace {
                 6 -> "File missing, not regular, or edit did not match exactly once"
                 7 -> "No changes for the selected file"
                 8 -> "Remote rejected the branch update; no force push was attempted"
+                10 -> "GitHub credential authentication failed; check wkappbot git status and reconnect using wkappbot git login if needed"
+                11 -> "Git HTTPS certificate verification failed; check the trusted connection before retrying"
                 else -> "Native Git operation failed"
             })
             if (operation == 0 && (branch != previous || !exact)) {
