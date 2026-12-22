@@ -1,5 +1,6 @@
 #include <jni.h>
 #include <whisper.h>
+#include "lexical_probabilities.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -44,8 +45,16 @@ Java_kr_kivilab_appbot_ui_WhisperPcmBridge_open(JNIEnv *j, jclass, jstring path)
         return static_cast<jlong>(reinterpret_cast<intptr_t>(result.release()));
     } catch (...) { return 0; }
 }
-extern "C" JNIEXPORT jbyteArray JNICALL
-Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decode(JNIEnv *j, jclass, jlong h, jshortArray data, jint n) {
+namespace {
+jbyteArray decode(JNIEnv *j, jlong h, jshortArray data, jint n, jfloatArray lexical) {
+    // Opt-in buffer layout: first float = exact count, -1 unavailable; then lexical p.
+    if (lexical) {
+        if (j->GetArrayLength(lexical) != wk_dictation::kLexicalCapacity + 1) return nullptr;
+        std::array<float, wk_dictation::kLexicalCapacity + 1> unavailable{};
+        unavailable[0] = -1.0f;
+        j->SetFloatArrayRegion(lexical, 0, static_cast<jsize>(unavailable.size()), unavailable.data());
+        if (j->ExceptionCheck()) return nullptr;
+    }
     auto *d=decoder(h);
     if (!d || !data || n<=0 || n>288000 || n>j->GetArrayLength(data) || stopped(d)) return nullptr;
     try {
@@ -71,9 +80,31 @@ Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decode(JNIEnv *j, jclass, jlong h, js
         }
         if (text.empty() || stopped(d)) return nullptr;
         auto out=j->NewByteArray(static_cast<jsize>(text.size()));
-        if(out) j->SetByteArrayRegion(out,0,static_cast<jsize>(text.size()),reinterpret_cast<const jbyte *>(text.data()));
+        if (!out) return nullptr;
+        j->SetByteArrayRegion(out,0,static_cast<jsize>(text.size()),reinterpret_cast<const jbyte *>(text.data()));
+        if (j->ExceptionCheck()) return nullptr;
+        if (lexical) {
+            Scrubbed<float> probabilities(wk_dictation::kLexicalCapacity + 1);
+            int count = wk_dictation::collect_lexical_probabilities(d->model.get(), state.get(), probabilities.data()+1);
+            if (count > 0 && !stopped(d)) {
+                probabilities[0] = static_cast<float>(count);
+                j->SetFloatArrayRegion(lexical, 0, count+1, probabilities.data());
+                if (j->ExceptionCheck()) return nullptr;
+            }
+            if (stopped(d)) return nullptr;
+        }
         return out;
     } catch (...) {return nullptr;}
+}
+}
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decode(JNIEnv *j, jclass, jlong h, jshortArray data, jint n) {
+    return decode(j,h,data,n,nullptr);
+}
+extern "C" JNIEXPORT jbyteArray JNICALL
+Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decodeWithLexicalProbabilities(JNIEnv *j, jclass, jlong h, jshortArray data, jint n, jfloatArray lexical) {
+    if (!lexical) return nullptr;
+    return decode(j,h,data,n,lexical);
 }
 extern "C" JNIEXPORT void JNICALL
 Java_kr_kivilab_appbot_ui_WhisperPcmBridge_cancel(JNIEnv *, jclass, jlong h) {

@@ -8,7 +8,7 @@ Port only GitHub-specific PR, issues, reviews, Actions and repository administra
 
 ## Inventory (89 connector tools)
 
-30 locally implemented, 44 explicitly return `not_implemented`, 2 priority routes pending, 13 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
+31 locally implemented, 43 explicitly return `not_implemented`, 2 priority routes pending, 13 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
 
 - `github_add_comment_to_issue` — owner-scoped adapter; JVM only
 - `github_add_issue_assignees` — pending
@@ -89,7 +89,7 @@ Port only GitHub-specific PR, issues, reviews, Actions and repository administra
 - `github_search_installed_repositories_streaming` — pending
 - `github_search_installed_repositories_v2` — pending
 - `github_search_issues` — pending
-- `github_search_prs` — pending
+- `github_search_prs` — public exact-repository search, JVM host proof only
 - `github_search_repositories` — pending
 - `github_unlock_issue_conversation` — pending
 - `github_unresolve_review_thread` — pending

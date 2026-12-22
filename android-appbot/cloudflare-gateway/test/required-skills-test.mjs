@@ -16,13 +16,21 @@ globalThis.fetch = async (u) => {
 };
 const sent = []; // frames the DO would push to the phone
 let liveReceipt = null;
+let phoneRefuses = false;
+let phoneStatus = 200;
 const stub = { fetch: async (uri, init) => {
   const p = new URL(String(uri.url || uri)).pathname;
   if (p === "/receipt") {
     sent.push(JSON.parse(init.body));
     return liveReceipt ? liveReceipt.fetch(new Request(String(uri), init)) : Response.json({ sent: true });
   }
-  if (p === "/forward") return Response.json({ jsonrpc: "2.0", id: 1, result: { forwardedToPhone: true } });
+  if (p === "/forward") {
+    if (phoneStatus === 401) return new Response("", { status: 401 });
+    if (phoneStatus === 404) return Response.json({ jsonrpc:"2.0", id:5,
+      error:{ code:-32001, message:"session not found" } }, { status:404, headers:{"Cache-Control":"no-store"} });
+    return Response.json({ jsonrpc: "2.0", id: 1, result: phoneRefuses ?
+      { isError: true, content: [{ type: "text", text: "REFUSED[skills-lock]: fixture" }] } : { forwardedToPhone: true } });
+  }
   if (p === "/relay-kv") return Response.json({ value: null });
   if (p === "/status") return Response.json({ online: true });
   throw new Error("unexpected DO path " + p);
@@ -167,8 +175,30 @@ await test("gateway confirms only the matching acknowledgement on the device soc
       assert.equal(r._meta["appbot/onLoadReceipt"].status, status);
       assert.match(r.content[0].text, /one/);
       assert.equal(r.content.length, 1);
-      if (status === "recorded") assert.ok(r.content[0].text.startsWith("# on-load"));
-      else assert.ok(r.content[0].text.startsWith("[on-load read not confirmed]"));
+      if (status === "recorded") {
+        const marker = r._meta["appbot/onLoadReceipt"].trace;
+        assert.match(marker, /^[0-9a-f]{16}$/);
+        assert.notEqual(marker, SESSION);
+        assert.ok(r.content[0].text.startsWith("[on-load read confirmed] trace=" + marker));
+        assert.ok(r.content[0].text.includes("\n\n# on-load"));
+        phoneRefuses = true;
+        try {
+          const same = (await (await mcp(cli(["apk-update", "status"]))).json()).result;
+          assert.equal(same.isError, true);
+          assert.match(same.content[0].text, new RegExp("trace=" + marker + "$"));
+          const other = (await (await mcp(cli("apk-update status"), "2".repeat(32))).json()).result;
+          assert.equal(other.isError, true);
+          assert.ok(!other.content[0].text.includes(marker));
+          assert.match(other.content[0].text, /trace=[0-9a-f]{16}$/);
+          const unrelated = (await (await mcp(cli("a11y tree"))).json()).result;
+          assert.equal(unrelated.content[0].text, "REFUSED[skills-lock]: fixture");
+        } finally { phoneRefuses = false; }
+      }
+      else {
+        assert.ok(r.content[0].text.startsWith("[on-load read not confirmed]"));
+        assert.ok(!("trace" in r._meta["appbot/onLoadReceipt"]));
+        assert.ok(!r.content[0].text.includes("trace="));
+      }
     }
     assert.equal(heard, 3);
     assert.equal(liveReceipt.pendingReceipts.size, 0);
@@ -207,6 +237,29 @@ await test("a refused receipt names the phone's category; dead sessions all answ
     assert.ok(!JSON.stringify(r).includes("secret"));
   } finally { liveReceipt = null; }
 });
+await test("status diagnostics never decorate 401/404 or successful status, and never leak a raw session id", async () => {
+  phoneRefuses = true;
+  try {
+    for (phoneStatus of [401,404]) {
+      const response = await mcp(cli("apk-update status"));
+      assert.equal(response.status, phoneStatus);
+      assert.ok(!(await response.text()).includes("trace="));
+      assert.ok(![...response.headers].some(([name]) => name.startsWith("x-appbot")));
+    }
+    phoneStatus=200;
+    for (const session of ["", "bad-session"]) {
+      const response = await mcp(cli("apk-update status"), session);
+      assert.ok(!(await response.text()).includes("trace="));
+    }
+    const response = await mcp(cli("apk-update status"));
+    const body = await response.text();
+    assert.ok(body.includes("trace="));
+    assert.ok(!body.includes(SESSION) && !body.includes(OWNER) && !body.includes("phone-token"));
+    phoneRefuses=false;
+    const success = await mcp(cli("apk-update status"));
+    assert.ok(!(await success.text()).includes("trace="));
+  } finally { phoneRefuses=false; phoneStatus=200; }
+});
 await test("an offline phone or an older phone with no acknowledgement never reports recorded", async () => {
   const read = async () => (await (await mcp(cli(["skill", "read", "on-load"]))).json()).result;
   try {
@@ -242,6 +295,9 @@ await test("a reconnect during body intake uses the replacement socket", async (
   assert.deepEqual(await (await pending).json(), { sent: true, status: "recorded" });
   assert.equal(oldSends, 0);
   assert.equal(connection.pendingReceipts.size, 0);
+});
+await test("forward remains bound to the selected live socket across reconnect", async () => {
+  await import("./connection-replace-test.mjs");
 });
 console.log("GATEWAY REQUIRED RESULT " + ok + "/" + total);
 assert.equal(ok, total);
