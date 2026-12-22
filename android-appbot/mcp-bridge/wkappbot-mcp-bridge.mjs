@@ -63,28 +63,111 @@ function unwrap(text) {
   const line = t.split("\n").find(l => l.startsWith("data:"));
   return line ? line.slice(5).trim() : t;
 }
+// Only an authenticated, matched initialize response can set a transport session.
+function initializedSession(response, request) {
+  if (response.status !== 200 || !/^[0-9a-f]{32}$/.test(response.session || "")) return null;
+  try {
+    const answer = JSON.parse(unwrap(response.text));
+    return answer?.jsonrpc === "2.0" && answer.id === request.id &&
+      answer.result && typeof answer.result === "object" && !Array.isArray(answer.result) &&
+      typeof answer.result.protocolVersion === "string" && !("error" in answer) ? response.session : null;
+  } catch { return null; }
+}
+function invalidateSession(state) {
+  state.session = null;
+  state.sessionToken = null;
+}
+async function renewToken(tok) {
+  return tok.seat ? mintSeatToken() : refresh(tok);
+}
+// Reopen the HTTP session transparently for the NEXT explicit client request.
+// No previous tool is replayed, no skill receipt is inherited, and the next
+// request still goes through the new phone session's own gate.
+async function reopenSession(state, tok) {
+  const init = JSON.parse(state.initLine);
+  let response = await post("/mcp", state.initLine, tok.access_token);
+  if (response.status === 401) {
+    tok = state.tok = await renewToken(tok);
+    if (!tok?.access_token) return { publicOnly: true };
+    response = await post("/mcp", state.initLine, tok.access_token);
+    if (response.status === 401) { state.tok = null; return { publicOnly: true }; }
+  }
+  const next = initializedSession(response, init);
+  if (!next) return null;
+  const ready = await post("/mcp", '{"jsonrpc":"2.0","method":"notifications/initialized"}', tok.access_token, next);
+  if (ready.status !== 202) return null;
+  state.session = next;
+  state.sessionToken = tok.access_token;
+  return { tok };
+}
 export async function forward(line, state) {
   let msg; try { msg = JSON.parse(line); } catch { return null; }
   const notification = msg.id === undefined;
+  const initialize = msg.method === "initialize" && !notification;
   const fail = (m) => notification ? null : JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32000, message: m } });
+  const resetMessage = "AppBot MCP session ended; the previous tool was not replayed. Read on-load in the new session before retrying.";
   try {
+    if (initialize) { invalidateSession(state); state.initLine = null; }
     let tok = state.tok ?? (state.tok = loadToken());
     if (tok?.seat && tok.expires_at < Date.now() + 60000) tok = state.tok = null;
     if (!tok?.access_token) tok = state.tok = await mintSeatToken();
+    if (state.session && state.sessionToken !== tok?.access_token) {
+      invalidateSession(state);
+      return fail(resetMessage);
+    }
     let r;
     if (tok?.access_token) {
+      if (!initialize && !state.session && state.initLine) {
+        if (notification) return null;
+        const reopened = await reopenSession(state, tok);
+        if (reopened?.publicOnly) {
+          const publicReply = await post("/skills/mcp", line);
+          if (publicReply.status >= 400 || !publicReply.text.trim()) return fail("gateway HTTP " + publicReply.status);
+          return unwrap(publicReply.text); // no phone session, no private receipt
+        }
+        tok = reopened?.tok;
+        if (!tok) return fail("AppBot MCP could not reinitialize; no tool ran. Retry the on-load read after the connection recovers.");
+      }
       r = await post("/mcp", line, tok.access_token, state.session);
-      if (r.status === 401 && tok.seat) state.tok = await mintSeatToken();
-      else if (r.status === 401) state.tok = await refresh(tok);
-      if (r.status === 401 && state.tok) r = await post("/mcp", line, state.tok.access_token, state.session);
-      if (r.status === 401) { state.tok = null; r = await post("/skills/mcp", line); } // expired: degrade to public tools
+      if (r.status === 401) {
+        const hadSession = !!state.session;
+        invalidateSession(state);
+        state.tok = await renewToken(tok);
+        // A refreshed bearer is a different owner key to the phone. Never
+        // submit the old session id with it or replay the interrupted tool.
+        if (hadSession) return fail(resetMessage);
+        if (state.tok) {
+          tok = state.tok;
+          r = await post("/mcp", line, tok.access_token);
+        }
+      }
+      if (r.status === 404 && state.session) {
+        invalidateSession(state);
+        return fail(resetMessage);
+      }
+      if (r.status === 401) {
+        state.tok = null;
+        r = await post("/skills/mcp", line); // expired: public tools never record a private receipt
+      } else if (initialize && r.status === 200) {
+        const next = initializedSession(r, msg);
+        if (!next) return fail("AppBot MCP initialize returned no verified session id.");
+        state.session = next;
+        state.sessionToken = tok.access_token;
+      }
     } else {
       r = await post("/skills/mcp", line);
     }
-    if (r.session) state.session = r.session;
     if (notification) return null;
     if (r.status === 503) return fail("AppBot phone is offline; skill search still works via wkappbot_cli 'skill ...'");
     if (r.status >= 400 || !r.text.trim()) return fail("gateway HTTP " + r.status);
+    if (initialize) {
+      try {
+        const answer = JSON.parse(unwrap(r.text));
+        if (answer?.jsonrpc === "2.0" && answer.id === msg.id && answer.result &&
+            typeof answer.result === "object" && !Array.isArray(answer.result) && !("error" in answer))
+          state.initLine = line;
+      } catch {}
+    }
     return unwrap(r.text);
   } catch (e) { return fail("gateway unreachable: " + (e?.name || "error")); }
 }

@@ -2590,6 +2590,20 @@ echo "Network row ref: $ROW_REF"
 # no argument: the topmost application window (Settings, not AppBot) is read
 DEF="$(mcp_tool a11y_snapshot '{}')"
 printf '%s' "$DEF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["package"]=="com.android.settings", d.get("package")' "default window is not the topmost app"
+# Blank-query regression (#1122): no caller-supplied blank can match the root or press anything.
+# Settings is a disposable emulator fixture. Exercise both legacy and scoped route contracts.
+for QUERY in '{}' '{"query":""}' '{"query":"   "}'; do
+  mcp_tool a11y_find "$QUERY" | llm_check 'import json,sys; assert json.load(sys.stdin)==[]' "legacy blank find returned nodes"
+  BLANK_CLICK="$(mcp_tool a11y_click "$QUERY")"
+  [[ "$BLANK_CLICK" == "no clickable match for:"* ]] || { echo "FAIL: legacy blank click not refused: $BLANK_CLICK"; exit 1; }
+  SCOPED="$(printf '%s' "$QUERY" | python3 -c 'import json,sys; d=json.load(sys.stdin); d["package"]="com.android.settings"; print(json.dumps(d))')"
+  for TOOL in a11y_find a11y_click; do
+    mcp_tool "$TOOL" "$SCOPED" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="invalid_arguments", d' "scoped blank query not refused ($TOOL)"
+  done
+done
+W_BLANK="$(mcp_tool a11y_wait "{\"text\":\"Connected devices\",\"package\":\"$SET_PKG\",\"timeoutMs\":2000}")"
+printf '%s' "$W_BLANK" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["found"], d' "blank click changed Settings home"
+echo "PASS: 12 blank-query calls safely refused, Settings home unchanged"
 # stale ref is refused, never a different node
 STALE="$(mcp_tool a11y_click "{\"ref\":\"0.99.99\",\"package\":\"$SET_PKG\"}")"
 printf '%s' "$STALE" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="stale_ref", d' "a stale ref was not refused"

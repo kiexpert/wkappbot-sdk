@@ -24,3 +24,13 @@ Note: Custom MCP connection creation is supported on the ChatGPT **web** interfa
 - Successful refresh and subsequent MCP call: [run 46932433625](https://github.com/kiexpert/wkappbot-sdk/actions/runs/46932433625).
 
 The temporary PAT-authenticated `/vault-check` test endpoint was removed after verification. Scheduled refresh only touches SDK-managed credentials, and checks expiring sessions every 15 minutes while the phone is online.
+
+## Hosted session continuity
+
+The owner bearer and an MCP session are different boundaries. The Android server mints an ID at an authenticated `initialize`; the Worker publishes it only on the matching successful initialize response. Keep this header in the hosted transport and send the exact value on all subsequent HTTP requests for that logical session, including `notifications/initialized`, skill search/read, and ordinary tools. Do not create a new initialize for every tool invocation. The [Streamable HTTP session management specification](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#session-management) defines this lifecycle.
+
+A full `wkappbot_cli ["skill","read","on-load"]` acknowledgement carries a non-secret diagnostic trace. If the next `wkappbot_cli ["apk-update","status"]` is refused by skills-lock with a different trace, the Worker received a different session header. This is not a lost skill body or an authorization grant: the phone acknowledged one session but the request reached another. Confirm session pooling/reinitialization in the hosted client, not by sharing receipts across the OAuth bearer, caller name, sessions, or devices. Do not put raw headers or tokens into chat, logs, or the tool body.
+
+On HTTP 404, discard the old ID, initialize again without it, send `notifications/initialized` with the new ID, and perform a fresh full read in that new session before retrying an ordinary tool. A changed bearer likewise needs a new authenticated initialize. Do not replay writes during recovery. A hosted connector that only exposes tool arguments and does not expose its transport lifecycle needs a fix in its own client/runtime; a server release alone cannot guarantee hosted session continuity.
+
+Offline regression: `node --experimental-default-type=module android-appbot/cloudflare-gateway/test/required-skills-test.mjs` (Node 22 CI). The suite uses the actual Worker and DeviceConnection against a simulated strict phone; it proves same-session receipt→status, different-session refusal, fresh read recovery, equal foreign/expired 404 responses, and no receipt inheritance. It is not a physical-device test. The SDK's separate native stdio client has its own recovery tests in `android-appbot/mcp-bridge/selftest.mjs`.

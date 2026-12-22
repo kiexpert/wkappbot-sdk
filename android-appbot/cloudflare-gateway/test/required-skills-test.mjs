@@ -299,5 +299,114 @@ await test("a reconnect during body intake uses the replacement socket", async (
 await test("forward remains bound to the selected live socket across reconnect", async () => {
   await import("./connection-replace-test.mjs");
 });
+await test("hosted MCP client must retain the exact initialize session across skill receipt and status", async () => {
+  // Exercise the actual Worker and Durable Object transport. Only the phone is
+  // simulated: its fixture grants the gate exclusively to the exact live
+  // session and owner that acknowledged the current required catalogue.
+  const tokenA = "Bearer fixture-owner-a", tokenB = "Bearer fixture-owner-b";
+  const owners = new Map([[tokenA, await receiptCallerKey(tokenA)], [tokenB, await receiptCallerKey(tokenB)]]);
+  const catalogue = await requiredList(env);
+  const sessionState = new Map();
+  const reached = [];
+  let mint = 0;
+  const socket = { readyState: 1, send(raw) {
+    const frame = JSON.parse(raw);
+    if (frame.type === "gate_receipt") {
+      const state = sessionState.get(frame.session);
+      if (frame.kind !== "read") return;
+      const valid = state && state.owner === frame.owner;
+      const matches = frame.skill === catalogue.skills[0].id &&
+        frame.hash === catalogue.skills[0].hash && frame.list_version === catalogue.version;
+      if (valid && matches) state.read = true;
+      queueMicrotask(() => doBridge.webSocketMessage(socket, JSON.stringify({
+        type: "gate_receipt_ack", ack: frame.ack, status: valid && matches ? "recorded" : "phone_rejected",
+        ...(valid && matches ? {} : { reason: !state ? "session_unknown" : !valid ? "session_other_owner" : "hash_mismatch" }),
+      })));
+      return;
+    }
+    const rpc = JSON.parse(frame.body);
+    const owner = owners.get(frame.headers.authorization);
+    const session = frame.headers["mcp-session-id"];
+    const state = sessionState.get(session);
+    const reply = (status, result, headers = {}) => queueMicrotask(() => doBridge.webSocketMessage(socket,
+      JSON.stringify({ type: "http_response", id: frame.id, status, headers,
+        body: result === null ? "" : JSON.stringify(result) })));
+    if (!owner) return reply(401, null);
+    if (rpc.method === "initialize") {
+      const fresh = String(++mint).padStart(32, "0");
+      sessionState.set(fresh, { owner, read: false });
+      return reply(200, { jsonrpc: "2.0", id: rpc.id, result: {
+        protocolVersion: "2025-03-26", capabilities: {}, serverInfo: { name: "fixture", version: "1" },
+      } }, { "content-type": "application/json", "mcp-session-id": fresh });
+    }
+    if (!state || state.owner !== owner) return reply(404, {
+      jsonrpc: "2.0", id: null, error: { code: -32001, message: "session not found" },
+    });
+    if (rpc.method === "notifications/initialized") return reply(202, null);
+    if (rpc.method !== "tools/call") throw Error("unexpected fixture method");
+    const result = state.read ? { content: [{ type: "text", text: "fixture status reached" }] } : {
+      isError: true, content: [{ type: "text", text: "REFUSED[skills-lock]: session has no read" }],
+    };
+    if (state.read) reached.push(session);
+    reply(200, { jsonrpc: "2.0", id: rpc.id, result }, { "content-type": "application/json" });
+  }};
+  const doBridge = new DeviceConnection({ getWebSockets: () => [socket] }, env);
+  const fixtureEnv = { ...env, DEVICE: { idFromName: n => n, get: () => ({
+    fetch: (uri, init) => doBridge.fetch(new Request(String(uri), init)),
+  }) } };
+  const post = (body, token, session) => gateway.fetch(new Request(BASE + "/mcp", { method: "POST", body,
+    headers: { authorization: token, "content-type": "application/json", accept: "application/json, text/event-stream",
+      ...(session ? { "mcp-session-id": session } : {}) } }), fixtureEnv);
+  const init = async token => {
+    const response = await post(JSON.stringify({ jsonrpc: "2.0", id: 10, method: "initialize",
+      params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "fixture", version: "1" } },
+    }), token);
+    assert.equal(response.status, 200);
+    const session = response.headers.get("mcp-session-id");
+    assert.match(session, /^[a-f0-9]{32}$/);
+    assert.equal((await post(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), token, session)).status, 202);
+    return session;
+  };
+  const read = async (token, session) => {
+    const response = await post(cli(["skill", "read", "on-load"]), token, session);
+    assert.equal(response.headers.get("mcp-session-id"), null, "ordinary read cannot replace session");
+    return response;
+  };
+  const probe = (token, session) => post(cli(["apk-update", "status"]), token, session);
+  const first = await init(tokenA);
+  await post(cli(["skill", "search", "on-load"]), tokenA, first);
+  const confirmed = (await (await read(tokenA, first)).json()).result;
+  assert.equal(confirmed._meta["appbot/onLoadReceipt"].status, "recorded");
+  const readTrace = confirmed._meta["appbot/onLoadReceipt"].trace;
+  const same = await probe(tokenA, first);
+  assert.equal(same.headers.get("mcp-session-id"), null, "ordinary status cannot replace session");
+  assert.equal((await same.json()).result.content[0].text, "fixture status reached");
+  // The observed hosted symptom: another valid initialize session using the
+  // same owner sees a new trace and cannot borrow the old read.
+  const second = await init(tokenA);
+  const different = (await (await probe(tokenA, second)).json()).result;
+  assert.equal(different.isError, true);
+  const refusalTrace = different.content[0].text.match(/trace=([a-f0-9]{16})$/)?.[1];
+  assert.ok(refusalTrace && refusalTrace !== readTrace);
+  // Foreign and expired reads cannot record or leak ownership/ids.
+  const foreign = await read(tokenB, first);
+  assert.equal(foreign.status, 404);
+  const foreignBody = await foreign.text();
+  assert.equal((await probe(tokenB, first)).status, 404);
+  const recovered = (await (await read(tokenA, second)).json()).result;
+  assert.equal(recovered._meta["appbot/onLoadReceipt"].trace, refusalTrace);
+  assert.equal((await (await probe(tokenA, second)).json()).result.content[0].text, "fixture status reached");
+  sessionState.delete(first);
+  const dead = await read(tokenA, first);
+  assert.equal(dead.status, 404);
+  assert.equal(await dead.text(), foreignBody);
+  assert.equal((await probe(tokenA, first)).status, 404);
+  const third = await init(tokenA);
+  const after404 = (await (await probe(tokenA, third)).json()).result;
+  assert.equal(after404.isError, true, "reinitialize does not inherit receipts");
+  assert.deepEqual(reached, [first, second]);
+  assert.equal(doBridge.pending.size, 0);
+  assert.equal(doBridge.pendingReceipts.size, 0);
+});
 console.log("GATEWAY REQUIRED RESULT " + ok + "/" + total);
 assert.equal(ok, total);
