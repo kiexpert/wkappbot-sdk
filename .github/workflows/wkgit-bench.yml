@@ -24,8 +24,8 @@ jobs:
           $ErrorActionPreference = 'Stop'
           dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o "$env:RUNNER_TEMP/new"
           if ($LASTEXITCODE) { exit 1 }
-          gh release download --repo $env:GITHUB_REPOSITORY --pattern wkappbot.exe --pattern 'wkappbot-core.exe*' --dir "$env:RUNNER_TEMP/released" --clobber
-          if (Test-Path "$env:RUNNER_TEMP/released/wkappbot-core.exe.xz") { & 'C:\Program Files\Git\usr\bin\xz.exe' -d "$env:RUNNER_TEMP/released/wkappbot-core.exe.xz"; if ($LASTEXITCODE) { $env:PATH += ';C:\Program Files\Git\mingw64\bin'; xz -d "$env:RUNNER_TEMP/released/wkappbot-core.exe.xz" } }
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern 'wkappbot-*-sdk.zip' --dir "$env:RUNNER_TEMP/zip" --clobber
+          Expand-Archive (Get-ChildItem "$env:RUNNER_TEMP/zip/*.zip" | Select-Object -First 1) "$env:RUNNER_TEMP/released" -Force
       - name: Measure
         shell: pwsh
         run: ./scripts/qa/wkgit-bench.ps1 -New "$env:RUNNER_TEMP/new" -Released "$env:RUNNER_TEMP/released" -Core "$env:RUNNER_TEMP/released/wkappbot-core.exe"
