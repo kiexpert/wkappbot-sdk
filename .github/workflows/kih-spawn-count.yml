@@ -40,8 +40,12 @@ jobs:
         shell: bash
         run: |
           export WK_LINK_DIR="$(cygpath -w "$RUNNER_TEMP")\\links"
+          # bundle the harness of THIS checkout, as npm pack does; without it the installer fetches the published one
+          (cd kih/wkappbot-code && node bin/prepack.js > ../../prepack.log 2>&1) || { tail -20 prepack.log; exit 1; }
+          test -f kih/wkappbot-code/harness/install.sh || { echo "no bundled harness"; tail -20 prepack.log; exit 1; }
           node kih/wkappbot-code/bin/wkappbot-code.js install --no-npm --no-ai-clis --web-harness > install.log 2>&1 || { tail -40 install.log; exit 1; }
           grep -E "harness|hook|settings" install.log | head -20
+          grep -c -E 'lite-(prompt|post)\.js' "$USERPROFILE/.claude/settings.json" || { echo "exec form not wired"; exit 1; }
       - name: count processes per hook event
         shell: pwsh
         run: |
