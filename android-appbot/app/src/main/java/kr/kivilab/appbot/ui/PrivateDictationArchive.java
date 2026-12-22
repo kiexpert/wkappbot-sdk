@@ -2,6 +2,7 @@ package kr.kivilab.appbot.ui;
 
 import android.content.Context;
 import android.database.Cursor;
+import android.os.CancellationSignal;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteStatement;
 
@@ -34,7 +35,8 @@ public final class PrivateDictationArchive implements AutoCloseable {
     }
 
     private static PrivateDictationArchive open(Context context, int flags, boolean initialize) {
-        var db = SQLiteDatabase.openDatabase(file(context).getAbsolutePath(), null, flags);
+        var db = SQLiteDatabase.openDatabase(file(context).getAbsolutePath(), null,
+            flags | SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING);
         try {
             if (initialize) {
                 db.execSQL(DictationArchiveSql.CREATE);
@@ -66,6 +68,69 @@ public final class PrivateDictationArchive implements AutoCloseable {
                 return new StatusCounts(latest,review,ime,true);
             }
         } catch (RuntimeException e) { return null; }
+    }
+
+    /** Point-in-time private disk snapshot. WAL must be active; do not take a long
+     * IMMEDIATE writer lock while the speech worker is appending. Unsupported
+     * SQLite/VACUUM INTO or disk errors are reported, not retried under a writer lock. */
+    public enum SnapshotResult { COPIED, UNSUPPORTED, UNAVAILABLE }
+    public static SnapshotResult copyForLocalGit(Context context, File destination) {
+        try {
+            File source = file(context);
+            if (!Files.isRegularFile(source.toPath(), LinkOption.NOFOLLOW_LINKS) ||
+                !Files.notExists(destination.toPath(), LinkOption.NOFOLLOW_LINKS)) return SnapshotResult.UNAVAILABLE;
+            File privateRoot = context.getApplicationContext().getNoBackupFilesDir().getCanonicalFile();
+            File stage = destination.getCanonicalFile().getParentFile();
+            if (!destination.getCanonicalFile().equals(destination.getAbsoluteFile()) ||
+                !stage.getParentFile().equals(privateRoot) || !stage.getName().startsWith(".dictation-stage-")) return SnapshotResult.UNAVAILABLE;
+            try (SQLiteDatabase reader = SQLiteDatabase.openDatabase(source.getAbsolutePath(), null,
+                    SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.ENABLE_WRITE_AHEAD_LOGGING)) {
+                try (Cursor version = reader.rawQuery("SELECT sqlite_version()", null)) {
+                    if (!version.moveToFirst()) return SnapshotResult.UNAVAILABLE;
+                    String[] parts = version.getString(0).split("\\.");
+                    if (parts.length < 2) return SnapshotResult.UNAVAILABLE;
+                    int major = Integer.parseInt(parts[0]), minor = Integer.parseInt(parts[1]);
+                    if (major < 3 || (major == 3 && minor < 27)) return SnapshotResult.UNSUPPORTED;
+                }
+                try (Cursor mode = reader.rawQuery("PRAGMA journal_mode", null)) {
+                    if (!mode.moveToFirst() || !"wal".equalsIgnoreCase(mode.getString(0))) return SnapshotResult.UNAVAILABLE;
+                }
+                reader.execSQL("VACUUM INTO ?", new Object[]{destination.getAbsolutePath()});
+            }
+            return Files.isRegularFile(destination.toPath(), LinkOption.NOFOLLOW_LINKS) ? SnapshotResult.COPIED : SnapshotResult.UNAVAILABLE;
+        } catch (RuntimeException | java.io.IOException e) { return SnapshotResult.UNAVAILABLE; }
+    }
+
+    /** The staging snapshot is immutable and is removed by the explicit save action. */
+    public static PrivateDictationArchive openLocalGitSnapshot(File snapshot) {
+        if (!Files.isRegularFile(snapshot.toPath(), LinkOption.NOFOLLOW_LINKS)) return null;
+        return new PrivateDictationArchive(SQLiteDatabase.openDatabase(snapshot.getAbsolutePath(), null,
+            SQLiteDatabase.OPEN_READONLY));
+    }
+
+    public record ReviewCandidate(String original, String corrected, long distinctSessions) {}
+    public void forEachReviewCandidate(CancellationSignal signal, java.util.function.Consumer<ReviewCandidate> consumer) {
+        try (Cursor c = db.rawQuery(DictationArchiveSql.REVIEW_AGGREGATE, null, signal)) {
+            while (c.moveToNext()) consumer.accept(new ReviewCandidate(c.getString(0), c.getString(1), c.getLong(2)));
+        }
+    }
+    /** Compatibility only for an explicit local save on pre-VACUUM-INTO SQLite,
+     * when capture is idle; caller must abort promptly if capture starts. */
+    public void withLegacySnapshot(Runnable reader) {
+        db.beginTransactionNonExclusive();
+        try { reader.run(); db.setTransactionSuccessful(); }
+        finally { db.endTransaction(); }
+    }
+
+    public void forEachImmutableSnapshotEntry(CancellationSignal signal, java.util.function.Consumer<Entry> consumer) {
+        try (Cursor c = db.rawQuery(DictationArchiveSql.SELECT_SNAPSHOT, null, signal)) {
+            while (c.moveToNext()) consumer.accept(new Entry(c.getString(0),c.getLong(1),c.getLong(2),
+                c.getString(3),c.getInt(4)!=0,c.isNull(5)?null:c.getString(5),c.getLong(6)));
+        }
+    }
+
+    public void forEachImmutableSnapshotEntry(java.util.function.Consumer<Entry> consumer) {
+        forEachImmutableSnapshotEntry(null, consumer);
     }
 
     public boolean appendFinal(String session, long sequence, long time, String original, boolean eligible) {
@@ -109,7 +174,39 @@ public final class PrivateDictationArchive implements AutoCloseable {
     public List<Entry> recent(int limit) {
         return read(DictationArchiveSql.SELECT_RECENT, new String[]{String.valueOf(Math.max(1, Math.min(limit, 500)))});
     }
-    public List<Entry> imeNine() { return read(DictationArchiveSql.SELECT_IME, null); }
+    /** A bounded page, not a history cap. The timestamp+session+sequence key
+     * supports stable paging even while later utterances are appended. */
+    public record HistoryCursor(long spokenAt, String session, long sequence) {
+        public static HistoryCursor from(Entry e) { return new HistoryCursor(e.spokenAt(), e.session(), e.sequence()); }
+    }
+    public record HistoryPage(List<Entry> entries, boolean hasOlder, boolean hasNewer) {}
+    private static final int HISTORY_PAGE_SIZE = 100;
+    private static String[] cursorArgs(HistoryCursor cursor) {
+        String time = Long.toString(cursor.spokenAt());
+        return new String[]{time,time,time,cursor.session(),cursor.session(),Long.toString(cursor.sequence())};
+    }
+    private boolean existsBeforeOrAfter(String query, HistoryCursor cursor) {
+        try (Cursor c = db.rawQuery(query, cursorArgs(cursor))) { return c.moveToFirst(); }
+    }
+    public HistoryPage historyPage(HistoryCursor anchor, boolean older) {
+        List<Entry> fetched;
+        if (anchor == null) {
+            fetched = recent(HISTORY_PAGE_SIZE + 1);
+        } else {
+            if (!validKey(anchor.session(),anchor.sequence()) || anchor.spokenAt() < 0)
+                throw new IllegalArgumentException("invalid local history cursor");
+            String[] args = java.util.Arrays.copyOf(cursorArgs(anchor),7);
+            args[6] = Integer.toString(HISTORY_PAGE_SIZE + 1);
+            fetched = read(older ? DictationArchiveSql.SELECT_OLDER : DictationArchiveSql.SELECT_NEWER,args);
+        }
+        var entries = new ArrayList<>(fetched.subList(0,Math.min(HISTORY_PAGE_SIZE,fetched.size())));
+        if (anchor != null && !older) Collections.reverse(entries);
+        if (entries.isEmpty()) return new HistoryPage(Collections.emptyList(),false,false);
+        boolean hasOlder = existsBeforeOrAfter(DictationArchiveSql.HAS_OLDER,HistoryCursor.from(entries.get(entries.size()-1)));
+        boolean hasNewer = existsBeforeOrAfter(DictationArchiveSql.HAS_NEWER,HistoryCursor.from(entries.get(0)));
+        return new HistoryPage(Collections.unmodifiableList(entries),hasOlder,hasNewer);
+    }
+        public List<Entry> imeNine() { return read(DictationArchiveSql.SELECT_IME, null); }
 
     private List<Entry> read(String query, String[] args) {
         var result = new ArrayList<Entry>();

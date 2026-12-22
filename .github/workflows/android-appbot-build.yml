@@ -574,6 +574,10 @@ jobs:
           python3 android-git-proof/owner-host-qa.py "$proof/owner-qa.so" android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
       - name: Local-only dictation native bare archive (synthetic text only)
         run: python3 android-git-proof/dictation-local-archive-host-test.py "$RUNNER_TEMP/owner-git-host/owner-qa.so"
+      - name: Stream full local dictation history and verify concurrent WAL snapshot
+        run: |
+          python3 android-git-proof/dictation-stream-archive-host-test.py "$RUNNER_TEMP/owner-git-host/owner-qa.so"
+          python3 android-appbot/scripts/test-dictation-stream-snapshot.py
       - name: 200 commits + concurrent status poll, then SIGKILL mid-commit (prints RESULT n/n)
         run: |
           proof="$RUNNER_TEMP/owner-git-host"

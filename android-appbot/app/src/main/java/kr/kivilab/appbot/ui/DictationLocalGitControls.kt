@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import kr.kivilab.appbot.McpServer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -28,7 +29,7 @@ internal fun DictationLocalGitControls() {
             DictationLocalGit.Outcome.UNCHANGED -> "이미 같은 내용이 저장돼 있어요"
             DictationLocalGit.Outcome.EMPTY -> "저장할 받아쓰기 기록이 없어요"
             DictationLocalGit.Outcome.UNAVAILABLE -> "기기 내 Git 저장 실패 또는 미지원"
-            DictationLocalGit.Outcome.TOO_LARGE -> "기록이 너무 커서 저장하지 않았어요"
+            DictationLocalGit.Outcome.PAUSE_REQUIRED -> "이 기기의 SQLite는 녹음 종료 후 저장할 수 있어요"
         })
     }
     if (confirm) AlertDialog(
@@ -39,7 +40,9 @@ internal fun DictationLocalGitControls() {
         confirmButton = { TextButton(onClick = {
             confirm = false; busy = true
             scope.launch {
-                try { result = withContext(Dispatchers.IO) { DictationLocalGit.save(context) } }
+                try { result = withContext(Dispatchers.IO) { DictationLocalGit.save(context) {
+                    McpServer.instance?.dictationCanaryPhase.let { it == null || it == DictationForegroundGate.Phase.OFF }
+                } } }
                 finally { busy = false }
             }
         }) { Text("저장") } },
