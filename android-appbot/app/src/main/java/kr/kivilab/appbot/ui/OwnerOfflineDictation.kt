@@ -16,9 +16,15 @@ import java.util.concurrent.atomic.AtomicReference
 internal class OwnerOfflineDictation private constructor() {
     private val stopping = AtomicBoolean(false)
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
+    private val latestPreview = AtomicReference<LocalCaptionPreview.View?>()
+
+    /** The capture source currently has one stream and no speaker labels. UI only. */
+    fun currentPreview(): LocalCaptionPreview.View? =
+        latestPreview.get().takeUnless { stopping.get() }
 
     fun requestStop() {
         stopping.set(true)
+        latestPreview.set(null)
         activeDecoder.get()?.stop()
     }
 
@@ -76,12 +82,15 @@ internal class OwnerOfflineDictation private constructor() {
                         pipeline = graph
                         source = null
                         var notified = false
+                        DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
                         while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
+                            run.latestPreview.set(graph.currentPreview().takeIf { permitted() })
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
                                 notified = true
                             }
                             // Catch up after a slow decode without pausing; idle at the usual pace otherwise.
+                            DictationBacklog.level = graph.backlogLevel
                             if (!graph.backlogged) Thread.sleep(12)
                         }
                     } catch (_: InterruptedException) {

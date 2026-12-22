@@ -37,6 +37,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             check(!repo.exists() && !File(privateRoot, "dictation-transcript-v1.db").exists()) {
                 "Fresh synthetic test data only; refuse any pre-existing transcript or history"
             }
+            proveStableSnapshot(app)
             PrivateDictationArchive.open(app).use { db ->
                 check(db.appendFinal("fixture-a", 1, 1, "synthetic original", false))
                 check(db.appendFinal("fixture-b", 1, 2, "synthetic original", false))
@@ -111,6 +112,58 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         } catch (failure: Throwable) {
             result.putString("stream", "\nFAIL: local archive proof: ${failure.stackTraceToString()}\n")
             finish(Activity.RESULT_CANCELED, result)
+        }
+    }
+
+    // Synthetic data spans multiple Android CursorWindows; a separate SQLite writer
+    // must wait until the entire explicit snapshot has finished reading.
+    private fun proveStableSnapshot(app: android.content.Context) {
+        val count = 1600
+        val body = "x".repeat(3990)
+        PrivateDictationArchive.open(app).use { db ->
+            for (i in 0 until count) check(db.appendFinal("z-window-fixture", i.toLong(), i.toLong(), body, false))
+        }
+        val started = java.util.concurrent.CountDownLatch(1)
+        val finished = java.util.concurrent.CountDownLatch(1)
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val observed = ArrayList<Long>(count)
+        val separate = PrivateDictationArchive.openExisting(app)!!
+        val writer = Thread {
+            try {
+                separate.use {
+                    started.countDown()
+                    check(it.appendFinal("a-window-fixture", 1, 1, "concurrent synthetic", false))
+                }
+            } catch (e: Throwable) { failure.set(e) }
+            finally { finished.countDown() }
+        }
+        try {
+            PrivateDictationArchive.openExisting(app)!!.use { reader ->
+                reader.forEachSnapshotEntry { e ->
+                    if (observed.isEmpty()) {
+                        writer.start()
+                        check(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                        check(!finished.await(750, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                            "Concurrent writer finished before the snapshot transaction closed"
+                        }
+                    }
+                    check(e.session() == "z-window-fixture")
+                    check(e.original() == body && e.revision() == 0L)
+                    observed.add(e.sequence())
+                }
+            }
+            check(observed == (0 until count).map { it.toLong() }) {
+                "Snapshot skipped or duplicated rows across CursorWindow"
+            }
+            check(finished.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            failure.get()?.let { throw it }
+            PrivateDictationArchive.openExisting(app)!!.use { db ->
+                check(db.deleteSession("a-window-fixture") == 1)
+                check(db.deleteSession("z-window-fixture") == count)
+            }
+        } finally {
+            if (writer.state == Thread.State.NEW) separate.close()
+            else if (writer.isAlive) writer.join(15000)
         }
     }
 

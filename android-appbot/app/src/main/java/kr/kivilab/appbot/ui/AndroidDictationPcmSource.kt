@@ -13,6 +13,8 @@ import android.os.Build
 internal class AndroidDictationPcmSource private constructor(
     private val recorder: AudioRecord,
 ) : LocalPcmCapture.Source {
+    override val capacitySamples: Int get() = recorder.bufferSizeInFrames
+
     override fun read(buffer: ShortArray): Int =
         recorder.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
 

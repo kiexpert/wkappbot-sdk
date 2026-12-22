@@ -11,6 +11,11 @@ async function sha256Hex(text) {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
+// The only words the phone may give for refusing a read receipt, and the ones that mean the session itself is dead.
+export const RECEIPT_REASONS = ["owner_missing", "session_unknown", "session_other_owner", "session_expired",
+  "bad_frame", "skill_not_required", "version_mismatch", "hash_mismatch"];
+export const DEAD_SESSION_REASONS = ["session_unknown", "session_other_owner", "session_expired"];
+
 // The existing phone session-owner key; no bearer is included in a receipt.
 export async function receiptCallerKey(auth) {
   const token = typeof auth === "string" ? auth.match(/^Bearer (\S+)$/)?.[1] : null;

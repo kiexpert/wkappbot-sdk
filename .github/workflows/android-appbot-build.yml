@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - "android-appbot/**"
+      # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
+      - "!android-appbot/cloudflare-gateway/**"
       - "android-git-proof/**"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/scripts/android-dictation-local-git-proof.sh"
@@ -19,6 +21,8 @@ on:
     branches: [main]
     paths:
       - "android-appbot/**"
+      # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
+      - "!android-appbot/cloudflare-gateway/**"
       - "android-git-proof/**"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/scripts/android-dictation-local-git-proof.sh"
@@ -695,9 +699,10 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/dictation-build-tools"
           "$RUNNER_TEMP/dictation-build-tools/bin/python" -m pip install cmake==3.31.6 ninja==1.11.1.1
           export PATH="$RUNNER_TEMP/dictation-build-tools/bin:$PATH"
-          sha="$(bash scripts/dictation-native/build-direct-arm64.sh "$ndk" "$RUNNER_TEMP/offline-dictation-jni")"
-          [[ "$sha" =~ ^[a-f0-9]{64}$ ]]
+          read -r sha dotprod <<< "$(bash scripts/dictation-native/build-direct-arm64.sh "$ndk" "$RUNNER_TEMP/offline-dictation-jni")"
+          [[ "$sha" =~ ^[a-f0-9]{64}$ && "$dotprod" =~ ^[a-f0-9]{64}$ ]]
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "dotprod=$dotprod" >> "$GITHUB_OUTPUT"
 
       - name: Decode the release keystore (GitHub masks secrets.* automatically; nothing extra to mask)
         run: echo "${{ secrets.ANDROID_RELEASE_KEYSTORE }}" | base64 -d > "$RUNNER_TEMP/release.keystore"
@@ -719,13 +724,15 @@ jobs:
           ANDROID_VERSION_CODE: ${{ github.run_number }}
           ENABLE_OFFLINE_DICTATION: ${{ vars.WK_ANDROID_OFFLINE_DICTATION || 'true' }}
           OFFLINE_DICTATION_SHA: ${{ steps.offline-dictation.outputs.sha }}
+          OFFLINE_DICTATION_DOTPROD_SHA: ${{ steps.offline-dictation.outputs.dotprod }}
         run: |
           set -euo pipefail
           extra=()
           if [[ "$ENABLE_OFFLINE_DICTATION" == true ]]; then
             [[ "$OFFLINE_DICTATION_SHA" =~ ^[a-f0-9]{64}$ ]]
             extra+=("-PwkOfflineDictationJniDir=$RUNNER_TEMP/offline-dictation-jni"
-                    "-PwkOfflineDictationJniSha256=$OFFLINE_DICTATION_SHA")
+                    "-PwkOfflineDictationJniSha256=$OFFLINE_DICTATION_SHA"
+                    "-PwkOfflineDictationDotprodJniSha256=$OFFLINE_DICTATION_DOTPROD_SHA")
           fi
           gradle :app:assembleRelease --no-daemon -PwkOwnerGitRelease=true \
             "-PwkOwnerGitReleaseLibDir=$RUNNER_TEMP/owner-git-jni" "${extra[@]}"
@@ -741,7 +748,7 @@ jobs:
       - name: Verify offline dictation in the same signed AppBot package
         if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
         env:
-          OFFLINE_DICTATION_SHA: ${{ steps.offline-dictation.outputs.sha }}
+          OFFLINE_DICTATION_SHA: ${{ steps.offline-dictation.outputs.sha }},${{ steps.offline-dictation.outputs.dotprod }}
         run: |
           bash scripts/dictation-native/check-direct-apk.sh \
             app/build/outputs/apk/release/app-release.apk \

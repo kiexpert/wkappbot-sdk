@@ -69,7 +69,7 @@ internal fun DictationRecordsScreen(visible: Boolean, draft: AiNotificationDraft
         )
     }) { padding ->
         if (visible) {
-            PrivateDictationTimeline(draft, Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
+            PrivateDictationTimeline(draft, Modifier.fillMaxSize().padding(padding).padding(16.dp), followTranscript = true) {
                 DictationCanaryControls()
                 DictationLocalGitControls()
                 Text(stringResource(R.string.dictation_records_hint), style = MaterialTheme.typography.bodyMedium)

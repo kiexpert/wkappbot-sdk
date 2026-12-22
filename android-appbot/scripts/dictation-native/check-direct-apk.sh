@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 if (( $# == 0 )); then
-  echo 'Usage: check-direct-apk.sh APK SDK_BUILD_TOOLS EXPECTED_JNI_SHA256 [--signed]'
+  echo 'Usage: check-direct-apk.sh APK SDK_BUILD_TOOLS BASELINE_SHA256,DOTPROD_SHA256 [--signed]'
   exit 0
 fi
 [[ "$#" == 3 || ( "$#" == 4 && "${4:-}" == --signed ) ]]
-[[ "$3" =~ ^[a-f0-9]{64}$ ]]
-apk="$1"; tools="$2"; native_sha="$3"
+[[ "$3" =~ ^[a-f0-9]{64},[a-f0-9]{64}$ ]]
+apk="$1"; tools="$2"; native_sha="${3%,*}"; dotprod_sha="${3#*,}"
 if [[ "${4:-}" == --signed ]]; then "$tools/apksigner" verify --print-certs "$apk"; fi
 "$tools/aapt" dump badging "$apk" | grep -E "package: name='kr\.kivilab\.appbot'"
 manifest=$("$tools/aapt" dump xmltree "$apk" AndroidManifest.xml)
@@ -26,6 +26,8 @@ else: raise AssertionError('MCP service not in manifest')
 PY
 actual="$(unzip -p "$apk" lib/arm64-v8a/libwk_dictation_whisper.so | sha256sum | cut -d' ' -f1)"
 [[ "$actual" = "$native_sha" ]]
+actual="$(unzip -p "$apk" lib/arm64-v8a/libwk_dictation_whisper_dotprod.so | sha256sum | cut -d' ' -f1)"
+[[ "$actual" = "$dotprod_sha" ]]
 if unzip -Z1 "$apk" | grep -Ei '(^|/)(ggml-(tiny|silero)|[^/]*\.(wav|pcm))'; then
   echo 'Unexpected bundled dictation model or raw audio' >&2
   exit 1
