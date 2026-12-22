@@ -323,10 +323,38 @@ class AppBotA11yService : AccessibilityService() {
         // On a REAL external display the framework activates the window an accessibility action lands in, so the input focus moves to that
         // display (measured on CI runs 50506833775 / 50511575095 / 50514134667: ACTION_CLICK and a display-addressed tap gesture both do; an
         // ACCESSIBILITY_FOCUS restore does not bring it back). On the phone screen the press never moves focus. One code path: ACTION_CLICK.
+        val heldFocus = YoutubeFocusRestore.capture(focusWins(), windowId)
         if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
+        if (heldFocus != null) restoreFocusAfterSkip(heldFocus, windowId)
         skipPressGuard.notePressed(control, SystemClock.elapsedRealtime())
         YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")
         return true
+    }
+
+    private fun focusWins(): List<YoutubeFocusRestore.Win> = allWindows().map {
+        YoutubeFocusRestore.Win(
+            it.id, it.root?.packageName?.toString(), displayOf(it), it.isFocused,
+            it.type == AccessibilityWindowInfo.TYPE_APPLICATION
+        )
+    }
+
+    /**
+     * The press can hand the input focus to the video's window (real external display). Check twice, shortly after the
+     * press, and if the owner's previous app lost the focus bring it back to its own display (REORDER_TO_FRONT: the
+     * existing task is fronted, never relaunched).
+     */
+    private fun restoreFocusAfterSkip(held: YoutubeFocusRestore.Held, targetWindow: Int) {
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        for (delay in longArrayOf(250L, 900L)) handler.postDelayed({
+            if (!YoutubeFocusRestore.shouldRestore(held, focusWins(), targetWindow)) return@postDelayed
+            val intent = packageManager.getLaunchIntentForPackage(held.packageName) ?: return@postDelayed
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            try {
+                val opts = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(held.displayId)
+                startActivity(intent, opts.toBundle())
+                YoutubeSkipAd.noteFocusRestored(this, held.packageName)
+            } catch (_: RuntimeException) { /* never crash the press path; the next check retries once */ }
+        }, delay)
     }
 
     /**

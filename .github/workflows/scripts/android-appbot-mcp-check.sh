@@ -1129,20 +1129,26 @@ if [ -n "$SECONDARY_PRESSED" ]; then
   FOCUS_REPORT="$(python3 - "$CLICKED_MS" "focus-events-$ROUND.log" <<'PYEV'
 import re, sys
 click, path = int(sys.argv[1]), sys.argv[2]
-other, moved = [], []
+other, moved, restored = [], [], []
 for line in open(path, errors="replace"):
     m = re.match(r"\s*(\d+)\.(\d+)\s+\d+\s+\d+\s+I\s+(wm_on_top_resumed_gained_called|wm_on_top_resumed_lost_called|wm_set_resumed_activity|wm_task_to_front|wm_task_moved):\s*(.*)", line)
     if not m: continue
     t = int(m.group(1)) * 1000 + int(m.group(2)[:3].ljust(3, "0")); d = t - click
     if -3000 <= d <= 2500: print("  click%+dms %s %s" % (d, m.group(3), m.group(4)[:150]), file=sys.stderr)
     if 0 <= d <= 2000 and m.group(3) in ("wm_on_top_resumed_gained_called", "wm_set_resumed_activity"):
-        (moved if "DebugSkipAdFixtureActivity" in m.group(4) else other).append(d)
+        # The service puts the previous app (Settings here) back after the press: that event is the restore, not a steal.
+        (moved if "DebugSkipAdFixtureActivity" in m.group(4) else restored if "com.android.settings" in m.group(4) else other).append(d)
 print("moved=%s other=%s" % (",".join(map(str, moved)) or "none", ",".join(map(str, other)) or "none"))
+print("restored=%s" % (",".join(map(str, restored)) or "none"), file=sys.stderr)
 PYEV
 )"
   echo "focus report: $FOCUS_REPORT"
   case "$FOCUS_REPORT" in *"other=none") ;; *) echo "FAIL: the press switched something other than the fixture ($FOCUS_REPORT)"; false;; esac
-  case "$FOCUS_REPORT" in moved=none*) echo "documented behaviour: the focus stayed on display 0 this time";; *) echo "documented behaviour: pressing Skip Ad on an external display moved the focus to display $SKIP_DISPLAY (${FOCUS_REPORT%% *})";; esac
+  # Owner order 2026-12-21: the press must not leave the owner's focus on the video. Whatever the platform did at the press, the
+  # focus has to be back on display 0, in the same app, once the restore window has passed.
+  for _ in $(seq 1 10); do adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' && break; sleep 0.5; done
+  adb shell dumpsys window | grep -Eq 'mTopFocusedDisplayId=0([[:space:]]|$)' || { echo "FAIL: the focus was not returned to display 0 after the Skip Ad press ($FOCUS_REPORT)"; top_focus not-restored; false; }
+  echo "PASS: the focus is back on display 0 after the Skip Ad press (${FOCUS_REPORT%% *})"
   FOCUS_APP_AFTER="$(adb shell dumpsys window | tr -d '\r' | grep -E 'mFocusedApp=' | grep -v DebugSkipAdFixtureActivity | sed 's/ t[0-9]*}//' | sort -u)"
   [ "$FOCUS_APP_AFTER" = "$FOCUS_APP_BEFORE" ] || { echo "FAIL: the display-0 focused app changed across the press: before [$FOCUS_APP_BEFORE] after [$FOCUS_APP_AFTER]"; false; }
   top_focus click-plus-2500ms
