@@ -239,7 +239,7 @@ export async function handleSkillsRpc(env, msg, onFullRead) {
   }
 }
 
-export async function skillsHttp(request, env) {
+export async function skillsHttp(request, env, requiredIds = []) {
   const cors = { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-store" };
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors,
     "Access-Control-Allow-Methods": "POST, GET, OPTIONS", "Access-Control-Allow-Headers": "content-type, accept, mcp-protocol-version, mcp-session-id" } });
@@ -250,7 +250,17 @@ export async function skillsHttp(request, env) {
   let msg; try { msg = JSON.parse(text); } catch { return Response.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, { status: 400, headers: cors }); }
   const batch = Array.isArray(msg);
   const outs = [];
-  for (const m of batch ? msg.slice(0, 20) : [msg]) { const r = await handleSkillsRpc(env, m); if (r) outs.push(r); }
+  for (const m of batch ? msg.slice(0, 20) : [msg]) {
+    const r = await handleSkillsRpc(env, m);
+    if (!r) continue;
+    const target = skillReceiptTarget(JSON.stringify(m));
+    if (target?.kind === "read" && requiredIds.includes(target.id) && r.result && !r.result.isError) {
+      // The anonymous catalogue cannot issue an authenticated phone receipt.
+      r.result.content[0].text = "[on-load read not confirmed] Public catalogue only; no authenticated phone session receipt. Use the authenticated /mcp session.\n\n" + r.result.content[0].text;
+      r.result._meta = { "appbot/onLoadReceipt": { status: "public_catalogue_only" } };
+    }
+    outs.push(r);
+  }
   if (!outs.length) return new Response(null, { status: 202, headers: cors });
   return Response.json(batch ? outs : outs[0], { headers: cors });
 }
@@ -274,7 +284,12 @@ export function skillReceiptTarget(body) {
   if (!isGatewayVerb(argv) || argv[0].toLowerCase() !== "skill") return null;
   const sub = (argv[1] || "").toLowerCase();
   if (sub === "read" || sub === "show")
-    return argv.length === 3 && ID_RE.test(argv[2] || "") ? { kind: "read", id: argv[2] } : null;
+    // The public gateway already fetches the full current body on every read.
+    // The documented --if-newer form has the same receipt eligibility as a bare
+    // read, and receiptFrame still verifies the exact served body and catalogue.
+    // No projected reads or unknown flags are eligible.
+    return (argv.length === 3 || (argv.length === 4 && argv[3] === "--if-newer")) &&
+      ID_RE.test(argv[2] || "") ? { kind: "read", id: argv[2] } : null;
   if (sub === "search" || sub === "find") {
     const query = argv.slice(2).filter(w => !w.startsWith("--")).join(" ").trim();
     const parts = query.split("=");

@@ -84,6 +84,20 @@ await test("the complete four-chain owner intent counts as one valid search", as
   await mcp(cli(["skill", "search", "first = second = final wrong english sentence"]));
   assert.deepEqual(sent, []);
 });
+await test("documented --if-newer full read is fetched and receipt-eligible only for the same valid session and exact body", async () => {
+  sent.length = 0;
+  resetRequiredCache();
+  const result = (await (await mcp(cli(["skill", "read", "on-load", "--if-newer"]))).json()).result;
+  assert.equal(result.isError, false);
+  assert.equal(sent.length, 1);
+  const list = await requiredList(env);
+  assert.deepEqual(sent[0], { type: "gate_receipt", session: SESSION, owner: OWNER, kind: "read", skill: "on-load", hash: list.skills[0].hash, list_version: list.version });
+  sent.length = 0;
+  await mcp(cli(["skill", "read", "on-load", "--if-newer"]), "");
+  await mcp(cli(["skill", "read", "on-load", "--if-newer", "--keep", "one"]));
+  await mcp(cli(["skill", "read", "on-load", "--unknown"]));
+  assert.deepEqual(sent, []);
+});
 await test("a projected skill body never earns a required read receipt", async () => {
   sent.length = 0;
   const result = await mcp(cli(["skill", "read", "on-load", "--keep", "one"]));
@@ -112,8 +126,22 @@ await test("mandatory full body returns a visible missing-session diagnosis with
   sent.length = 0;
   const r = (await (await mcp(cli(["skill", "read", "on-load"]), "")).json()).result;
   assert.match(r.content[0].text, /one/);
-  assert.match(r.content[1].text, /session header did not reach/);
+  assert.match(r.content[0].text.slice(0, 200), /session header did not reach/);
+  assert.equal(r.content.length, 1);
   assert.equal(r._meta["appbot/onLoadReceipt"].status, "session_header_missing");
+  assert.deepEqual(sent, []);
+});
+await test("a public mandatory read gives the exact body after a visible no-receipt warning, never a phone receipt", async () => {
+  sent.length = 0;
+  const request = new Request(BASE + "/skills/mcp", { method: "POST", body: cli(["skill", "read", "on-load"]) });
+  const r = (await (await gateway.fetch(request, env)).json()).result;
+  assert.equal(r.isError, false);
+  assert.equal(r.content.length, 1);
+  assert.match(r.content[0].text.slice(0, 200), /Public catalogue only; no authenticated phone session receipt/);
+  assert.equal(r._meta["appbot/onLoadReceipt"].status, "public_catalogue_only");
+  const auth = (await (await mcp(cli(["skill", "read", "on-load"]), "")).json()).result;
+  const contentBody = t => t.slice(t.indexOf("\n\n") + 2);
+  assert.equal(contentBody(r.content[0].text), contentBody(auth.content[0].text));
   assert.deepEqual(sent, []);
 });
 await test("gateway confirms only the matching acknowledgement on the device socket", async () => {
@@ -138,7 +166,9 @@ await test("gateway confirms only the matching acknowledgement on the device soc
       const r = (await (await mcp(cli(["skill", "read", "on-load"]))).json()).result;
       assert.equal(r._meta["appbot/onLoadReceipt"].status, status);
       assert.match(r.content[0].text, /one/);
-      assert.equal(r.content.length, status === "recorded" ? 1 : 2);
+      assert.equal(r.content.length, 1);
+      if (status === "recorded") assert.ok(r.content[0].text.startsWith("# on-load"));
+      else assert.ok(r.content[0].text.startsWith("[on-load read not confirmed]"));
     }
     assert.equal(heard, 3);
     assert.equal(liveReceipt.pendingReceipts.size, 0);
@@ -153,7 +183,7 @@ await test("an offline phone or an older phone with no acknowledgement never rep
     const socket = { readyState: 1, send() {} };
     const r = await read();
     assert.equal(r._meta["appbot/onLoadReceipt"].status, "ack_timeout");
-    assert.match(r.content[1].text, /did not confirm/);
+    assert.match(r.content[0].text.slice(0, 200), /did not confirm/);
     assert.equal(liveReceipt.pendingReceipts.size, 0);
   } finally { liveReceipt = null; }
 });
