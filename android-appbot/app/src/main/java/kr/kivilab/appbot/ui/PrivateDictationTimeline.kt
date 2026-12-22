@@ -72,24 +72,26 @@ internal fun PrivateDictationTimeline(
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
-    var workerPreview by remember { mutableStateOf<LocalCaptionPreview.View?>(null) }
+    var workerLive by remember { mutableStateOf<DictationLiveRows.Snapshot?>(null) }
     var reviewRows by remember { mutableStateOf(emptyList<WhisperReviewStore.View>()) }
     LaunchedEffect(Unit) {
         while (true) {
-            workerPreview = McpServer.instance?.dictationPreview()
+            workerLive = McpServer.instance?.dictationLiveSnapshot()
             reviewRows = WhisperReviewStore.current.snapshot()
             delay(100)
         }
     }
-    val allLiveRows = DictationLiveRows.project(listOfNotNull(
-        (preview ?: workerPreview)?.let { DictationLiveRows.Row(null, it) },
-    ))
+    val snapshot = preview?.let { DictationLiveRows.Snapshot(listOf(DictationLiveRows.Row(null, it)), null) }
+        ?: workerLive
+    val allLiveRows = snapshot?.displayRows().orEmpty()
+    val allLiveProgress = snapshot?.displayProgress()
     var entries by remember { mutableStateOf(emptyList<PrivateDictationArchive.Entry>()) }
     var request by remember { mutableStateOf(HistoryRequest()) }
     var loadedRequest by remember { mutableStateOf<HistoryRequest?>(null) }
     var page by remember { mutableStateOf<PrivateDictationArchive.HistoryPage?>(null) }
     val latest = compact || request.latest
     val liveRows = if (latest) allLiveRows else emptyList()
+    val liveProgress = allLiveProgress.takeIf { latest }
     var archiveUnavailable by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<PrivateDictationArchive.Entry?>(null) }
     var refreshEpoch by remember { mutableStateOf(0L) }
@@ -195,10 +197,20 @@ internal fun PrivateDictationTimeline(
         }, modifier = Modifier.fillMaxWidth().testTag("local_dictation_live_preview"),
             style = memoStyle, softWrap = true)
     }
+    val renderProgress: @Composable (DictationLiveProgress) -> Unit = { progress ->
+        val label = when (progress.stage) {
+            DictationLiveProgress.Stage.COLLECTING -> stringResource(R.string.dictation_collecting_live,
+                progress.tenths / 10, progress.tenths % 10)
+            DictationLiveProgress.Stage.DECODING -> stringResource(R.string.dictation_decoding_live)
+        }
+        Text(label, modifier = Modifier.fillMaxWidth().testTag("local_dictation_live_progress"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle, softWrap = true)
+    }
     if (compact) {
         Column(modifier.testTag("home_dictation_feed")) {
             header()
             liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
+            liveProgress?.let { renderProgress(it) }
             if (archiveUnavailable) Text(stringResource(R.string.dictation_archive_unavailable))
             else if (rows.isEmpty()) Text(stringResource(R.string.dictation_home_empty))
             rows.forEach { row -> androidx.compose.runtime.key(row.id) { renderRow(row) } }
@@ -210,6 +222,7 @@ internal fun PrivateDictationTimeline(
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("local_dictation_timeline")) {
                 item(key = "header") { header() }
                 items(liveRows, key = { it.key }) { renderLive(it) }
+                liveProgress?.let { progress -> item(key = "liveProgress") { renderProgress(progress) } }
                 if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                 items(rows, key = { it.id }) { renderRow(it) }
             }
@@ -233,15 +246,15 @@ internal fun PrivateDictationTimeline(
         }
         // Archive rows retain their own edit IDs. Only the full timeline is chronological.
         val chronological = rows.asReversed()
-        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size
+        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (liveProgress != null) 1 else 0)
         LaunchedEffect(loadedRequest) {
             if (loadedRequest == request) {
                 mode = DictationFollowPolicy.Mode()
                 if (!latest) state.scrollToItem(lastIndex.coerceAtLeast(0))
             }
         }
-        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, mode, latest, loadedRequest) {
-            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty())) {
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, liveProgress?.stage, mode, latest, loadedRequest) {
+            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty() || liveProgress != null)) {
                 programmatic = true
                 try { state.scrollToItem(lastIndex) }
                 finally { programmatic = false }
@@ -257,6 +270,7 @@ internal fun PrivateDictationTimeline(
                     if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                     items(chronological, key = { it.id }) { renderRow(it) }
                     items(liveRows, key = { it.key }) { renderLive(it) }
+                    liveProgress?.let { progress -> item(key = "liveProgress") { renderProgress(progress) } }
                     // Anchor to the true tail, even when the newest multiline row exceeds the viewport.
                     item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
                 }

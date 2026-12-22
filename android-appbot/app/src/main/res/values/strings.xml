@@ -172,6 +172,8 @@
     <string name="dictation_edit_retry">저장하지 못했어요. 창을 닫고 문장을 다시 열어 주세요.</string>
     <string name="dictation_archive_unavailable">저장된 문장을 불러오지 못했어요.</string>
     <string name="dictation_live_unconfirmed">실시간 미리보기 · 미확정</string>
+    <string name="dictation_collecting_live">음성 구간 수집 중 · %1$d.%2$d초</string>
+    <string name="dictation_decoding_live">문장 인식 중…</string>
     <string name="dictation_home_title">받아쓰기</string>
     <string name="dictation_home_archive_only">기록 미리보기 · 듣고 있지 않아요</string>
     <string name="dictation_home_last_final">최근 확정 문장</string>
