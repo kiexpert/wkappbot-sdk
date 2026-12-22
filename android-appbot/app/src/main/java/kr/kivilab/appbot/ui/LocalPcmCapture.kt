@@ -43,6 +43,7 @@ internal class LocalPcmCapture(
             }
             val count = source.read(buffer)
             if (count < 0 || count > buffer.size || !authorized()) return finish()
+            monitor.updateCapacity(source.capacitySamples)
             monitor.onRead(count)
             val after = source.activeDeviceId()
             lastDevice = after

@@ -19,9 +19,11 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -Xlint:-opti
     "$src"/{DictationArchiveSql,PrivateDictationArchive}.java
 java -cp "$kotlin" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 -no-stdlib -no-reflect \
     -d "$classes" -classpath "$api:$classes:$stdlib:$junit" \
-    "$src"/{LocalCaptionPreview,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,OfflineDictationPipeline}.kt \
-    "$test"/{LocalCaptionPreviewTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest}.kt
+    "$src"/{StereoCaptureContract,StereoPhaseEstimator,StereoDirectionProbe,AnonymousSpeakerTracks,SpatialMask,DictationRecordBuffer,DictationBacklogMonitor,LocalCaptionPreview,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,OfflineDictationPipeline}.kt \
+    "$test"/{StereoCaptureContractTest,StereoPhaseEstimatorTest,StereoDirectionProbeTest,AnonymousSpeakerTracksTest,SpatialMaskTest,LocalCaptionPreviewTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest}.kt
 java -cp "$classes:$stdlib:$junit" org.junit.runner.JUnitCore \
+    kr.kivilab.appbot.ui.StereoCaptureContractTest kr.kivilab.appbot.ui.StereoPhaseEstimatorTest \
+    kr.kivilab.appbot.ui.StereoDirectionProbeTest kr.kivilab.appbot.ui.AnonymousSpeakerTracksTest kr.kivilab.appbot.ui.SpatialMaskTest \
     kr.kivilab.appbot.ui.LocalCaptionPreviewTest kr.kivilab.appbot.ui.OfflineDictationResultsTest \
     kr.kivilab.appbot.ui.DictationCaptureLifecycleTest kr.kivilab.appbot.ui.LocalPcmCaptureTest \
     kr.kivilab.appbot.ui.OfflineDictationPipelineTest

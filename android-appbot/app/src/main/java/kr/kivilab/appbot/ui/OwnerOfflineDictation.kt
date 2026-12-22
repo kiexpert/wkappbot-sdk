@@ -13,9 +13,12 @@ import java.util.concurrent.atomic.AtomicReference
  * a current, system-authorized microphone foreground session. Does not start a
  * service, obtain a permission, publish a notice, or expose text to the keyboard.
  */
-internal class OwnerOfflineDictation private constructor() {
+internal class OwnerOfflineDictation private constructor(private val stereoObserver: StereoPcmObserver?) {
     private val stopping = AtomicBoolean(false)
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
+
+    fun stereoDirectionState(): StereoDirectionProbe.State? =
+        if (stopping.get()) null else (stereoObserver as? StereoDirectionProbe)?.snapshot()
 
     fun requestStop() {
         stopping.set(true)
@@ -33,9 +36,10 @@ internal class OwnerOfflineDictation private constructor() {
             worker: Executor,
             onListening: () -> Unit,
             afterClose: () -> Unit,
+            stereoObserver: StereoPcmObserver? = null,
         ): OwnerOfflineDictation? {
             val app = context.applicationContext
-            val run = OwnerOfflineDictation()
+            val run = OwnerOfflineDictation(stereoObserver)
             val permitted = {
                 !run.stopping.get() && microphoneFgsCurrent() &&
                     app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -68,7 +72,7 @@ internal class OwnerOfflineDictation private constructor() {
                             micGranted = permitted(), microphoneForegroundServiceReady = microphoneFgsCurrent(),
                         ) ?: return@execute
                         capture = owner
-                        val recorder = AndroidDictationPcmSource.open(app, permitted) ?: return@execute
+                        val recorder = AndroidDictationPcmSource.open(app, permitted, stereoObserver) ?: return@execute
                         source = recorder
                         if (!permitted()) return@execute
                         val graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
