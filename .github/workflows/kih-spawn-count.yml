@@ -20,10 +20,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: install from the checkout package, web harness as users get it
+      - name: install from the checkout package, web harness as users get it (links beside the job)
         shell: bash
         run: |
-          node kih/wkappbot-code/bin/wkappbot-code.js install --no-npm --no-ai-clis --no-bin --no-skills --web-harness > install.log 2>&1 || { tail -40 install.log; exit 1; }
+          export WK_LINK_DIR="$(cygpath -w "$RUNNER_TEMP")\\links"
+          node kih/wkappbot-code/bin/wkappbot-code.js install --no-npm --no-ai-clis --web-harness > install.log 2>&1 || { tail -40 install.log; exit 1; }
           grep -E "harness|hook|settings" install.log | head -20
       - name: count processes per hook event
         shell: pwsh
@@ -65,4 +66,19 @@ jobs:
               }
             }
           }
+          $links = Join-Path $env:RUNNER_TEMP "links"
+          foreach ($round in 1,2) {
+            Start-Sleep 2; Get-Event -SourceIdentifier ps -ErrorAction SilentlyContinue | Remove-Event
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process -FilePath "$env:SystemRoot\System32\cmd.exe" -ArgumentList @("/d","/c","$links\wkappbot.cmd skill read on-load") -WorkingDirectory $work -RedirectStandardOutput "$env:RUNNER_TEMP\o.txt" -RedirectStandardError "$env:RUNNER_TEMP\e.txt" -NoNewWindow -PassThru
+            $p.WaitForExit(60000) | Out-Null; $ms = $sw.ElapsedMilliseconds
+            Start-Sleep 4
+            $tree = @{ [uint32]$p.Id = $true }; $names = @()
+            foreach ($e in (Get-Event -SourceIdentifier ps | Sort-Object { $_.SourceEventArgs.NewEvent.TIME_CREATED })) {
+              $n = $e.SourceEventArgs.NewEvent
+              if ($n.ProcessID -eq $p.Id) { $names += $n.ProcessName } elseif ($tree.ContainsKey([uint32]$n.ParentProcessID)) { $tree[[uint32]$n.ProcessID] = $true; $names += $n.ProcessName }
+            }
+          }
+          $by = ($names | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ", "
+          $rows += "SPAWN | skill-read | $($names.Count) | $ms ms | rc $($p.ExitCode) | $by | cmd /c wkappbot.cmd skill read on-load"
           $rows | ForEach-Object { Write-Output $_ }
