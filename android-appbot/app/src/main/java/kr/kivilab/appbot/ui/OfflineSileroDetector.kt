@@ -49,7 +49,7 @@ internal class OfflineSileroDetector private constructor(private var handle: Lon
             if (!authorized()) return null
             return try {
                 val path = OfflineWhisperSession.verifiedModelPath(root, model, authorized) ?: return null
-                System.loadLibrary("wk_dictation_whisper")
+                DictationNativeLibrary.load()
                 if (!authorized()) return null
                 val handle = WhisperPcmBridge.openVad(path.toString())
                 if (handle == 0L) return null

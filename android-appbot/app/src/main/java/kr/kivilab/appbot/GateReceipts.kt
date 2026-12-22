@@ -16,15 +16,18 @@ object GateReceipts {
     private val OWNER = Regex("[a-f0-9]{16}")
 
     /** Accept delivery only for the authenticated owner of this live server-issued session. */
-    fun ownsSession(ids: McpSessionIds, frame: JSONObject): Boolean {
+    fun ownsSession(ids: McpSessionIds, frame: JSONObject): Boolean = sessionRejection(ids, frame) == null
+
+    /** Null when the frame's owner holds its session, else the category word sent back in the ack. */
+    fun sessionRejection(ids: McpSessionIds, frame: JSONObject): String? {
         val owner = frame.optString("owner")
-        return OWNER.matches(owner) && ids.check(owner, frame.optString("session"))
+        return if (!OWNER.matches(owner)) "owner_missing" else ids.rejection(owner, frame.optString("session"))
     }
 
     data class Delivery(val ack: JSONObject?, val refreshCatalogue: Boolean)
 
     /** The bridge has checked that the frame belongs to the live, authenticated session. */
-    fun applyFromBridge(gate: McpActionGate, frame: JSONObject, ownerMatches: Boolean): Delivery {
+    fun applyFromBridge(gate: McpActionGate, frame: JSONObject, ownerMatches: Boolean, ownerRejection: String? = null): Delivery {
         val listVersion = gate.requiredVersion()
         val accepted = ownerMatches && apply(gate, frame)
         val read = frame.optString("kind") == "read"
@@ -40,7 +43,18 @@ object GateReceipts {
             listVersion != wantsVersion || current != listVersion -> "pending_catalog"
             else -> "recorded"
         }
-        return Delivery(JSONObject().put("type", "gate_receipt_ack").put("ack", id).put("status", status), refresh)
+        val reply = JSONObject().put("type", "gate_receipt_ack").put("ack", id).put("status", status)
+        // A fixed category word only: which check refused. Never an id, key or hash.
+        if (status == "phone_rejected") reply.put("reason", if (!ownerMatches) ownerRejection ?: "owner_missing" else rejection(gate, frame))
+        return Delivery(reply, refresh)
+    }
+
+    private fun rejection(gate: McpActionGate, frame: JSONObject): String {
+        val skill = frame.optString("skill")
+        val hash = frame.optString("hash")
+        val version = frame.optString("list_version")
+        return if (!McpSessionIds.isIssuedIdShape(frame.optString("session")) || !SKILL.matches(skill) ||
+            !HASH.matches(hash) || version.isBlank()) "bad_frame" else gate.readRejection(skill, hash, version)
     }
 
     /** True when the frame was a well-formed receipt that the gate accepted. */

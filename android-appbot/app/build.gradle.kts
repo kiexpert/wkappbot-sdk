@@ -9,6 +9,7 @@ plugins {
 // Explicit build-time opt-in. Never inferred from debug or emulator instrumentation.
 val offlineDictationDir = providers.gradleProperty("wkOfflineDictationJniDir").orNull
 val offlineDictationSha = providers.gradleProperty("wkOfflineDictationJniSha256").orNull
+val offlineDictationDotprodSha = providers.gradleProperty("wkOfflineDictationDotprodJniSha256").orNull
 check((offlineDictationDir == null) == (offlineDictationSha == null)) {
     "Supply the native dictation ABI staging path and its digest together"
 }
@@ -198,22 +199,25 @@ val preparePublicGuard by tasks.registering(Exec::class) {
 // Offline dictation ships in the existing direct release APK, not in a second package.
 offlineDictationDir?.let { directory ->
     val root = file(directory)
-    val relative = "arm64-v8a/libwk_dictation_whisper.so"
-    val binary = root.resolve(relative)
-    val hash = offlineDictationSha
-    check(hash != null && hash.matches(Regex("[a-f0-9]{64}"))) { "Missing offline dictation JNI SHA-256" }
-    check(binary.isFile && root.walkTopDown().filter { it.isFile }
-        .map { it.relativeTo(root).invariantSeparatorsPath }.toList() == listOf(relative)) {
-        "Offline dictation staging directory must contain exactly the reviewed ARM64 library"
+    val reviewed = mapOf(
+        "arm64-v8a/libwk_dictation_whisper.so" to offlineDictationSha,
+        "arm64-v8a/libwk_dictation_whisper_dotprod.so" to offlineDictationDotprodSha,
+    )
+    check(reviewed.values.all { it != null && it.matches(Regex("[a-f0-9]{64}")) }) { "Missing offline dictation JNI SHA-256" }
+    check(root.walkTopDown().filter { it.isFile }
+        .map { it.relativeTo(root).invariantSeparatorsPath }.toSet() == reviewed.keys) {
+        "Offline dictation staging directory must contain exactly the reviewed ARM64 libraries"
     }
-    val bytes = binary.inputStream().use { stream ->
-        val md = MessageDigest.getInstance("SHA-256")
-        val block = ByteArray(65536)
-        while (true) { val n = stream.read(block); if (n < 0) break; md.update(block, 0, n) }
-        md.digest()
-    }
-    check(bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) } == hash) {
-        "Offline dictation native library digest differs from the reviewed artifact"
+    for ((relative, hash) in reviewed) {
+        val bytes = root.resolve(relative).inputStream().use { stream ->
+            val md = MessageDigest.getInstance("SHA-256")
+            val block = ByteArray(65536)
+            while (true) { val n = stream.read(block); if (n < 0) break; md.update(block, 0, n) }
+            md.digest()
+        }
+        check(bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) } == hash) {
+            "Offline dictation native library digest differs from the reviewed artifact"
+        }
     }
     android.sourceSets.getByName("release").apply {
         jniLibs.srcDir(root)

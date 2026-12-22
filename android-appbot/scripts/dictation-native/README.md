@@ -16,11 +16,13 @@ Use the existing AppBot signing key and monotonic version in the
 approved direct release pipeline; never substitute a debug key.
 
 ```sh
-sha=$(bash scripts/dictation-native/build-direct-arm64.sh "$ANDROID_NDK_HOME" "$stage")
+# The script builds two libraries (baseline and armv8.2 dot-product) and prints both digests.
+read -r sha dotprod <<< "$(bash scripts/dictation-native/build-direct-arm64.sh "$ANDROID_NDK_HOME" "$stage")"
 gradle :app:assembleRelease :app:processPlayMainManifest \
-  "-PwkOfflineDictationJniDir=$stage" "-PwkOfflineDictationJniSha256=$sha"
+  "-PwkOfflineDictationJniDir=$stage" "-PwkOfflineDictationJniSha256=$sha" \
+  "-PwkOfflineDictationDotprodJniSha256=$dotprod"
 bash scripts/dictation-native/check-direct-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk \
-  "$ANDROID_HOME/build-tools/34.0.0" "$sha"
+  "$ANDROID_HOME/build-tools/34.0.0" "$sha,$dotprod"
 ```
 
 Add `--signed` to the audit for a signed release. The direct feature

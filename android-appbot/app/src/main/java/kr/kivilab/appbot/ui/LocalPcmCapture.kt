@@ -15,6 +15,8 @@ internal class LocalPcmCapture(
         fun read(buffer: ShortArray): Int
         /** Null: route not known or currently silenced. */
         fun activeDeviceId(): Int?
+        /** How many samples can wait unread before the platform drops them. */
+        val capacitySamples: Int get() = DictationRecordBuffer.BACKLOG_BYTES / 2
     }
     enum class Tick { FRAME, WAIT, CLOSED }
 
@@ -22,6 +24,8 @@ internal class LocalPcmCapture(
     private val buffer = ShortArray(320)
     private var closed = false
     private var lastDevice: Int? = null
+    private val monitor = DictationBacklogMonitor(source.capacitySamples)
+    val backlogLevel get() = monitor.level
 
     /** The last tick delivered a full frame, so more audio may already be waiting: the worker must not pause. */
     var backlogged = false
@@ -39,6 +43,7 @@ internal class LocalPcmCapture(
             }
             val count = source.read(buffer)
             if (count < 0 || count > buffer.size || !authorized()) return finish()
+            monitor.onRead(count)
             val after = source.activeDeviceId()
             lastDevice = after
             if (before == null || before != after) {

@@ -17,14 +17,20 @@ globalThis.fetch = async (u) => {
 const sent = []; // frames the DO would push to the phone
 let liveReceipt = null;
 let phoneRefuses = false;
+let phoneStatus = 200;
 const stub = { fetch: async (uri, init) => {
   const p = new URL(String(uri.url || uri)).pathname;
   if (p === "/receipt") {
     sent.push(JSON.parse(init.body));
     return liveReceipt ? liveReceipt.fetch(new Request(String(uri), init)) : Response.json({ sent: true });
   }
-  if (p === "/forward") return Response.json({ jsonrpc: "2.0", id: 1, result: phoneRefuses ?
-    { isError: true, content: [{ type: "text", text: "REFUSED[skills-lock]: fixture" }] } : { forwardedToPhone: true } });
+  if (p === "/forward") {
+    if (phoneStatus === 401) return new Response("", { status: 401 });
+    if (phoneStatus === 404) return Response.json({ jsonrpc:"2.0", id:5,
+      error:{ code:-32001, message:"session not found" } }, { status:404, headers:{"Cache-Control":"no-store"} });
+    return Response.json({ jsonrpc: "2.0", id: 1, result: phoneRefuses ?
+      { isError: true, content: [{ type: "text", text: "REFUSED[skills-lock]: fixture" }] } : { forwardedToPhone: true } });
+  }
   if (p === "/relay-kv") return Response.json({ value: null });
   if (p === "/status") return Response.json({ online: true });
   throw new Error("unexpected DO path " + p);
@@ -188,11 +194,71 @@ await test("gateway confirms only the matching acknowledgement on the device soc
           assert.equal(unrelated.content[0].text, "REFUSED[skills-lock]: fixture");
         } finally { phoneRefuses = false; }
       }
-      else assert.ok(r.content[0].text.startsWith("[on-load read not confirmed]"));
+      else {
+        assert.ok(r.content[0].text.startsWith("[on-load read not confirmed]"));
+        assert.ok(!("trace" in r._meta["appbot/onLoadReceipt"]));
+        assert.ok(!r.content[0].text.includes("trace="));
+      }
     }
     assert.equal(heard, 3);
     assert.equal(liveReceipt.pendingReceipts.size, 0);
   } finally { liveReceipt = null; }
+});
+await test("a refused receipt names the phone's category; dead sessions all answer the same 404; unknown words are not repeated", async () => {
+  let reason;
+  const socket = { readyState: 1, send(text) {
+    const { ack } = JSON.parse(text);
+    queueMicrotask(() => liveReceipt.webSocketMessage(socket, JSON.stringify({ type: "gate_receipt_ack", ack, status: "phone_rejected", reason })));
+  } };
+  liveReceipt = new DeviceConnection({ getWebSockets: () => [socket] }, env);
+  try {
+    for (reason of ["owner_missing", "bad_frame", "skill_not_required", "version_mismatch", "hash_mismatch"]) {
+      const r = (await (await mcp(cli(["skill", "read", "on-load"]))).json()).result;
+      assert.ok(r.content[0].text.split("\n")[0].endsWith("(reason: " + reason + ")"));
+      assert.deepEqual(r._meta["appbot/onLoadReceipt"], { status: "phone_rejected", reason });
+    }
+    // No ownership oracle: unknown, foreign and expired sessions look exactly the same from outside.
+    const seen = [], logged = [], log = console.log;
+    console.log = (...args) => logged.push(args.join(" "));
+    try {
+      for (reason of ["session_unknown", "session_other_owner", "session_expired"]) {
+        const res = await mcp(cli(["skill", "read", "on-load"]));
+        seen.push({ status: res.status, headers: [...res.headers].sort(), body: await res.text() });
+      }
+    } finally { console.log = log; }
+    assert.equal(seen[0].status, 404);
+    assert.deepEqual(JSON.parse(seen[0].body), { jsonrpc: "2.0", id: 5, error: { code: -32001, message: "session not found" } });
+    assert.deepEqual(seen[1], seen[0]); assert.deepEqual(seen[2], seen[0]);
+    assert.ok(!seen[0].headers.some(([name]) => name.startsWith("x-appbot")));
+    for (const word of ["session_unknown", "session_other_owner", "session_expired"])
+      assert.ok(logged.includes("on-load receipt refused: " + word));
+    reason = "secret <detail>";
+    const r = (await (await mcp(cli(["skill", "read", "on-load"]))).json()).result;
+    assert.ok(!JSON.stringify(r).includes("secret"));
+  } finally { liveReceipt = null; }
+});
+await test("status diagnostics never decorate 401/404 or successful status, and never leak a raw session id", async () => {
+  phoneRefuses = true;
+  try {
+    for (phoneStatus of [401,404]) {
+      const response = await mcp(cli("apk-update status"));
+      assert.equal(response.status, phoneStatus);
+      assert.ok(!(await response.text()).includes("trace="));
+      assert.ok(![...response.headers].some(([name]) => name.startsWith("x-appbot")));
+    }
+    phoneStatus=200;
+    for (const session of ["", "bad-session"]) {
+      const response = await mcp(cli("apk-update status"), session);
+      assert.ok(!(await response.text()).includes("trace="));
+    }
+    const response = await mcp(cli("apk-update status"));
+    const body = await response.text();
+    assert.ok(body.includes("trace="));
+    assert.ok(!body.includes(SESSION) && !body.includes(OWNER) && !body.includes("phone-token"));
+    phoneRefuses=false;
+    const success = await mcp(cli("apk-update status"));
+    assert.ok(!(await success.text()).includes("trace="));
+  } finally { phoneRefuses=false; phoneStatus=200; }
 });
 await test("an offline phone or an older phone with no acknowledgement never reports recorded", async () => {
   const read = async () => (await (await mcp(cli(["skill", "read", "on-load"]))).json()).result;

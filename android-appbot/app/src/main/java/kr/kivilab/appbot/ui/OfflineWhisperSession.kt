@@ -67,7 +67,7 @@ internal class OfflineWhisperSession private constructor(private var handle: Lon
             if (!authorized()) return null
             try {
                 val name = verifiedModelPath(privateModelRoot, approved, authorized) ?: return null
-                System.loadLibrary("wk_dictation_whisper")
+                DictationNativeLibrary.load()
                 if (!authorized()) return null
                 val ptr = WhisperPcmBridge.open(name.toString())
                 if (ptr == 0L) return null

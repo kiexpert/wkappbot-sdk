@@ -44,6 +44,16 @@ class McpSessionIds(private val clock: () -> Long = { System.currentTimeMillis()
         val e = live[id] ?: return false
         return e.owner == owner && e.expiresAt > clock()
     }
+    /** Why [check] says no, as a fixed category word; null when the id is live and this owner's. */
+    @Synchronized fun rejection(owner: String, id: String): String? {
+        val e = if (isIssuedIdShape(id)) live[id] else null
+        return when {
+            e == null -> "session_unknown" // never issued here, evicted, or issued before the app restarted
+            e.owner != owner -> "session_other_owner" // issued to another bearer, e.g. before a token refresh
+            e.expiresAt <= clock() -> "session_expired"
+            else -> null
+        }
+    }
     @Synchronized fun isLocal(owner: String, id: String): Boolean =
         live[id]?.local == true && check(owner, id)
 
