@@ -1,5 +1,6 @@
 // The Durable Object that holds the phone socket (see DeviceConnection).
 import { seatGate } from "./seat.js";
+import { RECEIPT_REASONS } from "./required-skills.js";
 
 // Single-owner Durable Object: one phone socket and a bounded number of
 // in-flight HTTP requests. WebSocket hibernation avoids always-on CPU billing.
@@ -57,10 +58,10 @@ export class DeviceConnection {
       if (this.pendingReceipts.size >= 16) return Response.json({ sent: false, status: "phone_busy" });
       const ack = crypto.randomUUID();
       return new Promise(resolve => {
-        const finish = (status) => {
+        const finish = (status, reason) => {
           clearTimeout(timer);
           this.pendingReceipts.delete(ack);
-          resolve(Response.json({ sent: status !== "phone_offline", status }));
+          resolve(Response.json({ sent: status !== "phone_offline", status, ...(reason ? { reason } : {}) }));
         };
         const timer = setTimeout(() => finish("ack_timeout"), 1500);
         this.pendingReceipts.set(ack, { socket, finish });
@@ -135,7 +136,7 @@ export class DeviceConnection {
     if (msg.type === "gate_receipt_ack" && typeof msg.ack === "string") {
       const wait = this.pendingReceipts.get(msg.ack);
       if (wait?.socket === ws && ["recorded", "pending_catalog", "phone_rejected"].includes(msg.status))
-        wait.finish(msg.status);
+        wait.finish(msg.status, msg.status === "phone_rejected" && RECEIPT_REASONS.includes(msg.reason) ? msg.reason : undefined);
       return;
     }
     if (msg.type !== "http_response" || typeof msg.id !== "string") return;

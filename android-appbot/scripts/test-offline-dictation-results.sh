@@ -3,7 +3,22 @@
 # Populate WK_FRAMEWORK_CACHE with the pinned API34 Robolectric memo proof dependencies.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cache="$(cd "${WK_FRAMEWORK_CACHE:?Point to the pinned API34 Robolectric memo proof jar cache}" && pwd)"
+# The repository's generic Windows self-test invokes changed scripts with no
+# arguments and no Android cache. Run portable SQLite proof, clearly separate
+# from the full Kotlin/API34 proof; an explicitly requested full test fails
+# closed if the pinned cache is absent.
+if [[ -z "${WK_FRAMEWORK_CACHE:-}" ]]; then
+  if [[ "$#" -ne 0 ]]; then
+    echo "WK_FRAMEWORK_CACHE is required for the full API34/JVM proof" >&2
+    exit 2
+  fi
+  echo "SKIP full API34/JVM proof: set WK_FRAMEWORK_CACHE; running portable SQLite regression only"
+  if command -v python3 >/dev/null 2>&1; then
+    exec python3 scripts/test-dictation-archive-sqlite.py
+  fi
+  exec python scripts/test-dictation-archive-sqlite.py
+fi
+cache="$(cd "$WK_FRAMEWORK_CACHE" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 classes="$work/classes"

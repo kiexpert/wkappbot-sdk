@@ -2,7 +2,7 @@
 import { BASE, BRIDGE_METHODS, MAX_BODY, deviceAuthorized, enc, getDeviceStub, hexDigest, noStore, otherDeviceStub, phoneAcceptsBearer, relayStore, vaultEnvironment } from "./gateway-shared.js";
 import { loadVault, saveVault } from "./auth-vault.js";
 import { interceptMcpSkill, skillReceiptTarget } from "./skills.js";
-import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS } from "./required-skills.js";
+import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS, DEAD_SESSION_REASONS, RECEIPT_REASONS } from "./required-skills.js";
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
 
@@ -131,6 +131,7 @@ export async function bridgeRequest(request, env, url) {
         const answered = await local.clone().json().catch(() => null);
         if (answered?.result && !answered.result.isError) {
           let status = session ? "session_header_invalid" : "session_header_missing";
+          let reason;
           if (/^[0-9a-f]{32}$/.test(session)) {
             const frame = await receiptFrame(env, session, target, servedSkill);
             const owner = frame ? await receiptCallerKey(auth) : null;
@@ -140,6 +141,7 @@ export async function bridgeRequest(request, env, url) {
               }).then(r => r.json()).catch(() => null);
               const allowed = ["recorded", "pending_catalog", "phone_rejected", "phone_offline", "phone_busy", "ack_timeout"];
               status = allowed.includes(delivered?.status) ? delivered.status : "receipt_unconfirmed";
+              if (status === "phone_rejected" && RECEIPT_REASONS.includes(delivered?.reason)) reason = delivered.reason;
             } else status = "not_receipt_eligible";
           }
           // Keep the exact returned skill body. Expose only an outcome, never the owner key,
@@ -156,13 +158,22 @@ export async function bridgeRequest(request, env, url) {
               not_receipt_eligible: "The body did not qualify for a receipt against the active catalogue.",
               receipt_unconfirmed: "The phone did not confirm whether it recorded this read.",
             };
+            // The phone no longer holds this session (restart, expiry, or a bearer refreshed since initialize). The gateway answered the read
+            // itself, so the client would never get the 404 that makes it re-initialize; answer as the phone would. Nothing is granted.
+            if (DEAD_SESSION_REASONS.includes(reason)) {
+              // Unknown, foreign and expired answer alike: a difference would tell a caller whether a session id is another
+              // owner's. The category stays in the operator log (fixed words only, no ids).
+              console.log("on-load receipt refused: " + reason);
+              return Response.json({ jsonrpc: "2.0", id: answered.id ?? null, error: { code: -32001, message: "session not found" } },
+                { status: 404, headers: { "Cache-Control": "no-store" } });
+            }
             if (detail[status]) {
               // Some clients expose only the first text block or truncate at a byte budget.
               // Put the non-secret failure before the unmodified body, not in a second
               // block that can vanish. This is a diagnostic, never a receipt.
-              answered.result.content[0].text = "[on-load read not confirmed] " + detail[status] + "\n\n" + answered.result.content[0].text;
+              answered.result.content[0].text = "[on-load read not confirmed] " + detail[status] + (reason ? " (reason: " + reason + ")" : "") + "\n\n" + answered.result.content[0].text;
             }
-            answered.result._meta = { ...answered.result._meta, "appbot/onLoadReceipt": { status } };
+            answered.result._meta = { ...answered.result._meta, "appbot/onLoadReceipt": { status, ...(reason ? { reason } : {}) } };
             return Response.json(answered, { headers: local.headers });
           }
         }

@@ -1,6 +1,7 @@
 import java.util.ArrayDeque
 import kr.kivilab.appbot.ui.WhisperImeReviewHint
 import kr.kivilab.appbot.ui.SpeakerImeButtonProjection
+import kr.kivilab.appbot.ui.VoiceHangulReview
 
 private class InputConnection {
     val committed = mutableListOf<String>()
@@ -245,6 +246,59 @@ fun main() {
             check(newest !in SpeakerImeButtonProjection.select(rows + newest.copy(revision=1),listOf(f,g)))
             val corrected = newest.copy(eligible=false, corrected=true, revision=1)
             check(SpeakerImeButtonProjection.select(rows.dropLast(1) + corrected,emptyList()).first() == corrected)
+        },
+        "voice-hangul-review-ordered-jamo-compound-and-english" to {
+            val src = VoiceHangulReview.Source("s",4,123,"measured-mono-route",0,1)
+            fun slot(a: Int,b: Int,vararg ranked: String) = VoiceHangulReview.Slot(a,b,ranked.toList())
+            val first = VoiceHangulReview.Syllable(slot(0,100,"ㅎ"),slot(100,200,"ㅏ"),slot(200,300,"ㄴ"))
+            val second = VoiceHangulReview.Syllable(slot(300,400,"ㄱ"),slot(400,500,"ㅡ","ㅘ"),slot(500,600,"ㄹ","ㄶ"))
+            val literal = VoiceHangulReview.Literal(600,700," AI ")
+            val third = VoiceHangulReview.Syllable(slot(700,800,"ㅇ"),slot(800,900,"ㅙ"),slot(900,900,""))
+            val parts = listOf(first,second,literal,third)
+            val pick0 = VoiceHangulReview.Choice(0,0,0)
+            val selected = VoiceHangulReview.Selection(src,listOf(pick0,pick0,pick0))
+            check(VoiceHangulReview.preview(src,900,parts,selected) == "한글 AI 왜")
+            check(VoiceHangulReview.preview(src,900,listOf(second),VoiceHangulReview.Selection(src,
+                listOf(VoiceHangulReview.Choice(0,1,1)))) == "괂")
+            val canonical = VoiceHangulReview.Syllable(slot(0,10,"ᄋ"),slot(10,20,"ᅡ"),slot(20,30,"ᆰ"))
+            check(VoiceHangulReview.preview(src,30,listOf(canonical),VoiceHangulReview.Selection(src,listOf(pick0))) == "앍")
+        },
+        "voice-hangul-review-all-11172-modern-syllables" to {
+            val src = VoiceHangulReview.Source("s",1,1,"measured",0,1)
+            val selection = VoiceHangulReview.Selection(src,listOf(VoiceHangulReview.Choice(0,0,0)))
+            val initials = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+            val medials = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+            val codas = listOf("") + "ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ".map { it.toString() }
+            for (l in initials.indices) for (v in medials.indices) for (t in codas.indices) {
+                val part = VoiceHangulReview.Syllable(
+                    VoiceHangulReview.Slot(0,1,listOf(initials[l].toString())),
+                    VoiceHangulReview.Slot(1,2,listOf(medials[v].toString())),
+                    VoiceHangulReview.Slot(2,3,listOf(codas[t])))
+                val expected = (0xAC00 + (l * 21 + v) * 28 + t).toChar().toString()
+                check(VoiceHangulReview.preview(src,3,listOf(part),selection) == expected)
+            }
+        },
+        "voice-hangul-review-abstains-incomplete-ambiguous-and-stale" to {
+            val src = VoiceHangulReview.Source("s",4,123,"actual-route",0,1)
+            val pick0 = VoiceHangulReview.Choice(0,0,0)
+            val good = VoiceHangulReview.Syllable(VoiceHangulReview.Slot(0,10,listOf("ㄱ")),
+                VoiceHangulReview.Slot(10,20,listOf("ㅏ","ㅓ")),VoiceHangulReview.Slot(20,20,listOf("")))
+            val selection = VoiceHangulReview.Selection(src,listOf(pick0))
+            fun preview(s: VoiceHangulReview.Syllable) = VoiceHangulReview.preview(src,40,listOf(s),selection)
+            check(preview(good) == "가")
+            check(preview(good.copy(initial=good.initial.copy(ranked=emptyList()))) == null)
+            check(preview(good.copy(initial=good.initial.copy(ranked=listOf("ㅏ")))) == null)
+            check(preview(good.copy(medial=good.medial.copy(ranked=listOf("ㅏ","ᅡ")))) == null)
+            check(preview(good.copy(coda=good.coda.copy(ranked=emptyList()))) == null)
+            check(preview(good.copy(coda=good.coda.copy(ranked=listOf("ㄱ")))) == null)
+            check(preview(good.copy(medial=good.medial.copy(startMs=5))) == null)
+            check(VoiceHangulReview.preview(src,40,listOf(good,good),selection.copy(choices=listOf(pick0,pick0))) == null)
+            check(VoiceHangulReview.preview(src,40,listOf(good),selection.copy(choices=emptyList())) == null)
+            check(VoiceHangulReview.preview(src,40,listOf(good),selection.copy(choices=listOf(pick0.copy(medial=2)))) == null)
+            check(VoiceHangulReview.preview(src.copy(stream="other"),40,listOf(good),selection) == null)
+            check(VoiceHangulReview.preview(src.copy(revision=1),40,listOf(good),selection) == null)
+            check(VoiceHangulReview.preview(src.copy(evidenceGeneration=2),40,listOf(good),selection) == null)
+            check(VoiceHangulReview.preview(src,40,listOf(good, VoiceHangulReview.Literal(20,30,"한")),selection) == null)
         },
         "review-count-bounded-to-recent-nine-and-no-ids" to {
             val rows = (0..11).map { WhisperImeReviewHint.Row(WhisperImeReviewHint.Key("secret-session",it.toLong(),it.toLong()),0,false,false) }

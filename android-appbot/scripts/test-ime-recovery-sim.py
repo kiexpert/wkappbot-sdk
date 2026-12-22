@@ -9,6 +9,12 @@ import tempfile
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--source", type=Path, help="alternate AppBotImeService.kt for before/after replay")
 args = parser.parse_args()
+if not os.environ.get("WK_KOTLIN_CACHE"):
+    if args.source is not None:
+        parser.error("WK_KOTLIN_CACHE is required for the explicit source replay")
+    parser.print_help()
+    print("SKIP IME replay: set WK_KOTLIN_CACHE to the pinned Kotlin compiler jars; no replay executed.")
+    raise SystemExit(0)
 here = Path(__file__).resolve().parent
 source = args.source or here.parent / "app/src/main/java/kr/kivilab/appbot/AppBotImeService.kt"
 code = source.read_text(encoding="utf-8")
@@ -31,5 +37,5 @@ with tempfile.TemporaryDirectory() as temp:
     policy = here.parent / "app/src/main/java/kr/kivilab/appbot/ui/WhisperImeReviewHint.kt"
     subprocess.run(["java", "-cp", compiler, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
                     "-Werror", "-no-stdlib", "-no-reflect", "-classpath", str(stdlib),
-                    "-d", str(output), str(replay), str(policy)], check=True)
+                    "-d", str(output), str(replay), str(policy), str(policy.with_name("VoiceHangulReview.kt"))], check=True)
     subprocess.run(["java", "-cp", os.pathsep.join(map(str, (output, stdlib))), "ReplayKt"], check=True)
