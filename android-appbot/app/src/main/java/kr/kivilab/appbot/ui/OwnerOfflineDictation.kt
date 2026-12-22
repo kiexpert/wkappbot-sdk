@@ -17,21 +17,16 @@ internal class OwnerOfflineDictation private constructor() {
     private val stopping = AtomicBoolean(false)
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
     private val latestPreview = AtomicReference<LocalCaptionPreview.View?>()
-    private val activeWindow = AtomicReference<ExplicitWhisperWindow?>()
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
 
     /** The capture source currently has one stream and no speaker labels. UI only. */
     fun currentPreview(): LocalCaptionPreview.View? =
         latestPreview.get().takeUnless { stopping.get() }
 
-    fun requestWhisperWindow(): Boolean = !stopping.get() && activeWindow.get()?.request() == true
-    fun whisperWindowView(): ExplicitWhisperWindow.View? = activeWindow.get()?.view().takeUnless { stopping.get() }
-
     fun requestStop() {
         stopping.set(true)
         latestPreview.set(null)
         activeReview.getAndSet(null)?.close()
-        activeWindow.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
     }
 
@@ -84,21 +79,19 @@ internal class OwnerOfflineDictation private constructor() {
                         val recorder = AndroidDictationPcmSource.open(app, permitted) ?: return@execute
                         source = recorder
                         if (!permitted()) return@execute
-                        val review = WhisperReviewStore.current.begin(permitted)
+                        val review = WhisperReviewStore.current.beginAuthorizedDefault(permitted)
                         run.activeReview.set(review)
                         if (!permitted()) return@execute
-                        // Owner opt-in selects one lexical-probe decode, never a second live decode.
+                        // Default metadata within the already authorized session selects one lexical-probe decode, never a second live decode.
                         // Continuous capture is not quiescent: do not retain retry PCM or invoke retry here.
                         val canary = review?.let {
                             DeferredReviewCanary(true, permitted, retryThreshold = .55,
                                 review = it, retainRetryPcm = false)
                         }
-                        val window = ExplicitWhisperWindow(permitted, decode = decoder::probeLexicalReview)
-                        run.activeWindow.set(window)
-                        if (!permitted()) { window.close(); return@execute }
                         val graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
                             BoundedOfflineUtterance(availableDetector, decoder::decodeReviewOnly,
-                                decoder::probeLexicalReview), canary, window)
+                                decoder::probeLexicalReview, retainLeadingAudio = true,
+                                onWeakCandidate = { review?.noteAcousticCandidate() }), canary)
                         pipeline = graph
                         source = null
                         var notified = false

@@ -38,6 +38,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +108,9 @@ internal fun PrivateDictationTimeline(
     // box. Font scale and line wrapping still apply; every sentence is a separate
     // accessible edit action keyed by its original archive row.
     val memoStyle = MaterialTheme.typography.bodyMedium.copy(
-        fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.sp,
+        fontSize = 14.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+        lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.Both),
     )
     val editLabel = stringResource(R.string.dictation_edit_title)
     val renderRow: @Composable (TimelineItem) -> Unit = { item ->

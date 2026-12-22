@@ -26,6 +26,7 @@ class WhisperNoiseHintIntegrationTest {
             assertNull(view.retryText);assertNull(view.shortlist);assertTrue(canary.descriptors().isEmpty())
             assertTrue("잡음 가능성" in WhisperReviewPresentation.details(view))
             assertTrue("삭제 기준은 아니에요" in WhisperReviewPresentation.details(view))
+            assertFalse("재인식 결과 없음" in WhisperReviewPresentation.details(view))
             val other=tone(7750.0)
             canary.admit(key(0),other,other.size,probe(low))
             assertEquals(view,store.snapshot().single())
@@ -53,6 +54,17 @@ class WhisperNoiseHintIntegrationTest {
         DeferredReviewCanary(true,{true},.55,review=null,retainRetryPcm=false).use {
             assertFalse(it.admit(key(0),pcm,pcm.size,probe(low)))
             assertTrue(it.descriptors().isEmpty())
+        }
+    }
+
+    @Test fun fallingBehindSkipsExpensiveHintButKeepsMeasuredReview() {
+        val store=WhisperReviewStore()
+        val c=store.beginAuthorizedDefault { true }!!
+        DeferredReviewCanary(true,{true},.55,review=c,retainRetryPcm=false).use { canary ->
+            val pcm=tone(125.0)
+            canary.admit(key(0),pcm,pcm.size,probe(low),allowAcousticHint=false)
+            val row=store.snapshot().single()
+            assertTrue(row.uncertain); assertNull(row.noiseHint); assertNotNull(row.meanTokenP)
         }
     }
 

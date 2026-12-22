@@ -7,6 +7,7 @@ import android.app.Instrumentation
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -62,6 +63,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             click("consent_continue_button", timeout = 45_000)
             click("home_dictation_open", timeout = 30_000)
             find("기기 내 Git 저장")
+            proveCompactRows()
             check(!repo.exists())
             click("기기 내 Git 저장")
             find("현재 받아쓰기 기록 저장")
@@ -165,6 +167,31 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             if (writer.state == Thread.State.NEW) separate.close()
             else if (writer.isAlive) writer.join(15000)
         }
+    }
+
+    // Measure the actual Compose text-row pitch, not a fixed pixel screenshot.
+    // These are the three short synthetic archive rows seeded above, never owner data.
+    private fun proveCompactRows() {
+        val until = SystemClock.uptimeMillis() + 15_000
+        val density = targetContext.resources.displayMetrics.density
+        val fontScale = targetContext.resources.configuration.fontScale
+        while (SystemClock.uptimeMillis() < until) {
+            val root = uiAutomation.rootInActiveWindow
+            if (owned(root)) {
+                val tops = nodes(root).filter { owned(it) && it.isVisibleToUser &&
+                    it.text?.toString() in setOf("synthetic corrected", "unconfirmed synthetic") }
+                    .map { val r = Rect(); it.getBoundsInScreen(r); r.top }.distinct().sorted().toList()
+                if (tops.size == 3) {
+                    val pitches = tops.zipWithNext { a,b -> (b-a)/(density*fontScale) }
+                    check(pitches.all { it > 0f && it <= 24f }) {
+                        "Synthetic memo row spacing exceeded compact limit: $pitches sp"
+                    }
+                    return
+                }
+            }
+            SystemClock.sleep(200)
+        }
+        error("Three synthetic memo rows were not simultaneously visible")
     }
 
     private fun confirmSave() {

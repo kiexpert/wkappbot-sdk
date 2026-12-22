@@ -40,7 +40,7 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
     var phase by remember { mutableStateOf(DictationForegroundGate.Phase.OFF) }
     var status by remember { mutableStateOf("") }
     var backlog by remember { mutableStateOf(DictationBacklogMonitor.Level.KEEPING_UP) }
-    var whisperPhase by remember { mutableStateOf(ExplicitWhisperWindow.Phase.IDLE) }
+    var acousticCandidates by remember { mutableStateOf(0) }
     var pendingPermissionRevision by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(owner) {
         while (true) {
@@ -50,7 +50,7 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
                 status = "마이크 또는 모델 준비에 실패했어요."
             }
             backlog = DictationBacklog.level
-            whisperPhase = McpServer.instance?.whisperWindowView()?.phase ?: ExplicitWhisperWindow.Phase.IDLE
+            acousticCandidates = WhisperReviewStore.current.candidateCount()
             delay(250)
         }
     }
@@ -67,13 +67,15 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
     val enabled = DictationAutoStartup.enabled(owner)
     val setup = DictationAutoStartup.setup
     val preparing = setup == DictationAutoStartup.Setup.MODELS || setup == DictationAutoStartup.Setup.CONNECTION
-    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         if (!compact) {
             Text("오프라인 받아쓰기", style = MaterialTheme.typography.titleMedium)
             Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 받아쓰기가 자동 시작돼요. 녹음은 저장하거나 전송하지 않아요.")
         }
         when (phase) {
-            DictationForegroundGate.Phase.ACTIVE -> Text("받아쓰는 중")
+            DictationForegroundGate.Phase.ACTIVE -> Text("받아쓰는 중 · 자동 음향 분석" +
+                if (acousticCandidates > 0) " · 약한 음향 단서 ${acousticCandidates}회" else "",
+                style = MaterialTheme.typography.labelMedium)
             DictationForegroundGate.Phase.STARTING -> Text("마이크와 모델 준비 중")
             DictationForegroundGate.Phase.STOPPING -> Text("받아쓰기 중지 중")
             DictationForegroundGate.Phase.OFF -> when (setup) {
@@ -83,22 +85,6 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
                 DictationAutoStartup.Setup.FAILED_START -> Text("받아쓰기를 시작하지 못했어요. 앱봇 연결과 권한을 확인해 주세요.")
                 else -> Unit
             }
-        }
-        if (phase == DictationForegroundGate.Phase.ACTIVE) {
-            val ready = whisperPhase in setOf(ExplicitWhisperWindow.Phase.IDLE,ExplicitWhisperWindow.Phase.REVIEW_READY,ExplicitWhisperWindow.Phase.DISCARDED)
-            val label = when (whisperPhase) {
-                ExplicitWhisperWindow.Phase.WAITING -> "속삭속기 · 새 입력 준비 중"
-                ExplicitWhisperWindow.Phase.CAPTURING -> "지금 5초간 속삭이세요"
-                ExplicitWhisperWindow.Phase.DECODING -> "속삭속기 · 인식 중"
-                ExplicitWhisperWindow.Phase.REVIEW_READY -> "속삭속기 · 검토 저장됨 · 다시 5초"
-                ExplicitWhisperWindow.Phase.DISCARDED -> "속삭속기 · 다시 시도"
-                else -> "속삭속기 5초"
-            }
-            TextButton(enabled = ready, onClick = {
-                if (McpServer.instance?.requestWhisperWindow(owner) == true)
-                    whisperPhase = ExplicitWhisperWindow.Phase.WAITING
-                else status = "현재 마이크 상태를 확인해 주세요."
-            }) { Text(label) }
         }
         // Never drop speech silently: "lost" stays on screen after Stop, until the next session.
         when (backlog) {

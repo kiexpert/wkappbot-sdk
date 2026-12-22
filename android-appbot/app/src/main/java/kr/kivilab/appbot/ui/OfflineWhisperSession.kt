@@ -25,7 +25,7 @@ internal class OfflineWhisperSession private constructor(private var handle: Lon
         return OfflineDictationPipeline.Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
     }
 
-    /** Explicit experimental probe; does not change the default decode or activate retry.
+    /** Advisory lexical probe; uses the same ASR settings, never activates retry.
      * Whole supplied VAD span only: lexical probabilities have no time alignment. */
     internal data class LexicalProbe(val reviewText: String, val evidence: RetryDecoderEvidence?)
 

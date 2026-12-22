@@ -26,6 +26,8 @@ internal class LocalPcmCapture(
     private var lastDevice: Int? = null
     private val monitor = DictationBacklogMonitor(source.capacitySamples)
     val backlogLevel get() = monitor.level
+    /** Estimate accumulated samples after a synchronous decode without another microphone read. */
+    fun refreshBacklogEstimate(): DictationBacklogMonitor.Level = monitor.onRead(0)
 
     /** The last tick delivered a full frame, so more audio may already be waiting: the worker must not pause. */
     var backlogged = false
