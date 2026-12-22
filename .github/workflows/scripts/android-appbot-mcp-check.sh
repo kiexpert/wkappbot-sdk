@@ -1963,7 +1963,16 @@ echo "PASS: authorized MCP and guarded ime status see editor metadata with the u
 # --- IME proof: a field that refuses ACTION_SET_TEXT still takes text through the bundled keyboard ---
 # Exercise guarded writes only inside a synthetic debug Activity.
 adb shell am start -W -n $PKG/$NS.DebugNodeWriteFixtureActivity
-MCP_FIXTURE_TOKEN="$TOKEN" python3 .github/workflows/scripts/android-node-write-check.py "$URL" "$PKG/$NS.DebugImeFixtureActivity"
+python3 .github/workflows/scripts/android-node-write-check.selftest.py
+if MCP_FIXTURE_TOKEN="$TOKEN" python3 .github/workflows/scripts/android-node-write-check.py "$URL" "$PKG/$NS.DebugImeFixtureActivity"; then
+  :
+else
+  fixture_rc=$?
+  echo "FAIL: guarded node fixture; synthetic app process and resumed activity (no editor text/token)" >&2
+  timeout 5 adb shell pidof "$PKG" | grep -E '^[0-9 ]+$' || true
+  timeout 5 adb shell dumpsys activity activities | grep -E 'mResumedActivity|topResumedActivity' | grep -oE "${PKG//./\\.}/[A-Za-z0-9_.$]+" | head -3 || true
+  exit "$fixture_rc"
+fi
 adb shell ime enable $PKG/$NS.AppBotImeService
 adb shell ime set $PKG/$NS.AppBotImeService
 adb shell settings put secure show_ime_with_hard_keyboard 1

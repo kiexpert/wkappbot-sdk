@@ -1,24 +1,20 @@
 """Exercise only synthetic editors on a GitHub-hosted emulator."""
+import http.client
 import json
 import os
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 
 
-if len(sys.argv) < 3 or "MCP_FIXTURE_TOKEN" not in os.environ:
-    # Script Self-Test runs every changed script with no arguments: this one needs the emulator's MCP URL, the fixture activity and a token.
-    print("SKIP: needs <mcp-url> <second-activity> and MCP_FIXTURE_TOKEN; the full run is in android-appbot-build (Emulator MCP check)")
-    sys.exit(0)
-
-
-def call(name, args):
+def call(name, args, timeout=12):
     body = json.dumps({"jsonrpc": "2.0", "id": 31, "method": "tools/call",
                        "params": {"name": name, "arguments": args}}).encode()
     req = urllib.request.Request(sys.argv[1], data=body, headers={
         "Authorization": "Bearer " + os.environ["MCP_FIXTURE_TOKEN"], "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=12) as reply:
+    with urllib.request.urlopen(req, timeout=timeout) as reply:
         return json.load(reply)["result"]
 
 
@@ -31,44 +27,51 @@ def content(result):
         raise ValueError("plain text answer: " + text[:200].replace("\n", " | "))
 
 
-def find(desc):
-    return [n for n in content(call("a11y_find", {"query": desc}))
+def find(desc, timeout=12):
+    return [n for n in content(call("a11y_find", {"query": desc}, timeout))
             if n["desc"] == desc and n["editable"]]
 
 
-def expect_readback(desc, expected):
-    # The separate MCP inspection may briefly see the previous Android snapshot.
-    # Give accessibility events time to invalidate it; never repeat the write.
-    deadline = time.monotonic() + 3
-    seen = None
-    while True:
+def transient_transport(error):
+    # Never interpret authorization/HTTP status, an arbitrary tool error, or a
+    # failed mutation as permission to retry. Only read-only snapshots use this.
+    if isinstance(error, urllib.error.HTTPError):
+        return False
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+    return isinstance(error, (TimeoutError, http.client.RemoteDisconnected, ConnectionResetError))
+
+
+def wait_snapshot(desc, predicate, timeout, per_read=12):
+    deadline = time.monotonic() + timeout
+    last = "no matching editor"
+    while (remaining := deadline - time.monotonic()) > 0:
         try:
-            actual = [n["text"] for n in find(desc)]
-            seen = actual
-            if actual == [expected]:
-                return
-        except (KeyError, ValueError) as e:
-            # a snapshot in flux can answer plain text instead of JSON for a moment (red run 50552419900): look again inside the same deadline
-            seen = f"non-JSON answer ({type(e).__name__}: {e})"
-        if time.monotonic() >= deadline:
-            raise AssertionError(f"{desc}: expected {[expected]!r}, observed {seen!r}")
-        time.sleep(0.1)
+            matches = find(desc, min(per_read, remaining))
+            last = f"{len(matches)} matching editors"
+            if time.monotonic() <= deadline and predicate(matches):
+                return matches
+        except (KeyError, ValueError) as error:
+            # Accessibility may return a non-JSON snapshot during an Activity switch.
+            last = type(error).__name__
+        except (OSError, http.client.HTTPException) as error:
+            if not transient_transport(error):
+                raise
+            last = type(error).__name__
+        time.sleep(min(0.25, max(0, deadline - time.monotonic())))
+    raise AssertionError(f"{desc}: guarded fixture snapshot not ready ({last})")
 
 
-for _ in range(15):
-    try:
-        matches = find("QA unique editor")
-        if len(matches) == 1:
-            break
-    except (KeyError, ValueError):
-        pass
-    time.sleep(1)
-else:
-    raise AssertionError("Synthetic guarded editor did not appear")
+def wait_for_editor(desc, old_window=None, timeout=30, per_read=12):
+    return wait_snapshot(desc, lambda nodes: len(nodes) == 1 and
+                         (old_window is None or nodes[0]["windowId"] != old_window),
+                         timeout, per_read)
 
-node = matches[0]
-base = {key: node[key] for key in ("packageName", "windowId")}
-base.update(text="fixture verified", target="QA unique editor")
+
+def expect_readback(desc, expected):
+    # A separate inspection may briefly see the previous snapshot. Never replay
+    # the write; give only the read a bounded deadline and require exact text.
+    wait_snapshot(desc, lambda nodes: [n["text"] for n in nodes] == [expected], 3)
 
 
 def expect(code, args, tool="a11y_type"):
@@ -76,8 +79,6 @@ def expect(code, args, tool="a11y_type"):
     payload = content(result)
     assert payload["code"] == code, payload
     assert result["isError"] == (code != "VERIFIED"), result
-
-
 
 
 def expect_ask_for_ref(args, tool="a11y_type"):
@@ -89,50 +90,55 @@ def expect_ask_for_ref(args, tool="a11y_type"):
     assert sorted(r["text"] for r in find("QA duplicate editor")) == ["seed duplicate A", "seed duplicate B"], "an ambiguous call wrote something"
 
 
-expect_ask_for_ref({"text": "do not write", "target": "QA duplicate editor"})
-expect("STALE_WINDOW", dict(base, packageName="fixture.invalid"))
-expect("STALE_WINDOW", dict(base, windowId=node["windowId"] + 1))
-expect("AMBIGUOUS_TARGET", dict(base, target="QA duplicate editor"))
-expect("TARGET_NOT_FOUND", dict(base, target="unique editor"))
-expect("WRITE_REJECTED", dict(base, target="QA rejecting editor"))
-expect("WRITE_UNVERIFIED", dict(base, target="QA ignoring editor"))
-assert sorted(r["text"] for r in find("QA duplicate editor")) == ["seed duplicate A", "seed duplicate B"]
-assert find("QA rejecting editor")[0]["text"] == "seed rejecting"
-assert find("QA ignoring editor")[0]["text"] == "seed ignoring"
-assert find("QA unique editor")[0]["text"] == "seed unique"
-expect("VERIFIED", base)
-expect_readback("QA unique editor", "fixture verified")
-expect_ask_for_ref({"args": ["a11y", "type", "legacy", "QA duplicate editor"]}, "wkappbot_cli")
-# the legacy undirected CLI form types the REAL text into the unique match (it must never clear the field or type an empty string)
-legacy = call("wkappbot_cli", {"args": ["a11y", "type", "legacy typed", "QA unique editor"]})
-assert legacy["isError"] is False, legacy
-expect_readback("QA unique editor", "legacy typed")
-expect("VERIFIED", {"args": ["a11y", "type", "again via CLI", "QA unique editor",
-                             base["packageName"], str(base["windowId"])]}, "wkappbot_cli")
-expect_readback("QA unique editor", "again via CLI")
-# a bare / short / malformed CLI type is a usage error and must leave the field untouched (never an empty write)
-for bad in (["a11y", "type"], ["a11y", "type", "x", "QA unique editor", base["packageName"]],
-            ["a11y", "type", "x", "QA unique editor", base["packageName"], "not-a-number"]):
-    bare = call("wkappbot_cli", {"args": bad})
-    assert bare["isError"] is True, bare
+def main():
+    matches = wait_for_editor("QA unique editor")
+    node = matches[0]
+    base = {key: node[key] for key in ("packageName", "windowId")}
+    base.update(text="fixture verified", target="QA unique editor")
+
+    expect_ask_for_ref({"text": "do not write", "target": "QA duplicate editor"})
+    expect("STALE_WINDOW", dict(base, packageName="fixture.invalid"))
+    expect("STALE_WINDOW", dict(base, windowId=node["windowId"] + 1))
+    expect("AMBIGUOUS_TARGET", dict(base, target="QA duplicate editor"))
+    expect("TARGET_NOT_FOUND", dict(base, target="unique editor"))
+    expect("WRITE_REJECTED", dict(base, target="QA rejecting editor"))
+    expect("WRITE_UNVERIFIED", dict(base, target="QA ignoring editor"))
+    assert sorted(r["text"] for r in find("QA duplicate editor")) == ["seed duplicate A", "seed duplicate B"]
+    assert find("QA rejecting editor")[0]["text"] == "seed rejecting"
+    assert find("QA ignoring editor")[0]["text"] == "seed ignoring"
+    assert find("QA unique editor")[0]["text"] == "seed unique"
+    expect("VERIFIED", base)
+    expect_readback("QA unique editor", "fixture verified")
+    expect_ask_for_ref({"args": ["a11y", "type", "legacy", "QA duplicate editor"]}, "wkappbot_cli")
+    # the legacy undirected CLI form types the REAL text into the unique match (it must never clear the field or type an empty string)
+    legacy = call("wkappbot_cli", {"args": ["a11y", "type", "legacy typed", "QA unique editor"]})
+    assert legacy["isError"] is False, legacy
+    expect_readback("QA unique editor", "legacy typed")
+    expect("VERIFIED", {"args": ["a11y", "type", "again via CLI", "QA unique editor",
+                                 base["packageName"], str(base["windowId"])]}, "wkappbot_cli")
     expect_readback("QA unique editor", "again via CLI")
-bare_tool = call("a11y_type", {})
-assert bare_tool["isError"] is True, bare_tool
-expect_readback("QA unique editor", "again via CLI")
-expect("VERIFIED", dict(base, text=""))
-expect_readback("QA unique editor", "")
-# Move to a different Activity in the same APK and ensure the old target cannot write.
-subprocess.run(["adb", "shell", "am", "start", "-W", "-n", sys.argv[2]],
-               check=True, capture_output=True, text=True, timeout=20)
-for _ in range(12):
-    try:
-        next_matches = find("ime-fixture-field")
-        if len(next_matches) == 1 and next_matches[0]["windowId"] != base["windowId"]:
-            break
-    except (KeyError, ValueError):
-        pass
-    time.sleep(1)
-else:
-    raise AssertionError("Second fixture window did not take over")
-expect("STALE_WINDOW", base)
-print("PASS: guarded MCP/CLI writes, exact readback, ambiguity rejection and real fixture window switch")
+    # a bare / short / malformed CLI type is a usage error and must leave the field untouched (never an empty write)
+    for bad in (["a11y", "type"], ["a11y", "type", "x", "QA unique editor", base["packageName"]],
+                ["a11y", "type", "x", "QA unique editor", base["packageName"], "not-a-number"]):
+        bare = call("wkappbot_cli", {"args": bad})
+        assert bare["isError"] is True, bare
+        expect_readback("QA unique editor", "again via CLI")
+    bare_tool = call("a11y_type", {})
+    assert bare_tool["isError"] is True, bare_tool
+    expect_readback("QA unique editor", "again via CLI")
+    expect("VERIFIED", dict(base, text=""))
+    expect_readback("QA unique editor", "")
+    # Move to a different Activity in the same APK and ensure the old target cannot write.
+    subprocess.run(["adb", "shell", "am", "start", "-W", "-n", sys.argv[2]],
+                   check=True, capture_output=True, text=True, timeout=20)
+    next_matches = wait_for_editor("ime-fixture-field", base["windowId"])
+    expect("STALE_WINDOW", base)
+    print("PASS: guarded MCP/CLI writes, exact readback, ambiguity rejection and real fixture window switch")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 3 or "MCP_FIXTURE_TOKEN" not in os.environ:
+        # Script Self-Test runs every changed script with no arguments: this one needs the emulator's MCP URL, the fixture activity and a token.
+        print("SKIP: needs <mcp-url> <second-activity> and MCP_FIXTURE_TOKEN; the full run is in android-appbot-build (Emulator MCP check)")
+        sys.exit(0)
+    main()
