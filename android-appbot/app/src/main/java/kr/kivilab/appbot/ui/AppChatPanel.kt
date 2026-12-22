@@ -42,7 +42,11 @@ internal fun rememberAppChat(): AppChatState {
     return AppChatState(
         peers = snapshot.first, target = target, lines = snapshot.second,
         select = { selected = it; AppChat.remember(ctx, it) },
-        send = { text -> target?.let { AppChat.tools?.appSend(it.id, text) } ?: "no_target" },
+        // appSend returns null on success, so no elvis here: it turned every delivered message into "no_target".
+        send = { text ->
+            val tools = AppChat.tools
+            if (target == null || tools == null) "no_target" else tools.appSend(target.id, text)
+        },
     )
 }
 
