@@ -931,10 +931,10 @@ object A11yLlmTools {
         val pkg = argStr(a, "package")
         val win = argInt(a, "windowId")
         val display = argInt(a, "displayId")
-        val q = a.optString("query", "")
+        val q = argStr(a, "query") ?: return err("invalid_arguments", "Give a non-empty query (text, desc or id).")
         val exact = a.optBoolean("exact", false)
         val primary = resolveRoot(svc, pkg, win, display)
-        val result = if (exact && q.isNotBlank() && pkg != null && win == null) {
+        val result = if (exact && pkg != null && win == null) {
             val exposed = (if (display == null) svc.allWindows() else svc.windowsOfDisplay(display))
                 .asSequence()
                 .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
