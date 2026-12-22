@@ -97,6 +97,9 @@ Stop-Ours
 Same 'binary-blob' @('cat-file', 'blob', 'HEAD:blob.bin') $null
 Same 'stdin' @('hash-object', '--stdin') $blob
 Same 'exit-code' @('rev-parse', '--verify', '-q', 'nothing') $null
+Same 'binary-show' @('show', 'HEAD:blob.bin') $null
+Same 'ls-files-plain' @('ls-files') $null
+Same 'add-write' @('add', 'a.txt') $null
 Same 'ls-files' @('ls-files', '-s') $null
 Same 'args' @('log', '-1', '--format=%s "q" %an%x00', '--', 'a.txt') $null
 Stop-Ours
