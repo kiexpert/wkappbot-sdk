@@ -76,12 +76,14 @@ internal class OwnerOfflineDictation private constructor() {
                         pipeline = graph
                         source = null
                         var notified = false
+                        DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
                         while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
                                 notified = true
                             }
                             // Catch up after a slow decode without pausing; idle at the usual pace otherwise.
+                            DictationBacklog.level = graph.backlogLevel
                             if (!graph.backlogged) Thread.sleep(12)
                         }
                     } catch (_: InterruptedException) {

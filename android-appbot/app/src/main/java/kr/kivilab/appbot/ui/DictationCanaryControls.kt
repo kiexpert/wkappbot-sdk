@@ -39,6 +39,7 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
     val owner = LocalContext.current.findDictationOwner() ?: return
     var phase by remember { mutableStateOf(DictationForegroundGate.Phase.OFF) }
     var status by remember { mutableStateOf("") }
+    var backlog by remember { mutableStateOf(DictationBacklogMonitor.Level.KEEPING_UP) }
     var pendingPermissionRevision by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(owner) {
         while (true) {
@@ -47,6 +48,7 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
             if (previous == DictationForegroundGate.Phase.STARTING && phase == DictationForegroundGate.Phase.OFF) {
                 status = "마이크 또는 모델 준비에 실패했어요."
             }
+            backlog = DictationBacklog.level
             delay(250)
         }
     }
@@ -79,6 +81,14 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
                 DictationAutoStartup.Setup.FAILED_START -> Text("받아쓰기를 시작하지 못했어요. 앱봇 연결과 권한을 확인해 주세요.")
                 else -> Unit
             }
+        }
+        // Never drop speech silently: "lost" stays on screen after Stop, until the next session.
+        when (backlog) {
+            DictationBacklogMonitor.Level.LOST ->
+                Text("받아쓰기가 너무 밀려 일부 음성이 빠졌어요.", color = MaterialTheme.colorScheme.error)
+            DictationBacklogMonitor.Level.BEHIND -> if (phase == DictationForegroundGate.Phase.ACTIVE)
+                Text("받아쓰기가 밀리고 있어요. 잠시 천천히 말해 주세요.")
+            DictationBacklogMonitor.Level.KEEPING_UP -> Unit
         }
         if (enabled || phase != DictationForegroundGate.Phase.OFF) {
             TextButton(
