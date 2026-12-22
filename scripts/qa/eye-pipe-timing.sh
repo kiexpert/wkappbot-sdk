@@ -72,10 +72,14 @@ if [ "$ppipe" = 0 ]; then
 fi
 
 echo "--- daemon DOWN"
-"$BIN" eye stop >/dev/null 2>&1 || "$BIN" eye shutdown >/dev/null 2>&1; sleep 2
+# Both verbs, not `stop || shutdown`: a launcher that answers 0 to `stop` without stopping would leave the daemon up and make DOWN measure the UP road.
+"$BIN" eye stop >/dev/null 2>&1; "$BIN" eye shutdown >/dev/null 2>&1; sleep 2
 down_ms=(); ALL_TIMINGS=""
 for i in 1 2 3 4 5 6 7; do l="$(timed down$i)"; echo "$l"; ALL_TIMINGS="$ALL_TIMINGS
 $l"; down_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')"); done
+
+still_up="$(printf '%s\n' "$ALL_TIMINGS" | grep -c 'route=eye')"
+[ "$still_up" = 0 ] || { echo "FAIL: DOWN phase is not down, $still_up of 7 runs still printed route=eye"; exit 1; }
 
 echo "--- daemon UP (eye tick)"
 "$BIN" eye tick; echo "eye tick rc=$?"; sleep 3
