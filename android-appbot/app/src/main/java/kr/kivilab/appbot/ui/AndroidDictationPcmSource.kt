@@ -20,6 +20,7 @@ internal class AndroidDictationPcmSource private constructor(
     private val stereoReader = stereoObserver?.let { StereoCaptureContract.Reader(it) }
     private var closed = false
     private var routeDiscontinuity = false
+    private var restartNanos: Long? = null
     override val capacitySamples: Int get() = recorder?.bufferSizeInFrames ?: 0
 
     override fun read(buffer: ShortArray): Int {
@@ -34,6 +35,8 @@ internal class AndroidDictationPcmSource private constructor(
         buffer.fill(0)
         stereoRoute = null
         clearDirection()
+        // The old queue is discarded at release, before the replacement starts.
+        restartNanos = System.nanoTime()
         recorder = null
         release(active)
         // LocalPcmCapture checks route identity after the read; force a discontinuity even
@@ -42,6 +45,8 @@ internal class AndroidDictationPcmSource private constructor(
         recorder = if (authorized()) openStarted(AudioFormat.CHANNEL_IN_MONO, authorized) else null
         return if (recorder != null) 0 else AudioRecord.ERROR_INVALID_OPERATION
     }
+
+    override fun takeRestartNanos(): Long? = restartNanos.also { restartNanos = null }
 
     override fun activeDeviceId(): Int? {
         if (!authorized() || closed) return null

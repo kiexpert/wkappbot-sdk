@@ -109,6 +109,83 @@ class LocalPcmCaptureTest {
         assertFalse(pump.backlogged)
     }
 
+    /** Replacement has the same routed device ID even when the recorder changed. */
+    private class Restarting : LocalPcmCapture.Source {
+        var now = 0L
+        var nextCapacity: Int? = null
+        var openingDelay = 0L
+        private var restarted: Long? = null
+        override var capacitySamples = 320_000
+            private set
+        override fun read(buffer: ShortArray): Int {
+            val replacement = nextCapacity
+            if (replacement != null) {
+                restarted = now
+                now += openingDelay
+                capacitySamples = replacement
+                nextCapacity = null
+                return 0
+            }
+            buffer.fill(1)
+            return buffer.size
+        }
+        override fun takeRestartNanos() = restarted.also { restarted = null }
+        override fun activeDeviceId() = 1
+        override fun close() {}
+    }
+
+    private fun verifyRecorderLoss(replacementCapacity: Int) {
+        val mic = Restarting()
+        val pump = LocalPcmCapture(lifecycle, owner, mic, { true }, { mic.now }) { route, _, _ -> routes.add(route) }
+        assertEquals(LocalPcmCapture.Tick.FRAME, pump.tick())
+        val old = results.beginUtterance(routes.single())!!
+        mic.now += 2_000_000_000L // 2s unread old-record backlog, not overflow
+        mic.nextCapacity = replacementCapacity
+        assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+        assertEquals(DictationBacklogMonitor.Level.LOST, pump.backlogLevel)
+        assertFalse(results.partial(old, 0, "옛 음성", true))
+        assertEquals(LocalPcmCapture.Tick.FRAME, pump.tick())
+        assertNotSame(routes[0], routes[1])
+        assertEquals(DictationBacklogMonitor.Level.LOST, pump.backlogLevel)
+    }
+
+    @Test fun sameCapacityRecorderReplacementReportsUnreadLoss() = verifyRecorderLoss(320_000)
+    @Test fun changedCapacityRecorderReplacementReportsUnreadLoss() = verifyRecorderLoss(640)
+
+    @Test fun emptyRecorderReplacementDoesNotCountOpeningDelayAsLoss() {
+        val mic = Restarting()
+        val pump = LocalPcmCapture(lifecycle, owner, mic, { true }, { mic.now }) { _, _, _ -> }
+        assertEquals(LocalPcmCapture.Tick.FRAME, pump.tick())
+        mic.openingDelay = 25_000_000_000L
+        mic.nextCapacity = 320_000 // no time elapsed from completed read to retirement
+        assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+        assertEquals(DictationBacklogMonitor.Level.KEEPING_UP, pump.backlogLevel)
+        assertEquals(LocalPcmCapture.Tick.FRAME, pump.tick())
+        assertEquals(DictationBacklogMonitor.Level.KEEPING_UP, pump.backlogLevel)
+    }
+
+    @Test fun recorderReplacementPreservesPreviouslyReportedLoss() {
+        val mic = Restarting()
+        val pump = LocalPcmCapture(lifecycle, owner, mic, { true }, { mic.now }) { _, _, _ -> }
+        pump.tick()
+        mic.now += 25_000_000_000L
+        assertEquals(DictationBacklogMonitor.Level.LOST, pump.refreshBacklogEstimate())
+        mic.nextCapacity = 640
+        assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+        assertEquals(DictationBacklogMonitor.Level.LOST, pump.backlogLevel)
+        pump.tick()
+        assertEquals(DictationBacklogMonitor.Level.LOST, pump.backlogLevel)
+    }
+
+    @Test fun replacementBeforeFirstReadDoesNotInventQueuedLoss() {
+        val mic = Restarting()
+        val pump = LocalPcmCapture(lifecycle, owner, mic, { true }, { mic.now }) { _, _, _ -> }
+        mic.now = 2_000_000_000L
+        mic.nextCapacity = 640
+        assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+        assertEquals(DictationBacklogMonitor.Level.KEEPING_UP, pump.backlogLevel)
+    }
+
     @Test fun refusedLargeRecordBufferFallsBackToTheSmallOne() {
         val asked = mutableListOf<Int>()
         val opened = DictationRecordBuffer.open(1024) { bytes -> asked.add(bytes); bytes.takeIf { it < 100_000 } }
