@@ -9,6 +9,8 @@ mkdir -p source && tar xzf source.tgz --strip-components=1 -C source
 rev=fb5ed9369c26eaf08392504d8446da431e0fffb9
 curl -fsSL "https://huggingface.co/ggerganov/whisper.cpp/resolve/$rev/ggml-small-q5_1.bin" -o small.bin
 curl -fsSL "https://huggingface.co/ggerganov/whisper.cpp/resolve/$rev/ggml-tiny.bin" -o tiny.bin
+curl -fsSL "https://huggingface.co/ggerganov/whisper.cpp/resolve/$rev/ggml-base-q5_1.bin" -o base.bin
+echo "base-q5_1 sha256 $(sha256sum base.bin)"
 echo "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb  small.bin" | sha256sum -c -
 echo "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21  tiny.bin" | sha256sum -c -
 cat > CMakeLists.txt <<'C'
@@ -41,7 +43,7 @@ PY
 for s in 3 8 18; do ffmpeg -loglevel error -y -i speech.mp3 -af apad -t $s -ar 16000 -ac 1 -c:a pcm_s16le -bitexact -map_metadata -1 c$s.wav; done
 echo "CPU $(lscpu | grep 'Model name' | sed 's/.*: *//') cores=$(nproc)"
 for s in 3 8 18; do
-  for v in "A small base 2 full" "B small base 4 full" "C small base 4 sized" "D small dotprod 4 sized" "E tiny base 2 full"; do
+  for v in "A small base 2 full" "B small base 4 full" "C small base 4 sized" "D small dotprod 4 sized" "E tiny base 2 full" "F tiny base 4 sized" "G base base 4 sized" "H base dotprod 4 sized"; do
     set -- $v
     echo "BENCH variant=$1 clip=${s}s $(./build-$3/bench $2.bin c$s.wav $4 $5)"
   done

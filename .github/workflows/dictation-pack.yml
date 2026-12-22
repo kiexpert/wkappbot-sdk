@@ -1,0 +1,40 @@
+name: dictation native packaging check
+on:
+  push:
+    branches: [claude/dictation-bench-1222]
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: claude/dictation-dotprod-1222
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build both engines, package an unsigned release, audit it
+        working-directory: android-appbot
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/30.0.16248370"
+          [[ -d "$ndk" ]] || "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370" >/dev/null
+          python3 -m venv "$RUNNER_TEMP/tools"
+          "$RUNNER_TEMP/tools/bin/python" -m pip install -q cmake==3.31.6 ninja==1.11.1.1
+          export PATH="$RUNNER_TEMP/tools/bin:$PATH"
+          read -r sha dotprod <<< "$(bash scripts/dictation-native/build-direct-arm64.sh "$ndk" "$RUNNER_TEMP/jni")"
+          echo "ENGINE baseline=$sha dotprod=$dotprod"
+          [[ "$sha" != "$dotprod" ]]
+          "$ndk"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump -d "$RUNNER_TEMP/jni/arm64-v8a/libwk_dictation_whisper_dotprod.so" | grep -cE '\ssdot\s' | sed 's/^/ENGINE sdot instructions in dotprod build: /'
+          echo "ENGINE sdot instructions in baseline build: $("$ndk"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump -d "$RUNNER_TEMP/jni/arm64-v8a/libwk_dictation_whisper.so" | grep -cE '\ssdot\s' || true)"
+          gradle :app:assembleRelease --no-daemon -q \
+            "-PwkOfflineDictationJniDir=$RUNNER_TEMP/jni" "-PwkOfflineDictationJniSha256=$sha" \
+            "-PwkOfflineDictationDotprodJniSha256=$dotprod"
+          bash scripts/dictation-native/check-direct-apk.sh app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$ANDROID_HOME/build-tools/34.0.0" "$sha,$dotprod"
