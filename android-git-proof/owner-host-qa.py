@@ -33,9 +33,9 @@ with tempfile.TemporaryDirectory(prefix="wk-native-owner-test-") as work, subpro
         proof_token = b"WKAPPBOT_SYNTHETIC_ONLY"
         branch = b"feature/dot-proof.1"
         cert = cert.encode()
-        def native(verb, file=None, value=None, replace=None, *, checkout=path, slug=branch, token=proof_token, trust=cert):
+        def native(verb, file=None, value=None, replace=None, *, checkout=path, slug=branch, token=proof_token, trust=cert, remote=url):
             out = c.create_string_buffer(96)
-            ret = call(checkout, url, token, slug, trust, None, verb, file, value, replace, out, len(out))
+            ret = call(checkout, remote, token, slug, trust, None, verb, file, value, replace, out, len(out))
             return ret, out.value
         def expect(expected, verb, *args, **kwargs):
             result, output = native(verb, *args, **kwargs)
@@ -43,8 +43,9 @@ with tempfile.TemporaryDirectory(prefix="wk-native-owner-test-") as work, subpro
             return output
         def git(*args, repo=info["fixture"]):
             return subprocess.check_output(["git", "-C", repo, *args], text=True).strip()
-        expect(5, 0, checkout=str(Path(work) / "wrong").encode(), token=b"wrong_fixture_token")
-        expect(5, 0, checkout=str(Path(work) / "untrusted").encode(), trust=None)
+        expect(10, 0, checkout=str(Path(work) / "wrong").encode(), token=b"wrong_fixture_token")
+        expect(11, 0, checkout=str(Path(work) / "untrusted").encode(), trust=None)
+        expect(5, 0, checkout=str(Path(work) / "not-found").encode(), remote=url.replace(b"fixture.git", b"missing.git"))
         expect(1, 0, checkout=str(Path(work) / "slash").encode(), slug=b"../main")
         for malformed in (b"-option", b"a:b", b"feature/.lock", b"feature//gap", b"x..y", b"@"):
             expect(1, 0, checkout=str(Path(work) / "bad-ref").encode(), slug=malformed)
@@ -83,6 +84,10 @@ with tempfile.TemporaryDirectory(prefix="wk-native-owner-test-") as work, subpro
         expect(0, 0, checkout=rival)
         expect(0, 1, b"rival.txt", b"divergent data", checkout=rival)
         expect(0, 3, b"rival.txt", b"Divergent commit", checkout=rival)
+        expect(10, 4, token=b"wrong_fixture_token")
+        expect(11, 4, trust=None)
+        assert git("for-each-ref", "--format=%(refname)", "refs/heads") == "refs/heads/main"
+        assert git("rev-parse", "HEAD", repo=path) == oid
         expect(0, 4)
         assert git("rev-parse", "refs/heads/feature/dot-proof.1") == oid
         assert git("show", f"{oid}:proof.txt") == "updated proof"
@@ -107,6 +112,7 @@ with tempfile.TemporaryDirectory(prefix="wk-native-owner-test-") as work, subpro
         assert git("rev-parse", "refs/heads/feature/dot-proof.1") == oid
         print("PASS exact non-prefixed ref, nested branch, edit/commit/HTTPS push, existing branch tip and remote protection of main")
         print("PASS nested source edit/commit (>8 KiB), symlink and Git metadata rejection, wrong branch and non-fast-forward guard")
+        print("PASS credential versus certificate failure, rejected push leaves remote and local commit unchanged")
         print("Exact synthetic remote commit", oid)
     finally:
         server.terminate()

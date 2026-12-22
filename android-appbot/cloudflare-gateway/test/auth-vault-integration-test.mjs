@@ -100,22 +100,23 @@ console.log("PASS: real gateway encrypted token capture, managed-only cron rotat
 const fixtureMcpId = "a".repeat(32);
 let responseStatus = 200;
 let responseSession = fixtureMcpId;
+let responseBody = JSON.stringify({jsonrpc:"2.0",id:1,result:{protocolVersion:"2025-11-25",serverInfo:{name:"fixture",version:"1"},capabilities:{tools:{}}}});
 let forwarded;
 const socket = {
   readyState: 1,
   send(raw) {
     forwarded = JSON.parse(raw);
     const reply = JSON.stringify({
-      type: "http_response", id: forwarded.id, status: responseStatus, body: "{}",
+      type: "http_response", id: forwarded.id, status: responseStatus, body: responseBody,
       headers: { "content-type": "application/json", "mcp-session-id": responseSession, "set-cookie": "fixture" },
     });
     queueMicrotask(() => relayDo.webSocketMessage(socket, reply));
   },
 };
 const relayDo = new DeviceConnection({ getWebSockets: () => [socket] }, {});
-const exchange = (path, headers = { authorization: "Bearer fixture" }) =>
+const exchange = (path, headers = { authorization: "Bearer fixture" }, body = JSON.stringify({jsonrpc:"2.0",id:1,method:"initialize"})) =>
   relayDo.fetch(new Request("https://device.internal/forward", {
-    method: "POST", body: JSON.stringify({ path, method: "POST", headers, body: "{}" }),
+    method: "POST", body: JSON.stringify({ path, method: "POST", headers, body }),
   }));
 const firstMcp = await exchange("/mcp", { authorization: "Bearer fixture", "mcp-session-id": fixtureMcpId });
 assert.equal(forwarded.headers["mcp-session-id"], fixtureMcpId);
@@ -128,4 +129,65 @@ assert.equal((await exchange("/mcp")).headers.get("mcp-session-id"), null);
 responseStatus = 200;
 responseSession = "malformed";
 assert.equal((await exchange("/mcp")).headers.get("mcp-session-id"), null);
-console.log("PASS: Device Bridge forwards only a valid authenticated MCP response session header");
+responseSession = fixtureMcpId;
+assert.equal((await exchange("/mcp", { authorization: "Bearer fixture", "mcp-session-id": fixtureMcpId },
+  JSON.stringify({jsonrpc:"2.0",id:2,method:"tools/call"}))).headers.get("mcp-session-id"), null,
+  "ordinary tool response must not replace initialized session");
+assert.equal((await exchange("/mcp", { authorization: "Bearer fixture" }, "{")).headers.get("mcp-session-id"), null,
+  "malformed requests cannot mint a session");
+assert.equal((await exchange("/mcp", { authorization: "Bearer fixture" }, JSON.stringify({jsonrpc:"2.0",method:"initialize"}))).headers.get("mcp-session-id"), null,
+  "initialize notification is not a request");
+const validInitResponse = responseBody;
+for (const badReply of [
+  {jsonrpc:"2.0",id:1,error:{code:-32603,message:"fixture"}},
+  {jsonrpc:"2.0",id:42,result:{}},
+  [{jsonrpc:"2.0",id:1,result:{}}],
+]) {
+  responseBody = JSON.stringify(badReply);
+  assert.equal((await exchange("/mcp")).headers.get("mcp-session-id"), null);
+}
+responseBody = validInitResponse;
+assert.equal((await exchange("/mcp", {authorization:"Bearer fixture"},
+  JSON.stringify([{jsonrpc:"2.0",id:1,method:"initialize"}]))).headers.get("mcp-session-id"), null);
+assert.equal((await exchange("/mcp", {authorization:"Bearer fixture",accept:"application/json, text/event-stream"})).headers.get("mcp-session-id"), fixtureMcpId);
+console.log("PASS: Device Bridge forwards only a valid authenticated initialization response session header");
+
+// Exercise the complete Worker -> DO -> synthetic phone over real loopback
+// HTTP. The phone deliberately echoes a different well-formed session header
+// on an ordinary response; the host must only see the initialized session.
+const { createServer, request: httpRequest } = await import("node:http");
+const loopEnv = { DEVICE_KEY: secret, DEVICE: { idFromName: n => n, get: () => ({
+  fetch: (uri, init) => relayDo.fetch(new Request(uri, init)),
+}) } };
+const loop = createServer(async (req, res) => {
+  try {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const result = await gateway.fetch(new Request(BASE + req.url, {
+      method: req.method, headers: req.headers, body: Buffer.concat(chunks),
+    }), loopEnv);
+    res.writeHead(result.status, Object.fromEntries(result.headers));
+    res.end(await result.text());
+  } catch { res.writeHead(500); res.end(); }
+});
+await new Promise((resolve, reject) => loop.listen(0, "127.0.0.1", resolve).once("error", reject));
+const call = (method, session) => new Promise((resolve, reject) => {
+  const req = httpRequest({ hostname: "127.0.0.1", port: loop.address().port, path: "/mcp",
+    method: "POST", headers: { authorization: "Bearer fixture",
+      "content-type": "application/json", ...(session ? {"mcp-session-id":session} : {}) } },
+  res => { res.resume(); res.on("end", () => resolve(res)); });
+  req.once("error", reject);
+  req.end(JSON.stringify({jsonrpc:"2.0",id:1,method}));
+});
+try {
+  responseSession = fixtureMcpId;
+  const initial = await call("initialize");
+  assert.equal(initial.statusCode,200);
+  assert.equal(initial.headers["mcp-session-id"],fixtureMcpId);
+  responseSession = "b".repeat(32);
+  const ordinary = await call("tools/list",fixtureMcpId);
+  assert.equal(ordinary.statusCode,200);
+  assert.equal(forwarded.headers["mcp-session-id"],fixtureMcpId);
+  assert.equal(ordinary.headers["mcp-session-id"],undefined);
+} finally { await new Promise(resolve => loop.close(resolve)); }
+console.log("PASS: loopback Worker/DO handshake retains the actual initialized session, no replacement on tools/list");

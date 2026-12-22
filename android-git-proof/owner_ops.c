@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 enum { WK_LIMIT = WK_GIT_TEXT_LIMIT, WK_PATH = 1024, WK_SEGMENT = 255 };
-struct connection { const char *url, *token; int auth_used, rejected; };
+struct connection { const char *url, *token; int auth_used, rejected, auth_refused; };
 static int ascii_alnum(char x)
 {
     return (x >= 'a' && x <= 'z') || (x >= 'A' && x <= 'Z') || (x >= '0' && x <= '9');
@@ -86,10 +86,22 @@ static int creds(git_credential **out, const char *url, const char *username, un
 {
     (void)username;
     struct connection *c = payload;
-    if (!url || strcmp(url, c->url) || c->auth_used || !(types & GIT_CREDENTIAL_USERPASS_PLAINTEXT))
+    if (!url || strcmp(url, c->url) || !(types & GIT_CREDENTIAL_USERPASS_PLAINTEXT))
         return GIT_EUSER;
+    if (c->auth_used) {
+        c->auth_refused = 1; /* same trusted URL asked again after our single credential attempt */
+        return GIT_EUSER;
+    }
     c->auth_used = 1;
     return git_credential_userpass_plaintext_new(out, "x-access-token", c->token);
+}
+/* Expose only fixed result codes, never a remote message, URL, or credential. */
+static int network_failure(int result, const struct connection *c)
+{
+    if (result == GIT_ECERTIFICATE) return WK_GIT_TLS_REJECTED;
+    if (result == GIT_EAUTH || (result == GIT_EUSER && c->auth_refused))
+        return WK_GIT_AUTH_REJECTED;
+    return WK_GIT_AUTH_OR_TRANSPORT;
 }
 static int push_status(const char *ref, const char *status, void *payload)
 {
@@ -296,7 +308,7 @@ static int push(git_repository *repo, struct connection *c, const char *ref)
     const int result = git_remote_push(remote, &refs, &opts);
     git_remote_free(remote);
     return c->rejected || result == GIT_ENONFASTFORWARD ? WK_GIT_PUSH_REJECTED :
-        result ? WK_GIT_AUTH_OR_TRANSPORT : WK_GIT_OK;
+        result ? network_failure(result, c) : WK_GIT_OK;
 }
 int wk_git_owner_call(const char *path, const char *remote, const char *token,
     const char *branch, const char *ca_file, const char *ca_dir, int operation,
@@ -315,7 +327,7 @@ int wk_git_owner_call(const char *path, const char *remote, const char *token,
     git_repository *repo = NULL;
     git_reference *head = NULL, *created = NULL, *tracking = NULL;
     git_object *tip = NULL;
-    struct connection c = { remote, token, 0, 0 };
+    struct connection c = { remote, token, 0, 0, 0 };
     if ((operation == 0 || operation == 4) &&
         (!(git_libgit2_features() & GIT_FEATURE_HTTPS) ||
          ((ca_file || ca_dir) && git_libgit2_opts(GIT_OPT_SET_SSL_CERT_LOCATIONS, ca_file, ca_dir)))) {
@@ -338,7 +350,8 @@ int wk_git_owner_call(const char *path, const char *remote, const char *token,
         opts.fetch_opts.callbacks.payload = &c;
         opts.fetch_opts.follow_redirects = GIT_REMOTE_REDIRECT_NONE;
         opts.fetch_opts.proxy_opts.type = GIT_PROXY_NONE;
-        if (git_clone(&repo, remote, path, &opts)) { result = WK_GIT_AUTH_OR_TRANSPORT; goto end; }
+        const int clone_rc = git_clone(&repo, remote, path, &opts);
+        if (clone_rc) { result = network_failure(clone_rc, &c); goto end; }
         if (git_repository_head(&head, repo) || !git_reference_target(head)) goto end;
         if (!strcmp(ref, git_reference_name(head))) { result = WK_GIT_OK; goto end; }
 

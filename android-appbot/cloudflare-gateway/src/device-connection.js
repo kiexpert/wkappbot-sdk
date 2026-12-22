@@ -115,9 +115,23 @@ export class DeviceConnection {
             outgoing.set(header, reply.headers[header]);
         }
         const issued = reply.headers?.["mcp-session-id"];
+        // The session header is issued by the server on initialize only. Even
+        // a well-shaped header on an ordinary response must never replace the
+        // client's existing session (and invalidate its required-skill ACKs).
         if (status === 200 && payload.method === "POST" && typeof payload.path === "string" && payload.path.split("?", 1)[0] === "/mcp" &&
             typeof payload.headers?.authorization === "string" && typeof issued === "string" &&
-            /^[0-9a-f]{32}$/.test(issued)) outgoing.set("Mcp-Session-Id", issued);
+            /^[0-9a-f]{32}$/.test(issued)) {
+          let call, answer;
+          // The Android POST handler returns a single JSON object (never
+          // JSON-RPC batches or SSE on POST); do not publish a session on an
+          // error or a mismatched reply even if its HTTP status is 200.
+          try { call = JSON.parse(payload.body); answer = JSON.parse(reply.body); } catch {}
+          if (call?.jsonrpc === "2.0" && call.method === "initialize" &&
+              (typeof call.id === "string" || Number.isFinite(call.id)) &&
+              answer?.jsonrpc === "2.0" && answer.id === call.id &&
+              answer.result && typeof answer.result === "object" &&
+              !Array.isArray(answer.result) && !("error" in answer)) outgoing.set("Mcp-Session-Id", issued);
+        }
         outgoing.set("Cache-Control", "no-store");
         resolve(new Response(typeof reply.body === "string" ? reply.body : "", {
           status, headers: outgoing
