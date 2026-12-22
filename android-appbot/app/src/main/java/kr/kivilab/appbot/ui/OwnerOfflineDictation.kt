@@ -81,7 +81,8 @@ internal class OwnerOfflineDictation private constructor() {
                                 onListening()
                                 notified = true
                             }
-                            Thread.sleep(12)
+                            // Catch up after a slow decode without pausing; idle at the usual pace otherwise.
+                            if (!graph.backlogged) Thread.sleep(12)
                         }
                     } catch (_: InterruptedException) {
                         Thread.currentThread().interrupt()

@@ -74,4 +74,47 @@ class LocalPcmCaptureTest {
         assertEquals(1, source.releases)
         assertEquals(LocalPcmCapture.Tick.FRAME, replacement.tick())
     }
+
+    /** Like AudioRecord: frames queue up while nobody reads, and are handed out oldest first. */
+    private class Queued : LocalPcmCapture.Source {
+        val frames = java.util.ArrayDeque<Short>()
+        override fun read(buffer: ShortArray): Int {
+            val value = frames.pollFirst() ?: return 0
+            buffer.fill(value)
+            return buffer.size
+        }
+        override fun activeDeviceId() = 1
+        override fun close() {}
+    }
+
+    @Test fun framesArrivingDuringASlowDecodeAreAllDeliveredInOrder() {
+        val mic = Queued()
+        val delivered = mutableListOf<Short>()
+        val pump = LocalPcmCapture(lifecycle, owner, mic, { true }) { _, samples, n ->
+            assertEquals(320, n)
+            delivered.add(samples[0])
+            // The first frame triggers a long "decode": 3 s of speech (150 frames) arrives meanwhile.
+            if (delivered.size == 1) (2..151).forEach { mic.frames.add(it.toShort()) }
+        }
+        mic.frames.add(1)
+        var pauses = 0
+        var ticks = 0
+        do {
+            pump.tick()
+            if (!pump.backlogged) pauses++
+        } while (++ticks < 1000 && mic.frames.isNotEmpty())
+        assertEquals((1..151).map { it.toShort() }, delivered)
+        assertEquals(0, pauses) // no pause while the backlog drains
+        assertEquals(LocalPcmCapture.Tick.WAIT, pump.tick())
+        assertFalse(pump.backlogged)
+    }
+
+    @Test fun refusedLargeRecordBufferFallsBackToTheSmallOne() {
+        val asked = mutableListOf<Int>()
+        val opened = DictationRecordBuffer.open(1024) { bytes -> asked.add(bytes); bytes.takeIf { it < 100_000 } }
+        assertEquals(listOf(640_000, 1280), asked)
+        assertEquals(1280, opened)
+        assertEquals(640_000, DictationRecordBuffer.open(1024) { it })
+        assertNull(DictationRecordBuffer.open<Int>(1024) { null })
+    }
 }

@@ -23,7 +23,12 @@ internal class LocalPcmCapture(
     private var closed = false
     private var lastDevice: Int? = null
 
+    /** The last tick delivered a full frame, so more audio may already be waiting: the worker must not pause. */
+    var backlogged = false
+        private set
+
     fun tick(): Tick {
+        backlogged = false
         if (closed) return Tick.CLOSED
         try {
             val key = input ?: return finish()
@@ -42,6 +47,7 @@ internal class LocalPcmCapture(
             }
             val route = lifecycle.read(key, count, silenced = false) ?: return Tick.WAIT
             consume(route, buffer, count)
+            backlogged = count == buffer.size
             return Tick.FRAME
         } catch (failure: RuntimeException) {
             // Do not log the failure here: inference backends can embed transcript data in it.
