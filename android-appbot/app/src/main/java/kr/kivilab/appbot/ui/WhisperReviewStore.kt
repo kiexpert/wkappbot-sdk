@@ -174,7 +174,7 @@ internal object WhisperReviewPresentation {
             if (retry != null) {
                 append("\n재인식 후보 (미확정): "); append(retry.take(240))
                 if (retry.length > 240) append("…")
-            } else append("\n재인식 결과 없음 · 실시간 녹음 중 자동 재시도 안 함")
+            }
         }
     }
 }

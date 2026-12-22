@@ -26,6 +26,7 @@ class WhisperNoiseHintIntegrationTest {
             assertNull(view.retryText);assertNull(view.shortlist);assertTrue(canary.descriptors().isEmpty())
             assertTrue("잡음 가능성" in WhisperReviewPresentation.details(view))
             assertTrue("삭제 기준은 아니에요" in WhisperReviewPresentation.details(view))
+            assertFalse("재인식 결과 없음" in WhisperReviewPresentation.details(view))
             val other=tone(7750.0)
             canary.admit(key(0),other,other.size,probe(low))
             assertEquals(view,store.snapshot().single())
