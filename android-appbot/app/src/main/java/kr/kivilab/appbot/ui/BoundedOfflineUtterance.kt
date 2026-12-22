@@ -10,6 +10,7 @@ internal class BoundedOfflineUtterance(
     private val probe: ((ShortArray, Int) -> OfflineWhisperSession.LexicalProbe?)?,
     private val retainLeadingAudio: Boolean = false,
     private val onWeakCandidate: (() -> Unit)? = null,
+    private val onProgress: ((DictationLiveProgress?) -> Unit)? = null,
 ) : OfflineDictationPipeline.Recognizer {
     constructor(detector: Detector, decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation) :
         this(detector, decode, null)
@@ -31,6 +32,7 @@ internal class BoundedOfflineUtterance(
     private var speech = 0
     private var quiet = 0
     private var weakStreak = 0
+    private var progress: DictationLiveProgress? = null
 
     override val betweenUtterances get() = partial == 0 && frames == 0
 
@@ -96,11 +98,15 @@ internal class BoundedOfflineUtterance(
         }
         frame.copyInto(utterance, frames++ * FRAME)
         if (voiced) { speech++; quiet = 0 } else quiet++
-        if (quiet < END_SILENCE && frames < LIMIT) return OfflineDictationPipeline.Observation.None
+        if (quiet < END_SILENCE && frames < LIMIT) {
+            publishProgress(DictationLiveProgress.collecting(frames))
+            return OfflineDictationPipeline.Observation.None
+        }
         return try {
             if (speech < MIN_SPEECH) return OfflineDictationPipeline.Observation.Discard
             val retained = (frames - (quiet - TAIL).coerceAtLeast(0)) * FRAME
             utterance.fill(0, retained, frames * FRAME)
+            publishProgress(DictationLiveProgress.decoding(retained))
             if (probe != null && onProbe != null) {
                 // One ASR call, not baseline followed by a second confidence decode.
                 val result = probe.invoke(utterance, retained) ?: return OfflineDictationPipeline.Observation.Discard
@@ -118,7 +124,15 @@ internal class BoundedOfflineUtterance(
         }
     }
 
+    private fun publishProgress(next: DictationLiveProgress?) {
+        if (progress == next) return
+        progress = next
+        // A display-only observer must not interrupt the recognizer or its PCM wipe.
+        try { onProgress?.invoke(next) } catch (_: RuntimeException) {}
+    }
+
     private fun clearUtterance() {
+        publishProgress(null)
         utterance.fill(0)
         frames = 0
         speech = 0

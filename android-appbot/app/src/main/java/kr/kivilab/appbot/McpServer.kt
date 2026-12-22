@@ -192,12 +192,12 @@ class McpServer : Service() {
     @Volatile private var dictationNoticeVisible = false
     internal val dictationCanaryPhase get() = dictationGate.phase
 
-    /** Visible owner UI reads only the current audio-backed tentative preview. */
-    internal fun dictationPreview(): kr.kivilab.appbot.ui.LocalCaptionPreview.View? {
+    /** Visible owner UI reads only the current audio-backed tentative preview and capture phase. */
+    internal fun dictationLiveSnapshot(): kr.kivilab.appbot.ui.DictationLiveRows.Snapshot? {
         val token = dictationToken ?: return null
         if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
-        return dictationWorker?.currentPreview()
+        return dictationWorker?.liveSnapshot()
     }
 
     /** Called only from the visible, opted-in owner UI, never an intent or MCP tool. */

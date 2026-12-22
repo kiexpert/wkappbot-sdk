@@ -17,15 +17,25 @@ internal class OwnerOfflineDictation private constructor() {
     private val stopping = AtomicBoolean(false)
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
     private val latestPreview = AtomicReference<LocalCaptionPreview.View?>()
+    private val liveProgress = AtomicReference<DictationLiveProgress?>()
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
 
     /** The capture source currently has one stream and no speaker labels. UI only. */
     fun currentPreview(): LocalCaptionPreview.View? =
         latestPreview.get().takeUnless { stopping.get() }
 
+    fun liveSnapshot(): DictationLiveRows.Snapshot? {
+        if (stopping.get()) return null
+        val rows = listOfNotNull(currentPreview()?.let { DictationLiveRows.Row(null, it) })
+        val progress = liveProgress.get()
+        if (stopping.get()) return null
+        return DictationLiveRows.Snapshot(rows, progress)
+    }
+
     fun requestStop() {
         stopping.set(true)
         latestPreview.set(null)
+        liveProgress.set(null)
         activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
     }
@@ -91,7 +101,8 @@ internal class OwnerOfflineDictation private constructor() {
                         val graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
                             BoundedOfflineUtterance(availableDetector, decoder::decodeReviewOnly,
                                 decoder::probeLexicalReview, retainLeadingAudio = true,
-                                onWeakCandidate = { review?.noteAcousticCandidate() }), canary)
+                                onWeakCandidate = { review?.noteAcousticCandidate() },
+                                onProgress = { progress -> run.liveProgress.set(progress.takeIf { permitted() }) }), canary)
                         pipeline = graph
                         source = null
                         var notified = false
