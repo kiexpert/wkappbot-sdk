@@ -174,7 +174,7 @@ await test("gateway confirms only the matching acknowledgement on the device soc
     assert.equal(liveReceipt.pendingReceipts.size, 0);
   } finally { liveReceipt = null; }
 });
-await test("a refused receipt names the phone's category; a dead session answers 404 like the phone; unknown words are not repeated", async () => {
+await test("a refused receipt names the phone's category; dead sessions all answer the same 404; unknown words are not repeated", async () => {
   let reason;
   const socket = { readyState: 1, send(text) {
     const { ack } = JSON.parse(text);
@@ -187,11 +187,21 @@ await test("a refused receipt names the phone's category; a dead session answers
       assert.ok(r.content[0].text.split("\n")[0].endsWith("(reason: " + reason + ")"));
       assert.deepEqual(r._meta["appbot/onLoadReceipt"], { status: "phone_rejected", reason });
     }
-    for (reason of ["session_unknown", "session_other_owner", "session_expired"]) {
-      const res = await mcp(cli(["skill", "read", "on-load"]));
-      assert.equal(res.status, 404); assert.equal(res.headers.get("x-appbot-receipt-reason"), reason);
-      assert.deepEqual(await res.json(), { jsonrpc: "2.0", id: 5, error: { code: -32001, message: "session not found" } });
-    }
+    // No ownership oracle: unknown, foreign and expired sessions look exactly the same from outside.
+    const seen = [], logged = [], log = console.log;
+    console.log = (...args) => logged.push(args.join(" "));
+    try {
+      for (reason of ["session_unknown", "session_other_owner", "session_expired"]) {
+        const res = await mcp(cli(["skill", "read", "on-load"]));
+        seen.push({ status: res.status, headers: [...res.headers].sort(), body: await res.text() });
+      }
+    } finally { console.log = log; }
+    assert.equal(seen[0].status, 404);
+    assert.deepEqual(JSON.parse(seen[0].body), { jsonrpc: "2.0", id: 5, error: { code: -32001, message: "session not found" } });
+    assert.deepEqual(seen[1], seen[0]); assert.deepEqual(seen[2], seen[0]);
+    assert.ok(!seen[0].headers.some(([name]) => name.startsWith("x-appbot")));
+    for (const word of ["session_unknown", "session_other_owner", "session_expired"])
+      assert.ok(logged.includes("on-load receipt refused: " + word));
     reason = "secret <detail>";
     const r = (await (await mcp(cli(["skill", "read", "on-load"]))).json()).result;
     assert.ok(!JSON.stringify(r).includes("secret"));
