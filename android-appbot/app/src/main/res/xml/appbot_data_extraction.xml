@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <cloud-backup><exclude domain="sharedpref" path="wk_owner_git_enrollment.xml" /></cloud-backup>
-    <device-transfer><exclude domain="sharedpref" path="wk_owner_git_enrollment.xml" /></device-transfer>
+    <!-- session files are written as recorded (secrets are masked at push time only), so they never leave the phone in a backup or a transfer -->
+    <cloud-backup><exclude domain="sharedpref" path="wk_owner_git_enrollment.xml" /><exclude domain="file" path="sessions/" /></cloud-backup>
+    <device-transfer><exclude domain="sharedpref" path="wk_owner_git_enrollment.xml" /><exclude domain="file" path="sessions/" /></device-transfer>
 </data-extraction-rules>

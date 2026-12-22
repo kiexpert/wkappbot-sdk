@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """H2 proof against the JVM host (env URL = its /mcp endpoint, TOKEN = its main token): the phone's real ClientRegistry (named tokens, live sessions, refusal
-counts), McpSessionRecorder + SessionLog (redacted per-session transcripts, owner sidecars) and SessionTools (session_list/read/export) over HTTP.
+counts), McpSessionRecorder + SessionLog (per-session transcripts written as recorded, owner sidecars) and SessionTools (session_list/read/export) over HTTP.
 Prints one PASS/FAIL line per check and 'HOST SESSIONS RESULT n/n'."""
 import json, os, sys, urllib.error, urllib.request
 
@@ -64,7 +64,7 @@ r = call(TOK, sid1, "a11y_click", {})
 check("a refused action is counted in the live session (lockRefusals)", text(r).startswith("REFUSED[") and
       next(x for x in req("/health", method="GET")[2]["sessions"] if x["name"] == "기본")["lockRefusals"] >= 1)
 
-# 3. transcripts: tool_use rows are written, secrets are redacted
+# 3. transcripts: tool_use rows are written as recorded (owner 2026-12-13: secrets are masked at push time only, by kih wk_hist_mask)
 search(TOK, sid1)
 call(TOK, sid1, "a11y_click", {"token": "plain-secret-value-123", "note": "Bearer abcdefghijklmnop12345"})
 listing = json.loads(text(call(TOK, sid1, "session_list", {})))
@@ -73,7 +73,7 @@ check("session_list shows this caller's transcript file", listing.get("ok") and 
 mine = next(f for f in files if f["file"] == sid1 + ".jsonl")
 page = json.loads(text(call(TOK, sid1, "session_read", {"client": mine["client"], "file": mine["file"]})))
 body = page.get("text", "")
-check("the transcript has the tool_use rows and never the secret values", '"tool_use"' in body and "plain-secret-value-123" not in body and "abcdefghijklmnop12345" not in body and "sha256:" in body)
+check("the transcript has the tool_use rows as recorded, with no write-time tag", '"tool_use"' in body and "plain-secret-value-123" in body and "abcdefghijklmnop12345" in body and "sha256:" not in body)
 
 # 4. owner isolation: another token neither lists nor reads the first token's files
 other = json.loads(text(call(second, sid2, "session_list", {})))

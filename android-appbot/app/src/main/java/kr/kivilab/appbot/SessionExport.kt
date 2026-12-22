@@ -5,8 +5,8 @@ import org.json.JSONObject
 import java.io.File
 
 /**
- * session_export: the SDK half of getting hookless transcripts out of the phone. Rows are already redacted when written
- * (Redact), so a puller pages them with session_read and uses this manifest to prove completeness: per-file counts of rows,
+ * session_export: the SDK half of getting hookless transcripts out of the phone. Rows are written as recorded and masked at
+ * push time (kih wk_hist_mask), so a puller pages them with session_read and uses this manifest to prove completeness: per-file counts of rows,
  * tool_use, tool_result and unmatched calls, whether an init row exists, and session ids that appear under two client folders.
  */
 object SessionExport {

@@ -2872,12 +2872,13 @@ done = {b["tool_use_id"] for r in rows if isinstance(r.get("message"), dict) for
 assert uses & done, ("no matched tool_use/tool_result pair", sorted(uses)[:3], sorted(done)[:3])
 raw = page["text"]
 import re
-# argsSha256 is the (non-secret) sha256 of the canonical args, computed before redaction on purpose: it is the matcher's key, so it is a 64-hex run by design
-raw = re.sub(r'"argsSha256":"[0-9a-f]{64}"', '"argsSha256":"-"', raw)
-assert not re.search(r"[0-9a-f]{40,}", raw), "an unredacted long hex secret is in the session file"
+# owner 2026-12-13: secrets are masked at push time only (kih wkhippo push-guard), so the app writes rows as recorded and never tags them
+def tags(v): return [v] if isinstance(v, str) and re.fullmatch(r"sha256:[0-9a-f]{12}", v) else sum((tags(x) for x in (v.values() if isinstance(v, dict) else v if isinstance(v, list) else [])), [])
+assert not [t for r in rows if isinstance(r.get("message"), dict) for b in r["message"]["content"] if b.get("type") == "tool_use" for t in tags(b.get("input"))], "the app masked a tool argument at write time"
+assert all(re.fullmatch(r"[0-9a-f]{64}", b["argsSha256"]) for r in rows if isinstance(r.get("message"), dict) for b in r["message"]["content"] if b.get("type") == "tool_use"), "a tool_use row lacks argsSha256"
 print("session file: %d rows, %d matched tool_use/tool_result pairs, client=%s" % (len(rows), len(uses & done), rows[0]["appbotClient"]))
 PYSES
-echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, redaction) and session_read pages it"
+echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, rows as recorded, argsSha256) and session_read pages it"
 
 # The harness gate (owner order): the phone's local MCP is the call site. harness-core judges every tools/call BEFORE it runs; a block answers
 # isError with the guard text, the tool does not run, and a harness_verdict row is written between the tool_use and tool_result rows.
