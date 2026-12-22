@@ -72,10 +72,19 @@ if [ "$ppipe" = 0 ]; then
 fi
 
 echo "--- daemon DOWN"
-"$BIN" eye stop >/dev/null 2>&1 || "$BIN" eye shutdown >/dev/null 2>&1; sleep 2
+# Windows: the core answers `eye stop` with rc 0 and keeps the Eye (it is no stop verb there), so a `||` fallback never
+# ran and the DOWN side measured the Eye. `eye shutdown` is the Windows verb; the portable cores know `eye stop`.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) "$BIN" eye shutdown >/dev/null 2>&1 ;;
+  *) "$BIN" eye stop >/dev/null 2>&1 || "$BIN" eye shutdown >/dev/null 2>&1 ;;
+esac
+sleep 2
 down_ms=(); ALL_TIMINGS=""
 for i in 1 2 3 4 5 6 7; do l="$(timed down$i)"; echo "$l"; ALL_TIMINGS="$ALL_TIMINGS
 $l"; down_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')"); done
+
+down_eye="$(printf '%s\n' "$ALL_TIMINGS" | grep -c '^TRACE down.*route=eye')"
+[ "$down_eye" = 0 ] || { echo "FAIL: $down_eye of the 7 DOWN runs printed route=eye: an Eye was still up (or was started again), so there is no DOWN side to compare with"; exit 1; }
 
 echo "--- daemon UP (eye tick)"
 "$BIN" eye tick; echo "eye tick rc=$?"; sleep 3
