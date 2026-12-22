@@ -634,7 +634,7 @@ class McpServer : Service() {
             }
             arr.put(inventory).put(windowTree)
             // APK update tools are host-owned; signed JS bundles cannot shadow them.
-            (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) }
+            (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + listOf(GitHubPrSearch.schema()) + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
@@ -657,7 +657,7 @@ class McpServer : Service() {
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
-            .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
+            .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + listOf(GitHubPrSearch.schema()) + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
             .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
             .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
@@ -786,6 +786,10 @@ class McpServer : Service() {
         if (name == "a11y_window_tree") {
             val tree = WindowInventory.tree(a)
             return textResult(tree.toString(), tree.has("error"))
+        }
+        if (name == GitHubPrSearch.NAME) {
+            val argv = GitHubPrSearch.argv(a) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
         }
         if (name in GitHubReadTools.names || name in GitHubExtraReads.specs) {
             val argv = (GitHubReadTools.argv(name, a) ?: GitHubExtraReads.argv(name, a)) ?: return textResult("invalid_arguments", true)
@@ -918,6 +922,12 @@ class McpServer : Service() {
                     OwnerGitWorkspace.githubCoreRead(applicationContext,target) else public
                 return textResult(reply.toString(),reply.has("error")).also {
                     if (!reply.has("error")) it.put("structuredContent",reply)
+                }
+            }
+            if (GitHubPrSearch.owns(argv)) {
+                val reply = GitHubPrSearch.call(argv)
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent", reply)
                 }
             }
             if (GitHubPendingTools.owns(argv)) return textResult(GitHubPendingTools.error(argv[3]).toString(), true)

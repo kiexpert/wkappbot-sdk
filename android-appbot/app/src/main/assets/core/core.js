@@ -291,7 +291,7 @@ HANDLERS.wkappbot_cli = function (args) {
   if (a0 === "suggest") return suggestCli(argv);
   if (a0 === "help" || a0 === "--help" || a0 === "-h") return reply(helpText(), false);
   if (a0 === "git") {
-    return reply("git on the phone is answered by the app: git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH] (owner Git, after owner opt-in), git actions status|wait kiexpert/wkappbot-sdk RUN_ID [--expect-sha SHA]. Not on the phone: " + argv.join(" "), true);
+    return reply("git on the phone is answered by the app: git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH] (owner Git, after owner opt-in), git actions status|wait kiexpert/wkappbot-sdk RUN_ID [--expect-sha SHA], git pr search OWNER/REPO QUERY [--state open|closed|all] [--limit N] (public PR search via Android host). Not on the core: " + argv.join(" "), true);
   }
   if (a0 === "skill" || a0 === "reflex") {
     return reply(a0 + " is answered by the gateway (/skills/mcp or /mcp); update the gateway if you see this.", true);
