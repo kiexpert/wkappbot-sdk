@@ -16,7 +16,7 @@ partial class Program
             if (!File.Exists(core)) return false;
             var version = FileVersionInfo.GetVersionInfo(core).ProductVersion?.Split('+')[0].Trim();
             if (string.IsNullOrEmpty(version)) return false;
-            Console.Out.WriteLine($"WKAppBot v{version}");
+            Console.Out.WriteLine($"wkappbot v{version}");
             Console.Out.Flush();
             return true;
         }
