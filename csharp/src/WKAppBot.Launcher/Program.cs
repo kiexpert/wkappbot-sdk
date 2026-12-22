@@ -121,6 +121,8 @@ partial class Program
     {
         // Installed (npm) copy rules, before anything else runs or leaves the machine.
         if (ApplyInstalledCopyRules(args) is int refused) return refused;
+        // --version starts no other process: the number is read from the core file itself.
+        if (args.Length == 1 && args[0] == "--version" && TryPrintCoreVersion()) return 0;
 
         // backward-compat local alias so existing prof("...") calls in Main still work
         Action<string> prof = Prof;

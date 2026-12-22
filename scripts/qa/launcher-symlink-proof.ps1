@@ -82,6 +82,13 @@ foreach ($variant in 'before', 'after') {
         }
     }
 
+    $fromCore = (Invoke-Exe (Join-Path $real.inst 'wkappbot-core.exe') @('--version')).out
+    $vi = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $real.inst 'wkappbot-core.exe'))
+    foreach ($how in 'direct', 'symlink', 'hardlink') {
+        $r = Invoke-Exe $real[$how] @('--version')
+        Result $variant "$how-version-same-as-core" ($r.out -ceq $fromCore -and $r.rc -eq 0) "launcher=[$($r.out.Trim())] core=[$($fromCore.Trim())] product=[$($vi.ProductVersion)]"
+    }
+
     # Speed: 20 runs each, median and max in ms. wkappbot.cmd here is a minimal stand-in shim for the installed one.
     $shim = Join-Path $real.inst 'wkappbot.cmd'
     Set-Content -Path $shim -Value '@"%~dp0wkappbot.exe" %*' -Encoding ascii
