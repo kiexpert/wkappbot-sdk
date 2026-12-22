@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+if (( $# == 0 )); then echo 'Usage: build-direct-arm64.sh ANDROID_NDK OUTPUT_JNI_DIR'; exit 0; fi
 if (( $# != 2 )); then echo 'Usage: build-direct-arm64.sh ANDROID_NDK OUTPUT_JNI_DIR' >&2; exit 2; fi
 ndk="$(realpath "$1")"; out="$(realpath -m "$2")"
 [[ -f "$ndk/build/cmake/android.toolchain.cmake" && ! -e "$out" ]]
