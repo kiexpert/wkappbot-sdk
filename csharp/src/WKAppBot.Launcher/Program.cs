@@ -119,6 +119,9 @@ partial class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Called as wkgit (a link to this exe): the core's built-in git, nothing else of the launcher touches the arguments.
+        if (RunAsWkgit(args) is int gitExit) return gitExit;
+
         // Installed (npm) copy rules, before anything else runs or leaves the machine.
         if (ApplyInstalledCopyRules(args) is int refused) return refused;
         // --version starts no other process: the number is read from the core file itself.

@@ -1,0 +1,31 @@
+name: wkgit bench
+
+on:
+  push:
+    branches: [claude/wkgit-1222]
+
+permissions:
+  contents: read
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish the launcher and fetch the released launcher and core
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o "$env:RUNNER_TEMP/new"
+          if ($LASTEXITCODE) { exit 1 }
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern wkappbot.exe --pattern 'wkappbot-core.exe*' --dir "$env:RUNNER_TEMP/released" --clobber
+          if (Test-Path "$env:RUNNER_TEMP/released/wkappbot-core.exe.xz") { & 'C:\Program Files\Git\usr\bin\xz.exe' -d "$env:RUNNER_TEMP/released/wkappbot-core.exe.xz"; if ($LASTEXITCODE) { $env:PATH += ';C:\Program Files\Git\mingw64\bin'; xz -d "$env:RUNNER_TEMP/released/wkappbot-core.exe.xz" } }
+      - name: Measure
+        shell: pwsh
+        run: ./scripts/qa/wkgit-bench.ps1 -New "$env:RUNNER_TEMP/new" -Released "$env:RUNNER_TEMP/released" -Core "$env:RUNNER_TEMP/released/wkappbot-core.exe"
