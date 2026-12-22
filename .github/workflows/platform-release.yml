@@ -199,7 +199,7 @@ jobs:
           built/wkappbot.exe eye tick > "$RUNNER_TEMP/t.log" 2>&1 || true
           for i in $(seq 1 30); do up && break; sleep 1; done
           up || { echo "FAIL the Eye never came up"; exit 1; }
-          timeout 60 built/wkappbot.exe eye stop > "$RUNNER_TEMP/s.log" 2>&1; echo "rc=$?"; head -5 "$RUNNER_TEMP/s.log"
+          timeout 60 built/wkappbot.exe eye stop > "$RUNNER_TEMP/s.log" 2>&1 || echo "eye stop rc=$?"; tail -n 15 "$RUNNER_TEMP/t.log" "$RUNNER_TEMP/s.log"
           for i in $(seq 1 30); do up || { echo "PASS the Eye is gone after ${i} checks"; exit 0; }; sleep 1; done
           echo "FAIL the Eye still answers"; exit 1
 
