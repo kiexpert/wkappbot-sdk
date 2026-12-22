@@ -41,3 +41,26 @@ another branch does not rename or overwrite the old checkout.
    resulting remote commit, blob and unchanged protected ref. Confirm a legacy raw bearer, wrong
    repo/branch/path and revoked enrollment cannot write. The release JNI contains **no** localhost
    fixture or test credential. Never treat native host QA alone as an Android or signed-upgrade pass.
+
+### Independent dictation archive source proof
+
+The dictation records screen's explicit local-save confirmation proposes a
+separate bare repository under the app's noBackupFilesDir, never an enrolled
+owner checkout. No credential, URL, push or working-tree path enters its JNI
+operation. The repository contains only two blob paths per full text snapshot;
+unchanged trees do not create duplicate commits. The review candidate is an
+exact original→explicit owner-correction repeated in at least two distinct
+sessions, with all conflicting alternatives withheld. No recognition model
+reads or trains on it yet. The snapshot fails closed rather than truncating at
+16 MiB per file. Prior Git commits retain previous text even after SQLite
+changes; removing app data removes this private archive. No audio is stored.
+
+Host synthetic proof (does not require the device): build
+`dictation_local_archive.c` as a shared object against libgit2 headers and
+library, then `python dictation-local-archive-host-test.py /path/to/library.so`.
+The current direct release's owner-Git JNI library build is extended with the
+separate local operation; a build not containing that native library reports
+unavailable even if the archive DB exists. The new Kotlin/Compose/JNI wiring is
+source proof only until Android compilation and a device/emulator test confirm
+it. Do not claim physical archive save, Android deployment, recognition
+improvement, or an owner enrollment change from the host test.

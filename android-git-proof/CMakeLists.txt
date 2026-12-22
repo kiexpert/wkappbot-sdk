@@ -31,7 +31,7 @@ FetchContent_Declare(libgit2
     URL_HASH SHA256=173c45822177d73bb1a97555d864ad04a3e0486eb0bc3455443a4669a35d8aa2
     DOWNLOAD_EXTRACT_TIMESTAMP FALSE)
 FetchContent_MakeAvailable(libgit2)
-add_library(wk_git_owner STATIC owner_ops.c)
+add_library(wk_git_owner STATIC owner_ops.c dictation_local_archive.c)
 target_include_directories(wk_git_owner SYSTEM PRIVATE "${libgit2_SOURCE_DIR}/include")
 target_link_libraries(wk_git_owner PUBLIC libgit2package)
 target_compile_features(wk_git_owner PRIVATE c_std_99)

@@ -1,0 +1,287 @@
+package kr.kivilab.appbot
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.accessibility.AccessibilityNodeInfo
+import java.io.File
+import java.security.MessageDigest
+import java.util.zip.InflaterInputStream
+import kr.kivilab.appbot.ui.PrivateDictationArchive
+import org.json.JSONObject
+
+/** Test APK only; never package a fixture in the app or grant microphone access. */
+class DictationLocalGitInstrumentation : Instrumentation() {
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        start()
+    }
+
+    override fun onStart() {
+        val result = Bundle()
+        try {
+            val app = targetContext
+            check(app.packageName == "kr.kivilab.appbot.debug")
+            check(app.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            check(Build.HARDWARE in listOf("ranchu", "goldfish")) { "Disposable emulator only" }
+            check(app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            val privateRoot = app.noBackupFilesDir.canonicalFile
+            val repo = File(privateRoot, "dictation-private-history.git")
+            check(!repo.exists() && !File(privateRoot, "dictation-transcript-v1.db").exists()) {
+                "Fresh synthetic test data only; refuse any pre-existing transcript or history"
+            }
+            proveStableSnapshot(app)
+            PrivateDictationArchive.open(app).use { db ->
+                check(db.appendFinal("fixture-a", 1, 1, "synthetic original", false))
+                check(db.appendFinal("fixture-b", 1, 2, "synthetic original", false))
+                check(db.appendFinal("fixture-c", 1, 3, "unconfirmed synthetic", false))
+                check(db.saveEdit("fixture-a", 1, 0, "synthetic corrected"))
+                check(db.saveEdit("fixture-b", 1, 0, "synthetic corrected"))
+            }
+            // Connect the accessibility test service before Compose first creates its semantics tree.
+            // UiAutomation does not necessarily report view IDs unless explicitly requested.
+            val automation = uiAutomation
+            val info = automation.serviceInfo
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            automation.serviceInfo = info
+            check(automation.serviceInfo.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)
+            // Exercise the actual app records screen and confirmation controls, not a direct save call.
+            startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.MainActivity")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                .putExtra("debug_force_consent", true).putExtra("debug_skip_first_setup", true))
+            // Even if the resource ID is missing in this emulator's accessibility tree, only
+            // the actual localized consent action inside the verified target app is acceptable.
+            click("consent_continue_button", timeout = 45_000)
+            click("home_dictation_open", timeout = 30_000)
+            find("기기 내 Git 저장")
+            check(!repo.exists())
+            click("기기 내 Git 저장")
+            find("현재 받아쓰기 기록 저장")
+            check(!repo.exists())
+            click("취소")
+            find("기기 내 Git 저장")
+            check(!repo.exists()) { "Cancel must not create a repository" }
+            confirmSave()
+            find("기기 내 Git 저장 완료")
+            val first = head(repo)
+            check(repo.canonicalFile.parentFile == privateRoot)
+            check(File(repo, "HEAD").readText().trim() == "ref: refs/heads/local")
+            check(!File(repo, ".git").exists() && !File(repo, "index").exists())
+            val config = File(repo, "config").readText()
+            check(!config.contains("[remote", ignoreCase = true) && !config.contains("url =", ignoreCase = true))
+            check(!File(privateRoot, "wk-owner-git").exists())
+            check(!File(app.filesDir, repo.name).exists())
+            val initial = blobs(repo, first)
+            check(initial.keys == setOf("transcript.jsonl", "review-candidates.jsonl"))
+            val rows = jsonl(initial.getValue("transcript.jsonl"))
+            check(rows.size == 3)
+            check(rows.count { it.getString("original") == "synthetic original" &&
+                it.getString("corrected") == "synthetic corrected" } == 2)
+            check(rows.single { it.getString("session") == "fixture-c" }.isNull("corrected"))
+            val review = jsonl(initial.getValue("review-candidates.jsonl")).single()
+            check(review.getString("policy") == "review_only" && review.getInt("distinctSessions") == 2)
+            confirmSave()
+            find("이미 같은 내용이 저장돼 있어요")
+            check(head(repo) == first) { "Identical saves must not create extra commits" }
+            // Reopen SQLite; an explicit additional owner correction conflicts with the first pair.
+            PrivateDictationArchive.openExisting(app)!!.use { db ->
+                check(db.saveEdit("fixture-b", 1, 1, "conflicting synthetic correction"))
+            }
+            confirmSave()
+            find("기기 내 Git 저장 완료")
+            val second = head(repo)
+            check(second != first)
+            check(commitText(repo, second).lineSequence().any { it == "parent $first" })
+            val now = blobs(repo, second)
+            check(jsonl(now.getValue("review-candidates.jsonl")).isEmpty())
+            check(jsonl(now.getValue("transcript.jsonl")).any {
+                it.getString("corrected") == "conflicting synthetic correction" })
+            // Re-read actual prior Git objects; old versions still retain their text after SQLite edits.
+            check(blobs(repo, first) == initial)
+            check(app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            result.putString("stream", "\nPASS: local archive owner confirmation, cancel, real Android JNI Git object reopen, duplicate, history, review-only, privacy\n")
+            finish(Activity.RESULT_OK, result)
+        } catch (failure: Throwable) {
+            result.putString("stream", "\nFAIL: local archive proof: ${failure.stackTraceToString()}\n")
+            finish(Activity.RESULT_CANCELED, result)
+        }
+    }
+
+    // Synthetic data spans multiple Android CursorWindows; a separate SQLite writer
+    // must wait until the entire explicit snapshot has finished reading.
+    private fun proveStableSnapshot(app: android.content.Context) {
+        val count = 1600
+        val body = "x".repeat(3990)
+        PrivateDictationArchive.open(app).use { db ->
+            for (i in 0 until count) check(db.appendFinal("z-window-fixture", i.toLong(), i.toLong(), body, false))
+        }
+        val started = java.util.concurrent.CountDownLatch(1)
+        val finished = java.util.concurrent.CountDownLatch(1)
+        val failure = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val observed = ArrayList<Long>(count)
+        val separate = PrivateDictationArchive.openExisting(app)!!
+        val writer = Thread {
+            try {
+                separate.use {
+                    started.countDown()
+                    check(it.appendFinal("a-window-fixture", 1, 1, "concurrent synthetic", false))
+                }
+            } catch (e: Throwable) { failure.set(e) }
+            finally { finished.countDown() }
+        }
+        try {
+            PrivateDictationArchive.openExisting(app)!!.use { reader ->
+                reader.forEachSnapshotEntry { e ->
+                    if (observed.isEmpty()) {
+                        writer.start()
+                        check(started.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                        check(!finished.await(750, java.util.concurrent.TimeUnit.MILLISECONDS)) {
+                            "Concurrent writer finished before the snapshot transaction closed"
+                        }
+                    }
+                    check(e.session() == "z-window-fixture")
+                    check(e.original() == body && e.revision() == 0L)
+                    observed.add(e.sequence())
+                }
+            }
+            check(observed == (0 until count).map { it.toLong() }) {
+                "Snapshot skipped or duplicated rows across CursorWindow"
+            }
+            check(finished.await(15, java.util.concurrent.TimeUnit.SECONDS))
+            failure.get()?.let { throw it }
+            PrivateDictationArchive.openExisting(app)!!.use { db ->
+                check(db.deleteSession("a-window-fixture") == 1)
+                check(db.deleteSession("z-window-fixture") == count)
+            }
+        } finally {
+            if (writer.state == Thread.State.NEW) separate.close()
+            else if (writer.isAlive) writer.join(15000)
+        }
+    }
+
+    private fun confirmSave() {
+        click("기기 내 Git 저장")
+        find("현재 받아쓰기 기록 저장")
+        click("저장")
+    }
+
+    private fun nodes(root: AccessibilityNodeInfo?): Sequence<AccessibilityNodeInfo> = sequence {
+        if (root != null) {
+            yield(root)
+            for (i in 0 until root.childCount) yieldAll(nodes(root.getChild(i)))
+        }
+    }
+
+    private val exactLabelFallback = mapOf(
+        "consent_continue_button" to "확인했어요", // consent_ok_button in res/values/strings.xml
+        "home_dictation_open" to "받아쓰기 기록 보기", // dictation_home_open
+    )
+    private val safeDiagnosticText = setOf(
+        "확인했어요", "받아쓰기 기록 보기", "기기 내 Git 저장", "현재 받아쓰기 기록 저장",
+        "취소", "저장", "기기 내 Git 저장 완료", "이미 같은 내용이 저장돼 있어요",
+        "기기 내 Git 저장 실패 또는 미지원",
+    )
+
+    private fun owned(node: AccessibilityNodeInfo?) =
+        node?.packageName?.toString() == targetContext.packageName
+
+    private fun find(label: String, timeout: Long = 15_000): AccessibilityNodeInfo {
+        val deadline = SystemClock.uptimeMillis() + timeout
+        var diagnostic = "no active accessibility window"
+        val fallback = exactLabelFallback[label]
+        var nextScrollAt = SystemClock.uptimeMillis() + timeout / 2
+        while (SystemClock.uptimeMillis() < deadline) {
+            val root = uiAutomation.rootInActiveWindow
+            val packageName = root?.packageName?.toString()
+            if (owned(root)) {
+                val visible = nodes(root).filter { owned(it) && it.isVisibleToUser }.toList()
+                val ids = visible.mapNotNull { it.viewIdResourceName }.distinct().take(30)
+                val safe = visible.mapNotNull { it.text?.toString() }.filter { it in safeDiagnosticText }.distinct()
+                diagnostic = "package=$packageName visibleNodes=${visible.size} IDs=$ids knownUiText=$safe"
+                visible.firstOrNull {
+                    val text = it.text?.toString()
+                    val description = it.contentDescription?.toString()
+                    it.viewIdResourceName?.substringAfterLast('/') == label ||
+                        text == label || description == label ||
+                        (fallback != null && (text == fallback || description == fallback))
+                }?.let { return it }
+                // Move only the verified app's own scrollable view and only occasionally.
+                // The fixed consent button is outside its scrolling content.
+                val now = SystemClock.uptimeMillis()
+                if (label != "consent_continue_button" && now >= nextScrollAt) {
+                    visible.firstOrNull { it.isScrollable }
+                        ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    nextScrollAt = now + 1000
+                }
+            } else {
+                // Never interact with other apps, permission sheets, or system error dialogs.
+                diagnostic = "activePackage=$packageName activeClass=${root?.className}"
+            }
+            SystemClock.sleep(200)
+        }
+        error("Missing expected UI control: $label; $diagnostic")
+    }
+
+    private fun click(label: String, timeout: Long = 15_000) {
+        val deadline = SystemClock.uptimeMillis() + timeout
+        while (SystemClock.uptimeMillis() < deadline) {
+            var node: AccessibilityNodeInfo? = find(label, (deadline - SystemClock.uptimeMillis()).coerceAtLeast(1))
+            repeat(8) {
+                val current = node ?: return@repeat
+                if (!owned(current)) return@repeat
+                if (current.isClickable && current.isEnabled &&
+                    current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+                node = current.parent
+            }
+            // Compose may replace a semantics node between lookup and action. Re-find the
+            // exact same owned control; never click by guessed coordinates.
+            SystemClock.sleep(200)
+        }
+        error("Click failed for exact owned control $label")
+    }
+
+    private fun head(repo: File) =
+        File(repo, "refs/heads/local").readText().trim().also { check(it.matches(Regex("[a-f0-9]{40}"))) }
+
+    private fun textOid(bytes: ByteArray) = bytes.joinToString("") { "%02x".format(it.toInt() and 255) }
+
+    private fun body(repo: File, oid: String, type: String): ByteArray {
+        check(oid.matches(Regex("[a-f0-9]{40}")))
+        val bytes = InflaterInputStream(File(repo, "objects/${oid.take(2)}/${oid.drop(2)}").inputStream()).use { it.readBytes() }
+        check(textOid(MessageDigest.getInstance("SHA-1").digest(bytes)) == oid)
+        val split = bytes.indexOf(0)
+        check(split > 0)
+        val payload = bytes.copyOfRange(split + 1, bytes.size)
+        check(String(bytes, 0, split, Charsets.UTF_8) == "$type ${payload.size}")
+        return payload
+    }
+
+    private fun commitText(repo: File, oid: String) = body(repo, oid, "commit").toString(Charsets.UTF_8)
+
+    private fun blobs(repo: File, commit: String): Map<String, String> {
+        val tree = commitText(repo, commit).lineSequence().first { it.startsWith("tree ") }.substringAfter("tree ")
+        val data = body(repo, tree, "tree")
+        val result = linkedMapOf<String, String>()
+        var p = 0
+        while (p < data.size) {
+            val start = p
+            while (p < data.size && data[p] != 0.toByte()) p++
+            check(p + 21 <= data.size)
+            val name = String(data, start, p - start, Charsets.UTF_8).removePrefix("100644 ")
+            val oid = textOid(data.copyOfRange(p + 1, p + 21))
+            result[name] = body(repo, oid, "blob").toString(Charsets.UTF_8)
+            p += 21
+        }
+        return result
+    }
+
+    private fun jsonl(text: String) = text.lineSequence().filter { it.isNotBlank() }.map(::JSONObject).toList()
+}

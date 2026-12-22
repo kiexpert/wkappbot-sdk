@@ -72,6 +72,7 @@ internal fun DictationRecordsScreen(visible: Boolean, draft: AiNotificationDraft
             PrivateDictationTimeline(draft, Modifier.fillMaxSize().padding(padding).padding(16.dp), followTranscript = true) {
                 DictationCanaryControls()
                 WhisperReviewControls()
+                DictationLocalGitControls()
                 Text(stringResource(R.string.dictation_records_hint), style = MaterialTheme.typography.bodyMedium)
             }
         } else if (BuildConfig.OFFLINE_DICTATION) {

@@ -252,3 +252,16 @@ if (providers.gradleProperty("wkGitHubLoginGuardProof").orNull == "true") {
     android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.GitHubLoginGuardInstrumentation"
     android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/github-login-android-proof"))
 }
+
+// Disposable archive test: real native code in debug APK, fixture in instrumentation APK only.
+if (providers.gradleProperty("wkDictationLocalGitProof").orNull == "true") {
+    check(System.getenv("WK_ANDROID_CORE_GUARD_PROOF") != "1" &&
+        providers.gradleProperty("wkGitHubLoginGuardProof").orNull != "true" && !ownerGitRelease) {
+        "Select only the disposable dictation archive instrumentation"
+    }
+    val proofLibs = file(checkNotNull(providers.gradleProperty("wkDictationLocalGitProofLibDir").orNull))
+    check(proofLibs.resolve("x86_64/libwk_git_android.so").isFile)
+    android.sourceSets.getByName("debug").jniLibs.srcDir(proofLibs)
+    android.defaultConfig.testInstrumentationRunner = "kr.kivilab.appbot.DictationLocalGitInstrumentation"
+    android.sourceSets.getByName("androidTest").java.srcDir(rootProject.projectDir.resolve("../android-git-proof/dictation-android-proof"))
+}
