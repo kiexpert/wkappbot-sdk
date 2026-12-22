@@ -17,7 +17,8 @@ import java.util.UUID
  */
 internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1_000_000L }) {
     data class Peer(val id: String, val name: String, val listening: Boolean, val wake: Boolean = false)
-    data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null, val kind: String? = null)
+    /** [fromId] is the sender's listed recipient id, so a receiver can answer; null for the device owner and for device notices. */
+    data class Note(val id: String, val from: String, val text: String, val createdAt: Long, val tabSlot: Int? = null, val kind: String? = null, val fromId: String? = null)
     data class Result(val state: String, val id: String? = null) {
         val ok get() = state == "queued" || state == "delivered"
     }
@@ -108,8 +109,8 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         if (entries.size >= 256 || entries.values.count { it.target == target.owner &&
                 it.receiverSession == target.session && !it.delivered } >= 16)
             return Result("mailbox_full")
-        val from = sender?.let { seats[seatKey(it, senderSession)]?.name ?: seats[it]?.name } ?: "기기 소유자"
-        val note = Note(UUID.randomUUID().toString(), from, text, now, kind = kind)
+        val origin = sender?.let { seats[seatKey(it, senderSession)] ?: seats[it] }
+        val note = Note(UUID.randomUUID().toString(), origin?.name ?: "기기 소유자", text, now, kind = kind, fromId = origin?.id)
         val entry = Entry(sender, target.owner, note, key, receiverSession = target.session,
             senderSession = senderSession.takeIf { sender != null })
         entries[note.id] = entry

@@ -217,4 +217,25 @@ class AiMailboxTest {
         box.register("unpaired", "s", "x")
         assertTrue(box.peers().isEmpty()); assertTrue(box.collect("unpaired", "s").isEmpty())
     }
+
+    @Test fun aReceivedMessageCarriesTheAddressToAnswer() {
+        val box = AiMailbox { 0L }
+        box.seen("a", "A", "addr-a"); box.seen("b", "B", "addr-b")
+        assertTrue(box.send("a", "addr-b", "ping", "k1").ok)
+        val got = box.receive("b").single()
+        assertEquals("addr-a", got.fromId)
+        assertTrue(box.send("b", got.fromId!!, "pong", "k2").ok)
+        assertEquals("pong", box.receive("a").single().text)
+        // a sender on a session seat is answered on that seat, not on the shared pairing
+        box.receive("a", "s1", "Dot")
+        assertTrue(box.send("a", "addr-b", "from s1", "k3", senderSession = "s1").ok)
+        val seat = box.receive("b").last().fromId!!
+        assertTrue(seat != "addr-a" && box.peers().any { it.id == seat })
+        assertTrue(box.send("b", seat, "to s1", "k4").ok)
+        assertEquals("to s1", box.receive("a", "s1").last().text)
+        assertTrue("the shared pairing does not see it", box.receive("a").none { it.text == "to s1" })
+        // the device owner has no address
+        assertTrue(box.send(null, "addr-b", "owner", "k5").ok)
+        assertEquals(null, box.receive("b").last().fromId)
+    }
 }
