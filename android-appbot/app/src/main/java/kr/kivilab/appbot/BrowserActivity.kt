@@ -15,6 +15,18 @@ import androidx.appcompat.app.AppCompatActivity
 class BrowserActivity : AppCompatActivity() {
     private var root: LinearLayout? = null
     private var tab: Button? = null
+    private var shownPopup: android.webkit.WebView? = null
+
+    /** A window.open popup (e.g. Google sign-in) covers the page while it lives; null brings the page back. */
+    private fun showPopup(p: android.webkit.WebView?) {
+        shownPopup?.let { old -> (old.parent as? ViewGroup)?.removeView(old) }
+        shownPopup = p
+        val main = BrowserController.webView(this)
+        if (p == null) { main.visibility = android.view.View.VISIBLE; return }
+        (p.parent as? ViewGroup)?.removeView(p)
+        main.visibility = android.view.View.GONE
+        root?.addView(p, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,6 +71,8 @@ class BrowserActivity : AppCompatActivity() {
             false // the owner's first touch still goes to the page
         }
         root?.addView(w, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        BrowserController.popupHost = { p -> runOnUiThread { showPopup(p) } }
+        BrowserController.currentPopup()?.let { showPopup(it) }
         refreshTab()
     }
 
@@ -95,6 +109,8 @@ class BrowserActivity : AppCompatActivity() {
                 root?.removeView(it)
             }
         }
+        BrowserController.popupHost = null
+        shownPopup?.let { (it.parent as? ViewGroup)?.removeView(it) }
         if (isFinishing) BrowserController.humanDone()
         super.onDestroy()
     }

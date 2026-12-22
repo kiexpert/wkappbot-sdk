@@ -9,7 +9,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.View
+import android.os.Message
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.mutableStateListOf
@@ -44,6 +46,46 @@ object BrowserController {
     private var visibleExtra: Int? = null
     val humanReason: String? get() = ownership.ownerReason
 
+    // A page's window.open (Google sign-in's popup) gets its own WebView linked to its opener, so the popup can post the result back
+    // and close itself. The visible browser screen shows it while it lives; otherwise it stays off-screen like the other tabs.
+    private var popup: WebView? = null
+    /** Set by the visible browser screen: called on the main thread with the popup, or null when it closed. */
+    internal var popupHost: ((WebView?) -> Unit)? = null
+    internal fun currentPopup(): WebView? = popup
+
+    private fun closePopup(window: WebView? = null) {
+        val p = popup ?: return
+        if (window != null && window !== p) return
+        popupHost?.invoke(null)
+        popup = null
+        CookieManager.getInstance().flush()
+        p.destroy()
+    }
+
+    private val chrome = object : WebChromeClient() {
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            val p = WebView(view.context.applicationContext)
+            p.settings.javaScriptEnabled = true
+            p.settings.domStorageEnabled = true
+            p.settings.setSupportMultipleWindows(true)
+            p.settings.javaScriptCanOpenWindowsAutomatically = true
+            CookieManager.getInstance().setAcceptThirdPartyCookies(p, true)
+            p.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(v: WebView, url: String) { CookieManager.getInstance().flush() }
+            }
+            p.webChromeClient = this
+            p.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+            p.layout(0, 0, W, H)
+            popup?.let { closePopup(it) }
+            popup = p
+            (resultMsg.obj as WebView.WebViewTransport).webView = p
+            resultMsg.sendToTarget()
+            popupHost?.invoke(p)
+            return true
+        }
+        override fun onCloseWindow(window: WebView) = closePopup(window)
+    }
+
     private const val SDK_HOME = "https://kiexpert.github.io/wkappbot-sdk/"
     private const val W = 1080
     private const val H = 1920
@@ -67,6 +109,9 @@ object BrowserController {
         w.settings.domStorageEnabled = true // persistent logins (localStorage) + cookies
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        w.settings.setSupportMultipleWindows(true)
+        w.settings.javaScriptCanOpenWindowsAutomatically = true
+        w.webChromeClient = chrome
         w.webViewClient = object : WebViewClient() {
             override fun onPageFinished(v: WebView, url: String) {
                 CookieManager.getInstance().flush()
@@ -158,6 +203,7 @@ object BrowserController {
             page.settings.domStorageEnabled = true
             page.settings.allowFileAccess = false
             page.settings.allowContentAccess = false
+            CookieManager.getInstance().setAcceptThirdPartyCookies(page, true) // tabs 2..9 keep sign-ins that use third-party cookies
             page.webViewClient = WebViewClient() // Keep valid web navigation in this detached tab.
             try {
                 page.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
