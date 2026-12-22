@@ -226,6 +226,11 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         }
         check(bulk == total && seq >= 1 && seq <= times.size)
         check(stage.deleteRecursively())
+        // While the same owner confirmation stayed open, live timeline refresh
+        // followed thousands of newly appended rows. No new dialog/tap and no
+        // commit are allowed until the original explicit Save action.
+        check(head(repo) == second) { "Live refresh must not confirm or save by itself" }
+        find("현재 받아쓰기 기록 저장")
         click("저장")
         val deadline = SystemClock.uptimeMillis() + 90_000
         var third = head(repo)
