@@ -142,7 +142,7 @@ jobs:
             if (-not $bash) { throw 'bash not found on runner' }
             $lines = @('Scope: Windows syntax only; Android workflow performs emulator QA.')
             $lines += & bash -n $file 2>&1
-          } elseif ($path -ceq 'android-git-proof/owner-host-stress.py') {
+          } elseif (@('android-git-proof/owner-host-qa.py', 'android-git-proof/owner-host-stress.py') -ccontains $path) {
             $lines = @('Scope: Windows syntax only; it needs the native libgit2 host build, which android-appbot-build runs (owner Git host QA step).')
             $lines += & python -c "import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])" $file 2>&1
           } elseif ($path -ceq 'android-local-runner/prepare-harness.py') {
