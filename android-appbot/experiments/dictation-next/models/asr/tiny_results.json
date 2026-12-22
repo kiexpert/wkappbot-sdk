@@ -1,0 +1,86 @@
+{
+  "model_sha": "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+  "backend": "pywhispercpp1.5.1",
+  "language": "ko",
+  "cases": [
+    {
+      "name": "ko81",
+      "seconds": 10.6454375,
+      "mixed_edit_tokens": 9,
+      "mixed_ref_tokens": 36,
+      "final_edit_chars": 10,
+      "ref_chars": 36,
+      "rtf": 0.11770484059485803,
+      "elapsed_s": 1.253019524000024,
+      "rss_kib": 187124,
+      "metadata": {
+        "dataset": "Bingsu/zeroth-korean",
+        "row": 81,
+        "sha256": "7e92bfd5072b2e148703a9cb7428d9d324a6ed3056bee01c9d794423b4987867"
+      }
+    },
+    {
+      "name": "ko216",
+      "seconds": 5.762375,
+      "mixed_edit_tokens": 3,
+      "mixed_ref_tokens": 28,
+      "final_edit_chars": 3,
+      "ref_chars": 28,
+      "rtf": 0.19100414169504526,
+      "elapsed_s": 1.1006374909999863,
+      "rss_kib": 188996,
+      "metadata": {
+        "dataset": "Bingsu/zeroth-korean",
+        "row": 216,
+        "sha256": "993ade26ab7e184eb84805363c55b31bd0966fbf388872d7e1b49f7a686db7c9"
+      }
+    },
+    {
+      "name": "hike110",
+      "seconds": 4.98,
+      "mixed_edit_tokens": 8,
+      "mixed_ref_tokens": 20,
+      "final_edit_chars": 15,
+      "ref_chars": 29,
+      "rtf": 0.2238588409638563,
+      "elapsed_s": 1.1148170280000045,
+      "rss_kib": 189252,
+      "metadata": {
+        "dataset": "thetaone-ai/HiKE",
+        "row": 110,
+        "sha256": "6aa845dc8c248bf4f3c9aba2b7948a5201c57514febaeddff645cb2a7bee5ccb"
+      }
+    },
+    {
+      "name": "hike116",
+      "seconds": 7.02,
+      "mixed_edit_tokens": 23,
+      "mixed_ref_tokens": 23,
+      "final_edit_chars": 76,
+      "ref_chars": 77,
+      "rtf": 0.21580265826210598,
+      "elapsed_s": 1.5149346609999839,
+      "rss_kib": 210112,
+      "metadata": {
+        "dataset": "thetaone-ai/HiKE",
+        "row": 116,
+        "sha256": "15bc7ab3593e5dca9acb9ef4d6a5f724925eb18d67964b506f0232ad53affeb2"
+      }
+    },
+    {
+      "name": "silence",
+      "seconds": 2.0,
+      "mixed_edit_tokens": 1,
+      "mixed_ref_tokens": 0,
+      "final_edit_chars": 1,
+      "ref_chars": 0,
+      "rtf": 1.5582887324999888,
+      "elapsed_s": 3.1165774649999776,
+      "rss_kib": 210112,
+      "metadata": {
+        "dataset": "zero",
+        "row": null
+      }
+    }
+  ]
+}
