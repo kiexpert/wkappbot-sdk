@@ -56,6 +56,17 @@ class WhisperNoiseHintIntegrationTest {
         }
     }
 
+    @Test fun fallingBehindSkipsExpensiveHintButKeepsMeasuredReview() {
+        val store=WhisperReviewStore()
+        val c=store.beginAuthorizedDefault { true }!!
+        DeferredReviewCanary(true,{true},.55,review=c,retainRetryPcm=false).use { canary ->
+            val pcm=tone(125.0)
+            canary.admit(key(0),pcm,pcm.size,probe(low),allowAcousticHint=false)
+            val row=store.snapshot().single()
+            assertTrue(row.uncertain); assertNull(row.noiseHint); assertNotNull(row.meanTokenP)
+        }
+    }
+
     @Test fun cancellationDuringSpectralPassDoesNotPublishOrMutatePcm() {
         val store=WhisperReviewStore();store.armNext()
         val c=store.begin{true}!!

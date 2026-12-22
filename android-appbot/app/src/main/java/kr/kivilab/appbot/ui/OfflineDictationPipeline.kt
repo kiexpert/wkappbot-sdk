@@ -89,7 +89,8 @@ internal class OfflineDictationPipeline(
             val obs = Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
             val identity = archiveEndpoint(current, obs, needIdentity = true)
             if (identity != null && authorized()) {
-                canary.admit(identity, borrowed, count, probe)
+                canary.admit(identity, borrowed, count, probe,
+                    allowAcousticHint = pump.refreshBacklogEstimate() == DictationBacklogMonitor.Level.KEEPING_UP)
             }
         } else recognizer.acceptPcm16(frame, length)
         check(authorized()) // Decode can outlast the authorization observed at the time of the read.

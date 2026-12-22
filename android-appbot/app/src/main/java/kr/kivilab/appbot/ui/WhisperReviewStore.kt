@@ -2,8 +2,8 @@ package kr.kivilab.appbot.ui
 
 /**
  * 속삭속기 experimental review overlay. RAM-only, no archive/IME write API.
- * Arm explicitly for the next normal, authorized capture. Consumed once.
- * Neither ordinary dictation nor app startup turns it on by itself.
+ * Default advisory analysis begins only inside an already owner-authorized capture.
+ * No microphone start, archive write or IME eligibility is provided here.
  */
 internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     enum class Mode { OFF, NEXT_CAPTURE, ACTIVE }
@@ -31,6 +31,7 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
     )
     private var armed = false
     private var active: Capture? = null
+    private var acousticCandidates = 0
     private val rows = LinkedHashMap<DeferredRecognitionQueue.Key, View>()
     @Synchronized fun mode(): Mode = when {
         active != null -> Mode.ACTIVE
@@ -43,12 +44,19 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         return true
     }
     @Synchronized fun off() {
-        armed = false; active = null; rows.clear()
+        armed = false; active = null; rows.clear(); acousticCandidates = 0
     }
     @Synchronized fun begin(authorized: () -> Boolean): Capture? {
         if (!armed || active != null || !runCatching(authorized).getOrDefault(false)) return null
         armed = false
-        return Capture(this, authorized).also { active = it; rows.clear() }
+        return Capture(this, authorized).also { active = it; rows.clear(); acousticCandidates = 0 }
+    }
+    /** Product path: the existing owner-authorized recording is enough.
+     * A fresh, valid capture is still required; no permission or recording starts here. */
+    @Synchronized fun beginAuthorizedDefault(authorized: () -> Boolean): Capture? {
+        if (active != null || !runCatching(authorized).getOrDefault(false)) return null
+        armed = false
+        return Capture(this, authorized).also { active = it; rows.clear(); acousticCandidates = 0 }
     }
     @Synchronized private fun live(capture: Capture): Boolean {
         if (active !== capture) return false
@@ -57,6 +65,14 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
             return false
         }
         return true
+    }
+    /** Count only acoustic candidates, not recognized speech or speaker identities. */
+    @Synchronized private fun noteCandidate(c: Capture) {
+        if (live(c) && acousticCandidates < Int.MAX_VALUE) acousticCandidates++
+    }
+    @Synchronized fun candidateCount(): Int {
+        val c = active ?: return 0
+        return if (live(c)) acousticCandidates else 0
     }
     @Synchronized private fun record(c: Capture, key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double): Boolean {
         if (!live(c) || key.session.isBlank() || key.sequence < 0 || key.spokenAt < 0 ||
@@ -97,11 +113,12 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         }
         return rows.values.toList()
     }
-    @Synchronized private fun clear(c: Capture) { if (active === c) rows.clear() }
+    @Synchronized private fun clear(c: Capture) { if (active === c) { rows.clear(); acousticCandidates = 0 } }
     @Synchronized private fun end(c: Capture) { if (active === c) off() }
 
     internal class Capture internal constructor(private val owner: WhisperReviewStore, internal val authorized: () -> Boolean) : AutoCloseable {
         fun isCurrent() = owner.live(this)
+        fun noteAcousticCandidate() = owner.noteCandidate(this)
         fun recordArchived(key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double) =
             owner.record(this, key, evidence, threshold)
         fun showNoiseHint(key: DeferredRecognitionQueue.Key, hint: WhisperSoundCode.Hint) = owner.noise(this, key, hint)

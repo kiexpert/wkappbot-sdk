@@ -3,8 +3,8 @@ package kr.kivilab.appbot.ui
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-/** Disabled by default. Created only by an explicit RAM-only owner opt-in in a
- * current authorized capture session, with a genuine decoder probe. No persistence,
+/** RAM-only advisory metadata created within a current owner-authorized capture session,
+ * with a genuine decoder probe. No persistence,
  * archive overwrite, IME, UI publication or automatic retry. Route changes revoke.
  * The actual capture owner must close this from its Stop/revocation path. */
 internal class DeferredReviewCanary(
@@ -27,7 +27,7 @@ internal class DeferredReviewCanary(
     fun mayProbe(): Boolean { workerOnly(); return allowed() }
 
     fun admit(key: DeferredRecognitionQueue.Key, pcm: ShortArray, count: Int,
-        probe: OfflineWhisperSession.LexicalProbe): Boolean {
+        probe: OfflineWhisperSession.LexicalProbe, allowAcousticHint: Boolean = true): Boolean {
         workerOnly()
         if (!allowed()) { close(); return false }
         if (session != null && session != key.session) return false
@@ -35,8 +35,8 @@ internal class DeferredReviewCanary(
         val evidence = probe.evidence
         val newReview = review?.recordArchived(key, evidence, retryThreshold) == true
         // Only an actual low-confidence, newly archived opt-in row earns the
-        // bounded acoustic pass. No default processing, extra ASR, or hard gate.
-        if (newReview && evidence != null && evidence.geometricMean < retryThreshold &&
+        // bounded acoustic pass. No extra ASR or hard gate.
+        if (allowAcousticHint && newReview && evidence != null && evidence.geometricMean < retryThreshold &&
             count in 512..minOf(maxSamples,pcm.size) && allowed()) {
             val hint = WhisperSoundCode.describe(pcm,count,::allowed)?.hint
             if (hint != null && allowed()) review?.showNoiseHint(key,hint)
