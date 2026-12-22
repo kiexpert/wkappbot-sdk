@@ -15,7 +15,7 @@ partial class Program
     /// </summary>
     static int RunMcpProxy(string[] args)
     {
-        var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var dir = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
         var core = ResolveCoreExe();
 
         if (!File.Exists(core))

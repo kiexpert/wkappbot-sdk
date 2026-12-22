@@ -67,7 +67,7 @@ partial class Program
                 return;
             }
 
-            var exe = Environment.ProcessPath;
+            var exe = ExeLocation.Path;
             if (string.IsNullOrEmpty(exe) || !File.Exists(exe))
             {
                 Console.Error.WriteLine("[PLACEMENT:STAGE23] no exe path -- skip background watcher");

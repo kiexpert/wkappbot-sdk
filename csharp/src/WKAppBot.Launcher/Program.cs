@@ -101,7 +101,7 @@ partial class Program
 
         try
         {
-            var exeDir = Path.GetDirectoryName(Environment.ProcessPath ?? "") ?? ".";
+            var exeDir = Path.GetDirectoryName(ExeLocation.Path ?? "") ?? ".";
             var hqDir = Path.Combine(exeDir, "wkappbot.hq");
             Directory.CreateDirectory(hqDir);
             var jsonlPath = Path.Combine(hqDir, "suggestions.jsonl");
@@ -119,6 +119,9 @@ partial class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Installed (npm) copy rules, before anything else runs or leaves the machine.
+        if (ApplyInstalledCopyRules(args) is int refused) return refused;
+
         // backward-compat local alias so existing prof("...") calls in Main still work
         Action<string> prof = Prof;
 
@@ -261,7 +264,7 @@ partial class Program
                 consoleName = cls.ToString();
             }
             var cwd = Environment.CurrentDirectory;
-            var exePath = Environment.ProcessPath ?? "";
+            var exePath = ExeLocation.Path ?? "";
             var sid = System.Diagnostics.Process.GetCurrentProcess().SessionId;
             // Caller window: parent process's main window (VS Code, Terminal, etc.)
             // Launcher's own window: walk process chain to find first valid MainWindowHandle
@@ -373,7 +376,7 @@ partial class Program
         // manually recreate symlinks. One-way: the canonical wkappbot.exe
         // never self-swaps, so no loops.
         {
-            var myPath = Environment.ProcessPath;
+            var myPath = Environment.ProcessPath; // the name we were started by, for stale-alias healing
             if (exeBase != "wkappbot" && !string.IsNullOrEmpty(myPath))
                 MaybeLiveSwap(args, myPath);
         }
@@ -781,7 +784,7 @@ partial class Program
             bool isFollowMode = forwardArgs.Any(a => a is "-f" or "--follow");
             if (!isFollowMode)
             {
-                var _dir2 = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+                var _dir2 = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
                 var _core2 = ResolveCoreExe();
                 var _relayBase = Directory.Exists(@"C:\Temp") ? @"C:\Temp" : Path.GetTempPath();
                 var _relayFile = Path.Combine(_relayBase, $"wkappbot-relay-{Environment.ProcessId}.txt");
@@ -1214,7 +1217,7 @@ partial class Program
     /// </summary>
     static int RunGrapDetached(string[] args, int timeoutMs)
     {
-        var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var dir = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
         var core = ResolveCoreExe();
         if (!File.Exists(core))
         {
@@ -1316,7 +1319,7 @@ partial class Program
     static string ResolveCoreExe()
     {
         if (_coreExePath != null) return _coreExePath;
-        var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var dir = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
         var newExe = Path.Combine(dir, "wkappbot-core.new.exe");
         var curExe = Path.Combine(dir, "wkappbot-core.exe");
         // Only the staged exe on disk (owner 2026-12-15): fill wkappbot-core.exe from it, so the Eye and every later command
