@@ -161,8 +161,11 @@ export async function bridgeRequest(request, env, url) {
             // The phone no longer holds this session (restart, expiry, or a bearer refreshed since initialize). The gateway answered the read
             // itself, so the client would never get the 404 that makes it re-initialize; answer as the phone would. Nothing is granted.
             if (DEAD_SESSION_REASONS.includes(reason)) {
+              // Unknown, foreign and expired answer alike: a difference would tell a caller whether a session id is another
+              // owner's. The category stays in the operator log (fixed words only, no ids).
+              console.log("on-load receipt refused: " + reason);
               return Response.json({ jsonrpc: "2.0", id: answered.id ?? null, error: { code: -32001, message: "session not found" } },
-                { status: 404, headers: { "Cache-Control": "no-store", "X-AppBot-Receipt-Reason": reason } });
+                { status: 404, headers: { "Cache-Control": "no-store" } });
             }
             if (detail[status]) {
               // Some clients expose only the first text block or truncate at a byte budget.
