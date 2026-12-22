@@ -242,9 +242,14 @@ def current_body(body):
             lines.append(line)
     return "\n".join(lines)
 
-# GitHub and its separate support domain send platform mail, not customer requests.
+# GitHub, its separate support domain, and npm send platform mail, not customer requests.
 # Human ticket replies need the same exclusion as automated confirmations.
-PLATFORM_MAIL_DOMAINS = ("github.com", "githubsupport.com")
+# npm also rejects mail to its support address, so a reply there only produces a bounce.
+PLATFORM_MAIL_DOMAINS = ("github.com", "githubsupport.com", "npmjs.com")
+# Notification and bulk mailboxes (updates@, notifications@, newsletter@, bounce+id@ ...)
+# are never a person asking for help, even when their headers lack list markers.
+BULK_LOCALPART = re.compile(
+    r"^(?:updates?|notifications?|notify|newsletters?|marketing|bounces?)(?:[._+-][^@]*)?@", re.I)
 
 
 def support_eligible(headers, subject, body, sender):
@@ -259,6 +264,7 @@ def support_eligible(headers, subject, body, sender):
             or address in {"service@intl.paypal.com", "service@paypal.com"}
             or domain in {"stripe.com", "gitguardian.com"}
             or re.search(r"(?:^|[._+-])(?:no-?reply|do-not-reply)@", address)
+            or BULK_LOCALPART.match(address)
             or (auto and auto != "no") or precedence in {"bulk", "list", "junk"}
             or headers.get("return-path", "").strip() == "<>"
             or any(key in headers for key in ("list-id", "list-unsubscribe", "list-post", "x-autoreply", "x-autorespond"))
