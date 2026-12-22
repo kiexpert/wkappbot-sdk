@@ -12,8 +12,8 @@ permissions:
 
 env:
   HARNESS_REF: '94233d43206cee5de7fb4f9afe89e166ff7af593'
-  PATCH_REF: '3903b150757a44a3abd4b47991cb2d579e41c4bb'
-  PATCH: '1117-reinstall-node.patch'
+  PATCH_REF: '514e01703c3a832343404ef58a06f34d17de532c'
+  PATCH: '1117-all.patch'
   OLD: '1.1.16'
   WKAPPBOT_CODE_NO_UPDATE_CHECK: '1'
 
