@@ -1,0 +1,66 @@
+package kr.kivilab.appbot.ui
+
+import kotlin.math.*
+import kotlin.random.Random
+import org.junit.Assert.*
+import org.junit.Test
+
+class WhisperSoundCodeTest {
+    private fun tone(hz: Double, amplitude: Double, n: Int = 16000) = ShortArray(n) {
+        (amplitude * sin(2*PI*hz*it/16000)).roundToInt().toShort()
+    }
+    private fun vowelLike(n: Int = 16000) = ShortArray(n) {
+        (3500*sin(2*PI*500*it/16000)+1800*sin(2*PI*1500*it/16000)+
+            1200*sin(2*PI*2250*it/16000)+900*sin(2*PI*3000*it/16000)).roundToInt().toShort()
+    }
+    private fun d(a: ShortArray) = checkNotNull(WhisperSoundCode.describe(a,a.size))
+    private fun invariant(a: ShortArray): WhisperSoundCode.Descriptor {
+        val original = a.copyOf(); val desc = d(a)
+        assertArrayEquals(original,a)
+        assertTrue(desc.lowFraction in 0.0..1.0 && desc.highFraction in 0.0..1.0)
+        assertTrue(desc.interior.all { it.isFinite() && it <= 0.0 && it >= ln(1e-4)-1e-9 })
+        assertTrue(desc.activeFrames in 0..desc.frames)
+        return desc
+    }
+    @Test fun quietNotDiscarded() {
+        val normal=vowelLike(); val quiet=ShortArray(normal.size){(normal[it]/8.0).roundToInt().toShort()}
+        val a=invariant(normal); val b=invariant(quiet)
+        assertEquals(WhisperSoundCode.Hint.NONE,a.hint); assertEquals(a.hint,b.hint)
+        assertEquals(48,a.interior.size); assertEquals(48,b.interior.size)
+        assertTrue(a.interior.zip(b.interior).all { abs(it.first-it.second)<.05 })
+    }
+    @Test fun pureOuterHintsRemainMetadata() {
+        val low=invariant(tone(125.0,6000.0)); val high=invariant(tone(7750.0,6000.0))
+        assertEquals(WhisperSoundCode.Hint.LOW_TONE,low.hint)
+        assertEquals(WhisperSoundCode.Hint.HIGH_TONE,high.hint)
+        assertTrue(low.lowFraction>.9); assertTrue(high.highFraction>.9)
+        assertEquals(48,low.interior.size); assertEquals(48,high.interior.size)
+    }
+    @Test fun diffuseAndImpulseAreSoftHints() {
+        val r=Random(17); val noise=ShortArray(16000){ r.nextInt(-3000,3001).toShort() }
+        val impulse=ShortArray(16000); impulse[8000]=20000
+        assertEquals(WhisperSoundCode.Hint.DIFFUSE,invariant(noise).hint)
+        assertTrue(invariant(impulse).hint in setOf(WhisperSoundCode.Hint.TRANSIENT,WhisperSoundCode.Hint.DIFFUSE))
+    }
+    @Test fun mixedToneAndQuietVowelLikeNotHardGated() {
+        val a=vowelLike(); val b=tone(125.0,5000.0); val c=tone(7750.0,4000.0)
+        val mixed=ShortArray(a.size){(a[it].toInt()+b[it]+c[it]).toShort()}
+        assertEquals(WhisperSoundCode.Hint.NONE,invariant(mixed).hint)
+    }
+    @Test fun silenceInvalidAndBorrowedTail() {
+        val empty=ShortArray(512); assertEquals(WhisperSoundCode.Hint.SILENT,d(empty).hint)
+        for (n in listOf(-1,0,511,513,Int.MAX_VALUE)) assertNull(WhisperSoundCode.describe(empty,n))
+        val a=vowelLike(512); val appended=a+ShortArray(3000){32767}
+        assertEquals(d(a),WhisperSoundCode.describe(appended,a.size))
+        assertNull(WhisperSoundCode.describe(ShortArray(288001),288001))
+    }
+    @Test fun boundedAndCancelable() {
+        val a=vowelLike(288000); val start=System.nanoTime(); val max=invariant(a)
+        assertEquals(1797,max.frames); assertEquals(48,max.interior.size)
+        println("SoundCode max host elapsed ns="+(System.nanoTime()-start))
+        var checks=0; assertNull(WhisperSoundCode.describe(a,a.size){++checks<10})
+        assertEquals(10,checks)
+        var secondPass=0; assertNull(WhisperSoundCode.describe(a,a.size){++secondPass<1802})
+        assertEquals(1802,secondPass)
+    }
+}

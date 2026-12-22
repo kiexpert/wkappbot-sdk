@@ -40,6 +40,7 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
     var phase by remember { mutableStateOf(DictationForegroundGate.Phase.OFF) }
     var status by remember { mutableStateOf("") }
     var backlog by remember { mutableStateOf(DictationBacklogMonitor.Level.KEEPING_UP) }
+    var whisperPhase by remember { mutableStateOf(ExplicitWhisperWindow.Phase.IDLE) }
     var pendingPermissionRevision by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(owner) {
         while (true) {
@@ -49,6 +50,7 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
                 status = "마이크 또는 모델 준비에 실패했어요."
             }
             backlog = DictationBacklog.level
+            whisperPhase = McpServer.instance?.whisperWindowView()?.phase ?: ExplicitWhisperWindow.Phase.IDLE
             delay(250)
         }
     }
@@ -81,6 +83,22 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
                 DictationAutoStartup.Setup.FAILED_START -> Text("받아쓰기를 시작하지 못했어요. 앱봇 연결과 권한을 확인해 주세요.")
                 else -> Unit
             }
+        }
+        if (phase == DictationForegroundGate.Phase.ACTIVE) {
+            val ready = whisperPhase in setOf(ExplicitWhisperWindow.Phase.IDLE,ExplicitWhisperWindow.Phase.REVIEW_READY,ExplicitWhisperWindow.Phase.DISCARDED)
+            val label = when (whisperPhase) {
+                ExplicitWhisperWindow.Phase.WAITING -> "속삭속기 · 새 입력 준비 중"
+                ExplicitWhisperWindow.Phase.CAPTURING -> "지금 5초간 속삭이세요"
+                ExplicitWhisperWindow.Phase.DECODING -> "속삭속기 · 인식 중"
+                ExplicitWhisperWindow.Phase.REVIEW_READY -> "속삭속기 · 검토 저장됨 · 다시 5초"
+                ExplicitWhisperWindow.Phase.DISCARDED -> "속삭속기 · 다시 시도"
+                else -> "속삭속기 5초"
+            }
+            TextButton(enabled = ready, onClick = {
+                if (McpServer.instance?.requestWhisperWindow(owner) == true)
+                    whisperPhase = ExplicitWhisperWindow.Phase.WAITING
+                else status = "현재 마이크 상태를 확인해 주세요."
+            }) { Text(label) }
         }
         // Never drop speech silently: "lost" stays on screen after Stop, until the next session.
         when (backlog) {

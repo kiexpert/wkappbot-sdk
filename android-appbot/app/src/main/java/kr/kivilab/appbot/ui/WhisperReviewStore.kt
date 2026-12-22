@@ -27,6 +27,7 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         val shortlist: JamoShortlist? = null,
         val retryText: String? = null,
         internal val retryDeadline: Long = 0,
+        val noiseHint: WhisperSoundCode.Hint? = null,
     )
     private var armed = false
     private var active: Capture? = null
@@ -57,15 +58,23 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         }
         return true
     }
-    @Synchronized private fun record(c: Capture, key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double) {
+    @Synchronized private fun record(c: Capture, key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double): Boolean {
         if (!live(c) || key.session.isBlank() || key.sequence < 0 || key.spokenAt < 0 ||
-            !threshold.isFinite() || threshold !in 0.0..1.0) return
+            !threshold.isFinite() || threshold !in 0.0..1.0) return false
         // The capture caller publishes only after the original archive transaction succeeds.
         // Ignore repeated/stale keys; the original is never replaced.
-        if (key in rows) return
+        if (key in rows) return false
         rows[key] = View(key, evidence?.geometricMean, evidence?.tokenCount,
             evidence != null && evidence.geometricMean < threshold)
         while (rows.size > 9) rows.remove(rows.keys.first())
+        return true
+    }
+    /** Only the enum survives the borrowed PCM callback. No interior vector,
+     * power, audio, persisted value, score fusion or text mutation. */
+    @Synchronized private fun noise(c: Capture, key: DeferredRecognitionQueue.Key, hint: WhisperSoundCode.Hint) {
+        if (!live(c)) return
+        val row = rows[key]?.takeIf { it.uncertain && it.noiseHint == null } ?: return
+        rows[key] = row.copy(noiseHint = hint)
     }
     @Synchronized private fun jamo(c: Capture, key: DeferredRecognitionQueue.Key, shortlist: JamoShortlist) {
         if (!live(c)) return
@@ -95,6 +104,7 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         fun isCurrent() = owner.live(this)
         fun recordArchived(key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double) =
             owner.record(this, key, evidence, threshold)
+        fun showNoiseHint(key: DeferredRecognitionQueue.Key, hint: WhisperSoundCode.Hint) = owner.noise(this, key, hint)
         /** Reserved for aligned candidate provider; none in ordinary production Whisper. */
         fun showAligned(key: DeferredRecognitionQueue.Key, shortlist: JamoShortlist) = owner.jamo(this, key, shortlist)
         /** The caller must first pass DeferredRecognitionQueue.mayShow for its own queue. */
@@ -126,6 +136,17 @@ internal object WhisperReviewPresentation {
                 append(" · "); append(view.lexicalTokens); append("개")
                 append("\n정답 확률이나 글자별 신뢰도가 아니에요.")
             } else append("\n이 발화의 토큰 측정값 없음")
+            val noise = when (view.noiseHint) {
+                WhisperSoundCode.Hint.LOW_TONE -> "저주파 톤"
+                WhisperSoundCode.Hint.HIGH_TONE -> "고주파 톤"
+                WhisperSoundCode.Hint.DIFFUSE -> "광대역 성분"
+                WhisperSoundCode.Hint.TRANSIENT -> "순간 성분"
+                WhisperSoundCode.Hint.SILENT -> "디지털 무음"
+                else -> null
+            }
+            if (noise != null) {
+                append("\n잡음 가능성 · "); append(noise); append(" (음성 판정이나 삭제 기준은 아니에요.)")
+            }
             val shortlist = view.shortlist
             if (shortlist != null) {
                 append("\n정렬된 음향 모음 후보 ("); append(shortlist.startMs); append("–"); append(shortlist.endMs); append("ms): ")

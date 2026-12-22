@@ -1,4 +1,6 @@
 import java.util.ArrayDeque
+import kr.kivilab.appbot.ui.WhisperImeReviewHint
+import kr.kivilab.appbot.ui.SpeakerImeButtonProjection
 
 private class InputConnection {
     val committed = mutableListOf<String>()
@@ -22,15 +24,17 @@ private object InputType {
     const val TYPE_TEXT_VARIATION_LONG_MESSAGE = 80
 }
 private object PrivateDictationArchive {
-    data class Entry(val value: String) { fun displayedText() = value }
+    data class Entry(val value: String, val sequence: Long = 0L) { fun displayedText() = value }
 }
 private class LinearLayout {
     val children = mutableListOf<Button>()
     fun removeAllViews() = children.clear()
     fun addView(button: Button) { children += button }
 }
+private class TextView { var text: String = "" }
 private class Button(@Suppress("UNUSED_PARAMETER") host: Replay) {
     var text: String = ""
+    var contentDescription: String = ""
     var maxLines: Int = 0
     var maxWidth: Int = 0
     var click: (() -> Unit)? = null
@@ -59,11 +63,24 @@ private class Replay {
     private var loading = false
     private var inserting = false
     private var strip: LinearLayout? = LinearLayout()
+    private var stripHeader: TextView? = TextView()
+    private var renderedHint = WhisperImeReviewHint()
     private var rendered = emptyList<PrivateDictationArchive.Entry>()
     private val refresh = Runnable { loadStrip() }
-    private val sentence = PrivateDictationArchive.Entry("다음 정류장은 City Hall입니다.")
+    var sentences = listOf(PrivateDictationArchive.Entry("다음 정류장은 City Hall입니다."))
     var reads = 0
-    private fun latestCaptions(): List<PrivateDictationArchive.Entry> { reads++; return listOf(sentence) }
+    private fun latestCaptions(): List<PrivateDictationArchive.Entry> { reads++; return sentences }
+    var reviewReads = 0
+    var hint = WhisperImeReviewHint()
+    private fun latestReviewHint(@Suppress("UNUSED_PARAMETER") eligible: List<PrivateDictationArchive.Entry>): WhisperImeReviewHint {
+        reviewReads++
+        return hint
+    }
+    fun header() = stripHeader?.text.orEmpty()
+    fun buttonLabel() = strip?.children?.singleOrNull()?.text
+    fun labels() = strip?.children?.map { it.text }.orEmpty()
+    fun descriptions() = strip?.children?.map { it.contentDescription }.orEmpty()
+    fun buttonAt(index: Int) = strip?.children?.getOrNull(index)?.click
     private class Metrics(val density: Float = 1f)
     private class Resources(val displayMetrics: Metrics = Metrics())
     private val resources = Resources()
@@ -119,7 +136,122 @@ fun main() {
             val r = Replay()
             r.currentInputEditorInfo = EditorInfo(imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
             r.start(); r.finishWork(); r.tick()
-            check(r.reads == 0 && r.button() == null)
+            check(r.reads == 0 && r.reviewReads == 0 && r.button() == null)
+            check("검토 대기" !in r.header())
+        },
+        "review-mark-is-label-only-never-committed" to {
+            val r = Replay()
+            r.hint = WhisperImeReviewHint(2,setOf(0))
+            r.start(); r.finishWork()
+            check(r.buttonLabel() == "ⓘ …Hall입니다.")
+            check("검토 대기 2개" in r.header())
+            check(r.currentInputConnection!!.committed.isEmpty())
+            checkNotNull(r.button())(); r.finishWork()
+            check(r.currentInputConnection!!.committed.single() == "다음 정류장은 City Hall입니다.")
+            r.hint = WhisperImeReviewHint()
+            r.tick()
+            check(r.buttonLabel() == "…Hall입니다.")
+            check("검토 대기" !in r.header())
+        },
+        "compact-last-word-preserves-unicode-and-punctuation" to {
+            val h = WhisperImeReviewHint()
+            val inputs = listOf(
+                "최종단어" to "…최종단어",
+                "  한글 English!  " to "…English!",
+                "one\n  두 줄입니다.\t" to "…줄입니다.",
+                "one\u00a0two" to "…two",
+                "한글 e\u0301." to "…e\u0301.",
+                "한글 👨‍👩‍👧‍👦!" to "…👨‍👩‍👧‍👦!",
+                "말 한" to "…한",
+            )
+            for ((input, expected) in inputs) check(h.label(0, input) == expected)
+        },
+        "duplicate-labels-remain-distinct-full-approved-sentences" to {
+            val r = Replay()
+            val first = PrivateDictationArchive.Entry("첫 번째 결과.\n 같은단어!", 1)
+            val second = PrivateDictationArchive.Entry("두 번째 같은단어!  ", 2)
+            r.sentences = listOf(first, second)
+            r.start(); r.finishWork()
+            check(r.labels() == listOf("…같은단어!", "…같은단어!"))
+            check(r.descriptions() == listOf(first.value, second.value))
+            check(r.currentInputConnection!!.committed.isEmpty())
+            checkNotNull(r.buttonAt(1))(); r.finishWork()
+            check(r.currentInputConnection!!.committed == listOf(second.value))
+            checkNotNull(r.buttonAt(0))(); r.finishWork()
+            check(r.currentInputConnection!!.committed == listOf(second.value, first.value))
+            val stale = checkNotNull(r.buttonAt(0))
+            r.sentences = listOf(second)
+            stale(); r.finishWork()
+            check(r.currentInputConnection!!.committed.size == 2)
+        },
+        "review-hint-cleared-on-detach-and-stale-editor" to {
+            val r = Replay(); r.hint = WhisperImeReviewHint(5,setOf(0))
+            r.start(); r.finishWork(); check("검토 대기 5개" in r.header())
+            r.stop(); r.finishWork(); check("검토 대기" !in r.header() && r.button() == null)
+            r.start(); r.currentInputConnection = InputConnection()
+            r.finishWork(); check("검토 대기" !in r.header() && r.button() == null)
+            r.currentInputEditorInfo = EditorInfo(imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)
+            r.tick(); check(r.currentInputConnection!!.committed.isEmpty() && r.button() == null)
+        },
+        "review-projection-exact-key-revision-eligibility" to {
+            val k = WhisperImeReviewHint.Key("a",4,1000)
+            val p = WhisperImeReviewHint.Key("a",5,1001)
+            val other = WhisperImeReviewHint.Key("b",4,1000)
+            val wrongTime = WhisperImeReviewHint.Key("a",4,999)
+            val approved = WhisperImeReviewHint.Row(k,0,true,false)
+            val revised = WhisperImeReviewHint.Row(k,1,true,true)
+            val pending = WhisperImeReviewHint.Row(p,0,false,false)
+            val facts = listOf(WhisperImeReviewHint.Fact(k,true),WhisperImeReviewHint.Fact(p,true))
+            val h = WhisperImeReviewHint.project(listOf(approved,revised),listOf(pending,approved,
+                WhisperImeReviewHint.Row(other,0,false,false),WhisperImeReviewHint.Row(wrongTime,0,false,false)),facts)
+            check(h.pendingCount==1 && h.markedPositions == setOf(0))
+            check(WhisperImeReviewHint.project(listOf(approved),listOf(approved),facts+facts.first()).markedPositions.isEmpty())
+            check(WhisperImeReviewHint.project(listOf(revised),listOf(revised),facts) == WhisperImeReviewHint())
+        },
+        "future-speaker-projection-latest-per-real-source-session" to {
+            fun row(session: String, seq: Long, time: Long, eligible: Boolean = true) =
+                WhisperImeReviewHint.Row(WhisperImeReviewHint.Key(session, seq, time), 0, eligible, false)
+            fun fact(row: WhisperImeReviewHint.Row, speaker: String) =
+                SpeakerImeButtonProjection.ProducerFact(row.key, row.revision, speaker)
+            val old = row("a",1,1)
+            val otherSession = row("b",1,2)
+            val otherSpeaker = row("a",2,3)
+            val newest = row("a",3,4)
+            val pending = row("a",4,5,false)
+            val rows = listOf(old, newest, otherSpeaker, otherSession, pending)
+            val facts = listOf(fact(old,"source1"),fact(newest,"source1"),fact(otherSession,"source1"),
+                fact(otherSpeaker,"source2"),fact(pending,"source1"))
+            val selected = SpeakerImeButtonProjection.select(rows,facts)
+            check(selected == listOf(newest,otherSpeaker,otherSession))
+            check(SpeakerImeButtonProjection.select(rows.reversed(),facts.reversed()) == selected)
+            check(SpeakerImeButtonProjection.select(rows,emptyList()) == listOf(newest,otherSpeaker,otherSession,old))
+            val next = row("a",5,6)
+            check(SpeakerImeButtonProjection.select(rows + next,facts + fact(next,"source1")) ==
+                listOf(next,otherSpeaker,otherSession))
+        },
+        "future-speaker-projection-abstains-stale-missing-duplicate-facts" to {
+            val rows = (1L..12L).map { WhisperImeReviewHint.Row(WhisperImeReviewHint.Key("a",it,it),0,true,false) }
+            val newest = rows.last()
+            val older = rows[10]
+            val f = SpeakerImeButtonProjection.ProducerFact(newest.key,0,"x")
+            val g = SpeakerImeButtonProjection.ProducerFact(older.key,0,"x")
+            check(SpeakerImeButtonProjection.select(rows, listOf(f,g)).let { it.size == 9 && newest in it && older !in it })
+            val defaults = rows.reversed().take(9)
+            for (facts in listOf(listOf(f.copy(revision=1),g), listOf(f,f,g),
+                listOf(f,f.copy(sourceId="y"),g), listOf(f.copy(sourceId=" "),g), listOf(g))) {
+                check(SpeakerImeButtonProjection.select(rows,facts) == defaults)
+            }
+            check(SpeakerImeButtonProjection.select(rows + newest,emptyList()) == defaults)
+            check(newest !in SpeakerImeButtonProjection.select(rows + newest.copy(revision=1),listOf(f,g)))
+            val corrected = newest.copy(eligible=false, corrected=true, revision=1)
+            check(SpeakerImeButtonProjection.select(rows.dropLast(1) + corrected,emptyList()).first() == corrected)
+        },
+        "review-count-bounded-to-recent-nine-and-no-ids" to {
+            val rows = (0..11).map { WhisperImeReviewHint.Row(WhisperImeReviewHint.Key("secret-session",it.toLong(),it.toLong()),0,false,false) }
+            val facts = rows.map { WhisperImeReviewHint.Fact(it.key,true) }
+            val h = WhisperImeReviewHint.project(emptyList(),rows,facts)
+            check(h.pendingCount <= 9 && h.markedPositions.isEmpty())
+            check("secret-session" !in h.header())
         },
     )
     var passed = 0

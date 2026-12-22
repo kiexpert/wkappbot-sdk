@@ -28,7 +28,8 @@ with tempfile.TemporaryDirectory() as temp:
     output = Path(temp)
     replay = output / "Replay.kt"
     replay.write_text(fixture.replace("/* APPBOT_PRODUCTION_METHODS */", methods), encoding="utf-8")
+    policy = here.parent / "app/src/main/java/kr/kivilab/appbot/ui/WhisperImeReviewHint.kt"
     subprocess.run(["java", "-cp", compiler, "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
-                    "-no-stdlib", "-no-reflect", "-classpath", str(stdlib),
-                    "-d", str(output), str(replay)], check=True)
+                    "-Werror", "-no-stdlib", "-no-reflect", "-classpath", str(stdlib),
+                    "-d", str(output), str(replay), str(policy)], check=True)
     subprocess.run(["java", "-cp", os.pathsep.join(map(str, (output, stdlib))), "ReplayKt"], check=True)

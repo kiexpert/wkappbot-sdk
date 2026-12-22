@@ -19,14 +19,15 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -Xlint:-opti
     "$src"/{DictationArchiveSql,PrivateDictationArchive,WhisperPcmBridge}.java
 java -cp "$kotlin" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 -no-stdlib -no-reflect \
     -d "$classes" -classpath "$api:$classes:$stdlib:$junit" \
-    "$src"/{LocalCaptionPreview,DictationLiveRows,DictationFeedOrder,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,DictationBacklogMonitor,DictationRecordBuffer,OfflineDictationPipeline,BoundedOfflineUtterance,DictationNativeLibrary,OfflineWhisperSession,DeferredRecognitionQueue,DeferredReviewCanary,WhisperReviewStore}.kt \
-    "$test"/{LocalCaptionPreviewTest,DictationLiveRowsTest,DictationFeedOrderTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest,DeferredRecognitionQueueTest,DeferredReviewCanaryTest}.kt
+    "$src"/{LocalCaptionPreview,DictationLiveRows,DictationFeedOrder,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,DictationBacklogMonitor,DictationRecordBuffer,OfflineDictationPipeline,BoundedOfflineUtterance,DictationNativeLibrary,OfflineWhisperSession,DeferredRecognitionQueue,DeferredReviewCanary,WhisperReviewStore,ExplicitWhisperWindow,WhisperSoundCode}.kt \
+    "$test"/{LocalCaptionPreviewTest,DictationLiveRowsTest,DictationFeedOrderTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest,DeferredRecognitionQueueTest,DeferredReviewCanaryTest,ExplicitWhisperWindowTest,WhisperSoundCodeTest,WhisperNoiseHintIntegrationTest}.kt
 java -cp "$classes:$stdlib:$junit" org.junit.runner.JUnitCore \
     kr.kivilab.appbot.ui.DictationLiveRowsTest kr.kivilab.appbot.ui.DictationFollowPolicyTest kr.kivilab.appbot.ui.DictationFeedOrderTest \
     kr.kivilab.appbot.ui.LocalCaptionPreviewTest kr.kivilab.appbot.ui.OfflineDictationResultsTest \
     kr.kivilab.appbot.ui.DictationCaptureLifecycleTest kr.kivilab.appbot.ui.LocalPcmCaptureTest \
     kr.kivilab.appbot.ui.OfflineDictationPipelineTest \
-    kr.kivilab.appbot.ui.DeferredRecognitionQueueTest kr.kivilab.appbot.ui.DeferredReviewCanaryTest
+    kr.kivilab.appbot.ui.DeferredRecognitionQueueTest kr.kivilab.appbot.ui.DeferredReviewCanaryTest \
+    kr.kivilab.appbot.ui.ExplicitWhisperWindowTest kr.kivilab.appbot.ui.WhisperSoundCodeTest kr.kivilab.appbot.ui.WhisperNoiseHintIntegrationTest
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-dictation-archive-sqlite.py
 framework="$api:$classes:$stdlib"
 for jar in "$cache"/*.jar; do

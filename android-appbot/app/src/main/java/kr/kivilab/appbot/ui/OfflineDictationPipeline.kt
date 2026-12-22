@@ -13,6 +13,7 @@ internal class OfflineDictationPipeline(
     private val authorized: () -> Boolean,
     private val recognizer: Recognizer,
     private val canary: DeferredReviewCanary? = null,
+    private val whisperWindow: ExplicitWhisperWindow? = null,
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -51,6 +52,12 @@ internal class OfflineDictationPipeline(
             }
             LocalPcmCapture.Tick.WAIT -> {
                 if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING) clearRoute()
+                whisperWindow?.expireOrCancel(backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP)
+                if (authorized() && lifecycle.state == DictationCaptureLifecycle.State.LISTENING &&
+                    route != null && recognizer.betweenUtterances && backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP
+                ) {
+                    if (whisperWindow?.tryStart(freshBoundary = true) == true) recognizer.reset()
+                }
                 Outcome.QUIET
             }
             LocalPcmCapture.Tick.FRAME -> outcome
@@ -64,6 +71,18 @@ internal class OfflineDictationPipeline(
             clearRoute()
             route = current
         }
+        if (whisperWindow?.consume(frame,length,backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP) { borrowed,count,probe ->
+                check(authorized())
+                val identity=archiveEndpoint(current,
+                    Observation.Endpoint(probe.reviewText,OfflineDictationResults.Evidence.CONFIRMED_REVIEW), needIdentity=true)
+                if (identity != null && authorized() && canary?.mayProbe() == true) canary.admit(identity,borrowed,count,probe)
+                identity
+            } == true) {
+            check(authorized())
+            if (!whisperWindow.isCapturing()) recognizer.reset()
+            return
+        }
+        whisperWindow?.expireOrCancel(backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP)
         val obs = if (canary?.mayProbe() == true) recognizer.acceptPcm16(frame, length) { borrowed, count, probe ->
             check(authorized())
             val text = probe.reviewText
@@ -136,6 +155,7 @@ internal class OfflineDictationPipeline(
         endUtterance()
         route = null
         canary?.clearRoute()
+        whisperWindow?.clearRoute()
         recognizer.reset()
     }
 
@@ -143,7 +163,7 @@ internal class OfflineDictationPipeline(
         try {
             pump.close()
         } finally {
-            try { clearRoute() } finally { canary?.close() }
+            try { clearRoute() } finally { try { canary?.close() } finally { whisperWindow?.close() } }
         }
     }
 }

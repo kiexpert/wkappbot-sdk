@@ -33,7 +33,15 @@ internal class DeferredReviewCanary(
         if (session != null && session != key.session) return false
         session = key.session
         val evidence = probe.evidence
-        review?.recordArchived(key, evidence, retryThreshold)
+        val newReview = review?.recordArchived(key, evidence, retryThreshold) == true
+        // Only an actual low-confidence, newly archived opt-in row earns the
+        // bounded acoustic pass. No default processing, extra ASR, or hard gate.
+        if (newReview && evidence != null && evidence.geometricMean < retryThreshold &&
+            count in 512..minOf(maxSamples,pcm.size) && allowed()) {
+            val hint = WhisperSoundCode.describe(pcm,count,::allowed)?.hint
+            if (hint != null && allowed()) review?.showNoiseHint(key,hint)
+        }
+        if (!allowed()) { close(); return false }
         // The live owner review path opts into measured metadata ONLY, not deferred PCM.
         if (!retainRetryPcm || evidence == null || evidence.geometricMean >= retryThreshold ||
             count !in 1..minOf(maxSamples,pcm.size)) return false
