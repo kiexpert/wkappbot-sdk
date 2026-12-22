@@ -100,6 +100,15 @@ public final class PrivateDictationArchive implements AutoCloseable {
         return Collections.unmodifiableList(result);
     }
 
+    /** Explicit local snapshot reads all committed row data through one stable SQLite cursor.
+     * Never used by the capture path or the CLI; consumer must be bounded. */
+    public void forEachSnapshotEntry(java.util.function.Consumer<Entry> consumer) {
+        try (Cursor c = db.rawQuery(DictationArchiveSql.SELECT_SNAPSHOT, null)) {
+            while (c.moveToNext()) consumer.accept(new Entry(c.getString(0),c.getLong(1),c.getLong(2),
+                c.getString(3),c.getInt(4)!=0,c.isNull(5)?null:c.getString(5),c.getLong(6)));
+        }
+    }
+
     public int deleteSession(String session) {
         if (!validKey(session, 0)) return 0;
         try (SQLiteStatement s = db.compileStatement(DictationArchiveSql.DELETE_SESSION)) {

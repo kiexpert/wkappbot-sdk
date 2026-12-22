@@ -71,6 +71,7 @@ internal fun DictationRecordsScreen(visible: Boolean, draft: AiNotificationDraft
         if (visible) {
             PrivateDictationTimeline(draft, Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
                 DictationCanaryControls()
+                DictationLocalGitControls()
                 Text(stringResource(R.string.dictation_records_hint), style = MaterialTheme.typography.bodyMedium)
             }
         } else if (BuildConfig.OFFLINE_DICTATION) {
