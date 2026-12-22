@@ -12,7 +12,7 @@ Copy-Item "$New\wkappbot.exe", $Core $newDir
 Copy-Item "$Released\wkappbot.exe", $Core $relDir
 New-Item -ItemType SymbolicLink -Path "$link\wkgit.exe" -Target "$newDir\wkappbot.exe" | Out-Null
 
-$gitRoot = Split-Path (Split-Path (Get-Command git.exe).Source)
+$gitRoot = "$env:ProgramFiles\Git"
 $mingw = "$gitRoot\mingw64\bin\git.exe"
 $repo = New-Dir "$root\repo"
 & $mingw -C $repo init -q
