@@ -100,7 +100,7 @@ partial class Program
                 hasEvalJs,
                 isGraphStyle,
                 Environment.CurrentDirectory,
-                Environment.ProcessPath ?? "",
+                ExeLocation.Path ?? "",
                 null,
                 null,
                 null,
@@ -119,7 +119,7 @@ partial class Program
                 hasEvalJs,
                 isGraphStyle,
                 Environment.CurrentDirectory,
-                Environment.ProcessPath ?? "",
+                ExeLocation.Path ?? "",
                 null,
                 null,
                 null,
@@ -142,7 +142,7 @@ partial class Program
                     hasEvalJs,
                     isGraphStyle,
                     Environment.CurrentDirectory,
-                    Environment.ProcessPath ?? "",
+                    ExeLocation.Path ?? "",
                     null,
                     null,
                     null,
@@ -161,7 +161,7 @@ partial class Program
                     hasEvalJs,
                     isGraphStyle,
                     Environment.CurrentDirectory,
-                    Environment.ProcessPath ?? "",
+                    ExeLocation.Path ?? "",
                     null,
                     null,
                     null,
@@ -243,7 +243,7 @@ partial class Program
                     hasEvalJs,
                     isGraphStyle,
                     Environment.CurrentDirectory,
-                    Environment.ProcessPath ?? "",
+                    ExeLocation.Path ?? "",
                     GetWindowSnapshot(fgHwnd),
                     GetWindowSnapshot(consoleHwnd),
                     GetWindowSnapshot(hostHwnd),
@@ -272,7 +272,7 @@ partial class Program
             hasEvalJs,
             isGraphStyle,
             Environment.CurrentDirectory,
-            Environment.ProcessPath ?? "",
+            ExeLocation.Path ?? "",
             GetWindowSnapshot(fgHwnd),
             GetWindowSnapshot(consoleHwnd),
             GetWindowSnapshot(hostHwnd),
@@ -284,7 +284,7 @@ partial class Program
     {
         try
         {
-            var exeDir = Path.GetDirectoryName(Environment.ProcessPath ?? "") ?? ".";
+            var exeDir = Path.GetDirectoryName(ExeLocation.Path ?? "") ?? ".";
             var runtimeDir = Path.Combine(exeDir, "wkappbot.hq", "runtime");
             Directory.CreateDirectory(runtimeDir);
             var jsonlPath = Path.Combine(runtimeDir, "cdp-state.jsonl");

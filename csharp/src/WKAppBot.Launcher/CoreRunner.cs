@@ -20,7 +20,7 @@ partial class Program
     {
         try
         {
-            var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+            var dir = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
             var core = ResolveCoreExe();
             if (!File.Exists(core)) { Console.Error.WriteLine($"[LAUNCHER] wkappbot-core.exe not found at: {core}"); return 1; }
 
@@ -62,7 +62,7 @@ partial class Program
         try
         {
             // wkappbot-core.exe lives next to wkappbot.exe in SDK/bin/
-            var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+            var dir = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
             var core = ResolveCoreExe();
 
             if (!File.Exists(core))
@@ -472,7 +472,7 @@ partial class Program
             logsDir = Path.GetDirectoryName(logPath);
         if (string.IsNullOrEmpty(logsDir))
         {
-            var exeDir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+            var exeDir = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
             logsDir = Path.Combine(exeDir, "wkappbot.hq", "logs");
         }
         Directory.CreateDirectory(logsDir);

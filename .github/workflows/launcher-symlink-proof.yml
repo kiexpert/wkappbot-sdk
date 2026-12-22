@@ -1,0 +1,56 @@
+name: launcher symlink proof
+
+# Publishes the launcher of main and of the branch and drives both directly, through a symlink and through a hard link.
+on:
+  push:
+    branches: [claude/launcher-symlink-1222]
+    paths:
+      - 'csharp/src/WKAppBot.Launcher/**'
+      - 'scripts/qa/launcher-symlink-proof.ps1'
+      - 'scripts/qa/launcher-process-count.ps1'
+      - '.github/workflows/launcher-symlink-proof.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish launcher (main and this branch) and the argument-echo stub
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o "$env:RUNNER_TEMP/after"
+          if ($LASTEXITCODE) { exit 1 }
+          git worktree add "$env:RUNNER_TEMP/mainsrc" origin/main
+          dotnet publish "$env:RUNNER_TEMP/mainsrc/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" -c Release -p:SkipDeployLauncher=true -o "$env:RUNNER_TEMP/before"
+          if ($LASTEXITCODE) { exit 1 }
+          dotnet publish scripts/qa/argecho/argecho.csproj -c Release -o "$env:RUNNER_TEMP/stub"
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Fetch the released core
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: ${{ secrets.WKAPPBOT_CORE_REPO }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = gh release list --repo $env:CORE_REPO --json tagName,createdAt | ConvertFrom-Json |
+            Where-Object { $_.tagName -like 'core-*' } | Sort-Object createdAt -Descending | Select-Object -First 1 -ExpandProperty tagName
+          if (-not $tag) { throw 'no core release found' }
+          gh release download $tag --repo $env:CORE_REPO --pattern 'wkappbot-core.exe' --dir "$env:RUNNER_TEMP/core" --clobber
+      - name: Run the proof
+        shell: pwsh
+        run: ./scripts/qa/launcher-symlink-proof.ps1 -Before "$env:RUNNER_TEMP/before" -After "$env:RUNNER_TEMP/after" -Stub "$env:RUNNER_TEMP/stub" -Core "$env:RUNNER_TEMP/core/wkappbot-core.exe"
+      - name: Count the processes each read-only command starts
+        if: always()
+        shell: pwsh
+        run: ./scripts/qa/launcher-process-count.ps1 -Before "$env:RUNNER_TEMP/before" -After "$env:RUNNER_TEMP/after" -Core "$env:RUNNER_TEMP/core/wkappbot-core.exe"

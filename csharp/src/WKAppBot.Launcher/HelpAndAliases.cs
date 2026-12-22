@@ -25,6 +25,8 @@ partial class Program
             if (string.IsNullOrEmpty(dir)) return;
             var target = System.IO.Path.Combine(dir, "wkappbot.exe");
             if (!System.IO.File.Exists(target)) return;
+            // A symlink to the current exe is not stale: its own timestamps are the link's, so compare what it points at.
+            if (string.Equals(ExeLocation.Path, target, StringComparison.OrdinalIgnoreCase)) return;
 
             // Heuristic: if mtimes match (within 2s tolerance) we assume this
             // alias is a genuine hardlink to the current wkappbot.exe and
@@ -191,7 +193,7 @@ partial class Program
     {
         try
         {
-            var exePath = Environment.ProcessPath;
+            var exePath = ExeLocation.Path;
             if (string.IsNullOrEmpty(exePath)) return;
             var dir = Path.GetDirectoryName(exePath);
             if (string.IsNullOrEmpty(dir)) return;
@@ -251,7 +253,7 @@ partial class Program
     /// </summary>
     static int RunGrapWithNamedPipe(string[] args)
     {
-        var core = Path.Combine(Path.GetDirectoryName(Environment.ProcessPath) ?? ".", "wkappbot-core.exe");
+        var core = Path.Combine(Path.GetDirectoryName(ExeLocation.Path) ?? ".", "wkappbot-core.exe");
         if (!File.Exists(core)) { Console.Error.WriteLine($"[ERROR] wkappbot-core.exe not found at: {core}"); return 1; }
 
         // DIAGNOSTIC: start Core with NO pipe, just env var, and see if it starts

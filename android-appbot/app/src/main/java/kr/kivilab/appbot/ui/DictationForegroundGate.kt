@@ -37,23 +37,33 @@ internal class DictationForegroundGate {
     fun finished(token: Token, restoreMcpOnly: () -> Boolean): Boolean {
         if (live !== token) return false
         phase = Phase.STOPPING
-        if (!restoreMcpOnly()) return false
+        val restored = try { restoreMcpOnly() } catch (_: RuntimeException) { false }
+        if (!restored) return false
         phase = Phase.OFF
         live = null
         return true
     }
-    /** Retry only the service type downgrade, never microphone start or decoder work. */
+    /**
+     * Retry only the service type downgrade, never microphone start or decoder work. When every attempt
+     * fails the gate still ends at OFF (never stuck in STOPPING) and [onGiveUp] must drop the foreground state.
+     */
     fun finishAfterWorkerRelease(
         token: Token,
         serviceCurrent: () -> Boolean,
         defer: (() -> Unit) -> Unit,
         restoreMcpOnly: () -> Boolean,
         onRestored: () -> Unit,
+        onGiveUp: () -> Unit = {},
     ) {
         fun attempt(remaining: Int) {
             if (!serviceCurrent() || live !== token) return
             if (finished(token, restoreMcpOnly)) onRestored()
             else if (remaining > 1) defer { attempt(remaining - 1) }
+            else {
+                live = null
+                phase = Phase.OFF
+                onGiveUp()
+            }
         }
         attempt(3)
     }

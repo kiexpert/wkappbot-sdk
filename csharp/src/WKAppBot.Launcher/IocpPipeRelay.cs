@@ -23,7 +23,7 @@ partial class Program
         System.Collections.Generic.List<(long ms, string msg)>? stderrBuf = null)
     {
         Prof("IOCP: RunCoreDetachedNormal enter");
-        var dir = System.IO.Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var dir = System.IO.Path.GetDirectoryName(ExeLocation.Path) ?? ".";
         var core = ResolveCoreExe();
         Prof($"IOCP: core={core} exists={System.IO.File.Exists(core)}");
         if (!System.IO.File.Exists(core)) return RunCore(args); // fallback

@@ -156,7 +156,12 @@ export async function bridgeRequest(request, env, url) {
               not_receipt_eligible: "The body did not qualify for a receipt against the active catalogue.",
               receipt_unconfirmed: "The phone did not confirm whether it recorded this read.",
             };
-            if (detail[status]) answered.result.content.push({ type: "text", text: "[on-load read not confirmed] " + detail[status] });
+            if (detail[status]) {
+              // Some clients expose only the first text block or truncate at a byte budget.
+              // Put the non-secret failure before the unmodified body, not in a second
+              // block that can vanish. This is a diagnostic, never a receipt.
+              answered.result.content[0].text = "[on-load read not confirmed] " + detail[status] + "\n\n" + answered.result.content[0].text;
+            }
             answered.result._meta = { ...answered.result._meta, "appbot/onLoadReceipt": { status } };
             return Response.json(answered, { headers: local.headers });
           }

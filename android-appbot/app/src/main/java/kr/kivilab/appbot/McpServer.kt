@@ -254,6 +254,11 @@ class McpServer : Service() {
             defer = { retry -> notifyHandler.postDelayed({ retry() }, 250) },
             restoreMcpOnly = { setDictationMicType(false) },
             onRestored = { dictationToken = null },
+            onGiveUp = {
+                // Could not retype to special-use only: drop the foreground state so no mic FGS type lingers.
+                try { stopForeground(Service.STOP_FOREGROUND_DETACH) } catch (_: RuntimeException) {}
+                dictationToken = null
+            },
         )
     }
 
