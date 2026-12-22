@@ -5265,13 +5265,16 @@
   {
     "id": "dot-app-reflection",
     "title": "Dot App Reflection",
-    "desc": "Task-scoped reflection for ChatGPT Dot work with AppBot. Separate external skill guidance, review, on-load, and actual results.",
+    "desc": "Task-scoped, model-specific ChatGPT Dot reflection for AppBot work: distinguish recurrence prevention from reusable product knowledge, and verify the actual route and outcome.",
     "tags": [
       "dot",
       "reflection",
       "appbot",
       "guard",
-      "verification"
+      "verification",
+      "gpt-dot",
+      "지피티닷",
+      "반성문"
     ],
     "repo": "kiexpert/wkappbot-sdk",
     "command": "wkappbot skill run dot-app-reflection",
