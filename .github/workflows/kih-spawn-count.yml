@@ -1,0 +1,97 @@
+name: kih spawn count (Windows)
+# Counts and times the processes one hook event starts on windows-latest from an installed wkappbot-code, forks included.
+# Source: Win32_ProcessStartTrace (the runner is admin). Read-only on the harness repo. A hook wired in exec form
+# (command + args) is started the same way here, with no shell. Harness ref: the "harness-ref:" line of the head commit.
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/kih-spawn-count.yml']
+  workflow_dispatch: {}
+jobs:
+  count:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: harness ref
+        id: ref
+        shell: bash
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          ref=$(printf '%s\n' "$MSG" | sed -n 's/^harness-ref: *//p' | head -1 | tr -d '\r ')
+          [ -n "$ref" ] || ref=main
+          printf '%s' "$ref" | grep -qE '^[A-Za-z0-9._/-]{1,100}$' || { echo "bad harness-ref"; exit 1; }
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ steps.ref.outputs.ref }}
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          path: kih
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Claude Code, as on a user machine
+        shell: bash
+        run: |
+          npm install -g @anthropic-ai/claude-code >/dev/null 2>&1
+          claude --version
+      - name: install from the checkout package, web harness as users get it (links beside the job)
+        shell: bash
+        run: |
+          export WK_LINK_DIR="$(cygpath -w "$RUNNER_TEMP")\\links"
+          node kih/wkappbot-code/bin/wkappbot-code.js install --no-npm --no-ai-clis --web-harness > install.log 2>&1 || { tail -40 install.log; exit 1; }
+          grep -E "harness|hook|settings" install.log | head -20
+      - name: count processes per hook event
+        shell: pwsh
+        run: |
+          $settings = Get-Content "$HOME/.claude/settings.json" -Raw | ConvertFrom-Json
+          $bash = "C:\Program Files\Git\bin\bash.exe"
+          $node = (Get-Command node).Source
+          $work = Join-Path $env:RUNNER_TEMP "w"; git init -q $work
+          $tp = Join-Path $work "t.jsonl"; Set-Content $tp '{"type":"user","message":{"content":"hi"}}'
+          $inputs = @{
+            PreToolUse = @{ tool_name = "Bash"; tool_input = @{ command = "ls" } }
+            PostToolUse = @{ tool_name = "Bash"; tool_input = @{ command = "ls" }; tool_response = @{ stdout = "a" } }
+            UserPromptSubmit = @{ prompt = "hi" }
+            Stop = @{ stop_hook_active = $false }
+          }
+          Register-CimIndicationEvent -ClassName Win32_ProcessStartTrace -SourceIdentifier ps | Out-Null
+          Start-Sleep 3
+          function Measure-Start($file, $argList, $stdin) {
+            Start-Sleep 2; Get-Event -SourceIdentifier ps -ErrorAction SilentlyContinue | Remove-Event
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $extra = @{}; if ($stdin) { $extra.RedirectStandardInput = $stdin }
+            $p = Start-Process -FilePath $file -ArgumentList $argList -WorkingDirectory $work -RedirectStandardOutput "$env:RUNNER_TEMP\o.txt" -RedirectStandardError "$env:RUNNER_TEMP\e.txt" -NoNewWindow -PassThru @extra
+            $null = $p.Handle
+            $p.WaitForExit(60000) | Out-Null; $ms = $sw.ElapsedMilliseconds
+            Start-Sleep 4
+            $tree = @{ [uint32]$p.Id = $true }; $names = @()
+            foreach ($e in (Get-Event -SourceIdentifier ps | Sort-Object { $_.SourceEventArgs.NewEvent.TIME_CREATED })) {
+              $n = $e.SourceEventArgs.NewEvent
+              if ($n.ProcessID -eq $p.Id) { $names += $n.ProcessName } elseif ($tree.ContainsKey([uint32]$n.ParentProcessID)) { $tree[[uint32]$n.ProcessID] = $true; $names += $n.ProcessName }
+            }
+            $by = ($names | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ", "
+            return @{ count = $names.Count; ms = $ms; rc = $p.ExitCode; by = $by }
+          }
+          $rows = @()
+          foreach ($ev in "PreToolUse","PostToolUse","UserPromptSubmit","Stop") {
+            foreach ($grp in $settings.hooks.$ev) {
+              if ($grp.matcher -and ("Bash" -notmatch $grp.matcher) -and $ev -like "*ToolUse") { continue }
+              foreach ($h in $grp.hooks) {
+                $payload = $inputs[$ev] + @{ session_id = "spawncount"; hook_event_name = $ev; cwd = $work; transcript_path = $tp }
+                $in = Join-Path $env:RUNNER_TEMP "in.json"; $payload | ConvertTo-Json -Depth 5 -Compress | Set-Content $in
+                foreach ($round in 1,2) {
+                  if ($h.args) { $r = Measure-Start $node @($h.args | ForEach-Object { '"' + $_ + '"' }) $in; $road = "exec: $($h.command) $($h.args)" }
+                  else { $r = Measure-Start $bash @("-c", ('"' + $h.command.Replace('"','\"') + '"')) $in; $road = "shell: $($h.command)" }
+                }
+                $rows += "SPAWN | $ev | $($r.count) | $($r.ms) ms | rc $($r.rc) | $($r.by) | $road"
+                $rows += "SPAWN-OUT | $ev | " + ((Get-Content "$env:RUNNER_TEMP\o.txt" -TotalCount 2) -join " / ")
+                if ($r.rc -ne 0) { $rows += "SPAWN-ERR | $ev | " + ((Get-Content "$env:RUNNER_TEMP\e.txt" -TotalCount 3) -join " / ") }
+              }
+            }
+          }
+          $links = Join-Path $env:RUNNER_TEMP "links"
+          foreach ($round in 1,2) { $r = Measure-Start "$env:SystemRoot\System32\cmd.exe" @("/d","/c","$links\wkappbot.cmd skill read on-load") $null }
+          $rows += "SPAWN | skill-read | $($r.count) | $($r.ms) ms | rc $($r.rc) | $($r.by) | cmd /c wkappbot.cmd skill read on-load"
+          $rows | ForEach-Object { Write-Output $_ }
