@@ -2,7 +2,6 @@ package kr.kivilab.appbot.ui
 
 import android.database.sqlite.SQLiteException
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,8 +12,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collect
 import kr.kivilab.appbot.McpServer
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -37,6 +34,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -100,37 +98,36 @@ internal fun PrivateDictationTimeline(
     }, compact) { item ->
         DictationFeedRowKey(item.id, item.at, item.entry?.session(), item.entry?.sequence())
     }
-    val largeText = LocalDensity.current.fontScale > 1.15f
+    // Memo-like density: text's intrinsic measured height, not an action-sized
+    // box. Font scale and line wrapping still apply; every sentence is a separate
+    // accessible edit action keyed by its original archive row.
+    val memoStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.sp,
+    )
+    val editLabel = stringResource(R.string.dictation_edit_title)
     val renderRow: @Composable (TimelineItem) -> Unit = { item ->
         val entry = item.entry
         if (entry != null) {
-            // Transcript text is a dense feed, not a stack of action buttons. Keep
-            // the whole row tappable for editing and let long/large text grow.
-            Box(
-                Modifier.fillMaxWidth()
-                    .heightIn(min = if (largeText) 48.dp else 36.dp)
-                    .clickable(role = Role.Button) { edit = entry }
-                    .padding(horizontal = 4.dp, vertical = 3.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                Text(entry.displayedText(), style = MaterialTheme.typography.bodyMedium,
-                    maxLines = if (compact) 1 else Int.MAX_VALUE,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            }
+            Text(
+                entry.displayedText(),
+                modifier = Modifier.fillMaxWidth().testTag("dictation_sentence_row")
+                    .clickable(role = Role.Button, onClickLabel = editLabel) { edit = entry },
+                style = memoStyle,
+                softWrap = true,
+            )
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
-        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp)
-            .testTag("local_dictation_live_preview")) {
-            Text(stringResource(R.string.dictation_live_unconfirmed), style = MaterialTheme.typography.labelMedium)
-            val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
-            Text(buildAnnotatedString {
-                append(row.view.stable)
-                withStyle(SpanStyle(color = tentativeColor)) { append(row.view.tentative) }
-            }, style = MaterialTheme.typography.bodyMedium,
-                maxLines = if (compact) 2 else Int.MAX_VALUE,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-        }
+        // Keep the uncertainty label, but inline it rather than spend a separate
+        // vertical row. No invented attribution and no clipping of mixed text.
+        val label = stringResource(R.string.dictation_live_unconfirmed)
+        val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
+        Text(buildAnnotatedString {
+            withStyle(SpanStyle(color = tentativeColor)) { append(label); append(" ") }
+            append(row.view.stable)
+            withStyle(SpanStyle(color = tentativeColor)) { append(row.view.tentative) }
+        }, modifier = Modifier.fillMaxWidth().testTag("local_dictation_live_preview"),
+            style = memoStyle, softWrap = true)
     }
     if (compact) {
         Column(modifier.testTag("home_dictation_feed")) {
@@ -142,7 +139,7 @@ internal fun PrivateDictationTimeline(
         }
     } else if (!followTranscript) {
         // The shared notification form must retain its existing newest-first order.
-        LazyColumn(modifier.testTag("local_dictation_timeline"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        LazyColumn(modifier.testTag("local_dictation_timeline")) {
             item(key = "header") { header() }
             items(liveRows, key = { it.key }) { renderLive(it) }
             if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
@@ -177,7 +174,7 @@ internal fun PrivateDictationTimeline(
         }
         Box(modifier) {
             LazyColumn(Modifier.fillMaxSize().testTag("local_dictation_timeline"),
-                state = state, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                state = state) {
                 item(key = "header") { header() }
                 if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                 items(chronological, key = { it.id }) { renderRow(it) }
