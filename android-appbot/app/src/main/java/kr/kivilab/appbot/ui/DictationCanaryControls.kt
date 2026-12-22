@@ -40,6 +40,7 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
     var phase by remember { mutableStateOf(DictationForegroundGate.Phase.OFF) }
     var status by remember { mutableStateOf("") }
     var backlog by remember { mutableStateOf(DictationBacklogMonitor.Level.KEEPING_UP) }
+    var stereo by remember { mutableStateOf<StereoDirectionProbe.State?>(null) }
     var acousticCandidates by remember { mutableStateOf(0) }
     var pendingPermissionRevision by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(owner) {
@@ -50,6 +51,8 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
                 status = "마이크 또는 모델 준비에 실패했어요."
             }
             backlog = DictationBacklog.level
+            stereo = if (phase == DictationForegroundGate.Phase.ACTIVE && !compact)
+                McpServer.instance?.stereoDirectionState() else null
             acousticCandidates = WhisperReviewStore.current.candidateCount()
             delay(250)
         }
@@ -85,6 +88,10 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
                 DictationAutoStartup.Setup.FAILED_START -> Text("받아쓰기를 시작하지 못했어요. 앱봇 연결과 권한을 확인해 주세요.")
                 else -> Unit
             }
+        }
+        if (!compact && phase == DictationForegroundGate.Phase.ACTIVE && stereo?.verifiedStereo == true) {
+            Text(if (stereo?.directionCandidate == true) "스테레오 방향 후보 감지" else "스테레오 방향 분석 중",
+                style = MaterialTheme.typography.bodySmall)
         }
         // Never drop speech silently: "lost" stays on screen after Stop, until the next session.
         when (backlog) {

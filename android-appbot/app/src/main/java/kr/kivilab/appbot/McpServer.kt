@@ -27,6 +27,7 @@ import kr.kivilab.appbot.ui.DictationCanaryModels
 import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.DictationStatus
 import kr.kivilab.appbot.ui.OwnerOfflineDictation
+import kr.kivilab.appbot.ui.StereoDirectionProbe
 import java.util.concurrent.Executors
 
 /**
@@ -192,6 +193,13 @@ class McpServer : Service() {
     @Volatile private var dictationNoticeVisible = false
     internal val dictationCanaryPhase get() = dictationGate.phase
 
+    internal fun stereoDirectionState(): StereoDirectionProbe.State? {
+        val token = dictationToken ?: return null
+        if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
+        return dictationWorker?.stereoDirectionState()
+    }
+
     /** Visible owner UI reads only the current audio-backed tentative preview. */
     internal fun dictationPreview(): kr.kivilab.appbot.ui.LocalCaptionPreview.View? {
         val token = dictationToken ?: return null
@@ -217,6 +225,7 @@ class McpServer : Service() {
             context = this, ownerRequested = true, visibleAtRequest = true,
             microphoneFgsCurrent = { instance === this && dictationNoticeVisible && dictationGate.authorized(token) },
             model = DictationCanaryModels.asr, vadModel = DictationCanaryModels.vad, worker = executor,
+            stereoObserver = StereoDirectionProbe(),
             onListening = { notifyHandler.post { dictationGate.ready(token) } },
             afterClose = {
                 executor.shutdown()

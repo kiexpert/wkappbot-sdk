@@ -11,13 +11,36 @@ internal class DictationBacklogMonitor(
     enum class Level { KEEPING_UP, BEHIND, LOST }
 
     // At least one second of slack: scheduling jitter on a tiny fallback buffer must not read as loss.
-    private val capacity = maxOf(capacitySamples, RATE).toLong()
+    private var capacity = maxOf(capacitySamples, RATE).toLong()
     private var startNanos: Long? = null
     private var read = 0L
     private var lost = 0L
 
     var level = Level.KEEPING_UP
         private set
+
+    fun updateCapacity(samples: Int) {
+        val next = maxOf(samples, RATE).toLong()
+        if (next == capacity) return
+        resetQueue(next)
+    }
+
+    /** Recorder replacement discards its queued samples even if capacity stays identical. */
+    fun sourceRestarted(samples: Int, atNanos: Long) {
+        // Time spent opening the replacement does not belong to the discarded queue.
+        val start = startNanos
+        if (start != null && (atNanos - start) / 1_000 * RATE / 1_000_000 - read - lost > 0)
+            level = Level.LOST
+        resetQueue(maxOf(samples, RATE).toLong())
+    }
+
+    private fun resetQueue(next: Long) {
+        capacity = next
+        startNanos = null
+        read = 0L
+        lost = 0L
+        if (level != Level.LOST) level = Level.KEEPING_UP
+    }
 
     fun onRead(samples: Int): Level {
         val now = nanoTime()

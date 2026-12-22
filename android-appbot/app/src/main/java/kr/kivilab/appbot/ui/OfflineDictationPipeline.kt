@@ -37,7 +37,7 @@ internal class OfflineDictationPipeline(
     private var utterance: OfflineDictationResults.Utterance? = null
     private var step = 0L
     private var outcome = Outcome.QUIET
-    private val pump = LocalPcmCapture(lifecycle, owner, source, authorized, ::consume)
+    private val pump = LocalPcmCapture(lifecycle, owner, source, authorized, consume = ::consume)
 
     /** True while queued audio is still being drained (see [LocalPcmCapture.backlogged]). */
     val backlogged: Boolean get() = pump.backlogged

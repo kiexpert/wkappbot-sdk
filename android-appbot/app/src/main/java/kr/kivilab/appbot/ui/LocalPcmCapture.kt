@@ -9,12 +9,15 @@ internal class LocalPcmCapture(
     private val owner: DictationCaptureLifecycle.Capture,
     private val source: Source,
     private val authorized: () -> Boolean,
+    nanoTime: () -> Long = System::nanoTime,
     private val consume: (OfflineDictationResults.Route, ShortArray, Int) -> Unit,
 ) : AutoCloseable {
     interface Source : AutoCloseable {
         fun read(buffer: ShortArray): Int
         /** Null: route not known or currently silenced. */
         fun activeDeviceId(): Int?
+        /** One-shot timestamp when a read discarded the old recorder queue. */
+        fun takeRestartNanos(): Long? = null
         /** How many samples can wait unread before the platform drops them. */
         val capacitySamples: Int get() = DictationRecordBuffer.BACKLOG_BYTES / 2
     }
@@ -24,7 +27,7 @@ internal class LocalPcmCapture(
     private val buffer = ShortArray(320)
     private var closed = false
     private var lastDevice: Int? = null
-    private val monitor = DictationBacklogMonitor(source.capacitySamples)
+    private val monitor = DictationBacklogMonitor(source.capacitySamples, nanoTime)
     val backlogLevel get() = monitor.level
     /** Estimate accumulated samples after a synchronous decode without another microphone read. */
     fun refreshBacklogEstimate(): DictationBacklogMonitor.Level = monitor.onRead(0)
@@ -45,10 +48,15 @@ internal class LocalPcmCapture(
             }
             val count = source.read(buffer)
             if (count < 0 || count > buffer.size || !authorized()) return finish()
-            monitor.onRead(count)
+            val restarted = source.takeRestartNanos()
+            if (restarted != null) monitor.sourceRestarted(source.capacitySamples, restarted)
+            else {
+                monitor.updateCapacity(source.capacitySamples)
+                monitor.onRead(count)
+            }
             val after = source.activeDeviceId()
             lastDevice = after
-            if (before == null || before != after) {
+            if (restarted != null || before == null || before != after) {
                 lifecycle.read(key, count, silenced = true)
                 return Tick.WAIT
             }
