@@ -1,6 +1,7 @@
 package kr.kivilab.appbot
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Intent
@@ -43,12 +44,22 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                 check(db.saveEdit("fixture-a", 1, 0, "synthetic corrected"))
                 check(db.saveEdit("fixture-b", 1, 0, "synthetic corrected"))
             }
+            // Connect the accessibility test service before Compose first creates its semantics tree.
+            // UiAutomation does not necessarily report view IDs unless explicitly requested.
+            val automation = uiAutomation
+            val info = automation.serviceInfo
+            info.flags = info.flags or AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+            automation.serviceInfo = info
+            check(automation.serviceInfo.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)
             // Exercise the actual app records screen and confirmation controls, not a direct save call.
             startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.MainActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("debug_force_consent", true).putExtra("debug_skip_first_setup", true))
-            click("consent_continue_button")
-            click("home_dictation_open")
+            // Even if the resource ID is missing in this emulator's accessibility tree, only
+            // the actual localized consent action inside the verified target app is acceptable.
+            click("consent_continue_button", timeout = 45_000)
+            click("home_dictation_open", timeout = 30_000)
             find("기기 내 Git 저장")
             check(!repo.exists())
             click("기기 내 Git 저장")
@@ -116,33 +127,72 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         }
     }
 
+    private val exactLabelFallback = mapOf(
+        "consent_continue_button" to "확인했어요", // consent_ok_button in res/values/strings.xml
+        "home_dictation_open" to "받아쓰기 기록 보기", // dictation_home_open
+    )
+    private val safeDiagnosticText = setOf(
+        "확인했어요", "받아쓰기 기록 보기", "기기 내 Git 저장", "현재 받아쓰기 기록 저장",
+        "취소", "저장", "기기 내 Git 저장 완료", "이미 같은 내용이 저장돼 있어요",
+        "기기 내 Git 저장 실패 또는 미지원",
+    )
+
+    private fun owned(node: AccessibilityNodeInfo?) =
+        node?.packageName?.toString() == targetContext.packageName
+
     private fun find(label: String, timeout: Long = 15_000): AccessibilityNodeInfo {
         val deadline = SystemClock.uptimeMillis() + timeout
+        var diagnostic = "no active accessibility window"
+        val fallback = exactLabelFallback[label]
+        var nextScrollAt = SystemClock.uptimeMillis() + timeout / 2
         while (SystemClock.uptimeMillis() < deadline) {
             val root = uiAutomation.rootInActiveWindow
-            nodes(root).firstOrNull {
-                it.isVisibleToUser && (it.text?.toString() == label ||
+            val packageName = root?.packageName?.toString()
+            if (owned(root)) {
+                val visible = nodes(root).filter { owned(it) && it.isVisibleToUser }.toList()
+                val ids = visible.mapNotNull { it.viewIdResourceName }.distinct().take(30)
+                val safe = visible.mapNotNull { it.text?.toString() }.filter { it in safeDiagnosticText }.distinct()
+                diagnostic = "package=$packageName visibleNodes=${visible.size} IDs=$ids knownUiText=$safe"
+                visible.firstOrNull {
+                    val text = it.text?.toString()
+                    val description = it.contentDescription?.toString()
                     it.viewIdResourceName?.substringAfterLast('/') == label ||
-                    it.contentDescription?.toString() == label)
-            }?.let { return it }
-            // If the desired item is just below the viewport, move only the current app's visible scrollable.
-            if (SystemClock.uptimeMillis() > deadline - timeout / 2) {
-                nodes(root).firstOrNull { it.isVisibleToUser && it.isScrollable }
-                    ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                        text == label || description == label ||
+                        (fallback != null && (text == fallback || description == fallback))
+                }?.let { return it }
+                // Move only the verified app's own scrollable view and only occasionally.
+                // The fixed consent button is outside its scrolling content.
+                val now = SystemClock.uptimeMillis()
+                if (label != "consent_continue_button" && now >= nextScrollAt) {
+                    visible.firstOrNull { it.isScrollable }
+                        ?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                    nextScrollAt = now + 1000
+                }
+            } else {
+                // Never interact with other apps, permission sheets, or system error dialogs.
+                diagnostic = "activePackage=$packageName activeClass=${root?.className}"
             }
-            SystemClock.sleep(150)
+            SystemClock.sleep(200)
         }
-        error("Missing expected UI control: $label")
+        error("Missing expected UI control: $label; $diagnostic")
     }
 
-    private fun click(label: String) {
-        var node: AccessibilityNodeInfo? = find(label)
-        repeat(8) {
-            val current = node ?: error("No clickable parent for $label")
-            if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
-            node = current.parent
+    private fun click(label: String, timeout: Long = 15_000) {
+        val deadline = SystemClock.uptimeMillis() + timeout
+        while (SystemClock.uptimeMillis() < deadline) {
+            var node: AccessibilityNodeInfo? = find(label, (deadline - SystemClock.uptimeMillis()).coerceAtLeast(1))
+            repeat(8) {
+                val current = node ?: return@repeat
+                if (!owned(current)) return@repeat
+                if (current.isClickable && current.isEnabled &&
+                    current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
+                node = current.parent
+            }
+            // Compose may replace a semantics node between lookup and action. Re-find the
+            // exact same owned control; never click by guessed coordinates.
+            SystemClock.sleep(200)
         }
-        error("Click failed for $label")
+        error("Click failed for exact owned control $label")
     }
 
     private fun head(repo: File) =
