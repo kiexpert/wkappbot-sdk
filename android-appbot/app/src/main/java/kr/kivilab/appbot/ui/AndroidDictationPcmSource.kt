@@ -45,19 +45,23 @@ internal class AndroidDictationPcmSource private constructor(
                 16_000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
             )
             if (min <= 0) return null
-            val recorder = try {
-                AudioRecord.Builder()
-                    .setAudioSource(MediaRecorder.AudioSource.MIC)
-                    .setAudioFormat(AudioFormat.Builder()
-                        .setSampleRate(16_000)
-                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                        .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                        .build())
-                    .setBufferSizeInBytes(maxOf(min, 1280))
-                    .build()
-            } catch (_: RuntimeException) {
-                return null
-            }
+            val recorder = DictationRecordBuffer.open(min) { bytes ->
+                try {
+                    val candidate = AudioRecord.Builder()
+                        .setAudioSource(MediaRecorder.AudioSource.MIC)
+                        .setAudioFormat(AudioFormat.Builder()
+                            .setSampleRate(16_000)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .build())
+                        .setBufferSizeInBytes(bytes)
+                        .build()
+                    if (candidate.state == AudioRecord.STATE_INITIALIZED) candidate
+                    else null.also { candidate.release() }
+                } catch (_: RuntimeException) {
+                    null
+                }
+            } ?: return null
             val source = AndroidDictationPcmSource(recorder)
             var handedOff = false
             try {
