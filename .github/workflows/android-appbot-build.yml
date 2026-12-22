@@ -10,6 +10,7 @@ on:
       - "android-appbot/**"
       - "android-git-proof/**"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
+      - ".github/workflows/scripts/android-dictation-local-git-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
@@ -20,6 +21,7 @@ on:
       - "android-appbot/**"
       - "android-git-proof/**"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
+      - ".github/workflows/scripts/android-dictation-local-git-proof.sh"
       - ".github/workflows/android-appbot-build.yml"
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
@@ -566,10 +568,67 @@ jobs:
         run: |
           proof="$RUNNER_TEMP/owner-git-host"
           python3 android-git-proof/owner-host-qa.py "$proof/owner-qa.so" android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
+      - name: Local-only dictation native bare archive (synthetic text only)
+        run: python3 android-git-proof/dictation-local-archive-host-test.py "$RUNNER_TEMP/owner-git-host/owner-qa.so"
       - name: 200 commits + concurrent status poll, then SIGKILL mid-commit (prints RESULT n/n)
         run: |
           proof="$RUNNER_TEMP/owner-git-host"
           python3 android-git-proof/owner-host-stress.py "$proof/owner-qa.so" android-git-proof/owner-host-fixture.py "$proof/test-cert.pem" "$proof/test-key.pem"
+
+  dictation-local-git-android-proof:
+    name: Private dictation Git Android UI + native archive (synthetic)
+    needs: [fetch-cloudflared]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          path: android-appbot/app/src/main/jniLibs
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build fixture-free native libraries for the debug proof
+        run: |
+          set -euo pipefail
+          ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          if [[ ! -d "$ndk" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018"
+          fi
+          bash android-git-proof/build-owner-android.sh "$ndk" "$RUNNER_TEMP/dictation-proof-jni"
+      - name: Build disposable debug app plus instrumentation APK
+        working-directory: android-appbot
+        run: |
+          gradle :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon -PwkDictationLocalGitProof=true \
+            "-PwkDictationLocalGitProofLibDir=$RUNNER_TEMP/dictation-proof-jni"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pre-install the emulator system image (retry download)
+        run: |
+          for attempt in 1 2 3; do
+            if "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-34;google_apis;x86_64"; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - name: Prove owner confirmation and actual Android private Git history
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: bash .github/workflows/scripts/android-dictation-local-git-proof.sh
 
   build-release-apk:
     name: Build signed release APK
