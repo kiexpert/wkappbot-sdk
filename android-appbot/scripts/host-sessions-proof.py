@@ -88,7 +88,9 @@ check("session_export reports the owned files", man.get("ok") and json.dumps(man
 # 6. revoke: the second token is dead
 req("/admin/revoke", {"token": second}, TOK)
 s, _, _ = req("/mcp", {"jsonrpc": "2.0", "id": 1, "method": "ping"}, second)
-check("a revoked token gets 401", s == 401)
+peers = json.loads(text(call(TOK, sid1, "ai_list", {}))).get("recipients", [])
+check("a revoked token gets 401 and its pairing/session recipients are removed", s == 401 and
+      not any("proof-second" in p.get("name", "") or "host-proof-two" in p.get("name", "") for p in peers))
 
 print("HOST SESSIONS RESULT %d/%d" % (ok, done))
 sys.exit(0 if ok == done else 1)
