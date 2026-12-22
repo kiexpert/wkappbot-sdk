@@ -137,8 +137,10 @@ object DeviceBridge {
                             // Only the non-enforcing debug fixture can talk to an older
                             // Worker during rollout. Release receipts always bind the owner.
                             val legacyDebug = BuildConfig.DEBUG && !gate.listRequired && !frame.has("owner")
-                            val acceptedOwner = legacyDebug || McpServer.instance?.acceptsGatewayReceipt(frame) == true
-                            val delivery = GateReceipts.applyFromBridge(gate, frame, acceptedOwner)
+                            val server = McpServer.instance
+                            val sessionRefusal = if (legacyDebug) null
+                                else if (server == null) "session_unknown" else server.gatewayReceiptRejection(frame)
+                            val delivery = GateReceipts.applyFromBridge(gate, frame, sessionRefusal == null, sessionRefusal)
                             if (delivery.refreshCatalogue) RequiredSkillsSync.refreshAsync(app, client)
                             delivery.ack?.let { webSocket.send(it.toString()) }
                             return
