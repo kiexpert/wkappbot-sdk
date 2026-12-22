@@ -1,5 +1,5 @@
 # Windows proof for the launcher behind a symlink. Run by .github/workflows/launcher-symlink-proof.yml.
-#   -Before / -After : folders holding the published launcher of main and of the change
+#   -Before / -After : folders holding the published launcher of main (optional) and of the change
 #   -Stub            : folder with the argument-echo stand-in for wkappbot-core.exe
 #   -Core            : the real wkappbot-core.exe (version / skill list / timing)
 param([string]$Before, [string]$After, [string]$Stub, [string]$Core)
@@ -49,7 +49,7 @@ function Tail($r) { ($r.err + ' ' + $r.out) -replace '\s+', ' ' | ForEach-Object
 
 $korean = [string]::new([char[]](0xD55C, 0xAE00, 0x20, 0xC778, 0xC790))
 $tricky = @('probe', 'two words', 'say "hi"', "it's", $korean, "line1`nline2", 'trail\', '%PATH% & | < > ^')
-foreach ($variant in 'before', 'after') {
+foreach ($variant in @($(if ($Before) { 'before' }), 'after') | Where-Object { $_ }) {
     $dir = if ($variant -eq 'before') { $Before } else { $After }
     $st = New-Install "$variant-stub" $dir $true $true
     $dev = New-Install "$variant-dev" $dir $true $false

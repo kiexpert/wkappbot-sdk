@@ -47,6 +47,8 @@ on:
       - '.github/scripts/kih-install.sh'
       - '.github/scripts/publish-to-kih.sh'
       - '.github/scripts/win-gui-qa.ps1'
+      - 'scripts/qa/launcher-symlink-proof.ps1'
+      - 'scripts/qa/argecho/**'
       - 'install.sh'
       - 'csharp/src/WKAppBot.Launcher/**'
 
@@ -161,10 +163,34 @@ jobs:
       - name: Build wkappbot.exe (launcher)
         shell: pwsh
         run: |
-          # 2026-12-18: the CORE's launcher source (cloned above into core/), not this repo's own diverged csharp/src/WKAppBot.Launcher tree: it carries the git lane, raw frames and the 4.4 MB build
-          dotnet publish core/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release `
-            -p:SkipDeployLauncher=true -o launcher-publish
+          # The launcher of THIS repo (the public SDK), not core/: it resolves symlinks and applies the installed-copy rules
+          # (.wkappbot-code-install). Versioned with the core version it ships beside.
+          dotnet publish csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release `
+            -p:SkipDeployLauncher=true -p:Version=${{ needs.resolve.outputs.version }} -o launcher-publish
           if (!(Test-Path launcher-publish/wkappbot.exe)) { throw 'wkappbot.exe missing after publish' }
+      - name: REQUIRED the built launcher carries the installed-copy marker (UTF-16)
+        shell: pwsh
+        run: |
+          $bytes = [IO.File]::ReadAllBytes("$PWD/launcher-publish/wkappbot.exe")
+          $hay = [Text.Encoding]::Latin1.GetString($bytes)
+          $needle = [Text.Encoding]::Latin1.GetString([Text.Encoding]::Unicode.GetBytes('.wkappbot-code-install'))
+          if ($hay.IndexOf($needle, [StringComparison]::Ordinal) -lt 0) { throw 'wkappbot.exe does not contain .wkappbot-code-install (UTF-16)' }
+          Write-Host "marker present; sha256=$((Get-FileHash launcher-publish/wkappbot.exe).Hash.ToLower())"
+      - name: REQUIRED launcher-symlink-proof on this exact wkappbot.exe
+        shell: pwsh
+        run: |
+          dotnet publish scripts/qa/argecho/argecho.csproj -c Release -o "$env:RUNNER_TEMP/stub"
+          if ($LASTEXITCODE) { exit 1 }
+          ./scripts/qa/launcher-symlink-proof.ps1 -After "$PWD/launcher-publish" -Stub "$env:RUNNER_TEMP/stub" -Core "$PWD/core-publish/wkappbot-core.exe"
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Processes per command, released launcher against this one (information only)
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern wkappbot.exe --dir "$env:RUNNER_TEMP/released" --clobber
+          ./scripts/qa/launcher-process-count.ps1 -Before "$env:RUNNER_TEMP/released" -After "$PWD/launcher-publish" -Core "$PWD/core-publish/wkappbot-core.exe"
       - name: Stage
         shell: pwsh
         run: |
