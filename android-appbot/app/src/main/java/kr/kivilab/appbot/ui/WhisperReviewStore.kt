@@ -1,0 +1,142 @@
+package kr.kivilab.appbot.ui
+
+/**
+ * 속삭속기 experimental review overlay. RAM-only, no archive/IME write API.
+ * Arm explicitly for the next normal, authorized capture. Consumed once.
+ * Neither ordinary dictation nor app startup turns it on by itself.
+ */
+internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    enum class Mode { OFF, NEXT_CAPTURE, ACTIVE }
+    class JamoShortlist private constructor(val startMs: Int, val endMs: Int, val candidates: List<String>) {
+        companion object {
+            private val medials = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+            /** Call only with an actually aligned acoustic extractor's shortlist, not text decomposition. */
+            fun aligned(startMs: Int, endMs: Int, spanMs: Int, candidates: List<String>): JamoShortlist? {
+                if (spanMs !in 1..18_000 || startMs < 0 || endMs <= startMs || endMs > spanMs ||
+                    candidates.size !in 1..3 || candidates.distinct().size != candidates.size ||
+                    candidates.any { it.length != 1 || it[0] !in medials }) return null
+                return JamoShortlist(startMs, endMs, candidates.toList())
+            }
+        }
+    }
+    data class View(
+        val key: DeferredRecognitionQueue.Key,
+        val meanTokenP: Double?,
+        val lexicalTokens: Int?,
+        val uncertain: Boolean,
+        val shortlist: JamoShortlist? = null,
+        val retryText: String? = null,
+        internal val retryDeadline: Long = 0,
+    )
+    private var armed = false
+    private var active: Capture? = null
+    private val rows = LinkedHashMap<DeferredRecognitionQueue.Key, View>()
+    @Synchronized fun mode(): Mode = when {
+        active != null -> Mode.ACTIVE
+        armed -> Mode.NEXT_CAPTURE
+        else -> Mode.OFF
+    }
+    @Synchronized fun armNext(): Boolean {
+        if (active != null) return false
+        armed = true
+        return true
+    }
+    @Synchronized fun off() {
+        armed = false; active = null; rows.clear()
+    }
+    @Synchronized fun begin(authorized: () -> Boolean): Capture? {
+        if (!armed || active != null || !runCatching(authorized).getOrDefault(false)) return null
+        armed = false
+        return Capture(this, authorized).also { active = it; rows.clear() }
+    }
+    @Synchronized private fun live(capture: Capture): Boolean {
+        if (active !== capture) return false
+        if (!runCatching(capture.authorized).getOrDefault(false)) {
+            off()
+            return false
+        }
+        return true
+    }
+    @Synchronized private fun record(c: Capture, key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double) {
+        if (!live(c) || key.session.isBlank() || key.sequence < 0 || key.spokenAt < 0 ||
+            !threshold.isFinite() || threshold !in 0.0..1.0) return
+        // The capture caller publishes only after the original archive transaction succeeds.
+        // Ignore repeated/stale keys; the original is never replaced.
+        if (key in rows) return
+        rows[key] = View(key, evidence?.geometricMean, evidence?.tokenCount,
+            evidence != null && evidence.geometricMean < threshold)
+        while (rows.size > 9) rows.remove(rows.keys.first())
+    }
+    @Synchronized private fun jamo(c: Capture, key: DeferredRecognitionQueue.Key, shortlist: JamoShortlist) {
+        if (!live(c)) return
+        val row = rows[key]?.takeIf { it.uncertain } ?: return
+        rows[key] = row.copy(shortlist = shortlist)
+    }
+    @Synchronized private fun retry(c: Capture, key: DeferredRecognitionQueue.Key, candidate: DeferredRecognitionQueue.ReviewOnlyCandidate) {
+        if (!live(c) || key != candidate.key || clock() >= candidate.deadline) return
+        val row = rows[key]?.takeIf { it.uncertain } ?: return
+        if (candidate.text.isBlank() || candidate.text.length > 4000 || candidate.text.any { it == '\u0000' }) return
+        rows[key] = row.copy(retryText = candidate.text, retryDeadline = candidate.deadline)
+    }
+    /** UI poll: snapshot only when this exact capture is still authorized. */
+    @Synchronized fun snapshot(): List<View> {
+        val c = active ?: return emptyList()
+        if (!live(c)) return emptyList()
+        val now = clock()
+        for ((key, row) in rows.toMap()) if (row.retryText != null && now >= row.retryDeadline) {
+            rows[key] = row.copy(retryText = null, retryDeadline = 0)
+        }
+        return rows.values.toList()
+    }
+    @Synchronized private fun clear(c: Capture) { if (active === c) rows.clear() }
+    @Synchronized private fun end(c: Capture) { if (active === c) off() }
+
+    internal class Capture internal constructor(private val owner: WhisperReviewStore, internal val authorized: () -> Boolean) : AutoCloseable {
+        fun isCurrent() = owner.live(this)
+        fun recordArchived(key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double) =
+            owner.record(this, key, evidence, threshold)
+        /** Reserved for aligned candidate provider; none in ordinary production Whisper. */
+        fun showAligned(key: DeferredRecognitionQueue.Key, shortlist: JamoShortlist) = owner.jamo(this, key, shortlist)
+        /** The caller must first pass DeferredRecognitionQueue.mayShow for its own queue. */
+        fun showRetry(candidate: DeferredRecognitionQueue.ReviewOnlyCandidate) = owner.retry(this, candidate.key, candidate)
+        fun clearRoute() = owner.clear(this)
+        override fun close() = owner.end(this)
+    }
+
+    companion object {
+        /** No disk preferences, original transcript copies, or PCM. Optional retry text is ephemeral review only. */
+        val current = WhisperReviewStore()
+        fun forUneditedRow(rows: List<View>, session: String, sequence: Long, spokenAt: Long, revision: Long): View? =
+            if (revision != 0L) null else rows.singleOrNull {
+                it.key.session == session && it.key.sequence == sequence && it.key.spokenAt == spokenAt
+            }
+    }
+}
+
+
+/** A pure formatter for the review-only UI; never returns text for archive or IME. */
+internal object WhisperReviewPresentation {
+    fun details(view: WhisperReviewStore.View): String {
+        val mean = view.meanTokenP
+        return buildString {
+            append("속삭속기 · 검토용")
+            if (mean != null) {
+                append("\n전체 발화 토큰 평균(기하): ")
+                append(java.lang.String.format(java.util.Locale.ROOT, "%.3f", mean))
+                append(" · "); append(view.lexicalTokens); append("개")
+                append("\n정답 확률이나 글자별 신뢰도가 아니에요.")
+            } else append("\n이 발화의 토큰 측정값 없음")
+            val shortlist = view.shortlist
+            if (shortlist != null) {
+                append("\n정렬된 음향 모음 후보 ("); append(shortlist.startMs); append("–"); append(shortlist.endMs); append("ms): ")
+                append(shortlist.candidates.joinToString(" / "))
+                append(" · 검토 전용")
+            } else append("\n음향 자모 후보 없음 (정렬된 측정값 없음)")
+            val retry = view.retryText
+            if (retry != null) {
+                append("\n재인식 후보 (미확정): "); append(retry.take(240))
+                if (retry.length > 240) append("…")
+            } else append("\n재인식 결과 없음 · 실시간 녹음 중 자동 재시도 안 함")
+        }
+    }
+}

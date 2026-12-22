@@ -5,6 +5,11 @@ final class WhisperPcmBridge {
     private WhisperPcmBridge() {}
     static native long open(String verifiedPrivatePath);
     static native byte[] decode(long handle, short[] samples, int length);
+    /** Experimental, unused by default capture. First metadata float is lexical count
+     * (or -1 unavailable), then completed-state probabilities in lexical-token order.
+     * A null text result invalidates all metadata. No timestamps; whole VAD span only. */
+    static final int LEXICAL_METADATA_SIZE = 2049;
+    static native byte[] decodeWithLexicalProbabilities(long handle, short[] samples, int length, float[] metadata);
     static native void cancel(long handle);
     static native void close(long handle);
     static native long openVad(String verifiedPrivatePath);

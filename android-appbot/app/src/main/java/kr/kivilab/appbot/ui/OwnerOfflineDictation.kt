@@ -17,6 +17,7 @@ internal class OwnerOfflineDictation private constructor() {
     private val stopping = AtomicBoolean(false)
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
     private val latestPreview = AtomicReference<LocalCaptionPreview.View?>()
+    private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
 
     /** The capture source currently has one stream and no speaker labels. UI only. */
     fun currentPreview(): LocalCaptionPreview.View? =
@@ -25,6 +26,7 @@ internal class OwnerOfflineDictation private constructor() {
     fun requestStop() {
         stopping.set(true)
         latestPreview.set(null)
+        activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
     }
 
@@ -77,8 +79,18 @@ internal class OwnerOfflineDictation private constructor() {
                         val recorder = AndroidDictationPcmSource.open(app, permitted) ?: return@execute
                         source = recorder
                         if (!permitted()) return@execute
+                        val review = WhisperReviewStore.current.begin(permitted)
+                        run.activeReview.set(review)
+                        if (!permitted()) return@execute
+                        // Owner opt-in selects one lexical-probe decode, never a second live decode.
+                        // Continuous capture is not quiescent: do not retain retry PCM or invoke retry here.
+                        val canary = review?.let {
+                            DeferredReviewCanary(true, permitted, retryThreshold = .55,
+                                review = it, retainRetryPcm = false)
+                        }
                         val graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
-                            BoundedOfflineUtterance(availableDetector, decoder::decodeReviewOnly))
+                            BoundedOfflineUtterance(availableDetector, decoder::decodeReviewOnly,
+                                decoder::probeLexicalReview), canary)
                         pipeline = graph
                         source = null
                         var notified = false
