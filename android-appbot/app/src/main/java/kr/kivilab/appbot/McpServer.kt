@@ -534,8 +534,8 @@ class McpServer : Service() {
 
     private val sessionIds = McpSessionIds()
 
-    internal fun acceptsGatewayReceipt(frame: JSONObject): Boolean =
-        GateReceipts.ownsSession(sessionIds, frame)
+    internal fun gatewayReceiptRejection(frame: JSONObject): String? =
+        GateReceipts.sessionRejection(sessionIds, frame)
     private val localAi = LocalAiTools(sessionIds::isLocal, { DeviceBridgeKeys.id(applicationContext).takeLast(8) }).also { t -> AppChat.tools = t; t.onIncoming = { id, name, text -> if (!MainActivity.topResumed) AiReplyNotification.post(applicationContext, id, name, text) } }
 
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {

@@ -54,6 +54,14 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         return true
     }
 
+    /** Why [recordRead] refused this read, as a fixed category word (only meaningful after it returned false). */
+    fun readRejection(id: String, hash: String?, version: String?): String {
+        val r = required ?: return "bad_frame" // without a list any well-formed id is kept, so only the id can be at fault
+        val want = r.skills[id] ?: return "skill_not_required"
+        return if (!version.isNullOrEmpty() && version != r.version) "version_mismatch"
+            else if (!hash.isNullOrEmpty() && hash != want) "hash_mismatch" else "bad_frame"
+    }
+
     /** A skill search of [words] words answered by the gateway counts as the intent statement, as when the phone answers it. */
     fun recordSearch(session: String, words: Int): Boolean {
         if (words < MIN_SEARCH_WORDS) return false
