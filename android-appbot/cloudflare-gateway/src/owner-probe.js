@@ -188,7 +188,13 @@ export async function handleOwnerProbe(request, env, url, bridgeConfigured) {
         stage = "a11y_find";
         if (!tools?.tools?.some(t=>t.name==="a11y_find")) throw Error("Tool unavailable");
         const found = await call("tools/call",{name:"a11y_find",arguments:{query:"__wkappbot_owner_probe_no_match__"}});
-        return Response.json({ok:!!found?.content && !found.isError,tools_list:true,a11y_find:!!found?.content && !found.isError},{headers:{"Cache-Control":"no-store"}});
+        const answered = !!found?.content && !found.isError;
+        // The probe sends no MCP session and reads no skills, so the phone's on-load/skills lock refuses the tool. That still proves the relay
+        // reaches the phone: a WARN, never a receipt or an exemption. Only the lock's own category leaves the Worker, never the text.
+        const lock = found?.isError ? /^REFUSED\[(no-session|skills|on-load|intent)-lock\]:/.exec(found.content?.find(c=>c.type==="text")?.text || "")?.[1] : undefined;
+        const body = lock ? {ok:false,warn:"tool_locked",tools_list:true,a11y_find:false,refusal:lock}
+          : {ok:answered,tools_list:true,a11y_find:answered,refusal:answered ? "none" : "other"};
+        return Response.json(body,{headers:{"Cache-Control":"no-store"}});
       }
       // Only stale sessions were found (the phone refused their refresh with 400): a WARN the deploy workflow prints loudly, never a pass.
       if (report.stale > 0) return Response.json({ok:false,warn:"managed_session_stale",stage:"refresh",stale:report.stale},{headers:{"Cache-Control":"no-store"}});

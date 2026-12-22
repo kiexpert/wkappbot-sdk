@@ -44,7 +44,7 @@ jobs:
           # The suite may grow, but all checks (at least the nine strict-baseline cases) must pass.
           awk '/^GATEWAY REQUIRED RESULT/ { seen++; split($4, count, "/"); ok = ($0 ~ /^GATEWAY REQUIRED RESULT [1-9][0-9]*\/[1-9][0-9]*$/ && count[1] == count[2] && count[1] >= 9) } END { exit !(seen == 1 && ok) }' required.log
           node --experimental-default-type=module android-appbot/cloudflare-gateway/test/owner-probe-test.mjs | tee owner-probe.log
-          grep -q "^GATEWAY OWNER-PROBE RESULT 9/9" owner-probe.log
+          grep -q "^GATEWAY OWNER-PROBE RESULT 11/11" owner-probe.log
       - name: Resolve account if missing
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID == ''
         run: |
@@ -221,7 +221,13 @@ jobs:
               # The Worker answers a bounded {ok,stage,error}: print it so a red run names the failing step (never a token or a screen)
               print("owner_probe_http=%d body=%s" % (e.code, e.read(400).decode("utf-8","replace")))
               raise
-          if data.get("warn") == "managed_session_stale":
+          # Booleans and a bounded refusal category only: never the tool text, a token or a screen.
+          print("owner_probe ok=%s tools_list=%s a11y_find=%s refusal=%s" % tuple(str(data.get(k))[:20] for k in ("ok", "tools_list", "a11y_find", "refusal")))
+          if data.get("warn") == "tool_locked" and data.get("tools_list"):
+              msg = "relay reached the phone, tool locked (" + str(data.get("refusal"))[:20] + "): a11y_find did not run"
+              print("::warning title=Owner probe tool locked::" + msg)
+              print("owner_mcp_relay=WARN " + msg)
+          elif data.get("warn") == "managed_session_stale":
               # The phone refused the managed session's refresh with HTTP 400 (stale or revoked refresh token): loud WARN, and the post-deploy steps still run.
               msg = "managed session stale: re-pair on the phone (the phone refused the managed session refresh with HTTP 400)"
               print("::warning title=Managed session stale::" + msg)
