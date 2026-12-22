@@ -63,6 +63,7 @@ jobs:
                 }
                 $by = ($names | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ", "
                 $rows += "SPAWN | $ev | $($names.Count) | $ms ms | rc $($p.ExitCode) | $by | $cmd"
+                if ($p.ExitCode -ne 0) { $rows += "SPAWN-ERR | $ev | " + ((Get-Content "$env:RUNNER_TEMP\e.txt" -TotalCount 3) -join " / ") }
               }
             }
           }
