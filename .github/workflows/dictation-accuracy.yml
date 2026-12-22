@@ -1,0 +1,58 @@
+name: dictation accuracy (HiKE public test set)
+on:
+  push:
+    branches: [claude/dictation-bench-1222]
+    paths: ['.github/workflows/dictation-accuracy.yml', 'android-appbot/scripts/dictation-bench/accuracy.py', 'android-appbot/scripts/dictation-bench/batch.cpp']
+permissions:
+  contents: read
+jobs:
+  accuracy:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y --no-install-recommends ffmpeg clang cmake >/dev/null
+      - name: Build, decode every clip with both models, score
+        run: |
+          set -euo pipefail
+          here="$GITHUB_WORKSPACE/android-appbot/scripts/dictation-bench"; w="$RUNNER_TEMP/acc"; mkdir -p "$w/clips" "$w/source"; cd "$w"
+          curl -fsSL https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o source.tgz
+          echo "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445  source.tgz" | sha256sum -c -
+          tar xzf source.tgz --strip-components=1 -C source
+          rev=fb5ed9369c26eaf08392504d8446da431e0fffb9
+          curl -fsSL "https://huggingface.co/ggerganov/whisper.cpp/resolve/$rev/ggml-small-q5_1.bin" -o small.bin
+          curl -fsSL "https://huggingface.co/ggerganov/whisper.cpp/resolve/$rev/ggml-base-q5_1.bin" -o base.bin
+          echo "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb  small.bin" | sha256sum -c -
+          sha256sum base.bin
+          # HiKE (thetaone-ai/HiKE, Apache-2.0), pinned revision
+          curl -fsSL "https://huggingface.co/datasets/thetaone-ai/HiKE/resolve/255609b24005e1fcce3f8b3a452260aaf2872cc9/data/test-00000-of-00001.parquet" -o hike.parquet
+          python3 -m venv py && py/bin/pip install -q pyarrow==17.0.0
+          py/bin/python "$here/accuracy.py" prepare hike.parquet "$w/clips"
+          cat > CMakeLists.txt <<'C'
+          cmake_minimum_required(VERSION 3.22)
+          project(batch LANGUAGES C CXX)
+          set(CMAKE_CXX_STANDARD 17)
+          set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+          set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+          set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+          set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+          set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+          set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+          add_subdirectory(source upstream EXCLUDE_FROM_ALL)
+          add_executable(batch "${WK_BATCH}")
+          target_link_libraries(batch PRIVATE whisper)
+          C
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DWK_BATCH="$here/batch.cpp" >/dev/null
+          cmake --build build -j 4 --target batch >/dev/null
+          ./build/batch small.bin clips/list.txt > small.tsv
+          ./build/batch base.bin clips/list.txt > base.tsv
+          py/bin/python "$here/accuracy.py" score "$w/clips" small-q5_1=small.tsv base-q5_1=base.tsv
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dictation-accuracy-outputs
+          path: |
+            ${{ runner.temp }}/acc/small.tsv
+            ${{ runner.temp }}/acc/base.tsv
+          if-no-files-found: ignore
