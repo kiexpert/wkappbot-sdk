@@ -195,3 +195,5 @@
 1.1.12
 # 1.1.13: kih main 968d62f803bf47534cc48a230955916acc50e2da (approval line from scripts/npm-approve-line.sh)
 1.1.13
+# 1.1.14: kih main 3803b8a4a0698a2fa64c8e30fb50cf5b7c6edf5e (approval line from scripts/npm-approve-line.sh)
+1.1.14
