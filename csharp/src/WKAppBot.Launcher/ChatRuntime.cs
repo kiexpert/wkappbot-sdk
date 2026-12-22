@@ -126,7 +126,7 @@ internal static class ChatHandoffStore
     {
         get
         {
-            var exeDir = Path.GetDirectoryName(Environment.ProcessPath ?? Environment.CurrentDirectory) ?? ".";
+            var exeDir = Path.GetDirectoryName(ExeLocation.Path ?? Environment.CurrentDirectory) ?? ".";
             return Path.Combine(exeDir, "wkappbot.hq", "runtime");
         }
     }
@@ -206,7 +206,7 @@ internal static class ChatHotSwapStore
     {
         get
         {
-            var exeDir = Path.GetDirectoryName(Environment.ProcessPath ?? Environment.CurrentDirectory) ?? ".";
+            var exeDir = Path.GetDirectoryName(ExeLocation.Path ?? Environment.CurrentDirectory) ?? ".";
             return Path.Combine(exeDir, "wkappbot.hq", "runtime");
         }
     }
@@ -428,7 +428,7 @@ partial class Program
         try
         {
             // 1. Adjacent to wkappbot.exe (typical when a wrapper .cmd ships with us).
-            var exeDir = Path.GetDirectoryName(Environment.ProcessPath ?? Environment.CurrentDirectory);
+            var exeDir = Path.GetDirectoryName(ExeLocation.Path ?? Environment.CurrentDirectory);
             if (!string.IsNullOrWhiteSpace(exeDir))
             {
                 var adjacent = Path.Combine(exeDir, linkName);
@@ -480,7 +480,7 @@ partial class Program
                 return 1;
             }
 
-            var exeDir = Path.GetDirectoryName(Environment.ProcessPath ?? Environment.CurrentDirectory) ?? ".";
+            var exeDir = Path.GetDirectoryName(ExeLocation.Path ?? Environment.CurrentDirectory) ?? ".";
             var linkPath = Path.Combine(exeDir, linkName);
             if (!File.Exists(linkPath))
             {

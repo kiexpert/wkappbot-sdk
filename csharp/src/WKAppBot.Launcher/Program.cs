@@ -101,7 +101,7 @@ partial class Program
 
         try
         {
-            var exeDir = Path.GetDirectoryName(Environment.ProcessPath ?? "") ?? ".";
+            var exeDir = Path.GetDirectoryName(ExeLocation.Path ?? "") ?? ".";
             var hqDir = Path.Combine(exeDir, "wkappbot.hq");
             Directory.CreateDirectory(hqDir);
             var jsonlPath = Path.Combine(hqDir, "suggestions.jsonl");
@@ -119,6 +119,11 @@ partial class Program
     [STAThread]
     static int Main(string[] args)
     {
+        // Installed (npm) copy rules, before anything else runs or leaves the machine.
+        if (ApplyInstalledCopyRules(args) is int refused) return refused;
+        // --version starts no other process: the number is read from the core file itself.
+        if (args.Length == 1 && args[0] == "--version" && TryPrintCoreVersion()) return 0;
+
         // backward-compat local alias so existing prof("...") calls in Main still work
         Action<string> prof = Prof;
 
@@ -261,7 +266,7 @@ partial class Program
                 consoleName = cls.ToString();
             }
             var cwd = Environment.CurrentDirectory;
-            var exePath = Environment.ProcessPath ?? "";
+            var exePath = ExeLocation.Path ?? "";
             var sid = System.Diagnostics.Process.GetCurrentProcess().SessionId;
             // Caller window: parent process's main window (VS Code, Terminal, etc.)
             // Launcher's own window: walk process chain to find first valid MainWindowHandle
@@ -349,22 +354,7 @@ partial class Program
         var argv0 = Environment.GetCommandLineArgs().FirstOrDefault() ?? "";
         var exeBase = Path.GetFileNameWithoutExtension(argv0).ToLowerInvariant();
         prof($"exeBase={exeBase}");
-        var implicitCmd = BusyboxAliases
-            .Where(x => exeBase == x.name || exeBase.Contains(x.name))
-            .Select(x => x.cmd)
-            .FirstOrDefault();
-        if (implicitCmd != null)
-        {
-            // grap/grep: pass alias name to Core (not "logcat") -- Core handles arg-order translation + help.
-            // This allows Core's help fast path to show grap-specific help for "grap" with no args.
-            // wkedit: prepend "file" + "edit" (two args, not one)
-            var prependCmd = (exeBase == "grap" || exeBase == "grep") ? exeBase : implicitCmd;
-            if (exeBase == "wkedit")
-                args = new[] { "file", "edit" }.Concat(args).ToArray();
-            else if (args.Length == 0 || args[0].ToLowerInvariant() != prependCmd)
-                args = new[] { prependCmd }.Concat(args).ToArray();
-            prof($"busybox-prepend={prependCmd}");
-        }
+        args = ApplyBusybox(exeBase, args);
 
         // Live-swap: if the user invoked us via a stale alias (hardlink
         // pointing at an older wkappbot.exe inode), respawn the CURRENT
@@ -373,7 +363,7 @@ partial class Program
         // manually recreate symlinks. One-way: the canonical wkappbot.exe
         // never self-swaps, so no loops.
         {
-            var myPath = Environment.ProcessPath;
+            var myPath = Environment.ProcessPath; // the name we were started by, for stale-alias healing
             if (exeBase != "wkappbot" && !string.IsNullOrEmpty(myPath))
                 MaybeLiveSwap(args, myPath);
         }
@@ -424,20 +414,13 @@ partial class Program
         // File format: one arg per line, empty lines ignored. No quoting needed.
         // Usage: printf '%s\n' a11y type "hello" > /tmp/a.txt && wkappbot --args-file /tmp/a.txt
         {
-            var argsFileIdx = Array.FindIndex(args, a => a == "--args-file");
-            if (argsFileIdx >= 0 && argsFileIdx + 1 < args.Length)
+            var before = args.Length;
+            if (!TryExpandArgsFile(ref args, out var missingArgsFile))
             {
-                var argsFilePath = args[argsFileIdx + 1];
-                if (!File.Exists(argsFilePath))
-                {
-                    Console.Error.WriteLine($"[LAUNCHER] --args-file: not found: {argsFilePath}");
-                    return 1;
-                }
-                var fileArgs = File.ReadAllLines(argsFilePath, Encoding.UTF8)
-                    .Where(l => l.Length > 0).ToArray();
-                args = args[..argsFileIdx].Concat(fileArgs).Concat(args[(argsFileIdx + 2)..]).ToArray();
-                prof($"--args-file: {fileArgs.Length} args loaded");
+                Console.Error.WriteLine($"[LAUNCHER] --args-file: not found: {missingArgsFile}");
+                return 1;
             }
+            if (args.Length != before) prof($"--args-file: {args.Length} args after expansion");
         }
 
         // Auto-create missing busybox symlinks (runs only when argv0 == wkappbot)
@@ -597,6 +580,9 @@ partial class Program
 
         var cmd = forwardArgs[0].ToLowerInvariant();
         prof($"cmd={cmd}");
+        // Belt for the check at the top of Main: whatever the parsing above arrived at is what would run.
+        if (ExeLocation.IsInstalledCopy && RefusedCommand(SkipLeadingLauncherFlags(forwardArgs)) is string blocked)
+            return Refuse(blocked, _originalStderr ?? Console.Error);
         var relayArgs = forwardArgs;
         var isChatCmd = string.Equals(cmd, "chat", StringComparison.OrdinalIgnoreCase);
 
@@ -781,7 +767,7 @@ partial class Program
             bool isFollowMode = forwardArgs.Any(a => a is "-f" or "--follow");
             if (!isFollowMode)
             {
-                var _dir2 = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+                var _dir2 = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
                 var _core2 = ResolveCoreExe();
                 var _relayBase = Directory.Exists(@"C:\Temp") ? @"C:\Temp" : Path.GetTempPath();
                 var _relayFile = Path.Combine(_relayBase, $"wkappbot-relay-{Environment.ProcessId}.txt");
@@ -1214,7 +1200,7 @@ partial class Program
     /// </summary>
     static int RunGrapDetached(string[] args, int timeoutMs)
     {
-        var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var dir = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
         var core = ResolveCoreExe();
         if (!File.Exists(core))
         {
@@ -1316,7 +1302,7 @@ partial class Program
     static string ResolveCoreExe()
     {
         if (_coreExePath != null) return _coreExePath;
-        var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? ".";
+        var dir = Path.GetDirectoryName(ExeLocation.Path) ?? ".";
         var newExe = Path.Combine(dir, "wkappbot-core.new.exe");
         var curExe = Path.Combine(dir, "wkappbot-core.exe");
         // Only the staged exe on disk (owner 2026-12-15): fill wkappbot-core.exe from it, so the Eye and every later command
