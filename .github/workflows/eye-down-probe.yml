@@ -1,0 +1,29 @@
+name: eye down probe
+on:
+  push:
+    branches: [claude/eye-down-1222]
+    paths: ['.github/workflows/eye-down-probe.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Who keeps the Eye alive
+        run: |
+          base=https://github.com/${{ github.repository }}/releases/latest/download
+          curl -fsSL "$base/wkappbot.exe" -o wkappbot.exe
+          curl -fsSL "$base/wkappbot-core.exe.xz" -o c.xz
+          python -c "import lzma,shutil; shutil.copyfileobj(lzma.open('c.xz'), open('wkappbot-core.exe','wb'))"
+          state() { echo "== $1"; powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name like 'wkappbot%'\" | % { '{0} parent={1} {2}' -f \$_.ProcessId, \$_.ParentProcessId, \$_.CommandLine }; [IO.Directory]::GetFiles('\\\\.\\pipe\\') -match 'wkappbot|WKAppBot'"; }
+          run() { echo "== RUN $*"; WKAPPBOT_PIPE_TRACE=1 timeout 60 ./wkappbot.exe "$@" > o.txt 2>&1; echo "rc=$?"; grep -vE '^\s*$' o.txt | grep -E "PIPE|eye|Eye|EYE|Unknown" | head -8 | cut -c1-200; }
+          state start
+          run eye tick; sleep 3; state after-tick
+          run eye stop; sleep 3; state after-stop
+          run eye shutdown; sleep 3; state after-shutdown
+          run skill list; state after-first-command
+          sleep 3; run skill list; state after-second-command
