@@ -108,8 +108,9 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                 it.getString("corrected") == "conflicting synthetic correction" })
             // Re-read actual prior Git objects; old versions still retain their text after SQLite edits.
             check(blobs(repo, first) == initial)
+            proveStreamingSave(app, repo, second)
             check(app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-            result.putString("stream", "\nPASS: local archive owner confirmation, cancel, real Android JNI Git object reopen, duplicate, history, review-only, privacy\n")
+            result.putString("stream", "\nPASS: local archive owner confirmation, cancel, real Android JNI Git object reopen, duplicate, history, review-only, privacy\nPASS: actual Android WAL snapshot writer progress and streamed >16MiB local Git commit\n")
             finish(Activity.RESULT_OK, result)
         } catch (failure: Throwable) {
             result.putString("stream", "\nFAIL: local archive proof: ${failure.stackTraceToString()}\n")
@@ -171,6 +172,123 @@ class DictationLocalGitInstrumentation : Instrumentation() {
 
     // Measure the actual Compose text-row pitch, not a fixed pixel screenshot.
     // These are the three short synthetic archive rows seeded above, never owner data.
+    /** Real Android SQLite WAL copy and UI-confirmed stream commit beyond the old
+     * 16MiB bound. Only disposable synthetic text, never microphone captures. */
+    private fun proveStreamingSave(app: android.content.Context, repo: File, second: String) {
+        click("기기 내 Git 저장")
+        find("현재 받아쓰기 기록 저장")
+        val text = "b".repeat(3990)
+        val total = 4500
+        PrivateDictationArchive.openExisting(app)!!.use { db ->
+            for (i in 0 until total) check(db.appendFinal("stream-bulk", i.toLong(), 10000L+i, text, false))
+        }
+        val privateRoot = app.noBackupFilesDir.canonicalFile
+        val stage = File(privateRoot, ".dictation-stage-android-proof")
+        check(stage.mkdir())
+        val snapshot = File(stage, "proof.sqlite")
+        val ready = java.util.concurrent.CountDownLatch(1)
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        val error = java.util.concurrent.atomic.AtomicReference<Throwable?>()
+        val times = java.util.Collections.synchronizedList(mutableListOf<Long>())
+        val writer = Thread {
+            try {
+                PrivateDictationArchive.openExisting(app)!!.use { db ->
+                    var n = 0L
+                    while (!stop.get()) {
+                        check(db.appendFinal("stream-concurrent", n, 20000+n, "synthetic writer", false))
+                        times.add(System.nanoTime()); n++; ready.countDown()
+                        SystemClock.sleep(1)
+                    }
+                }
+            } catch (t: Throwable) { error.set(t); ready.countDown() }
+        }
+        writer.start()
+        check(ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
+        val from = System.nanoTime()
+        val to: Long
+        try {
+            check(PrivateDictationArchive.copyForLocalGit(app, snapshot) == PrivateDictationArchive.SnapshotResult.COPIED)
+            to = System.nanoTime()
+        } finally { stop.set(true); writer.join(15_000) }
+        check(!writer.isAlive)
+        error.get()?.let { throw it }
+        val concurrent = times.count { it in from..to }
+        check(concurrent > 0) { "No writer commit while Android WAL snapshot active" }
+        var bulk = 0
+        var seq = 0L
+        PrivateDictationArchive.openLocalGitSnapshot(snapshot)!!.use { db ->
+            db.forEachImmutableSnapshotEntry(null) { row ->
+                when (row.session()) {
+                    "stream-bulk" -> { check(row.sequence() == bulk.toLong() && row.original() == text); bulk++ }
+                    "stream-concurrent" -> { check(row.sequence() == seq); seq++ }
+                }
+            }
+        }
+        check(bulk == total && seq >= 1 && seq <= times.size)
+        check(stage.deleteRecursively())
+        // While the same owner confirmation stayed open, live timeline refresh
+        // followed thousands of newly appended rows. No new dialog/tap and no
+        // commit are allowed until the original explicit Save action.
+        check(head(repo) == second) { "Live refresh must not confirm or save by itself" }
+        find("현재 받아쓰기 기록 저장")
+        click("저장")
+        val deadline = SystemClock.uptimeMillis() + 90_000
+        var third = head(repo)
+        while (third == second && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(200); third = head(repo)
+        }
+        check(third != second) { "Full streamed snapshot did not create a Git commit" }
+        check(commitText(repo, third).lineSequence().any { it == "parent $second" })
+        val tree = commitText(repo, third).lineSequence().first { it.startsWith("tree ") }.substringAfter("tree ")
+        val data = body(repo, tree, "tree")
+        var p = 0
+        var transcriptOid: String? = null
+        while (p < data.size) {
+            val start = p
+            while (p < data.size && data[p] != 0.toByte()) p++
+            check(p + 21 <= data.size)
+            val name = String(data, start, p-start, Charsets.UTF_8).removePrefix("100644 ")
+            if (name == "transcript.jsonl") transcriptOid = textOid(data.copyOfRange(p+1,p+21))
+            p+=21
+        }
+        val oid = checkNotNull(transcriptOid)
+        var bytes = 0L; var lines = 0L
+        val digest = MessageDigest.getInstance("SHA-1")
+        InflaterInputStream(File(repo, "objects/${oid.take(2)}/${oid.drop(2)}").inputStream()).use { stream ->
+            val header = java.io.ByteArrayOutputStream()
+            while (true) { val c = stream.read(); check(c >= 0); digest.update(c.toByte()); if (c == 0) break; header.write(c); check(header.size() <= 64) }
+            val expected = header.toString("UTF-8").removePrefix("blob ").toLong()
+            var bulkSeen = 0L
+            var writerSeen = 0L
+            java.security.DigestInputStream(stream, digest).bufferedReader(Charsets.UTF_8).useLines { records ->
+                records.forEach { line ->
+                    val row = JSONObject(line)
+                    when (row.getString("session")) {
+                        "stream-bulk" -> {
+                            check(row.getLong("sequence") == bulkSeen && row.getString("original") == text)
+                            bulkSeen++
+                        }
+                        "stream-concurrent" -> {
+                            check(row.getLong("sequence") == writerSeen && row.getString("original") == "synthetic writer")
+                            writerSeen++
+                        }
+                    }
+                    bytes += line.toByteArray(Charsets.UTF_8).size + 1L
+                    lines++
+                }
+            }
+            check(bulkSeen == total.toLong() && writerSeen == times.size.toLong())
+            check(bytes == expected && bytes > 16L*1024*1024)
+        }
+        check(textOid(digest.digest()) == oid)
+        check(lines == total.toLong() + times.size + 3)
+        val cleanupDeadline = SystemClock.uptimeMillis() + 10_000
+        while (app.noBackupFilesDir.listFiles()?.any { it.name.startsWith(".dictation-stage-") } == true &&
+            SystemClock.uptimeMillis() < cleanupDeadline) SystemClock.sleep(100)
+        check(app.noBackupFilesDir.listFiles()?.none { it.name.startsWith(".dictation-stage-") } == true)
+        android.util.Log.i("DictationLocalGitProof", "PASS actual Android WAL writer concurrent and streamed archive bytes=$bytes")
+    }
+
     private fun proveCompactRows() {
         val until = SystemClock.uptimeMillis() + 15_000
         val density = targetContext.resources.displayMetrics.density

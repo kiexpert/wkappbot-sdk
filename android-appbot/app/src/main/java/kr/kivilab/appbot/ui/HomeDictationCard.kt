@@ -69,9 +69,13 @@ internal fun DictationRecordsScreen(visible: Boolean, draft: AiNotificationDraft
         )
     }) { padding ->
         if (visible) {
-            PrivateDictationTimeline(draft, Modifier.fillMaxSize().padding(padding).padding(horizontal = 8.dp, vertical = 4.dp), followTranscript = true) {
-                DictationCanaryControls(compact = true)
+            // Git confirmation and in-flight save state must survive LazyColumn
+            // recycling when new dictation rows arrive and the timeline follows its tail.
+            Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 8.dp, vertical = 4.dp)) {
                 DictationLocalGitControls()
+                PrivateDictationTimeline(draft, Modifier.weight(1f).fillMaxWidth(), followTranscript = true) {
+                    DictationCanaryControls(compact = true)
+                }
             }
         } else if (BuildConfig.OFFLINE_DICTATION) {
             // Hiding transcript text must never remove the owner's Stop control.

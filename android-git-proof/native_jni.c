@@ -45,25 +45,20 @@ done:
 /* Separate app-local archive entry point; deliberately not an OwnerGitWorkspace operation. */
 #include "dictation_local_archive.h"
 JNIEXPORT jstring JNICALL
-Java_kr_kivilab_appbot_ui_DictationLocalGit_nativeArchive(JNIEnv *env, jobject self,
-                                                         jstring path, jbyteArray text, jbyteArray review)
+Java_kr_kivilab_appbot_ui_DictationLocalGit_nativeArchiveFiles(JNIEnv *env, jobject self,
+                                                             jstring path, jstring text, jstring review)
 {
     (void)self;
     if (!path || !text || !review) return NULL;
-    jsize n = (*env)->GetArrayLength(env, text), m = (*env)->GetArrayLength(env, review);
-    if (n < 0 || m < 0 || (size_t)n > WK_DICTATION_ARCHIVE_LIMIT ||
-        (size_t)m > WK_DICTATION_ARCHIVE_LIMIT) return NULL;
     const char *dir = (*env)->GetStringUTFChars(env, path, NULL);
-    unsigned char *a = malloc((size_t)n + 1), *b = malloc((size_t)m + 1);
+    const char *a = dir ? (*env)->GetStringUTFChars(env, text, NULL) : NULL;
+    const char *b = a ? (*env)->GetStringUTFChars(env, review, NULL) : NULL;
     char oid[41] = {0};
     int rc = WK_DICTATION_ARCHIVE_REFUSED;
-    if (dir && a && b) {
-        (*env)->GetByteArrayRegion(env, text, 0, n, (jbyte *)a);
-        (*env)->GetByteArrayRegion(env, review, 0, m, (jbyte *)b);
-        if (!(*env)->ExceptionCheck(env)) rc = wk_dictation_archive(dir, a, (size_t)n, b, (size_t)m, oid);
-    }
+    if (dir && a && b && !(*env)->ExceptionCheck(env)) rc = wk_dictation_archive_files(dir,a,b,oid);
+    if (b) (*env)->ReleaseStringUTFChars(env, review, b);
+    if (a) (*env)->ReleaseStringUTFChars(env, text, a);
     if (dir) (*env)->ReleaseStringUTFChars(env, path, dir);
-    free(a); free(b);
     if ((*env)->ExceptionCheck(env)) return NULL;
     char result[48];
     snprintf(result, sizeof(result), "%d:%s", rc, oid);

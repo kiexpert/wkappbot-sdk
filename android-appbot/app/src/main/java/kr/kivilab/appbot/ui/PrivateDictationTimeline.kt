@@ -2,10 +2,12 @@ package kr.kivilab.appbot.ui
 
 import android.database.sqlite.SQLiteException
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -54,6 +56,11 @@ private data class TimelineItem(
     val entry: PrivateDictationArchive.Entry? = null,
 )
 
+private data class HistoryRequest(
+    val anchor: PrivateDictationArchive.HistoryCursor? = null,
+    val older: Boolean = true,
+) { val latest get() = anchor == null }
+
 @Composable
 internal fun PrivateDictationTimeline(
     draft: AiNotificationDraft,
@@ -74,35 +81,79 @@ internal fun PrivateDictationTimeline(
             delay(100)
         }
     }
-    val liveRows = DictationLiveRows.project(listOfNotNull(
+    val allLiveRows = DictationLiveRows.project(listOfNotNull(
         (preview ?: workerPreview)?.let { DictationLiveRows.Row(null, it) },
     ))
     var entries by remember { mutableStateOf(emptyList<PrivateDictationArchive.Entry>()) }
+    var request by remember { mutableStateOf(HistoryRequest()) }
+    var loadedRequest by remember { mutableStateOf<HistoryRequest?>(null) }
+    var page by remember { mutableStateOf<PrivateDictationArchive.HistoryPage?>(null) }
+    val latest = compact || request.latest
+    val liveRows = if (latest) allLiveRows else emptyList()
     var archiveUnavailable by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<PrivateDictationArchive.Entry?>(null) }
     var refreshEpoch by remember { mutableStateOf(0L) }
     // Screen-scoped refresh; it never creates a transcript database.
-    LaunchedEffect(context) {
+    LaunchedEffect(context, compact, request, refreshEpoch) {
+        val target = request
+        val epoch = refreshEpoch
         while (true) {
-            val epoch = refreshEpoch
             val update = withContext(Dispatchers.IO) {
                 try {
-                    PrivateDictationArchive.openExisting(context)?.use { it.recent(if (compact) 9 else 150) } ?: emptyList()
+                    PrivateDictationArchive.openExisting(context)?.use { db ->
+                        if (compact) PrivateDictationArchive.HistoryPage(db.recent(9), false, false)
+                        else db.historyPage(target.anchor, target.older)
+                    } ?: PrivateDictationArchive.HistoryPage(emptyList(),false,false)
                 } catch (_: SQLiteException) { null }
             }
-            if (epoch == refreshEpoch) {
+            if (target == request && epoch == refreshEpoch) {
                 archiveUnavailable = update == null
-                entries = update.orEmpty()
+                // On query failure, don't retain potentially stale private text.
+                page = update
+                entries = update?.entries().orEmpty()
+                loadedRequest = target
             }
             delay(1000)
         }
     }
     val notice = draft.result
     val rows = DictationFeedOrder.rows(buildList {
-        if (notice != null) add(TimelineItem("notice", draft.submittedAt))
-        entries.forEach { e -> add(TimelineItem("s:${e.session().length}:${e.session()}:${e.sequence()}", e.spokenAt(), e)) }
+        if (latest && notice != null) add(TimelineItem("notice", draft.submittedAt))
+        // An in-flight cursor change never renders the outgoing page as the incoming one.
+        if (loadedRequest == request) entries.forEach { e ->
+            add(TimelineItem("s:${e.session().length}:${e.session()}:${e.sequence()}", e.spokenAt(), e))
+        }
     }, compact) { item ->
         DictationFeedRowKey(item.id, item.at, item.entry?.session(), item.entry?.sequence())
+    }
+    val pageControls: @Composable () -> Unit = {
+        if (!compact) {
+            val ready = loadedRequest == request && !archiveUnavailable
+            val current = page
+            if (!latest || current?.hasOlder() == true || current?.hasNewer() == true) {
+                Column(Modifier.fillMaxWidth().testTag("dictation_history_navigation")) {
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(enabled = ready && current?.hasOlder() == true, onClick = {
+                            current?.entries()?.lastOrNull()?.let {
+                                request = HistoryRequest(PrivateDictationArchive.HistoryCursor.from(it), true)
+                            }
+                        }, modifier = Modifier.testTag("dictation_history_older")) { Text("이전 기록") }
+                        if (!latest) {
+                            TextButton(enabled = ready && current?.hasNewer() == true, onClick = {
+                                current?.entries()?.firstOrNull()?.let {
+                                    request = HistoryRequest(PrivateDictationArchive.HistoryCursor.from(it), false)
+                                }
+                            }, modifier = Modifier.testTag("dictation_history_newer")) { Text("다음 기록") }
+                            TextButton(onClick = { request = HistoryRequest() },
+                                modifier = Modifier.testTag("dictation_history_latest")) { Text("최신 기록") }
+                        }
+                    }
+                    if (!latest && ready && current?.entries()?.isEmpty() == true)
+                        Text("이 페이지의 기록이 없어졌어요. 최신 기록을 선택해 주세요.",
+                            style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
     }
     // Memo-like density: text's intrinsic measured height, not an action-sized
     // box. Font scale and line wrapping still apply; every sentence is a separate
@@ -154,11 +205,14 @@ internal fun PrivateDictationTimeline(
         }
     } else if (!followTranscript) {
         // The shared notification form must retain its existing newest-first order.
-        LazyColumn(modifier.testTag("local_dictation_timeline")) {
-            item(key = "header") { header() }
-            items(liveRows, key = { it.key }) { renderLive(it) }
-            if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
-            items(rows, key = { it.id }) { renderRow(it) }
+        Column(modifier) {
+            pageControls()
+            LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("local_dictation_timeline")) {
+                item(key = "header") { header() }
+                items(liveRows, key = { it.key }) { renderLive(it) }
+                if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
+                items(rows, key = { it.id }) { renderRow(it) }
+            }
         }
     } else {
         val state = rememberLazyListState()
@@ -166,7 +220,7 @@ internal fun PrivateDictationTimeline(
         var programmatic by remember { mutableStateOf(false) }
         val nearDistance = with(LocalDensity.current) { 96.dp.roundToPx() }
         // Only a user scroll changes follow mode: layout growth by itself must not disable it.
-        LaunchedEffect(state, nearDistance) {
+        LaunchedEffect(state, nearDistance, latest) {
             snapshotFlow {
                 val info = state.layoutInfo
                 val last = info.visibleItemsInfo.lastOrNull()
@@ -174,33 +228,43 @@ internal fun PrivateDictationTimeline(
                     last?.let { it.offset + it.size }, info.totalItemsCount, info.viewportEndOffset, nearDistance)
                 Triple(state.isScrollInProgress, near, programmatic)
             }.collect { (scrolling, near, automatic) ->
-                mode = DictationFollowPolicy.observe(mode, scrolling, near, automatic)
+                if (latest) mode = DictationFollowPolicy.observe(mode, scrolling, near, automatic)
             }
         }
         // Archive rows retain their own edit IDs. Only the full timeline is chronological.
         val chronological = rows.asReversed()
         val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size
-        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, mode) {
-            if (mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty())) {
+        LaunchedEffect(loadedRequest) {
+            if (loadedRequest == request) {
+                mode = DictationFollowPolicy.Mode()
+                if (!latest) state.scrollToItem(lastIndex.coerceAtLeast(0))
+            }
+        }
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, mode, latest, loadedRequest) {
+            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty())) {
                 programmatic = true
                 try { state.scrollToItem(lastIndex) }
                 finally { programmatic = false }
             }
         }
-        Box(modifier) {
-            LazyColumn(Modifier.fillMaxSize().testTag("local_dictation_timeline"),
-                state = state) {
-                item(key = "header") { header() }
-                if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
-                items(chronological, key = { it.id }) { renderRow(it) }
-                items(liveRows, key = { it.key }) { renderLive(it) }
-                // Anchor to the true tail, even when the newest multiline row exceeds the viewport.
-                item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
+        // Paging must stay reachable while reading either end of a long page.
+        Column(modifier) {
+            pageControls()
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                LazyColumn(Modifier.fillMaxSize().testTag("local_dictation_timeline"),
+                    state = state) {
+                    item(key = "header") { header() }
+                    if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
+                    items(chronological, key = { it.id }) { renderRow(it) }
+                    items(liveRows, key = { it.key }) { renderLive(it) }
+                    // Anchor to the true tail, even when the newest multiline row exceeds the viewport.
+                    item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
+                }
+                if (latest && !mode.following) TextButton(
+                    onClick = { request = HistoryRequest(); mode = DictationFollowPolicy.Mode() },
+                    modifier = Modifier.align(Alignment.BottomEnd).testTag("dictation_jump_latest"),
+                ) { Text("최신 기록으로") }
             }
-            if (!mode.following) TextButton(
-                onClick = { mode = DictationFollowPolicy.Mode() },
-                modifier = Modifier.align(Alignment.BottomEnd).testTag("dictation_jump_latest"),
-            ) { Text("최신 기록으로") }
         }
     }
     edit?.let { selected ->
@@ -238,12 +302,12 @@ internal fun PrivateDictationTimeline(
                                         val changed = if (approving) {
                                             db.approveReviewed(selected.session(), selected.sequence(), selected.revision(), proposed)
                                         } else db.saveEdit(selected.session(), selected.sequence(), selected.revision(), proposed)
-                                        if (changed) db.recent(if (compact) 9 else 150) else null
+                                        changed
                                     }
                                 } catch (_: SQLiteException) { null }
                             }
                             busy = false
-                            if (saved != null) { refreshEpoch++; entries = saved; edit = null } else failed = true
+                            if (saved == true) { refreshEpoch++; edit = null } else failed = true
                         }
                     }
                 }) {
