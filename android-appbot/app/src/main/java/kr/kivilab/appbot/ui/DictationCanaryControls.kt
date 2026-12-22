@@ -66,7 +66,7 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         if (!compact) {
             Text("오프라인 받아쓰기", style = MaterialTheme.typography.titleMedium)
-            Text("켜면 필요한 모델(약 79MB)을 한 번 받습니다. 이후 앱봇을 열면 받아쓰기가 자동 시작돼요. 녹음은 저장하거나 전송하지 않아요.")
+            Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 받아쓰기가 자동 시작돼요. 녹음은 저장하거나 전송하지 않아요.")
         }
         when (phase) {
             DictationForegroundGate.Phase.ACTIVE -> Text("받아쓰는 중")

@@ -22,8 +22,6 @@ import kotlinx.coroutines.withContext
 
 /** Downloads pinned data files only; no microphone, transcript, device ID or credentials. */
 internal object DictationModelDownload {
-    private val asr = URI("https://huggingface.co/ggerganov/whisper.cpp/resolve/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-tiny.bin")
-    private val vad = URI("https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b/ggml-silero-v6.2.0.bin")
     private val lock = Mutex()
 
     suspend fun prepare(context: Context): Boolean = withContext(Dispatchers.IO) {
@@ -33,8 +31,8 @@ internal object DictationModelDownload {
             try {
                 Files.createDirectories(root)
                 Files.isDirectory(root, NOFOLLOW_LINKS) &&
-                    ensure(root, DictationCanaryModels.asr, asr, check) &&
-                    ensure(root, DictationCanaryModels.vad, vad, check)
+                    ensure(root, DictationCanaryModels.asr, DictationCanaryModels.asrSource, check) &&
+                    ensure(root, DictationCanaryModels.vad, DictationCanaryModels.vadSource, check)
             } catch (_: IOException) { false }
             catch (_: SecurityException) { false }
         }
@@ -54,7 +52,7 @@ internal object DictationModelDownload {
         val partial = Files.createTempFile(root, ".model-", ".part")
         try {
             var url = start
-            val deadline = System.nanoTime() + 180_000_000_000L
+            val deadline = System.nanoTime() + 600_000_000_000L // larger pinned model; still bounded and cancellable
             val bounded = {
                 check()
                 if (System.nanoTime() - deadline >= 0) throw IOException("model download timeout")

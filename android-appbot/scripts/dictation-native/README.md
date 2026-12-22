@@ -36,7 +36,8 @@ capture survives a switch to Notes, old IME buttons can't insert into
 a different input field, and the visible microphone Stop works.
 In the direct AppBot package, select **자동 받아쓰기 켜기** once and grant
 Android’s microphone permission. AppBot then downloads the two data-only
-models from the immutable upstream Whisper and Silero revisions, validates
+models (multilingual Whisper small Q5_1 and Silero VAD v6.2.0, around 191 MB)
+from the immutable upstream revisions, with no model picker or manual import, validates
 their exact length and SHA-256, and stages them in app-private storage.
 No audio or transcripts are sent during this download. Future openings
 start automatically only for that opted-in user, subject to ordinary
@@ -45,7 +46,7 @@ cancels setup as well as active capture; a restart or update does not
 override Stop. Keep the OS permission, microphone indicator and existing
 visible Stop. Weights are not bundled.
 
-Sources: [Whisper weights (MIT)](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-tiny.bin)
+Sources: [Whisper weights (MIT)](https://huggingface.co/ggerganov/whisper.cpp/blob/fb5ed9369c26eaf08392504d8446da431e0fffb9/ggml-small-q5_1.bin)
 and [Silero VAD v6.2.0 (MIT)](https://huggingface.co/ggml-org/whisper-vad/commit/9ffd54a1e1ee413ddf265af9913beaf518d1639b).
 
 The existing signed release job enables this stage only when the owner-approved
