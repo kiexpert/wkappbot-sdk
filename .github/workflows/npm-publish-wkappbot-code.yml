@@ -64,6 +64,7 @@ jobs:
       T1: ${{ secrets.GH_LICENSE_TOKEN }}
       T2: ${{ secrets.WKAPPBOT_PAT }}
       T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
       - name: Find the target repo and a token that can reach it
@@ -291,7 +292,7 @@ jobs:
     needs: [pack, gate]
     if: always() && (needs.gate.result == 'success' || needs.pack.outputs.pages_only == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 80  # run 51053066261: npm accepted but served later; wait up to 60 min for registry availability
     env:
       TARGET_HASH: 23ade98d428c8527
       T1: ${{ secrets.GH_LICENSE_TOKEN }}
@@ -355,8 +356,8 @@ jobs:
             sleep 60
           done
           # The registry can take minutes to serve a fresh version (run 42584249295: still E404 after 2 min), so wait
-          # up to 10 min for it to appear, then verify the install exactly as before (a real failure still fails here).
-          for i in $(seq 1 30); do npm view "$PKG@$VER" version --prefer-online && break; sleep 20; done
+          # up to 60 min for it to appear, then verify the install exactly as before (a real failure still fails here).
+          for i in $(seq 1 180); do npm view "$PKG@$VER" version --prefer-online && break; sleep 20; done
           mkdir -p "$RUNNER_TEMP/iso-reg"
           # The packument is served before the tarball path (run 44929902267: npm view ok at 17:36:01, tarball GET 404 one second later), so retry the install itself.
           ok=0
