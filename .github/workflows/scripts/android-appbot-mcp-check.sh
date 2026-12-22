@@ -2054,11 +2054,20 @@ echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-gran
 # wkappbot_cli verbs the JS core answers (file, suggest, help) and the app-answered app list, on the live grant above
 cli() { mcp_tool wkappbot_cli "$(python3 -c 'import json,sys; print(json.dumps({"args":sys.argv[1:]}))' "$@")"; }
 CLI_HELP="$(cli help)"
-for want in "file list" "suggest <text>" "reflex <words>" "verbs the app answers itself" "app list" "owner Git"; do
+for want in "file list" "suggest <text>" "reflex <words>" "verbs the app answers itself" "app list" "owner Git" "dictation status"; do
   printf '%s' "$CLI_HELP" | grep -qF "$want" || { echo "FAIL: wkappbot_cli help lacks '$want': $CLI_HELP"; exit 1; }
 done
 printf '%s' "$CLI_HELP" | grep -q 'unsupported command' && { echo "FAIL: help was refused: $CLI_HELP"; exit 1; }
 printf '%s' "$CLI_HELP" | grep -q 'exec bash' && { echo "FAIL: help advertises a raw shell (exec bash -c)"; exit 1; }
+# Status commands return only bounded metadata, never transcript or capture actions.
+cli dictation status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status","whisper_review_mode","archive_status","latest_count","review_count","ime_count"} and d["ok"] is True and d["schema"]==1 and all(d[k] is None or 0<=d[k]<=9 for k in ("latest_count","review_count","ime_count")), d'
+cli dictation model-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status"} and d["ok"] is True,d'
+cli dictation review-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","whisper_review_mode"} and d["ok"] is True,d'
+cli dictation archive-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","archive_status","latest_count","review_count","ime_count"} and d["ok"] is True,d'
+cli dictation start | grep -qF 'usage: dictation status'
+cli dictation status extra | grep -qF 'usage: dictation status'
+mcp_tool wkappbot_cli '{"args":["dictation","status"],"background":true}' | grep -qF 'dictation status commands require a foreground call'
+echo "PASS: dictation 4 read-only metadata CLI routes, no control or background"
 cli app list | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["apps"], d'
 cli file write appbot/cli-proof.txt "cli proof" ok >/dev/null
 [ "$(cli file read appbot/cli-proof.txt)" = "cli proof ok" ] || { echo "FAIL: file read did not return what file write wrote"; exit 1; }

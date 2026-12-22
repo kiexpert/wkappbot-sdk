@@ -121,6 +121,11 @@ internal class McpDispatcher(
         }
         if (name == "code_wait" && !args.optBoolean("background", false))
             return result(id, codeWait(args, token, publicBase, verifiedSession))
+        // Status is immediate, and must not be copied into background-task notices.
+        // The normal verified-session and harness gates remain unchanged.
+        if (name == "wkappbot_cli" && args.optBoolean("background", false) &&
+            McpArgs.argvOf(rawArgs).firstOrNull().equals("dictation", ignoreCase = true))
+            return result(id, textResult("dictation status commands require a foreground call", true))
         if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE) {
             val plain = JSONObject(args.toString()).also { it.remove("background") }
             val task = tasks.start(if (name == "code_wait") taskOwners.first() else ownerKey, name, {
