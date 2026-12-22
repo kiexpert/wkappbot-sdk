@@ -1,0 +1,14 @@
+name: dictation decode bench
+on:
+  push:
+    branches: [claude/dictation-bench-1222]
+permissions:
+  contents: read
+jobs:
+  bench:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get install -y --no-install-recommends ffmpeg clang cmake >/dev/null
+      - run: bash android-appbot/scripts/dictation-bench/run.sh "$RUNNER_TEMP/bench"
