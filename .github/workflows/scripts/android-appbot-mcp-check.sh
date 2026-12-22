@@ -1723,6 +1723,13 @@ for i in $(seq 1 15); do
   if grep -q 'packageinstaller.*id/button1\|package="com.android.packageinstaller"\|package="com.google.android.packageinstaller"' mcp_update.xml; then
     FOUND_CONFIRM=1; break
   fi
+  # A tap while the shade still slides open can miss. The notice is one-shot and auto-cancelled, so when it is
+  # still listed the tap did not reach it: tap again. A notice that is gone without a window still fails below.
+  if [ $((i % 4)) -eq 0 ]; then
+    adb shell cmd statusbar expand-notifications
+    sleep 1
+    if tap_if_present "WKAppBot 업데이트하시겠습니까?"; then echo "update notice was still there after $i checks: tapped again"; fi
+  fi
   sleep 1
 done
 [ -n "$FOUND_CONFIRM" ] || {
