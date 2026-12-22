@@ -34,8 +34,7 @@ function Start-Road($exe, [string[]]$argv, [byte[]]$stdin) {
     [void]$psi.Environment.Remove('WKAPPBOT_WORKER')
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $p = [Diagnostics.Process]::Start($psi)
-    if ($stdin) { $p.StandardInput.BaseStream.Write($stdin, 0, $stdin.Length) }
-    $p.StandardInput.Close()
+    try { if ($stdin) { $p.StandardInput.BaseStream.Write($stdin, 0, $stdin.Length) }; $p.StandardInput.Close() } catch { }   # a child that exits early closes the pipe
     $ms = [IO.MemoryStream]::new()
     $copy = $p.StandardOutput.BaseStream.CopyToAsync($ms); $err = $p.StandardError.ReadToEndAsync()
     if (-not $p.WaitForExit(60000)) { $p.Kill($true); return @{ rc = 'timeout'; ms = 60000; out = [byte[]]::new(0); err = ''; id = $p.Id } }
@@ -92,9 +91,12 @@ function Same($label, [string[]]$argv, [byte[]]$stdin) {
     $a = Start-Road $mingw $argv $stdin; $b = Start-Road "$link\wkgit.exe" $argv $stdin
     $ok = $a.rc -eq $b.rc -and [Convert]::ToBase64String($a.out) -ceq [Convert]::ToBase64String($b.out)
     Write-Host ("CHECK {0} {1} git rc={2} bytes={3} / wkgit rc={4} bytes={5}" -f $label, $(if ($ok) { 'PASS' } else { 'FAIL' }), $a.rc, $a.out.Length, $b.rc, $b.out.Length)
+    if (-not $ok) { Write-Host ("CHECK-ERR {0} :: {1}" -f $label, ($b.err -replace '\s+', ' ')) }
 }
+Stop-Ours
 Same 'binary-blob' @('cat-file', 'blob', 'HEAD:blob.bin') $null
 Same 'stdin' @('hash-object', '--stdin') $blob
 Same 'exit-code' @('rev-parse', '--verify', '-q', 'nothing') $null
+Same 'ls-files' @('ls-files', '-s') $null
 Same 'args' @('log', '-1', '--format=%s "q" %an%x00', '--', 'a.txt') $null
 Stop-Ours
