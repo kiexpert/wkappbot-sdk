@@ -203,3 +203,5 @@
 1.1.16
 # 1.1.17: kih main 04c11bf009354bd84957a2bb916bc3724a9fab1a (QA run 51153369325, every harness leg green on Windows and macOS; the red leg, portal-selftest on macOS, runs no harness code)
 1.1.17
+# 1.1.18: kih main 0c0ed6faf0fb78d0a0eebcc37fa62a4c93f088ff (QA run 51173729266, 32/32 jobs green on Windows and macOS)
+1.1.18
