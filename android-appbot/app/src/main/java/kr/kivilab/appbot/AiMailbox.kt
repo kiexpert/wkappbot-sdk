@@ -66,10 +66,10 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
     }
 
     /** Pending messages of a registered session, handed over with its next tool result (no lease change). Acknowledge with ai_ack. */
-    @Synchronized fun collect(token: String, session: String): List<Note> {
+    @Synchronized fun collect(token: String, session: String, alsoSession: String? = null): List<Note> {
         purge(clock())
         if (seats[seatKey(token, session)] == null) return emptyList()
-        return entries.values.filter { it.isFor(token, session) && !it.delivered }.map {
+        return entries.values.filter { it.isForSeat(token, session, alsoSession) && !it.delivered }.map {
             if (!it.fetched) fetchedCount++
             it.fetched = true
             it.note
@@ -204,9 +204,9 @@ internal class AiMailbox(private val clock: () -> Long = { System.nanoTime() / 1
         seats.values.forEach { it.receiveUntil = Long.MIN_VALUE }
     }
 
-    @Synchronized fun pending(token: String, session: String? = null): Int {
+    @Synchronized fun pending(token: String, session: String? = null, alsoSession: String? = null): Int {
         purge(clock())
-        return entries.values.count { it.isFor(token, session) && !it.delivered }
+        return entries.values.count { it.isForSeat(token, session, alsoSession) && !it.delivered }
     }
 
     @Synchronized fun ack(token: String, id: String, session: String? = null, alsoSession: String? = null): Result {

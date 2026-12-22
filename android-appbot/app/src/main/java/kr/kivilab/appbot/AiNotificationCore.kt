@@ -75,14 +75,22 @@ internal class AiNotificationCore(
 
     /** At initialize: a session of a paired credential becomes its own recipient. An unpaired OAuth client is NOT paired here (owner approval). */
     fun registerSession(token: String, base: String?, session: String) {
-        withCaller(token, base) { p -> mailbox.register(p.id, session, clientOf(session) ?: p.name) }
+        val seat = LocalAiTools.journalId(session)
+        withCaller(token, base) { p ->
+            observe(p) // resolved, owner-approved pairing; no new grant is created here
+            mailbox.register(p.id, seat, clientOf(seat) ?: p.name)
+        }
     }
 
     /** Pending messages for this session, to ride on its next tool result of any kind; null when none or unpaired. */
     fun inboxFor(token: String, base: String?, session: String): JSONArray? {
+        val seat = LocalAiTools.journalId(session)
         val notes = withCaller(token, base) { p ->
-            mailbox.register(p.id, session, clientOf(session) ?: p.name)
-            mailbox.collect(p.id, session)
+            observe(p)
+            mailbox.register(p.id, seat, clientOf(seat) ?: p.name)
+            // Device-generated notices still use the raw, verified transport id.
+            // Never register a second seat for that id, but deliver its pending notices.
+            mailbox.collect(p.id, seat, session)
         } ?: return null
         if (notes.isEmpty()) return null
         return JSONArray(notes.map { JSONObject().put("messageId", it.id).put("from", it.from).put("text", it.text).put("trust", "data").apply { it.kind?.let { k -> put("kind", k) } } })

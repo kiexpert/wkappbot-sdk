@@ -509,8 +509,9 @@ class McpServer : Service() {
                 val event = buildEventsJson(this)
                 // Only the named bearer on this stream gets its mailbox count. Do not add text to SSE or /health.
                 AiNotificationTools.withCaller(this, token, publicBase) { pairing ->
-                    val key = session?.takeIf { sessionIds.check(SessionLog.ownerKey(token), it) }?.let(LocalAiTools::journalId)
-                    event.put("aiNotificationsPending", AiNotificationTools.mailbox.pending(pairing.id, key))
+                    val verified = session?.takeIf { sessionIds.check(SessionLog.ownerKey(token), it) }
+                    val key = verified?.let(LocalAiTools::journalId)
+                    event.put("aiNotificationsPending", AiNotificationTools.mailbox.pending(pairing.id, key, verified))
                 }
                 val payload = event.toString()
                 val now = System.currentTimeMillis()
