@@ -22,6 +22,7 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import android.content.pm.ServiceInfo
 import android.content.pm.PackageManager
+import kr.kivilab.appbot.ui.DictationAutoStartup
 import kr.kivilab.appbot.ui.DictationCanaryModels
 import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.OwnerOfflineDictation
@@ -147,6 +148,7 @@ class McpServer : Service() {
             // Stop is the in-app kill switch (Home > Advanced > MCP server switch); the notification no longer carries it.
             // Prevent a later package replacement or sticky restart from reconnecting.
             DeviceBridge.setOwnerEnabled(this, false)
+            if (BuildConfig.OFFLINE_DICTATION) DictationAutoStartup.setEnabled(this, false)
             AiLifecycleHost.stopping(this, "exit")
             stopSelf()
             return START_NOT_STICKY
@@ -189,7 +191,7 @@ class McpServer : Service() {
     @Volatile private var dictationNoticeVisible = false
     internal val dictationCanaryPhase get() = dictationGate.phase
 
-    /** Called only by the experimental in-app owner button, never an intent or MCP tool. */
+    /** Called only from the visible, opted-in owner UI, never an intent or MCP tool. */
     internal fun startDictationCanary(activity: ComponentActivity): Boolean {
         if (!offlineDictationEngineAvailable() || !running || instance !== this ||
             Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||

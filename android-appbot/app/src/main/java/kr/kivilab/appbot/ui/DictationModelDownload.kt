@@ -1,0 +1,115 @@
+package kr.kivilab.appbot.ui
+
+import android.content.Context
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.security.MessageDigest
+import java.util.Locale
+import javax.net.ssl.HttpsURLConnection
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** Downloads pinned data files only; no microphone, transcript, device ID or credentials. */
+internal object DictationModelDownload {
+    private val lock = Mutex()
+
+    suspend fun prepare(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val check = { coroutineContext.ensureActive() }
+        lock.withLock {
+            val root = context.noBackupFilesDir.toPath().resolve("offline-models")
+            try {
+                Files.createDirectories(root)
+                Files.isDirectory(root, NOFOLLOW_LINKS) &&
+                    ensure(root, DictationCanaryModels.asr, DictationCanaryModels.asrSource, check) &&
+                    ensure(root, DictationCanaryModels.vad, DictationCanaryModels.vadSource, check)
+            } catch (_: IOException) { false }
+            catch (_: SecurityException) { false }
+        }
+    }
+
+    internal fun allowed(url: URI): Boolean {
+        val host = url.host?.lowercase(Locale.ROOT) ?: return false
+        return url.scheme == "https" && url.rawUserInfo == null && (url.port == -1 || url.port == 443) &&
+            (host == "huggingface.co" || host.endsWith(".cdn.hf.co") ||
+                host == "cas-bridge.xethub.hf.co" || host == "cdn-lfs.huggingface.co")
+    }
+
+    private fun ensure(root: Path, model: OfflineWhisperSession.Model, start: URI, check: () -> Unit): Boolean {
+        val target = root.resolve(model.sha256 + ".model")
+        if (Files.isRegularFile(target, NOFOLLOW_LINKS) && Files.size(target) == model.size &&
+            Files.newInputStream(target).use { verify(it, model, null, check) }) return true
+        val partial = Files.createTempFile(root, ".model-", ".part")
+        try {
+            var url = start
+            val deadline = System.nanoTime() + 600_000_000_000L // larger pinned model; still bounded and cancellable
+            val bounded = {
+                check()
+                if (System.nanoTime() - deadline >= 0) throw IOException("model download timeout")
+            }
+            repeat(5) {
+                bounded()
+                if (!allowed(url)) return false
+                val conn = url.toURL().openConnection() as HttpsURLConnection
+                try {
+                    conn.instanceFollowRedirects = false
+                    conn.connectTimeout = 10_000
+                    conn.readTimeout = 15_000
+                    conn.useCaches = false
+                    conn.setRequestProperty("Accept-Encoding", "identity")
+                    when (conn.responseCode) {
+                        301, 302, 303, 307, 308 -> {
+                            val location = conn.getHeaderField("Location") ?: return false
+                            url = try { url.resolve(location) } catch (_: IllegalArgumentException) { return false }
+                        }
+                        200 -> {
+                            if (conn.contentLengthLong != -1L && conn.contentLengthLong != model.size) return false
+                            if (!conn.inputStream.use { input ->
+                                FileOutputStream(partial.toFile()).use { out ->
+                                    verify(input, model, out, bounded).also { if (it) out.fd.sync() }
+                                }
+                            }) return false
+                            bounded()
+                            Files.move(partial, target, ATOMIC_MOVE, REPLACE_EXISTING)
+                            return true
+                        }
+                        else -> return false
+                    }
+                } finally { conn.disconnect() }
+            }
+            return false
+        } finally { Files.deleteIfExists(partial) }
+    }
+
+    internal fun verify(
+        input: InputStream,
+        model: OfflineWhisperSession.Model,
+        out: OutputStream? = null,
+        check: () -> Unit = {},
+    ): Boolean {
+        val hash = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(65_536)
+        var remaining = model.size
+        while (remaining > 0) {
+            check()
+            val count = input.read(buffer, 0, minOf(remaining, buffer.size.toLong()).toInt())
+            if (count <= 0) return false
+            hash.update(buffer, 0, count)
+            out?.write(buffer, 0, count)
+            remaining -= count
+        }
+        check()
+        if (input.read() != -1) return false
+        return hash.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) } == model.sha256
+    }
+}
