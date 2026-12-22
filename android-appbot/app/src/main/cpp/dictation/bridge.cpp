@@ -1,11 +1,13 @@
 #include <jni.h>
 #include <whisper.h>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <memory>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 namespace {
 struct Decoder {
@@ -52,9 +54,12 @@ Java_kr_kivilab_appbot_ui_WhisperPcmBridge_decode(JNIEnv *j, jclass, jlong h, js
         if (j->ExceptionCheck()) return nullptr;
         for (int i=0;i<n;++i) samples[i]=input[i]/32768.0f;
         auto p=whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-        p.n_threads=2; p.language="ko"; p.translate=false; p.no_context=true; p.no_timestamps=true;
+        p.n_threads=std::clamp(static_cast<int>(std::thread::hardware_concurrency()),2,4); p.language="ko"; p.translate=false; p.no_context=true; p.no_timestamps=true;
         p.print_special=p.print_progress=p.print_realtime=p.print_timestamps=false;
         p.abort_callback=stopped; p.abort_callback_user_data=d;
+        // Encode only the utterance, not the whole 30 s window: one encoder frame per 320 samples, a 64-frame margin,
+        // rounded up to 64, at most the model's 1500. Measured on arm64: several times faster, same text.
+        p.audio_ctx=std::min(1500,(static_cast<int>(n)/320+64+63)/64*64);
         auto state=std::unique_ptr<whisper_state,decltype(&whisper_free_state)>(
             whisper_init_state(d->model.get()),whisper_free_state);
         if (!state || stopped(d) || whisper_full_with_state(d->model.get(),state.get(),p,samples.data(),n) || stopped(d)) return nullptr;
