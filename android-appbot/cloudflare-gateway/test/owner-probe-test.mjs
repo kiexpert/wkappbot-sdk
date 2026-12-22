@@ -5,11 +5,14 @@ import gateway from "../src/index.js";
 const BASE = "https://wkappbot-mcp.kiexpert.workers.dev";
 const SECRET = "ghp_" + "s".repeat(36);
 let forward = { status: 200, body: {} }; // what the phone answers to the bridged /token refresh
-const stub = { fetch: async uri => {
+const stub = { fetch: async (uri, init) => {
   const p = new URL(String(uri.url || uri)).pathname;
   if (p === "/status") return Response.json({ online: true });
   if (p === "/vault-key") return new Response("c".repeat(64));
-  if (p === "/forward") return Response.json(forward.body, { status: forward.status });
+  if (p === "/forward") {
+    if (typeof forward === "function") return forward(JSON.parse(JSON.parse(init.body).body));
+    return Response.json(forward.body, { status: forward.status });
+  }
   throw new Error("unexpected DO path " + p);
 } };
 const env = { DEVICE_KEY: "a".repeat(64), AUTH_GITHUB_TOKEN: SECRET, DEVICE: { idFromName: n => n, get: () => stub } };
@@ -82,6 +85,28 @@ await test("a managed refresh that worked but could not be stored names the vaul
   assert.equal(r.status, 502); assert.equal(j.stage, "refresh");
   assert.equal(j.error, "Managed token refreshed but not stored: vault error, reason write:Private_vault_write:_HTTP_500");
   assert.ok(!text.includes("3".repeat(64)) && !text.includes("4".repeat(64)), "no token in the body");
+});
+
+// ---- the a11y_find step: a lock refusal is a WARN (relay reached), any other tool error stays red ----
+putStatus = 201;
+await saveVault({ AUTH_GITHUB_TOKEN: SECRET, AUTH_VAULT_KEY: "c".repeat(64) }, deviceId, clientId, {
+  device_id: deviceId, client_id: clientId, managed: true, created_at: 1, rotated_at: 1, access_token: "5".repeat(64), refresh_token: "6".repeat(64),
+  access_expires_at: Date.now() + 3600000, refresh_expires_at: Number.MAX_SAFE_INTEGER, scope: "appbot:control", resource: BASE + "/mcp" });
+const phone = found => rpc => Response.json({ jsonrpc: "2.0", id: rpc.id,
+  result: rpc.method === "tools/list" ? { tools: [{ name: "a11y_find" }] } : found });
+const refused = text => ({ isError: true, content: [{ type: "text", text }] });
+
+await test("a lock refusal of a11y_find is a WARN with its category only", async () => {
+  forward = phone(refused("REFUSED[no-session-lock]: This action did NOT run: private detail"));
+  const r = await probe(); const text = await r.text(); const j = JSON.parse(text);
+  assert.equal(r.status, 200);
+  assert.deepEqual(j, { ok: false, warn: "tool_locked", tools_list: true, a11y_find: false, refusal: "no-session" });
+  assert.ok(!text.includes("private detail"));
+});
+await test("any other a11y_find error stays red, without a WARN or the text", async () => {
+  forward = phone(refused("accessibility service is off: private detail"));
+  const r = await probe(); const text = await r.text(); const j = JSON.parse(text);
+  assert.equal(j.ok, false); assert.equal(j.warn, undefined); assert.equal(j.refusal, "other"); assert.ok(!text.includes("private detail"));
 });
 
 globalThis.fetch = real;
