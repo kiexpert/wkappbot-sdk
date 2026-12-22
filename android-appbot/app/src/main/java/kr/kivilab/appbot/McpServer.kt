@@ -199,6 +199,24 @@ class McpServer : Service() {
         return dictationWorker?.currentPreview()
     }
 
+    /** Explicit five-second whisper window: reuse current microphone FGS and
+     * current focused owner UI; no permissions/start and no remote MCP surface. */
+    internal fun requestWhisperWindow(activity: ComponentActivity): Boolean {
+        val token = dictationToken ?: return false
+        if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
+            dictationGate.phase != DictationForegroundGate.Phase.ACTIVE ||
+            !activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !activity.hasWindowFocus() ||
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+        return dictationWorker?.requestWhisperWindow() == true
+    }
+
+    internal fun whisperWindowView(): kr.kivilab.appbot.ui.ExplicitWhisperWindow.View? {
+        val token = dictationToken ?: return null
+        if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
+        return dictationWorker?.whisperWindowView()
+    }
+
     /** Called only from the visible, opted-in owner UI, never an intent or MCP tool. */
     internal fun startDictationCanary(activity: ComponentActivity): Boolean {
         if (!offlineDictationEngineAvailable() || !running || instance !== this ||

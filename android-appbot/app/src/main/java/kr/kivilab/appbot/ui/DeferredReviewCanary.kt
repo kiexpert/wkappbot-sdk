@@ -1,0 +1,80 @@
+package kr.kivilab.appbot.ui
+
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+/** Disabled by default. Created only by an explicit RAM-only owner opt-in in a
+ * current authorized capture session, with a genuine decoder probe. No persistence,
+ * archive overwrite, IME, UI publication or automatic retry. Route changes revoke.
+ * The actual capture owner must close this from its Stop/revocation path. */
+internal class DeferredReviewCanary(
+    private val ownerOptedIn: Boolean,
+    private val authorized: () -> Boolean,
+    private val retryThreshold: Double,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val maxSamples: Int = 288000,
+    private val ttlMs: Long = 30_000,
+    private val review: WhisperReviewStore.Capture? = null,
+    private val retainRetryPcm: Boolean = true,
+) : AutoCloseable {
+    private val worker = Thread.currentThread()
+    private val stopped = AtomicBoolean(false)
+    private val queue = AtomicReference<DeferredRecognitionQueue?>()
+    private var session: String? = null
+    private fun workerOnly() = check(Thread.currentThread() === worker)
+    private fun allowed() = ownerOptedIn && !stopped.get() && runCatching(authorized).getOrDefault(false) &&
+        (review?.isCurrent() != false)
+    fun mayProbe(): Boolean { workerOnly(); return allowed() }
+
+    fun admit(key: DeferredRecognitionQueue.Key, pcm: ShortArray, count: Int,
+        probe: OfflineWhisperSession.LexicalProbe): Boolean {
+        workerOnly()
+        if (!allowed()) { close(); return false }
+        if (session != null && session != key.session) return false
+        session = key.session
+        val evidence = probe.evidence
+        val newReview = review?.recordArchived(key, evidence, retryThreshold) == true
+        // Only an actual low-confidence, newly archived opt-in row earns the
+        // bounded acoustic pass. No default processing, extra ASR, or hard gate.
+        if (newReview && evidence != null && evidence.geometricMean < retryThreshold &&
+            count in 512..minOf(maxSamples,pcm.size) && allowed()) {
+            val hint = WhisperSoundCode.describe(pcm,count,::allowed)?.hint
+            if (hint != null && allowed()) review?.showNoiseHint(key,hint)
+        }
+        if (!allowed()) { close(); return false }
+        // The live owner review path opts into measured metadata ONLY, not deferred PCM.
+        if (!retainRetryPcm || evidence == null || evidence.geometricMean >= retryThreshold ||
+            count !in 1..minOf(maxSamples,pcm.size)) return false
+        val q = queue.get() ?: DeferredRecognitionQueue(key.session, retryThreshold, ::allowed, clock,
+            maxSamples = maxSamples, ttlMs = ttlMs).also {
+            queue.set(it)
+            if (!allowed()) { queue.compareAndSet(it,null); it.close(); return false }
+        }
+        return q.offer(key, pcm, count, evidence, true, probe.reviewText)
+    }
+
+    fun retry(abort: () -> Unit, decode: (ShortArray, () -> Boolean) -> String?): DeferredRecognitionQueue.ReviewOnlyCandidate? {
+        workerOnly()
+        if (!allowed()) { close(); return null }
+        val q = queue.get() ?: return null
+        return q.retryOne(true, abort, decode)?.also { if (q.mayShow(it)) review?.showRetry(it) }
+    }
+
+    fun mayShow(candidate: DeferredRecognitionQueue.ReviewOnlyCandidate): Boolean {
+        workerOnly()
+        if (!allowed()) { close(); return false }
+        return queue.get()?.mayShow(candidate) == true
+    }
+
+    fun descriptors(): List<DeferredRecognitionQueue.Descriptor> {
+        workerOnly()
+        if (!allowed()) { close(); return emptyList() }
+        return queue.get()?.descriptors().orEmpty()
+    }
+
+    // The capture worker owns route transitions. No old lease survives a new route.
+    fun clearRoute() {
+        workerOnly(); queue.getAndSet(null)?.close(); session = null; review?.clearRoute()
+    }
+    override fun close() { stopped.set(true); queue.getAndSet(null)?.close(); review?.close() }
+}

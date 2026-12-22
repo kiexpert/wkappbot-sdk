@@ -96,6 +96,15 @@ internal class OfflineDictationResults(
     @Synchronized fun currentPreview(key: Route): LocalCaptionPreview.View? =
         if (route?.key === key) preview.current() else null
 
+    /** Only for the optional review-only canary, while the exact original utterance is current.
+     * A caller must admit PCM only after ARCHIVED, never on rejected/duplicate writes. */
+    @Synchronized fun retryIdentity(key: Utterance): DeferredRecognitionQueue.Key? {
+        val state = utterance ?: return null
+        val active = session ?: return null
+        if (state.key !== key) return null
+        return DeferredRecognitionQueue.Key(active.storageId, state.sequence, state.spokenAt)
+    }
+
     @Synchronized fun discard(key: Utterance): Boolean {
         if (utterance?.key !== key) return false
         endUtterance()

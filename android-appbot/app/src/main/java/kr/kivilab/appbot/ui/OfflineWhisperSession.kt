@@ -25,6 +25,33 @@ internal class OfflineWhisperSession private constructor(private var handle: Lon
         return OfflineDictationPipeline.Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
     }
 
+    /** Explicit experimental probe; does not change the default decode or activate retry.
+     * Whole supplied VAD span only: lexical probabilities have no time alignment. */
+    internal data class LexicalProbe(val reviewText: String, val evidence: RetryDecoderEvidence?)
+
+    @Synchronized
+    fun probeLexicalReview(frame: ShortArray, count: Int): LexicalProbe? {
+        if (count !in 1..minOf(frame.size, 288_000)) return null
+        val ptr = synchronized(stopLock) { if (stopped) 0L else handle }
+        if (ptr == 0L) return null
+        val metadata = FloatArray(WhisperPcmBridge.LEXICAL_METADATA_SIZE)
+        try {
+            val utf8 = WhisperPcmBridge.decodeWithLexicalProbabilities(ptr, frame, count, metadata)
+                ?: return null
+            val text = try { utf8.decodeToString(throwOnInvalidSequence = true).trim() }
+                catch (_: CharacterCodingException) { return null }
+                finally { utf8.fill(0) }
+            if (text.isBlank() || synchronized(stopLock) { stopped }) return null
+            val lexicalCount = metadata[0].toInt()
+            val evidence = if (lexicalCount in 1..2048 && metadata[0] == lexicalCount.toFloat()) {
+                val lexical = metadata.copyOfRange(1, lexicalCount + 1)
+                try { RetryDecoderEvidence.fromDecoderTokenProbabilities(lexical) }
+                finally { lexical.fill(0f) }
+            } else null
+            return synchronized(stopLock) { if (stopped) null else LexicalProbe(text, evidence) }
+        } finally { metadata.fill(0f) }
+    }
+
     fun stop() = synchronized(stopLock) {
         if (stopped) return@synchronized
         stopped = true

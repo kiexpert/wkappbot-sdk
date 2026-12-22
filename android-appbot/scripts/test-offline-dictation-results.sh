@@ -3,7 +3,22 @@
 # Populate WK_FRAMEWORK_CACHE with the pinned API34 Robolectric memo proof dependencies.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cache="$(cd "${WK_FRAMEWORK_CACHE:?Point to the pinned API34 Robolectric memo proof jar cache}" && pwd)"
+# The repository's generic Windows self-test invokes changed scripts with no
+# arguments and no Android cache. Run portable SQLite proof, clearly separate
+# from the full Kotlin/API34 proof; an explicitly requested full test fails
+# closed if the pinned cache is absent.
+if [[ -z "${WK_FRAMEWORK_CACHE:-}" ]]; then
+  if [[ "$#" -ne 0 ]]; then
+    echo "WK_FRAMEWORK_CACHE is required for the full API34/JVM proof" >&2
+    exit 2
+  fi
+  echo "SKIP full API34/JVM proof: set WK_FRAMEWORK_CACHE; running portable SQLite regression only"
+  if command -v python3 >/dev/null 2>&1; then
+    exec python3 scripts/test-dictation-archive-sqlite.py
+  fi
+  exec python scripts/test-dictation-archive-sqlite.py
+fi
+cache="$(cd "$WK_FRAMEWORK_CACHE" && pwd)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 classes="$work/classes"
@@ -16,16 +31,18 @@ test=app/src/test/java/kr/kivilab/appbot/ui
 kotlin="$cache/kotlin-compiler-embeddable-2.0.20.jar:$stdlib"
 for jar in kotlin-script-runtime-2.0.20 kotlin-reflect-1.6.10 trove4j-1.0.20200330 kotlinx-coroutines-core-jvm-1.6.4 annotations-13.0; do kotlin+=":$cache/$jar.jar"; done
 java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -Xlint:-options -cp "$api" -d "$classes" \
-    "$src"/{DictationArchiveSql,PrivateDictationArchive}.java
+    "$src"/{DictationArchiveSql,PrivateDictationArchive,WhisperPcmBridge}.java
 java -cp "$kotlin" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 -no-stdlib -no-reflect \
     -d "$classes" -classpath "$api:$classes:$stdlib:$junit" \
-    "$src"/{LocalCaptionPreview,DictationLiveRows,DictationFeedOrder,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,OfflineDictationPipeline}.kt \
-    "$test"/{LocalCaptionPreviewTest,DictationLiveRowsTest,DictationFeedOrderTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest}.kt
+    "$src"/{LocalCaptionPreview,DictationLiveRows,DictationFeedOrder,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,DictationBacklogMonitor,DictationRecordBuffer,OfflineDictationPipeline,BoundedOfflineUtterance,DictationNativeLibrary,OfflineWhisperSession,DeferredRecognitionQueue,DeferredReviewCanary,WhisperReviewStore,ExplicitWhisperWindow,WhisperSoundCode}.kt \
+    "$test"/{LocalCaptionPreviewTest,DictationLiveRowsTest,DictationFeedOrderTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest,DeferredRecognitionQueueTest,DeferredReviewCanaryTest,ExplicitWhisperWindowTest,WhisperSoundCodeTest,WhisperNoiseHintIntegrationTest}.kt
 java -cp "$classes:$stdlib:$junit" org.junit.runner.JUnitCore \
     kr.kivilab.appbot.ui.DictationLiveRowsTest kr.kivilab.appbot.ui.DictationFollowPolicyTest kr.kivilab.appbot.ui.DictationFeedOrderTest \
     kr.kivilab.appbot.ui.LocalCaptionPreviewTest kr.kivilab.appbot.ui.OfflineDictationResultsTest \
     kr.kivilab.appbot.ui.DictationCaptureLifecycleTest kr.kivilab.appbot.ui.LocalPcmCaptureTest \
-    kr.kivilab.appbot.ui.OfflineDictationPipelineTest
+    kr.kivilab.appbot.ui.OfflineDictationPipelineTest \
+    kr.kivilab.appbot.ui.DeferredRecognitionQueueTest kr.kivilab.appbot.ui.DeferredReviewCanaryTest \
+    kr.kivilab.appbot.ui.ExplicitWhisperWindowTest kr.kivilab.appbot.ui.WhisperSoundCodeTest kr.kivilab.appbot.ui.WhisperNoiseHintIntegrationTest
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-dictation-archive-sqlite.py
 framework="$api:$classes:$stdlib"
 for jar in "$cache"/*.jar; do

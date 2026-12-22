@@ -2,6 +2,8 @@ package kr.kivilab.appbot.ui
 
 import android.database.sqlite.SQLiteException
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,9 +64,11 @@ internal fun PrivateDictationTimeline(
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var workerPreview by remember { mutableStateOf<LocalCaptionPreview.View?>(null) }
+    var reviewRows by remember { mutableStateOf(emptyList<WhisperReviewStore.View>()) }
     LaunchedEffect(Unit) {
         while (true) {
             workerPreview = McpServer.instance?.dictationPreview()
+            reviewRows = WhisperReviewStore.current.snapshot()
             delay(100)
         }
     }
@@ -108,10 +112,17 @@ internal fun PrivateDictationTimeline(
     val renderRow: @Composable (TimelineItem) -> Unit = { item ->
         val entry = item.entry
         if (entry != null) {
+            val review = WhisperReviewStore.forUneditedRow(reviewRows, entry.session(), entry.sequence(),
+                entry.spokenAt(), entry.revision())
+            val uncertain = review?.uncertain == true
+            val markColor = MaterialTheme.colorScheme.tertiary
             Text(
-                entry.displayedText(),
+                buildAnnotatedString {
+                    append(entry.displayedText())
+                    if (uncertain) withStyle(SpanStyle(color = markColor)) { append(" ⓘ") }
+                },
                 modifier = Modifier.fillMaxWidth().testTag("dictation_sentence_row")
-                    .clickable(role = Role.Button, onClickLabel = editLabel) { edit = entry },
+                    .clickable(role = Role.Button, onClickLabel = if (uncertain) "속삭속기 검토 및 $editLabel" else editLabel) { edit = entry },
                 style = memoStyle,
                 softWrap = true,
             )
@@ -194,11 +205,15 @@ internal fun PrivateDictationTimeline(
         var failed by remember(selected) { mutableStateOf(false) }
         val approving = !selected.eligible() && selected.correction() == null &&
             input == selected.displayedText()
+        val currentEntry = entries.singleOrNull { it.session() == selected.session() && it.sequence() == selected.sequence() }
+        val review = if (currentEntry == selected) WhisperReviewStore.forUneditedRow(reviewRows,
+            selected.session(), selected.sequence(), selected.spokenAt(), selected.revision()) else null
         AlertDialog(
             onDismissRequest = { if (!busy) edit = null },
             title = { Text(stringResource(R.string.dictation_edit_title)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    review?.let { WhisperReviewDetails(it) }
                     OutlinedTextField(
                         value = input, onValueChange = { if (!busy && it.length <= 4000) input = it },
                         modifier = Modifier.fillMaxWidth().testTag("local_dictation_edit"), isError = failed,
