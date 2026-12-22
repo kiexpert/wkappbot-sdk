@@ -35,6 +35,7 @@ internal class OfflineDictationPipeline(
 
     /** True while queued audio is still being drained (see [LocalPcmCapture.backlogged]). */
     val backlogged: Boolean get() = pump.backlogged
+    val backlogLevel: DictationBacklogMonitor.Level get() = pump.backlogLevel
 
     fun advance(): Outcome {
         outcome = Outcome.QUIET

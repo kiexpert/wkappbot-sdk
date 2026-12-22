@@ -19,9 +19,10 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -Xlint:-opti
     "$src"/{DictationArchiveSql,PrivateDictationArchive}.java
 java -cp "$kotlin" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 -no-stdlib -no-reflect \
     -d "$classes" -classpath "$api:$classes:$stdlib:$junit" \
-    "$src"/{LocalCaptionPreview,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,OfflineDictationPipeline}.kt \
-    "$test"/{LocalCaptionPreviewTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest}.kt
+    "$src"/{LocalCaptionPreview,DictationLiveRows,DictationFeedOrder,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,OfflineDictationPipeline}.kt \
+    "$test"/{LocalCaptionPreviewTest,DictationLiveRowsTest,DictationFeedOrderTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest}.kt
 java -cp "$classes:$stdlib:$junit" org.junit.runner.JUnitCore \
+    kr.kivilab.appbot.ui.DictationLiveRowsTest kr.kivilab.appbot.ui.DictationFollowPolicyTest kr.kivilab.appbot.ui.DictationFeedOrderTest \
     kr.kivilab.appbot.ui.LocalCaptionPreviewTest kr.kivilab.appbot.ui.OfflineDictationResultsTest \
     kr.kivilab.appbot.ui.DictationCaptureLifecycleTest kr.kivilab.appbot.ui.LocalPcmCaptureTest \
     kr.kivilab.appbot.ui.OfflineDictationPipelineTest

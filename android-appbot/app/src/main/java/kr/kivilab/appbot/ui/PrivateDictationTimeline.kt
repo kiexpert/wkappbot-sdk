@@ -5,7 +5,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collect
+import kr.kivilab.appbot.McpServer
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,10 +58,21 @@ internal fun PrivateDictationTimeline(
     modifier: Modifier,
     preview: LocalCaptionPreview.View? = null,
     compact: Boolean = false,
+    followTranscript: Boolean = false,
     header: @Composable () -> Unit,
 ) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
+    var workerPreview by remember { mutableStateOf<LocalCaptionPreview.View?>(null) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            workerPreview = McpServer.instance?.dictationPreview()
+            delay(100)
+        }
+    }
+    val liveRows = DictationLiveRows.project(listOfNotNull(
+        (preview ?: workerPreview)?.let { DictationLiveRows.Row(null, it) },
+    ))
     var entries by remember { mutableStateOf(emptyList<PrivateDictationArchive.Entry>()) }
     var archiveUnavailable by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<PrivateDictationArchive.Entry?>(null) }
@@ -101,27 +119,77 @@ internal fun PrivateDictationTimeline(
             }
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
+    val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
+        Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp)
+            .testTag("local_dictation_live_preview")) {
+            Text(stringResource(R.string.dictation_live_unconfirmed), style = MaterialTheme.typography.labelMedium)
+            val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
+            Text(buildAnnotatedString {
+                append(row.view.stable)
+                withStyle(SpanStyle(color = tentativeColor)) { append(row.view.tentative) }
+            }, style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (compact) 2 else Int.MAX_VALUE,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
     if (compact) {
         Column(modifier.testTag("home_dictation_feed")) {
             header()
+            liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
             if (archiveUnavailable) Text(stringResource(R.string.dictation_archive_unavailable))
             else if (rows.isEmpty()) Text(stringResource(R.string.dictation_home_empty))
             rows.forEach { row -> androidx.compose.runtime.key(row.id) { renderRow(row) } }
         }
-    } else LazyColumn(modifier.testTag("local_dictation_timeline"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        item(key = "header") { header() }
-        if (preview != null) item(key = "livePreview") {
-            Column(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")) {
-                Text(stringResource(R.string.dictation_live_unconfirmed), style = MaterialTheme.typography.labelMedium)
-                val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
-                Text(buildAnnotatedString {
-                    append(preview.stable)
-                    withStyle(SpanStyle(color = tentativeColor)) { append(preview.tentative) }
-                })
+    } else if (!followTranscript) {
+        // The shared notification form must retain its existing newest-first order.
+        LazyColumn(modifier.testTag("local_dictation_timeline"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            item(key = "header") { header() }
+            items(liveRows, key = { it.key }) { renderLive(it) }
+            if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
+            items(rows, key = { it.id }) { renderRow(it) }
+        }
+    } else {
+        val state = rememberLazyListState()
+        var mode by remember { mutableStateOf(DictationFollowPolicy.Mode()) }
+        var programmatic by remember { mutableStateOf(false) }
+        val nearDistance = with(LocalDensity.current) { 96.dp.roundToPx() }
+        // Only a user scroll changes follow mode: layout growth by itself must not disable it.
+        LaunchedEffect(state, nearDistance) {
+            snapshotFlow {
+                val info = state.layoutInfo
+                val last = info.visibleItemsInfo.lastOrNull()
+                val near = DictationFollowPolicy.nearTail(state.canScrollForward, last?.index,
+                    last?.let { it.offset + it.size }, info.totalItemsCount, info.viewportEndOffset, nearDistance)
+                Triple(state.isScrollInProgress, near, programmatic)
+            }.collect { (scrolling, near, automatic) ->
+                mode = DictationFollowPolicy.observe(mode, scrolling, near, automatic)
             }
         }
-        if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
-        items(rows, key = { it.id }) { renderRow(it) }
+        // Archive rows retain their own edit IDs. Only the full timeline is chronological.
+        val chronological = rows.asReversed()
+        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, mode) {
+            if (mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty())) {
+                programmatic = true
+                try { state.scrollToItem(lastIndex) }
+                finally { programmatic = false }
+            }
+        }
+        Box(modifier) {
+            LazyColumn(Modifier.fillMaxSize().testTag("local_dictation_timeline"),
+                state = state, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                item(key = "header") { header() }
+                if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
+                items(chronological, key = { it.id }) { renderRow(it) }
+                items(liveRows, key = { it.key }) { renderLive(it) }
+                // Anchor to the true tail, even when the newest multiline row exceeds the viewport.
+                item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
+            }
+            if (!mode.following) TextButton(
+                onClick = { mode = DictationFollowPolicy.Mode() },
+                modifier = Modifier.align(Alignment.BottomEnd).testTag("dictation_jump_latest"),
+            ) { Text("최신 기록으로") }
+        }
     }
     edit?.let { selected ->
         var input by remember(selected) { mutableStateOf(selected.displayedText()) }
