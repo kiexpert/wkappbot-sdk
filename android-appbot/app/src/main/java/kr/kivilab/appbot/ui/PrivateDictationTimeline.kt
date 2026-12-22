@@ -1,9 +1,13 @@
 package kr.kivilab.appbot.ui
 
 import android.database.sqlite.SQLiteException
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -18,10 +22,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -75,11 +82,21 @@ internal fun PrivateDictationTimeline(
     }, compact) { item ->
         DictationFeedRowKey(item.id, item.at, item.entry?.session(), item.entry?.sequence())
     }
+    val largeText = LocalDensity.current.fontScale > 1.15f
     val renderRow: @Composable (TimelineItem) -> Unit = { item ->
         val entry = item.entry
         if (entry != null) {
-            TextButton(onClick = { edit = entry }, modifier = Modifier.fillMaxWidth()) {
-                Text(entry.displayedText(), maxLines = if (compact) 1 else Int.MAX_VALUE,
+            // Transcript text is a dense feed, not a stack of action buttons. Keep
+            // the whole row tappable for editing and let long/large text grow.
+            Box(
+                Modifier.fillMaxWidth()
+                    .heightIn(min = if (largeText) 48.dp else 36.dp)
+                    .clickable(role = Role.Button) { edit = entry }
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(entry.displayedText(), style = MaterialTheme.typography.bodyMedium,
+                    maxLines = if (compact) 1 else Int.MAX_VALUE,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
@@ -91,7 +108,7 @@ internal fun PrivateDictationTimeline(
             else if (rows.isEmpty()) Text(stringResource(R.string.dictation_home_empty))
             rows.forEach { row -> androidx.compose.runtime.key(row.id) { renderRow(row) } }
         }
-    } else LazyColumn(modifier.testTag("local_dictation_timeline"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    } else LazyColumn(modifier.testTag("local_dictation_timeline"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         item(key = "header") { header() }
         if (preview != null) item(key = "livePreview") {
             Column(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")) {
