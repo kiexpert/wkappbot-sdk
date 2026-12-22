@@ -3,7 +3,7 @@ import { handleOwnerProbe, refreshManagedSessions } from "./owner-probe.js";
 import { BASE, getDeviceStub, hexDigest, vaultEnvironment } from "./gateway-shared.js";
 import { loadVault } from "./auth-vault.js";
 import { skillsHttp } from "./skills.js";
-import { requiredHttp } from "./required-skills.js";
+import { requiredHttp, REQUIRED_SKILL_IDS } from "./required-skills.js";
 import { handleSeatToken } from "./seat.js";
 export { DeviceConnection } from "./device-connection.js";
 
@@ -118,7 +118,7 @@ export default {
       }});
     }
     // Public read-only skills endpoint: works with the phone offline, no credentials.
-    if (url.pathname === "/skills/mcp") return skillsHttp(request, env);
+    if (url.pathname === "/skills/mcp") return skillsHttp(request, env, REQUIRED_SKILL_IDS);
     if (url.pathname === "/skills/required") return requiredHttp(request, env);
     if (url.pathname === "/health" && request.method === "GET") {
       const online = bridgeConfigured ? await getDeviceStub(env).fetch("https://device.internal/status").then(r => r.json()).catch(() => ({ online: false })) : { online: false };
