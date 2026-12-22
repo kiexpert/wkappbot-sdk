@@ -495,6 +495,7 @@ github_read = {
     "github_get_pr_info",
     "github_list_pr_changed_filenames",
     "github_list_pull_request_reviews",
+    "github_search_prs",
 }
 github_write = {
     "github_add_comment_to_issue",
@@ -521,6 +522,14 @@ for tool in tools:
         n = tool["name"]
         assert a["destructiveHint"] == (n == "github_merge_pull_request"), (n, a)
         assert a["openWorldHint"] == (n in github_read or n in github_write), (n, a)
+    if tool["name"] == "github_search_prs":
+        schema = tool["inputSchema"]
+        assert set(schema["required"]) == {"query", "repository_full_name"}, schema
+        assert schema["additionalProperties"] is False, schema
+        props = schema["properties"]
+        assert set(props) == {"query", "repository_full_name", "state", "sort", "order", "topn"}, props
+        assert props["query"]["type"] == props["repository_full_name"]["type"] == "string", props
+        assert props["topn"]["type"] == "integer", props
     if tool["name"] == "ime_status":
         assert not a["destructiveHint"] and not a["openWorldHint"], a
     if tool["name"] in ("a11y_click","a11y_type","global_action","ime_type","ime_key","wkappbot_cli","saf_write","saf_revoke","a11y_tap","a11y_long_press","a11y_swipe","a11y_scroll_to","ime_action","app_launch","intent","a11y_copy","a11y_cut","a11y_paste","apk_update_request","app_settings_set"):
@@ -533,6 +542,15 @@ for tool in tools:
         assert props["packageName"]["type"] == "string",props
 print(f"PASS: all {len(tools)} MCP tools advertise required security annotations")
 '
+
+# PR search is a public exact-repository read, not a pending placeholder.
+# Reject unsupported selectors before transport; these negative probes make no GitHub request.
+PR_SEARCH='{"repository_full_name":"owner/repo","query":"fix"}'
+CODE="$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"github_search_prs\",\"arguments\":$PR_SEARCH}}" "$URL")"
+[ "$CODE" = "401" ]
+[ "$(mcp_tool github_search_prs '{"query":"fix","repository_id":123}')" = "invalid_arguments" ]
+[ "$(mcp_tool github_search_prs '{"repository_full_name":"owner/repo","query":"repo:other/repo fix"}')" = "invalid_arguments" ]
+echo "PASS: PR search requires an authenticated caller and rejects unsupported repository selectors before transport"
 
 # Fresh install must post exactly ONE notification (the foreground-service one).
 NOTIF_DUMP="$(adb shell dumpsys notification --noredact | grep -E 'NotificationRecord.*pkg=kr.kivilab.appbot' || true)"

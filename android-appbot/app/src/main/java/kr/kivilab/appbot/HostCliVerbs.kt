@@ -16,6 +16,7 @@ internal object HostCliVerbs {
         "apk-update status|check|request <versionCode> <sha256>",
         "git login | branch-create [BRANCH] | file-write FILE CONTENT | file-edit FILE OLD NEW | commit FILE MESSAGE | push [BRANCH]   (owner Git)",
         "git actions status|wait kiexpert/wkappbot-sdk RUN_ID [--expect-sha SHA]",
+        "git pr search OWNER/REPO QUERY [--state open|closed|all] [--sort SORT] [--order asc|desc] [--limit N]",
     )
 
     val TEXT: String get() = LINES.joinToString("\n")
