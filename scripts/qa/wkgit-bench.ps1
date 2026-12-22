@@ -13,7 +13,11 @@ Copy-Item "$Released\wkappbot.exe", $Core $relDir
 New-Item -ItemType SymbolicLink -Path "$link\wkgit.exe" -Target "$newDir\wkappbot.exe" | Out-Null
 
 $gitRoot = "$env:ProgramFiles\Git"
-$mingw = "$gitRoot\mingw64\bin\git.exe"
+# The real git beside the wrapper: its folder is mingw64 or ucrt64, depending on the Git for Windows version.
+$mingw = Get-ChildItem "$gitRoot\*\bin\git.exe" | Where-Object { $_.Directory.Parent.Name -match '64$|arm' } | Select-Object -First 1 -ExpandProperty FullName
+if (-not $mingw) { throw "no real git.exe under $gitRoot" }
+$realLabel = 'Git\' + $mingw.Substring($gitRoot.Length + 1)
+Write-Host "BENCH real-git=$realLabel version=$(& $mingw --version)"
 $repo = New-Dir "$root\repo"
 & $mingw -C $repo init -q
 $blob = [byte[]]::new(300000); [Random]::new(7).NextBytes($blob)
@@ -66,7 +70,7 @@ function Measure-Road($state, $name, $exe, [string[]]$prefix) {
 }
 $roads = @(
     @('Git\cmd\git.exe', "$gitRoot\cmd\git.exe", @()),
-    @('Git\mingw64\bin\git.exe', $mingw, @()),
+    @($realLabel, $mingw, @()),
     @('core git', "$newDir\wkappbot-core.exe", @('git')),
     @('new launcher as wkgit', "$link\wkgit.exe", @()),
     @('new launcher git', "$newDir\wkappbot.exe", @('git')),
