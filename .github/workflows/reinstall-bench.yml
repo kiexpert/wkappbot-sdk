@@ -1,0 +1,93 @@
+name: Re-install bench (Windows)
+
+# Measures `wkappbot-code install --no-npm` run again on a machine that already has it: seconds, and every program the
+# install starts (Windows process-creation audit, event 4688), for the published release and for a candidate commit.
+# Then it compares the installed harness of the node road with the shell road, file by file. Branch only, never merged.
+on:
+  push:
+    paths: ['.github/workflows/reinstall-bench.yml']
+
+permissions:
+  contents: read
+
+env:
+  HARNESS_REF: '94233d43206cee5de7fb4f9afe89e166ff7af593'
+  PATCH_REF: '3903b150757a44a3abd4b47991cb2d579e41c4bb'
+  PATCH: '1117-reinstall-node.patch'
+  OLD: '1.1.16'
+  WKAPPBOT_CODE_NO_UPDATE_CHECK: '1'
+
+jobs:
+  bench:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - run: git config --global core.autocrlf false
+        shell: bash
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ env.HARNESS_REF }}
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          persist-credentials: false
+          path: kih
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ env.PATCH_REF }}
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          persist-credentials: false
+          sparse-checkout: handoff-patches
+          path: patches
+      - name: Apply the candidate patch
+        shell: bash
+        run: |
+          git -C kih apply --index "$GITHUB_WORKSPACE/patches/handoff-patches/$PATCH"
+          git -C kih -c user.name=bench -c user.email=bench@localhost commit -q -m bench
+          git -C kih show --stat --format=%s HEAD | tail -3
+      - name: Pack the candidate
+        shell: bash
+        working-directory: kih/wkappbot-code
+        run: |
+          npm pack -s --pack-destination "$RUNNER_TEMP" | tail -1
+          mv "$RUNNER_TEMP"/wkappbot-code-*.tgz "$RUNNER_TEMP/cand.tgz"
+      - name: Hide the checkout from the installer
+        shell: bash
+        run: mv kih "$RUNNER_TEMP/packed-from-here"
+      - name: Bench
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:enable | Out-Null
+          wevtutil sl Security /ms:1073741824
+          function Bench($tag) {
+            $log = "$env:RUNNER_TEMP\$tag.log"; $t0 = Get-Date
+            cmd /c "wkappbot-code install --no-npm > `"$log`" 2>&1"; $rc = $LASTEXITCODE; $t1 = Get-Date
+            Start-Sleep 3
+            $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688; StartTime = $t0; EndTime = $t1 } -ErrorAction SilentlyContinue)
+            "BENCH {0} rc={1} seconds={2:n1} starts={3}" -f $tag, $rc, ($t1 - $t0).TotalSeconds, $ev.Count
+            $ev | ForEach-Object { Split-Path $_.Properties[5].Value -Leaf } | Group-Object | Sort-Object Count -Descending | Select-Object -First 14 | ForEach-Object { "   $($_.Count) $($_.Name)" }
+            Get-Content $log | Select-String -Pattern 'step (\S+) (ok|fail\S*) ([\d.]+)s' | Where-Object { [double]$_.Matches[0].Groups[3].Value -ge 0.5 } | ForEach-Object { "   " + $_.Matches[0].Value }
+            Get-Content $log | Select-String -Pattern 'FAIL|stopped|already right|up to date|WARN' | Select-Object -First 12 | ForEach-Object { "   | " + $_.Line }
+          }
+          function Tree($dir) {
+            $h = @{}; Get-ChildItem $dir -Recurse -File -Force | Where-Object { $_.FullName -notmatch '[\\/]\.tmp[\\/]' } | ForEach-Object { $h[$_.FullName.Substring($dir.Length)] = (Get-FileHash $_.FullName).Hash }; $h
+          }
+          npm i -g --ignore-scripts "wkappbot-code@$env:OLD" 2>&1 | Select-Object -Last 2
+          Bench 'old-first'
+          Bench 'old-again'
+          npm i -g --ignore-scripts "$env:RUNNER_TEMP\cand.tgz" 2>&1 | Select-Object -Last 2
+          Bench 'new-over-old'
+          Bench 'new-again'
+          Bench 'new-third'
+          wkappbot-code doctor 2>&1 | Select-Object -Last 40
+          "doctor rc=$LASTEXITCODE"
+          $H = "$HOME\.wk-harness"; $S = "$HOME\.claude\settings.json"
+          $a = Tree $H; $sa = (Get-FileHash $S).Hash
+          $env:WK_HARNESS_SHELL_INSTALL = '1'
+          Bench 'shell-road'
+          $b = Tree $H; $sb = (Get-FileHash $S).Hash
+          $only = @($a.Keys | Where-Object { -not $b.ContainsKey($_) }); $miss = @($b.Keys | Where-Object { -not $a.ContainsKey($_) }); $diff = @($a.Keys | Where-Object { $b.ContainsKey($_) -and $a[$_] -ne $b[$_] })
+          "TREE node=$($a.Count) shell=$($b.Count) only-node=$($only.Count) only-shell=$($miss.Count) differ=$($diff.Count) settings-same=$($sa -eq $sb)"
+          ($only | Select-Object -First 15 | ForEach-Object { "   only-node $_" }); ($miss | Select-Object -First 15 | ForEach-Object { "   only-shell $_" }); ($diff | Select-Object -First 15 | ForEach-Object { "   differ $_" })
+          exit 0
