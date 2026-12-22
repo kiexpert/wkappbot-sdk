@@ -65,6 +65,6 @@ jobs:
           set +e
           node site/poc-site/portal/selftest.js > selftest.log 2>&1
           rc=$?
-          grep -E "RESULT|CASE|FAIL|Error|waitForSelector|Timeout" selftest.log
+          grep -E "P221|RESULT|^FAIL|^not ok|Error|waitForSelector|Timeout" selftest.log; echo "ok lines: $(grep -c "^ok " selftest.log)"; tail -n 3 selftest.log | grep -v "^ok "
           echo "selftest exit $rc"
           exit $rc
