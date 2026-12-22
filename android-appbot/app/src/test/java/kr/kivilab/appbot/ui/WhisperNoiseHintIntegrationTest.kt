@@ -1,0 +1,83 @@
+package kr.kivilab.appbot.ui
+
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import org.junit.Assert.*
+import org.junit.Test
+
+class WhisperNoiseHintIntegrationTest {
+    private val low=RetryDecoderEvidence.fromDecoderTokenProbabilities(floatArrayOf(.3f,.4f))
+    private val high=RetryDecoderEvidence.fromDecoderTokenProbabilities(floatArrayOf(.9f))
+    private fun probe(e:RetryDecoderEvidence?)=OfflineWhisperSession.LexicalProbe("original review",e)
+    private fun key(n:Long)=DeferredRecognitionQueue.Key("capture",n,n+10)
+    private fun tone(hz:Double)=ShortArray(16000){(6000*sin(2*PI*hz*it/16000)).roundToInt().toShort()}
+
+    @Test fun exactLowConfidenceArchivedRowGetsOnlyAdvisoryEnumAndUnchangedPcm() {
+        val store=WhisperReviewStore()
+        store.armNext();val capture=store.begin{true}!!
+        DeferredReviewCanary(true,{true},.55,review=capture,retainRetryPcm=false).use { canary ->
+            val pcm=tone(125.0);val original=pcm.copyOf()
+            assertFalse(canary.admit(key(0),pcm,pcm.size,probe(low)))
+            assertArrayEquals(original,pcm)
+            val view=store.snapshot().single()
+            assertEquals(key(0),view.key);assertTrue(view.uncertain)
+            assertEquals(WhisperSoundCode.Hint.LOW_TONE,view.noiseHint)
+            assertNull(view.retryText);assertNull(view.shortlist);assertTrue(canary.descriptors().isEmpty())
+            assertTrue("잡음 가능성" in WhisperReviewPresentation.details(view))
+            assertTrue("삭제 기준은 아니에요" in WhisperReviewPresentation.details(view))
+            assertFalse("재인식 결과 없음" in WhisperReviewPresentation.details(view))
+            val other=tone(7750.0)
+            canary.admit(key(0),other,other.size,probe(low))
+            assertEquals(view,store.snapshot().single())
+            assertNull(WhisperReviewStore.forUneditedRow(store.snapshot(),"capture",1L,10L,0L))
+            assertNull(WhisperReviewStore.forUneditedRow(store.snapshot(),"capture",0L,10L,1L))
+            canary.clearRoute();assertTrue(store.snapshot().isEmpty())
+        }
+    }
+
+    @Test fun highMissingDeniedAndNoOwnerReviewNeverCreateHint() {
+        val pcm=tone(7750.0)
+        val store=WhisperReviewStore();store.armNext();val c=store.begin{true}!!
+        DeferredReviewCanary(true,{true},.55,review=c,retainRetryPcm=false).use { canary ->
+            canary.admit(key(0),pcm,pcm.size,probe(high))
+            canary.admit(key(1),pcm,pcm.size,probe(null))
+            assertTrue(store.snapshot().all{it.noiseHint==null && !it.uncertain})
+            c.showNoiseHint(key(0),WhisperSoundCode.Hint.HIGH_TONE)
+            assertNull(store.snapshot().first().noiseHint)
+        }
+        val denied=WhisperReviewStore();denied.armNext();val d=denied.begin{true}!!
+        DeferredReviewCanary(false,{true},.55,review=d,retainRetryPcm=false).use {
+            assertFalse(it.admit(key(0),pcm,pcm.size,probe(low)))
+            assertTrue(denied.snapshot().isEmpty())
+        }
+        DeferredReviewCanary(true,{true},.55,review=null,retainRetryPcm=false).use {
+            assertFalse(it.admit(key(0),pcm,pcm.size,probe(low)))
+            assertTrue(it.descriptors().isEmpty())
+        }
+    }
+
+    @Test fun fallingBehindSkipsExpensiveHintButKeepsMeasuredReview() {
+        val store=WhisperReviewStore()
+        val c=store.beginAuthorizedDefault { true }!!
+        DeferredReviewCanary(true,{true},.55,review=c,retainRetryPcm=false).use { canary ->
+            val pcm=tone(125.0)
+            canary.admit(key(0),pcm,pcm.size,probe(low),allowAcousticHint=false)
+            val row=store.snapshot().single()
+            assertTrue(row.uncertain); assertNull(row.noiseHint); assertNotNull(row.meanTokenP)
+        }
+    }
+
+    @Test fun cancellationDuringSpectralPassDoesNotPublishOrMutatePcm() {
+        val store=WhisperReviewStore();store.armNext()
+        val c=store.begin{true}!!
+        var calls=0
+        val pcm=tone(125.0);val original=pcm.copyOf()
+        DeferredReviewCanary(true,{++calls<10},.55,review=c,retainRetryPcm=false).use {
+            assertFalse(it.admit(key(0),pcm,pcm.size,probe(low)))
+            assertTrue(calls>=10)
+            assertArrayEquals(original,pcm)
+            assertTrue(store.snapshot().isEmpty())
+        }
+    }
+}

@@ -16,12 +16,20 @@ import java.util.concurrent.atomic.AtomicReference
 internal class OwnerOfflineDictation private constructor(private val stereoObserver: StereoPcmObserver?) {
     private val stopping = AtomicBoolean(false)
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
+    private val latestPreview = AtomicReference<LocalCaptionPreview.View?>()
+    private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
+
+    /** The capture source currently has one stream and no speaker labels. UI only. */
+    fun currentPreview(): LocalCaptionPreview.View? =
+        latestPreview.get().takeUnless { stopping.get() }
 
     fun stereoDirectionState(): StereoDirectionProbe.State? =
         if (stopping.get()) null else (stereoObserver as? StereoDirectionProbe)?.snapshot()
 
     fun requestStop() {
         stopping.set(true)
+        latestPreview.set(null)
+        activeReview.getAndSet(null)?.close()
         activeDecoder.get()?.stop()
     }
 
@@ -75,13 +83,25 @@ internal class OwnerOfflineDictation private constructor(private val stereoObser
                         val recorder = AndroidDictationPcmSource.open(app, permitted, stereoObserver) ?: return@execute
                         source = recorder
                         if (!permitted()) return@execute
+                        val review = WhisperReviewStore.current.beginAuthorizedDefault(permitted)
+                        run.activeReview.set(review)
+                        if (!permitted()) return@execute
+                        // Default metadata within the already authorized session selects one lexical-probe decode, never a second live decode.
+                        // Continuous capture is not quiescent: do not retain retry PCM or invoke retry here.
+                        val canary = review?.let {
+                            DeferredReviewCanary(true, permitted, retryThreshold = .55,
+                                review = it, retainRetryPcm = false)
+                        }
                         val graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
-                            BoundedOfflineUtterance(availableDetector, decoder::decodeReviewOnly))
+                            BoundedOfflineUtterance(availableDetector, decoder::decodeReviewOnly,
+                                decoder::probeLexicalReview, retainLeadingAudio = true,
+                                onWeakCandidate = { review?.noteAcousticCandidate() }), canary)
                         pipeline = graph
                         source = null
                         var notified = false
                         DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
                         while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
+                            run.latestPreview.set(graph.currentPreview().takeIf { permitted() })
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
                                 notified = true

@@ -1,0 +1,180 @@
+package kr.kivilab.appbot.ui
+
+/**
+ * 속삭속기 experimental review overlay. RAM-only, no archive/IME write API.
+ * Default advisory analysis begins only inside an already owner-authorized capture.
+ * No microphone start, archive write or IME eligibility is provided here.
+ */
+internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    enum class Mode { OFF, NEXT_CAPTURE, ACTIVE }
+    class JamoShortlist private constructor(val startMs: Int, val endMs: Int, val candidates: List<String>) {
+        companion object {
+            private val medials = "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+            /** Call only with an actually aligned acoustic extractor's shortlist, not text decomposition. */
+            fun aligned(startMs: Int, endMs: Int, spanMs: Int, candidates: List<String>): JamoShortlist? {
+                if (spanMs !in 1..18_000 || startMs < 0 || endMs <= startMs || endMs > spanMs ||
+                    candidates.size !in 1..3 || candidates.distinct().size != candidates.size ||
+                    candidates.any { it.length != 1 || it[0] !in medials }) return null
+                return JamoShortlist(startMs, endMs, candidates.toList())
+            }
+        }
+    }
+    data class View(
+        val key: DeferredRecognitionQueue.Key,
+        val meanTokenP: Double?,
+        val lexicalTokens: Int?,
+        val uncertain: Boolean,
+        val shortlist: JamoShortlist? = null,
+        val retryText: String? = null,
+        internal val retryDeadline: Long = 0,
+        val noiseHint: WhisperSoundCode.Hint? = null,
+    )
+    private var armed = false
+    private var active: Capture? = null
+    private var acousticCandidates = 0
+    private val rows = LinkedHashMap<DeferredRecognitionQueue.Key, View>()
+    @Synchronized fun mode(): Mode = when {
+        active != null -> Mode.ACTIVE
+        armed -> Mode.NEXT_CAPTURE
+        else -> Mode.OFF
+    }
+    @Synchronized fun armNext(): Boolean {
+        if (active != null) return false
+        armed = true
+        return true
+    }
+    @Synchronized fun off() {
+        armed = false; active = null; rows.clear(); acousticCandidates = 0
+    }
+    @Synchronized fun begin(authorized: () -> Boolean): Capture? {
+        if (!armed || active != null || !runCatching(authorized).getOrDefault(false)) return null
+        armed = false
+        return Capture(this, authorized).also { active = it; rows.clear(); acousticCandidates = 0 }
+    }
+    /** Product path: the existing owner-authorized recording is enough.
+     * A fresh, valid capture is still required; no permission or recording starts here. */
+    @Synchronized fun beginAuthorizedDefault(authorized: () -> Boolean): Capture? {
+        if (active != null || !runCatching(authorized).getOrDefault(false)) return null
+        armed = false
+        return Capture(this, authorized).also { active = it; rows.clear(); acousticCandidates = 0 }
+    }
+    @Synchronized private fun live(capture: Capture): Boolean {
+        if (active !== capture) return false
+        if (!runCatching(capture.authorized).getOrDefault(false)) {
+            off()
+            return false
+        }
+        return true
+    }
+    /** Count only acoustic candidates, not recognized speech or speaker identities. */
+    @Synchronized private fun noteCandidate(c: Capture) {
+        if (live(c) && acousticCandidates < Int.MAX_VALUE) acousticCandidates++
+    }
+    @Synchronized fun candidateCount(): Int {
+        val c = active ?: return 0
+        return if (live(c)) acousticCandidates else 0
+    }
+    @Synchronized private fun record(c: Capture, key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double): Boolean {
+        if (!live(c) || key.session.isBlank() || key.sequence < 0 || key.spokenAt < 0 ||
+            !threshold.isFinite() || threshold !in 0.0..1.0) return false
+        // The capture caller publishes only after the original archive transaction succeeds.
+        // Ignore repeated/stale keys; the original is never replaced.
+        if (key in rows) return false
+        rows[key] = View(key, evidence?.geometricMean, evidence?.tokenCount,
+            evidence != null && evidence.geometricMean < threshold)
+        while (rows.size > 9) rows.remove(rows.keys.first())
+        return true
+    }
+    /** Only the enum survives the borrowed PCM callback. No interior vector,
+     * power, audio, persisted value, score fusion or text mutation. */
+    @Synchronized private fun noise(c: Capture, key: DeferredRecognitionQueue.Key, hint: WhisperSoundCode.Hint) {
+        if (!live(c)) return
+        val row = rows[key]?.takeIf { it.uncertain && it.noiseHint == null } ?: return
+        rows[key] = row.copy(noiseHint = hint)
+    }
+    @Synchronized private fun jamo(c: Capture, key: DeferredRecognitionQueue.Key, shortlist: JamoShortlist) {
+        if (!live(c)) return
+        val row = rows[key]?.takeIf { it.uncertain } ?: return
+        rows[key] = row.copy(shortlist = shortlist)
+    }
+    @Synchronized private fun retry(c: Capture, key: DeferredRecognitionQueue.Key, candidate: DeferredRecognitionQueue.ReviewOnlyCandidate) {
+        if (!live(c) || key != candidate.key || clock() >= candidate.deadline) return
+        val row = rows[key]?.takeIf { it.uncertain } ?: return
+        if (candidate.text.isBlank() || candidate.text.length > 4000 || candidate.text.any { it == '\u0000' }) return
+        rows[key] = row.copy(retryText = candidate.text, retryDeadline = candidate.deadline)
+    }
+    /** UI poll: snapshot only when this exact capture is still authorized. */
+    @Synchronized fun snapshot(): List<View> {
+        val c = active ?: return emptyList()
+        if (!live(c)) return emptyList()
+        val now = clock()
+        for ((key, row) in rows.toMap()) if (row.retryText != null && now >= row.retryDeadline) {
+            rows[key] = row.copy(retryText = null, retryDeadline = 0)
+        }
+        return rows.values.toList()
+    }
+    @Synchronized private fun clear(c: Capture) { if (active === c) { rows.clear(); acousticCandidates = 0 } }
+    @Synchronized private fun end(c: Capture) { if (active === c) off() }
+
+    internal class Capture internal constructor(private val owner: WhisperReviewStore, internal val authorized: () -> Boolean) : AutoCloseable {
+        fun isCurrent() = owner.live(this)
+        fun noteAcousticCandidate() = owner.noteCandidate(this)
+        fun recordArchived(key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double) =
+            owner.record(this, key, evidence, threshold)
+        fun showNoiseHint(key: DeferredRecognitionQueue.Key, hint: WhisperSoundCode.Hint) = owner.noise(this, key, hint)
+        /** Reserved for aligned candidate provider; none in ordinary production Whisper. */
+        fun showAligned(key: DeferredRecognitionQueue.Key, shortlist: JamoShortlist) = owner.jamo(this, key, shortlist)
+        /** The caller must first pass DeferredRecognitionQueue.mayShow for its own queue. */
+        fun showRetry(candidate: DeferredRecognitionQueue.ReviewOnlyCandidate) = owner.retry(this, candidate.key, candidate)
+        fun clearRoute() = owner.clear(this)
+        override fun close() = owner.end(this)
+    }
+
+    companion object {
+        /** No disk preferences, original transcript copies, or PCM. Optional retry text is ephemeral review only. */
+        val current = WhisperReviewStore()
+        fun forUneditedRow(rows: List<View>, session: String, sequence: Long, spokenAt: Long, revision: Long): View? =
+            if (revision != 0L) null else rows.singleOrNull {
+                it.key.session == session && it.key.sequence == sequence && it.key.spokenAt == spokenAt
+            }
+    }
+}
+
+
+/** A pure formatter for the review-only UI; never returns text for archive or IME. */
+internal object WhisperReviewPresentation {
+    fun details(view: WhisperReviewStore.View): String {
+        val mean = view.meanTokenP
+        return buildString {
+            append("속삭속기 · 검토용")
+            if (mean != null) {
+                append("\n전체 발화 토큰 평균(기하): ")
+                append(java.lang.String.format(java.util.Locale.ROOT, "%.3f", mean))
+                append(" · "); append(view.lexicalTokens); append("개")
+                append("\n정답 확률이나 글자별 신뢰도가 아니에요.")
+            } else append("\n이 발화의 토큰 측정값 없음")
+            val noise = when (view.noiseHint) {
+                WhisperSoundCode.Hint.LOW_TONE -> "저주파 톤"
+                WhisperSoundCode.Hint.HIGH_TONE -> "고주파 톤"
+                WhisperSoundCode.Hint.DIFFUSE -> "광대역 성분"
+                WhisperSoundCode.Hint.TRANSIENT -> "순간 성분"
+                WhisperSoundCode.Hint.SILENT -> "디지털 무음"
+                else -> null
+            }
+            if (noise != null) {
+                append("\n잡음 가능성 · "); append(noise); append(" (음성 판정이나 삭제 기준은 아니에요.)")
+            }
+            val shortlist = view.shortlist
+            if (shortlist != null) {
+                append("\n정렬된 음향 모음 후보 ("); append(shortlist.startMs); append("–"); append(shortlist.endMs); append("ms): ")
+                append(shortlist.candidates.joinToString(" / "))
+                append(" · 검토 전용")
+            } else append("\n음향 자모 후보 없음 (정렬된 측정값 없음)")
+            val retry = view.retryText
+            if (retry != null) {
+                append("\n재인식 후보 (미확정): "); append(retry.take(240))
+                if (retry.length > 240) append("…")
+            }
+        }
+    }
+}

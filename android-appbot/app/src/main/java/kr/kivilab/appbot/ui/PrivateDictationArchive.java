@@ -6,6 +6,8 @@ import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteStatement;
 
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -47,6 +49,24 @@ public final class PrivateDictationArchive implements AutoCloseable {
     }
 
     private PrivateDictationArchive(SQLiteDatabase db) { this.db = db; }
+
+    /** Read only bounded aggregate counts from the existing private archive. No database creation,
+     * no text retrieval and no mutable archive handle escapes to the caller. */
+    public record StatusCounts(int latest, int review, int ime, boolean created) {}
+    public static StatusCounts statusCounts(Context context) {
+        try {
+            var f = file(context).toPath();
+            if (Files.notExists(f, LinkOption.NOFOLLOW_LINKS)) return new StatusCounts(0,0,0,false);
+            if (!Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) return null;
+            try (SQLiteDatabase existing = SQLiteDatabase.openDatabase(f.toString(), null, SQLiteDatabase.OPEN_READONLY);
+                 Cursor c = existing.rawQuery(DictationArchiveSql.STATUS_COUNTS, null)) {
+                if (!c.moveToFirst()) return null;
+                int latest = c.getInt(0), review = c.getInt(1), ime = c.getInt(2);
+                if (latest < 0 || latest > 9 || review < 0 || review > latest || ime < 0 || ime > 9) return null;
+                return new StatusCounts(latest,review,ime,true);
+            }
+        } catch (RuntimeException e) { return null; }
+    }
 
     public boolean appendFinal(String session, long sequence, long time, String original, boolean eligible) {
         if (!validKey(session, sequence) || time < 0 || !validText(original)) return false;
@@ -98,6 +118,21 @@ public final class PrivateDictationArchive implements AutoCloseable {
                 c.getString(3),c.getInt(4)!=0,c.isNull(5)?null:c.getString(5),c.getLong(6)));
         }
         return Collections.unmodifiableList(result);
+    }
+
+    /** Explicit local snapshot uses one transaction across every CursorWindow refill.
+     * Never used by capture or CLI; the bounded consumer must not perform Git I/O. */
+    public void forEachSnapshotEntry(java.util.function.Consumer<Entry> consumer) {
+        db.beginTransactionNonExclusive();
+        try {
+            try (Cursor c = db.rawQuery(DictationArchiveSql.SELECT_SNAPSHOT, null)) {
+                while (c.moveToNext()) consumer.accept(new Entry(c.getString(0),c.getLong(1),c.getLong(2),
+                    c.getString(3),c.getInt(4)!=0,c.isNull(5)?null:c.getString(5),c.getLong(6)));
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     public int deleteSession(String session) {

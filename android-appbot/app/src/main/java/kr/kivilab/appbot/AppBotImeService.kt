@@ -15,6 +15,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import java.util.concurrent.Executors
 import kr.kivilab.appbot.ui.PrivateDictationArchive
+import kr.kivilab.appbot.ui.WhisperImeReviewHint
+import kr.kivilab.appbot.ui.WhisperReviewStore
 import org.json.JSONObject
 
 /**
@@ -36,6 +38,8 @@ class AppBotImeService : InputMethodService() {
     private var loading = false
     private var inserting = false
     private var strip: LinearLayout? = null
+    private var stripHeader: TextView? = null
+    private var renderedHint = WhisperImeReviewHint()
     private var rendered = emptyList<PrivateDictationArchive.Entry>()
     private val refresh = Runnable { loadStrip() }
 
@@ -47,6 +51,7 @@ class AppBotImeService : InputMethodService() {
     override fun onDestroy() {
         resetStrip()
         strip = null
+        stripHeader = null
         archiveIo.shutdownNow()
         instance = null
         super.onDestroy()
@@ -54,11 +59,12 @@ class AppBotImeService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         val host = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        host.addView(TextView(this).apply {
+        stripHeader = TextView(this).apply {
             text = "AppBot IME active"
-            textSize = 14f
-            setPadding(16, 16, 16, 16)
-        })
+            textSize = 12f
+            setPadding(16, 2, 16, 2)
+        }
+        host.addView(stripHeader!!)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
@@ -69,6 +75,7 @@ class AppBotImeService : InputMethodService() {
         }
         strip = row
         rendered = emptyList()
+        renderedHint = WhisperImeReviewHint()
         host.addView(scroller)
         if (viewActive) loadStrip()
         return host
@@ -102,6 +109,8 @@ class AppBotImeService : InputMethodService() {
         loading = false
         inserting = false
         rendered = emptyList()
+        renderedHint = WhisperImeReviewHint()
+        stripHeader?.text = renderedHint.header()
         ui.removeCallbacks(refresh)
         strip?.removeAllViews()
     }
@@ -120,6 +129,8 @@ class AppBotImeService : InputMethodService() {
 
     private fun clearStripButtons() {
         rendered = emptyList()
+        renderedHint = WhisperImeReviewHint()
+        stripHeader?.text = renderedHint.header()
         strip?.removeAllViews()
     }
 
@@ -147,6 +158,7 @@ class AppBotImeService : InputMethodService() {
         loading = true
         archiveIo.execute {
             val next = latestCaptions()
+            val hint = latestReviewHint(next)
             ui.post {
                 if (editorEpoch != epoch) return@post
                 loading = false
@@ -156,16 +168,19 @@ class AppBotImeService : InputMethodService() {
                     scheduleStripRefresh()
                     return@post
                 }
-                if (rendered != next) {
+                if (rendered != next || renderedHint.markedPositions != hint.markedPositions) {
                     row.removeAllViews()
                     rendered = next
-                    for (entry in next) row.addView(Button(this).apply {
-                        text = entry.displayedText()
+                    for ((position, entry) in next.withIndex()) row.addView(Button(this).apply {
+                        text = hint.label(position, entry.displayedText())
+                        contentDescription = entry.displayedText()
                         maxLines = 2
                         maxWidth = (240 * resources.displayMetrics.density).toInt()
                         setOnClickListener { insertCaption(entry, epoch, expectedEditor, expectedConnection) }
                     })
                 }
+                renderedHint = hint
+                stripHeader?.text = hint.header()
                 scheduleStripRefresh()
             }
         }
@@ -174,6 +189,22 @@ class AppBotImeService : InputMethodService() {
     private fun latestCaptions(): List<PrivateDictationArchive.Entry> = try {
         PrivateDictationArchive.openExisting(applicationContext)?.use { it.imeNine() }.orEmpty()
     } catch (_: SQLiteException) { emptyList() }
+
+    /** Called only on the archive worker after the editor's privacy gate. No pending/candidate text is returned. */
+    private fun latestReviewHint(eligible: List<PrivateDictationArchive.Entry>): WhisperImeReviewHint {
+        val facts = WhisperReviewStore.current.snapshot().map {
+            WhisperImeReviewHint.Fact(WhisperImeReviewHint.Key(it.key.session, it.key.sequence, it.key.spokenAt), it.uncertain)
+        }
+        if (facts.isEmpty()) return WhisperImeReviewHint()
+        fun row(entry: PrivateDictationArchive.Entry) = WhisperImeReviewHint.Row(
+            WhisperImeReviewHint.Key(entry.session(), entry.sequence(), entry.spokenAt()),
+            entry.revision(), entry.eligible(), entry.correction() != null,
+        )
+        return try {
+            val recent = PrivateDictationArchive.openExisting(applicationContext)?.use { it.recent(9) }.orEmpty()
+            WhisperImeReviewHint.project(eligible.map(::row), recent.map(::row), facts)
+        } catch (_: SQLiteException) { WhisperImeReviewHint() }
+    }
 
     private fun insertCaption(
         entry: PrivateDictationArchive.Entry,

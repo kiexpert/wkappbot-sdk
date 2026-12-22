@@ -66,6 +66,22 @@ test("help lists core verbs and the app's verbs", () => {
   for (const w of ["file list", "suggest <text>", "reflex <words>", "skill search", "verbs the app answers itself", "app list"]) assert.ok(r.t.includes(w), w);
 });
 
+test("PR search help is sourced from Android host verbs", () => {
+  const hostSource = fs.readFileSync(path.join(here, "../app/src/main/java/kr/kivilab/appbot/HostCliVerbs.kt"), "utf8");
+  const line = hostSource.match(/"([^"\n]*git pr search[^"\n]*)"/)?.[1];
+  assert.ok(line, "Android host PR search help is absent");
+  assert.ok(load({hostVerbs: line}).text("help").t.includes("git pr search OWNER/REPO QUERY"));
+  const r = load().text("git", "pr", "search", "owner/repo", "fix");
+  assert.equal(r.err, true); assert.match(r.t, /git pr search OWNER\/REPO QUERY/);
+});
+
+test("dictation status help is sourced from the Android host", () => {
+  const hostSource = fs.readFileSync(path.join(here, "../app/src/main/java/kr/kivilab/appbot/HostCliVerbs.kt"), "utf8");
+  const line = hostSource.match(/"([^"\n]*dictation status[^"\n]*)"/)?.[1];
+  assert.ok(line);
+  const help = load({hostVerbs: line}).text("help").t;
+  for (const command of ["dictation status", "model-status", "review-status", "archive-status"]) assert.ok(help.includes(command), command);
+});
 test("help on an APK without cli.verbs still answers", () => {
   const { text } = load({ hostVerbs: null });
   const r = text("help");

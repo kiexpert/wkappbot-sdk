@@ -7,30 +7,50 @@ package kr.kivilab.appbot.ui
 internal class BoundedOfflineUtterance(
     private val detector: Detector,
     private val decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation,
+    private val probe: ((ShortArray, Int) -> OfflineWhisperSession.LexicalProbe?)?,
+    private val retainLeadingAudio: Boolean = false,
+    private val onWeakCandidate: (() -> Unit)? = null,
 ) : OfflineDictationPipeline.Recognizer {
+    constructor(detector: Detector, decode: (ShortArray, Int) -> OfflineDictationPipeline.Observation) :
+        this(detector, decode, null)
     interface Detector : AutoCloseable {
         fun speech(frame: ShortArray): Boolean
+        /** A fresh native probability update only, not a repeated interpolated value. */
+        val probabilityUpdate: Float? get() = null
         fun reset()
         override fun close() = reset()
     }
 
     private val frame = ShortArray(FRAME)
     private val utterance = ShortArray(FRAME * LIMIT)
+    private val lead = ShortArray(if (retainLeadingAudio) FRAME * LEAD else 0)
+    private var leadCount = 0
+    private var leadNext = 0
     private var partial = 0
     private var frames = 0
     private var speech = 0
     private var quiet = 0
+    private var weakStreak = 0
 
-    override fun acceptPcm16(pcm: ShortArray, length: Int): OfflineDictationPipeline.Observation {
+    override val betweenUtterances get() = partial == 0 && frames == 0
+
+    override fun acceptPcm16(pcm: ShortArray, length: Int): OfflineDictationPipeline.Observation =
+        acceptPcm16(pcm, length, null)
+
+    override fun acceptPcm16(pcm: ShortArray, length: Int,
+        onProbe: ((ShortArray, Int, OfflineWhisperSession.LexicalProbe) -> Unit)?,
+    ): OfflineDictationPipeline.Observation {
         require(length in 0..minOf(FRAME, pcm.size))
         val take = minOf(FRAME - partial, length)
         pcm.copyInto(frame, partial, 0, take)
         partial += take
         if (partial < FRAME) return OfflineDictationPipeline.Observation.None
         val result = try {
-            endpoint()
+            endpoint(onProbe)
         } catch (failure: RuntimeException) {
             clearUtterance()
+            clearLead()
+            weakStreak = 0
             detector.reset()
             throw failure
         } finally {
@@ -42,9 +62,38 @@ internal class BoundedOfflineUtterance(
         return result
     }
 
-    private fun endpoint(): OfflineDictationPipeline.Observation {
+    private fun endpoint(onProbe: ((ShortArray, Int, OfflineWhisperSession.LexicalProbe) -> Unit)?): OfflineDictationPipeline.Observation {
         val voiced = detector.speech(frame)
-        if (!voiced && frames == 0) return OfflineDictationPipeline.Observation.None
+        // Advisory only: actual fresh 32ms scores may mark a candidate, not classify
+        // a speaker or admit text. Preserve the normal VAD decision.
+        detector.probabilityUpdate?.let { probability ->
+            if (probability >= .15f && probability < .5f) {
+                if (weakStreak < 6) {
+                    weakStreak++
+                    if (weakStreak == 5) onWeakCandidate?.invoke()
+                }
+            } else weakStreak = 0
+        }
+        if (frames == 0) {
+            if (!voiced) {
+                // Retain only a short, worker-owned lead-in while every frame still reaches VAD.
+                // Never treat a VAD-negative frame as verified speech or decode it on its own.
+                if (retainLeadingAudio) {
+                    frame.copyInto(lead, leadNext * FRAME)
+                    leadNext = (leadNext + 1) % LEAD
+                    leadCount = minOf(LEAD, leadCount + 1)
+                }
+                return OfflineDictationPipeline.Observation.None
+            }
+            if (retainLeadingAudio) {
+                val oldest = (leadNext - leadCount + LEAD) % LEAD
+                repeat(leadCount) { i ->
+                    val at = ((oldest + i) % LEAD) * FRAME
+                    lead.copyInto(utterance, frames++ * FRAME, at, at + FRAME)
+                }
+                clearLead()
+            }
+        }
         frame.copyInto(utterance, frames++ * FRAME)
         if (voiced) { speech++; quiet = 0 } else quiet++
         if (quiet < END_SILENCE && frames < LIMIT) return OfflineDictationPipeline.Observation.None
@@ -52,6 +101,12 @@ internal class BoundedOfflineUtterance(
             if (speech < MIN_SPEECH) return OfflineDictationPipeline.Observation.Discard
             val retained = (frames - (quiet - TAIL).coerceAtLeast(0)) * FRAME
             utterance.fill(0, retained, frames * FRAME)
+            if (probe != null && onProbe != null) {
+                // One ASR call, not baseline followed by a second confidence decode.
+                val result = probe.invoke(utterance, retained) ?: return OfflineDictationPipeline.Observation.Discard
+                onProbe(utterance, retained, result)
+                return OfflineDictationPipeline.Observation.None
+            }
             when (val result = decode(utterance, retained)) {
                 is OfflineDictationPipeline.Observation.Endpoint ->
                     if (result.evidence == OfflineDictationResults.Evidence.CONFIRMED_CAPTION)
@@ -70,15 +125,22 @@ internal class BoundedOfflineUtterance(
         quiet = 0
     }
 
+    private fun clearLead() {
+        lead.fill(0); leadCount = 0; leadNext = 0
+    }
+
     override fun reset() {
         frame.fill(0)
         partial = 0
         clearUtterance()
+        clearLead()
+        weakStreak = 0
         detector.reset()
     }
 
     private companion object {
         const val FRAME = 320
+        const val LEAD = 10 // at most 200 ms, kept only in volatile worker memory
         const val LIMIT = 900
         const val MIN_SPEECH = 5
         const val END_SILENCE = 32

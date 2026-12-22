@@ -9,9 +9,12 @@ internal class OfflineSileroDetector private constructor(private var handle: Lon
     private val window = ShortArray(512)
     private var used = 0
     private var last = false
+    override var probabilityUpdate: Float? = null
+        private set
 
     override fun speech(frame: ShortArray): Boolean {
         check(handle != 0L && frame.size == 320)
+        probabilityUpdate = null
         val take = minOf(frame.size, window.size - used)
         frame.copyInto(window, used, 0, take)
         used += take
@@ -19,6 +22,7 @@ internal class OfflineSileroDetector private constructor(private var handle: Lon
             try {
                 val score = WhisperPcmBridge.probability(handle, window)
                 check(score in 0f..1f)
+                probabilityUpdate = score
                 last = score >= 0.5f
             } finally {
                 window.fill(0)
@@ -34,6 +38,7 @@ internal class OfflineSileroDetector private constructor(private var handle: Lon
         window.fill(0)
         used = 0
         last = false
+        probabilityUpdate = null
         if (handle != 0L) WhisperPcmBridge.resetVad(handle)
     }
 

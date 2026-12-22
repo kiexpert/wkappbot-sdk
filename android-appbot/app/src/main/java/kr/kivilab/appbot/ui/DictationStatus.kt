@@ -1,0 +1,69 @@
+package kr.kivilab.appbot.ui
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.util.Locale
+
+/** Read-only diagnostics. Never opens a decoder, microphone, model download or text history. */
+internal object DictationStatus {
+    enum class Route(val command: String) {
+        ALL("status"), MODEL("model-status"), REVIEW("review-status"), ARCHIVE("archive-status");
+        companion object {
+            const val USAGE = "usage: dictation status|model-status|review-status|archive-status (read-only)"
+            fun parse(raw: Any?, argumentCount: Int): Route? {
+                if (argumentCount != 1) return null
+                val argv = when (raw) {
+                    is String -> raw.trim().split(Regex("\\s+"))
+                    is JSONArray -> if (raw.length() == 2 && (0 until raw.length()).all { raw.opt(it) is String })
+                        listOf(raw.getString(0), raw.getString(1)) else return null
+                    else -> return null
+                }
+                return entries.find { argv == listOf("dictation", it.command) }
+            }
+        }
+    }
+
+    internal fun modelState(available: Boolean, phase: DictationForegroundGate.Phase,
+                            installed: () -> Boolean): String = when {
+        !available -> "unsupported"
+        phase == DictationForegroundGate.Phase.ACTIVE -> "active_verified"
+        runCatching(installed).getOrDefault(false) -> "present_unverified"
+        else -> "missing_or_inaccessible"
+    }
+
+    internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
+                        model: () -> String, review: () -> WhisperReviewStore.Mode,
+                        archive: () -> PrivateDictationArchive.StatusCounts?): JSONObject {
+        val out = JSONObject().put("ok", true).put("schema", 1)
+        if (route == Route.ALL || route == Route.MODEL) {
+            out.put("engine_available", available)
+                .put("phase", phase.name.lowercase(Locale.ROOT)).put("model_status", model())
+        }
+        if (route == Route.ALL || route == Route.REVIEW)
+            out.put("whisper_review_mode", review().name.lowercase(Locale.ROOT))
+        // review_count is among latest_count recent archive rows; ime_count is separately
+        // bounded to the latest nine IME-eligible rows, not an additive total.
+        if (route == Route.ALL || route == Route.ARCHIVE) {
+            val counts = archive()
+            out.put("archive_status", when { counts == null -> "unavailable"; counts.created() -> "ready"; else -> "not_created" })
+                .put("latest_count", counts?.latest() ?: JSONObject.NULL)
+                .put("review_count", counts?.review() ?: JSONObject.NULL)
+                .put("ime_count", counts?.ime() ?: JSONObject.NULL)
+        }
+        return out
+    }
+
+    fun read(context: Context, route: Route, available: Boolean, phase: DictationForegroundGate.Phase): JSONObject =
+        result(route, available, phase, {
+            modelState(available, phase) {
+                val root = context.noBackupFilesDir.toPath().resolve("offline-models")
+                Files.isDirectory(root, NOFOLLOW_LINKS) && listOf(DictationCanaryModels.asr, DictationCanaryModels.vad).all { model ->
+                    val path = root.resolve(model.sha256 + ".model")
+                    Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) == model.size
+                }
+            }
+        }, { WhisperReviewStore.current.mode() }, { PrivateDictationArchive.statusCounts(context) })
+}

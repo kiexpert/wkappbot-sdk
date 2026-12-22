@@ -25,6 +25,7 @@ import android.content.pm.PackageManager
 import kr.kivilab.appbot.ui.DictationAutoStartup
 import kr.kivilab.appbot.ui.DictationCanaryModels
 import kr.kivilab.appbot.ui.DictationForegroundGate
+import kr.kivilab.appbot.ui.DictationStatus
 import kr.kivilab.appbot.ui.OwnerOfflineDictation
 import kr.kivilab.appbot.ui.StereoDirectionProbe
 import java.util.concurrent.Executors
@@ -197,6 +198,14 @@ class McpServer : Service() {
         if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
         return dictationWorker?.stereoDirectionState()
+    }
+
+    /** Visible owner UI reads only the current audio-backed tentative preview. */
+    internal fun dictationPreview(): kr.kivilab.appbot.ui.LocalCaptionPreview.View? {
+        val token = dictationToken ?: return null
+        if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
+            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
+        return dictationWorker?.currentPreview()
     }
 
     /** Called only from the visible, opted-in owner UI, never an intent or MCP tool. */
@@ -643,7 +652,7 @@ class McpServer : Service() {
             }
             arr.put(inventory).put(windowTree)
             // APK update tools are host-owned; signed JS bundles cannot shadow them.
-            (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) }
+            (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + listOf(GitHubPrSearch.schema()) + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) }
             // The core supplies its own list; the in-app browser lives in the host, so append it.
             val have = (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }.toSet()
             val guardIndex = (0 until arr.length()).firstOrNull { arr.getJSONObject(it).optString("name") == "a11y_type" }
@@ -666,9 +675,9 @@ class McpServer : Service() {
         } }
         return AiNotificationTools.addTools(JSONArray().put(inventory).put(windowTree)
             .put(tool("core_status", "Report the active Android runtime version and origin"))
-            .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
+            .also { arr -> (updateTools() + AppSettingsTools.schemas() + GitHubReadTools.schemas() + listOf(GitHubPrSearch.schema()) + GitHubExtraReads.schemas() + GitHubWriteTools.schemas() + GitHubPendingTools.schemas() + GitHubCoreReads.schemas() + GitHubPrPatches.schemas() + GitHubReviewLifecycle.schemas() + GitHubIssueDetails.schemas()).forEach { arr.put(it) } }
             .also { arr -> TASK_TOOLS.forEach { (n, d, p) -> arr.put(tool(n, d, p)) } }
-            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
+            .put(tool("wkappbot_cli", "Run a wkappbot command line (everything after `wkappbot`) on the phone AppBot, e.g. `a11y tree`, `a11y click \"Settings\"`, `a11y type <text> <target> <package> <window-id>`, `global back`, `skill search android a11y`. Accepts a string or an argv array. Read-only dictation diagnostics: dictation status, model-status, review-status, archive-status. Owner Git `[\"git\",\"status\"]` reads enrollment progress without opening or clearing the login UI.", JSONObject()
                 .put("args", JSONObject().put("oneOf", JSONArray()
                     .put(JSONObject().put("type", "string"))
                     .put(JSONObject().put("type", "array").put("items", JSONObject().put("type", "string")))))))
@@ -796,6 +805,10 @@ class McpServer : Service() {
             val tree = WindowInventory.tree(a)
             return textResult(tree.toString(), tree.has("error"))
         }
+        if (name == GitHubPrSearch.NAME) {
+            val argv = GitHubPrSearch.argv(a) ?: return textResult("invalid_arguments", true)
+            return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
+        }
         if (name in GitHubReadTools.names || name in GitHubExtraReads.specs) {
             val argv = (GitHubReadTools.argv(name, a) ?: GitHubExtraReads.argv(name, a)) ?: return textResult("invalid_arguments", true)
             return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
@@ -838,6 +851,14 @@ class McpServer : Service() {
             val execRun = ExecTool.parse(argv) as? ExecTool.Parsed.Run
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell ?: execRun?.command)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
+            }
+            // Dictation diagnostics use the existing ordinary tool + harness guards.
+            // A misspelled or action-shaped command must not fall through to the core.
+            if (argv.first().equals("dictation", ignoreCase = true)) {
+                val scope = DictationStatus.Route.parse(raw, a.length())
+                    ?: return textResult(DictationStatus.Route.USAGE, true)
+                val status = DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase)
+                return textResult(status.toString(), false)
             }
             // Reuse the host's APK tools when a client has not refreshed its named MCP tools.
             // Keep the same signed channel, owner opt-in and Android installation confirmation.
@@ -927,6 +948,12 @@ class McpServer : Service() {
                     OwnerGitWorkspace.githubCoreRead(applicationContext,target) else public
                 return textResult(reply.toString(),reply.has("error")).also {
                     if (!reply.has("error")) it.put("structuredContent",reply)
+                }
+            }
+            if (GitHubPrSearch.owns(argv)) {
+                val reply = GitHubPrSearch.call(argv)
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (!reply.has("error")) it.put("structuredContent", reply)
                 }
             }
             if (GitHubPendingTools.owns(argv)) return textResult(GitHubPendingTools.error(argv[3]).toString(), true)

@@ -39,7 +39,7 @@ internal fun HomeDictationCard(visible: Boolean, draft: AiNotificationDraft, onO
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
     ) {
-        Column(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text(stringResource(R.string.dictation_home_title), style = MaterialTheme.typography.titleLarge)
             val subtitle = if (BuildConfig.OFFLINE_DICTATION) "동의 후 모델을 자동으로 준비하고 앱을 열면 시작해요"
                 else stringResource(R.string.dictation_home_archive_only)
@@ -69,9 +69,9 @@ internal fun DictationRecordsScreen(visible: Boolean, draft: AiNotificationDraft
         )
     }) { padding ->
         if (visible) {
-            PrivateDictationTimeline(draft, Modifier.fillMaxSize().padding(padding).padding(16.dp)) {
-                DictationCanaryControls()
-                Text(stringResource(R.string.dictation_records_hint), style = MaterialTheme.typography.bodyMedium)
+            PrivateDictationTimeline(draft, Modifier.fillMaxSize().padding(padding).padding(horizontal = 8.dp, vertical = 4.dp), followTranscript = true) {
+                DictationCanaryControls(compact = true)
+                DictationLocalGitControls()
             }
         } else if (BuildConfig.OFFLINE_DICTATION) {
             // Hiding transcript text must never remove the owner's Stop control.
