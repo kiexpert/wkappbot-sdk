@@ -1,0 +1,26 @@
+# Overnight genuine multilingual native streaming ASR review
+
+Official NVIDIA 0.6B Nemotron 3.5 ASR FastConformer-RNNT model supports Korean ko-KR and English locales with language prompts; multi-locale support is NOT evidence of within-utterance Korean/English code-switching quality. Exact official pinned [model card](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b/blob/ea30d66debe3740a08b573244286791d423d6b3e/README.md) lists OpenMDW1.1 https://openmdw.ai/license/1-1/, commercial use conditional on license, retain agreement/notices and clear other rights on redistribution. No model/audio in this experiment archive. Official [runtime](https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.3.1) Apache2.0 Linux x86_64 CPU archive hash3613e32436ed8a760b6faafdb70121c53fe2a39341df33182fd946685d712e68 verified. Official Q8 GGUF 742090464 bytes SHA256 3fc991d3badad7277c11030a7519832cddaf2057aafed6d4b25147e953a070b1 verified. Model revision ea30d66debe3740a08b573244286791d423d6b3e. No Q4 tested because only Q8 official ready-to-run artifact at this revision, and no third-party model used.
+
+Actual C ABI: create CPU-only, no endpointing mid-stream, true cache-aware streaming, push 100ms available audio then pull results, final via finish/destroy, fresh stream per case. Runtime log default RNNT left56 center1 right1 step160ms; explicit rnnt_right_context6 step560ms. Native models loaded into own process. Host CPU affinity2/4 cores and OMP thread count matching affinity, not actual Fold5. Input public Zeroth test rows81/216 (CC BY4.0, Lucas Jo/Wonkyum Lee) and HiKE110/116 natural mixed test (Apache2.0, Paik et al.). Same 4 file SHA256s as previously tested Zipformer. Current pinned multilingual Tiny (SHA be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21) reused locally with actual pywhispercpp1.5.1 2-thread KO full-utterance baseline. Prior Zipformer genuine incremental results local ac454da; no re-download or rerun. No private audio.
+
+Strict comparison MER: Hangul chars, Latin words, contiguous digits; other scripts ignored by that narrow scorer, report alphanumeric CER separately. Not official HiKE PIER. Language settings fixed KO for all main comparisons; auto mixed cases independent diagnostic, never select retrospectively and claim automatic all-fixture performance.
+| Configuration | KO81 | KO216 | mixed110 | mixed116 | fixed-KO aggregate |
+|---|---:|---:|---:|---:|---:|
+| Tiny fixed KO endpoint |9/36|3/28|8/20|23/23|43/107|
+| Zipformer fixed KO 100ms |36/36|10/28|17/20|23/23|86/107|
+| Nemotron Q8 default 160ms step, fixed KO |0/36|0/28|9/20|23/23|32/107|
+| Nemotron Q8 560ms step, fixed KO |0/36|0/28|10/20|23/23|33/107|
+| Separate auto mixed tests, 160ms |not tested|not tested|10/20|9/23|N/A|
+| Separate auto mixed tests, 560ms |not tested|not tested|10/20|7/23|N/A|
+
+### Positive transferable finding
+Pure Korean 2 fixtures exact final64/64 and genuine incremental text in both model steps, with increasing text length. Default160ms first input availability 1.3/1.1s, 36/19 changed partals, no chars retracted in these fixtures; 560ms 1.7/1.1s, 14/7 partials. Strong Korean-only result, not broad quality benchmark. Fixed KO renders English words phonetic Hangul and English-dominant case blank; separate auto configuration restores English-dominant case partially but Korean phrase incorrect. Default160ms auto emitted wrong-script Cyrillic onset, CER27/77 despite MER9/23. 560ms auto MER7/23 and CER18/77. Mixed default not robust enough for product. No hallucinated silence output on tested exact zero; Tiny direct forced decode hallucinated text on exact zero (current VAD product path not simulated).
+
+CPU/memory:
+- 2-core default160ms RTF1.33–1.66, peak RSS932460KiB (~911MiB). 2-core 560ms RTF.84–1.75, peak RSS936448KiB. Thus no sustained real-time guarantee on 2 cores.
+- Same 560ms, 4-core timed replay RTF .808/.832/.904/.733 for two KO, mixed110 fixed KO and mixed116 auto. Peak 936224KiB (~914MiB), silence RTF.833.
+- Real partial input available at1.7/1.1/2.2/2.8s; virtual serial capture clock using each actual measured processing duration predicts first visible2.37/1.47/2.54/3.31s and end wait.98/1.05/1.63/.67s, not actual device latency. Prior Tiny rolling preview first3.06/3.14/3.26s on same KO81/216/mixed110 at 1s cadence; not direct model-vs-wall proof because host runs differ. Tiny current endpoint RTF.118–.224 on same four, RSS peak210112KiB including forced silence. Zipformer 2-core RTF .139–.184, peak238752KiB.
+- Input chunk duration, model step and time-to-display are distinct. A practical 0.6B Q8 model may require substantial CPU and memory; don't assume all-day concurrent multiple streams+diar+ASR on Fold5. Physical Android NDK compile needed; existing Linux ARM64 release glibc, not Android. No thermal or phone proof.
+
+Decision: keep tiny final path and provisional actual partial UI; host Nemotron 3.5 is promising for pure Korean and optional review candidate after actual mobile resource/accuracy checks, not blanket replacement. Do not force language from reference or mark partial as confirmed. User-specific mixed glossary, whispered speech, overlap, endurance require independent actual tests. Raw audio not committed.
