@@ -241,6 +241,8 @@ class AppBotA11yService : AccessibilityService() {
     /** Find matching nodes, or return null if there is no active window to search. */
     fun findByText(query: String, limit: Int = 20): JSONArray? {
         val root = activeOrTopRoot() ?: return null
+        // matchNodes treats "" as "every node" for its internal callers; a caller's blank query matches nothing
+        if (query.isBlank()) return JSONArray()
         val out = JSONArray()
         for (n in matchNodes(root, query, limit)) {
             out.put(JSONObject().put("text", n.text?.toString() ?: "").put("desc", n.contentDescription?.toString() ?: "")
@@ -253,6 +255,7 @@ class AppBotA11yService : AccessibilityService() {
 
     /** Click the first clickable node (or its clickable ancestor) matching the text, description or id. */
     fun clickByText(query: String): Boolean {
+        if (query.isBlank()) return false
         val root = activeOrTopRoot() ?: return false
         val hit = matchNodes(root, query, 1).firstOrNull() ?: return false
         var n: AccessibilityNodeInfo? = hit
