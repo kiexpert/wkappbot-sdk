@@ -63,7 +63,7 @@ env:
   # 2026-11-10: core main cc38653 (WKAppBot PR 195): a ".wkappbot-code-install" marker beside the exe = npm install (licensed).
   # 2026-12-02: v7.13.0-sdk pinned to core main f33a6081 (WKAppBot PR 225: Eye top-right placement + reflex card, on top of PR 222 and PR 221).
   # (older notes below are history) 2026-12-12: v7.14 pinned to WKAppBot main 89ac9430 (core 7.14.N; on top of the 7.14 bump 76e4d4ed: PR 273 native eye client, PR 274 version bump, #265, #268, #275, #263 and #261 warm core pool, #276 Windows default pool of 2).
-  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '3790e5d9a56bb5dcc99f584b928ff92b60d0ac23' }}  # 2026-12-21: WKAppBot main 3790e5d9 (PR 297: launcher skips a wedged Eye pipe for 60 s with shorter waits; guardian closes the Eye only when its window does not answer). Before: b155a4b1 (PRs 283-293).
+  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || 'ad36c291117c45574445abafe5d48efb0dddcf05' }}  # proof branch only, never merged
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 
@@ -176,6 +176,43 @@ jobs:
           name: bin-win-x64
           path: out/
           retention-days: 14
+
+  proof-launcher:
+    name: proof launcher + wkgit
+    needs: build-windows
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: bin-win-x64
+          path: built
+      - name: Marker in the built launcher (UTF-16)
+        shell: pwsh
+        run: |
+          $hay = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes("$PWD/built/wkappbot.exe"))
+          $needle = [Text.Encoding]::Latin1.GetString([Text.Encoding]::Unicode.GetBytes('.wkappbot-code-install'))
+          if ($hay.IndexOf($needle.Substring(0, $needle.Length - 1), [StringComparison]::Ordinal) -lt 0) { throw 'marker missing' }
+          Write-Host "marker present; sha256=$((Get-FileHash built/wkappbot.exe).Hash.ToLower())"
+      - name: launcher-symlink-proof on the built launcher
+        shell: pwsh
+        run: |
+          dotnet publish scripts/qa/argecho/argecho.csproj -c Release -o "$env:RUNNER_TEMP/stub"
+          if ($LASTEXITCODE) { exit 1 }
+          ./scripts/qa/launcher-symlink-proof.ps1 -After "$PWD/built" -Stub "$env:RUNNER_TEMP/stub" -Core "$PWD/built/wkappbot-core.exe"
+      - name: wkgit against the real git, and process counts next to v7.14.40
+        if: always()
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v7.14.40-sdk --repo $env:GITHUB_REPOSITORY --pattern 'wkappbot-*-sdk.zip' --dir "$env:RUNNER_TEMP/zip" --clobber
+          Expand-Archive (Get-ChildItem "$env:RUNNER_TEMP/zip/*.zip" | Select-Object -First 1) "$env:RUNNER_TEMP/released" -Force
+          ./scripts/qa/wkgit-proof.ps1 -New "$PWD/built" -Released "$env:RUNNER_TEMP/released"
 
   build-wasm:
     name: build + smoke browser-wasm (advisory)
