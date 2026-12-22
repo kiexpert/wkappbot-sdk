@@ -6,6 +6,7 @@ $ErrorActionPreference = 'Stop'
 auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:enable | Out-Null
 reg add 'HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit' /v ProcessCreationIncludeCmdLine_Enabled /t REG_DWORD /d 1 /f | Out-Null
 $root = Join-Path $env:RUNNER_TEMP 'lpc'
+$script:afterFails = 0
 function Stop-Ours { Get-Process wkappbot, wkappbot-core -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
 function Measure-Command2($variant, $label, $exe, [string[]]$argv) {
     $since = Get-Date
@@ -34,6 +35,13 @@ function Measure-Command2($variant, $label, $exe, [string[]]$argv) {
     }
     Write-Host "RESULT $variant $label processes=$($ours.Count) rc=$($p.ExitCode) outBytes=$($out.Result.Length)"
     foreach ($v in $ours.Values) { Write-Host "PROC $variant $label $v" }
+    if ($variant -eq 'after') {
+        $cmds = @($ours.Values | Where-Object { $_ -match '^cmd\.exe ' }).Count
+        $limit = if ($label -like 'refused-*') { 1 } elseif ($label -like 'version-*') { 1 } else { 0 }
+        $ok = ($cmds -eq 0) -and ($limit -eq 0 -or $ours.Count -eq $limit) -and ($label -notlike 'refused-*' -or $p.ExitCode -eq 3)
+        Write-Host ("RESULT after {0}-no-cmd-and-within-budget {1} cmd={2} processes={3}" -f $label, $(if ($ok) { 'PASS' } else { 'FAIL' }), $cmds, $ours.Count)
+        if (-not $ok) { $script:afterFails++ }
+    }
 }
 foreach ($variant in 'before', 'after') {
     $dir = if ($variant -eq 'before') { $Before } else { $After }
@@ -53,6 +61,11 @@ foreach ($variant in 'before', 'after') {
         Measure-Command2 $variant "$($c[0])-cold" $exe $c[1]
         Measure-Command2 $variant "$($c[0])-again" $exe $c[1]
     }
+    if ($variant -eq 'after') {
+        Measure-Command2 $variant 'refused-ask' $exe @('ask', 'gpt', 'qa')
+        Measure-Command2 $variant 'refused-only-core-ask' $exe @('--only-core', 'ask', 'gpt', 'qa')
+    }
     Stop-Ours
 }
-exit 0
+Write-Host "RESULT process-summary after-fails=$script:afterFails"
+exit $(if ($script:afterFails) { 1 } else { 0 })

@@ -38,7 +38,9 @@ function New-Install($name, $launcherDir, [bool]$stubCore, [bool]$marker) {
     New-Item -ItemType SymbolicLink -Path (Join-Path $link 'wkappbot.exe') -Target (Join-Path $inst 'wkappbot.exe') | Out-Null
     New-Item -ItemType SymbolicLink -Path (Join-Path $link 'a11y.exe') -Target (Join-Path $inst 'wkappbot.exe') | Out-Null
     New-Item -ItemType HardLink -Path (Join-Path $hard 'wkappbot.exe') -Target (Join-Path $inst 'wkappbot.exe') | Out-Null
-    @{ direct = (Join-Path $inst 'wkappbot.exe'); symlink = (Join-Path $link 'wkappbot.exe'); hardlink = (Join-Path $hard 'wkappbot.exe'); busybox = (Join-Path $link 'a11y.exe'); inst = $inst }
+    New-Item -ItemType SymbolicLink -Path (Join-Path $link 'wkchat.exe') -Target (Join-Path $inst 'wkappbot.exe') | Out-Null
+    New-Item -ItemType HardLink -Path (Join-Path $hard 'wkchat.exe') -Target (Join-Path $inst 'wkappbot.exe') | Out-Null
+    @{ wkchatSymlink = (Join-Path $link 'wkchat.exe'); wkchatHardlink = (Join-Path $hard 'wkchat.exe'); direct = (Join-Path $inst 'wkappbot.exe'); symlink = (Join-Path $link 'wkappbot.exe'); hardlink = (Join-Path $hard 'wkappbot.exe'); busybox = (Join-Path $link 'a11y.exe'); inst = $inst }
 }
 function Get-StubArgs($out) {
     @($out -split "`n" | Where-Object { $_.StartsWith('ARG:') } | ForEach-Object { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($_.Substring(4).Trim())) })
@@ -70,6 +72,31 @@ foreach ($variant in 'before', 'after') {
         $r = Invoke-Exe $dev[$how] @('ask', 'gpt', 'qa')
         Result $variant "$how-devcopy-ask-unchanged" ($r.rc -ne 3 -and $r.out -notmatch 'BUDGET:7777') "rc=$($r.rc) coreRan=$($r.out -match 'STUB')"
     }
+    # The refusal tests the command that would really run: launcher flags, --args-file and busybox names included.
+    $argsFile = Join-Path $root "$variant-args.txt"
+    Set-Content -Path $argsFile -Value @('ask', 'gpt', 'qa') -Encoding utf8NoBOM
+    $refusals = [ordered]@{
+        'only-core-ask'    = @($st.direct, @('--only-core', 'ask', 'gpt', 'qa'))
+        'two-flags-agent'  = @($st.symlink, @('--only-core', '--stderr', 'agent', 'qa'))
+        'timeout-ask'      = @($st.direct, @('--timeout', '5', '--timeout-exit', '9', 'ask', 'qa'))
+        'sudo-chat'        = @($st.direct, @('--sudo', 'chat', 'qa'))
+        'core-flag-ask'    = @($st.direct, @('--core', 'other.exe', 'ASK', 'qa'))
+        'args-file-ask'    = @($st.direct, @('--args-file', $argsFile))
+        'wkchat-symlink'   = @($st.wkchatSymlink, @('qa'))
+        'wkchat-hardlink'  = @($st.wkchatHardlink, @('claude', 'qa'))
+        'wkchat-noargs'    = @($st.wkchatSymlink, @())
+        'chat-provider'    = @($st.direct, @('chat', 'codex', 'qa'))
+    }
+    foreach ($k in $refusals.Keys) {
+        $r = Invoke-Exe $refusals[$k][0] $refusals[$k][1]
+        $lines = @($r.err -split "`n" | Where-Object { $_.Trim() })
+        Result $variant "refuse-$k" ($r.rc -eq 3 -and $lines.Count -eq 1 -and $r.out -notmatch 'STUB') "rc=$($r.rc) stderrLines=$($lines.Count) coreRan=$($r.out -match 'STUB')"
+    }
+    foreach ($ok in @(, @('skill', 'search', 'ask')) + @(, @('skill', 'read', 'agent-cmd')) + @(, @('--only-core', 'skill', 'search', 'chat'))) {
+        $r = Invoke-Exe $st.direct $ok
+        Result $variant "allow-$($ok -join '-')" ($r.rc -eq 0 -and $r.out -match 'STUB') "rc=$($r.rc) coreRan=$($r.out -match 'STUB')"
+    }
+
     $r = Invoke-Exe $st['busybox'] @('qa-word')
     $got = Get-StubArgs $r.out
     Result $variant 'busybox-symlink-a11y' ($got.Count -ge 2 -and $got[0] -eq 'a11y' -and $got[1] -eq 'qa-word') "rc=$($r.rc) got=$($got -join '|')"
