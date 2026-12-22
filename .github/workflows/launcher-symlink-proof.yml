@@ -7,6 +7,7 @@ on:
     paths:
       - 'csharp/src/WKAppBot.Launcher/**'
       - 'scripts/qa/launcher-symlink-proof.ps1'
+      - 'scripts/qa/launcher-process-count.ps1'
       - '.github/workflows/launcher-symlink-proof.yml'
   workflow_dispatch:
 
@@ -49,3 +50,7 @@ jobs:
       - name: Run the proof
         shell: pwsh
         run: ./scripts/qa/launcher-symlink-proof.ps1 -Before "$env:RUNNER_TEMP/before" -After "$env:RUNNER_TEMP/after" -Stub "$env:RUNNER_TEMP/stub" -Core "$env:RUNNER_TEMP/core/wkappbot-core.exe"
+      - name: Count the processes each read-only command starts
+        if: always()
+        shell: pwsh
+        run: ./scripts/qa/launcher-process-count.ps1 -Before "$env:RUNNER_TEMP/before" -After "$env:RUNNER_TEMP/after" -Core "$env:RUNNER_TEMP/core/wkappbot-core.exe"
