@@ -16,13 +16,15 @@ globalThis.fetch = async (u) => {
 };
 const sent = []; // frames the DO would push to the phone
 let liveReceipt = null;
+let phoneRefuses = false;
 const stub = { fetch: async (uri, init) => {
   const p = new URL(String(uri.url || uri)).pathname;
   if (p === "/receipt") {
     sent.push(JSON.parse(init.body));
     return liveReceipt ? liveReceipt.fetch(new Request(String(uri), init)) : Response.json({ sent: true });
   }
-  if (p === "/forward") return Response.json({ jsonrpc: "2.0", id: 1, result: { forwardedToPhone: true } });
+  if (p === "/forward") return Response.json({ jsonrpc: "2.0", id: 1, result: phoneRefuses ?
+    { isError: true, content: [{ type: "text", text: "REFUSED[skills-lock]: fixture" }] } : { forwardedToPhone: true } });
   if (p === "/relay-kv") return Response.json({ value: null });
   if (p === "/status") return Response.json({ online: true });
   throw new Error("unexpected DO path " + p);
@@ -167,7 +169,25 @@ await test("gateway confirms only the matching acknowledgement on the device soc
       assert.equal(r._meta["appbot/onLoadReceipt"].status, status);
       assert.match(r.content[0].text, /one/);
       assert.equal(r.content.length, 1);
-      if (status === "recorded") assert.ok(r.content[0].text.startsWith("# on-load"));
+      if (status === "recorded") {
+        const marker = r._meta["appbot/onLoadReceipt"].trace;
+        assert.match(marker, /^[0-9a-f]{16}$/);
+        assert.notEqual(marker, SESSION);
+        assert.ok(r.content[0].text.startsWith("[on-load read confirmed] trace=" + marker));
+        assert.ok(r.content[0].text.includes("\n\n# on-load"));
+        phoneRefuses = true;
+        try {
+          const same = (await (await mcp(cli(["apk-update", "status"]))).json()).result;
+          assert.equal(same.isError, true);
+          assert.match(same.content[0].text, new RegExp("trace=" + marker + "$"));
+          const other = (await (await mcp(cli("apk-update status"), "2".repeat(32))).json()).result;
+          assert.equal(other.isError, true);
+          assert.ok(!other.content[0].text.includes(marker));
+          assert.match(other.content[0].text, /trace=[0-9a-f]{16}$/);
+          const unrelated = (await (await mcp(cli("a11y tree"))).json()).result;
+          assert.equal(unrelated.content[0].text, "REFUSED[skills-lock]: fixture");
+        } finally { phoneRefuses = false; }
+      }
       else assert.ok(r.content[0].text.startsWith("[on-load read not confirmed]"));
     }
     assert.equal(heard, 3);
@@ -209,6 +229,9 @@ await test("a reconnect during body intake uses the replacement socket", async (
   assert.deepEqual(await (await pending).json(), { sent: true, status: "recorded" });
   assert.equal(oldSends, 0);
   assert.equal(connection.pendingReceipts.size, 0);
+});
+await test("forward remains bound to the selected live socket across reconnect", async () => {
+  await import("./connection-replace-test.mjs");
 });
 console.log("GATEWAY REQUIRED RESULT " + ok + "/" + total);
 assert.equal(ok, total);

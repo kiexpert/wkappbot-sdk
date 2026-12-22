@@ -83,19 +83,21 @@ export class DeviceConnection {
     }
     if (path !== "/forward" || request.method !== "POST")
       return new Response("Not found", { status: 404 });
+    let payload;
+    try { payload = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
+    // A reconnect can happen while the payload is being read. Select the
+    // current socket immediately before enqueue/send, not before that await.
     const socket = this.onlineSocket();
     if (!socket) return Response.json({ error: "device_offline" }, { status: 503 });
     if (this.pending.size >= 16)
       return Response.json({ error: "device_busy" }, { status: 429 });
-    let payload;
-    try { payload = await request.json(); } catch { return new Response("Bad request", { status: 400 }); }
     const id = crypto.randomUUID();
     return new Promise(resolve => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         resolve(Response.json({ error: "device_timeout" }, { status: 504 }));
       }, 25_000);
-      this.pending.set(id, reply => {
+      this.pending.set(id, { socket, finish: reply => {
         clearTimeout(timer);
         if (reply === null) {
           resolve(Response.json({ error: "device_disconnected" }, { status: 503 }));
@@ -119,7 +121,7 @@ export class DeviceConnection {
         resolve(new Response(typeof reply.body === "string" ? reply.body : "", {
           status, headers: outgoing
         }));
-      });
+      } });
       try { socket.send(JSON.stringify({ type: "http_request", id, ...payload })); }
       catch {
         clearTimeout(timer);
@@ -139,19 +141,22 @@ export class DeviceConnection {
       return;
     }
     if (msg.type !== "http_response" || typeof msg.id !== "string") return;
-    const finish = this.pending.get(msg.id);
-    if (!finish) return;
+    const wait = this.pending.get(msg.id);
+    if (!wait || wait.socket !== ws) return;
     this.pending.delete(msg.id);
-    finish(msg);
+    wait.finish(msg);
   }
-  webSocketClose(ws) { this.dropReceipts(ws); this.dropPending(); }
-  webSocketError(ws) { this.dropReceipts(ws); this.dropPending(); }
+  webSocketClose(ws) { this.dropReceipts(ws); this.dropPending(ws); }
+  webSocketError(ws) { this.dropReceipts(ws); this.dropPending(ws); }
   dropReceipts(ws) {
     for (const wait of this.pendingReceipts.values())
       if (wait.socket === ws) wait.finish("phone_offline");
   }
-  dropPending() {
-    for (const finish of this.pending.values()) finish(null);
-    this.pending.clear();
+  dropPending(ws) {
+    for (const [id, wait] of this.pending) {
+      if (wait.socket !== ws) continue;
+      this.pending.delete(id);
+      wait.finish(null);
+    }
   }
 }
