@@ -6,6 +6,22 @@ import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS, DEAD_SESSION_REASON
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
 
+// A diagnostic label, not a session id/credential; an authenticated caller can
+// compare its read ACK and refusal without ever exposing the actual header.
+async function onLoadTrace(session) {
+  return /^[0-9a-f]{32}$/.test(session || "")
+    ? (await hexDigest("appbot-onload-trace-v1|" + session)).slice(0, 16) : null;
+}
+function isOnLoadStatusProbe(body) {
+  try {
+    const msg = JSON.parse(body);
+    const args = msg?.params?.arguments?.args;
+    return msg?.method === "tools/call" && msg?.params?.name === "wkappbot_cli" &&
+      (args === "apk-update status" ||
+       (Array.isArray(args) && args.length === 2 && args[0] === "apk-update" && args[1] === "status"));
+  } catch { return false; }
+}
+
 export async function bridgeRequest(request, env, url) {
   const stub = getDeviceStub(env);
   const registry = relayStore(stub);
@@ -167,13 +183,20 @@ export async function bridgeRequest(request, env, url) {
               return Response.json({ jsonrpc: "2.0", id: answered.id ?? null, error: { code: -32001, message: "session not found" } },
                 { status: 404, headers: { "Cache-Control": "no-store" } });
             }
-            if (detail[status]) {
+            const trace = status === "recorded" ? await onLoadTrace(session) : null;
+            if (trace) {
+              // Explicit success is necessary: a plain body was previously
+              // indistinguishable from a cached or separately served skill.
+              answered.result.content[0].text = "[on-load read confirmed] trace=" + trace +
+                " (diagnostic only; same MCP session required).\n\n" + answered.result.content[0].text;
+            } else if (detail[status]) {
               // Some clients expose only the first text block or truncate at a byte budget.
               // Put the non-secret failure before the unmodified body, not in a second
               // block that can vanish. This is a diagnostic, never a receipt.
               answered.result.content[0].text = "[on-load read not confirmed] " + detail[status] + (reason ? " (reason: " + reason + ")" : "") + "\n\n" + answered.result.content[0].text;
             }
-            answered.result._meta = { ...answered.result._meta, "appbot/onLoadReceipt": { status, ...(reason ? { reason } : {}) } };
+            answered.result._meta = { ...answered.result._meta, "appbot/onLoadReceipt": { status,
+              ...(reason ? { reason } : {}), ...(trace ? { trace } : {}) } };
             return Response.json(answered, { headers: local.headers });
           }
         }
@@ -194,6 +217,22 @@ export async function bridgeRequest(request, env, url) {
                            headers, body })
   });
   if (relayGrant && reply.status === 401) await revokeGrant(store, relayGrant.grantId); // phone token revoked in the app
+  if (url.pathname === "/mcp" && request.method === "POST" && auth && reply.ok && isOnLoadStatusProbe(body)) {
+    const trace = await onLoadTrace(headers["mcp-session-id"]);
+    if (trace) {
+      const answered = await reply.clone().json().catch(() => null);
+      const first = answered?.result?.content?.[0];
+      // A real skills-lock refusal is emitted only after phone authentication
+      // and session verification. This does not turn any refusal into success.
+      if (answered?.result?.isError === true && typeof first?.text === "string" &&
+          first.text.startsWith("REFUSED[skills-lock]:")) {
+        first.text += "\n[on-load refusal diagnostic] trace=" + trace;
+        const outHeaders = new Headers(reply.headers);
+        outHeaders.delete("content-length");
+        return Response.json(answered, { status: reply.status, headers: outHeaders });
+      }
+    }
+  }
   // A phone-issued token is stored only AFTER the owner OAuth server issued it.
   // No client-supplied device ID, no external session impersonation.
   // SDK-managed credentials may be refreshed independently without rotating
