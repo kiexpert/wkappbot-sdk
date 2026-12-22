@@ -1,5 +1,5 @@
 name: Harness QA (Windows + macOS)
-# QA run for the harness commit named by harness-ref in the commit message (1.1.17 candidate, PR 880); this branch is never merged
+# QA run for the harness commit named by harness-ref in the commit message (1.1.17 candidate, PR 880); this branch is never merged, second head
 
 # Runs the harness repo's own self-tests on Windows and macOS runners, so a harness change made on a
 # Linux cloud VM is proven on the owner's two desktop platforms too. On macOS the Bash self-tests run a
