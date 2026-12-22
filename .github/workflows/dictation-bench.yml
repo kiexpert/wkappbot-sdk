@@ -12,3 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get install -y --no-install-recommends ffmpeg clang cmake >/dev/null
       - run: bash android-appbot/scripts/dictation-bench/run.sh "$RUNNER_TEMP/bench"
+      - name: Build the changed JNI bridge against the same source
+        run: |
+          cmake -S android-appbot/app/src/main/cpp/dictation -B "$RUNNER_TEMP/bridge" -DCMAKE_BUILD_TYPE=Release -DWK_WHISPER_SOURCE="$RUNNER_TEMP/bench/source"
+          cmake --build "$RUNNER_TEMP/bridge" -j 4 --target wk_dictation_whisper
