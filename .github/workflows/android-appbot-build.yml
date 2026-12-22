@@ -8,6 +8,8 @@ on:
   pull_request:
     paths:
       - "android-appbot/**"
+      # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
+      - "!android-appbot/cloudflare-gateway/**"
       - "android-git-proof/**"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/android-appbot-build.yml"
@@ -18,6 +20,8 @@ on:
     branches: [main]
     paths:
       - "android-appbot/**"
+      # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
+      - "!android-appbot/cloudflare-gateway/**"
       - "android-git-proof/**"
       - ".github/workflows/scripts/android-owner-git-signed-contract.sh"
       - ".github/workflows/android-appbot-build.yml"
