@@ -1,6 +1,8 @@
 package kr.kivilab.appbot
 
 import android.content.Context
+import android.os.SystemClock
+import org.json.JSONObject
 
 /**
  * First automation (kih skill android-appbot-a11y-mcp-app-howto step 7): while a YouTube window is
@@ -22,11 +24,36 @@ object YoutubeSkipAd {
     fun isEnabled(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_ENABLED, false)
 
     fun setEnabled(ctx: Context, enabled: Boolean) {
+        if (isEnabled(ctx) != enabled) clearStages()
         prefs(ctx).edit().putBoolean(KEY_ENABLED, enabled).apply()
         AppBotA11yService.instance?.updateYoutubeRotationRecovery()
     }
 
     fun pressCount(ctx: Context): Int = prefs(ctx).getInt(KEY_PRESS_COUNT, 0)
+
+    // Latest bounded status only. Never include node text, window ids, URLs or package names.
+    private data class Stage(val name: String, val atMs: Long)
+    @Volatile private var lastEventStage: Stage? = null
+    @Volatile private var lastSecondaryStage: Stage? = null
+
+    private fun clearStages() {
+        lastEventStage = null
+        lastSecondaryStage = null
+    }
+
+    internal fun noteStage(secondary: Boolean, stage: String) {
+        val entry = Stage(stage, SystemClock.elapsedRealtime())
+        if (secondary) lastSecondaryStage = entry else lastEventStage = entry
+    }
+
+    internal fun diagnosticStatus(ctx: Context): JSONObject {
+        fun encode(stage: Stage?): Any = stage?.let { JSONObject().put("stage", it.name)
+            .put("ageMs", (SystemClock.elapsedRealtime() - it.atMs).coerceAtLeast(0L)) } ?: JSONObject.NULL
+        return JSONObject().put("accessibilityBound", AppBotA11yService.instance != null)
+            .put("pressCount", pressCount(ctx))
+            .put("lastEvent", encode(lastEventStage))
+            .put("lastSecondaryScan", encode(lastSecondaryStage))
+    }
 
     // In-memory only (not persisted): CI's own latency proof reads these straight off /health
     // instead of polling `adb shell uiautomator dump` + `adb pull` in a loop -- real run
@@ -71,7 +98,7 @@ object YoutubeSkipAd {
         }
     }
 
-    private fun recordPress(ctx: Context) {
+    internal fun recordPress(ctx: Context) {
         prefs(ctx).edit().putInt(KEY_PRESS_COUNT, pressCount(ctx) + 1).apply()
         lastPressedAtEpochMs = System.currentTimeMillis()
     }
