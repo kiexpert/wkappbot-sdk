@@ -13,8 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'git-builtin', sha: 'edf88d9588e8cd750923c5efddffd70051293d18' }
-          - { test: 'wksh-git', sha: 'edf88d9588e8cd750923c5efddffd70051293d18' }
+          - { test: 'grep-builtin', sha: '92ceac78b2e5715d1d866aebc0061d80fa801ad5' }
+          - { test: 'wksh-tools-default', sha: '92ceac78b2e5715d1d866aebc0061d80fa801ad5' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
