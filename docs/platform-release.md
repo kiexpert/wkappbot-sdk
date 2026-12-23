@@ -32,7 +32,7 @@ unless every platform's build and verify jobs are green.
 | build + smoke browser-wasm (ADVISORY) | ubuntu-latest | continue-on-error, outside the needs of checksums / publish-to-kih / release; `dotnet publish core/csharp/src/WKAppBot.Wasm -c Release` (no wasm-tools workload); bundle = `wwwroot` (`index.html`, `main.js`, `a11y.js`, `cdp.js`, `_framework/`); `node tools/wasm-smoke/run.mjs <publishDir>/wwwroot` RESULT PASS and `node tools/wasm-smoke/v1-selftest.mjs` 11/11; artifact `wasm-bundle`. kih `bin/wasm/` publish is the next step. |
 | verify (x4) | native runner | Linux / macOS: `install.sh` from the artifact (checksum-verified), then `.github/scripts/portable-smoke.sh` (`--version`, `help`, `skill read on-load` against a seeded skills dir, `skill list`, Hangul file round-trip). osx-x64 runs under Rosetta 2. Windows: core `--version` and `skill read on-load` (120 s budget each), launcher file version. |
 | SHA256SUMS | ubuntu-latest | `wkappbot-core.exe` over 100 MB is shipped as `wkappbot-core.exe.xz`; sums for all assets; artifact `release-assets` |
-| release | ubuntu-latest | every green run on `main` publishes or refreshes `v<core X.Y.N>-sdk` (marked latest, so `releases/latest/download/<asset>` installers get the newest core); a `v*-sdk` tag push releases that tag. Notes = the CHANGELOG section, else a farm-build note |
+| release | ubuntu-latest | every green run on `main` publishes or refreshes `v<core X.Y.N>-sdk` (marked latest, so `releases/latest/download/<asset>` installers get the newest core); a `v*-sdk` tag push releases that tag. Notes = the CHANGELOG section, else a farm-build note. A release that already holds its files is not changed (see below) |
 | resolve | ubuntu-latest | ref -> one core sha; cron decides whether anything changed; full core clone -> `.github/scripts/core-patch.sh` computes the patch ONCE with the core rule (bump = newest commit changing the `<WKAppBotBaseVersion>X.Y</WKAppBotBaseVersion>` line in `csharp/Directory.Build.props`; patch = `git rev-list --count bump..HEAD -- '*.cs' '*.csproj' '*.props' '*.yaml'`) and every core build gets it as env `WKAPPBOT_PATCH` and `-p:WKAppBotPatch`; each verify job REQUIRES `--version` to end in that patch |
 | publish-to-kih | ubuntu-latest | green run on `main` (push, dispatch or cron) or a tag; FAILS (red row, nothing published) while `KIH_PUSH_PAT` is unset: `.github/scripts/publish-to-kih.sh` runs kih `tools/wk-bin-acquire.sh publish` per changed binary (`WK_BIN_NO_PUSH=1`), then one `git push origin HEAD:main` with a rebase-retry loop. Unchanged binaries (sha256 equal to the MANIFEST row; the Windows core compared decompressed) make no commit. |
 
@@ -82,3 +82,18 @@ The SHA256SUMS lines are printed in the `SHA256SUMS` job log and its step summar
 - The Linux / macOS build is the minimal CLI (`skill`, `file`, `suggest`, `version`), and its
   `--version` says `linux-minimal` on macOS too (core-side label).
 - `release.yml` is the old Windows-only release, kept for manual dispatch only.
+
+## A published release does not change
+
+`.github/scripts/release-upload.sh` does every upload of this pipeline and of `release-portable-assets.yml`,
+and the log says which of these happened:
+
+- **SKIP**: the release already holds its files (its `SHA256SUMS` lists them and every line matches an asset).
+  Nothing is uploaded. This is what scheduled, dispatch and push runs do for a tag that is already out.
+- **not complete**: a new or partly uploaded release gets the whole set of one build.
+- **REPLACE**: only a manual run started with the input `replace` = true overwrites a complete release.
+
+`SHA256SUMS` is removed before any file changes and uploaded last. While files are changing there is no
+`SHA256SUMS`, so an installer refuses them instead of seeing sums that do not match.
+
+`release.yml` (tags `v*`) uploads with its own commands and does not follow these rules.

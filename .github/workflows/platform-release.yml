@@ -29,6 +29,10 @@ on:
       core_ref:
         description: 'WKAppBot ref to build (branch, tag or sha)'
         default: main
+      replace:
+        description: 'Overwrite the files of a release that already holds them'
+        type: boolean
+        default: false
   repository_dispatch:
     types: [core-updated]       # client_payload.ref = core ref to build
   schedule:
@@ -46,6 +50,7 @@ on:
       - '.github/scripts/kih-harness-qa.sh'
       - '.github/scripts/kih-install.sh'
       - '.github/scripts/publish-to-kih.sh'
+      - '.github/scripts/release-upload.sh'
       - '.github/scripts/win-gui-qa.ps1'
       - 'install.sh'
       - 'csharp/src/WKAppBot.Launcher/**'
@@ -462,6 +467,7 @@ jobs:
         id: pub
         env:
           GH_TOKEN: ${{ github.token }}
+          REPLACE: ${{ inputs.replace }}   # only a manual run has it: scheduled and push runs never overwrite
           CORE_VERSION: ${{ needs.resolve.outputs.version }}
           CORE_SHA: ${{ needs.resolve.outputs.sha }}
         run: |
@@ -503,7 +509,8 @@ jobs:
           [ "$pre" = --latest ] && { echo "latest_tag=$TAG" >> "$GITHUB_OUTPUT"; pre=--latest=false; }
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "WKAppBot $TAG" --notes-file notes.md "${target[@]}" $pre
-          gh release upload "$TAG" dist/* --clobber
+          # never changes a release that already holds its files (the script says which happened)
+          bash .github/scripts/release-upload.sh "$TAG" dist wkappbot.exe wkappbot-core.exe wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64
           echo "release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
 
