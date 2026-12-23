@@ -13,9 +13,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-files', sha: '2eca07c4ef7ff90de78fae2aad830836251b7540' }
-          - { test: 'wksh-win', sha: '2eca07c4ef7ff90de78fae2aad830836251b7540' }
-          - { test: 'wksh-aot', sha: '9cc1f15c1dda5bf0ab003a7ab7c21ada4fdb37d2' }
+          - { test: 'bash-name', sha: 'ab4dd80959af62d11650f2938ee32037b81c20f7' }
+          - { test: 'eye-swap', sha: 'ab4dd80959af62d11650f2938ee32037b81c20f7' }
+          - { test: 'pipe-filter', sha: 'ab4dd80959af62d11650f2938ee32037b81c20f7' }
+          - { test: 'wksh-warm', sha: 'ab4dd80959af62d11650f2938ee32037b81c20f7' }
+          - { test: 'wksh-win', sha: 'ab4dd80959af62d11650f2938ee32037b81c20f7' }
+          - { test: 'spare-guard', sha: 'ab4dd80959af62d11650f2938ee32037b81c20f7' }
+          - { test: 'exec-own-shell', sha: 'ab4dd80959af62d11650f2938ee32037b81c20f7' }
+          - { test: 'wksh-tools', sha: 'ab4dd80959af62d11650f2938ee32037b81c20f7' }
+          - { test: 'wksh-files', sha: 'ab4dd80959af62d11650f2938ee32037b81c20f7' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
