@@ -126,9 +126,44 @@ internal data class DictationQueueSnapshot(
     val pendingSamples: Int, val peakSamples: Int, val droppedFrames: Long,
     val droppedSamples: Long, val routeDiscardedSamples: Long, val platformEstimatedLostSamples: Long, val capacityFrames: Int,
     val currentPressure: DictationBacklogMonitor.Level, val historicalLoss: Boolean,
+    val workerTiming: DictationWorkerTiming.Snapshot? = null,
 ) {
     val queuedMillis get() = pendingSamples.toLong() * 1000 / 16_000
     val peakMillis get() = peakSamples.toLong() * 1000 / 16_000
+}
+
+/** Capture-lifetime, fixed-size worker wall times. No PCM, tokens, text or timestamps retained.
+ * The caller captures a route before work and rechecks its authority after work.
+ * Completed work on revoked/replaced routes is not admitted. No lock spans decoding. */
+internal class DictationWorkerTiming(private val nanoTime: () -> Long = System::nanoTime) {
+    enum class Stage { PLAIN_ASR, LEXICAL_ASR, ACOUSTIC_HINT }
+    data class Counter(val count: Long = 0, val lastMs: Long = 0, val lastAudioMs: Long = 0,
+        val maxMs: Long = 0, val maxAudioMs: Long = 0)
+    data class Snapshot(val plainAsr: Counter, val lexicalAsr: Counter, val acousticHint: Counter)
+    private val counters = Array(Stage.entries.size) { Counter() }
+
+    fun <T> measure(stage: Stage, samples: Int, current: () -> Boolean, work: () -> T): T {
+        val eligible = current()
+        val start = if (eligible) nanoTime() else 0L
+        try { return work() }
+        finally {
+            if (eligible) {
+                val duration = (nanoTime() - start).coerceAtLeast(0L) / 1_000_000
+                synchronized(this) {
+                    if (current()) {
+                        val old = counters[stage.ordinal]
+                        val span = samples.toLong().coerceAtLeast(0L) * 1000 / 16_000
+                        counters[stage.ordinal] = Counter(
+                            if (old.count == Long.MAX_VALUE) old.count else old.count + 1,
+                            duration, span, maxOf(old.maxMs, duration),
+                            if (old.count == 0L || duration > old.maxMs) span else old.maxAudioMs)
+                    }
+                }
+            }
+        }
+    }
+
+    @Synchronized fun snapshot() = Snapshot(counters[0], counters[1], counters[2])
 }
 
 /** One producer owns every read and source close. Decoder remains on the original worker. */

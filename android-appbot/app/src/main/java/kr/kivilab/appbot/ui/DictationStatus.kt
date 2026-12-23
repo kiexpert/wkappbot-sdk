@@ -34,6 +34,14 @@ internal object DictationStatus {
         else -> "missing_or_inaccessible"
     }
 
+    private fun timingJson(timing: DictationWorkerTiming.Snapshot): JSONObject {
+        fun counter(c: DictationWorkerTiming.Counter) = JSONObject()
+            .put("count", c.count).put("last_ms", c.lastMs).put("last_audio_ms", c.lastAudioMs)
+            .put("max_ms", c.maxMs).put("max_audio_ms", c.maxAudioMs)
+        return JSONObject().put("plain_asr", counter(timing.plainAsr))
+            .put("lexical_asr", counter(timing.lexicalAsr)).put("acoustic_hint", counter(timing.acousticHint))
+    }
+
     internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
                         model: () -> String, review: () -> WhisperReviewStore.Mode,
                         archive: () -> PrivateDictationArchive.StatusCounts?,
@@ -64,6 +72,7 @@ internal object DictationStatus {
                 .put("platform_estimated_lost_samples", q.platformEstimatedLostSamples)
                 .put("current_pressure", q.currentPressure.name.lowercase(Locale.ROOT))
                 .put("historical_loss", q.historicalLoss)
+                .put("worker_timing", q.workerTiming?.let(::timingJson) ?: JSONObject.NULL)
             } ?: JSONObject.NULL)
         }
         return out
