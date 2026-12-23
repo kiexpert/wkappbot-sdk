@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-swap', sha: '56137577efdd229a30d9d5dfe2642bfa309758e4' }
+          - { test: 'pipe-filter', sha: 'da0ef31de151bf39699b4d828f35bf6c8515dd30' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
