@@ -19,3 +19,6 @@
 0	one-two-three=meaning different=reinforced=keywords
 0	api=status ui=editor route
 0	한국어-정류장-정확히 = 뜻 = 강조 = keywords
+2	open settings --keep layout
+3	open the settings --keep layout
+2	open settings --KEEP layout --json

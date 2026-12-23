@@ -51,6 +51,13 @@ class McpActionGateTest {
         }
     }
 
+    @Test fun keepValueIsDroppedWhetherQuotedOrInsideOneItem() {
+        fun count(vararg terms: String) = McpActionGate.skillSearchWords(listOf("skill", "search") + terms)
+        assertEquals(2, count("open", "settings", "--keep", "a quoted value"))
+        assertEquals(2, count("open settings --keep", "layout"))
+        assertEquals(2, count("open settings", "--keep layout"))
+    }
+
     @Test fun presentationKeepValueDoesNotBecomeIntentEvidence() {
         val (words, token) = intentParity().first()
         assertEquals(words, McpActionGate.skillSearchWords(listOf("skill", "search", token, "--keep", "layout")))

@@ -298,7 +298,9 @@ export function skillReceiptTarget(body) {
       ID_RE.test(argv[2] || "") ? { kind: "read", id: argv[2] } : null;
   if (sub === "search" || sub === "find") {
     // `--keep VALUE` is not intent evidence. Search only: a projected read must stay ineligible above.
-    const query = takeKeep(argv.slice(2))[0].filter(w => !w.startsWith("--")).join(" ").trim();
+    // Twice: as argv items (a quoted value may hold several words), then word by word, for one item holding the whole command.
+    const words = takeKeep(takeKeep(argv.slice(2))[0].join(" ").trim().split(/\s+/u))[0];
+    const query = words.filter(w => !w.startsWith("--")).join(" ").trim();
     const parts = query.split("=");
     const count = !query ? 0 : query.includes("=") ? (
       parts.length === 4 && !/\s/u.test(query) &&

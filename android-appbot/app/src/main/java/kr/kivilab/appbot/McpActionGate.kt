@@ -191,15 +191,10 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         /** Word count of a `skill search ...` command, or null when argv is not a skill search. */
         fun skillSearchWords(argv: List<String>): Int? {
             if (argv.size < 2 || argv[0] != "skill" || argv[1] != "search") return null
-            // `--keep FRAGMENT` only picks what is shown: its value is not intent evidence.
-            val words = ArrayList<String>()
-            var i = 2
-            while (i < argv.size) {
-                val term = argv[i++]
-                if (term.equals("--keep", ignoreCase = true) && i < argv.size) i++
-                else if (!term.startsWith("--")) words.add(term)
-            }
-            val query = words.joinToString(" ").trim()
+            // `--keep FRAGMENT` only picks what is shown: its value is not intent evidence. First as argv items (a quoted value may
+            // hold several words), then again word by word, for an item that carries the whole command in one string.
+            val words = withoutKeep(withoutKeep(argv.drop(2)).joinToString(" ").trim().split(Regex("\\s+")))
+            val query = words.filter { !it.startsWith("--") }.joinToString(" ").trim()
             if (query.isEmpty()) return 0
             if ('=' !in query) return query.split(Regex("\\s+")).count { !it.startsWith("--") }
             val parts = query.split('=')
@@ -207,6 +202,16 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
                 parts.take(3).all { it.isNotEmpty() && "--" !in it && !it.startsWith('-') && !it.endsWith('-') } &&
                 Regex("[A-Za-z0-9]+(?:-[A-Za-z0-9]+){2,}").matches(parts[3])
             return if (valid) 4 else 0
+        }
+
+        private fun withoutKeep(terms: List<String>): List<String> {
+            val rest = ArrayList<String>()
+            var i = 0
+            while (i < terms.size) {
+                val term = terms[i++]
+                if (term.equals("--keep", ignoreCase = true) && i < terms.size) i++ else rest.add(term)
+            }
+            return rest
         }
 
         fun completeSkillRead(argv: List<String>): String? =
