@@ -31,6 +31,40 @@ class GitHubCoreReadsTest {
    assertEquals("feature",out.getString("head"));assertFalse(out.toString().contains("secret"))
    assertEquals("github_invalid_response",GitHubCoreReads.call(t.copy(number=8)) { GitHubCoreReads.Wire(200,bytes=body.toByteArray()) }.getString("error"))
  }
+ @Test fun missingOwnerEnrollmentPreservesAnonymousStatusWithoutChangingInput() {
+   val public = GitHubCoreReads.err("github_access_denied").put("http_status", 403)
+   val out = GitHubCoreReads.resolveRead(public) { GitHubCoreReads.err("github_no_matching_current_enrollment") }
+   assertEquals(403, out.getInt("http_status"))
+   assertEquals("github_access_denied", out.getString("error"))
+   assertEquals("github_no_matching_current_enrollment", out.getString("owner_error"))
+   assertFalse(public.has("owner_error"))
+ }
+ @Test fun successfulAndNonAuthPublicResponsesNeverUseOwnerAuthorization() {
+   val output = JSONObject().put("content", "public log")
+   val expired = GitHubCoreReads.err("github_job_logs_expired").put("http_status", 410)
+   assertSame(output, GitHubCoreReads.resolveRead(output) { error("unexpected fallback") })
+   assertSame(expired, GitHubCoreReads.resolveRead(expired) { error("unexpected fallback") })
+ }
+ @Test fun publicAuthErrorsUseOnlyAnAvailableOwnerRead() {
+   val denied = GitHubCoreReads.err("github_not_found_or_private").put("http_status", 404)
+   assertSame(denied, GitHubCoreReads.resolveRead(denied, null))
+   val enrolled = JSONObject().put("content", "authorized log")
+   assertSame(enrolled, GitHubCoreReads.resolveRead(denied) { enrolled })
+ }
+ @Test fun approvedLogRedirectFailureNeverRetriesWithOwnerAuthorization() {
+   var calls = 0
+   val result = GitHubCoreReads.call(GitHubCoreReads.Target(true, "a/b", 7)) {
+     if (calls++ == 0) GitHubCoreReads.Wire(302, "https://actions.githubusercontent.com/file")
+     else {
+       assertNull(it.header("Authorization"))
+       GitHubCoreReads.Wire(404)
+     }
+   }
+   assertEquals(404, result.getInt("http_status"))
+   assertEquals("log_download", result.getString("stage"))
+   assertSame(result, GitHubCoreReads.resolveRead(result) { error("unexpected credential retry") })
+   assertEquals(2, calls)
+ }
  @Test fun jobInputMustBeTypedAndRepositoryScoped() {
    assertNull(GitHubCoreReads.argv(GitHubCoreReads.LOGS, JSONObject().put("repo_full_name","a/b").put("job_id","5")))
    assertNull(GitHubCoreReads.parse(listOf("git","actions","logs","a/..","5")))
