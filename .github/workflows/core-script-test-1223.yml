@@ -13,8 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'exec-own-shell', sha: '34f29b7b1bedfe661748816d7b64c87265554c94' }
-          - { test: 'git-editor', sha: '2b52ccb697a7f9b181a695b714bbbed4f518c780' }
+          - { test: 'bash-name', sha: '2b52ccb697a7f9b181a695b714bbbed4f518c780' }
+          - { test: 'wksh-win', sha: '2b52ccb697a7f9b181a695b714bbbed4f518c780' }
+          - { test: 'spare-guard', sha: '2b52ccb697a7f9b181a695b714bbbed4f518c780' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
