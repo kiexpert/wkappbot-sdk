@@ -622,7 +622,7 @@ class McpServer : Service() {
         override fun serverVersion() = DeviceChecks.appVersionName(applicationContext)
         override fun toolList() = this@McpServer.toolList()
         override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) =
-            this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn)
+            WindowCapture.activity.during { this@McpServer.callTool(name, args, ownerGitOAuth, callerKey, controlReturn) }
         override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {
             ChatGptOAuth.observePairing(this@McpServer, token, publicBase, toolCall, AiNotificationTools::observe)
         }

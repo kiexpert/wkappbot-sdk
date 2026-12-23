@@ -47,6 +47,8 @@ object A11yLlmTools {
         .put("windowId", i("Exact accessibility window id (from a snapshot); with package, both must name the same window or the call is refused (window_package_mismatch)"))
         .put("displayId", i("Display to look on (0 = phone screen, others = DeX/external); with package, the window of that package on that display"))
 
+    private fun windowOnlyProp() = b("With windowId: capture that window alone instead of cropping the display (default false). Android 14+ and the owner's opt-in in the app; otherwise refused")
+
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("a11y_snapshot", "Read one window as a compact tree: one line per labelled or actionable node, \"<ref> <Class> \\\"text\\\" desc=... id=... flags [l,t,r,b]\". Refs address nodes in a11y_click / a11y_type / a11y_tap / a11y_scroll. Flags: c click, L longclick, e editable, s scrollable, chk=1/0, sel, foc, dis, pw (password text is never returned).",
             target().put("compact", b("default true; false = nested JSON with refs and non-default state fields only"))
@@ -65,10 +67,11 @@ object A11yLlmTools {
         Triple("a11y_scroll_to", "Scroll a container (ref, default: the first scrollable) until a node with the text is visible; returns its ref.",
             target().put("text", s("Case-insensitive substring of text, content description or view id"))
                 .put("container", s("Ref of the scrollable container")).put("maxScrolls", i("default 12, max 30"))),
-        Triple("a11y_screenshot", "Screenshot of the whole screen as a PNG image (long edge at most 1280 px) so a client can confirm visually what an action did. Android 11+; Android blanks secure windows. Needs the screenshot capability of the accessibility service.",
+        Triple("a11y_screenshot", "Screenshot of the whole screen as a PNG image (long edge at most 1280 px) so a client can confirm visually what an action did. Android 11+; Android blanks secure windows. Needs the screenshot capability of the accessibility service. With windowId, the window's area of the display is cut out, so anything on top of it is included; windowOnly=true captures only that window's own pixels (Android 14+, needs a switch only the phone owner can turn on; sensitive or secure windows are refused).",
             JSONObject().put("maxEdge", i("Long edge in pixels, 64..1280, default 1280"))
                 .put("displayId", i("Display to capture (default 0, the phone screen; DeX/external displays have other ids)"))
-                .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows); its display is used"))),
+                .put("windowId", i("Crop to this window's bounds (from a snapshot or a11y_windows); its display is used"))
+                .put("windowOnly", windowOnlyProp())),
         Triple("a11y_ocr", "Read the text drawn on the screen (or one window) with the on-device OCR: for windows that draw their own pixels (games, video, canvas) and expose no accessibility nodes. Returns lines with the text, the screen centre x,y to pass to a11y_tap and the box; the answer carries a `via` field naming the recogniser. Runs offline on the phone: the screenshot is processed there and never sent; the recognised text is returned only to the client that called this tool, and nothing is stored. Android 11+.",
             JSONObject().put("lang", s("korean (default; reads Korean and Latin) | latin"))
                 .put("displayId", i("Display to capture (default 0)"))
@@ -99,6 +102,7 @@ object A11yLlmTools {
             .put("nth", i("0-based index among the matches")).put("exact", b("Exact match instead of substring")),
         "a11y_type" to target().put("ref", s("Node ref of the input to type into")),
         "a11y_scroll" to target().put("ref", s("Ref of the container to scroll")),
+        "a11y_screenshot" to JSONObject().put("windowOnly", windowOnlyProp()),
         "saf_read" to JSONObject().put("offset", i("Byte offset to start at (default 0); continue at the previous answer's nextOffset while truncated is true"))
             .put("length", i("Bytes to read, 4..262144 (default 262144)"))
     )
@@ -890,6 +894,10 @@ object A11yLlmTools {
         }
         val svc = needService() ?: return fail("accessibility_unavailable", "The AppBot accessibility service is not running.")
         val maxEdge = (argInt(a, "maxEdge") ?: 1280).coerceIn(64, 1280)
+        val mode = WindowCapturePolicy.mode(a.opt("windowOnly"))
+        if (mode != WindowCapturePolicy.Mode.DISPLAY) {
+            return try { shootWindow(svc, maxEdge, argInt(a, "windowId"), mode) } catch (e: Exception) { fail("internal_error", e.javaClass.simpleName + ": " + (e.message ?: "")) }
+        }
         val target = captureTarget(svc, a)
         if (target.error != null) return toolResult(target.error.toString(), true)
         return try { shoot(svc, maxEdge, target.display, target.crop) } catch (e: Exception) { fail("internal_error", e.javaClass.simpleName + ": " + (e.message ?: "")) }
@@ -951,6 +959,21 @@ object A11yLlmTools {
     private fun shoot(svc: AppBotA11yService, maxEdge: Int, displayId: Int, crop: Rect?): JSONObject {
         val cap = capture(svc, displayId, crop)
         val soft = cap.bitmap ?: return toolResult(captureFailure(cap).toString(), true)
+        val res = JSONObject().put("ok", true).put("displayId", displayId).put("displayPx", JSONArray(listOf(cap.full[0], cap.full[1])))
+        if (crop != null) res.put("crop", JSONArray(cap.cropUsed.toList()))
+        return image(soft, maxEdge, res)
+    }
+
+    /** windowOnly: that window's own pixels or a refusal, never the display crop. */
+    private fun shootWindow(svc: AppBotA11yService, maxEdge: Int, windowId: Int?, mode: WindowCapturePolicy.Mode): JSONObject {
+        val cap = WindowCapture.capture(svc, windowId, mode)
+        val soft = cap.bitmap ?: return toolResult(err(cap.refusal?.code ?: "screenshot_failed", cap.refusal?.message ?: "No image.").toString(), true)
+        return image(soft, maxEdge, JSONObject().put("ok", true).put("windowOnly", true).put("windowId", windowId)
+            .put("package", cap.packageName).put("displayId", cap.displayId))
+    }
+
+    /** Scales [soft] to [maxEdge], adds the PNG's size to [res] and returns both as the tool result; recycles [soft]. */
+    private fun image(soft: Bitmap, maxEdge: Int, res: JSONObject): JSONObject {
         val longEdge = maxOf(soft.width, soft.height)
         val scale = if (longEdge > maxEdge) maxEdge.toFloat() / longEdge else 1f
         val nw = maxOf(1, (soft.width * scale).toInt()); val nh = maxOf(1, (soft.height * scale).toInt())
@@ -961,9 +984,7 @@ object A11yLlmTools {
         val width = out.width; val height = out.height
         if (out !== soft) out.recycle()
         soft.recycle()
-        val res = JSONObject().put("ok", true).put("width", width).put("height", height).put("bytes", bytes.size)
-            .put("displayId", displayId).put("displayPx", JSONArray(listOf(cap.full[0], cap.full[1])))
-        if (crop != null) res.put("crop", JSONArray(cap.cropUsed.toList()))
+        res.put("width", width).put("height", height).put("bytes", bytes.size)
         return toolResult(res.toString(), false, bytes)
     }
 

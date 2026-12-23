@@ -54,8 +54,8 @@ class HostApi(private val ctx: Context) : HostBridge {
         JSONObject().put("text", text).put("isError", isError).toString()
 
     private fun dispatch(op: String, a: JSONObject): String {
-        if (op.startsWith("a11y.")) return a11y(op, a)
-        if (op.startsWith("ime.")) return ime(op, a)
+        if (op.startsWith("a11y.")) return WindowCapture.activity.during { a11y(op, a) }
+        if (op.startsWith("ime.")) return WindowCapture.activity.during { ime(op, a) }
         if (op.startsWith("core.")) return core(op, a)
         if (op == "cli.verbs") return reply(HostCliVerbs.TEXT, false)
         val tool = STORAGE_TOOL_OF[op] ?: return reply("unknown host op: $op", true)

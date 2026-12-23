@@ -1,5 +1,8 @@
 package kr.kivilab.appbot.ui
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.UpdateManager
+import kr.kivilab.appbot.WindowCapture
 
 /** One named bearer token (step 7: identity) -- never the raw value kept any longer than shown. */
 data class TokenUi(val token: String, val name: String)
@@ -110,6 +115,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     onSkipToggle = onSkipAdToggle,
                 )
             }
+            if (android.os.Build.VERSION.SDK_INT >= 34) item { WindowCaptureCard() }
 }
 
 @Composable
@@ -421,6 +427,45 @@ private fun CoreCard() {
                 else -> R.string.settings_core_update_unavailable
             }
             updateMessage?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+/** The only place the single-window capture opt-in is set (default off). */
+@Composable
+private fun WindowCaptureCard() {
+    val ctx = LocalContext.current.applicationContext
+    var enabled by remember { mutableStateOf(WindowCapture.enabled(ctx)) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var askedAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    val ownerLock = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        notice = WindowCapture.enableAfterOwnerLock(ctx, askedAt, result.resultCode == Activity.RESULT_OK)?.message
+        askedAt = null
+        enabled = WindowCapture.enabled(ctx)
+    }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("MCP 창 캡처 허용", modifier = Modifier.weight(1f))
+                Switch(checked = enabled, onCheckedChange = { on ->
+                    if (!on) {
+                        WindowCapture.disable(ctx)
+                        enabled = false
+                        notice = null
+                    } else {
+                        val blocked = WindowCapture.enableBlocked(ctx)
+                        notice = blocked?.message
+                        if (blocked == null) WindowCapture.ownerLockIntent(ctx)?.let {
+                            askedAt = WindowCapture.generation(ctx)
+                            ownerLock.launch(it)
+                        }
+                    }
+                }, modifier = Modifier.testTag("settings_window_capture_switch"))
+            }
+            Text("켜면 AI가 다른 창에 가려진 앱 창의 내용도 캡처할 수 있어요. 보호 화면, 비밀번호 입력칸, 민감 정보가 감지되면 거부합니다.",
+                style = MaterialTheme.typography.bodySmall)
+            Text("켤 때는 휴대폰 잠금 확인이 필요해요.", style = MaterialTheme.typography.bodySmall)
+            notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_window_capture_notice")) }
         }
     }
 }
