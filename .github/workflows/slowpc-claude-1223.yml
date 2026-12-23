@@ -1,0 +1,68 @@
+name: slowpc-claude-1223
+# One Claude Code turn with one Bash call on a PC where every program start costs 5 s: without our package, with the
+# published one, with the candidate. A stand-in model server answers; no account, no real key.
+on:
+  push:
+    branches: ['claude/eloquent-cray-10qbj7']
+    paths: ['.github/workflows/slowpc-claude-1223.yml']
+permissions:
+  contents: read
+jobs:
+  turn:
+    strategy:
+      fail-fast: false
+      matrix:
+        pkg: ['bare', '1.1.23', '1b973a3bae42985f0458222a286457e7e4ec87f3']
+    runs-on: windows-latest
+    name: ${{ matrix.pkg }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: scripts/qa/slowpc, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/checkout@v5
+        if: matrix.pkg == '1b973a3bae42985f0458222a286457e7e4ec87f3'
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: '1b973a3bae42985f0458222a286457e7e4ec87f3'
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          persist-credentials: false
+          path: kih
+      - name: Turn
+        env:
+          PKG: ${{ matrix.pkg }}
+        run: |
+          set +e
+          T="$(cygpath -m "$RUNNER_TEMP")"; Q="$(cygpath -m "$PWD")/scripts/qa/slowpc"; S="$Q/slowpc.mjs"
+          H="$T/home"; mkdir -p "$H/.claude" "$H/work"; echo a > "$H/work/a.txt"
+          export HOME="$H" USERPROFILE="$(cygpath -w "$H")" CLAUDE_CONFIG_DIR="$(cygpath -w "$H/.claude")"
+          npm i -g @anthropic-ai/claude-code > "$T/npm.log" 2>&1; echo "CASE claude $(claude --version)"
+          case "$PKG" in
+            bare) ;;
+            1.*) npm i -g "wkappbot-code@$PKG" > "$T/i.log" 2>&1; wkappbot-code install --no-ai-clis > "$T/inst.log" 2>&1; echo "CASE install rc=$?" ;;
+            *) (cd kih/wkappbot-code && npm pack -s --pack-destination "$T" > /dev/null); npm i -g "$T"/wkappbot-code-*.tgz > "$T/i.log" 2>&1; wkappbot-code install --no-ai-clis > "$T/inst.log" 2>&1; echo "CASE install rc=$?" ;;
+          esac
+          [ -f "$T/inst.log" ] && grep -iE "fail|warn" "$T/inst.log" | head -n 6 | cut -c1-220 | sed 's/^/CASE inst /'
+          [ -f "$H/.claude/settings.json" ] && node "$Q/hooks.cjs" "$H/.claude/settings.json"
+          turn() {
+            local n="$1" out="$T/res-$1.txt" m t0; : > "$out"
+            node "$Q/mock.cjs" "$out" & m=$!; [ "$n" = slow ] && sleep 7 || sleep 2
+            t0=$(date +%s%N)
+            ( cd "$H/work"; ANTHROPIC_BASE_URL=http://127.0.0.1:8971 ANTHROPIC_API_KEY=stand-in-key CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+              timeout 500 claude -p probe --allowedTools Bash --debug-file "$(cygpath -w "$T/dbg-$n.log")" > "$T/say-$n.txt" 2>&1 )
+            echo "CASE $n rc=$? ms=$(( ($(date +%s%N)-t0)/1000000 )) say=$(head -c 160 "$T/say-$n.txt" | tr '\n' ' ') tool=$(head -n 1 "$out" | cut -c1-260)"
+            kill $m; wait $m 2>/dev/null
+            grep -iE "hook.*(timed out|timeout|cancel|error)" "$T/dbg-$n.log" | head -n 8 | cut -c1-230 | sed "s/^/CASE $n debug /"
+          }
+          turn fast; turn fast2
+          node "$S" on --ms 5000 node.exe wkappbot.exe git.exe python.exe 'C:\Program Files\Git\bin\bash.exe*2' 'C:\Program Files\Git\bin\sh.exe*2' | sed 's/^/CASE /'
+          node "$S" clear
+          turn slow
+          node "$S" report | sed 's/^/CASE slow /'
+          node "$S" off
+          true
