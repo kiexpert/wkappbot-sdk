@@ -13,10 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-swap', sha: '05b2d1e0dbdb852924a07d116d4cf2e666b52403' }
-          - { test: 'wksh-warm', sha: '05b2d1e0dbdb852924a07d116d4cf2e666b52403' }
-          - { test: 'bash-name', sha: '05b2d1e0dbdb852924a07d116d4cf2e666b52403' }
-          - { test: 'wksh-win', sha: '05b2d1e0dbdb852924a07d116d4cf2e666b52403' }
+          - { test: 'eye-swap', sha: 'd35a34c8f1ec10b29427831bc48885a154718221' }
+          - { test: 'wksh-warm', sha: 'd35a34c8f1ec10b29427831bc48885a154718221' }
+          - { test: 'bash-name', sha: 'f5b8445e028e11f9b4a4dd979d6c4943bbfcb48d' }
+          - { test: 'wksh-win', sha: 'd35a34c8f1ec10b29427831bc48885a154718221' }
+          - { test: 'bash-name', sha: 'd35a34c8f1ec10b29427831bc48885a154718221' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
