@@ -13,7 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-tools', sha: '9004471123e804c8373752657df81cebbeb76087' }
+          - { test: 'msys-argv', sha: '797ad80676c418095c2c2d1fe332de4d83e7daaf' }
+          - { test: 'pipe-rules', sha: '29ee6ad808ea5a98d0fc301c0ca54164fa35fcff' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
