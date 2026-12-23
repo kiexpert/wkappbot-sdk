@@ -11,9 +11,15 @@ export class DeviceConnection {
     this.pending = new Map();
     this.pendingReceipts = new Map();
     this.continuations = new ContinuationVault();
+    this.socketGenerations = new WeakMap();
   }
   onlineSocket() {
     return this.ctx.getWebSockets().find(ws => ws.readyState === 1);
+  }
+  continuationGeneration(socket) {
+    if (!socket) return null;
+    if (!this.socketGenerations.has(socket)) this.socketGenerations.set(socket, crypto.randomUUID());
+    return this.socketGenerations.get(socket);
   }
   async fetch(request) {
     const path = new URL(request.url).pathname;
@@ -49,7 +55,9 @@ export class DeviceConnection {
       if (raw.length > 1024) return new Response("Too large", { status: 413 });
       let value; try { value = JSON.parse(raw); } catch { return new Response("Bad request", { status: 400 }); }
       const socket = this.onlineSocket();
-      const out = value?.op === "issue" ? await this.continuations.issue(value, socket)
+      const generation = this.continuationGeneration(socket);
+      const matches = generation && value?.generation === generation;
+      const out = !matches ? null : value?.op === "issue" ? await this.continuations.issue(value, socket)
         : value?.op === "claim" ? await this.continuations.claim(value, socket) : null;
       return Response.json({ value: out }, { headers: { "Cache-Control": "no-store" } });
     }
@@ -63,8 +71,13 @@ export class DeviceConnection {
       // A phone may reconnect while the request body is being read.
       const socket = this.onlineSocket();
       if (!socket) return Response.json({ sent: false, status: "phone_offline" });
+      const requested = frame._bridgeContinuation;
+      const generation = requested ? this.continuationGeneration(socket) : null;
+      // Verify the generation of the socket that will actually receive this frame, before sending.
+      if (requested && requested !== generation) return Response.json({ sent: false, status: "phone_offline" });
+      delete frame._bridgeContinuation;
       if (frame.kind !== "read") {
-        try { socket.send(text); return Response.json({ sent: true }); }
+        try { socket.send(JSON.stringify(frame)); return Response.json({ sent: true, ...(generation ? { generation } : {}) }); }
         catch { return Response.json({ sent: false, status: "phone_offline" }); }
       }
       if (this.pendingReceipts.size >= 16) return Response.json({ sent: false, status: "phone_busy" });
@@ -73,7 +86,7 @@ export class DeviceConnection {
         const finish = (status, reason) => {
           clearTimeout(timer);
           this.pendingReceipts.delete(ack);
-          resolve(Response.json({ sent: status !== "phone_offline", status, ...(reason ? { reason } : {}) }));
+          resolve(Response.json({ sent: status !== "phone_offline", status, ...(reason ? { reason } : {}), ...(generation && status === "recorded" ? { generation } : {}) }));
         };
         const timer = setTimeout(() => finish("ack_timeout"), 1500);
         this.pendingReceipts.set(ack, { socket, finish });
@@ -102,6 +115,12 @@ export class DeviceConnection {
     // current socket immediately before enqueue/send, not before that await.
     const socket = this.onlineSocket();
     if (!socket) return Response.json({ error: "device_offline" }, { status: 503 });
+    // Internal-only, captured for the exact socket used for this ping/send.
+    const probeGeneration = payload._continuationProbe === true ? this.continuationGeneration(socket) : null;
+    if (payload._continuationGeneration && payload._continuationGeneration !== this.continuationGeneration(socket))
+      return Response.json({ error: "device_disconnected" }, { status: 503 });
+    delete payload._continuationProbe;
+    delete payload._continuationGeneration;
     if (this.pending.size >= 16)
       return Response.json({ error: "device_busy" }, { status: 429 });
     const id = crypto.randomUUID();
@@ -144,6 +163,7 @@ export class DeviceConnection {
               answer.result && typeof answer.result === "object" &&
               !Array.isArray(answer.result) && !("error" in answer)) outgoing.set("Mcp-Session-Id", issued);
         }
+        if (probeGeneration) outgoing.set("x-appbot-internal-continuation-generation", probeGeneration);
         outgoing.set("Cache-Control", "no-store");
         resolve(new Response(typeof reply.body === "string" ? reply.body : "", {
           status, headers: outgoing

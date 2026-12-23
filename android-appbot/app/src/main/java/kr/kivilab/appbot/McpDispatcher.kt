@@ -3,6 +3,8 @@ package kr.kivilab.appbot
 import org.json.JSONArray
 import org.json.JSONObject
 
+private const val ISOLATED_DIAGNOSTIC = "appbot/isolatedDiagnostic"
+
 /**
  * The JSON-RPC dispatch of the phone's /mcp endpoint, with no Android types: session ids, the recorder and harness verdict, the on-load + intent locks,
  * background tasks, the AI mailbox tools and the inbox, agent dispatch, code_wait routing, the output budget and the on-load briefing. The Android verbs
@@ -25,6 +27,11 @@ internal class McpDispatcher(
         val parsed = runCatching { JSONObject(raw) }.getOrNull()
         val owner = SessionLog.ownerKey(token)
         val verifiedSession = sessionHeader?.takeIf { sessionIds.check(owner, it) }
+        val isolation = isolatedDiagnostic(parsed)
+        if (isolation == Isolation.INVALID || (isolation == Isolation.DIAGNOSTIC && verifiedSession == null)) {
+            val id = parsed?.opt("id") ?: return null
+            return error(id, -32602, "invalid isolated diagnostic")
+        }
         val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
         val rec = parsed?.let { recorder.begin(it, token, callerUid, callerPackage, journalHeader) }
@@ -40,13 +47,42 @@ internal class McpDispatcher(
         // the harness gate: a block verdict answers here and the tool never runs
         val reply = try {
             if (rec?.verdict?.blocks == true) result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
-            else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession)
+            else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == Isolation.DIAGNOSTIC)
         } finally { if (playAction) backend.playEnd() }
         rec?.reply(reply)
         return reply
     }
 
-    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?): JSONObject? {
+    private enum class Isolation { NORMAL, DIAGNOSTIC, INVALID }
+
+    /**
+     * Opt-out of session-addressed mailbox side effects, never an authorization grant.
+     * Only exact typed read-only diagnostics may request it; ordinary calls are unchanged.
+     * No capability, source session, or caller identity is accepted from metadata.
+     */
+    private fun isolatedDiagnostic(req: JSONObject?): Isolation {
+        val params = req?.optJSONObject("params") ?: return Isolation.NORMAL
+        val meta = params.optJSONObject("_meta") ?: return Isolation.NORMAL
+        if (!meta.has(ISOLATED_DIAGNOSTIC)) return Isolation.NORMAL
+        if (meta.opt(ISOLATED_DIAGNOSTIC) != true || req.opt("jsonrpc") != "2.0" ||
+            req.opt("method") != "tools/call" || params.opt("name") != "wkappbot_cli") return Isolation.INVALID
+        val args = params.optJSONObject("arguments") ?: return Isolation.INVALID
+        if (args.keys().asSequence().any { it !in setOf("args", "budget") }) return Isolation.INVALID
+        if (args.has("budget")) {
+            val budget = (args.opt("budget") as? Number)?.toDouble() ?: return Isolation.INVALID
+            if (!budget.isFinite() || budget % 1.0 != 0.0 ||
+                budget < OutputBudget.MIN || budget > OutputBudget.MAX) return Isolation.INVALID
+        }
+        val argv = args.optJSONArray("args") ?: return Isolation.INVALID
+        if (argv.length() != 2 || argv.opt(0) !is String || argv.opt(1) !is String) return Isolation.INVALID
+        val first = argv.getString(0)
+        val second = argv.getString(1)
+        return if ((first == "apk-update" && second == "status") ||
+            (first == "dictation" && second in setOf("status", "model-status", "review-status", "archive-status")))
+            Isolation.DIAGNOSTIC else Isolation.INVALID
+    }
+
+    private fun dispatchCore(raw: String, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?, isolatedDiagnostic: Boolean): JSONObject? {
         val req = try { JSONObject(raw) } catch (_: Exception) {
             return error(JSONObject.NULL, -32700, "parse error")
         }
@@ -77,14 +113,14 @@ internal class McpDispatcher(
             "tools/list" -> {
                 registry.recordActivity(token)
                 result(id, JSONObject().put("tools", backend.toolList().let { if (localHeader != null) LocalAiTools.addTools(it) else it })
-                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json())))
+                    .put("_meta", JSONObject().put("wkappbot/parity", ParityTable.json()).put(ISOLATED_DIAGNOSTIC, true)))
             }
-            "tools/call" -> toolsCall(id, req, token, ownerGitOAuth, publicBase, localHeader, verifiedSession)
+            "tools/call" -> toolsCall(id, req, token, ownerGitOAuth, publicBase, localHeader, verifiedSession, isolatedDiagnostic)
             else -> error(id, -32601, "method not found: $method")
         }
     }
 
-    private fun toolsCall(id: Any, req: JSONObject, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?): JSONObject {
+    private fun toolsCall(id: Any, req: JSONObject, token: String, ownerGitOAuth: Boolean, publicBase: String?, localHeader: String?, verifiedSession: String?, isolatedDiagnostic: Boolean): JSONObject {
         registry.recordActivity(token)
         registry.recordToolCall(token)
         val params = req.optJSONObject("params") ?: JSONObject()
@@ -168,7 +204,7 @@ internal class McpDispatcher(
             originalSkillContent == r.optJSONArray("content")?.toString() &&
             r.optJSONArray("content")?.optJSONObject(0)?.optString("text")?.isNotBlank() == true)
             registry.gate.recordRead(verifiedSession, readId, null, null)
-        loginNotices(token, publicBase, verifiedSession, r)
+        if (!isolatedDiagnostic) loginNotices(token, publicBase, verifiedSession, r)
         backend.noteError(if (r.optBoolean("isError", false)) r.optJSONArray("content")?.optJSONObject(0)?.optString("text") else null)
         // On-load lock: append the on-load briefing on the first tools/call of this verified session.
         // Appended LAST, so content[0] stays the tool's own result (clients and local-ai-smoke.py parse
@@ -176,7 +212,7 @@ internal class McpDispatcher(
         // cut nor the last-error text ever sees the briefing. A null session id fails open (no briefing).
         McpGateStage.appendBriefing(registry.gate, verifiedSession, r)
         // INBOX (item 15): a registered session never has to call ai_recv; its queued messages ride on its next tool result.
-        if (verifiedSession != null && localHeader == null && !notify.owns(name)) {
+        if (!isolatedDiagnostic && verifiedSession != null && localHeader == null && !notify.owns(name)) {
             notify.inboxFor(token, publicBase, verifiedSession)?.let { inbox ->
                 r.put("inbox", inbox)
                 (r.optJSONArray("content") ?: JSONArray().also { r.put("content", it) }).put(JSONObject().put("type", "text")

@@ -5,7 +5,7 @@ import { interceptMcpSkill, skillReceiptTarget } from "./skills.js";
 import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS, DEAD_SESSION_REASONS, RECEIPT_REASONS } from "./required-skills.js";
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
-import { parseContinuation, continuationOwner, continuationRefusal } from "./explicit-continuation.js";
+import { parseContinuation, continuationOwner, continuationRefusal, hasContinuationMaterial, ISOLATED_DIAGNOSTIC_META } from "./explicit-continuation.js";
 
 // A diagnostic label, not a session id/credential; an authenticated caller can
 // compare its read ACK and refusal without ever exposing the actual header.
@@ -98,6 +98,7 @@ export async function bridgeRequest(request, env, url) {
     if (size > MAX_BODY) return new Response("Request too large", { status: 413 });
     const body = request.method === "POST" ? await request.text() : "";
     if (enc.encode(body).length > MAX_BODY) return new Response("Request too large", { status: 413 });
+    if (hasContinuationMaterial(body)) return continuationRefusal();
     const appAuth = request.headers.get("x-appbot-authorization") || "";
     const auth = /^Bearer [\x21-\x7e]{16,4096}$/.test(appAuth) ? appAuth : request.headers.get("authorization");
     const headers = {};
@@ -175,8 +176,9 @@ export async function bridgeRequest(request, env, url) {
   // session, rather than treating caller metadata as receipt authority. All
   // phone gates continue to see their original, independently verified id.
   const continuation = url.pathname === "/mcp" && request.method === "POST" ? parseContinuation(body) : null;
+  if (!continuation && hasContinuationMaterial(body)) return continuationRefusal();
   let receiptSession = request.headers.get("mcp-session-id") || "";
-  let continuationKey = null, continuationDeadline;
+  let continuationKey = null, continuationDeadline, continuationGeneration;
   const continuationRpc = async value => stub.fetch("https://device.internal/continuation", {
     method: "POST", body: JSON.stringify(value),
   }).then(r => r.json()).then(r => r.value).catch(() => null);
@@ -184,33 +186,36 @@ export async function bridgeRequest(request, env, url) {
     if (continuation.invalid || !auth || !/^[0-9a-f]{32}$/.test(receiptSession)) return continuationRefusal(continuation.id);
     continuationKey = await continuationOwner(auth);
     if (!continuationKey) return continuationRefusal(continuation.id);
-    if (continuation.stage !== "read") {
-      // Authenticate the NEW transport session with the phone before even
-      // attempting a claim. No local hint or unverified header is sufficient.
+    {
+      // Authenticate current transport/bearer and require phone diagnostic-isolation support.
+      // Receipt ownership alone does not establish current token validity.
       const pingId = crypto.randomUUID();
       const verified = await stub.fetch("https://device.internal/forward", { method:"POST", headers:{"content-type":"application/json"},
-        body:JSON.stringify({ method:"POST", path:"/mcp", headers:{ authorization:auth, "mcp-session-id":receiptSession, "content-type":"application/json", accept:"application/json" },
-          body:JSON.stringify({ jsonrpc:"2.0", id:pingId, method:"ping", params:{} }) }) })
-        .then(async r => { if (!r.ok) return false; const j = await r.json(); return j?.jsonrpc === "2.0" && j.id === pingId && j.result && !j.error; }).catch(() => false);
+        body:JSON.stringify({ method:"POST", path:"/mcp", _continuationProbe:true, headers:{ authorization:auth, "mcp-session-id":receiptSession, "content-type":"application/json", accept:"application/json" },
+          body:JSON.stringify({ jsonrpc:"2.0", id:pingId, method:"tools/list", params:{} }) }) })
+        .then(async r => { if (!r.ok) return null; const j = await r.json(); return j?.jsonrpc === "2.0" && j.id === pingId && j.result?._meta?.[ISOLATED_DIAGNOSTIC_META] === true && !j.error ? r.headers.get("x-appbot-internal-continuation-generation") : null; }).catch(() => null);
       if (!verified) return continuationRefusal(continuation.id);
-      const claimed = await continuationRpc({ op:"claim", owner:continuationKey, ticket:continuation.ticket, stage:continuation.stage });
-      if (!claimed || !/^[0-9a-f]{32}$/.test(claimed.source || "") || !Number.isSafeInteger(claimed.deadline)) return continuationRefusal(continuation.id);
-      receiptSession = claimed.source; continuationDeadline = claimed.deadline;
+      continuationGeneration = verified;
+      if (continuation.stage !== "read") {
+        const claimed = await continuationRpc({ op:"claim", owner:continuationKey, ticket:continuation.ticket, stage:continuation.stage, generation:continuationGeneration });
+        if (!claimed || !/^[0-9a-f]{32}$/.test(claimed.source || "") || !Number.isSafeInteger(claimed.deadline)) return continuationRefusal(continuation.id);
+        receiptSession = claimed.source; continuationDeadline = claimed.deadline;
+      }
     }
     // Strip the capability before local skill handling or sending to the
     // phone, the harness, its journals, or diagnostic metadata.
     body = continuation.body;
   }
   const offerContinuation = async (answered, stage, source) => {
-    const ticket = await continuationRpc({ op:"issue", owner:continuationKey, source, stage,
-      ...(continuationDeadline !== undefined ? { deadline:continuationDeadline } : {}) });
     const content = answered?.result?.content?.[0];
-    if (typeof content?.text !== "string") return false;
+    if (typeof content?.text !== "string" || (stage === "search" && enc.encode(content.text).length + 512 > continuation.budget)) return false;
+    const ticket = await continuationRpc({ op:"issue", owner:continuationKey, source, stage, generation:continuationGeneration,
+      ...(continuationDeadline !== undefined ? { deadline:continuationDeadline } : {}) });
     if (typeof ticket !== "string" || !/^sc1_[0-9a-f]{64}$/.test(ticket)) {
       content.text = "[explicit continuation unavailable; no new capability]\n\n" + content.text;
       return false;
     }
-    content.text = "[explicit continuation: " + ticket + "; next=" + stage + "; one use; do not expose in chat or logs]\n\n" + content.text;
+    content.text += "\n\n[explicit continuation: " + ticket + "; next=" + stage + "; one use; do not expose in chat or logs]";
     return true;
   };
   if (url.pathname === "/mcp" && request.method === "POST" && auth) {
@@ -230,7 +235,7 @@ export async function bridgeRequest(request, env, url) {
             const owner = frame ? await receiptCallerKey(auth) : null;
             if (frame && owner) {
               delivered = await stub.fetch("https://device.internal/receipt", {
-                method: "POST", body: JSON.stringify({ ...frame, owner }),
+                method: "POST", body: JSON.stringify({ ...frame, owner, ...(continuation ? { _bridgeContinuation:continuationGeneration } : {}) }),
               }).then(r => r.json()).catch(() => null);
               const allowed = ["recorded", "pending_catalog", "phone_rejected", "phone_offline", "phone_busy", "ack_timeout"];
               status = allowed.includes(delivered?.status) ? delivered.status : "receipt_unconfirmed";
@@ -276,7 +281,8 @@ export async function bridgeRequest(request, env, url) {
             answered.result._meta = { ...answered.result._meta, "appbot/onLoadReceipt": { status,
               ...(reason ? { reason } : {}), ...(trace ? { trace } : {}) } };
             if (continuation?.stage === "read") {
-              if (status !== "recorded") return continuationRefusal(continuation.id);
+              if (status !== "recorded" || delivered?.generation !== continuationGeneration) return continuationRefusal(continuation.id);
+              continuationGeneration = delivered.generation;
               await offerContinuation(answered, "search", session);
             }
             return Response.json(answered, { headers: local.headers });
@@ -285,7 +291,7 @@ export async function bridgeRequest(request, env, url) {
             // A search frame is queued on the existing authenticated socket.
             // It is NOT proof of permission: the phone gate checks it before
             // the next status request. Failure or lost socket fails closed.
-            if (delivered?.sent !== true) return continuationRefusal(continuation.id);
+            if (delivered?.sent !== true || delivered.generation !== continuationGeneration) return continuationRefusal(continuation.id);
             await offerContinuation(answered, "status", session);
             return Response.json(answered, { headers: local.headers });
           }
@@ -305,7 +311,7 @@ export async function bridgeRequest(request, env, url) {
     method: "POST", headers: { "content-type": "application/json" },
     redirect: "manual", // OAuth authorization 302 must reach the client, never be followed by the gateway.
     body: JSON.stringify({ method: request.method, path: url.pathname + url.search,
-                           headers, body })
+                           headers, body, ...(continuation ? { _continuationGeneration: continuationGeneration } : {}) })
   });
   if (relayGrant && reply.status === 401) await revokeGrant(store, relayGrant.grantId); // phone token revoked in the app
   if (url.pathname === "/mcp" && request.method === "POST" && auth && reply.ok && isOnLoadStatusProbe(body)) {

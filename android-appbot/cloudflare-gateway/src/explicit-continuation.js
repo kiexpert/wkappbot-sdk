@@ -10,7 +10,16 @@ const SESSION = /^[0-9a-f]{32}$/;
 const OWNER = /^[0-9a-f]{64}$/;
 const TTL_MS = 5 * 60_000;
 const MAX_TICKETS = 128;
+export const ISOLATED_DIAGNOSTIC_META = 'appbot/isolatedDiagnostic';
 const DIAGNOSTICS = new Set(['apk-update status', 'dictation status', 'dictation model-status', 'dictation review-status', 'dictation archive-status']);
+
+// Block accidental forwarding of a capability outside its reserved route,
+// including repeats hidden in JSON-escaped metadata/search arguments.
+export function hasContinuationMaterial(body) {
+  let value = body;
+  try { value = JSON.stringify(JSON.parse(body)); } catch {}
+  return typeof value === 'string' && /--gate-continuation|sc1_[0-9a-f]{64}/.test(value);
+}
 
 // The caller's wrapper is deliberately explicit. No metadata hint can invoke
 // it. Never forward the ticket itself into the phone/harness transcript.
@@ -19,7 +28,8 @@ export function parseContinuation(body) {
   try { msg = JSON.parse(body); } catch { return null; }
   const p = msg?.params, a = p?.arguments, argv = a?.args;
   if (msg?.method !== 'tools/call' || p?.name !== 'wkappbot_cli') return null;
-  const invalid = { invalid: true, id: typeof msg.id === 'string' || Number.isFinite(msg.id) ? msg.id : null };
+  const idValid = (typeof msg.id === 'string' || Number.isFinite(msg.id)) && !hasContinuationMaterial(JSON.stringify(msg.id));
+  const invalid = { invalid: true, id: idValid ? msg.id : null };
   // Reject a malformed string wrapper instead of sending its capability to the phone log.
   if (typeof argv === 'string' && argv.trimStart().startsWith(PREFIX)) return invalid;
   if (!Array.isArray(argv) || argv[0] !== PREFIX) return null;
@@ -30,13 +40,15 @@ export function parseContinuation(body) {
   const token = argv[1];
   const command = argv.slice(2);
   const plain = JSON.stringify({ ...msg, params: { ...p, arguments: { ...a, args: command } } });
+  if (hasContinuationMaterial(plain) || p._meta?.[ISOLATED_DIAGNOSTIC_META] !== undefined) return invalid;
   const target = skillReceiptTarget(plain);
-  if (token === 'begin' && command.length === 3 && command[0] === 'skill' && command[1] === 'read' && target?.id === 'on-load')
-    return { stage: 'read', body: plain, id: msg.id };
+  if (token === 'begin' && command.length === 3 && command[0] === 'skill' && command[1] === 'read' && target?.id === 'on-load' && a.budget >= 40000)
+    return { stage: 'read', body: plain, id: msg.id, budget: a.budget };
   if (!TICKET.test(token || '')) return invalid;
   if (target?.kind === 'search' && command[0] === 'skill' && command[1] === 'search' && !command.slice(2).some(w => w.startsWith('--')))
     return { stage: 'search', ticket: token, body: plain, id: msg.id };
-  if (command.length === 2 && DIAGNOSTICS.has(command.join(' '))) return { stage: 'status', ticket: token, body: plain, id: msg.id };
+  if (command.length === 2 && DIAGNOSTICS.has(command.join(' ')))
+    return { stage: 'status', ticket: token, id: msg.id, body: JSON.stringify({ ...msg, params: { ...p, _meta: { ...p._meta, [ISOLATED_DIAGNOSTIC_META]: true }, arguments: { ...a, args: command } } }) };
   return invalid;
 }
 export async function continuationOwner(auth) {

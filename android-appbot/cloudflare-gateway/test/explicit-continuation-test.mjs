@@ -12,36 +12,52 @@ const own='Bearer fixture-owner', foreign='Bearer fixture-other';
 const ownKey=await receiptCallerKey(own);
 const sessions=new Map([[S1,own],[S2,own],[S3,own],[OTHER,foreign]]);
 const state=new Map();
-const socket={readyState:1}; let activeSocket=socket;
-let now=10000;
+let now=10000, activeSocket, socket;
 const ctx={getWebSockets:()=>[activeSocket]};
 const doInstance=new DeviceConnection(ctx,{}); doInstance.continuations=new ContinuationVault(()=>now);
-let forwards=[], receipts=[], receiptMode='recorded', grantPaths=[], searchRecorded=true;
+let forwards=[], receipts=[], receiptMode='recorded', grantPaths=[], searchRecorded=true, isolatedSupported=true, revoked=false, race=null;
+function makeSocket(){
+  const ws={readyState:1};
+  ws.send=text=>{
+    const f=JSON.parse(text);
+    if(f.type==='gate_receipt'){
+      receipts.push(f);
+      const ok=sessions.get(f.session)===own&&f.owner===ownKey;
+      if(f.kind==='read'){
+        const st=ok?receiptMode:'phone_rejected';
+        if(st==='recorded')state.set(f.session,{...state.get(f.session),read:true});
+        queueMicrotask(()=>doInstance.webSocketMessage(ws,JSON.stringify({type:'gate_receipt_ack',ack:f.ack,status:st,...(!ok?{reason:'session_other_owner'}:{})})));
+      }else if(ok&&f.words>=3&&searchRecorded){state.set(f.session,{...state.get(f.session),search:true});}
+      return;
+    }
+    assert.equal(f.type,'http_request');const msg=JSON.parse(f.body);forwards.push({headers:f.headers,msg});
+    const sid=f.headers['mcp-session-id'];
+    const valid=!revoked&&sessions.get(sid)===f.headers.authorization;
+    const isolated=msg.params?._meta?.['appbot/isolatedDiagnostic']===true;
+    const good=state.get(sid)?.read&&state.get(sid)?.search;
+    const status=valid?200:404;
+    const body=valid?{jsonrpc:'2.0',id:msg.id,result:msg.method==='tools/list'?{tools:[],_meta:{'appbot/isolatedDiagnostic':isolatedSupported}}:
+      good?{content:[{type:'text',text:'fixture status'}],...(!isolated?{inbox:['fixture private session notice']}:{})}:{isError:true,content:[{type:'text',text:'REFUSED[skills-lock]: fixture'}]}}:
+      {jsonrpc:'2.0',id:msg.id,error:{code:-32001,message:'session not found'}};
+    queueMicrotask(()=>doInstance.webSocketMessage(ws,JSON.stringify({type:'http_response',id:f.id,status,headers:{'content-type':'application/json'},body:JSON.stringify(body)})));
+  };
+  return ws;
+}
+socket=makeSocket();activeSocket=socket;
 const stub={fetch:async (uri, init)=>{
   const path=new URL(String(uri.url||uri)).pathname;
   if(path==='/relay-kv') return Response.json({value:null});
-  if(path==='/continuation'){grantPaths.push(JSON.parse(init.body).op);return doInstance.fetch(new Request(uri,init));}
-  if(path==='/receipt'){
-    const f=JSON.parse(init.body);receipts.push(f);
-    if(sessions.get(f.session)!==own || f.owner!==ownKey) return Response.json({sent:false,status:'phone_rejected',reason:'session_other_owner'});
-    if(f.kind==='read'){if(receiptMode!=='recorded') return Response.json({sent:true,status:receiptMode});state.set(f.session,{...state.get(f.session),read:true});return Response.json({sent:true,status:'recorded'});}
-    if(f.words>=3){if(searchRecorded)state.set(f.session,{...state.get(f.session),search:true});return Response.json({sent:true});}
-    return Response.json({sent:false});
-  }
-  if(path==='/forward'){
-    const req=JSON.parse(init.body), msg=JSON.parse(req.body);forwards.push({headers:req.headers,msg});
-    const sid=req.headers['mcp-session-id'];
-    if(sessions.get(sid)!==req.headers.authorization) return Response.json({jsonrpc:'2.0',id:msg.id,error:{code:-32001,message:'session not found'}},{status:404});
-    if(msg.method==='ping') return Response.json({jsonrpc:'2.0',id:msg.id,result:{}});
-    const good=state.get(sid)?.read&&state.get(sid)?.search;
-    return Response.json({jsonrpc:'2.0',id:msg.id,result:good?{content:[{type:'text',text:'fixture status'}]}:{isError:true,content:[{type:'text',text:'REFUSED[skills-lock]: fixture'}]}});
-  }
+  const args=JSON.parse(init.body);
+  const phase=path==='/continuation'?args.op:path==='/receipt'?`${args.kind}-receipt`:path==='/forward'&&JSON.parse(args.body).method==='tools/call'?'status-forward':'probe';
+  if(race===phase){race=null;activeSocket=makeSocket();}
+  if(path==='/continuation')grantPaths.push(args.op);
+  if(['/continuation','/receipt','/forward'].includes(path))return doInstance.fetch(new Request(uri,init));
   throw new Error('unexpected internal path');
 }};
 const env={DEVICE_KEY:'a'.repeat(64),DEVICE:{idFromName:n=>n,get:()=>stub}};
 const path='skills/wkappbot-workflow/on-load.skill.json';
 globalThis.fetch=async u=>String(u).startsWith('https://api.github.com/') ? Response.json({tree:[{path,type:'blob'}]}) : String(u).endsWith(path)?Response.json({id:'on-load',title:'on-load',desc:'fixture',steps:['one','two']}):new Response('not found',{status:404});
-const cli=(args, meta)=>JSON.stringify({jsonrpc:'2.0',id:5,method:'tools/call',params:{name:'wkappbot_cli',arguments:{args},...(meta?{_meta:meta}:{})}});
+const cli=(args, meta)=>JSON.stringify({jsonrpc:'2.0',id:5,method:'tools/call',params:{name:'wkappbot_cli',arguments:{args,...(Array.isArray(args)&&args[0]==='--gate-continuation'&&args[1]==='begin'?{budget:40000}:{})},...(meta?{_meta:meta}:{})}});
 const call=async (args,sid=S1,auth=own,meta)=>{
   const headers={'content-type':'application/json',...(auth?{authorization:auth}:{}),...(sid?{'mcp-session-id':sid}:{})};
   const res=await gateway.fetch(new Request(BASE+'/mcp',{method:'POST',headers,body:cli(args,meta)}),env);
@@ -64,10 +80,11 @@ await test('explicit complete read, search, then read-only diagnostics reuse ori
   const b=await search(t1),t2=ticket(b);assert.ok(t2);assert.notEqual(t1,t2);
   const c=await status(t2);assert.equal(result(c),'fixture status');assert.equal(ticket(c),undefined);
   assert.equal(receipts.at(-2).session,S1);assert.equal(receipts.at(-1).session,S1);
-  assert.ok(forwards.some(x=>x.msg.method==='ping'&&x.headers['mcp-session-id']===S2));
-  assert.ok(forwards.some(x=>x.msg.method==='ping'&&x.headers['mcp-session-id']===S3));
+  assert.ok(forwards.some(x=>x.msg.method==='tools/list'&&x.headers['mcp-session-id']===S2));
+  assert.ok(forwards.some(x=>x.msg.method==='tools/list'&&x.headers['mcp-session-id']===S3));
   assert.equal(forwards.at(-1).headers['mcp-session-id'],S1);
   assert.deepEqual(forwards.at(-1).msg.params.arguments.args,['dictation','status']);
+  assert.equal(forwards.at(-1).msg.params._meta['appbot/isolatedDiagnostic'],true);assert.equal(c.result.inbox,undefined);
   assert.ok(!JSON.stringify({forwards,receipts}).includes(t1));assert.ok(!JSON.stringify({forwards,receipts}).includes(t2));
   assert.match(result(await status(t2)),/unavailable/);
 });
@@ -92,7 +109,7 @@ await test('pending or rejected read produces no capability',async()=>{
 });
 await test('expired ticket and device socket replacement fail closed',async()=>{
   let t=ticket(await begin());now+=5*60_000;assert.match(result(await search(t)),/unavailable/);
-  t=ticket(await begin());activeSocket={readyState:1};assert.match(result(await search(t)),/unavailable/);activeSocket=socket;
+  t=ticket(await begin());activeSocket=makeSocket();assert.match(result(await search(t)),/unavailable/);activeSocket=socket;
 });
 await test('source session invalidation is not replaced by new session',async()=>{
   const a=await begin(),b=await search(ticket(a));sessions.delete(S1);
@@ -109,16 +126,43 @@ await test('second proof inherits fixed deadline and guess does not dispatch',as
   assert.match(result(await status(t2)),/unavailable/);
   assert.match(result(await status('sc1_'+ '0'.repeat(64))),/unavailable/);
 });
+await test('revoked bearer and old phone cannot mint proof even if existing session id is known',async()=>{
+  const n=receipts.length;revoked=true;assert.equal(ticket(await begin()),undefined);revoked=false;
+  isolatedSupported=false;assert.equal(ticket(await begin()),undefined);isolatedSupported=true;assert.equal(receipts.length,n);
+});
+await test('socket replacement between authenticated probe and read/issue/claim/send fails closed',async()=>{
+  const old=socket;
+  for(const step of ['read-receipt','issue']){race=step;assert.equal(ticket(await begin()),undefined);activeSocket=old;}
+  let t=ticket(await begin());race='claim';assert.equal(ticket(await search(t)),undefined);activeSocket=old;
+  t=ticket(await begin());race='search-receipt';assert.equal(ticket(await search(t)),undefined);activeSocket=old;
+  t=ticket(await begin());race='issue';assert.equal(ticket(await search(t)),undefined);activeSocket=old;
+  t=ticket(await begin());let t2=ticket(await search(t));assert.ok(t2);
+  const n=forwards.filter(x=>x.msg.method==='tools/call').length;race='status-forward';assert.equal((await status(t2)).http,503);
+  assert.equal(forwards.filter(x=>x.msg.method==='tools/call').length,n);activeSocket=old;
+});
+await test('repeated capability in metadata or argv is rejected before forwarding',async()=>{
+  const t=ticket(await begin());const n=forwards.length;
+  assert.match(result(await call(['--gate-continuation',t,'skill','search','one','two','three'],S2,own,{extra:t})),/unavailable/);
+  assert.match(result(await call(['skill','search','one','two',t],S2)),/unavailable/);
+  assert.equal(forwards.length,n);assert.ok(ticket(await search(t)));
+});
 await test('atomic single use on concurrent claims, independent bearer proof',async()=>{
   const v=new ContinuationVault(()=>now), o=await continuationOwner(own), other=await continuationOwner(foreign);
   const t=await v.issue({owner:o,source:S1,stage:'search'},socket);
   assert.equal(await v.claim({owner:other,ticket:t,stage:'search'},socket),null);
+  const restarted=new ContinuationVault(()=>now);assert.equal(await restarted.claim({owner:o,ticket:t,stage:'search'},socket),null);
   const x=await Promise.all([v.claim({owner:o,ticket:t,stage:'search'},socket),v.claim({owner:o,ticket:t,stage:'search'},socket)]);
   assert.equal(x.filter(Boolean).length,1);
+});
+await test('legacy tunnel refuses reserved material rather than forwarding proof to another path',async()=>{
+  const t=ticket(await begin());
+  const r=await gateway.fetch(new Request(BASE+'/mcp',{method:'POST',headers:{authorization:own,'content-type':'application/json'},body:cli(['--gate-continuation',t,'dictation','status'])}),{DEVICE_ORIGIN:'https://fixture.trycloudflare.com'});
+  assert.match(result(await r.json()),/unavailable/);
 });
 await test('typed prefix only; ordinary unprefixed call never opts in',()=>{
   assert.equal(parseContinuation(cli(['skill','read','on-load'])),null);
   assert.equal(parseContinuation(cli('--gate-continuation begin skill read on-load')).invalid,true);
   assert.equal(parseContinuation(cli(['--gate-continuation','begin','skill','read','on-load','--keep','one'])).invalid,true);
+  const small=JSON.parse(cli(['--gate-continuation','begin','skill','read','on-load']));small.params.arguments.budget=20000;assert.equal(parseContinuation(JSON.stringify(small)).invalid,true);
 });
 console.log(`EXPLICIT CONTINUATION RESULT ${passed}/${passed}`);
