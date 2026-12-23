@@ -26,6 +26,7 @@ internal class LocalPcmCapture(
     private var lastDevice: Int? = null
     private val monitor = DictationBacklogMonitor(source.capacitySamples)
     val backlogLevel get() = monitor.level
+    val currentPressureLevel get() = monitor.currentPressureLevel
     val estimatedLostSamples get() = monitor.estimatedLostSamples
     /** Estimate accumulated samples after a synchronous decode without another microphone read. */
     fun refreshBacklogEstimate(): DictationBacklogMonitor.Level = monitor.onRead(0)

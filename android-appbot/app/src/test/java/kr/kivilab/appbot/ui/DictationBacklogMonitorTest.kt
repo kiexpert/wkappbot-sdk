@@ -21,6 +21,7 @@ class DictationBacklogMonitorTest {
         seconds(25.0)
         assertEquals(Level.LOST, monitor.onRead(320))
         assertEquals(Level.LOST, monitor.onRead(320_000))
+        assertEquals(Level.KEEPING_UP, monitor.currentPressureLevel)
         seconds(1.0)
         assertEquals(Level.LOST, monitor.onRead(16_000))
     }
