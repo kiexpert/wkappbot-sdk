@@ -13,8 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'pipe-filter', sha: '36a59601bd667ce5214f234ef25476d4b9b7b3a0' }
-          - { test: 'pipe-filter', sha: 'f3fe0f1af1e91b7a43c332e2430d5e67c8acdfee' }
+          - { test: 'pipe-filter', sha: '3b9e3d7777cf1fd1d73a245d4067f561288a2c4f' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
