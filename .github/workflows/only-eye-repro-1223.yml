@@ -1,5 +1,5 @@
 name: only-eye-repro-1223
-# Which condition makes "wkappbot --only-eye skill read on-load" fail every time? Fresh Windows install of the public npm package.
+# Does the launcher lose the end of a command's output when the core answers instead of the Eye?
 on:
   push:
     branches: ['claude/eloquent-cray-10qbj7']
@@ -11,51 +11,50 @@ jobs:
   win:
     runs-on: windows-latest
     timeout-minutes: 25
-    env:
-      WKAPPBOT_PIPE_TRACE: '1'
     steps:
       - name: Install as a customer does
         shell: pwsh
         run: |
-          npm i -g wkappbot-code 2>&1 | Select-Object -Last 5
-          wkappbot-code install 2>&1 | Select-Object -Last 5
-      - name: Conditions
+          npm i -g wkappbot-code 2>&1 | Select-Object -Last 3
+          wkappbot-code install 2>&1 | Select-Object -Last 3
+      - name: Same command, two routes, fast and slow reader
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $w = "$env:USERPROFILE\.local\share\wkappbot\wkappbot.exe"
-          $stamp = "$env:TEMP\wkappbot-eye-wedged.stamp"
-          function Eyes { @(Get-CimInstance Win32_Process -Filter "Name='wkappbot-core.exe'" | Where-Object { $_.CommandLine -match '\seye' } | ForEach-Object { $_.ProcessId }) }
-          function PipeUp { @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'WKAppBotCmdPipe' }).Count }
-          function StopAll { Get-Process wkappbot-core, wkappbot -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; Remove-Item $stamp -ErrorAction SilentlyContinue }
-          function StartEye { Start-Process -FilePath $w -ArgumentList 'eye' -WindowStyle Hidden; for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; if (PipeUp) { break } }; Write-Host "CASE eye started, pipe=$(PipeUp) after $i s" }
-          function Call([string]$label, [string[]]$a) {
+          $d = "$env:USERPROFILE\.local\share\wkappbot"
+          $w = "$d\wkappbot.exe"; $core = "$d\wkappbot-core.exe"
+          $big = "$env:RUNNER_TEMP\big.txt"
+          1..6000 | ForEach-Object { "row $_ " + ('x' * 60) } | Set-Content $big -Encoding ascii
+          function Take([string]$exe, [string]$arg, [int]$slow) {
+            $p = [Diagnostics.Process]::new()
+            $p.StartInfo.FileName = $exe; $p.StartInfo.Arguments = $arg
+            $p.StartInfo.UseShellExecute = $false; $p.StartInfo.RedirectStandardOutput = $true; $p.StartInfo.RedirectStandardError = $true
             $sw = [Diagnostics.Stopwatch]::StartNew()
-            $o = & $w @a 2>&1 | Out-String
-            $rc = $LASTEXITCODE; $ms = $sw.ElapsedMilliseconds
-            $why = ($o -split "`r?`n" | Where-Object { $_ -match '\[PIPE\]|\[LAUNCHER\]' }) -join ' ## '
-            Write-Host "CASE $label rc=$rc ms=$ms chars=$($o.Length) eyes=$((Eyes).Count) pipe=$(PipeUp) stamp=$(Test-Path $stamp) :: $why"
+            [void]$p.Start()
+            $et = $p.StandardError.ReadToEndAsync()
+            $buf = [byte[]]::new(4096); $ms = [IO.MemoryStream]::new()
+            while (($n = $p.StandardOutput.BaseStream.Read($buf, 0, 4096)) -gt 0) { $ms.Write($buf, 0, $n); if ($slow) { Start-Sleep -Milliseconds $slow } }
+            $p.WaitForExit()
+            $t = [Text.Encoding]::UTF8.GetString($ms.ToArray())
+            $last = ($t.TrimEnd() -split "`n")[-1].Trim(); if ($last.Length -gt 46) { $last = $last.Substring(0, 46) }
+            [pscustomobject]@{ bytes = $ms.Length; rc = $p.ExitCode; ms = $sw.ElapsedMilliseconds; last = $last }
           }
-          $r = @('--only-eye','skill','read','on-load')
-          StopAll
-          1..3 | ForEach-Object { Call "A eye-off only-eye $_" $r; Start-Sleep 4 }
-          Call 'A eye-off plain' @('skill','read','on-load')
-          Start-Sleep 15
-          Call 'A only-eye 15 s after a plain call' $r
-          foreach ($d in 600, 1300, 2600) {
-            StopAll
-            $env:WKAPPBOT_EYE_SELFTEST = '1'; $env:WKAPPBOT_EYE_FAULT_DELAY_MS = "$d"
-            StartEye
-            Remove-Item Env:WKAPPBOT_EYE_FAULT_DELAY_MS, Env:WKAPPBOT_EYE_SELFTEST
-            1..3 | ForEach-Object { Call "B delay $d only-eye $_" $r }
-            Call "B delay $d plain" @('skill','read','on-load')
+          $env:WKAPPBOT_OUTPUT_BUDGET = '5000000'
+          $cases = [ordered]@{
+            'big file read' = "file read `"$big`" --raw --limit 6000"
+            'skill list'    = 'skill list --all --raw'
+            'skill read'    = 'skill read on-load'
           }
-          StopAll
-          StartEye
-          Call 'C admin caller, admin eye' $r
-          $bat = "$env:PUBLIC\c.cmd"; $out = "$env:PUBLIC\c-out.txt"
-          Set-Content $bat "@set WKAPPBOT_PIPE_TRACE=1`r`n@whoami /groups | findstr /i `"Label`" > `"$out`"`r`n@`"$w`" --stderr --only-eye skill read on-load >> `"$out`" 2>&1`r`n@echo rc=%errorlevel% >> `"$out`"`r`n@echo done >> `"$out`"" -Encoding ascii
-          runas /trustlevel:0x20000 "cmd /c $bat"
-          for ($i = 0; $i -lt 30; $i++) { Start-Sleep 1; if ((Get-Content $out -ErrorAction SilentlyContinue) -match '^done') { break } }
-          $t = Get-Content $out -ErrorAction SilentlyContinue
-          Write-Host "CASE C normal caller, admin eye: lines=$(@($t).Count) :: $((@($t) | Where-Object { $_ -match 'Label|\[PIPE\]|\[LAUNCHER\]|rc=' }) -join ' ## ')"
+          foreach ($k in $cases.Keys) {
+            foreach ($slow in 0, 15) {
+              foreach ($route in @(@('core itself', $core, ''), @('launcher only-core', $w, '--only-core '), @('launcher only-eye', $w, '--only-eye '))) {
+                $r = 1..4 | ForEach-Object { Take $route[1] ($route[2] + $cases[$k]) $slow }
+                Write-Host "CASE $k slow=$slow $($route[0]): bytes=$(($r.bytes) -join ',') rc=$(($r.rc) -join ',') ms=$(($r.ms) -join ',') last=[$($r[0].last)]"
+              }
+            }
+          }
+          $env:WKAPPBOT_OUTPUT_BUDGET = $null
+          foreach ($route in @(@('only-core', '--only-core '), @('only-eye', '--only-eye '))) {
+            $r = Take $w ($route[1] + "file read `"$big`"") 0
+            Write-Host "CASE default budget $($route[0]): bytes=$($r.bytes) last=[$($r.last)]"
+          }
