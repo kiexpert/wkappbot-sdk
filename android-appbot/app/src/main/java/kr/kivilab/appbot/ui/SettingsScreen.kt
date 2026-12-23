@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -436,8 +437,10 @@ private fun WindowCaptureCard() {
     val ctx = LocalContext.current.applicationContext
     var enabled by remember { mutableStateOf(WindowCapture.enabled(ctx)) }
     var notice by remember { mutableStateOf<String?>(null) }
+    var askedAt by rememberSaveable { mutableStateOf<Long?>(null) }
     val ownerLock = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        notice = WindowCapture.enableAfterOwnerLock(ctx, result.resultCode == Activity.RESULT_OK)?.message
+        notice = WindowCapture.enableAfterOwnerLock(ctx, askedAt, result.resultCode == Activity.RESULT_OK)?.message
+        askedAt = null
         enabled = WindowCapture.enabled(ctx)
     }
     Card(modifier = Modifier.fillMaxWidth()) {
@@ -452,7 +455,10 @@ private fun WindowCaptureCard() {
                     } else {
                         val blocked = WindowCapture.enableBlocked(ctx)
                         notice = blocked?.message
-                        if (blocked == null) WindowCapture.ownerLockIntent(ctx)?.let { ownerLock.launch(it) }
+                        if (blocked == null) WindowCapture.ownerLockIntent(ctx)?.let {
+                            askedAt = WindowCapture.generation(ctx)
+                            ownerLock.launch(it)
+                        }
                     }
                 }, modifier = Modifier.testTag("settings_window_capture_switch"))
             }

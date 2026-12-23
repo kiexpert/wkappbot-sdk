@@ -2627,10 +2627,28 @@ wc_find_switch() {  # scroll until the switch is clear of the prompt bar; it sit
   echo "FAIL: the window capture switch is not in the settings" >&2; cat ui.xml >&2 2>/dev/null; return 1
 }
 wc_checked() { wc_find_switch || exit 1; local seen; seen="$(wc_switch)"; printf '%s' "${seen%% *}"; }
+wc_screen() {  # diagnostics: what is on screen when Home cannot be used
+  echo "--- screen ($1) ---" >&2; top_focus_line >&2 || true
+  adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -E 'Hist +#|topResumedActivity' | head -12 >&2 || true
+  adb shell dumpsys notification --noredact 2>/dev/null | tr -d '\r' | grep -E 'android\.title=' | head -8 >&2 || true
+  cat ui.xml >&2 2>/dev/null || true; echo >&2
+}
+wc_home() {  # AppBot Home with the settings section open, whatever earlier steps left on top (a SAF folder picker, its
+             # full-screen "needs a folder" notification, Settings): close the picker and start the app's task afresh.
+  local i
+  for i in 1 2 3; do
+    adb shell am force-stop com.google.android.documentsui >/dev/null 2>&1 || true
+    adb shell am force-stop com.android.documentsui >/dev/null 2>&1 || true
+    adb shell am start -W --activity-clear-task --display 0 --windowingMode 1 -n "$PKG/$NS.MainActivity" >/dev/null
+    sleep 3
+    if settings_open && top_focus_line | grep -q "$PKG/"; then return 0; fi
+    wc_screen "attempt $i"
+  done
+  echo "FAIL: AppBot Home with its settings is not on screen" >&2; return 1
+}
 wc_tap_switch() {  # open AppBot's settings, wait out the MCP-quiet rule (no tool call may follow before the tap), tap the switch
-  adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
-  settings_open_required
-  wc_find_switch || exit 1
+  wc_home || exit 1
+  wc_find_switch || { wc_screen "switch not found"; exit 1; }
   sleep 11
   tap_by_resid_required settings_window_capture_switch
   sleep 3
@@ -2735,7 +2753,7 @@ wc_tap_switch
 [ "$(wc_checked)" = "false" ] || { echo "FAIL: the capture switch did not turn off with one tap"; exit 1; }
 window_only_code "$WC_WIN" owner_window_capture_disabled
 adb shell locksettings clear --old "$WC_PIN"
-adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+wc_home || exit 1
 settings_close_required
 scroll_home_top
 adb shell am force-stop com.kakao.talk

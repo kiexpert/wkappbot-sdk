@@ -12,7 +12,10 @@ class SafGrantActivity : ComponentActivity() {
     private var label = "documents"
 
     private val picker = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
-        if (uri != null) SafStore.saveGrant(applicationContext, label, uri)
+        if (uri != null) {
+            SafStore.saveGrant(applicationContext, label, uri)
+            SafStore.clearGrantNotice(applicationContext)
+        }
         finish()
     }
 

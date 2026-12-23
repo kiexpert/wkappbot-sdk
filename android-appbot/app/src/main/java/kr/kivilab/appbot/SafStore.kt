@@ -263,6 +263,11 @@ object SafStore {
         try { nm.notify(GRANT_NOTIF_ID, n) } catch (_: Exception) {}
     }
 
+    /** The grant arrived: drop the reminder, whose heads-up otherwise stays over the screen and takes the owner's taps. */
+    fun clearGrantNotice(ctx: Context) {
+        ctx.getSystemService(NotificationManager::class.java)?.cancel(GRANT_NOTIF_ID)
+    }
+
     /** Start the system folder picker for a label: tries a direct foreground start first, and
      *  always also arms the notification fallback, since a direct start that does not throw is
      *  not proof the picker actually became visible. `launched` reflects only the direct attempt. */

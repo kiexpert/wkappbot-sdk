@@ -18,17 +18,28 @@ import java.util.concurrent.atomic.AtomicInteger
 internal object WindowCapture {
     private const val PREFS = "appbot_window_capture"
     private const val ENABLED = "enabled"
+    private const val GENERATION = "generation"
     val activity = ToolActivity { SystemClock.elapsedRealtime() }
 
-    fun enabled(ctx: Context): Boolean = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
+    private fun grant(ctx: Context): OwnerGrant {
+        val prefs = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        return OwnerGrant(object : GrantStore {
+            override val enabled: Boolean get() = prefs.getBoolean(ENABLED, false)
+            override val generation: Long get() = prefs.getLong(GENERATION, 0L)
+            override fun write(enabled: Boolean, generation: Long) =
+                prefs.edit().putBoolean(ENABLED, enabled).putLong(GENERATION, generation).apply()
+        })
+    }
 
-    private fun store(ctx: Context, on: Boolean) =
-        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, on).apply()
+    fun enabled(ctx: Context): Boolean = grant(ctx).enabled
+
+    /** Taken when the lock screen is asked for; its answer counts only while this has not moved. */
+    fun generation(ctx: Context): Long = grant(ctx).generation
 
     private fun deviceSecure(ctx: Context): Boolean = ctx.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
     /** Turning off is free. */
-    fun disable(ctx: Context) = store(ctx, false)
+    fun disable(ctx: Context) = grant(ctx).disable()
 
     /** Why the lock screen is not even shown, or null. */
     fun enableBlocked(ctx: Context): WindowCapturePolicy.Refusal? =
@@ -43,11 +54,8 @@ internal object WindowCapture {
      * The only way the switch turns on: the result of [ownerLockIntent], handed over by the app's own settings screen.
      * No tool, intent, extra or debug hook calls this. Null = now on.
      */
-    fun enableAfterOwnerLock(ctx: Context, confirmed: Boolean): WindowCapturePolicy.Refusal? {
-        val refusal = WindowCapturePolicy.enable(deviceSecure(ctx), confirmed, activity.ownerMayEnable())
-        if (refusal == null) store(ctx, true)
-        return refusal
-    }
+    fun enableAfterOwnerLock(ctx: Context, askedAt: Long?, confirmed: Boolean): WindowCapturePolicy.Refusal? =
+        grant(ctx).enable(askedAt, deviceSecure(ctx), confirmed, activity.ownerMayEnable())
 
     class Result(val bitmap: Bitmap?, val packageName: String?, val displayId: Int, val refusal: WindowCapturePolicy.Refusal?)
 
@@ -73,18 +81,19 @@ internal object WindowCapture {
 
     /** One window's own pixels. Consent and the window are checked before and again after Android returns the image. */
     fun capture(svc: AppBotA11yService, windowId: Int?, mode: WindowCapturePolicy.Mode): Result {
+        val grantedAt = generation(svc) // read before the switch, so an off-and-on in between is seen
         WindowCapturePolicy.preflight(mode, windowId != null, Build.VERSION.SDK_INT, enabled(svc))?.let { return refused(it) }
         if (Build.VERSION.SDK_INT < 34 || windowId == null) return refused("unsupported", "windowOnly needs Android 14.")
         val (before, why) = check(svc, windowId)
         if (before == null) return refused(why ?: WindowCapturePolicy.failure(5))
-        return shoot(svc, windowId, before)
+        return shoot(svc, windowId, before, grantedAt)
     }
 
     /** Never shut down: a callback that arrives after the timeout must still run, to release its buffer. */
     private val callbacks = Executors.newSingleThreadExecutor { r -> Thread(r, "window-capture").apply { isDaemon = true } }
 
     @android.annotation.TargetApi(34)
-    private fun shoot(svc: AppBotA11yService, windowId: Int, before: Checked): Result {
+    private fun shoot(svc: AppBotA11yService, windowId: Int, before: Checked, grantedAt: Long): Result {
         val latch = CountDownLatch(1)
         val shot = LateResult<Bitmap> { it.recycle() }
         val failure = AtomicInteger(-1)
@@ -102,16 +111,17 @@ internal object WindowCapture {
             }
             override fun onFailure(errorCode: Int) { failure.set(errorCode); latch.countDown() }
         })
-        val answered = latch.await(6, TimeUnit.SECONDS)
-        val bitmap = shot.take()
-        if (!answered) {
-            bitmap?.recycle()
-            return refused("timeout", "Android did not return a screenshot within 6 s.")
+        val (answered, bitmap) = try {
+            shot.receive { latch.await(6, TimeUnit.SECONDS) }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return refused("cancelled", "The capture was cancelled.")
         }
+        if (!answered) return refused("timeout", "Android did not return a screenshot within 6 s.")
         if (bitmap == null) return refused(WindowCapturePolicy.failure(failure.get()))
         val (after, why) = check(svc, windowId)
         val refusal = if (after == null) why ?: WindowCapturePolicy.failure(5) else
-            WindowCapturePolicy.after(enabled(svc), before.packageName, before.displayId, after.packageName, after.displayId)
+            WindowCapturePolicy.after(enabled(svc), generation(svc) == grantedAt, before.packageName, before.displayId, after.packageName, after.displayId)
         if (refusal != null || after == null) {
             bitmap.recycle()
             return refused(refusal ?: WindowCapturePolicy.failure(5))

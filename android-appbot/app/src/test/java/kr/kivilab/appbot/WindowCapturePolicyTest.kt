@@ -69,10 +69,11 @@ class WindowCapturePolicyTest {
     }
 
     @Test fun aRevokedGrantOrAChangedTargetDropsTheImage() {
-        fun code(on: Boolean = true, pkg: String = "a", display: Int = 0) =
-            WindowCapturePolicy.after(on, "a", 0, pkg, display)?.code
+        fun code(on: Boolean = true, same: Boolean = true, pkg: String = "a", display: Int = 0) =
+            WindowCapturePolicy.after(on, same, "a", 0, pkg, display)?.code
         assertNull(code())
         assertEquals("owner_window_capture_disabled", code(on = false))
+        assertEquals("owner_window_capture_disabled", code(same = false))
         assertEquals("target_changed", code(pkg = "b"))
         assertEquals("target_changed", code(display = 2))
     }
@@ -89,6 +90,55 @@ class WindowCapturePolicyTest {
         assertNull(late.take())
         late.offer("late")
         assertEquals(listOf("again", "late"), released)
+    }
+
+    private class Memory : GrantStore {
+        override var enabled = false
+        override var generation = 0L
+        override fun write(enabled: Boolean, generation: Long) { this.enabled = enabled; this.generation = generation }
+    }
+
+    private fun OwnerGrant.confirm(askedAt: Long?) = enable(askedAt, deviceSecure = true, confirmedByLock = true, quiet = true)
+
+    @Test fun offAndOnDuringACaptureIsANewGrant() {
+        val grant = OwnerGrant(Memory())
+        assertNull(grant.confirm(grant.generation))
+        val captureStarted = grant.generation
+        grant.disable()
+        assertNull(grant.confirm(grant.generation))
+        assertTrue(grant.enabled)
+        assertEquals("owner_window_capture_disabled",
+            WindowCapturePolicy.after(grant.enabled, grant.generation == captureStarted, "a", 0, "a", 0)?.code)
+    }
+
+    @Test fun aStaleLockAnswerNeverUndoesOff() {
+        val memory = Memory()
+        val grant = OwnerGrant(memory)
+        val first = grant.generation
+        val second = grant.generation // two lock screens asked before either answered
+        assertNull(grant.confirm(first))
+        grant.disable()
+        assertEquals("stale_confirmation", grant.confirm(second)?.code)
+        assertFalse(grant.enabled)
+        val asked = grant.generation
+        grant.disable() // off again while the lock screen is up, though already off
+        assertEquals("stale_confirmation", OwnerGrant(memory).confirm(asked)?.code)
+        assertEquals("stale_confirmation", grant.confirm(null)?.code)
+        assertFalse(grant.enabled)
+    }
+
+    @Test fun aTimedOutOrInterruptedWaitReleasesWhatArrives() {
+        val released = mutableListOf<String>()
+        val timedOut = LateResult<String> { released += it }
+        timedOut.offer("a")
+        assertEquals(false to null, timedOut.receive { false })
+        val interrupted = LateResult<String> { released += it }
+        interrupted.offer("b")
+        assertTrue(runCatching { interrupted.receive { throw InterruptedException() } }.exceptionOrNull() is InterruptedException)
+        interrupted.offer("c")
+        assertEquals(listOf("a", "b", "c"), released)
+        val inTime = LateResult<String> { released += it }
+        assertEquals(true to "d", inTime.receive { inTime.offer("d"); true })
     }
 
     @Test fun androidErrorCodesStayRefusals() {

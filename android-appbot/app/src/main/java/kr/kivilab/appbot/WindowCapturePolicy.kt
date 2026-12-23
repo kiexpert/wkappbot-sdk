@@ -76,9 +76,9 @@ internal object WindowCapturePolicy {
         else -> null
     }
 
-    /** After Android returns the image: still allowed, and still the same window of the same app on the same display? */
-    fun after(enabled: Boolean, packageBefore: String, displayBefore: Int, packageNow: String, displayNow: Int): Refusal? = when {
-        !enabled -> Refusal("owner_window_capture_disabled", "Single-window capture was turned off during the capture.")
+    /** After Android returns the image: the same grant (not off, not off and on again) and the same window, app and display? */
+    fun after(enabled: Boolean, sameGrant: Boolean, packageBefore: String, displayBefore: Int, packageNow: String, displayNow: Int): Refusal? = when {
+        !enabled || !sameGrant -> Refusal("owner_window_capture_disabled", "Single-window capture was turned off during the capture.")
         packageNow != packageBefore || displayNow != displayBefore -> Refusal("target_changed", "The window changed during the capture.")
         else -> null
     }
@@ -93,6 +93,36 @@ internal object WindowCapturePolicy {
     }
 }
 
+/** Where [OwnerGrant] keeps the switch and its generation. */
+internal interface GrantStore {
+    val enabled: Boolean
+    val generation: Long
+    fun write(enabled: Boolean, generation: Long)
+}
+
+/**
+ * The owner's switch with a generation that moves on every change. A capture or a lock screen that started under an
+ * older generation is stale: off-then-on is noticed, and a late lock answer cannot undo a later "off".
+ */
+internal class OwnerGrant(private val store: GrantStore) {
+    val enabled: Boolean get() = store.enabled
+    val generation: Long get() = store.generation
+
+    fun disable() = synchronized(LOCK) { store.write(false, store.generation + 1) }
+
+    /** Turns on only for the lock screen asked for under [askedAt], the generation at that moment. */
+    fun enable(askedAt: Long?, deviceSecure: Boolean, confirmedByLock: Boolean, quiet: Boolean): WindowCapturePolicy.Refusal? =
+        synchronized(LOCK) {
+            val refusal = if (askedAt != store.generation)
+                WindowCapturePolicy.Refusal("stale_confirmation", "설정이 그 사이에 바뀌었어요. 다시 켜 주세요.")
+            else WindowCapturePolicy.enable(deviceSecure, confirmedByLock, quiet)
+            if (refusal == null) store.write(true, store.generation + 1)
+            refusal
+        }
+
+    private companion object { val LOCK = Any() }
+}
+
 /** A callback's result and the caller that may have stopped waiting: whatever is not handed over is released. */
 internal class LateResult<T : Any>(private val release: (T) -> Unit) {
     private var value: T? = null
@@ -102,6 +132,16 @@ internal class LateResult<T : Any>(private val release: (T) -> Unit) {
 
     /** Hands over what arrived, if anything; anything offered later is released at once. */
     @Synchronized fun take(): T? { closed = true; return value.also { value = null } }
+
+    /**
+     * Runs [wait] (false = timed out), then hands over the result. A timeout or an interrupt closes this and releases
+     * whatever arrived or arrives later; an interrupt is passed on.
+     */
+    fun receive(wait: () -> Boolean): Pair<Boolean, T?> {
+        var answered = false
+        try { answered = wait() } finally { if (!answered) take()?.let(release) }
+        return answered to (if (answered) take() else null)
+    }
 }
 
 /**
