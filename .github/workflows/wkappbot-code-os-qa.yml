@@ -184,6 +184,7 @@ jobs:
             export npm_config_proxy=$HTTP_PROXY npm_config_https_proxy=$HTTPS_PROXY NO_PROXY=localhost,127.0.0.1 NODE_USE_ENV_PROXY=1
           fi
           echo "registry latest: $(npm view wkappbot-code version)"
+          echo "tracked files changed before install:"; git status --porcelain --untracked-files=no
           plain "npm i latest" npm i -g wkappbot-code@latest
           plain "version" wkappbot-code.cmd --version
           plain "install --shell" wkappbot-code.cmd install --shell
@@ -220,11 +221,17 @@ jobs:
             step "$L core answering" "$core/wkappbot.exe" --version
             row "$L core answering" "$LAST_RC" "$LAST_S" "$(grep -q 7.14.55 "$T/last" && echo OK || echo RED)" "$(grep -m1 -oE '7\.[0-9]+\.[0-9]+' "$T/last" | head -1)"
             step "$L eye processes" tasklist //FI "IMAGENAME eq wkappbot-core.exe"
+            export WKAPPBOT_WKSH_GIT_WHY=1   # the shell names why real git answered
             ask "git status" 'programs=0' 'git status'
             ask "git log -1" 'programs=0' 'git log -1 --oneline'
+            # a plain repository like a user's (this checkout is sparse)
+            rm -rf "$T/repo"; git init -q "$T/repo" && echo a > "$T/repo/a.txt" && git -C "$T/repo" add a.txt && git -C "$T/repo" -c user.name=qa -c user.email=qa@example.invalid commit -qm one
+            ( cd "$T/repo" && ask "plain repo git status" 'programs=0' 'git status' && ask "plain repo git log -1" 'programs=0' 'git log -1 --oneline' && ask "plain repo git rev-parse" 'programs=0' 'git rev-parse --abbrev-ref HEAD'; exit $red ) || red=1
+            unset WKAPPBOT_WKSH_GIT_WHY
             ask "echo round trip" 'programs=0' 'x=$(echo round-trip-ok); echo "$x"'
             grep -q '^round-trip-ok' "$T/last" || row "$L echo text" 1 0 RED "wrong output"
           }
+          echo "tracked files changed by the install:"; git status --porcelain --untracked-files=no; git diff --stat | tail -3; git diff AGENTS.md | head -30 > "$T/agents.diff"; node "$T/clean.js" "$T/agents.diff"
           shell_checks "first"
 
           plain "second install" wkappbot-code.cmd install --shell
