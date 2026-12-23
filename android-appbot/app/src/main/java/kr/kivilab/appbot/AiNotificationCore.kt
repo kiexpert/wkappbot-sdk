@@ -179,13 +179,15 @@ internal class AiNotificationCore(
     /** [session] is the seat key (the journal id of the verified MCP session); [noticeSession] the raw session id notices are addressed to, so ai_recv and ai_ack also see them. */
     fun call(token: String, base: String?, name: String, args: JSONObject, session: String? = null, noticeSession: String? = null): JSONObject? {
         if (name !in names) return null
-        if (withCaller(token, base) { true } != true) return pairingRequired()
+        val permission = withCaller(token, base) { it } ?: return pairingRequired()
+        if (permission.inboxOnly && name != RECEIVE && name != ACK) return failure("inbox_receive_only")
         val keys = specs.first { it.first == name }.third
         val wait = if (name == RECEIVE) waitOf(args) else null
         if (wait == -1L) return failure("invalid_arguments")
         val callerName = if (name in named) nameOf(args) else null
         if (callerName == "") return failure("invalid_arguments")
         val wakeGiven = WAKE_KEYS.count { args.has(it) }
+        if (name == RECEIVE && wakeGiven > 0 && permission.inboxOnly) return failure("wake_not_authorized")
         val wake = if (name == RECEIVE && wakeGiven > 0) WakeTarget.parse(args.opt("wakeApp") as? String, args.opt("wakeInput") as? String,
             args.opt("wakeSend") as? String, args.opt("wakeText") as? String, ownPackage()) else null
         if (name == RECEIVE && wakeGiven > 0 && wake == null) return failure("invalid_wake_target")
@@ -236,6 +238,6 @@ internal class AiNotificationCore(
         else JSONObject().put("ok", true).put("messageId", r.id).put("state", r.state)
     /** Tools work for this credential but it has no owner-approved pairing: say what to do, never auto-approve. */
     private fun pairingRequired() = failure("pairing_required").put("remedy",
-        "Your tool calls are allowed, but receiving needs the phone owner to approve this AI in AppBot (Settings, Connected AIs). Ask the owner; AppBot never pairs a client by itself.")
+        "Your tool calls may be allowed separately. Receiving needs the phone owner to choose \"Allow tools and inbox\" when this connection is approved; reconnect to ask. AppBot never pairs a client by itself.")
     private fun failure(s: String) = JSONObject().put("ok", false).put("error", s)
 }

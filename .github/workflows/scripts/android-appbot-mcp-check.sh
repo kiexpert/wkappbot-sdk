@@ -1475,7 +1475,7 @@ URL="$URL" TOKEN="$TOKEN" python3 android-appbot/scripts/gate-proof.py
 adb shell "run-as $PKG touch files/gate-bypass"
 # The whole connect road with ONE owner tap (no PIN, no copy-paste): register, consent card/notification Allow, token, initialize, first call.
 # After local-ai-smoke and the lock proof so its local session cannot crowd the chat-bar peers; the debug bypass is on again here.
-APPBOT_PKG="$PKG" python3 android-appbot/scripts/oauth-consent-ci.py
+APPBOT_PKG="$PKG" APPBOT_OAUTH_TEST_SENDER="$TOKEN" python3 android-appbot/scripts/oauth-consent-ci.py
 # Agent.cmd routing to a paired AI + background tasks (bypass is on; the brief guard is not a lock and still applies).
 URL="$URL" TOKEN="$TOKEN" python3 android-appbot/scripts/agent-dispatch-ci.py
 # One-time codes that arrive as notifications reach only the waiting flow (SMS-style text, no READ_SMS).

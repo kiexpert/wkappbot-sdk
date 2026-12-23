@@ -3,7 +3,8 @@ package kr.kivilab.appbot
 import java.util.UUID
 
 /** The only address used for an AI mailbox; never derived from credentials or client metadata. */
-data class AiPairing(val id: String, val name: String) {
+/** [inboxOnly]: an OAuth grant whose owner chose "tools and inbox"; it may receive and acknowledge, nothing else (no send, list, wake, code_wait or dispatch). */
+data class AiPairing(val id: String, val name: String, val inboxOnly: Boolean = false) {
     companion object {
         fun newId(): String = UUID.randomUUID().toString()
         fun validId(value: String): Boolean = runCatching { UUID.fromString(value).toString() == value }

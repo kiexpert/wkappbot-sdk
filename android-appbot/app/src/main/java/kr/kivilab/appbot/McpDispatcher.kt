@@ -208,13 +208,17 @@ internal class McpDispatcher(
     private fun codeWait(a: JSONObject, token: String, base: String?, session: String?): JSONObject {
         fun fail(code: String, message: String) = textResult(JSONObject().put("ok", false).put("error", code).put("message", message).toString(), true)
         if (session == null) return fail("session_required", "code_wait belongs to one verified MCP session: initialize first and send its Mcp-Session-Id")
-        val pairing = notify.withCaller(token, base) { it.id } ?: return fail("pairing_required", "code_wait runs only for a paired caller")
+        val caller = notify.withCaller(token, base) { it } ?: return fail("pairing_required", "code_wait runs only for a paired caller")
+        if (caller.inboxOnly) return fail("inbox_receive_only", "inbox approval does not authorize reading verification codes")
+        val pairing = caller.id
         val r = backend.codeWait("$pairing:$session", a.optString("service"), a.optLong("timeoutMs", 30_000))
         return textResult(r.toString(), !r.optBoolean("ok"))
     }
 
     private fun agentDispatch(argv: List<String>, token: String, base: String?, session: String?): JSONObject {
         fun fail(code: String, message: String) = textResult(JSONObject().put("ok", false).put("error", code).put("message", message).toString(), true)
+        // Checked before the brief (and any --file) is read; the background route runs this same function.
+        if (notify.withCaller(token, base) { it.inboxOnly } == true) return fail("inbox_receive_only", "inbox approval does not authorize sector dispatch")
         val files = backend.filesDir()
         val req = when (val p = AgentDispatch.parse(argv, if (files != null) AgentDispatch.fileReader(files) else { _ -> null })) {
             is AgentDispatch.Parsed.Error -> return fail(p.code, p.message)
