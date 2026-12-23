@@ -1,0 +1,32 @@
+name: wksh-dotsrc-1223
+on:
+  push:
+    branches: [claude/eloquent-cray-10qbj7]
+    paths: ['.github/workflows/wksh-dotsrc-1223.yml', 'qa/dotsrc-1223.sh']
+permissions: { contents: read }
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { sparse-checkout: qa }
+      - shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/w" && cd "$RUNNER_TEMP/w"
+          curl -fsSL -o wksh.exe.xz https://github.com/kiexpert/wkappbot-sdk/releases/latest/download/wksh.exe.xz
+          xz -d wksh.exe.xz
+          S="$GITHUB_WORKSPACE/qa/dotsrc-1223.sh"
+          tr -d '\r' < "$S" > cases.sh
+          bash cases.sh bash > git.txt 2>&1
+          bash cases.sh "$PWD/wksh.exe" > wksh.txt 2>&1
+          if diff git.txt wksh.txt > d.txt; then echo "SAME $(grep -c '^==' git.txt) cases"; else echo "DIFFER"; cat d.txt; fi
+          echo "TIMES"
+          mkdir t && cd t && printf '#!/bin/bash\necho "s:$1"\n' > s.sh && chmod +x s.sh && printf 'V=1\n' > l.sh
+          t() { local a b; a=$(date +%s%N); "$1" -c "$2" > /dev/null; b=$(date +%s%N); echo "$3 $(( (b - a) / 1000000 )) ms"; }
+          for n in 1 2 3; do
+            for sh in bash "$RUNNER_TEMP/w/wksh.exe"; do
+              t "$sh" 'for i in 1 2 3 4 5 6 7 8 9 10; do ./s.sh $i; done' "$(basename "$sh") 10 shebang scripts"
+              t "$sh" 'for i in 1 2 3 4 5 6 7 8 9 10; do . ./l.sh; done' "$(basename "$sh") 10 dot files"
+            done
+          done
