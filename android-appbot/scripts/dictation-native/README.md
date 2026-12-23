@@ -54,3 +54,21 @@ and [Silero VAD v6.2.0 (MIT)](https://huggingface.co/ggml-org/whisper-vad/commit
 The existing signed release job enables this stage only when the owner-approved
 repository setting `WK_ANDROID_OFFLINE_DICTATION` is true. Leave it off until
 the integrated build passes device QA and review.
+
+### Streaming VAD fresh-state proof (host JNI)
+
+Build the same pinned whisper.cpp v1.9.6 and `bridge.cpp` as a host JNI
+shared library (JDK headers, no Android mic), then compile `HostVadInitProof.java`
+with the app's `WhisperPcmBridge.java` using JDK 21. Run:
+
+```sh
+java -cp CLASSES kr.kivilab.appbot.ui.HostVadInitProof HOST_JNI_LIBRARY PINNED_VAD_MODEL [PUBLIC_PCM16LE]
+```
+
+The optional fixture is bounded public mono 16 kHz PCM16LE; otherwise use a
+deterministic synthetic signal. The test verifies the exact VAD model length and
+hash, churns prior native contexts, and compares 24 fresh initializations with
+explicit recurrent-state resets. Leading silence must never trigger. It uses no
+device audio and makes no claim about physical handset latency or recognition.
+The streaming no-reset API preserves LSTM state by design; reset once on
+successful open, and continue to reset only at existing route discontinuities.
