@@ -166,6 +166,30 @@ internal fun PrivateDictationTimeline(
         lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.Both),
     )
     val editLabel = stringResource(R.string.dictation_edit_title)
+    // Match exact visible rows after the recent-nine/page selection. Hints are
+    // not speech classification. Only an explicit owner fold hides candidates
+    // in this view; a changed group or page starts expanded again.
+    val matchedNoiseReviews = if (latest && loadedRequest == request && !archiveUnavailable)
+        rows.mapNotNull { item ->
+            item.entry?.takeUnless { it.eligible() }?.let {
+                WhisperReviewStore.forUneditedRow(reviewRows, it.session(), it.sequence(),
+                    it.spokenAt(), it.revision())
+            }
+        } else emptyList()
+    val noiseKeys = WhisperReviewPresentation.noiseCandidateKeys(matchedNoiseReviews)
+    val noiseSummary = WhisperReviewPresentation.noiseSummary(matchedNoiseReviews)
+    var noiseFolded by remember(request, noiseKeys) { mutableStateOf(false) }
+    val shownRows = WhisperReviewPresentation.afterOwnerFold(rows, noiseKeys, noiseFolded) { item ->
+        item.entry?.takeIf { !it.eligible() && it.revision() == 0L }?.let {
+            DeferredRecognitionQueue.Key(it.session(), it.sequence(), it.spokenAt())
+        }
+    }
+    val renderNoiseSummary: @Composable (String) -> Unit = { summary ->
+        val action = if (noiseFolded) "원문 펼치기" else "후보 원문 접기"
+        Text("$summary · $action", modifier = Modifier.fillMaxWidth().testTag("dictation_noise_summary")
+            .clickable(role = Role.Button, onClickLabel = action) { noiseFolded = !noiseFolded },
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle, softWrap = true)
+    }
     val renderRow: @Composable (TimelineItem) -> Unit = { item ->
         val entry = item.entry
         if (entry != null) {
@@ -191,7 +215,10 @@ internal fun PrivateDictationTimeline(
         val label = stringResource(R.string.dictation_live_unconfirmed)
         val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
         Text(buildAnnotatedString {
-            withStyle(SpanStyle(color = tentativeColor)) { append(label); append(" ") }
+            withStyle(SpanStyle(color = tentativeColor)) {
+                if (row.streamId == null) append("익명 · ")
+                append(label); append(" ")
+            }
             append(row.view.stable)
             withStyle(SpanStyle(color = tentativeColor)) { append(row.view.tentative) }
         }, modifier = Modifier.fillMaxWidth().testTag("local_dictation_live_preview"),
@@ -211,9 +238,10 @@ internal fun PrivateDictationTimeline(
             header()
             liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
             liveProgress?.let { renderProgress(it) }
+            noiseSummary?.let { renderNoiseSummary(it) }
             if (archiveUnavailable) Text(stringResource(R.string.dictation_archive_unavailable))
             else if (rows.isEmpty()) Text(stringResource(R.string.dictation_home_empty))
-            rows.forEach { row -> androidx.compose.runtime.key(row.id) { renderRow(row) } }
+            shownRows.forEach { row -> androidx.compose.runtime.key(row.id) { renderRow(row) } }
         }
     } else if (!followTranscript) {
         // The shared notification form must retain its existing newest-first order.
@@ -223,8 +251,9 @@ internal fun PrivateDictationTimeline(
                 item(key = "header") { header() }
                 items(liveRows, key = { it.key }) { renderLive(it) }
                 liveProgress?.let { progress -> item(key = "liveProgress") { renderProgress(progress) } }
+                noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                 if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
-                items(rows, key = { it.id }) { renderRow(it) }
+                items(shownRows, key = { it.id }) { renderRow(it) }
             }
         }
     } else {
@@ -245,15 +274,15 @@ internal fun PrivateDictationTimeline(
             }
         }
         // Archive rows retain their own edit IDs. Only the full timeline is chronological.
-        val chronological = rows.asReversed()
-        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (liveProgress != null) 1 else 0)
+        val chronological = shownRows.asReversed()
+        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (liveProgress != null) 1 else 0) + (if (noiseSummary != null) 1 else 0)
         LaunchedEffect(loadedRequest) {
             if (loadedRequest == request) {
                 mode = DictationFollowPolicy.Mode()
                 if (!latest) state.scrollToItem(lastIndex.coerceAtLeast(0))
             }
         }
-        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, liveProgress?.stage, mode, latest, loadedRequest) {
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, liveProgress?.stage, noiseSummary, mode, latest, loadedRequest) {
             if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty() || liveProgress != null)) {
                 programmatic = true
                 try { state.scrollToItem(lastIndex) }
@@ -271,6 +300,7 @@ internal fun PrivateDictationTimeline(
                     items(chronological, key = { it.id }) { renderRow(it) }
                     items(liveRows, key = { it.key }) { renderLive(it) }
                     liveProgress?.let { progress -> item(key = "liveProgress") { renderProgress(progress) } }
+                    noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                     // Anchor to the true tail, even when the newest multiline row exceeds the viewport.
                     item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
                 }

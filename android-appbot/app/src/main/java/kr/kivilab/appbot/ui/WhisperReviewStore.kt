@@ -143,6 +143,28 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
 
 /** A pure formatter for the review-only UI; never returns text for archive or IME. */
 internal object WhisperReviewPresentation {
+    /**
+     * Only exact unedited, visible archive rows matched by the caller are admitted here.
+     * These are spectral hints, not confirmed noise or speaker identities. This single
+     * advisory summary is display-only: it must not replace or promote any text.
+     * The owner may explicitly fold the matching presentation group.
+     */
+    fun noiseCandidateKeys(matchedRows: List<WhisperReviewStore.View>): Set<DeferredRecognitionQueue.Key> =
+        matchedRows.asSequence()
+            .filter { it.uncertain && it.noiseHint != null && it.noiseHint != WhisperSoundCode.Hint.NONE }
+            .map { it.key }.toSet()
+
+    fun noiseSummary(matchedRows: List<WhisperReviewStore.View>): String? {
+        val count = noiseCandidateKeys(matchedRows).size
+        return if (count == 0) null else "익명 · 잡음 가능성 ${count}건 (원문 유지)"
+    }
+
+    /** The owner must explicitly fold this current advisory group. Default is all
+     * rows visible; this affects only post-selection display, never the archive. */
+    fun <T> afterOwnerFold(rows: List<T>, candidateKeys: Set<DeferredRecognitionQueue.Key>,
+        folded: Boolean, exactUneditedKey: (T) -> DeferredRecognitionQueue.Key?): List<T> =
+        if (!folded) rows else rows.filterNot { exactUneditedKey(it)?.let(candidateKeys::contains) == true }
+
     fun details(view: WhisperReviewStore.View): String {
         val mean = view.meanTokenP
         return buildString {
