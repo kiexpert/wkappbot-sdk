@@ -123,7 +123,13 @@ Java_kr_kivilab_appbot_ui_WhisperPcmBridge_openVad(JNIEnv *j, jclass, jstring pa
     try {
         quiet_engine();
         auto p=whisper_vad_default_context_params(); p.n_threads=1; p.use_gpu=false;
-        return static_cast<jlong>(reinterpret_cast<intptr_t>(whisper_vad_init_from_file_with_params(name,p)));
+        auto ctx=std::unique_ptr<whisper_vad_context,decltype(&whisper_vad_free)>(
+            whisper_vad_init_from_file_with_params(name,p),whisper_vad_free);
+        if (!ctx) return 0;
+        // The streaming API deliberately preserves LSTM state; initialize the freshly
+        // allocated recurrent buffer before the first 512-sample observation.
+        whisper_vad_reset_state(ctx.get());
+        return static_cast<jlong>(reinterpret_cast<intptr_t>(ctx.release()));
     } catch (...) { return 0; }
 }
 extern "C" JNIEXPORT jfloat JNICALL
