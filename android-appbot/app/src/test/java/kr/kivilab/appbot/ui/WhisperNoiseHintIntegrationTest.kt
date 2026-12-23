@@ -80,4 +80,70 @@ class WhisperNoiseHintIntegrationTest {
             assertTrue(store.snapshot().isEmpty())
         }
     }
+
+    @Test fun singleAnonymousAdvisoryLineCountsOnlyDistinctUncertainRowsWithHints() {
+        val store = WhisperReviewStore()
+        var live = true
+        val capture = store.beginAuthorizedDefault { live }!!
+        for (n in 0L..3L) assertTrue(capture.recordArchived(key(n), low, .55))
+        assertTrue(capture.recordArchived(key(4), high, .55))
+        capture.showNoiseHint(key(0), WhisperSoundCode.Hint.LOW_TONE)
+        capture.showNoiseHint(key(1), WhisperSoundCode.Hint.DIFFUSE)
+        capture.showNoiseHint(key(2), WhisperSoundCode.Hint.NONE)
+        capture.showNoiseHint(key(4), WhisperSoundCode.Hint.HIGH_TONE)
+        val snapshot = store.snapshot()
+        val matched = snapshot.mapNotNull {
+            // Exact visible unchanged rows only; row 1 was corrected, row 4
+            // is high-confidence. No old/stale evidence should classify either.
+            WhisperReviewStore.forUneditedRow(snapshot, it.key.session, it.key.sequence,
+                it.key.spokenAt, if (it.key.sequence == 1L) 1L else 0L)
+        }
+        val summary = WhisperReviewPresentation.noiseSummary(matched + matched.first())
+        assertEquals("익명 · 잡음 가능성 1건 (원문 유지)", summary)
+        assertEquals("익명 · 잡음 가능성 2건 (원문 유지)", WhisperReviewPresentation.noiseSummary(snapshot))
+        assertNull(WhisperReviewPresentation.noiseSummary(matched.filter { it.key.sequence != 0L }))
+        val candidateKeys = WhisperReviewPresentation.noiseCandidateKeys(matched)
+        assertEquals(setOf(key(0)), candidateKeys)
+        val visible = listOf(key(0), key(1), key(2), key(3), key(4), key(5))
+        // Default expanded, deliberate fold of only exact keys. Other/new
+        // speech and corrected rows remain, and expand restores exact order.
+        assertEquals(visible, WhisperReviewPresentation.afterOwnerFold(visible, candidateKeys, false) { it })
+        assertEquals(visible.drop(1), WhisperReviewPresentation.afterOwnerFold(visible, candidateKeys, true) { it })
+        assertEquals(visible, WhisperReviewPresentation.afterOwnerFold(visible, candidateKeys, true) {
+            it.takeUnless { it == key(0) } // exact key absent on a corrected record
+        })
+        assertEquals(visible, WhisperReviewPresentation.afterOwnerFold(visible, emptySet(), true) { it })
+        assertEquals(5, store.snapshot().size) // no filtering or transcript mutation
+        assertTrue(snapshot.first().uncertain)
+        assertNull(snapshot.first().retryText)
+        live = false
+        assertNull(WhisperReviewPresentation.noiseSummary(store.snapshot()))
+    }
+
+
+    @Test fun noiseHintCannotDropOrPromoteAnAudioBackedReviewSentence() {
+        val writes = mutableListOf<Pair<String, Boolean>>()
+        val results = OfflineDictationResults(sink = { _, _, _, text, imeEligible ->
+            writes += text to imeEligible
+            OfflineDictationResults.Write.INSERTED
+        }, nowMillis = { 12L })
+        val session = results.startAuthorizedSession()!!
+        val route = results.openRoute(session)!!
+        val utterance = results.beginUtterance(route)!!
+        val identity = results.retryIdentity(utterance)!!
+        val original = "이번 정류장은 다음 정류장입니다"
+        assertEquals(OfflineDictationResults.Outcome.ARCHIVED, results.submitFinal(utterance, 1, original,
+            OfflineDictationResults.Evidence.CONFIRMED_REVIEW))
+        val store = WhisperReviewStore()
+        val capture = store.beginAuthorizedDefault { true }!!
+        assertTrue(capture.recordArchived(identity, low, .55))
+        capture.showNoiseHint(identity, WhisperSoundCode.Hint.LOW_TONE)
+        assertNotNull(WhisperReviewPresentation.noiseSummary(store.snapshot()))
+        assertEquals(listOf(original to false), writes)
+        capture.close()
+        assertNull(WhisperReviewPresentation.noiseSummary(store.snapshot()))
+        assertEquals(listOf(original to false), writes)
+        assertTrue(results.stop(session))
+    }
+
 }
