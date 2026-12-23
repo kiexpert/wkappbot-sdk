@@ -12,73 +12,35 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
         with:
-          dotnet-version: 8.0.x
-      - name: Clone core (same pin as the release)
+          dotnet-version: 8.0.428
+      - name: Clone core
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: 46c4f7e01e707740ba102685d728c292d7307081
+          CORE_REF: 47823e3ab7e5cb687846dbb40cb9d4b4f411a22e
         run: bash .github/scripts/clone-core.sh
-      - name: Build wksh five times (build output stays in files, only error codes are ever printed)
+      - name: Build both files with a fixed stamp (only hashes are printed)
         shell: pwsh
         run: |
-          $sha = '46c4f7e01e707740ba102685d728c292d7307081'
+          '{"sdk":{"version":"8.0.428","rollForward":"disable"}}' | Set-Content global.json
           '<Project><ItemGroup><LinkerArg Include="/Brepro" /></ItemGroup></Project>' | Set-Content "$PWD/brepro.targets"
-          function Build([string]$label, [int]$patch, [string[]]$extra = @()) {
-            git -C core clean -xdfq
-            dotnet publish core/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj --configuration Release -r win-x64 --self-contained true `
-              "-p:WKAppBotPatch=$patch" --verbosity minimal -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true @extra -o "out-$label" *> "$env:RUNNER_TEMP/$label.log"
+          if (Test-Path .github/repro-empty-commit) {
+            git -C core -c user.name=repro -c user.email=repro@example.invalid commit -q --allow-empty -m 'repro: empty commit'
+          }
+          Write-Host "core head built: $((git -C core rev-parse HEAD)) sdk=$(dotnet --version)"
+          $cure = @('-p:WKAppBotPatch=0', "-p:CustomAfterMicrosoftCommonTargets=$PWD/brepro.targets", '-p:EnableSourceControlManagerQueries=false')
+          function Publish([string]$label, [string[]]$a) {
+            dotnet publish @a @cure --verbosity minimal *> "$env:RUNNER_TEMP/$label.log"
             if ($LASTEXITCODE) {
               Select-String -Path "$env:RUNNER_TEMP/$label.log" -Pattern 'error [A-Z]+\d+' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique
               throw "build $label failed"
             }
-            New-Item -ItemType Directory -Force res | Out-Null
-            Copy-Item "out-$label/wkappbot.exe" "res/$label.exe"
           }
-          $cure = @("-p:CustomAfterMicrosoftCommonTargets=$PWD/brepro.targets", "-p:SourceRevisionId=$sha", '-p:EnableSourceControlManagerQueries=false')
-          Build 'A-release-flags' 55
-          Build 'B-release-flags-again' 55
-          Build 'D-cure' 55 $cure
-          Build 'D2-cure-again' 55 $cure
-          # an "unrelated change": a new core commit that touches no file at all
-          git -C core -c user.name=repro -c user.email=repro@example.invalid commit -q --allow-empty -m 'repro: empty commit'
-          Build 'C-release-flags-new-commit' 56
-          Build 'E-cure-new-commit' 55 $cure
-      - name: Compare (hashes, sizes, differing bytes by PE section)
-        shell: pwsh
-        run: |
-          @'
-          import hashlib, re, struct, sys, collections
-          def load(n): return open('res/' + n + '.exe', 'rb').read()
-          def secs(d):
-              p = struct.unpack_from('<I', d, 0x3c)[0]; n = struct.unpack_from('<H', d, p + 6)[0]; o = p + 24 + struct.unpack_from('<H', d, p + 20)[0]
-              r = []
-              for i in range(n):
-                  s = o + 40 * i; rs, ro = struct.unpack_from('<II', d, s + 16); r.append((d[s:s+8].rstrip(b'\0').decode(), ro, rs))
-              return r
-          names = ['A-release-flags', 'B-release-flags-again', 'C-release-flags-new-commit', 'D-cure', 'E-cure-new-commit', 'D2-cure-again']
-          for n in names:
-              d = load(n); v = set()
-              for enc in ('ascii', 'utf-16-le'):
-                  t = d.decode(enc, 'ignore') if enc == 'ascii' else d.decode(enc, 'ignore') + d[1:].decode(enc, 'ignore')
-                  v.update(re.findall(r'7\.14\.\d+(?:\.0|\+[0-9a-f]{40})', t))
-              print(f'{n:28} size={len(d)} sha256={hashlib.sha256(d).hexdigest()} stamps={sorted(v)}')
-          for x, y in [(0, 1), (0, 2), (3, 5), (3, 4)]:
-              a, b = load(names[x]), load(names[y])
-              if a == b: print(f'{names[x]} vs {names[y]}: IDENTICAL'); continue
-              if len(a) != len(b): print(f'{names[x]} vs {names[y]}: sizes differ {len(a)} {len(b)}'); print(' a', secs(a)); print(' b', secs(b)); continue
-              c = collections.Counter(); total = 0; s = secs(a)
-              for off in range(0, len(a), 4096):
-                  if a[off:off+4096] == b[off:off+4096]: continue
-                  for i in range(off, min(off + 4096, len(a))):
-                      if a[i] != b[i]:
-                          total += 1; c[next((nm for nm, ro, rs in s if ro <= i < ro + rs), 'header')] += 1
-              print(f'{names[x]} vs {names[y]}: {total} differing bytes {dict(c)}')
-          '@ | Set-Content compare.py
-          python -I compare.py
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
-        with:
-          name: repro-wksh
-          path: res/
-          retention-days: 1
+          Publish 'wksh' @('core/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true', '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:PublishReadyToRun=true', '-o', 'out-wksh')
+          git -C core clean -xdfq
+          Publish 'launcher' @('core/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj', '-c', 'Release', '-p:SkipDeployLauncher=true', '-o', 'out-launcher')
+          foreach ($p in @(@('wksh.exe', 'out-wksh/wkappbot.exe'), @('wkappbot.exe', 'out-launcher/wkappbot.exe'))) {
+            $v = (Get-Item $p[1]).VersionInfo
+            Write-Host "RESULT $($p[0]) sha256=$((Get-FileHash $p[1]).Hash.ToLower()) size=$((Get-Item $p[1]).Length) version=$($v.ProductVersion)"
+          }
