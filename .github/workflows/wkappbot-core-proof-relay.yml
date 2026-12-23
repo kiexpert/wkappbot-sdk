@@ -13,7 +13,7 @@ on:
     inputs:
       core_ref:
         description: 'WKAppBot ref (sha, branch) to prove'
-        default: 'c8341e9201f39a5690a46aafd1aae20607c34f85'
+        default: 'c29391ef16b5c587c49e24cb8ceee4c0df783c6a'
   schedule:
     - cron: '*/15 * * * *'
 
@@ -44,7 +44,7 @@ jobs:
             case "$INPUT_REF" in (*[!0-9A-Za-z._/-]*|"") echo "bad core_ref"; exit 1;; esac
             sha=$(gh api "repos/$core/commits/$INPUT_REF" --jq .sha 2>/dev/null || true)
           elif [ "$EVENT" = "push" ]; then
-            sha=c8341e9201f39a5690a46aafd1aae20607c34f85
+            sha=c29391ef16b5c587c49e24cb8ceee4c0df783c6a
           else
             # poll: open PRs whose head lives in the core repo itself (never a fork), first one with no sdk-relay status
             for s in $(gh api "repos/$core/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$core"'") | .head.sha' 2>/dev/null || true); do
@@ -368,6 +368,42 @@ jobs:
           grep -E '^[[:space:]]*(PASS|FAIL)|^RESULT|^== |^TABLE|^(skill|file|suggest|mcp|call) |^[[:space:]]*(direct|pipe|mcp) ' "$RUNNER_TEMP/eye-headless.log" || true
           echo "EYE-HEADLESS: done in $(( $(date +%s) - t0 )) s (rc=${rc:-0})"
           exit "${rc:-0}"
+
+  wksh-windows:
+    needs: pick
+    if: ${{ needs.pick.outputs.sha != '' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core at the picked sha
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CLONE_REF: ${{ needs.pick.outputs.sha }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q origin "$CLONE_REF" || { echo "CLONE head: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD 2>/dev/null || { echo "CLONE head: checkout failed"; exit 1; }
+          echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Shell on Windows against Git Bash, and skill commands through the Eye (case lines only)
+        if: ${{ !cancelled() && hashFiles('head/csharp/tests/wksh-win/run.ps1') != '' }}
+        shell: pwsh
+        run: |
+          & pwsh -NoProfile -File head/csharp/tests/wksh-win/run.ps1 *> wksh.log
+          $rc = $LASTEXITCODE
+          $lines = @(Get-Content wksh.log -Encoding utf8)
+          $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|== |-- |PASS|     (bash|wksh|only 0|only 1))' } | ForEach-Object { Write-Host $_ }
+          # build errors: code, file name and line only
+          $lines | Select-String -Pattern '([\w.]+\.(?:cs|csproj))\((\d+),\d+\): error (\w+)' | ForEach-Object { $g = $_.Matches[0].Groups; "BUILD ERROR $($g[3].Value) $($g[1].Value):$($g[2].Value)" } | Sort-Object -Unique | Select-Object -First 30 | ForEach-Object { Write-Host $_ }
+          $lines | Select-String -Pattern 'error ((?:NETSDK|MSB|NU)\d+)' | ForEach-Object { "BUILD ERROR $($_.Matches[0].Groups[1].Value)" } | Sort-Object -Unique | ForEach-Object { Write-Host $_ }
+          Write-Host "WKSH WINDOWS exit $rc"
+          exit $rc
 
   report:
     needs: [pick, windows, emulator, macos]
