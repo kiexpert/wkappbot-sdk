@@ -1,0 +1,37 @@
+name: published-git-1223
+# compares git typed in the published wksh.exe with Git Bash, and counts the programs it started
+on:
+  push:
+    branches: [claude/eloquent-cray-10qbj7]
+    paths: ['.github/workflows/published-git-1223.yml']
+permissions: { contents: read }
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/w" && cd "$RUNNER_TEMP/w"
+          curl -fsSL -o wksh.exe.xz https://github.com/kiexpert/wkappbot-sdk/releases/latest/download/wksh.exe.xz
+          xz -d wksh.exe.xz; W="$PWD/wksh.exe"; "$W" --version || true
+          mkdir r && cd r
+          export HOME="$RUNNER_TEMP/w/home"; mkdir -p "$HOME"
+          git config --global user.name qa; git config --global user.email qa@example.invalid; git config --global core.autocrlf false
+          git init -q -b main . ; echo x > "a b.txt"; mkdir d; echo 'same text in both' > "d/가.txt"; git add -A; git commit -qm one
+          echo y > "a b.txt"; git mv "d/가.txt" "d/나.txt"; echo n > "new file.txt"
+          one() {
+            bash -c "$1" > ../g.txt 2>&1; g=$?
+            rm -f ../stats; WKSH_STATS="$(cygpath -w "$RUNNER_TEMP/w/stats")" "$W" -c "$1" > ../w.txt 2>&1; w=$?
+            if [ $g = $w ] && cmp -s ../g.txt ../w.txt; then s=SAME; else s=DIFFER; fi
+            echo "$s rc $g/$w [$2] $1 | $(tr '\r\n' '  ' < ../stats 2>/dev/null)"
+            [ $s = SAME ] || { echo "  git:  $(head -c 300 ../g.txt)"; echo "  wksh: $(head -c 300 ../w.txt)"; }
+          }
+          all() {
+            one 'git status --porcelain' "$1"; one 'git diff --numstat' "$1"; one 'git diff --cached --numstat' "$1"
+            one 'git diff --name-only' "$1"; one 'git rev-parse HEAD' "$1"; one 'git log --oneline' "$1"; one 'git branch --show-current' "$1"
+          }
+          all plain
+          git config --global core.quotepath false; all quotepath-off; git config --global --unset core.quotepath
+          git config --global status.showUntrackedFiles no; all untracked-off
+          echo "END"
