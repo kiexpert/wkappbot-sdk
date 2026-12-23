@@ -1,0 +1,40 @@
+name: package-selftest-1223
+# Runs only the wkappbot-code selftest on one harness commit, on macOS and Windows.
+on:
+  push:
+    branches: ['claude/eloquent-cray-10qbj7']
+    paths:
+      - '.github/workflows/package-selftest-1223.yml'
+permissions:
+  contents: read
+jobs:
+  selftest:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: 'f51f460d5752c673b459e483a77a0c6142b4aac0'
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          persist-credentials: false
+          path: kih
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405  # v6
+        with:
+          python-version: '3.x'
+      - name: Selftest
+        shell: bash
+        working-directory: kih
+        run: |
+          set +e
+          command -v python3 >/dev/null || cp "$(command -v python)" "$(dirname "$(command -v python)")/python3.exe"
+          echo "CASE head $(git rev-parse HEAD)"
+          for t in selftest-shell-switch selftest-wksh; do echo "CASE $t"; node wkappbot-code/$t.mjs 2>&1 | grep -E '^(FAIL|RESULT)' | cut -c1-600; done
+          out=$(bash wkappbot-code/selftest.sh --synthetic-only 2>&1); rc=$?
+          printf '%s\n' "$out" | awk '/^(PASS|FAIL|RESULT)/{f=0} /^FAIL/{f=1} f||/^RESULT/' | cut -c1-600
+          r=$(printf '%s\n' "$out" | grep '^RESULT' | tail -1); set -- $r
+          [ "$rc" = 0 ] && [ -n "$r" ] && [ "${2%%/*}" = "${2##*/}" ]
