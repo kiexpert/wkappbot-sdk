@@ -205,3 +205,5 @@
 1.1.17
 # 1.1.18: kih main 0c0ed6faf0fb78d0a0eebcc37fa62a4c93f088ff (QA run 51173729266, 32/32 jobs green on Windows and macOS)
 1.1.18
+# 1.1.19: kih main 70581853c1fcc097f9ac8fd333b08c0f227744b2 (QA run 51198613375, 32/32 jobs green on Windows and macOS)
+1.1.19
