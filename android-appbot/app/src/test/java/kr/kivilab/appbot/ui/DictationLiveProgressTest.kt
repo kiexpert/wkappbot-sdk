@@ -184,6 +184,54 @@ class DictationLiveProgressTest {
         assertTrue(r.betweenUtterances)
     }
 
+    @Test fun chatProjectionPreservesRealTextAndLabelsOnlyKnownAnonymousSource() {
+        val confirmed = DictationChatPresentation.confirmed("실제 확정 문장과 수정 원문")
+        assertEquals("익명 : 실제 확정 문장과 수정 원문", confirmed.prefix + confirmed.text)
+        assertEquals(DictationChatPresentation.State.FINAL, confirmed.state)
+        val a = DictationLiveRows.Row("opaque-actual-stream-a", LocalCaptionPreview.View("첫", " 발화"))
+        val b = DictationLiveRows.Row("opaque-actual-stream-b", LocalCaptionPreview.View("", "둘째 발화"))
+        val progress = DictationLiveProgress.collecting(5, "▃")
+        val snapshot = DictationLiveRows.Snapshot(listOf(a,b), progress)
+        assertNull(snapshot.displayProgress())
+        val lines = snapshot.displayRows().map(DictationChatPresentation::live)
+        assertEquals(listOf("익명 : 첫 발화", "익명 : 둘째 발화"), lines.map { it.prefix + it.text })
+        assertEquals(listOf("첫", ""), lines.map { it.stable })
+        assertTrue(lines.all { it.state == DictationChatPresentation.State.PARTIAL && !it.acoustic })
+        assertNotEquals(a.key, b.key)
+        val changed = snapshot.copy(rows = listOf(a.copy(view = LocalCaptionPreview.View("첫", " 발화 갱신")), b))
+        assertEquals(listOf("익명 : 첫 발화 갱신", "익명 : 둘째 발화"),
+            changed.displayRows().map { DictationChatPresentation.live(it).let { line -> line.prefix + line.text } })
+    }
+
+    @Test fun chatPendingCodesAreCanonicalBase64ActualBinsNotGlyphsOrPhonemes() {
+        val glyphs = "·▁▂▃▄⠁⠃⠇⡇"
+        val ascii = DictationChatPresentation.encodeAcoustic(glyphs)
+        assertEquals("AAECAwQREhMU", ascii)
+        assertEquals("AQ", DictationChatPresentation.encodeAcoustic("▁"))
+        assertEquals("AxE", DictationChatPresentation.encodeAcoustic("▃⠁"))
+        assertEquals("BBQA", DictationChatPresentation.encodeAcoustic("▄⡇·"))
+        assertArrayEquals(byteArrayOf(0,1,2,3,4,17,18,19,20), java.util.Base64.getUrlDecoder().decode(ascii))
+        assertEquals(glyphs, DictationChatPresentation.decodeAcoustic(ascii!!))
+        val line = DictationChatPresentation.pending(DictationLiveProgress.collecting(45, glyphs))
+        assertEquals("익명 : =AAECAwQREhMU", line.prefix + line.text)
+        assertTrue(line.acoustic)
+        assertEquals(DictationChatPresentation.State.COLLECTING, line.state)
+        assertTrue(line.text.all { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" })
+        assertEquals(DictationChatPresentation.State.DECODING,
+            DictationChatPresentation.pending(DictationLiveProgress.decoding(28800, "▁")).state)
+        for (bad in listOf("", "▁X", "unknown", "ㅏ")) {
+            val pending = DictationChatPresentation.pending(DictationLiveProgress.collecting(5,bad))
+            assertEquals("익명 : …", pending.prefix + pending.text)
+            assertFalse(pending.acoustic)
+        }
+        assertNull(DictationChatPresentation.decodeAcoustic("A"))
+        assertNull(DictationChatPresentation.decodeAcoustic("AQ==")) // noncanonical padding
+        assertNull(DictationChatPresentation.decodeAcoustic("Ag=="))
+        assertNull(DictationChatPresentation.decodeAcoustic("BQ")) // unknown feature byte
+        assertNull(DictationChatPresentation.decodeAcoustic("AR")) // noncanonical tail bits
+        assertEquals("▃⠁", DictationChatPresentation.decodeAcoustic("AxE"))
+    }
+
     @Test fun verifiedProducerSnapshotDisplaysIndependentRowsAndNoPhantomProgress() {
         val a = DictationLiveRows.Row("synthetic-a", LocalCaptionPreview.View("", "첫 발화"))
         val b = DictationLiveRows.Row("synthetic-b", LocalCaptionPreview.View("", "둘째 발화"))
