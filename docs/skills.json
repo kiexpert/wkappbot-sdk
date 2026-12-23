@@ -17048,6 +17048,23 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=YouTube%20Ad-Free%20Controller&label=daily"
   },
   {
+    "id": "dot-intent-reflection",
+    "title": "닷의 반성문: 누락과 임의 제한을 증거로 잡는 지혜반사",
+    "desc": "After an owner correction or before reporting a substantive fix, verify requested behavior and preserved authorization against the exact revision. Missing evidence is not success.",
+    "tags": [
+      "reflection",
+      "user-intent",
+      "regression",
+      "wisdom-reflex"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run dot-intent-reflection",
+    "status": "public",
+    "sourcePath": "skills/wkappbot-workflow/dot-intent-reflection.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-workflow/dot-intent-reflection.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=%EB%8B%B7%EC%9D%98%20%EB%B0%98%EC%84%B1%EB%AC%B8%3A%20%EB%88%84%EB%9D%BD%EA%B3%BC%20%EC%9E%84%EC%9D%98%20%EC%A0%9C%ED%95%9C%EC%9D%84%20%EC%A6%9D%EA%B1%B0%EB%A1%9C%20%EC%9E%A1%EB%8A%94%20%EC%A7%80%ED%98%9C%EB%B0%98%EC%82%AC&label=daily"
+  },
+  {
     "id": "ask-triad-when-uncertain",
     "title": "막히면 삼두에 위임하라 (토큰 절약)",
     "desc": "구현 방법이 불확실하거나 버그 원인이 안 잡히면 삼두(GPT+Gemini+Claude)에 먼저 물어봐라. 삽질 30분보다 질문 1분이 낫다. Claude 혼자 추론하면 컨텍스트 낭비 -- 삼두에 위임하면 planning 토큰 대폭 절감.",

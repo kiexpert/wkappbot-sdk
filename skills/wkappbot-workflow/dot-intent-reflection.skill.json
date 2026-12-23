@@ -1,0 +1,29 @@
+{
+  "id": "dot-intent-reflection",
+  "app": "wkappbot-workflow",
+  "title": "닷의 반성문: 누락과 임의 제한을 증거로 잡는 지혜반사",
+  "title_ko": "닷의 반성문",
+  "desc": "After an owner correction or before reporting a substantive fix, verify requested behavior and preserved authorization against the exact revision. Missing evidence is not success.",
+  "steps": [
+    "WHEN TO RUN: 사용자가 같은 요청을 반복했거나 결과에서 빠진 동작을 지적할 때, 그리고 수정·검수·배포 완료를 보고하기 직전.",
+    "MY FAILURE: 목표를 확인하기 전에 편의를 위해 대상을 좁히고, 원래 요청한 동작은 구현 목록에서 빠뜨린 채 다른 부분의 성공을 전체 성공처럼 보고했다. 그 결과 사용자가 같은 요청을 다시 했고 뒤늦게 제약을 찾아 제거해야 했다.",
+    "REFLEX BEFORE EDIT: 최신 요청을 동작 단위로 적고, 해야 할 것·하면 안 되는 것·기존에 승인된 권한 경계를 분리한다. 추측으로 필터·예외·확인 단계를 추가하지 않는다. OS 또는 소유자 승인 경계는 우회하지 않는다.",
+    "REFLEX BEFORE DONE: 실제 진입점에서 요청 동작이 되는지와 의도하지 않은 차단이 없는지를 각각 재현한다. 위임 결과는 단서이며, 현재 리비전과 실제 산출물을 직접 대조한다.",
+    "MECHANICAL CHECK: python3 scripts/check-intent-contract.py --check에 익명 동작 ID, 요구 사항, 실제 진입점, 증거 종류, 관측 리비전만 넣는다. 빌드·합성·에뮬레이터·실기·배포 증거는 서로 대신할 수 없다. 대화 원문이나 개인 자료는 입력할 필요가 없다.",
+    "REPORT: 누락·미승인 제한·검증 실패는 고치고 같은 경로로 재시험한다. 소스 반영, CI, 실제 배포, 설치는 각각 확인된 것만 말한다.",
+    "RELATED SKILLS: opus-self-reflection, sonnet-reflection, haiku-reflection, codex-reflection, fable-reflection. 기록 형식과 재검증 원칙을 참고하되, 기존 사건 원문은 복사하지 않는다."
+  ],
+  "requirements": [
+    {"cmd": "wkappbot skill read dot-intent-reflection", "expect": "REFLEX BEFORE EDIT", "prompt": null},
+    {"cmd": "wkappbot skill list", "expect": "dot-intent-reflection", "prompt": null},
+    {"cmd": "python3 scripts/check-intent-contract.py --self-test", "expect": "PASS: intent contract fixtures", "prompt": null}
+  ],
+  "primary_cmd": "python3 scripts/check-intent-contract.py --self-test",
+  "tags": ["reflection", "user-intent", "regression", "wisdom-reflex"],
+  "source_refs": null,
+  "regression_script": "scripts/check-intent-contract.py",
+  "author": "dot",
+  "created": "2026-12-19T07:22:00Z",
+  "updated": "2026-12-19T07:22:00Z",
+  "version": "1.0"
+}
