@@ -40,6 +40,39 @@ class McpActionGateTest {
         allowed(g.check("s1", "ai_send", tap))
     }
 
+    private fun intentParity(): List<Pair<Int, String>> =
+        checkNotNull(javaClass.getResourceAsStream("/intent-search-parity.tsv")).bufferedReader().useLines { lines ->
+            lines.map { line -> line.substringBefore('\t').toInt() to line.substringAfter('\t') }.toList()
+        }
+
+    @Test fun canonicalFourChainCountMatchesSharedGatewayFixtures() {
+        for ((words, query) in intentParity()) {
+            assertEquals(query, words, McpActionGate.skillSearchWords(listOf("skill", "search", query)))
+        }
+    }
+
+    @Test fun presentationKeepValueDoesNotBecomeIntentEvidence() {
+        val (words, token) = intentParity().first()
+        assertEquals(words, McpActionGate.skillSearchWords(listOf("skill", "search", token, "--keep", "layout")))
+        assertEquals(2, McpActionGate.skillSearchWords(listOf("skill", "search", "open", "settings", "--keep", "layout")))
+    }
+
+    @Test fun canonicalFourChainPreservesTheRequiredReadAndSessionGates() {
+        val g = gate(); g.markOnloadServed("a"); g.markOnloadServed("b")
+        val version = "fixture-version"
+        val hash = "1".repeat(64)
+        g.setRequired(RequiredSkills(version, mapOf("on-load" to hash)))
+        allowed(g.check("a", "wkappbot_cli", cli("skill", "search", intentParity().first().second)))
+        refused(g.check("a", "a11y_tap", tap), "skills")
+        assertTrue(g.recordRead("a", "on-load", hash, version))
+        assertTrue(g.recordRead("b", "on-load", hash, version))
+        allowed(g.check("a", "a11y_tap", tap))
+        for ((words, malformed) in intentParity()) if (words < McpActionGate.MIN_SEARCH_WORDS) {
+            allowed(g.check("b", "wkappbot_cli", cli("skill", "search", malformed)))
+            refused(g.check("b", "a11y_tap", tap), "intent")
+        }
+    }
+
     @Test fun searchInOneSessionDoesNotUnlockAnother() {
         val g = gate(); g.markOnloadServed("a"); g.markOnloadServed("b")
         allowed(g.check("a", "wkappbot_cli", cli("skill", "search", "x", "y", "z")))

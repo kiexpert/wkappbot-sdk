@@ -297,13 +297,14 @@ export function skillReceiptTarget(body) {
     return (argv.length === 3 || (argv.length === 4 && argv[3] === "--if-newer")) &&
       ID_RE.test(argv[2] || "") ? { kind: "read", id: argv[2] } : null;
   if (sub === "search" || sub === "find") {
-    const query = argv.slice(2).filter(w => !w.startsWith("--")).join(" ").trim();
+    // `--keep VALUE` is not intent evidence. Search only: a projected read must stay ineligible above.
+    const query = takeKeep(argv.slice(2))[0].filter(w => !w.startsWith("--")).join(" ").trim();
     const parts = query.split("=");
     const count = !query ? 0 : query.includes("=") ? (
       parts.length === 4 && !/\s/u.test(query) &&
       parts.slice(0, 3).every(p => p.length > 0 && !p.includes("--") && !p.startsWith("-") && !p.endsWith("-")) &&
       /^[a-z0-9]+(?:-[a-z0-9]+){2,}$/i.test(parts[3]) ? 4 : 0
-    ) : query.split(/\s+/u).length;
+    ) : query.split(/\s+/u).filter(w => !w.startsWith("--")).length;
     return count >= 3 ? { kind: "search", words: Math.min(count, 64) } : null;
   }
   return null;

@@ -191,9 +191,17 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         /** Word count of a `skill search ...` command, or null when argv is not a skill search. */
         fun skillSearchWords(argv: List<String>): Int? {
             if (argv.size < 2 || argv[0] != "skill" || argv[1] != "search") return null
-            val query = argv.drop(2).filterNot { it.startsWith("--") }.joinToString(" ").trim()
+            // `--keep FRAGMENT` only picks what is shown: its value is not intent evidence.
+            val words = ArrayList<String>()
+            var i = 2
+            while (i < argv.size) {
+                val term = argv[i++]
+                if (term.equals("--keep", ignoreCase = true) && i < argv.size) i++
+                else if (!term.startsWith("--")) words.add(term)
+            }
+            val query = words.joinToString(" ").trim()
             if (query.isEmpty()) return 0
-            if ('=' !in query) return query.split(Regex("\\s+")).size
+            if ('=' !in query) return query.split(Regex("\\s+")).count { !it.startsWith("--") }
             val parts = query.split('=')
             val valid = parts.size == 4 && query.none { it.isWhitespace() } &&
                 parts.take(3).all { it.isNotEmpty() && "--" !in it && !it.startsWith('-') && !it.endsWith('-') } &&
