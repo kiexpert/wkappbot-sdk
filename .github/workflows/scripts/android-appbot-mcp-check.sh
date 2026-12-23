@@ -837,7 +837,7 @@ echo "PASS: ChatGPT OAuth owner approval and token revocation integration"
 # single-window hierarchy still showed only the Activity's own Compose tree -- a known limitation
 # of that tool with a second, separately-added WindowManager window, not a defect in the overlay
 # itself. The app's own measured state is the more trustworthy source here.
-mcp_tool app_settings_get '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["videoAdSkip"] is False and d["eyeOverlayShowing"] is False,d'
+mcp_tool app_settings_get '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["videoAdSkip"] is False and d["eyeOverlayShowing"] is False,d; s=d["videoAdDiagnostic"]; assert set(s)=={"accessibilityBound","pressCount","lastEvent","lastSecondaryScan"} and s["lastEvent"] is None and s["lastSecondaryScan"] is None,s'
 mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":"true"}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["error"]=="invalid_arguments" and not d["videoAdSkip"],d'
 mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":true}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] and d["videoAdSkip"],d'
 mcp_tool app_settings_set '{"setting":"video_ad_skip","enabled":false}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] and not d["videoAdSkip"],d'
@@ -1012,6 +1012,8 @@ SKIP_AD_ELAPSED_MS=$((SKIP_AD_PRESSED_AT_MS - SKIP_AD_SHOWN_AT_MS))
 echo "skip-ad fixture: pressed, button-visible-to-pressed elapsed ${SKIP_AD_ELAPSED_MS}ms"
 [ "$SKIP_AD_ELAPSED_MS" -lt 1000 ] || { echo "FAIL: skip-ad press took ${SKIP_AD_ELAPSED_MS}ms after the button appeared, want <1000ms"; exit 1; }
 echo "PASS: YouTube Skip-ad fixture button pressed within one second of appearing (${SKIP_AD_ELAPSED_MS}ms)"
+mcp_tool app_settings_get '{}' | python3 -c 'import json,sys; d=json.load(sys.stdin)["videoAdDiagnostic"]; assert d["pressCount"] >= 1 and set(d["lastEvent"]) == {"stage", "ageMs"} and d["lastEvent"]["ageMs"] >= 0,d'
+echo "PASS: authenticated skip settings report bounded diagnostic status"
 SKIP_AD_HEALTH="$(curl -s http://127.0.0.1:8765/health)"
 printf '%s' "$SKIP_AD_HEALTH" | python3 -c "
 import json, sys
