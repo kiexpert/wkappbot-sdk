@@ -199,7 +199,7 @@ class McpServer : Service() {
     }
 
     private val dictationGate = DictationForegroundGate { DictationStatusTimeline.events.phase(it.name) }
-    private var dictationToken: DictationForegroundGate.Token? = null
+    @Volatile private var dictationToken: DictationForegroundGate.Token? = null
     @Volatile private var dictationWorker: OwnerOfflineDictation? = null
     @Volatile private var dictationNoticeVisible = false
     @Volatile private var dictationStopNoticeId: String? = null
@@ -214,10 +214,12 @@ class McpServer : Service() {
     }
 
     private fun dictationQueueSnapshot(): kr.kivilab.appbot.ui.DictationQueueSnapshot? {
-        if (instance !== this) return null
-        return dictationGate.captureRead(dictationToken, dictationNoticeVisible,
+        val token = dictationToken ?: return null
+        val worker = dictationWorker ?: return null
+        return dictationGate.captureRead(token, { dictationNoticeVisible },
             { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
-            { dictationWorker?.captureQueueSnapshot() })
+            { instance === this && dictationToken === token && dictationWorker === worker },
+            { worker.captureQueueSnapshot() })
     }
 
     /** Called only from the visible, opted-in owner UI, never an intent or MCP tool. */
