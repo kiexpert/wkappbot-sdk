@@ -200,7 +200,7 @@ class McpServer : Service() {
 
     private val dictationGate = DictationForegroundGate { DictationStatusTimeline.events.phase(it.name) }
     private var dictationToken: DictationForegroundGate.Token? = null
-    private var dictationWorker: OwnerOfflineDictation? = null
+    @Volatile private var dictationWorker: OwnerOfflineDictation? = null
     @Volatile private var dictationNoticeVisible = false
     @Volatile private var dictationStopNoticeId: String? = null
     internal val dictationCanaryPhase get() = dictationGate.phase
@@ -211,6 +211,13 @@ class McpServer : Service() {
         if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
         return dictationWorker?.liveSnapshot()
+    }
+
+    private fun dictationQueueSnapshot(): kr.kivilab.appbot.ui.DictationQueueSnapshot? {
+        if (instance !== this) return null
+        return dictationGate.captureRead(dictationToken, dictationNoticeVisible,
+            { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            { dictationWorker?.captureQueueSnapshot() })
     }
 
     /** Called only from the visible, opted-in owner UI, never an intent or MCP tool. */
@@ -890,7 +897,8 @@ class McpServer : Service() {
             if (argv.first().equals("dictation", ignoreCase = true)) {
                 val scope = DictationStatus.Route.parse(raw, a.length())
                     ?: return textResult(DictationStatus.Route.USAGE, true)
-                val status = DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase)
+                val status = DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase,
+                    if (scope == DictationStatus.Route.ALL) dictationQueueSnapshot() else null)
                 return textResult(status.toString(), false)
             }
             // Reuse the host's APK tools when a client has not refreshed its named MCP tools.

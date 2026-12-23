@@ -19,6 +19,9 @@ internal class DictationBacklogMonitor(
 
     var level = Level.KEEPING_UP
         private set
+    /** Current buffer pressure may recover even after the historical LOST flag. */
+    var currentPressureLevel = Level.KEEPING_UP
+        private set
 
     fun onRead(samples: Int): Level {
         val now = nanoTime()
@@ -32,10 +35,10 @@ internal class DictationBacklogMonitor(
             lost += pending - capacity
             pending = capacity
             level = Level.LOST // stays until the next session: what is gone does not come back
-        } else if (level != Level.LOST) {
-            if (pending > capacity / 2) level = Level.BEHIND
-            else if (pending < capacity / 4) level = Level.KEEPING_UP
         }
+        if (pending > capacity / 2) currentPressureLevel = Level.BEHIND
+        else if (pending < capacity / 4) currentPressureLevel = Level.KEEPING_UP
+        if (level != Level.LOST) level = currentPressureLevel
         return level
     }
 

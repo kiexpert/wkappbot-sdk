@@ -29,8 +29,15 @@ def init(token, name):
     return sid
 
 
-def call(token, sid, name, args):
-    return req("/mcp", {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": name, "arguments": args}}, token, sid)[1]["result"]
+def call_raw(token, sid, name, args, meta=None):
+    params = {"name": name, "arguments": args}
+    if meta is not None:
+        params["_meta"] = meta
+    return req("/mcp", {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": params}, token, sid)[1]
+
+
+def call(token, sid, name, args, meta=None):
+    return call_raw(token, sid, name, args, meta)["result"]
 
 
 def text(r): return r["content"][0]["text"]
@@ -123,5 +130,76 @@ check("an AGENT-CLI needs-login line becomes a needs_login notice (ai_recv); the
       len(nl) >= 1 and "codex" in nl[0]["text"] and "ABCD-1234" not in json.dumps(got) and "example.test" not in json.dumps(nl)
       and "needs-login" in transcript and "ABCD-1234" not in transcript)
 
-print("HOST DISPATCH RESULT %d/%d" % (ok, done))
+print("HOST DISPATCH RESULT %d/%d" % (ok, done), flush=True)
+
+# 11–16. Isolated diagnostics: exercise the actual dispatcher under release-style
+# required-skill/intent checks, with a private original-session inbox note pending.
+MARK = {"appbot/isolatedDiagnostic": True}
+allowlist = [["apk-update", "status"], ["dictation", "status"], ["dictation", "model-status"],
+             ["dictation", "review-status"], ["dictation", "archive-status"]]
+listing = req("/mcp", {"jsonrpc": "2.0", "id": 11, "method": "tools/list", "params": {}}, TOK, A)[1]["result"]
+check("tools/list advertises strict isolated diagnostic capability", listing["_meta"].get("appbot/isolatedDiagnostic") is True)
+
+# Legacy host gates may treat ordinary reads differently; use release gating.
+req("/admin/list-required", {"on": True}, TOK)
+req("/admin/required", {"version": "isolated-proof", "skills": [{"id": "on-load", "hash": "d" * 64}]}, TOK)
+C = init(TOK, "isolated-current")
+r = call(TOK, C, "wkappbot_cli", {"args": ["dictation", "status"]}, MARK)
+assert req("/admin/receipt", {"type": "gate_receipt", "session": C, "kind": "read",
+                             "skill": "on-load", "hash": "d" * 64, "list_version": "isolated-proof"}, TOK)[1]["applied"]
+intent_refusal = call(TOK, C, "wkappbot_cli", {"args": ["dictation", "status"]}, MARK)
+check("isolated marker does not bypass required read or intent on a different verified session",
+      text(r).startswith("REFUSED[skills-lock]") and text(intent_refusal).startswith("REFUSED[intent-lock]"))
+for session in (A, B):
+    assert req("/admin/receipt", {"type": "gate_receipt", "session": session, "kind": "read",
+                                 "skill": "on-load", "hash": "d" * 64, "list_version": "isolated-proof"}, TOK)[1]["applied"]
+    assert req("/admin/receipt", {"type": "gate_receipt", "session": session, "kind": "search", "words": 3}, TOK)[1]["applied"]
+
+bad_cases = [
+    ("wkappbot_cli", {"args": ["apk-update", "request", "1", "x"]}, MARK),
+    ("wkappbot_cli", {"args": ["dictation", "status"], "background": False}, MARK),
+    ("wkappbot_cli", {"args": ["dictation", "status"], "keep": []}, MARK),
+    ("wkappbot_cli", {"args": ["dictation", "status"], "unknown": 1}, MARK),
+    ("wkappbot_cli", {"args": ["dictation", "status"], "budget": "20000"}, MARK),
+    ("wkappbot_cli", {"args": ["dictation", "status"], "budget": 2.5}, MARK),
+    ("wkappbot_cli", {"args": "dictation status"}, MARK),
+    ("wkappbot_cli", {"args": ["dictation", "status", "extra"]}, MARK),
+    ("wkappbot_cli", {"args": ["dictation", 1]}, MARK),
+    ("a11y_click", {}, MARK),
+    ("ai_recipients", {}, MARK),
+    ("wkappbot_cli", {"args": ["dictation", "status"]}, {"appbot/isolatedDiagnostic": False}),
+    ("wkappbot_cli", {"args": ["dictation", "status"]}, {"appbot/isolatedDiagnostic": "true"}),
+]
+check("malformed marker/action/alias/background/unknown flags/typed argv/budget all refused before dispatch",
+      all(call_raw(TOK, A, name, args, meta).get("error", {}).get("code") == -32602 for name, args, meta in bad_cases))
+check("marked diagnostic with no verified session is refused",
+      call_raw(TOK, None, "wkappbot_cli", {"args": ["dictation", "status"]}, MARK).get("error", {}).get("code") == -32602)
+
+# Queue against a fresh raw session seat, not a bearer-wide recipient.
+# Initialize adds only its raw MCP-session recipient; detect exact new seat by ID.
+existing = {p["recipientId"] for p in js(call(TOK, A, "ai_list", {}))["recipients"]}
+D = init(SECOND, "isolated-original")
+created = [p for p in js(call(TOK, A, "ai_list", {}))["recipients"] if p["recipientId"] not in existing]
+assert len(created) == 1, created
+target = created[0]
+assert req("/admin/receipt", {"type": "gate_receipt", "session": D, "kind": "read",
+                             "skill": "on-load", "hash": "d" * 64, "list_version": "isolated-proof"}, TOK)[1]["applied"]
+assert req("/admin/receipt", {"type": "gate_receipt", "session": D, "kind": "search", "words": 3}, TOK)[1]["applied"]
+private = "isolated-proof original-session private message"
+sent = js(call(TOK, A, "ai_send", {"recipientId": target["recipientId"], "text": private, "requestId": "isolated-private"}))
+assert sent.get("ok"), sent
+before = js(call(TOK, A, "ai_list", {}))["delivery"]["fetched"]
+results = [call(SECOND, D, "wkappbot_cli", {"args": pair, "budget": 20000}, MARK) for pair in allowlist]
+after = js(call(TOK, A, "ai_list", {}))["delivery"]["fetched"]
+check("all five exact diagnostic verbs run but expose no original-session inbox and leave fetched count unchanged",
+      all(not r.get("isError") and "inbox" not in r and private not in json.dumps(r) and "fixture" in text(r) for r in results)
+      and before == after)
+normal = call(SECOND, D, "wkappbot_cli", {"args": ["dictation", "status"]})
+normal_after = js(call(TOK, A, "ai_list", {}))["delivery"]["fetched"]
+check("unmarked diagnostic still collects normal inbox, including the exact previously untouched note",
+      any(n.get("text") == private for n in normal.get("inbox", [])) and normal_after == after + 1)
+# Receipts proof runs last and configures its own mandatory list.
+req("/admin/list-required", {"on": False}, TOK)
+
+print("HOST DISPATCH EXTENDED RESULT %d/%d" % (ok, done))
 sys.exit(0 if ok == done else 1)

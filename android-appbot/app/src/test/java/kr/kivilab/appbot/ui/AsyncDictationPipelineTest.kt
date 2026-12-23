@@ -107,6 +107,24 @@ class AsyncDictationPipelineTest {
         f.add(5); f.awaitBuffered(); f.graph.advance()
         check(f.rows == listOf("text-1", "text-2", "text-5"))
         check(f.resets == 1 && f.graph.backlogLevel == DictationBacklogMonitor.Level.LOST)
+        until { f.graph.queueSnapshot()?.currentPressure == DictationBacklogMonitor.Level.KEEPING_UP }
+        val queue = checkNotNull(f.graph.queueSnapshot())
+        check(queue.queuedMillis == 0L && queue.peakMillis == 40L && queue.capacityFrames == 2)
+        check(queue.droppedFrames == 2L && queue.droppedSamples == 640L && queue.historicalLoss)
+    }
+    @Test fun currentPressureHasThreeSecondWarningDebounceAndHalfSecondRecovery() {
+        val p = DictationQueuePressure()
+        val first = p.observe(16_001, false, 0)
+        check(first.level == DictationBacklogMonitor.Level.BEHIND && !first.sustained)
+        check(!p.observe(20_000, false, 2_000_000_000L).sustained)
+        // Ordinary 1–2 second endpoint pause clears before creating a visible warning.
+        check(p.observe(8_000, false, 2_100_000_000L).level == DictationBacklogMonitor.Level.KEEPING_UP)
+        check(!p.observe(16_001, false, 3_000_000_000L).sustained)
+        // Hysteresis holds pressure despite jitter around the original threshold.
+        check(p.observe(15_900, false, 6_000_000_000L).sustained)
+        check(p.observe(8_001, false, 7_000_000_000L).sustained)
+        check(p.observe(8_000, false, 8_000_000_000L).level == DictationBacklogMonitor.Level.KEEPING_UP)
+        check(!p.observe(16_001, false, 8_100_000_000L).sustained)
     }
     @Test fun routeChangedDuringLexicalProbeCannotArchiveOldOrReviewRow() = Fixture(probe = true).use { f ->
         val entered = CountDownLatch(1); val release = CountDownLatch(1)

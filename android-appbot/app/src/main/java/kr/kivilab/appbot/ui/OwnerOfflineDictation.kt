@@ -34,6 +34,11 @@ internal class OwnerOfflineDictation private constructor() {
         return DictationLiveRows.Snapshot(rows, progress)
     }
 
+    fun captureQueueSnapshot(): DictationQueueSnapshot? {
+        if (stopping.get()) return null
+        return activeGraph.get()?.queueSnapshot()?.takeUnless { stopping.get() }
+    }
+
     fun requestStop() {
         stopping.set(true)
         activeCapture.get()?.revoke() // nonblocking result admission cutoff before native cancellation

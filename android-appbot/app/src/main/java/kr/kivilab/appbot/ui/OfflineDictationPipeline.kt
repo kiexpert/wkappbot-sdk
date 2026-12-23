@@ -53,7 +53,11 @@ internal class OfflineDictationPipeline(
 
     private fun routeCurrent(current: OfflineDictationResults.Route) =
         authorized() && current.isAuthorized() && (asyncPump?.isCurrentRoute(current) ?: true)
-    private fun refreshBacklogEstimate() = pump?.refreshBacklogEstimate() ?: backlogLevel
+    private fun keepingUpNow(refresh: Boolean = false): Boolean {
+        if (refresh) pump?.refreshBacklogEstimate()
+        return (asyncPump?.currentPressureLevel ?: backlogLevel) == DictationBacklogMonitor.Level.KEEPING_UP
+    }
+    fun queueSnapshot(): DictationQueueSnapshot? = asyncPump?.snapshot()
 
     /** True while queued audio is still being drained (see [LocalPcmCapture.backlogged]). */
     val backlogged: Boolean get() = asyncPump?.backlogged ?: checkNotNull(pump).backlogged
@@ -68,9 +72,9 @@ internal class OfflineDictationPipeline(
             }
             LocalPcmCapture.Tick.WAIT -> {
                 if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING || route?.let { !routeCurrent(it) } == true) clearRoute()
-                whisperWindow?.expireOrCancel(backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP)
+                whisperWindow?.expireOrCancel(keepingUpNow())
                 if (authorized() && lifecycle.state == DictationCaptureLifecycle.State.LISTENING &&
-                    route != null && recognizer.betweenUtterances && backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP
+                    route != null && recognizer.betweenUtterances && keepingUpNow()
                 ) {
                     if (whisperWindow?.tryStart(freshBoundary = true) == true) recognizer.reset()
                 }
@@ -93,7 +97,7 @@ internal class OfflineDictationPipeline(
             clearRoute()
             route = current
         }
-        if (whisperWindow?.consume(frame,length,backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP) { borrowed,count,probe ->
+        if (whisperWindow?.consume(frame,length,keepingUpNow()) { borrowed,count,probe ->
                 check(authorized())
                 val identity=archiveEndpoint(current,
                     Observation.Endpoint(probe.reviewText,OfflineDictationResults.Evidence.CONFIRMED_REVIEW), needIdentity=true)
@@ -105,7 +109,7 @@ internal class OfflineDictationPipeline(
             if (!whisperWindow.isCapturing()) recognizer.reset()
             return
         }
-        whisperWindow?.expireOrCancel(backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP)
+        whisperWindow?.expireOrCancel(keepingUpNow())
         val obs = if (canary?.mayProbe() == true) recognizer.acceptPcm16(frame, length) { borrowed, count, probe ->
             check(authorized())
             val text = probe.reviewText
@@ -113,7 +117,7 @@ internal class OfflineDictationPipeline(
             val identity = archiveEndpoint(current, obs, needIdentity = true)
             if (identity != null && routeCurrent(current)) {
                 canary.admit(identity, borrowed, count, probe,
-                    allowAcousticHint = refreshBacklogEstimate() == DictationBacklogMonitor.Level.KEEPING_UP)
+                    allowAcousticHint = keepingUpNow(refresh = true))
             }
         } else recognizer.acceptPcm16(frame, length)
         check(authorized()) // Decode can outlast the authorization observed at the time of the read.
