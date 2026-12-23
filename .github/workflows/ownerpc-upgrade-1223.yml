@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: '296568997daf0acb29699920ef4c7e4ab3bfed83'
+          ref: '1da7df9effccea7ddcea8e69a6046da63141c0ab'
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           persist-credentials: false
           path: kih
@@ -76,7 +76,7 @@ jobs:
           // run each hook the way Claude Code does (exec form: command plus args, no shell) and time it
           const pay={SessionStart:{source:"startup"},PreToolUse:{tool_name:"Bash",tool_input:{command:"git status"}},PostToolUse:{tool_name:"Bash",tool_input:{command:"git status"},tool_response:{stdout:""}},Stop:{stop_hook_active:false}};
           for(const x of ours){if(!Array.isArray(x.c.args)||!pay[x.e])continue;
-            const inp=JSON.stringify(Object.assign({session_id:"0c0c0c0c-1111-4222-8333-444444444444",hook_event_name:x.e,cwd:process.cwd(),transcript_path:""},pay[x.e]));
+            const tp=require("path").join(process.env.RUNNER_TEMP,"tr.jsonl");fs.writeFileSync(tp,JSON.stringify({type:"user",timestamp:new Date().toISOString(),message:{role:"user",content:"<task-notification>done</task-notification>"}})+"\n");const inp=JSON.stringify(Object.assign({session_id:"0c0c0c0c-1111-4222-8333-444444444444",hook_event_name:x.e,cwd:process.cwd(),transcript_path:tp},pay[x.e]));
             const t=Date.now();const r=cp.spawnSync(x.c.command,x.c.args,{input:inp,encoding:"utf8",timeout:60000,windowsHide:true,env:Object.assign({},process.env,s.env||{})});
             ok("hook "+x.e+" runs",!r.error&&r.status===0,"rc="+r.status+" "+(Date.now()-t)+" ms "+(r.error?r.error.code:"")+" "+(r.stderr||"").split("\n")[0]);}
           // the shell Claude Code will use
