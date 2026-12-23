@@ -1797,7 +1797,7 @@ jobs:
             if [ "$RUNNER_OS" = macOS ]; then leg "unpack_xz /bin/bash" /bin/bash "$UXT"
             else leg "unpack_xz Git Bash" bash "$UXT"; fi
           else echo "MISSING $UXT"; fail=1; fi
-          # 2026-12-23 (seat 1223): a crashed node hook exits 1 and the client lets the call run; prove it warns or refuses on Git Bash and stock macOS bash.
+          # 2026-12-23 (seat 1223): a crashed node hook exits 1 and the client lets the call run; prove it warns or refuses on Git Bash and stock macOS bash (a FAIL line carries the stderr of the hook).
           HCT=tools/wk-hook-crash-selftest.sh
           if [ -f "$HCT" ]; then
             if [ "$RUNNER_OS" = macOS ]; then leg "hook crash /bin/bash" /bin/bash "$HCT"
