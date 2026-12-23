@@ -214,10 +214,10 @@ class McpServer : Service() {
     }
 
     private fun dictationQueueSnapshot(): kr.kivilab.appbot.ui.DictationQueueSnapshot? {
-        val token = dictationToken ?: return null
-        if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
-            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
-        return dictationWorker?.captureQueueSnapshot()
+        if (instance !== this) return null
+        return dictationGate.captureRead(dictationToken, dictationNoticeVisible,
+            { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            { dictationWorker?.captureQueueSnapshot() })
     }
 
     /** Called only from the visible, opted-in owner UI, never an intent or MCP tool. */
