@@ -13,8 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'msys-argv', sha: '797ad80676c418095c2c2d1fe332de4d83e7daaf' }
-          - { test: 'pipe-rules', sha: '29ee6ad808ea5a98d0fc301c0ca54164fa35fcff' }
+          - { test: 'msys-argv', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
+          - { test: 'wksh-tools', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
+          - { test: 'wksh-files', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
+          - { test: 'wksh-win', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
+          - { test: 'wksh-warm', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
