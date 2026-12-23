@@ -14,8 +14,6 @@ jobs:
       matrix:
         include:
           - { test: 'wksh-win', sha: '85c7f720bdc62abaf46b95a1f885a6609d973aa5' }
-          - { test: 'wksh-git', sha: '85c7f720bdc62abaf46b95a1f885a6609d973aa5' }
-          - { test: 'wksh-warm', sha: '85c7f720bdc62abaf46b95a1f885a6609d973aa5' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -45,5 +43,7 @@ jobs:
           $lines = @(Get-Content t.log -Encoding utf8)
           $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
           $lines | Select-String -Pattern '([\w.]+\.(?:cs|csproj))\((\d+),\d+\): error (\w+)' | ForEach-Object { $g = $_.Matches[0].Groups; "BUILD ERROR $($g[3].Value) $($g[1].Value):$($g[2].Value)" } | Sort-Object -Unique | Select-Object -First 20 | ForEach-Object { Write-Host $_ }
+          $lines | Select-String -Pattern '(\w+\.ps1):(\d+)' | ForEach-Object { "-- thrown at $($_.Matches[0].Value)" } | Select-Object -Unique -First 5 | ForEach-Object { Write-Host $_ }
+          $lines | Select-Object -Last 12 | Where-Object { $_ -match '^\s*(\d+ )?\| ' -or $_ -match 'Exception|cannot|failed' } | ForEach-Object { Write-Host "-- end: $(($_ -replace '[A-Za-z]:\\[^\s''"]*\\', '').Substring(0, [Math]::Min(200, ($_ -replace '[A-Za-z]:\\[^\s''"]*\\', '').Length)))" }
           Write-Host "TEST $env:T exit $rc"
           exit $rc
