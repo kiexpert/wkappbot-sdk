@@ -13,11 +13,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'bash-name', sha: 'adb71b0d0123aa6e9125f0130dabb14a90e6a39f' }
-          - { test: 'wksh-win', sha: 'adb71b0d0123aa6e9125f0130dabb14a90e6a39f' }
-          - { test: 'wksh-warm', sha: 'adb71b0d0123aa6e9125f0130dabb14a90e6a39f' }
-          - { test: 'eye-swap', sha: 'adb71b0d0123aa6e9125f0130dabb14a90e6a39f' }
-          - { test: 'pipe-filter', sha: 'adb71b0d0123aa6e9125f0130dabb14a90e6a39f' }
+          - { test: 'spare-guard', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
+          - { test: 'bash-name', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
+          - { test: 'wksh-win', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
+          - { test: 'wksh-warm', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
+          - { test: 'eye-swap', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
+          - { test: 'pipe-filter', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
+          - { test: 'git-editor', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
