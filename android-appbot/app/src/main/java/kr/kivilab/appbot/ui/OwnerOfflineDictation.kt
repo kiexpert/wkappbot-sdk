@@ -20,6 +20,7 @@ internal class OwnerOfflineDictation private constructor() {
     private val activeGraph = AtomicReference<OfflineDictationPipeline?>()
     private val latestPreview = AtomicReference<Pair<OfflineDictationResults.Route, LocalCaptionPreview.View>?>()
     private val liveProgress = AtomicReference<Pair<OfflineDictationResults.Route, DictationLiveProgress>?>()
+    private val workerTiming = DictationWorkerTiming()
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
 
     /** The capture source currently has one stream and no speaker labels. UI only. */
@@ -36,7 +37,8 @@ internal class OwnerOfflineDictation private constructor() {
 
     fun captureQueueSnapshot(): DictationQueueSnapshot? {
         if (stopping.get()) return null
-        return activeGraph.get()?.queueSnapshot()?.takeUnless { stopping.get() }
+        return activeGraph.get()?.queueSnapshot()?.copy(workerTiming = workerTiming.snapshot())
+            ?.takeUnless { stopping.get() }
     }
 
     fun requestStop() {
@@ -105,15 +107,27 @@ internal class OwnerOfflineDictation private constructor() {
                         if (!permitted()) return@execute
                         // Default metadata within the already authorized session selects one lexical-probe decode, never a second live decode.
                         // Continuous capture is not quiescent: do not retain retry PCM or invoke retry here.
+                        lateinit var graph: OfflineDictationPipeline
+                        fun timingRoute(): OfflineDictationResults.Route? = graph.routeForPresentation()
+                        fun <T> measure(stage: DictationWorkerTiming.Stage, count: Int, work: () -> T): T {
+                            val route = timingRoute()
+                            return run.workerTiming.measure(stage, count,
+                                { route != null && timingRoute() === route }, work)
+                        }
                         val canary = review?.let {
                             DeferredReviewCanary(true, permitted, retryThreshold = .55,
-                                review = it, retainRetryPcm = false)
+                                review = it, retainRetryPcm = false,
+                                measureAcoustic = { count, work ->
+                                    measure(DictationWorkerTiming.Stage.ACOUSTIC_HINT, count, work)
+                                })
                         }
                         DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
-                        lateinit var graph: OfflineDictationPipeline
                         graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
-                            BoundedOfflineUtterance(availableDetector, decoder::decodeReviewOnly,
-                                decoder::probeLexicalReview, retainLeadingAudio = true,
+                            BoundedOfflineUtterance(availableDetector, { pcm, count ->
+                                measure(DictationWorkerTiming.Stage.PLAIN_ASR, count) { decoder.decodeReviewOnly(pcm, count) }
+                            }, { pcm, count ->
+                                measure(DictationWorkerTiming.Stage.LEXICAL_ASR, count) { decoder.probeLexicalReview(pcm, count) }
+                            }, retainLeadingAudio = true,
                                 onWeakCandidate = { if (graph.routeForPresentation() != null) review?.noteAcousticCandidate() },
                                 onProgress = { progress -> run.liveProgress.set(
                                     graph.routeForPresentation()?.let { current -> progress?.let { current to it } }) }), canary,

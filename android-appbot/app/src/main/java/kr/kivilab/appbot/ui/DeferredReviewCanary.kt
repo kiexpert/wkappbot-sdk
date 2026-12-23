@@ -16,6 +16,8 @@ internal class DeferredReviewCanary(
     private val ttlMs: Long = 30_000,
     private val review: WhisperReviewStore.Capture? = null,
     private val retainRetryPcm: Boolean = true,
+    private val measureAcoustic: (Int, () -> WhisperSoundCode.Descriptor?) -> WhisperSoundCode.Descriptor? =
+        { _, work -> work() },
 ) : AutoCloseable {
     private val worker = Thread.currentThread()
     private val stopped = AtomicBoolean(false)
@@ -38,7 +40,7 @@ internal class DeferredReviewCanary(
         // bounded acoustic pass. No extra ASR or hard gate.
         if (allowAcousticHint && newReview && evidence != null && evidence.geometricMean < retryThreshold &&
             count in 512..minOf(maxSamples,pcm.size) && allowed()) {
-            val hint = WhisperSoundCode.describe(pcm,count,::allowed)?.hint
+            val hint = measureAcoustic(count) { WhisperSoundCode.describe(pcm,count,::allowed) }?.hint
             if (hint != null && allowed()) review?.showNoiseHint(key,hint)
         }
         if (!allowed()) { close(); return false }

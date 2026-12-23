@@ -49,13 +49,74 @@ class DictationStatusTest {
             { WhisperReviewStore.Mode.ACTIVE }, { null }, q)
         val c = out.getJSONObject("capture_queue")
         assertEquals(setOf("queued_ms", "peak_queued_ms", "capacity_frames", "dropped_frames", "dropped_samples",
-            "route_discarded_samples", "platform_estimated_lost_samples", "current_pressure", "historical_loss"), c.keys().asSequence().toSet())
+            "route_discarded_samples", "platform_estimated_lost_samples", "current_pressure", "historical_loss", "worker_timing"), c.keys().asSequence().toSet())
         assertEquals(100L, c.getLong("queued_ms")); assertEquals(2000L, c.getLong("peak_queued_ms"))
         assertEquals(2L, c.getLong("dropped_frames")); assertEquals(80L, c.getLong("platform_estimated_lost_samples"))
         assertEquals("keeping_up", c.getString("current_pressure")); assertTrue(c.getBoolean("historical_loss"))
+        assertTrue(c.isNull("worker_timing"))
         assertEquals(loadedBefore, DictationNativeLibrary.loadedVariant)
         assertEquals(loadedBefore.name.lowercase(java.util.Locale.ROOT), out.getString("native_variant"))
     }
+    @Test fun timingStagesAreIndependentAndKeepAudioSpanAtSlowestCall() {
+        var now = 0L
+        val t = DictationWorkerTiming { now }
+        fun sample(stage: DictationWorkerTiming.Stage, samples: Int, ms: Long) =
+            t.measure(stage, samples, { true }) { now += ms * 1_000_000; "unchanged" }
+        assertEquals("unchanged", sample(DictationWorkerTiming.Stage.LEXICAL_ASR, 288_000, 22_000))
+        sample(DictationWorkerTiming.Stage.LEXICAL_ASR, 160_000, 4_000)
+        sample(DictationWorkerTiming.Stage.PLAIN_ASR, 32_000, 900)
+        sample(DictationWorkerTiming.Stage.ACOUSTIC_HINT, 288_000, 60)
+        val snapshot = t.snapshot()
+        assertEquals(DictationWorkerTiming.Counter(2, 4_000, 10_000, 22_000, 18_000), snapshot.lexicalAsr)
+        assertEquals(DictationWorkerTiming.Counter(1, 900, 2_000, 900, 2_000), snapshot.plainAsr)
+        assertEquals(DictationWorkerTiming.Counter(1, 60, 18_000, 60, 18_000), snapshot.acousticHint)
+        val q = DictationQueueSnapshot(0, 32_000, 0, 0, 0, 0, 4500,
+            DictationBacklogMonitor.Level.KEEPING_UP, false, snapshot)
+        val out = DictationStatus.result(Route.ALL, true, Phase.ACTIVE, { "active_verified" },
+            { WhisperReviewStore.Mode.ACTIVE }, { null }, q)
+        val timing = out.getJSONObject("capture_queue").getJSONObject("worker_timing")
+        assertEquals(setOf("plain_asr", "lexical_asr", "acoustic_hint"), timing.keys().asSequence().toSet())
+        for (name in timing.keys()) {
+            val c = timing.getJSONObject(name)
+            assertEquals(setOf("count", "last_ms", "last_audio_ms", "max_ms", "max_audio_ms"), c.keys().asSequence().toSet())
+            assertTrue(c.keys().asSequence().all { c.get(it) is Number })
+        }
+        assertEquals(22_000L, timing.getJSONObject("lexical_asr").getLong("max_ms"))
+    }
+
+    @Test fun timingDiscardsRevokedWorkOnReplacementOrStopAndNewCaptureStartsEmpty() {
+        var now = 0L
+        val t = DictationWorkerTiming { now }
+        val generation = java.util.concurrent.atomic.AtomicInteger(1)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val released = java.util.concurrent.CountDownLatch(1)
+        val worker = Thread {
+            t.measure(DictationWorkerTiming.Stage.LEXICAL_ASR, 288_000, { generation.get() == 1 }) {
+                entered.countDown()
+                check(released.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                now += 22_000_000_000L
+            }
+        }
+        worker.start()
+        try {
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            generation.set(2) // route replaced while native call blocked
+            assertEquals(0L, t.snapshot().lexicalAsr.count)
+        } finally { released.countDown(); worker.join(5_000) }
+        assertFalse(worker.isAlive)
+        assertEquals(0L, t.snapshot().lexicalAsr.count)
+        t.measure(DictationWorkerTiming.Stage.PLAIN_ASR, 16_000, { generation.get() == 2 }) {
+            now += 500_000_000L
+        }
+        t.measure(DictationWorkerTiming.Stage.ACOUSTIC_HINT, 16_000, { generation.get() == 2 }) {
+            generation.set(0); now += 50_000_000L
+        }
+        assertEquals(1L, t.snapshot().plainAsr.count)
+        assertEquals(0L, t.snapshot().acousticHint.count)
+        assertEquals(DictationWorkerTiming.Snapshot(DictationWorkerTiming.Counter(),
+            DictationWorkerTiming.Counter(), DictationWorkerTiming.Counter()), DictationWorkerTiming().snapshot())
+    }
+
     @Test fun everyStatusCommandKeepsTheRealSessionAndIntentGate() {
         val g = McpActionGate { 12345L }
         val hash = "a".repeat(64)
