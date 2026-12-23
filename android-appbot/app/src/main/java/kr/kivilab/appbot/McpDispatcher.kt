@@ -189,7 +189,11 @@ internal class McpDispatcher(
         val notification = if (localMessage != null) localMessage
             else if (notificationArgv.firstOrNull() == "ai") notify.cli(token, publicBase, notificationArgv, sessionKey, verifiedSession)
             else notify.call(token, publicBase, name, args, sessionKey, verifiedSession)
-        val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
+        val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok")).also {
+                // Only the stable error code: no mailbox data or auth detail.
+                if (notification.optString("error") == "pairing_required")
+                    it.put("structuredContent", JSONObject().put("error", "pairing_required"))
+            }
             else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
         // A projected argument or a budget-truncated response is not a complete
         // locally served skill read. Credit only what was actually returned.

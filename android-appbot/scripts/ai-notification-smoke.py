@@ -83,6 +83,9 @@ assert not tool(B, "ai_recv", timeoutMs=0)["messages"]
 peers = [p for p in tool(A, "ai_list")["recipients"] if p["canReceive"]]
 assert len(peers) == 1, "Fixture must have exactly one receiver"
 assert via_cli(A, "list")["recipients"] == tool(A, "ai_list")["recipients"]
+# The older connector's list name is accepted but never advertised.
+assert "ai_recipients" not in tools
+assert tool(A, "ai_recipients") == tool(A, "ai_list")
 args = {"recipientId": peers[0]["recipientId"], "text": "fixture notification",
         "requestId": str(uuid.uuid4())}
 sent = tool(A, "ai_send", **args)

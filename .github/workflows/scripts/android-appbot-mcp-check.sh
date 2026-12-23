@@ -543,6 +543,46 @@ for tool in tools:
 print(f"PASS: all {len(tools)} MCP tools advertise required security annotations")
 '
 
+# Exercise the actual MCP routes while there is only the default named credential.
+# The invalid job ID is deliberate: these checks never make a GitHub request.
+URL="$URL" TOKEN="$TOKEN" python3 - <<'PY_MCP_ROUTES'
+import json
+import os
+import urllib.request
+
+def call(name, arguments, *, expect_error):
+    payload = json.dumps({
+        "jsonrpc": "2.0", "id": 81, "method": "tools/call",
+        "params": {"name": name, "arguments": arguments},
+    }).encode()
+    req = urllib.request.Request(os.environ["URL"], data=payload, headers={
+        "Authorization": "Bearer " + os.environ["TOKEN"],
+        "Content-Type": "application/json",
+    })
+    with urllib.request.urlopen(req, timeout=12) as reply:
+        assert reply.status == 200, (name, reply.status)
+        envelope = json.load(reply)
+    assert envelope.get("id") == 81 and "error" not in envelope, (name, envelope)
+    result = envelope["result"]
+    assert result.get("isError", False) is expect_error, (name, result)
+    return result
+
+result = call("github_fetch_workflow_job_logs", {"repo_full_name": "owner/repo", "job_id": 0}, expect_error=True)
+assert result["content"][0]["text"] == "invalid_arguments", result
+print("PASS: invalid Actions log job ID is rejected before transport")
+
+def recipients(name, args):
+    result = call(name, args, expect_error=False)
+    body = json.loads(result["content"][0]["text"])
+    assert body.get("ok") is True and isinstance(body.get("recipients"), list), name
+    return sorted(item["recipientId"] for item in body["recipients"])
+
+current = recipients("ai_list", {})
+assert recipients("ai_recipients", {}) == current, "Legacy AI tool changed recipient visibility"
+assert recipients("wkappbot_cli", {"args": ["ai", "list"]}) == current, "CLI changed recipient visibility"
+print("PASS: canonical, legacy and CLI AI listing have the same recipient visibility")
+PY_MCP_ROUTES
+
 # PR search is a public exact-repository read, not a pending placeholder.
 # Reject unsupported selectors before transport; these negative probes make no GitHub request.
 PR_SEARCH='{"repository_full_name":"owner/repo","query":"fix"}'
