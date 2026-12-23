@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-tools', sha: '0c5dcc055a0b45904fe8fb5586c49ed2eef5ac5c' }
+          - { test: 'pipe-rules', sha: 'f165863c0f0026cc61868618e4584a7352e76212' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
