@@ -1,0 +1,48 @@
+name: core-script-test-1223
+# Runs one Windows test script of the private core at given commits; prints only its case lines.
+on:
+  push:
+    branches: ['claude/eloquent-cray-10qbj7']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: 'pipe-filter', sha: '36a59601bd667ce5214f234ef25476d4b9b7b3a0' }
+          - { test: 'pipe-filter', sha: 'f3fe0f1af1e91b7a43c332e2430d5e67c8acdfee' }
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CLONE_REF: ${{ matrix.sha }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q --depth 1 origin "$CLONE_REF" || { echo "CLONE head: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Test
+        shell: pwsh
+        env:
+          T: ${{ matrix.test }}
+        run: |
+          & pwsh -NoProfile -File "head/csharp/tests/$env:T/run.ps1" *> t.log
+          $rc = $LASTEXITCODE
+          $lines = @(Get-Content t.log -Encoding utf8)
+          $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          $lines | Select-String -Pattern '([\w.]+\.(?:cs|csproj))\((\d+),\d+\): error (\w+)' | ForEach-Object { $g = $_.Matches[0].Groups; "BUILD ERROR $($g[3].Value) $($g[1].Value):$($g[2].Value)" } | Sort-Object -Unique | Select-Object -First 20 | ForEach-Object { Write-Host $_ }
+          Write-Host "TEST $env:T exit $rc"
+          exit $rc
