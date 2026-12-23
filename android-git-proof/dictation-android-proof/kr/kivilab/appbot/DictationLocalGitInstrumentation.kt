@@ -185,8 +185,8 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         val privateRoot = app.noBackupFilesDir.canonicalFile
         val stage = File(privateRoot, ".dictation-stage-android-proof")
         check(stage.mkdir())
-        val snapshot = File(stage, "proof.sqlite")
         val ready = java.util.concurrent.CountDownLatch(1)
+        val copyStarted = java.util.concurrent.CountDownLatch(1)
         val stop = java.util.concurrent.atomic.AtomicBoolean(false)
         val error = java.util.concurrent.atomic.AtomicReference<Throwable?>()
         val times = java.util.Collections.synchronizedList(mutableListOf<Long>())
@@ -196,24 +196,51 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                     var n = 0L
                     while (!stop.get()) {
                         check(db.appendFinal("stream-concurrent", n, 20000+n, "synthetic writer", false))
-                        times.add(System.nanoTime()); n++; ready.countDown()
-                        SystemClock.sleep(1)
+                        times.add(System.nanoTime()); n++
+                        if (n == 1L) {
+                            ready.countDown()
+                            // Seed the snapshot, then release the writer exactly when
+                            // the first measured copy begins, not on an arbitrary timer.
+                            check(copyStarted.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                        }
+                        Thread.yield()
                     }
                 }
             } catch (t: Throwable) { error.set(t); ready.countDown() }
         }
         writer.start()
-        check(ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
-        val from = System.nanoTime()
-        val to: Long
+        var selected: File? = null
+        val measurements = mutableListOf<String>()
         try {
-            check(PrivateDictationArchive.copyForLocalGit(app, snapshot) == PrivateDictationArchive.SnapshotResult.COPIED)
-            to = System.nanoTime()
-        } finally { stop.set(true); writer.join(15_000) }
+            check(ready.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            error.get()?.let { throw it }
+            // A fast copy and the emulator scheduler may miss a writer's commit even
+            // with separate WAL connections. Use fresh bounded attempts, not a weaker
+            // pass based on commits before/after the copy. Any product error fails now.
+            for (attempt in 1..5) {
+                val candidate = File(stage, "proof-$attempt.sqlite")
+                val from = System.nanoTime()
+                copyStarted.countDown()
+                check(PrivateDictationArchive.copyForLocalGit(app, candidate) == PrivateDictationArchive.SnapshotResult.COPIED)
+                val to = System.nanoTime()
+                error.get()?.let { throw it }
+                val concurrent = synchronized(times) { times.count { it in from..to } }
+                measurements += "attempt=$attempt durationMs=${(to-from)/1_000_000} writerCommits=$concurrent"
+                if (concurrent > 0) {
+                    selected = candidate
+                    break
+                }
+                check(candidate.delete())
+            }
+        } finally {
+            stop.set(true); copyStarted.countDown(); writer.join(15_000)
+        }
         check(!writer.isAlive)
         error.get()?.let { throw it }
-        val concurrent = times.count { it in from..to }
-        check(concurrent > 0) { "No writer commit while Android WAL snapshot active" }
+        val snapshot = checkNotNull(selected) {
+            "No writer commit while Android WAL snapshot active; ${measurements.joinToString("; ")}"
+        }
+        android.util.Log.i("DictationLocalGitProof", "Measured WAL overlap: ${measurements.joinToString("; ")}")
         var bulk = 0
         var seq = 0L
         PrivateDictationArchive.openLocalGitSnapshot(snapshot)!!.use { db ->
