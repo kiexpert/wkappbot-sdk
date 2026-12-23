@@ -1803,6 +1803,11 @@ jobs:
             if [ "$RUNNER_OS" = macOS ]; then leg "hook crash /bin/bash" /bin/bash "$HCT"
             else leg "hook crash Git Bash" bash "$HCT"; fi
           else echo "NOTE $HCT is not in this harness commit"; fi
+          HPS=tools/wk-hook-crash-post-stop-selftest.sh
+          if [ -f "$HPS" ]; then
+            if [ "$RUNNER_OS" = macOS ]; then leg "hook crash post stop /bin/bash" /bin/bash "$HPS"
+            else leg "hook crash post stop Git Bash" bash "$HPS"; fi
+          else echo "NOTE $HPS is not in this harness commit"; fi
           # 2026-12-23 (seat 1223): the detached harness update must start only after the calling hook ended, and a live
           # folder is replaced file by file; both depend on process ids and file locks, so prove them on each desktop.
           SWT=tools/wk-swap-tree.selftest.js
