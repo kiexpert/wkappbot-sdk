@@ -39,7 +39,12 @@ async function hostedTrace(body, auth, env, request) {
   const cert = tls?.certPresented === "1"
     ? (tls.certVerified === "SUCCESS" && tls.certRevoked !== "1" ? "edge-verified" : "present")
     : "absent";
-  return "host-conversation=" + conversation + " edge-client-cert=" + cert;
+  // The caller's protocol header is a diagnostic hint, not a negotiated
+  // version or authority. Never reflect an arbitrary supplied header value.
+  const header = request.headers.get("mcp-protocol-version");
+  const known = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
+  const version = header === null ? "absent" : known.includes(header) ? header : "other";
+  return "host-conversation=" + conversation + " edge-client-cert=" + cert + " mcp-protocol=" + version;
 }
 function isOnLoadStatusProbe(body) {
   try {

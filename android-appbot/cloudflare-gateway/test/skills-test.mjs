@@ -40,6 +40,19 @@ await test("BOM strip and tokenizer", () => {
   assert.deepEqual(tokenize('a11y click "Settings app" x'), ["a11y", "click", "Settings app", "x"]);
   assert.deepEqual(toArgv(["skill", "list"]), ["skill", "list"]);
 });
+await test("public skills legacy handshake advertises only implemented versions", async () => {
+  for (const [requested, selected] of [
+    ["2024-11-05", "2024-11-05"], ["2025-03-26", "2025-03-26"],
+    ["2025-06-18", "2025-06-18"], ["2025-11-25", "2025-11-25"],
+    ["2026-07-28", "2025-11-25"], ["2099-01-01", "2025-11-25"],
+    [{ unsupported: true }, "2025-11-25"], [undefined, "2025-06-18"]
+  ]) {
+    const response = await rpc("/skills/mcp", { jsonrpc: "2.0", id: 1, method: "initialize",
+      params: { protocolVersion: requested } });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).result.protocolVersion, selected);
+  }
+});
 await test("/skills/mcp tools/list + search returns wkedit first", async () => {
   resetSkillCache();
   const l = await (await rpc("/skills/mcp", { jsonrpc: "2.0", id: 1, method: "tools/list" })).json();

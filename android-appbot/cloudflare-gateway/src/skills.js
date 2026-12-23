@@ -222,9 +222,15 @@ export async function handleSkillsRpc(env, msg, onFullRead) {
   const ok = (result) => ({ jsonrpc: "2.0", id, result });
   const bad = (code, message) => ({ jsonrpc: "2.0", id, error: { code, message } });
   switch (msg?.method) {
-    case "initialize":
-      return ok({ protocolVersion: msg.params?.protocolVersion || "2025-06-18",
+    case "initialize": {
+      // This read-only endpoint has a legacy handshake, not 2026-07-28 server/discover.
+      const requested = msg.params?.protocolVersion;
+      const versions = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+      const selected = requested == null || requested === "" ? "2025-06-18"
+        : versions.includes(requested) ? requested : "2025-11-25";
+      return ok({ protocolVersion: selected,
         serverInfo: { name: "wkappbot-skills", version: "1.0.0" }, capabilities: { tools: {} } });
+    }
     case "ping": return ok({});
     case "tools/list": return ok({ tools: SKILLS_TOOLS });
     case "tools/call": {

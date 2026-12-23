@@ -56,7 +56,10 @@ internal class McpDispatcher(
         return when (method) {
             "initialize" -> {
                 val requested = req.optJSONObject("params")?.optString("protocolVersion").orEmpty()
-                val versions = setOf("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28")
+                // This dispatcher uses the legacy initialize handshake and server-minted
+                // Mcp-Session-Id. 2026-07-28 removed both; never claim that era until
+                // its stateless protocol and authorization lifecycle are implemented.
+                val versions = setOf("2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25")
                 val selected = if (requested in versions) requested else "2025-11-25"
                 val clientInfo = req.optJSONObject("params")?.optJSONObject("clientInfo")
                 registry.recordActivity(token, clientInfo)
