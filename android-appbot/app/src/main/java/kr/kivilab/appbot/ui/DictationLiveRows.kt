@@ -43,18 +43,20 @@ internal data class DictationLiveProgress(val stage: Stage, val tenths: Int, val
  * Encodes mean absolute signal strength and zero-crossing density only; not
  * a phoneme, whispered character, speech classifier or speaker identity.
  * No PCM/FFT/ASR, threshold affects display alone. Worker-owned and reset with
- * the utterance. 18s existing endpoint bound yields at most 180 glyphs. */
+ * the utterance. The existing 18s endpoint bound yields at most 181 glyphs
+ * (one extra partial block only when the retained lead-in is under 100ms). */
 internal class LiveAcousticShorthand {
-    private val glyphs = StringBuilder(180)
+    private val glyphs = StringBuilder(181)
     private var absolute = 0L
     private var crossings = 0
     private var samples = 0
     private var previous = 0
     private var frames = 0
 
-    fun offer(frame: ShortArray) {
-        for (value in frame) {
-            val x = value.toInt()
+    fun offer(frame: ShortArray, offset: Int = 0, count: Int = frame.size) {
+        require(offset >= 0 && count > 0 && offset <= frame.size - count)
+        for (i in offset until offset + count) {
+            val x = frame[i].toInt()
             absolute += kotlin.math.abs(x)
             if (x != 0) {
                 if (previous != 0 && (x < 0) != (previous < 0)) crossings++
@@ -63,10 +65,15 @@ internal class LiveAcousticShorthand {
             samples++
         }
         frames++
-        if (frames == 5) {
-            glyphs.append(glyph())
-            absolute = 0; crossings = 0; samples = 0; frames = 0; previous = 0
-        }
+        if (frames == 5) finishBlock()
+    }
+
+    /** Commit a partial lead-in block when the first VAD-positive frame arrives.
+     * The preceding acoustic signal is not labeled as speech. */
+    fun finishBlock() {
+        if (frames == 0) return
+        glyphs.append(glyph())
+        absolute = 0; crossings = 0; samples = 0; frames = 0; previous = 0
     }
 
     private fun glyph(): Char {

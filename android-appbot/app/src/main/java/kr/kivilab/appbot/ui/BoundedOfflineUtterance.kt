@@ -93,7 +93,12 @@ internal class BoundedOfflineUtterance(
                 repeat(leadCount) { i ->
                     val at = ((oldest + i) % LEAD) * FRAME
                     lead.copyInto(utterance, frames++ * FRAME, at, at + FRAME)
+                    // Existing lead audio is already copied into the utterance. Only
+                    // the last <=100ms contributes to the display glyph, after VAD
+                    // has actually accepted this first frame. No idle display.
+                    if (i >= leadCount - 5) shorthand?.offer(lead, at, FRAME)
                 }
+                shorthand?.finishBlock()
                 clearLead()
             }
         }
