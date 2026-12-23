@@ -1660,6 +1660,25 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=An%20Opus's%20Wish%20(the%20harness%20mislabeled%20the%20session%20'Sonnet')%20--%20finish%20the%20a11y%20gap%20so%20wkappbot%20proves%20it%20can%20do%20the%20whole%20job%20itself%20(granted%20by%20the%20user%202026-07-07)&label=daily"
   },
   {
+    "id": "android-kakao-local-archive",
+    "title": "Android KakaoTalk local archive: API decision and QA",
+    "desc": "카톡 REST·나와의 채팅·기기 알림·액빌 보강·풀그랩식 GRAP·로컬 Git·지능 알림 권한을 검증할 때 쓰는 작업 지식",
+    "tags": [
+      "android",
+      "kakao",
+      "a11y",
+      "notification",
+      "grap",
+      "local-git"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run android-kakao-local-archive",
+    "status": "public",
+    "sourcePath": "skills/wkappbot/android-kakao-local-archive.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot/android-kakao-local-archive.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Android%20KakaoTalk%20local%20archive%3A%20API%20decision%20and%20QA&label=daily"
+  },
+  {
     "id": "ansi-color-output-auto-disable-on-pipe-no-color",
     "title": "ANSI Color Output: Auto-Disable on Pipe + NO_COLOR",
     "desc": "CLI tool ANSI color implementation: auto-disable on pipe/redirect + NO_COLOR env var support. Prevents garbage escape codes in logs/scripts.",
