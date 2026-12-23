@@ -515,7 +515,8 @@ class McpServer : Service() {
             var sessionForCall: String? = null
             var mintedSession: String? = null
             if (isInitialize) {
-                mintedSession = sessionIds.open(owner, directLocal) // a client-supplied id on initialize is ignored
+                mintedSession = sessionIds.open(owner, directLocal, // a client-supplied id on initialize is ignored
+                    oauth = oauthAuthorized && publicBase == "https://wkappbot-mcp.kiexpert.workers.dev")
                 sessionForCall = mintedSession
             } else if (presentedSession != null) {
                 val ok = try { sessionIds.check(owner, presentedSession) } catch (_: Throwable) {
@@ -587,6 +588,8 @@ class McpServer : Service() {
 
     internal fun gatewayReceiptRejection(frame: JSONObject): String? =
         GateReceipts.sessionRejection(sessionIds, frame)
+    internal fun gatewayReceiptFromOAuth(frame: JSONObject): Boolean =
+        sessionIds.isOAuth(frame.optString("owner"), frame.optString("session"))
     private val localAi = LocalAiTools(sessionIds::isLocal, { DeviceBridgeKeys.id(applicationContext).takeLast(8) }).also { t -> AppChat.tools = t; t.onIncoming = { id, name, text -> if (!MainActivity.topResumed) AiReplyNotification.post(applicationContext, id, name, text) } }
 
     private fun respond(w: BufferedWriter, code: Int, body: String, type: String = "text/plain", headers: Map<String, String> = emptyMap()) {

@@ -81,6 +81,8 @@ private class HostBackend(private val sessionsRoot: File, private val briefs: Fi
 private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
     val registry = ClientRegistry(MemStore()).also { it.addWithToken(mainToken, "기본") }
     val sessions = McpSessionIds()
+    /** QA-only stand-in for the phone's OAuth grants: tokens issued by /admin/token with {"oauth":true}. */
+    private val oauthTokens = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private lateinit var notifyCore: AiNotificationCore
     private val backend = HostBackend(sessionsRoot, briefs) { notifyCore }
     private val dispatcher: McpDispatcher
@@ -133,13 +135,15 @@ private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
             return if (request.startsWith("POST /admin/required ")) {
                 val list = RequiredSkills.parse(body)
                 if (list == null) respond(400, "{\"applied\":false}") else { registry.gate.setRequired(list); respond(200, "{\"applied\":true,\"version\":\"${list.version}\"}") }
-            } else respond(200, JSONObject().put("applied", GateReceipts.apply(registry.gate, runCatching { JSONObject(body) }.getOrDefault(JSONObject()))).toString())
+            } else respond(200, JSONObject().put("applied", runCatching { JSONObject(body) }.getOrDefault(JSONObject()).let { f ->
+                GateReceipts.apply(registry.gate, f, sessions.isOAuth(f.optString("owner"), f.optString("session"))) }).toString())
         }
         if (request.startsWith("POST /admin/token ") || request.startsWith("POST /admin/revoke ")) {
             // QA-only token management (the phone does this in its Settings screen), allowed for any valid token
             if (!authorized) return respond(401, "")
             val o = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
-            return if (request.startsWith("POST /admin/token ")) respond(200, JSONObject().put("token", registry.add(o.optString("name", "proof")).token).toString())
+            return if (request.startsWith("POST /admin/token ")) respond(200, JSONObject().put("token", registry.add(o.optString("name", "proof")).token
+                .also { if (o.optBoolean("oauth")) oauthTokens.add(it) }).toString())
             else { registry.revoke(o.optString("token")); respond(200, "{\"ok\":true}") }
         }
         if (!request.startsWith("POST /mcp ")) return respond(404, "")
@@ -149,7 +153,7 @@ private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
         val isInit = runCatching { JSONObject(body).optString("method") == "initialize" }.getOrDefault(false)
         val header = headers["mcp-session-id"]
         // MCP session ids are server-minted at an authenticated initialize and checked against THIS caller before anything else runs (as the phone does).
-        val minted = if (isInit) sessions.open(owner) else null
+        val minted = if (isInit) sessions.open(owner, oauth = token in oauthTokens) else null
         if (!isInit && header != null && !sessions.check(owner, header)) return respond(404, McpSessionIds.NOT_FOUND_BODY)
         val reply = dispatcher.dispatch(body, token, sessionHeader = minted ?: header)
         if (reply == null) return respond(202, "")

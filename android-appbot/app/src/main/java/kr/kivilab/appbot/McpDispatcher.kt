@@ -96,8 +96,9 @@ internal class McpDispatcher(
         if (requestedName == "ai_notification_receive" && !args.has("timeoutMs")) args.put("timeoutMs", 0)
         val budget = OutputBudget.take(name, args) // budget/keep are the output stage's arguments: the tool never sees them
         backend.noteCall(name)
-        // Only a verified session can use or add to what this owner's host conversation already read (see McpActionGate).
-        val conversation = if (verifiedSession == null) null else GateReceipts.conversationKey(SessionLog.ownerKey(token),
+        // Only a verified session of an OAuth grant can use or add to what this owner's host conversation already read (see McpActionGate):
+        // named and local tokens may be shared by several AIs, so they keep the per-session rule.
+        val conversation = if (verifiedSession == null || !sessionIds.isOAuth(SessionLog.ownerKey(token), verifiedSession)) null else GateReceipts.conversationKey(SessionLog.ownerKey(token),
             GateReceipts.conversationTag(params.optJSONObject("_meta")?.opt("openai/session")))
         // ON-LOAD + INTENT LOCKS: refuse action tools on the device (clients like claude.ai run no hooks).
         // The lock stage is the shared McpGateStage; a debuggable call carrying __gate_probe is decided without running the tool.

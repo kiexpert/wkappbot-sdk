@@ -35,9 +35,10 @@ object GateReceipts {
     data class Delivery(val ack: JSONObject?, val refreshCatalogue: Boolean)
 
     /** The bridge has checked that the frame belongs to the live, authenticated session. */
-    fun applyFromBridge(gate: McpActionGate, frame: JSONObject, ownerMatches: Boolean, ownerRejection: String? = null): Delivery {
+    fun applyFromBridge(gate: McpActionGate, frame: JSONObject, ownerMatches: Boolean, ownerRejection: String? = null,
+                        oauthSession: Boolean = false): Delivery {
         val listVersion = gate.requiredVersion()
-        val accepted = ownerMatches && apply(gate, frame)
+        val accepted = ownerMatches && apply(gate, frame, oauthSession)
         val read = frame.optString("kind") == "read"
         val wantsVersion = frame.optString("list_version")
         val current = gate.requiredVersion()
@@ -66,12 +67,13 @@ object GateReceipts {
     }
 
     /** True when the frame was a well-formed receipt that the gate accepted. */
-    fun apply(gate: McpActionGate, frame: JSONObject): Boolean {
+    fun apply(gate: McpActionGate, frame: JSONObject, oauthSession: Boolean = false): Boolean {
         if (frame.optString("type") != "gate_receipt") return false
         val session = frame.optString("session")
         if (!McpSessionIds.isIssuedIdShape(session)) return false
         // The bridge has already matched the owner to this session (sessionRejection) before the frame is applied.
-        val conversation = conversationKey(frame.optString("owner"), frame.optString("conversation"))
+        // It is carried only for a session opened with an OAuth grant (McpSessionIds.isOAuth), never for a named or local token.
+        val conversation = if (oauthSession) conversationKey(frame.optString("owner"), frame.optString("conversation")) else null
         return when (frame.optString("kind")) {
             "read" -> {
                 val skill = frame.optString("skill")

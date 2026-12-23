@@ -140,7 +140,8 @@ object DeviceBridge {
                             val server = McpServer.instance
                             val sessionRefusal = if (legacyDebug) null
                                 else if (server == null) "session_unknown" else server.gatewayReceiptRejection(frame)
-                            val delivery = GateReceipts.applyFromBridge(gate, frame, sessionRefusal == null, sessionRefusal)
+                            val delivery = GateReceipts.applyFromBridge(gate, frame, sessionRefusal == null, sessionRefusal,
+                                server?.gatewayReceiptFromOAuth(frame) == true)
                             if (delivery.refreshCatalogue) RequiredSkillsSync.refreshAsync(app, client)
                             delivery.ack?.let { webSocket.send(it.toString()) }
                             return

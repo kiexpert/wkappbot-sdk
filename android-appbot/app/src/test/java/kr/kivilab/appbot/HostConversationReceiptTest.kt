@@ -2,8 +2,10 @@ package kr.kivilab.appbot
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** A host that opens a new MCP session per call: reads carry over only for the same owner and host conversation, and only for a while. */
@@ -53,10 +55,38 @@ class HostConversationReceiptTest {
         assertNull(GateReceipts.conversationKey("not-an-owner", GateReceipts.conversationTag("a")))
         assertNull(GateReceipts.conversationKey(owner, "raw-id"))
     }
+    private fun gatewayRead(ids: McpSessionIds, session: String, oauthSession: Boolean = ids.isOAuth(owner, session)) =
+        GateReceipts.apply(gate, JSONObject().put("type", "gate_receipt").put("kind", "read").put("session", session).put("owner", owner)
+            .put("skill", "on-load").put("hash", hash).put("list_version", "v1")
+            .put("conversation", GateReceipts.conversationTag("conversation-A")), oauthSession)
+
+    @Test fun onlyOAuthSessionsAreMarkedForCarrying() {
+        val ids = McpSessionIds({ now })
+        val oauth = ids.open(owner, oauth = true)
+        val named = ids.open(owner)
+        val local = ids.open(owner, local = true)
+        assertTrue(ids.isOAuth(owner, oauth))
+        assertFalse(ids.isOAuth(owner, named))
+        assertFalse(ids.isOAuth(owner, local))
+        assertFalse(ids.isOAuth("c".repeat(16), oauth))
+    }
+    @Test fun aNamedOrLocalTokenReceiptCarriesNothing() {
+        val ids = McpSessionIds({ now })
+        assertTrue(gatewayRead(ids, ids.open(owner))) // the read still counts for its own session
+        gate.recordSearch("1".repeat(32), 3, conv)
+        assertEquals("skills", lock(next, conv))
+    }
+    @Test fun anOAuthReceiptCarries() {
+        val ids = McpSessionIds({ now })
+        assertTrue(gatewayRead(ids, ids.open(owner, oauth = true)))
+        gate.recordSearch("1".repeat(32), 3, conv)
+        assertNull(lock(next, conv))
+    }
+
     @Test fun gatewayFrameWithoutAnOwnerCarriesNothing() {
         val frame = JSONObject().put("type", "gate_receipt").put("kind", "read").put("session", "2".repeat(32))
             .put("skill", "on-load").put("hash", hash).put("list_version", "v1").put("conversation", GateReceipts.conversationTag("conversation-A"))
-        GateReceipts.apply(gate, frame)
+        GateReceipts.apply(gate, frame, true)
         gate.recordSearch("1".repeat(32), 3, conv)
         assertEquals("skills", lock(next, conv))
     }
