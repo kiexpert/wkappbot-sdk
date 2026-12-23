@@ -30,11 +30,14 @@ print("# %s  (%s)"%(d.get("id"),d.get("app")))
 if d.get("title"): print(d["title"])
 if d.get("desc"): print("\n"+d["desc"])
 steps=d.get("steps") or d.get("body") or ""
-if isinstance(steps,str) and steps.strip():
-    print("\n--- steps ---")
-    for i,s in enumerate(steps.split("|"),1):
-        s=s.strip()
-        if s: print("%d. %s"%(i,s))
+if isinstance(steps,str):
+    steps = steps.split("|")
+if isinstance(steps,list):
+    lines = [s.strip() for s in steps if isinstance(s,str) and s.strip()]
+    if lines:
+        print("\n--- steps ---")
+        for i,s in enumerate(lines,1):
+            print("%d. %s"%(i,s))
 PY
     ;;
   "skill list")

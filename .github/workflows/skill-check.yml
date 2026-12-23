@@ -6,11 +6,15 @@ on:
       - 'skills/**/*.skill.json'
       - '.github/scripts/validate_skill_chain.py'
       - '.github/scripts/validate_skills.py'
+      - 'scripts/check-intent-contract.py'
+      - 'bin/wkappbot'
   pull_request:
     paths:
       - 'skills/**/*.skill.json'
       - '.github/scripts/validate_skill_chain.py'
       - '.github/scripts/validate_skills.py'
+      - 'scripts/check-intent-contract.py'
+      - 'bin/wkappbot'
 
 permissions:
   contents: read
@@ -27,6 +31,11 @@ jobs:
 
       - name: Validate skill chain integrity
         run: python3 .github/scripts/validate_skill_chain.py
+
+      - name: Check Dot intent reflection and its public reader
+        run: |
+          python3 scripts/check-intent-contract.py --self-test
+          bash bin/wkappbot skill read dot-intent-reflection | grep 'REFLEX BEFORE EDIT'
 
       - name: Notify skill author via pending_prompts
         if: failure()
