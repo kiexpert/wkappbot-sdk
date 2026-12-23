@@ -13,7 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-swap', sha: '0c428c81db50197cb94a60dd3eb9bcbb4bdc954f' }
+          - { test: 'eye-swap', sha: '9b863f1a03aa1c9bdac836a56812d2dc2283660d' }
+          - { test: 'wksh-warm', sha: '9b863f1a03aa1c9bdac836a56812d2dc2283660d' }
+          - { test: 'pipe-filter', sha: '9b863f1a03aa1c9bdac836a56812d2dc2283660d' }
+          - { test: 'bash-name', sha: 'cb02febe42708b6d3d5f3e04c5502742846db8d1' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
