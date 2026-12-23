@@ -37,6 +37,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.SpanStyle
@@ -217,16 +219,18 @@ internal fun PrivateDictationTimeline(
                 entry.spokenAt(), entry.revision())
             val uncertain = review?.uncertain == true
             val markColor = MaterialTheme.colorScheme.tertiary
-            Text(
-                buildAnnotatedString {
-                    append(entry.displayedText())
+            val line = DictationChatPresentation.confirmed(entry.displayedText())
+            val scroll = rememberScrollState()
+            Row(Modifier.fillMaxWidth().testTag("dictation_sentence_row")
+                .clickable(role = Role.Button, onClickLabel = if (uncertain) "속삭속기 검토 및 $editLabel" else editLabel) { edit = entry },
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(line.prefix, style = memoStyle, maxLines = 1, softWrap = false)
+                Text(buildAnnotatedString {
+                    append(line.text)
                     if (uncertain) withStyle(SpanStyle(color = markColor)) { append(" ⓘ") }
-                },
-                modifier = Modifier.fillMaxWidth().testTag("dictation_sentence_row")
-                    .clickable(role = Role.Button, onClickLabel = if (uncertain) "속삭속기 검토 및 $editLabel" else editLabel) { edit = entry },
-                style = memoStyle,
-                softWrap = true,
-            )
+                }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
+                    style = memoStyle, maxLines = 1, softWrap = false)
+            }
         } else if (item.status != null) {
             Text(item.status.text, modifier = Modifier.fillMaxWidth().testTag("dictation_status_event"),
                 color = if (item.status.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -234,52 +238,41 @@ internal fun PrivateDictationTimeline(
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
-        // One independent, compact line per actual producer stream; a growing
-        // hypothesis scrolls horizontally instead of adding another speaker row.
+        // One independent, compact line per actual producer stream. Only genuine
+        // recognizer text is displayed as text; source IDs are never guessed names.
+        val line = DictationChatPresentation.live(row)
         val label = stringResource(R.string.dictation_live_unconfirmed)
         val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
         val scroll = rememberScrollState()
-        LaunchedEffect(row.view, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-        Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview"),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text((if (row.streamId == null) "익명 · " else "") + label + " ",
-                color = tentativeColor, style = memoStyle, maxLines = 1, softWrap = false)
+        LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+        Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")
+            .semantics { stateDescription = label }, verticalAlignment = Alignment.CenterVertically) {
+            Text(line.prefix, color = tentativeColor, style = memoStyle, maxLines = 1, softWrap = false)
             Text(buildAnnotatedString {
-                append(row.view.stable)
-                withStyle(SpanStyle(color = tentativeColor)) { append(row.view.tentative) }
+                append(line.stable)
+                withStyle(SpanStyle(color = tentativeColor)) { append(line.tentative) }
             }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
                 style = memoStyle, maxLines = 1, softWrap = false)
         }
     }
     val renderProgress: @Composable (DictationLiveProgress) -> Unit = { progress ->
-        val label = when (progress.stage) {
-            DictationLiveProgress.Stage.COLLECTING -> stringResource(R.string.dictation_collecting_live,
+        val line = DictationChatPresentation.pending(progress)
+        val label = when (line.state) {
+            DictationChatPresentation.State.COLLECTING -> stringResource(R.string.dictation_collecting_live,
                 progress.tenths / 10, progress.tenths % 10)
-            DictationLiveProgress.Stage.DECODING -> stringResource(R.string.dictation_decoding_live)
+            else -> stringResource(R.string.dictation_decoding_live)
         }
-        val signal = progress.shorthand
-        if (signal.isEmpty()) {
-            Text(label, modifier = Modifier.fillMaxWidth().testTag("local_dictation_live_progress"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle, softWrap = true)
-        } else {
-            // Keep a single compact row, with the newest actual acoustic glyph at the tail.
-            // The fixed label remains visible even after the glyphs horizontally scroll.
-            val scroll = rememberScrollState()
-            LaunchedEffect(signal, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-            Row(Modifier.fillMaxWidth().testTag("local_dictation_live_progress"),
-                verticalAlignment = Alignment.CenterVertically) {
-                val shortLabel = when (progress.stage) {
-                    DictationLiveProgress.Stage.COLLECTING -> stringResource(R.string.dictation_collecting_signal,
-                        progress.tenths / 10, progress.tenths % 10)
-                    DictationLiveProgress.Stage.DECODING -> stringResource(R.string.dictation_decoding_signal)
-                }
-                Text(shortLabel + " ", color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = memoStyle, maxLines = 1, softWrap = false)
-                Text(signal, modifier = Modifier.weight(1f).horizontalScroll(scroll)
-                    .testTag("local_dictation_live_signal"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle,
-                    maxLines = 1, softWrap = false)
-            }
+        // Base64 is an explicitly labeled acoustic signal only, never phonemes or
+        // speculative words. A missing/unknown signal becomes an ellipsis.
+        val scroll = rememberScrollState()
+        LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+        Row(Modifier.fillMaxWidth().testTag("local_dictation_live_progress")
+            .semantics { stateDescription = if (line.acoustic) "$label · 음향 속기 코드" else label }, verticalAlignment = Alignment.CenterVertically) {
+            Text(line.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = memoStyle, maxLines = 1, softWrap = false)
+            Text(line.text, modifier = Modifier.weight(1f).horizontalScroll(scroll),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle,
+                maxLines = 1, softWrap = false)
         }
     }
     if (compact) {

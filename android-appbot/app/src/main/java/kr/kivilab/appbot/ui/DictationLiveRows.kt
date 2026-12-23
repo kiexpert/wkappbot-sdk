@@ -28,6 +28,67 @@ internal object DictationLiveRows {
     }
 }
 
+/** Presentation only. Current archive and single live microphone have no verified
+ * speaker name. Genuine producer IDs still key independent rows; an opaque ID is
+ * not a name or proof of a person's identity. */
+internal object DictationChatPresentation {
+    enum class State { FINAL, PARTIAL, COLLECTING, DECODING }
+    data class Line(val stable: String, val tentative: String, val state: State, val acoustic: Boolean = false) {
+        val prefix: String get() = if (acoustic) "익명 : =" else "익명 : "
+        val text: String get() = stable + tentative
+    }
+    fun confirmed(text: String) = Line(text, "", State.FINAL)
+    fun live(row: DictationLiveRows.Row) = Line(row.view.stable, row.view.tentative, State.PARTIAL)
+    fun pending(progress: DictationLiveProgress): Line {
+        val code = encodeAcoustic(progress.shorthand)
+        val state = if (progress.stage == DictationLiveProgress.Stage.COLLECTING) State.COLLECTING else State.DECODING
+        return if (code == null) Line("", "…", state) else Line("", code, state, acoustic = true)
+    }
+
+    // One byte per actual acoustic glyph, serialized as canonical URL-safe
+    // Base64 without padding. The feature value uses intensity 1..4 in the
+    // low bits, bit 4 for high crossing density, and zero for near-silence.
+    // This is not a phonetic code. Unknown glyphs never become invented bits.
+    private const val LOW = "▁▂▃▄"
+    private const val HIGH = "⠁⠃⠇⡇"
+    private val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+    private val decoder = java.util.Base64.getUrlDecoder()
+    fun encodeAcoustic(glyphs: String): String? {
+        if (glyphs.isEmpty()) return null
+        val tokens = ByteArray(glyphs.length)
+        for ((i, glyph) in glyphs.withIndex()) {
+            val low = LOW.indexOf(glyph)
+            val high = HIGH.indexOf(glyph)
+            val value = when {
+                glyph == '·' -> 0
+                low >= 0 -> low + 1
+                high >= 0 -> 16 + high + 1
+                else -> return null
+            }
+            tokens[i] = value.toByte()
+        }
+        return encoder.encodeToString(tokens)
+    }
+
+    fun decodeAcoustic(code: String): String? {
+        if (code.isEmpty()) return null
+        val tokens = try { decoder.decode(code) } catch (_: IllegalArgumentException) { return null }
+        if (encoder.encodeToString(tokens) != code) return null
+        return buildString(tokens.size) {
+            for (token in tokens) {
+                val glyph = when (val value = token.toInt() and 255) {
+                    0 -> '·'
+                    in 1..4 -> LOW[value - 1]
+                    in 17..20 -> HIGH[value - 17]
+                    else -> return null
+                }
+                append(glyph)
+            }
+        }
+    }
+
+}
+
 /** Endpoint recognizer's actual VAD-buffer/decode phase, not a text hypothesis or speaker ID.
  * Quantized retained buffer duration avoids a UI snapshot for every 20 ms block. */
 internal data class DictationLiveProgress(val stage: Stage, val tenths: Int, val shorthand: String = "") {

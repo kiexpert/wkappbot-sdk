@@ -293,23 +293,72 @@ class DictationLocalGitInstrumentation : Instrumentation() {
         val until = SystemClock.uptimeMillis() + 15_000
         val density = targetContext.resources.displayMetrics.density
         val fontScale = targetContext.resources.configuration.fontScale
+        val expected = setOf("synthetic corrected", "unconfirmed synthetic")
+        // Compose may merge the two Text descendants into one clickable node.
+        // Match only the exact synthetic prefix and content, never substring
+        // matches or a bare sentence that would miss the chat-label regression.
+        fun content(row: AccessibilityNodeInfo): String? {
+            val texts = nodes(row).filter { owned(it) && it.isVisibleToUser }
+                .mapNotNull { it.text?.toString()?.trim()?.takeIf(String::isNotEmpty) }.toList()
+            return expected.singleOrNull { sentence ->
+                val merged = Regex("^익명\\s*:\\s*,?\\s*${Regex.escape(sentence)}$")
+                (texts.any(merged::matches) || ("익명 :" in texts && sentence in texts)) &&
+                    texts.all { it == "익명 :" || it == sentence || merged.matches(it) }
+            }
+        }
+        fun top(row: AccessibilityNodeInfo): Int = Rect().also(row::getBoundsInScreen).top
         while (SystemClock.uptimeMillis() < until) {
             val root = uiAutomation.rootInActiveWindow
             if (owned(root)) {
-                val tops = nodes(root).filter { owned(it) && it.isVisibleToUser &&
-                    it.text?.toString() in setOf("synthetic corrected", "unconfirmed synthetic") }
-                    .map { val r = Rect(); it.getBoundsInScreen(r); r.top }.distinct().sorted().toList()
-                if (tops.size == 3) {
-                    val pitches = tops.zipWithNext { a,b -> (b-a)/(density*fontScale) }
+                val matches = nodes(root).filter { owned(it) && it.isVisibleToUser && it.isClickable && it.isEnabled }
+                    .mapNotNull { row -> content(row)?.let { sentence -> Triple(top(row), sentence, row) } }.toList()
+                val tagged = matches.filter { it.third.viewIdResourceName?.substringAfterLast('/') == "dictation_sentence_row" }
+                // Prefer the actual Row tag when reported, otherwise select the
+                // smallest matching clickable bounds, not an ancestor container.
+                val rows = (if (tagged.size >= 3) tagged else matches)
+                    .sortedBy { Rect().also(it.third::getBoundsInScreen).height() }
+                    .distinctBy { it.first }.sortedBy { it.first }
+                if (rows.size == 3) {
+                    check(rows.map { it.second }.groupingBy { it }.eachCount() ==
+                        mapOf("synthetic corrected" to 2, "unconfirmed synthetic" to 1)) {
+                        "Chat rows did not preserve all exact synthetic contents"
+                    }
+                    val pitches = rows.zipWithNext { a,b -> (b.first-a.first)/(density*fontScale) }
                     check(pitches.all { it > 0f && it <= 24f }) {
                         "Synthetic memo row spacing exceeded compact limit: $pitches sp"
                     }
+                    // The new clickable Row must still open the real edit UI.
+                    // Only this owned synthetic transcript row is clicked; cancel
+                    // without editing or confirming so later archive tests stay exact.
+                    val editable = rows.first { it.second == "synthetic corrected" }.third
+                    if (!editable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                        SystemClock.sleep(200)
+                        continue
+                    }
+                    find("문장 고쳐 쓰기")
+                    // Dialog can have a separate Compose semantics root without
+                    // resource IDs. Match its actual editable node and exact text.
+                    val fieldUntil = SystemClock.uptimeMillis() + 15_000
+                    var fieldFound = false
+                    while (SystemClock.uptimeMillis() < fieldUntil && !fieldFound) {
+                        val active = uiAutomation.rootInActiveWindow
+                        fieldFound = owned(active) && nodes(active).any {
+                            owned(it) && it.isVisibleToUser && it.isEditable &&
+                                it.text?.toString() == "synthetic corrected"
+                        }
+                        if (!fieldFound) SystemClock.sleep(100)
+                    }
+                    check(fieldFound) {
+                        "Edit field must contain the exact original displayed sentence, without speaker prefix"
+                    }
+                    click("취소")
+                    find("기기 내 Git 저장")
                     return
                 }
             }
             SystemClock.sleep(200)
         }
-        error("Three synthetic memo rows were not simultaneously visible")
+        error("Three exact, labeled, clickable synthetic memo rows were not simultaneously visible")
     }
 
     private fun confirmSave() {
