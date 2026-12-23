@@ -8,8 +8,8 @@ name: Release portable assets
 # core's own SHA256SUMS; else (2) the harness repo's bin/<platform>/wkappbot, each checked against its bin/MANIFEST.md.
 # Repos are read with the existing PAT secrets and never named (the harness repo is found by sha256 prefix, as in
 # webvm-x64.yml). Only released binaries are shipped, no source. Linux runner only.
-# Triggers: called by release.yml for each new tag, manual dispatch, and a push to a non-main branch that edits
-# this file (attaches to the current latest release; dispatch is not available to the automation).
+# Triggers: called by release.yml for each new tag, and manual dispatch. A release that already holds these files
+# is left as it is (.github/scripts/release-upload.sh).
 on:
   workflow_call:
     inputs:
@@ -22,10 +22,6 @@ on:
       tag:
         description: 'SDK release tag (empty = the latest release)'
         required: false
-  push:
-    branches-ignore: [main]
-    paths:
-      - .github/workflows/release-portable-assets.yml
 
 permissions:
   contents: write
@@ -47,6 +43,8 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       PLATFORMS: linux-x64 osx-arm64 osx-x64
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+
       - name: Resolve the SDK release
         env:
           IN_TAG: ${{ inputs.tag }}
@@ -113,8 +111,8 @@ jobs:
         run: |
           set -eu
           (cd dist && sha256sum wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64 > SHA256SUMS && cat SHA256SUMS)
-          gh release upload "$SDK_TAG" --repo "$GITHUB_REPOSITORY" --clobber dist/wkappbot-linux-x64 dist/wkappbot-osx-arm64 dist/wkappbot-osx-x64 dist/SHA256SUMS
-          echo "attached to $SDK_TAG (source: $SOURCE)"
+          bash .github/scripts/release-upload.sh "$SDK_TAG" dist wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64
+          echo "release $SDK_TAG handled (source: $SOURCE)"
 
       - name: Prove the public download path
         run: |
