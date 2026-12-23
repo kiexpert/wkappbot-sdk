@@ -2595,6 +2595,151 @@ assert x.get("error") in ("window_not_available","window_changed") and "rooms" n
 '
 [ "$KK_CURRENT" = "$(kk_front_focus || true)" ] || { echo "FAIL: covered pinned read changed Android focus"; exit 1; }
 echo "PASS: covered Kakao fixture does not return stale or other-window messages"
+
+# Single-window capture (a11y_screenshot windowOnly), proven here while the public fixture APK is installed. The owner's
+# switch is set only the way an owner sets it: a tap in the app and the phone's own lock screen. Everything it changes
+# (PIN, switch, fixture windows) is undone before the next section.
+WC_PIN=1234
+WC_ACT=com.kakao.talk/kr.kivilab.appbot.kakaofixture
+wc_switch() {  # print "<checked> <centre y>" of the capture switch, or nothing when it is not on screen
+  adb shell rm -f /sdcard/ui.xml; rm -f ui.xml
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || return 0
+  python3 -c '
+import re,xml.etree.ElementTree as ET
+for n in ET.parse("ui.xml").iter("node"):
+    if n.get("resource-id") == "settings_window_capture_switch":
+        l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds"))); print(n.get("checked"),(t+b)//2); break'
+}
+wc_find_switch() {  # scroll until the switch is clear of the prompt bar; it sits near the end of the settings list
+  local seen y i
+  for i in $(seq 1 60); do
+    seen="$(wc_switch)"; y="${seen#* }"
+    if [ -n "$seen" ]; then
+      [ "$y" -le 1800 ] && return 0
+      adb shell input swipe 540 1300 540 900 400
+    else
+      [ "$i" -eq 1 ] && scroll_home_top
+      adb shell input swipe 540 1650 540 700 300
+    fi
+    sleep 1
+  done
+  echo "FAIL: the window capture switch is not in the settings" >&2; cat ui.xml >&2 2>/dev/null; return 1
+}
+wc_checked() { wc_find_switch || exit 1; local seen; seen="$(wc_switch)"; printf '%s' "${seen%% *}"; }
+wc_tap_switch() {  # open AppBot's settings, wait out the MCP-quiet rule (no tool call may follow before the tap), tap the switch
+  adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+  settings_open_required
+  wc_find_switch || exit 1
+  sleep 11
+  tap_by_resid_required settings_window_capture_switch
+  sleep 3
+}
+wc_targets() {  # $1 = how many fixture windows to wait for; prints the windowId of the largest one
+  local out
+  for _ in $(seq 1 15); do
+    sleep 1
+    if out="$(mcp_tool a11y_windows '{}' | python3 -c '
+import json,sys
+w=[w for w in json.load(sys.stdin)["windows"] if w["packageName"]=="com.kakao.talk" and w["displayId"]==0 and w["treeAvailable"]]
+assert len(w)==int(sys.argv[1])
+area=lambda w:(w["bounds"][2]-w["bounds"][0])*(w["bounds"][3]-w["bounds"][1])
+print(max(w,key=area)["windowId"])' "$1" 2>/dev/null)"; then printf '%s' "$out"; return 0; fi
+  done
+  echo "FAIL: did not see $1 fixture window(s): $(mcp_tool a11y_windows '{}' | head -c 600)" >&2
+  return 1
+}
+wc_answer() {  # $1 = screenshot arguments; retries Android's one-screenshot-per-333ms answer
+  local out
+  for _ in 1 2 3 4 5; do
+    sleep 1
+    out="$(bcall a11y_screenshot "$1")"
+    printf '%s' "$out" | grep -q 'too_frequent' || break
+  done
+  printf '%s' "$out"
+}
+wc_pixels() {  # $1 = arguments, $2 = colour the centre must have: green (the target alone) or red (the cover on top)
+  wc_answer "$1" | python3 -c '
+import base64,json,struct,sys,zlib
+r=json.load(sys.stdin)["result"]; assert not r["isError"], r
+raw=base64.b64decode([c for c in r["content"] if c["type"]=="image"][0]["data"])
+pos,idat=8,b""
+while pos<len(raw):
+    n,kind=struct.unpack(">I4s",raw[pos:pos+8]); data=raw[pos+8:pos+8+n]; pos+=12+n
+    if kind==b"IHDR": w,h,depth,ctype=struct.unpack(">IIBB",data[:10])
+    if kind==b"IDAT": idat+=data
+assert depth==8 and ctype in (2,6),(depth,ctype)
+bpp=3 if ctype==2 else 4; stride=w*bpp; src=zlib.decompress(idat); rows=[]; prev=bytearray(stride)
+for y in range(h):
+    f=src[y*(stride+1)]; line=bytearray(src[y*(stride+1)+1:(y+1)*(stride+1)])
+    for i in range(stride):
+        a=line[i-bpp] if i>=bpp else 0; b=prev[i]; c=prev[i-bpp] if i>=bpp else 0
+        if f==1: line[i]=(line[i]+a)&255
+        elif f==2: line[i]=(line[i]+b)&255
+        elif f==3: line[i]=(line[i]+(a+b)//2)&255
+        elif f==4:
+            p=a+b-c; pa,pb,pc=abs(p-a),abs(p-b),abs(p-c)
+            line[i]=(line[i]+(a if pa<=pb and pa<=pc else b if pb<=pc else c))&255
+    rows.append(line); prev=line
+def colour(x,y):
+    r_,g,b=rows[y][x*bpp:x*bpp+3]
+    return "red" if r_>180 and g<90 and b<90 else "green" if g>180 and r_<120 and b<90 else "other"
+grid=[colour(w*i//40,h*j//40) for i in range(40) for j in range(40)]
+centre=colour(w//2,h//2); want=sys.argv[1]
+print("centre",centre,"green",grid.count("green"),"red",grid.count("red"),"of",len(grid))
+assert centre==want,(centre,want)
+if want=="green": assert grid.count("red")==0 and grid.count("green")>len(grid)//2, "not the target window alone"
+' "$2"
+}
+adb shell am force-stop com.android.settings
+adb shell am force-stop com.kakao.talk
+# no lock on the phone: the switch cannot turn on
+wc_tap_switch
+[ "$(wc_checked)" = "false" ] || { echo "FAIL: the capture switch turned on with no screen lock"; exit 1; }
+echo "PASS: without a screen lock the capture switch does not turn on"
+adb shell locksettings set-pin "$WC_PIN"
+wc_tap_switch
+top_focus_line | grep -q "$PKG/" && { echo "FAIL: tapping the switch did not show the phone's lock screen"; exit 1; }
+adb shell input text "$WC_PIN"; adb shell input keyevent KEYCODE_ENTER
+sleep 3
+[ "$(wc_checked)" = "true" ] || { echo "FAIL: the switch is not on after the owner's PIN"; cat ui.xml; exit 1; }
+echo "PASS: the capture switch turns on only after the phone's PIN"
+# green target under a red cover: the display crop shows the cover, windowOnly shows the target's own pixels
+adb shell am start -W --display 0 --windowingMode 1 -n "$WC_ACT.CaptureFixtureActivity" >/dev/null
+adb shell am start -W -n "$WC_ACT.CaptureCoverActivity" >/dev/null
+WC_WIN="$(wc_targets 2)"
+wc_pixels "{\"windowId\":$WC_WIN}" red || { echo "FAIL: control: the cover is not over the target"; exit 1; }
+wc_pixels "{\"windowId\":$WC_WIN,\"windowOnly\":true}" green || { echo "FAIL: windowOnly did not return the covered window's own pixels"; exit 1; }
+echo "PASS: windowOnly returns the covered window's own pixels"
+window_only_code() {  # $1 = windowId, $2 = expected error code
+  wc_answer "{\"windowId\":$1,\"windowOnly\":true}" | python3 -c '
+import json,sys
+r=json.load(sys.stdin)["result"]
+assert r["isError"] and all(c["type"]!="image" for c in r["content"]), "an image came back"
+assert json.loads(r["content"][0]["text"])["error"]==sys.argv[1], r' "$2" || { echo "FAIL: windowOnly was not refused with $2"; exit 1; }
+}
+# changed target: the window that was read is gone
+adb shell am force-stop com.kakao.talk
+sleep 2
+window_only_code "$WC_WIN" no_window
+adb shell am start -W --display 0 --windowingMode 1 -n "$WC_ACT.CaptureFixtureActivity" --es screen secure >/dev/null
+WC_WIN="$(wc_targets 1)"
+window_only_code "$WC_WIN" secure_window
+adb shell am force-stop com.kakao.talk
+adb shell am start -W --display 0 --windowingMode 1 -n "$WC_ACT.CaptureFixtureActivity" --es screen password >/dev/null
+WC_WIN="$(wc_targets 1)"
+window_only_code "$WC_WIN" sensitive_window
+echo "PASS: windowOnly refuses a gone window, a secure window and a password field"
+# turning it off is free (no lock screen); then remove the PIN
+wc_tap_switch
+[ "$(wc_checked)" = "false" ] || { echo "FAIL: the capture switch did not turn off with one tap"; exit 1; }
+window_only_code "$WC_WIN" owner_window_capture_disabled
+adb shell locksettings clear --old "$WC_PIN"
+adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+settings_close_required
+scroll_home_top
+adb shell am force-stop com.kakao.talk
+echo "PASS: the capture switch is off again and the PIN is cleared"
 adb shell pm uninstall com.kakao.talk >/dev/null || true
 adb shell input keyevent KEYCODE_HOME || true
 

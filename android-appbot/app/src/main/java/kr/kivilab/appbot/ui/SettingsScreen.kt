@@ -1,5 +1,8 @@
 package kr.kivilab.appbot.ui
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -432,20 +435,31 @@ private fun CoreCard() {
 private fun WindowCaptureCard() {
     val ctx = LocalContext.current.applicationContext
     var enabled by remember { mutableStateOf(WindowCapture.enabled(ctx)) }
-    var busy by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val ownerLock = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        notice = WindowCapture.enableAfterOwnerLock(ctx, result.resultCode == Activity.RESULT_OK)?.message
+        enabled = WindowCapture.enabled(ctx)
+    }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("MCP 창 캡처 허용", modifier = Modifier.weight(1f))
                 Switch(checked = enabled, onCheckedChange = { on ->
-                    val changed = WindowCapture.setEnabledByOwner(ctx, on)
-                    if (changed) enabled = on
-                    busy = !changed
+                    if (!on) {
+                        WindowCapture.disable(ctx)
+                        enabled = false
+                        notice = null
+                    } else {
+                        val blocked = WindowCapture.enableBlocked(ctx)
+                        notice = blocked?.message
+                        if (blocked == null) WindowCapture.ownerLockIntent(ctx)?.let { ownerLock.launch(it) }
+                    }
                 }, modifier = Modifier.testTag("settings_window_capture_switch"))
             }
             Text("켜면 AI가 다른 창에 가려진 앱 창의 내용도 캡처할 수 있어요. 보호 화면, 비밀번호 입력칸, 민감 정보가 감지되면 거부합니다.",
                 style = MaterialTheme.typography.bodySmall)
-            if (busy) Text("MCP 도구가 방금 실행됐어요. 10초 뒤에 직접 다시 켜 주세요.", style = MaterialTheme.typography.bodySmall)
+            Text("켤 때는 휴대폰 잠금 확인이 필요해요.", style = MaterialTheme.typography.bodySmall)
+            notice?.let { Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("settings_window_capture_notice")) }
         }
     }
 }

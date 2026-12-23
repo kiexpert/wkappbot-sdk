@@ -17,7 +17,8 @@ internal object AiWakeRunner {
     fun onQueued(ctx: Context, recipientId: String, target: WakeTarget) {
         if (!debounce.tryAcquire(recipientId)) return
         val app = ctx.applicationContext
-        pool.execute { Log.i(TAG, "wake ${target.app}: " + runCatching { run(app, target) }.getOrElse { "error ${it.javaClass.simpleName}" }) }
+        // Types and clicks outside the MCP tool call that queued it, so it counts as tool activity on its own.
+        pool.execute { Log.i(TAG, "wake ${target.app}: " + runCatching { WindowCapture.activity.during { run(app, target) } }.getOrElse { "error ${it.javaClass.simpleName}" }) }
     }
 
     internal fun run(ctx: Context, t: WakeTarget): String {

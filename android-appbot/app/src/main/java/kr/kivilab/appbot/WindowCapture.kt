@@ -1,7 +1,9 @@
 package kr.kivilab.appbot
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
@@ -10,6 +12,7 @@ import android.view.accessibility.AccessibilityWindowInfo
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /** The Android side of [WindowCapturePolicy]: the owner's switch, the window check and takeScreenshotOfWindow. */
 internal object WindowCapture {
@@ -19,11 +22,31 @@ internal object WindowCapture {
 
     fun enabled(ctx: Context): Boolean = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(ENABLED, false)
 
-    /** Called only from the app's own settings screen, never from a tool. False = not changed (an MCP call just ran). */
-    fun setEnabledByOwner(ctx: Context, on: Boolean): Boolean {
-        if (on && !activity.ownerMayEnable()) return false
+    private fun store(ctx: Context, on: Boolean) =
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(ENABLED, on).apply()
-        return true
+
+    private fun deviceSecure(ctx: Context): Boolean = ctx.getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+
+    /** Turning off is free. */
+    fun disable(ctx: Context) = store(ctx, false)
+
+    /** Why the lock screen is not even shown, or null. */
+    fun enableBlocked(ctx: Context): WindowCapturePolicy.Refusal? =
+        WindowCapturePolicy.enable(deviceSecure(ctx), true, activity.ownerMayEnable())
+
+    /** The phone's own PIN / pattern / password / biometric screen; null when no lock is set. */
+    @Suppress("DEPRECATION")
+    fun ownerLockIntent(ctx: Context): Intent? = ctx.getSystemService(KeyguardManager::class.java)
+        ?.createConfirmDeviceCredentialIntent("MCP 창 캡처 허용", "휴대폰 주인인지 확인합니다.")
+
+    /**
+     * The only way the switch turns on: the result of [ownerLockIntent], handed over by the app's own settings screen.
+     * No tool, intent, extra or debug hook calls this. Null = now on.
+     */
+    fun enableAfterOwnerLock(ctx: Context, confirmed: Boolean): WindowCapturePolicy.Refusal? {
+        val refusal = WindowCapturePolicy.enable(deviceSecure(ctx), confirmed, activity.ownerMayEnable())
+        if (refusal == null) store(ctx, true)
+        return refusal
     }
 
     class Result(val bitmap: Bitmap?, val packageName: String?, val displayId: Int, val refusal: WindowCapturePolicy.Refusal?)
@@ -57,35 +80,41 @@ internal object WindowCapture {
         return shoot(svc, windowId, before)
     }
 
+    /** Never shut down: a callback that arrives after the timeout must still run, to release its buffer. */
+    private val callbacks = Executors.newSingleThreadExecutor { r -> Thread(r, "window-capture").apply { isDaemon = true } }
+
     @android.annotation.TargetApi(34)
     private fun shoot(svc: AppBotA11yService, windowId: Int, before: Checked): Result {
         val latch = CountDownLatch(1)
-        val shot = arrayOfNulls<Bitmap>(1)
-        val failure = intArrayOf(-1)
-        val executor = Executors.newSingleThreadExecutor()
-        try {
-            svc.takeScreenshotOfWindow(windowId, executor, object : AccessibilityService.TakeScreenshotCallback {
-                override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
-                    try {
-                        val hb = result.hardwareBuffer
-                        val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
-                        shot[0] = hw?.copy(Bitmap.Config.ARGB_8888, false)
-                        hw?.recycle()
-                        hb.close()
-                    } catch (_: Exception) { shot[0] = null }
+        val shot = LateResult<Bitmap> { it.recycle() }
+        val failure = AtomicInteger(-1)
+        svc.takeScreenshotOfWindow(windowId, callbacks, object : AccessibilityService.TakeScreenshotCallback {
+            override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                val hb = result.hardwareBuffer
+                try {
+                    val hw = Bitmap.wrapHardwareBuffer(hb, result.colorSpace)
+                    try { hw?.copy(Bitmap.Config.ARGB_8888, false)?.let { shot.offer(it) } } finally { hw?.recycle() }
+                } catch (_: Exception) { // no image: reported below as a failed screenshot
+                } finally {
+                    hb.close()
                     latch.countDown()
                 }
-                override fun onFailure(errorCode: Int) { failure[0] = errorCode; latch.countDown() }
-            })
-            if (!latch.await(6, TimeUnit.SECONDS)) return refused("timeout", "Android did not return a screenshot within 6 s.")
-        } finally {
-            executor.shutdown()
+            }
+            override fun onFailure(errorCode: Int) { failure.set(errorCode); latch.countDown() }
+        })
+        val answered = latch.await(6, TimeUnit.SECONDS)
+        val bitmap = shot.take()
+        if (!answered) {
+            bitmap?.recycle()
+            return refused("timeout", "Android did not return a screenshot within 6 s.")
         }
-        val bitmap = shot[0] ?: return refused(WindowCapturePolicy.failure(failure[0]))
+        if (bitmap == null) return refused(WindowCapturePolicy.failure(failure.get()))
         val (after, why) = check(svc, windowId)
-        if (!enabled(svc) || after == null || after.packageName != before.packageName) {
+        val refusal = if (after == null) why ?: WindowCapturePolicy.failure(5) else
+            WindowCapturePolicy.after(enabled(svc), before.packageName, before.displayId, after.packageName, after.displayId)
+        if (refusal != null || after == null) {
             bitmap.recycle()
-            return refused(why ?: WindowCapturePolicy.Refusal("target_changed", "The window or the owner's permission changed during the capture."))
+            return refused(refusal ?: WindowCapturePolicy.failure(5))
         }
         return Result(bitmap, after.packageName, after.displayId, null)
     }

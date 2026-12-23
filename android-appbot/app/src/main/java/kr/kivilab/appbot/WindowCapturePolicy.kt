@@ -68,6 +68,21 @@ internal object WindowCapturePolicy {
         else -> null
     }
 
+    /** May the owner's switch turn on? Asked before the phone's lock screen and again after it. */
+    fun enable(deviceSecure: Boolean, confirmedByLock: Boolean, quiet: Boolean): Refusal? = when {
+        !deviceSecure -> Refusal("no_screen_lock", "화면 잠금(PIN, 패턴, 비밀번호)이 없는 휴대폰에서는 켤 수 없어요.")
+        !quiet -> Refusal("tool_active", "MCP 도구가 방금 실행됐어요. 10초 뒤에 직접 다시 켜 주세요.")
+        !confirmedByLock -> Refusal("not_confirmed", "휴대폰 잠금 확인이 필요해요.")
+        else -> null
+    }
+
+    /** After Android returns the image: still allowed, and still the same window of the same app on the same display? */
+    fun after(enabled: Boolean, packageBefore: String, displayBefore: Int, packageNow: String, displayNow: Int): Refusal? = when {
+        !enabled -> Refusal("owner_window_capture_disabled", "Single-window capture was turned off during the capture.")
+        packageNow != packageBefore || displayNow != displayBefore -> Refusal("target_changed", "The window changed during the capture.")
+        else -> null
+    }
+
     /** AccessibilityService.takeScreenshotOfWindow error codes. */
     fun failure(errorCode: Int): Refusal = when (errorCode) {
         2 -> Refusal("no_screenshot_access", "The accessibility service has no screenshot capability: re-enable the AppBot accessibility service after updating the APK.")
@@ -78,9 +93,21 @@ internal object WindowCapturePolicy {
     }
 }
 
+/** A callback's result and the caller that may have stopped waiting: whatever is not handed over is released. */
+internal class LateResult<T : Any>(private val release: (T) -> Unit) {
+    private var value: T? = null
+    private var closed = false
+
+    @Synchronized fun offer(v: T) { if (closed || value != null) release(v) else value = v }
+
+    /** Hands over what arrived, if anything; anything offered later is released at once. */
+    @Synchronized fun take(): T? { closed = true; return value.also { value = null } }
+}
+
 /**
  * MCP tool calls in flight. MCP gestures and clicks can reach AppBot's own screen, so the opt-in switch turns on only
- * when no call is running and none ended in the last [WindowCapturePolicy.OWNER_QUIET_MS]: a tool cannot grant it.
+ * when no call is running and none ended in the last [WindowCapturePolicy.OWNER_QUIET_MS]. A second check only: the
+ * consent boundary is the phone's own screen lock.
  */
 internal class ToolActivity(private val clock: () -> Long) {
     private var running = 0

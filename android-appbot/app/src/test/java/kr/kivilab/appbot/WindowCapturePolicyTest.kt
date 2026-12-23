@@ -58,6 +58,39 @@ class WindowCapturePolicyTest {
         assertEquals("sensitive_window", code(s = Scan(complete = false, sensitive = false)))
     }
 
+    @Test fun theSwitchNeedsAScreenLockItsConfirmationAndNoRecentTool() {
+        fun code(secure: Boolean = true, confirmed: Boolean = true, quiet: Boolean = true) =
+            WindowCapturePolicy.enable(secure, confirmed, quiet)?.code
+        assertNull(code())
+        assertEquals("no_screen_lock", code(secure = false))
+        assertEquals("no_screen_lock", code(secure = false, confirmed = false, quiet = false))
+        assertEquals("not_confirmed", code(confirmed = false))
+        assertEquals("tool_active", code(quiet = false))
+    }
+
+    @Test fun aRevokedGrantOrAChangedTargetDropsTheImage() {
+        fun code(on: Boolean = true, pkg: String = "a", display: Int = 0) =
+            WindowCapturePolicy.after(on, "a", 0, pkg, display)?.code
+        assertNull(code())
+        assertEquals("owner_window_capture_disabled", code(on = false))
+        assertEquals("target_changed", code(pkg = "b"))
+        assertEquals("target_changed", code(display = 2))
+    }
+
+    @Test fun aResultNobodyWaitsForIsReleased() {
+        val released = mutableListOf<String>()
+        val inTime = LateResult<String> { released += it }
+        inTime.offer("image")
+        assertEquals("image", inTime.take())
+        assertTrue(released.isEmpty())
+        inTime.offer("again")
+        assertEquals(listOf("again"), released)
+        val late = LateResult<String> { released += it }
+        assertNull(late.take())
+        late.offer("late")
+        assertEquals(listOf("again", "late"), released)
+    }
+
     @Test fun androidErrorCodesStayRefusals() {
         assertEquals("secure_window", WindowCapturePolicy.failure(6).code)
         assertEquals("window_not_capturable", WindowCapturePolicy.failure(5).code)
