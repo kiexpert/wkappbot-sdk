@@ -31,6 +31,10 @@ internal class DictationForegroundGate(private val onPhase: (Phase) -> Unit = {}
     fun authorized(token: Token): Boolean = live === token &&
         (phase == Phase.STARTING || phase == Phase.ACTIVE)
 
+    /** Read live capture diagnostics only with the notice shown, a live token and the microphone grant; otherwise null, without reading. */
+    fun <T : Any> captureRead(token: Token?, noticeVisible: Boolean, micGranted: () -> Boolean, read: () -> T?): T? =
+        if (token == null || !noticeVisible || !authorized(token) || !micGranted()) null else read()
+
     fun stop(token: Token, cancel: () -> Unit): Boolean {
         if (!authorized(token)) return false
         phase = Phase.STOPPING
