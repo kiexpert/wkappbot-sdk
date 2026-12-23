@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-git', sha: 'f5cde2d6ef0bfde108d71d14744aee1ca3aca6cd' }
-          - { test: 'wksh-win', sha: 'f5cde2d6ef0bfde108d71d14744aee1ca3aca6cd' }
-          - { test: 'wksh-tools-default', sha: 'f5cde2d6ef0bfde108d71d14744aee1ca3aca6cd' }
-          - { test: 'wksh-files', sha: 'f5cde2d6ef0bfde108d71d14744aee1ca3aca6cd' }
+          - { test: 'wksh-win', sha: '0b1395eec12235efbeb4037f56269bfb3f0ac69a' }
+          - { test: 'wksh-git', sha: '0b1395eec12235efbeb4037f56269bfb3f0ac69a' }
+          - { test: 'wksh-warm', sha: '45aef63935e6d07127081527a8a4323e20333823' }
+          - { test: 'wksh-win', sha: '45aef63935e6d07127081527a8a4323e20333823' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
