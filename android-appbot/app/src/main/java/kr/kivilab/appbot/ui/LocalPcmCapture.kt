@@ -26,6 +26,7 @@ internal class LocalPcmCapture(
     private var lastDevice: Int? = null
     private val monitor = DictationBacklogMonitor(source.capacitySamples)
     val backlogLevel get() = monitor.level
+    val estimatedLostSamples get() = monitor.estimatedLostSamples
     /** Estimate accumulated samples after a synchronous decode without another microphone read. */
     fun refreshBacklogEstimate(): DictationBacklogMonitor.Level = monitor.onRead(0)
 
@@ -73,10 +74,13 @@ internal class LocalPcmCapture(
         if (closed) return
         closed = true
         buffer.fill(0)
+        val current = input?.let(lifecycle::isCurrentInput) == true
+        if (current) owner.revoke()
         try {
-            if (input?.let(lifecycle::isCurrentInput) == true) lifecycle.stop(owner)
-        } finally {
             source.close()
+        } finally {
+            // Physical input release must not wait on an already-admitted archive write.
+            if (current) lifecycle.stop(owner)
         }
     }
 }

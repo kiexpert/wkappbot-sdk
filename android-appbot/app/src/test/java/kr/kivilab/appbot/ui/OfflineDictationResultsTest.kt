@@ -125,7 +125,7 @@ class OfflineDictationResultsTest {
 
     @Test fun forgedHandlesAndMalformedFinalsNeverReachStorage() = with(Fixture()) {
         assertNull(boundary.openRoute(OfflineDictationResults.Session()))
-        assertNull(boundary.beginUtterance(OfflineDictationResults.Route()))
+        assertNull(boundary.beginUtterance(OfflineDictationResults.Route(OfflineDictationResults.Session())))
         assertFalse(boundary.partial(OfflineDictationResults.Utterance(), 0, "아무 내용", true))
         for (bad in listOf("", " \u00A0", "a\u0000b", "a\u001Bb", "\uD800broken", "broken\uDC00", "한".repeat(4001))) {
             assertEquals(REJECTED, boundary.submitFinal(utterance, 0, bad, CONFIRMED_CAPTION))
