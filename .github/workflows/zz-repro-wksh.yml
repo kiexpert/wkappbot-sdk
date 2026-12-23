@@ -40,6 +40,7 @@ jobs:
           Build 'A-release-flags' 55
           Build 'B-release-flags-again' 55
           Build 'D-cure' 55 $cure
+          Build 'D2-cure-again' 55 $cure
           # an "unrelated change": a new core commit that touches no file at all
           git -C core -c user.name=repro -c user.email=repro@example.invalid commit -q --allow-empty -m 'repro: empty commit'
           Build 'C-release-flags-new-commit' 56
@@ -56,14 +57,14 @@ jobs:
               for i in range(n):
                   s = o + 40 * i; rs, ro = struct.unpack_from('<II', d, s + 16); r.append((d[s:s+8].rstrip(b'\0').decode(), ro, rs))
               return r
-          names = ['A-release-flags', 'B-release-flags-again', 'C-release-flags-new-commit', 'D-cure', 'E-cure-new-commit']
+          names = ['A-release-flags', 'B-release-flags-again', 'C-release-flags-new-commit', 'D-cure', 'E-cure-new-commit', 'D2-cure-again']
           for n in names:
               d = load(n); v = set()
               for enc in ('ascii', 'utf-16-le'):
                   t = d.decode(enc, 'ignore') if enc == 'ascii' else d.decode(enc, 'ignore') + d[1:].decode(enc, 'ignore')
                   v.update(re.findall(r'7\.14\.\d+(?:\.0|\+[0-9a-f]{40})', t))
               print(f'{n:28} size={len(d)} sha256={hashlib.sha256(d).hexdigest()} stamps={sorted(v)}')
-          for x, y in [(0, 1), (0, 2), (3, 4)]:
+          for x, y in [(0, 1), (0, 2), (3, 5), (3, 4)]:
               a, b = load(names[x]), load(names[y])
               if a == b: print(f'{names[x]} vs {names[y]}: IDENTICAL'); continue
               if len(a) != len(b): print(f'{names[x]} vs {names[y]}: sizes differ {len(a)} {len(b)}'); print(' a', secs(a)); print(' b', secs(b)); continue
@@ -76,3 +77,8 @@ jobs:
               print(f'{names[x]} vs {names[y]}: {total} differing bytes {dict(c)}')
           '@ | Set-Content compare.py
           python -I compare.py
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with:
+          name: repro-wksh
+          path: res/
+          retention-days: 1
