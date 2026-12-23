@@ -63,6 +63,73 @@ class DictationLiveProgressTest {
         assertNull(now)
     }
 
+    @Test fun leadRingDisplaysOnlyLastHundredMsAfterVadAndKeepsActualAsrLead() {
+        var now: DictationLiveProgress? = null
+        var decoded = 0
+        val r = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = frame[0].toInt() == 1400
+            override fun reset() {}
+        }, decode = { pcm, count ->
+            decoded++
+            // Full existing 200ms pre-roll remains chronological and unmodified.
+            assertEquals((2013..2017).toList() + (80..84).toList(), List(10) { pcm[it * 320].toInt() })
+            assertEquals(20 * 320, count)
+            assertTrue(now!!.shorthand.startsWith("▁▃"))
+            OfflineDictationPipeline.Observation.Endpoint("real synthetic endpoint", OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
+        }, probe = null, retainLeadingAudio = true, onProgress = { now = it })
+        fun feed(value: Int) = r.acceptPcm16(ShortArray(320) { value.toShort() }, 320)
+        for (i in 2001..2017) feed(i)
+        for (i in 80..84) feed(i)
+        assertNull(now)
+        assertEquals(0, decoded)
+        feed(1400)
+        assertEquals("▁▃", now!!.shorthand)
+        repeat(4) { feed(1400) }
+        repeat(32) { feed(0) }
+        assertEquals(1, decoded)
+        assertNull(now)
+    }
+
+    @Test fun partialLeadDisplaysSeparateRealSignalAndResetClearsIt() {
+        var now: DictationLiveProgress? = null
+        val r = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = frame[0].toInt() == 1400
+            override fun reset() {}
+        }, decode = { _, _ -> error("no endpoint here") }, probe = null,
+            retainLeadingAudio = true, onProgress = { now = it })
+        fun feed(value: Int) = r.acceptPcm16(ShortArray(320) { value.toShort() }, 320)
+        feed(80); feed(90)
+        assertNull(now)
+        feed(1400)
+        assertEquals("▁▃", now!!.shorthand)
+        r.reset()
+        assertNull(now)
+        feed(1400)
+        assertEquals("▃", now!!.shorthand)
+        r.reset()
+        repeat(1000) { feed(80) }
+        assertNull(now)
+    }
+
+    @Test fun splitPartialLeadRemainsBoundedByExistingEndpointLimit() {
+        var now: DictationLiveProgress? = null
+        var decoded = 0
+        val r = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = frame[0].toInt() == 1400
+            override fun reset() {}
+        }, decode = { _, count ->
+            decoded++
+            // One partial lead glyph + ceil(899/5) speech glyphs, no new audio cap.
+            assertEquals(181, now!!.shorthand.length)
+            assertEquals(288_000, count)
+            OfflineDictationPipeline.Observation.Discard
+        }, probe = null, retainLeadingAudio = true, onProgress = { now = it })
+        r.acceptPcm16(ShortArray(320) { 80 }, 320)
+        repeat(899) { r.acceptPcm16(voice, 320) }
+        assertEquals(1, decoded)
+        assertNull(now)
+    }
+
     @Test fun discardAndResetClearProgressWithoutCallingDecode() {
         val seen = mutableListOf<DictationLiveProgress?>()
         val r = BoundedOfflineUtterance(Detector(), decode = { _, _ -> error("must not decode") },

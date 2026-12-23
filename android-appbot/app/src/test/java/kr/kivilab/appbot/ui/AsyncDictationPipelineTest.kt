@@ -191,11 +191,11 @@ class AsyncDictationPipelineTest {
         lateinit var graph: OfflineDictationPipeline
         var decodes = 0
         val r = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
-            override fun speech(frame: ShortArray) = frame[0] != 0.toShort()
+            override fun speech(frame: ShortArray) = frame[0].toInt() >= 1400
             override fun reset() {}
         }, decode = { _, _ ->
             decodes++; error("no endpoint in this synthetic test")
-        }, probe = null, onProgress = { next ->
+        }, probe = null, retainLeadingAudio = true, onProgress = { next ->
             cached.set(graph.routeForPresentation()?.let { route -> next?.let { route to it } })
         })
         graph = OfflineDictationPipeline(results, lifecycle, owner, source, allowed::get, r,
@@ -204,8 +204,12 @@ class AsyncDictationPipelineTest {
             source.frames.add(80.toShort())
             until { graph.backlogged }
             graph.advance()
+            check(cached.get() == null) // negative-only retained lead, not displayed
+            source.frames.add(1400.toShort())
+            until { graph.backlogged }
+            graph.advance()
             val first = checkNotNull(cached.get())
-            check(first.second.shorthand == "▁" && first.first.isAuthorized())
+            check(first.second.shorthand == "▁▃" && first.first.isAuthorized())
             source.device.set(null)
             until { !first.first.isAuthorized() }
             check(cached.get()?.takeIf { it.first.isAuthorized() } == null)
