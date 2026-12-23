@@ -14,6 +14,7 @@ jobs:
       matrix:
         include:
           - { test: 'wksh-win', sha: '9e6fdf4a18748baed1852e034e5861e4aa1fa7ce' }
+          - { test: 'wksh-tools-default', sha: '9e6fdf4a18748baed1852e034e5861e4aa1fa7ce' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -38,7 +39,7 @@ jobs:
         env:
           T: ${{ matrix.test }}
         run: |
-          & pwsh -NoProfile -File "head/csharp/tests/$($env:T -replace "-default$","")/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" }) *> t.log
+          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" }) *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
           $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
