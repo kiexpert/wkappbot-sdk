@@ -34,6 +34,13 @@ const rows = cases.map(([name, file, args, opt]) => {
   const rcs = [...new Set([first.rc, ...rest.map((r) => r.rc)])].join("/");
   return { name, first: Math.round(first.ms), median: Math.round((s[9] + s[10]) / 2), worst: Math.round(s[19]), rc: rcs };
 });
+// a hook that returns non-zero may be timing a refusal: say what it printed
+const hook = cases.find((c) => c[0] === "one PreToolUse hook event");
+if (hook) {
+  const r = cp.spawnSync(hook[1], hook[2], Object.assign({ encoding: "utf8", timeout: 120000 }, hook[3]));
+  const text = `${r.stderr || ""}${r.stdout || ""}`.split(home).join("<home>").split(home.replace(/\\/g, "/")).join("<home>");
+  console.log(`hook event rc=${r.status}: ${text.replace(/\s+/g, " ").slice(0, 600)}`);
+}
 if (!entry) rows.push({ name: "one PreToolUse hook event", first: "-", median: "-", worst: "-", rc: "no hook found" });
 rows.push({ name: "install --shell (core dir removed first), seconds", first: installSeconds, median: "-", worst: "-", rc: "-" });
 const all = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : [];
