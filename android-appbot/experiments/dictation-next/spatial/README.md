@@ -2,11 +2,13 @@
 
 No app wiring, Gradle dependency, runtime model, audio, decoded transcript, voiceprint, personal identity or private logs. This directory is offline research evidence, not a release feature. Running the seven entry scripts with no arguments is a no-op; explicit flags below are required. No automatic network access, device access or installation. Existing AppBot defaults and microphone safeguards remain intact.
 
-## Three reviewed experiments
+## Reviewed experiments
 
 * `korean/KNOWLEDGE.md`: exact pinned multilingual Whisper Tiny and public Zeroth-Korean benchmark, fixed synthetic stereo and repeated instrumental. Two-source MER 54/67→14/67; new two-source holdout 55/61→15/61. Four-source weakest source missing; no all-source proof. Synthetic not real-room.
 * `korean/RESIDUAL_KNOWLEDGE.md`: HELD direction-only residual experiment. Exact directions 17/21→20/21, weak-source MER142→141/142; no reliable restoration, not defaults. Technical gate: no speaker row/extra decoder jobs from phase peaks alone.
 * `ami/KNOWLEDGE.md`: actual synchronized public AMI ES2008a array channels, 48s calibration + 120s heldout, 12 bounded HTTP byte ranges verified. Three rows collide at same +.25 sample lag; guard abstains. Activity proxy, not diarization error rate or ASR. HOLD spatial-only row labels.
+
+* `enrollment/README.md`: dual-window voiced enrollment, 9 genuine host native Small decodes on fresh Korean speech with synthetic stereo and public bus noise, raw edits111/130→54/130. Moving superiority not established; alternate only, no automatic switching. Standalone 6 synthetic gate tests require no downloads.
 
 ## Reproduction
 
