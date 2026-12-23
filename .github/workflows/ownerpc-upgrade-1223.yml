@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: '3613b8b510055539869ec74ce95d4370d375c8f1'
+          ref: '28d5176a3db3e0a63b7af0ac458d3bb7b2a92c3f'
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           persist-credentials: false
           path: kih
@@ -50,7 +50,7 @@ jobs:
           export PATH="$(cygpath -u "$P"):$PATH"
           printf '%s' '{"model":"mine","env":{"MINE":"1"},"permissions":{"allow":["Bash(my-own:*)"]},"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"echo my-own-prompt"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo my-own-pre"}]}]}}' > "$H/.claude/settings.json"
           bad=0
-          t() { local s=$SECONDS; "${@:2}" > "$RUNNER_TEMP/step.log" 2>&1; local rc=$?; echo "TIME $1 $((SECONDS-s)) s rc=$rc"; tail -n "${TAILN:-14}" "$RUNNER_TEMP/step.log" | cut -c1-260 | sed 's/^/LOG  /'; return $rc; }
+          t() { local s=$SECONDS; "${@:2}" > "$RUNNER_TEMP/step.log" 2>&1; local rc=$?; echo "TIME $1 $((SECONDS-s)) s rc=$rc"; tail -n "${TAILN:-14}" "$RUNNER_TEMP/step.log" | cut -c1-260 | sed 's/^/LOG  /'; grep -iE "harness|hooks?[: ]|shell|NOT UPDATED|settings.json|ready|eye" "$RUNNER_TEMP/step.log" | cut -c1-240 | head -n 40 | sed 's/^/STEP /'; return $rc; }
           if [ '${{ matrix.from }}' != none ]; then
             TAILN=3 t "old npm i -g" npm i -g "wkappbot-code@${{ matrix.from }}"
             TAILN=6 t "old install" wkappbot-code install
@@ -81,7 +81,7 @@ jobs:
             ok("hook "+x.e+" runs",!r.error&&r.status===0,"rc="+r.status+" "+(Date.now()-t)+" ms "+(r.error?r.error.code:"")+" "+(r.stderr||"").split("\n")[0]);}
           // the shell Claude Code will use
           const sh=(s.env||{}).CLAUDE_CODE_GIT_BASH_PATH;console.log("CASE shell "+sh);
-          ok("the shell switch points at wksh.exe",/wksh\.exe$/i.test(sh||"")&&fs.existsSync(sh));
+          ok("the shell switch points at wksh/bash.exe",/wksh[^a-z]bash[.]exe$/i.test(sh||"")&&fs.existsSync(sh));
           if(sh&&fs.existsSync(sh)){const run=(n,cmd,want)=>{const t=Date.now();const r=cp.spawnSync(sh,["-c",cmd],{encoding:"utf8",timeout:60000,windowsHide:true});const o=(r.stdout||"").replace(/\r/g,"").trim();ok("shell "+n,want(o,r),"rc="+r.status+" "+(Date.now()-t)+" ms out="+o.slice(0,120)+" err="+(r.stderr||"").slice(0,100));};
             run("korean and quotes","echo '홍 길동' \"a  b\"",(o)=>o==="홍 길동 a  b");
             run("pipe","printf 'a\\nb\\n' | wc -l",(o)=>o==="2");
