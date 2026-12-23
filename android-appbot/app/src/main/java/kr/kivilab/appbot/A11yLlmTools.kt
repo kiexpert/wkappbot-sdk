@@ -41,18 +41,18 @@ object A11yLlmTools {
 
     private fun target() = JSONObject()
         .put("package", s("Package of the window to use; default: the topmost application window that is not AppBot's own"))
-        .put("windowId", i("Exact accessibility window id (from a snapshot); wins over package"))
+        .put("windowId", i("Exact accessibility window id (from a snapshot); with package, both must name the same window or the call is refused (window_package_mismatch)"))
         .put("displayId", i("Display to look on (0 = phone screen, others = DeX/external); with package, the window of that package on that display"))
 
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
         Triple("a11y_snapshot", "Read one window as a compact tree: one line per labelled or actionable node, \"<ref> <Class> \\\"text\\\" desc=... id=... flags [l,t,r,b]\". Refs address nodes in a11y_click / a11y_type / a11y_tap / a11y_scroll. Flags: c click, L longclick, e editable, s scrollable, chk=1/0, sel, foc, dis, pw (password text is never returned).",
             target().put("compact", b("default true; false = nested JSON with refs and non-default state fields only"))
                 .put("maxNodes", i("default 400, max 1500"))),
-        Triple("a11y_tap", "Tap with a real gesture at the centre of a node (ref) or at x,y screen pixels. Returns the settled screen change.",
+        Triple("a11y_tap", "Tap with a real gesture at the centre of a node (ref) or at x,y screen pixels. With windowId or package, the gesture is sent only while that window is on top at the point (else window_covered). Returns the settled screen change.",
             target().put("ref", s("Node ref from a snapshot")).put("x", i("Screen x")).put("y", i("Screen y"))),
-        Triple("a11y_long_press", "Long press a node (ref) or x,y. Returns the settled screen change.",
+        Triple("a11y_long_press", "Long press a node (ref) or x,y. With windowId or package, the gesture is sent only while that window is on top at the point (else window_covered). Returns the settled screen change.",
             target().put("ref", s("Node ref from a snapshot")).put("x", i("Screen x")).put("y", i("Screen y"))),
-        Triple("a11y_swipe", "Swipe with a real gesture: x1,y1 to x2,y2, or direction (up|down|left|right = the way the finger moves) inside a node (ref) or the whole screen. Returns the settled screen change.",
+        Triple("a11y_swipe", "Swipe with a real gesture: x1,y1 to x2,y2, or direction (up|down|left|right = the way the finger moves) inside a node (ref) or the whole screen. With windowId or package, the gesture is sent only while that window is on top at the start point (else window_covered). Returns the settled screen change.",
             target().put("x1", i("Start x")).put("y1", i("Start y")).put("x2", i("End x")).put("y2", i("End y"))
                 .put("direction", s("up|down|left|right")).put("ref", s("Node to swipe inside"))
                 .put("durationMs", i("50..3000, default 300"))),
@@ -141,11 +141,15 @@ object A11yLlmTools {
     /**
      * The window to act on: exact id, else package (on [displayId] when given), else the topmost application window
      * that is not AppBot's own, on [displayId] when given or on any display. Never just the focused window, so an
-     * unfocused DeX / split / freeform window is reachable.
+     * unfocused DeX / split / freeform window is reachable. An id whose window belongs to another package than
+     * [pkg] resolves to nothing.
      */
     internal fun resolveRoot(svc: AppBotA11yService, pkg: String?, windowId: Int?, displayId: Int? = null): AccessibilityNodeInfo? {
         if (windowId != null) {
-            for (w in svc.allWindows()) if (w.id == windowId) return if (displayId == null || svc.displayOf(w) == displayId) w.root else null
+            for (w in svc.allWindows()) if (w.id == windowId) {
+                if (displayId != null && svc.displayOf(w) != displayId) return null
+                return w.root?.takeUnless { TapTarget.packagesDisagree(pkg, it.packageName?.toString()) }
+            }
             return null
         }
         val pool = if (displayId != null) svc.windowsOfDisplay(displayId) else svc.allWindows()
@@ -325,21 +329,39 @@ object A11yLlmTools {
     private fun gesturesDisabledError() = err("gestures_disabled",
         "Coordinate gestures are switched off in this build (canPerformGestures=false). Use a11y_click with a ref, or a11y_scroll.")
 
-    private fun runGesture(svc: AccessibilityService, path: Path, durationMs: Long): Boolean {
+    private fun runGesture(svc: AccessibilityService, path: Path, durationMs: Long, displayId: Int = 0): Boolean {
         val done = AtomicBoolean(false)
         val latch = CountDownLatch(1)
         val cb = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) { done.set(true); latch.countDown() }
             override fun onCancelled(gestureDescription: GestureDescription?) { latch.countDown() }
         }
-        val g = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build()
+        val builder = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+        if (displayId != 0 && Build.VERSION.SDK_INT >= 30) builder.setDisplayId(displayId)
+        val g = builder.build()
         if (!svc.dispatchGesture(g, cb, null)) return false
         latch.await(durationMs + 2000, TimeUnit.MILLISECONDS)
         return done.get()
     }
 
-    private fun tapAt(svc: AccessibilityService, x: Float, y: Float, durationMs: Long = 50): Boolean =
-        runGesture(svc, Path().apply { moveTo(x, y) }, durationMs)
+    private fun tapAt(svc: AccessibilityService, x: Float, y: Float, displayId: Int = 0): Boolean =
+        runGesture(svc, Path().apply { moveTo(x, y) }, 50, displayId)
+
+    /**
+     * For a call that named a window or package: the display to send the gesture at (x,y) to, or null when
+     * [root]'s window is not the one on top there or that cannot be determined (see [TapTarget]).
+     */
+    private fun gestureDisplay(svc: AppBotA11yService, root: AccessibilityNodeInfo, pkg: String?, x: Int, y: Int): Int? {
+        val target = svc.allWindows().firstOrNull { it.id == root.windowId } ?: return null
+        val display = svc.displayOf(target)
+        val windows = svc.windowsOfDisplay(display).map { w ->
+            val r = Rect().also { w.getBoundsInScreen(it) }
+            TapWindow(w.id, w.layer, r.left, r.top, r.right, r.bottom)
+        }
+        return if (TapTarget.allows(windows, x, y, root.windowId, pkg, root.packageName?.toString())) display else null
+    }
+
+    private fun coveredError() = err(TapTarget.COVERED, TapTarget.COVERED_MESSAGE)
 
     private fun inDisplay(svc: AccessibilityService, x: Int, y: Int): Boolean {
         val m = svc.resources.displayMetrics
@@ -349,8 +371,10 @@ object A11yLlmTools {
     /**
      * The one click ladder (the same rungs clickSkipAd uses): the node, its clickable ancestor, the smallest clickable
      * container holding the node's centre, then a real tap at the centre. Returns the rung that worked, or null.
+     * With [targeted] (the caller named a window or package) the real tap is sent only into [root]'s own window;
+     * otherwise [TapTarget.COVERED] is returned and nothing is tapped.
      */
-    private fun press(svc: AppBotA11yService, root: AccessibilityNodeInfo, hit: AccessibilityNodeInfo): String? {
+    private fun press(svc: AppBotA11yService, root: AccessibilityNodeInfo, hit: AccessibilityNodeInfo, targeted: Boolean, pkg: String?): String? {
         if (hit.isClickable && hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "node"
         var p = hit.parent
         var hops = 0
@@ -372,7 +396,9 @@ object A11yLlmTools {
             true
         }
         if (best[0]?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true) return "bounds"
-        return if (inDisplay(svc, cx, cy) && tapAt(svc, cx.toFloat(), cy.toFloat())) "gesture" else null
+        if (!inDisplay(svc, cx, cy)) return null
+        val display = if (targeted) gestureDisplay(svc, root, pkg, cx, cy) ?: return TapTarget.COVERED else 0
+        return if (tapAt(svc, cx.toFloat(), cy.toFloat(), display)) "gesture" else null
     }
 
     // ---- action result: settle, then what changed --------------------------------------------------------------------
@@ -469,7 +495,9 @@ object A11yLlmTools {
                 ?: return err("no_match", "No visible node matches \"$q\"" + (if (nth > 0) " at nth=$nth (${list.size} matches)" else "") + ".")
         }
         val was = before(root)
-        val how = press(svc, root, hit) ?: return err("click_failed", "The node, its ancestors, its clickable container and a tap at its centre all failed.")
+        val how = press(svc, root, hit, pkg != null || win != null, pkg)
+            ?: return err("click_failed", "The node, its ancestors, its clickable container and a tap at its centre all failed.")
+        if (how == TapTarget.COVERED) return coveredError()
         return after(svc, pkg, win, disp, was, how)
     }
 
@@ -478,8 +506,10 @@ object A11yLlmTools {
         val ref = argStr(a, "ref")
         val x: Int; val y: Int
         var node: AccessibilityNodeInfo? = null
+        var nodeRoot: AccessibilityNodeInfo? = null
         if (ref != null) {
-            val (_, n) = refNode(svc, a, ref) ?: return staleRef(ref)
+            val (nr, n) = refNode(svc, a, ref) ?: return staleRef(ref)
+            nodeRoot = nr
             val r = boundsOf(n)
             if (r.isEmpty) return err("no_bounds", "That node has no on-screen bounds.")
             node = n; x = r.centerX(); y = r.centerY()
@@ -488,11 +518,18 @@ object A11yLlmTools {
             y = argInt(a, "y") ?: return err("invalid_arguments", "Give ref, or x and y.")
         }
         if (!inDisplay(svc, x, y)) return err("out_of_display", "($x,$y) is outside the display.")
-        val was = before(resolveRoot(svc, pkg, win, disp))
+        val root = nodeRoot ?: resolveRoot(svc, pkg, win, disp)
+        val was = before(root)
         val how: String = if (long && node != null && node.isLongClickable && node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) "node"
         else {
             if (!gesturesEnabled(svc)) return gesturesDisabledError()
-            val ok = if (long) runGesture(svc, Path().apply { moveTo(x.toFloat(), y.toFloat()) }, 700) else tapAt(svc, x.toFloat(), y.toFloat())
+            var display = 0
+            if (pkg != null || win != null) {
+                if (root == null) return err("no_window", "No readable window for that package or windowId.")
+                display = gestureDisplay(svc, root, pkg, x, y) ?: return coveredError()
+            }
+            val ok = if (long) runGesture(svc, Path().apply { moveTo(x.toFloat(), y.toFloat()) }, 700, display)
+                else tapAt(svc, x.toFloat(), y.toFloat(), display)
             if (!ok) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
             "gesture"
         }
@@ -505,10 +542,12 @@ object A11yLlmTools {
         val m = svc.resources.displayMetrics
         var x1 = argInt(a, "x1"); var y1 = argInt(a, "y1"); var x2 = argInt(a, "x2"); var y2 = argInt(a, "y2")
         val dir = argStr(a, "direction")?.lowercase()
+        var boxRoot: AccessibilityNodeInfo? = null
         if (dir != null) {
             val ref = argStr(a, "ref")
             val box: Rect = if (ref != null) {
-                val (_, n) = refNode(svc, a, ref) ?: return staleRef(ref)
+                val (nr, n) = refNode(svc, a, ref) ?: return staleRef(ref)
+                boxRoot = nr
                 boundsOf(n)
             } else Rect(0, 0, m.widthPixels, m.heightPixels)
             if (box.isEmpty) return err("no_bounds", "Nothing to swipe inside.")
@@ -524,10 +563,17 @@ object A11yLlmTools {
         }
         if (x1 == null || y1 == null || x2 == null || y2 == null) return err("invalid_arguments", "Give x1,y1,x2,y2 or a direction.")
         if (!inDisplay(svc, x1, y1) || !inDisplay(svc, x2, y2)) return err("out_of_display", "The swipe leaves the display.")
-        val was = before(resolveRoot(svc, pkg, win, disp))
+        val root = boxRoot ?: resolveRoot(svc, pkg, win, disp)
+        val was = before(root)
         val path = Path().apply { moveTo(x1.toFloat(), y1.toFloat()); lineTo(x2.toFloat(), y2.toFloat()) }
         if (!gesturesEnabled(svc)) return gesturesDisabledError()
-        if (!runGesture(svc, path, dur)) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
+        var display = 0
+        // Android delivers a whole stroke to the window under its first point, so that point decides.
+        if (pkg != null || win != null) {
+            if (root == null) return err("no_window", "No readable window for that package or windowId.")
+            display = gestureDisplay(svc, root, pkg, x1, y1) ?: return coveredError()
+        }
+        if (!runGesture(svc, path, dur, display)) return err("gesture_failed", "The gesture was not performed (is canPerformGestures granted? re-enable the accessibility service after an update).")
         return after(svc, pkg, win, disp, was, "gesture")
     }
 
@@ -900,6 +946,12 @@ object A11yLlmTools {
         if (!handled) return null
         val svc = needService() ?: return err("accessibility_unavailable", "The AppBot accessibility service is not running.").toString()
         return try {
+            val askedPkg = argStr(a, "package")
+            val askedWin = argInt(a, "windowId")
+            if (askedPkg != null && askedWin != null) {
+                val actual = svc.allWindows().firstOrNull { it.id == askedWin }?.root?.packageName?.toString()
+                if (TapTarget.packagesDisagree(askedPkg, actual)) return err(TapTarget.MISMATCH, TapTarget.MISMATCH_MESSAGE).toString()
+            }
             when (name) {
                 "a11y_snapshot" -> snapshot(svc, a, true)
                 "a11y_inspect" -> A11yInspect.run(svc, a)
