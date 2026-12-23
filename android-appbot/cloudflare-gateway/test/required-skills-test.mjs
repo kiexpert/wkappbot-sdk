@@ -68,6 +68,18 @@ await test("skill read answered by the gateway sends the phone a read receipt fo
   const list = await requiredList(env);
   assert.deepEqual(sent[0], { type: "gate_receipt", session: SESSION, owner: OWNER, kind: "read", skill: "on-load", hash: list.skills[0].hash, list_version: list.version });
 });
+await test("a host conversation id reaches the phone only as a digest, on read and search receipts; unusable ids add nothing", async () => {
+  resetRequiredCache(); sent.length = 0;
+  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("conversation-fixture")))].map(b => b.toString(16).padStart(2, "0")).join("");
+  await mcp(cli("skill read on-load", { "openai/session": "conversation-fixture" }));
+  await mcp(cli("skill search on load briefing", { "openai/session": "conversation-fixture" }));
+  assert.deepEqual(sent.map(f => [f.kind, f.conversation, f.owner]), [["read", digest, OWNER], ["search", digest, OWNER]]);
+  assert.ok(!JSON.stringify(sent).includes("conversation-fixture"));
+  sent.length = 0;
+  for (const value of ["has space", "x".repeat(257), 7, ""]) await mcp(cli("skill search on load briefing", { "openai/session": value }));
+  assert.equal(sent.length, 4);
+  assert.ok(sent.every(f => !("conversation" in f)));
+});
 await test("skill search sends a search receipt with the word count; --flags do not count", async () => {
   sent.length = 0;
   await mcp(cli("skill search on load briefing --json"));

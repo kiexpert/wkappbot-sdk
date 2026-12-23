@@ -22,6 +22,14 @@ export async function receiptCallerKey(auth) {
   return token ? (await sha256Hex("appbot-owner|" + token)).slice(0, 16) : null;
 }
 
+// The host's conversation id (ChatGPT sends it in params._meta) as a digest, so the phone can count a read for the next call when the host opens a
+// new MCP session per call. It is a caller-supplied hint: the phone only uses it together with the verified owner and a live session.
+export async function conversationTag(body) {
+  let value;
+  try { value = JSON.parse(body)?.params?._meta?.["openai/session"]; } catch {}
+  return typeof value === "string" && /^[!-~]{1,256}$/.test(value) ? sha256Hex(value) : null;
+}
+
 // {version, skills:[{id, hash}]}; hash = sha256 of the skill JSON as the gateway serves it, version = first 12 hex of sha256 over "id:hash" lines.
 export async function requiredList(env, now = Date.now()) {
   if (cache.list && now - cache.at < TTL_MS) return cache.list;

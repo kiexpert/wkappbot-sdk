@@ -25,8 +25,8 @@ object McpGateStage {
      * [onRefusal] runs once per refused call (the caller counts it against the live session).
      */
     fun before(gate: McpActionGate, session: String?, name: String, args: JSONObject, bypassed: Boolean, debuggable: Boolean,
-               onRefusal: (JSONObject) -> Unit = {}): Outcome {
-        val decision = if (bypassed && debuggable && !gate.listRequired) McpActionGate.Decision.Allow else gate.check(session, name, args)
+               conversation: String? = null, onRefusal: (JSONObject) -> Unit = {}): Outcome {
+        val decision = if (bypassed && debuggable && !gate.listRequired) McpActionGate.Decision.Allow else gate.check(session, name, args, conversation)
         if (decision is McpActionGate.Decision.Refuse) {
             val refused = gate.refusalResult(decision)
             onRefusal(refused)

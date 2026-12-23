@@ -13,6 +13,9 @@ import java.util.concurrent.ConcurrentHashMap
  *  2. INTENT LOCK: an ACTION call is refused until the session ran a `wkappbot_cli skill search` with
  *     3+ words. The lock re-arms after [INTENT_IDLE_MS] without a skill search.
  *  3. A call with no verified session id is locked for action tools (it can never earn a skill search).
+ *  4. HOST CONVERSATION: some hosts open a new MCP session for every call. A read or search made in a verified session is therefore also kept, for
+ *     [CONVERSATION_TTL_MS], under the caller's owner key plus the host's conversation id ([GateReceipts.conversationKey]) and counts for another
+ *     VERIFIED session of that same pair. It proves reading and stating intent only: never a login, a consent or any other permission.
  * Pure Kotlin (no Android types) so it is unit-tested on the JVM.
  */
 class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
@@ -23,6 +26,11 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         /** Reads that arrived while no list was held (id -> hash, version as the receipt gave them): kept, and counted once the list arrives. */
         val pending = ConcurrentHashMap<String, Pair<String?, String?>>()
     }
+
+    /** What one (owner, host conversation) read and searched; [atMs] is never refreshed by use, so each proof ends on its own. */
+    private class Proof(val hash: String?, val version: String?, val atMs: Long)
+    private class Conversation { val reads = ConcurrentHashMap<String, Proof>(); @Volatile var searchAtMs: Long? = null; @Volatile var touchedAtMs: Long = 0 }
+    private val conversations = ConcurrentHashMap<String, Conversation>()
 
     /** The gateway-owned list of skills a session must have read, or null while none was received. */
     @Volatile private var required: RequiredSkills? = null
@@ -40,18 +48,39 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
      * A required skill was read in [session]: through the phone's own wkappbot_cli (no [hash]/[version]: the phone served it) or through the gateway
      * (a receipt with the list version and the content hash it served). Counts only for the current list version and, when given, the list's own hash.
      */
-    fun recordRead(session: String, id: String, hash: String?, version: String?): Boolean {
+    fun recordRead(session: String, id: String, hash: String?, version: String?, conversation: String? = null): Boolean {
         val r = required
         if (r == null) { // no list yet: keep what arrived, it counts the moment the list does
             if (!id.matches(SKILL_ID)) return false
             state(session).pending[id] = hash to version
+            conversation?.let { conversation(it).reads[id] = Proof(hash, version, clock()) }
             return true
         }
         val want = r.skills[id] ?: return false
         if (!version.isNullOrEmpty() && version != r.version) return false
         if (!hash.isNullOrEmpty() && hash != want) return false
         state(session).read[id] = r.version
+        conversation?.let { conversation(it).reads[id] = Proof(want, r.version, clock()) }
         return true
+    }
+
+    private fun conversationRead(key: String?, id: String, r: RequiredSkills): Boolean {
+        val p = key?.let { conversations[it]?.reads?.get(id) } ?: return false
+        return clock() - p.atMs < CONVERSATION_TTL_MS && (p.version.isNullOrEmpty() || p.version == r.version) &&
+            (p.hash.isNullOrEmpty() || p.hash == r.skills[id])
+    }
+
+    private fun conversationSearchAt(key: String?): Long? =
+        key?.let { conversations[it]?.searchAtMs }?.takeIf { clock() - it < CONVERSATION_TTL_MS }
+
+    private fun conversation(key: String): Conversation {
+        val now = clock()
+        if (conversations.size >= MAX_CONVERSATIONS && !conversations.containsKey(key)) {
+            conversations.entries.removeIf { now - it.value.touchedAtMs >= CONVERSATION_TTL_MS }
+            while (conversations.size >= MAX_CONVERSATIONS)
+                conversations.remove(conversations.entries.minByOrNull { it.value.touchedAtMs }?.key ?: break)
+        }
+        return conversations.getOrPut(key) { Conversation() }.also { it.touchedAtMs = now }
     }
 
     /** Why [recordRead] refused this read, as a fixed category word (only meaningful after it returned false). */
@@ -63,9 +92,10 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     }
 
     /** A skill search of [words] words answered by the gateway counts as the intent statement, as when the phone answers it. */
-    fun recordSearch(session: String, words: Int): Boolean {
+    fun recordSearch(session: String, words: Int, conversation: String? = null): Boolean {
         if (words < MIN_SEARCH_WORDS) return false
         state(session).lastSkillSearchAtMs = clock()
+        conversation?.let { conversation(it).searchAtMs = clock() }
         return true
     }
 
@@ -85,7 +115,7 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
     }
 
     /** Decide one tools/call. [args] are the raw tool arguments (wkappbot_cli: `args` string or argv array). */
-    fun check(session: String?, tool: String, args: JSONObject): Decision {
+    fun check(session: String?, tool: String, args: JSONObject, conversation: String? = null): Decision {
         val argv = if (tool == "wkappbot_cli") argvOf(args.opt("args")) else emptyList()
         val skillSearchWords = skillSearchWords(argv)
         if (skillSearchWords != null) {
@@ -104,14 +134,14 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         if (r != null) {
             val st = state(session)
             settle(st, r)
-            val missing = r.skills.keys.filter { st.read[it] != r.version }
+            val missing = r.skills.keys.filter { st.read[it] != r.version && !conversationRead(conversation, it, r) }
             if (missing.isNotEmpty()) return refuse(session, "skills", skillsText(r.version, missing))
         }
         // A verified complete on-load read is the release startup proof. If a
         // future list omits it, keep the legacy first-action briefing as well.
         if (listRequired && r?.skills?.containsKey("on-load") != true && markOnloadServed(session))
             return refuse(session, "on-load", "$BRIEFING\n\n$REMEDY_ONLOAD")
-        val last = state(session).lastSkillSearchAtMs
+        val last = listOfNotNull(state(session).lastSkillSearchAtMs, conversationSearchAt(conversation)).maxOrNull()
         if (last == null || clock() - last >= INTENT_IDLE_MS) return refuse(session, "intent", INTENT_TEXT)
         return Decision.Allow
     }
@@ -158,6 +188,9 @@ class McpActionGate(private val clock: () -> Long = System::currentTimeMillis) {
         const val INTENT_IDLE_MS = 30L * 60_000
         const val MIN_SEARCH_WORDS = 3
         private const val MAX_SESSIONS = 1024
+        /** How long a read or search stays usable from another session of the same owner and host conversation. */
+        const val CONVERSATION_TTL_MS = 30L * 60_000
+        private const val MAX_CONVERSATIONS = 256
         private val SKILL_ID = Regex("[A-Za-z0-9._-]{1,120}")
 
         val READ_ONLY_TOOLS = setOf(

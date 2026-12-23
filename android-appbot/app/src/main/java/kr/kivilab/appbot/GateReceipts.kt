@@ -14,6 +14,14 @@ object GateReceipts {
     private val SKILL = Regex("[A-Za-z0-9._-]{1,120}")
     private val HASH = Regex("[a-f0-9]{64}")
     private val OWNER = Regex("[a-f0-9]{16}")
+    private val CONVERSATION_ID = Regex("[!-~]{1,256}")
+
+    /** The digest of a host's conversation id (`params._meta["openai/session"]`), or null for anything that is not a usable id. */
+    fun conversationTag(raw: Any?): String? = (raw as? String)?.takeIf { CONVERSATION_ID.matches(it) }?.let(SessionLog::sha)
+
+    /** The gate's key for one conversation OF ONE OWNER: the id is a caller-supplied hint, so it is never used without the verified owner key. */
+    fun conversationKey(owner: String, tag: String?): String? =
+        if (tag != null && OWNER.matches(owner) && HASH.matches(tag)) "$owner:$tag" else null
 
     /** Accept delivery only for the authenticated owner of this live server-issued session. */
     fun ownsSession(ids: McpSessionIds, frame: JSONObject): Boolean = sessionRejection(ids, frame) == null
@@ -62,15 +70,17 @@ object GateReceipts {
         if (frame.optString("type") != "gate_receipt") return false
         val session = frame.optString("session")
         if (!McpSessionIds.isIssuedIdShape(session)) return false
+        // The bridge has already matched the owner to this session (sessionRejection) before the frame is applied.
+        val conversation = conversationKey(frame.optString("owner"), frame.optString("conversation"))
         return when (frame.optString("kind")) {
             "read" -> {
                 val skill = frame.optString("skill")
                 val hash = frame.optString("hash")
                 val version = frame.optString("list_version")
                 SKILL.matches(skill) && HASH.matches(hash) && version.isNotBlank() &&
-                    gate.recordRead(session, skill, hash, version)
+                    gate.recordRead(session, skill, hash, version, conversation)
             }
-            "search" -> { val words = frame.optInt("words", -1); words in 0..64 && gate.recordSearch(session, words) }
+            "search" -> { val words = frame.optInt("words", -1); words in 0..64 && gate.recordSearch(session, words, conversation) }
             else -> false
         }
     }

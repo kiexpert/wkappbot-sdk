@@ -2,7 +2,7 @@
 import { BASE, BRIDGE_METHODS, MAX_BODY, deviceAuthorized, enc, getDeviceStub, hexDigest, noStore, otherDeviceStub, phoneAcceptsBearer, relayStore, vaultEnvironment } from "./gateway-shared.js";
 import { loadVault, saveVault } from "./auth-vault.js";
 import { interceptMcpSkill, skillReceiptTarget } from "./skills.js";
-import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS, DEAD_SESSION_REASONS, RECEIPT_REASONS } from "./required-skills.js";
+import { receiptFrame, receiptCallerKey, conversationTag, REQUIRED_SKILL_IDS, DEAD_SESSION_REASONS, RECEIPT_REASONS } from "./required-skills.js";
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
 
@@ -186,8 +186,9 @@ export async function bridgeRequest(request, env, url) {
             const frame = await receiptFrame(env, session, target, servedSkill);
             const owner = frame ? await receiptCallerKey(auth) : null;
             if (frame && owner) {
+              const conversation = await conversationTag(body);
               const delivered = await stub.fetch("https://device.internal/receipt", {
-                method: "POST", body: JSON.stringify({ ...frame, owner }),
+                method: "POST", body: JSON.stringify({ ...frame, owner, ...(conversation ? { conversation } : {}) }),
               }).then(r => r.json()).catch(() => null);
               const allowed = ["recorded", "pending_catalog", "phone_rejected", "phone_offline", "phone_busy", "ack_timeout"];
               status = allowed.includes(delivered?.status) ? delivered.status : "receipt_unconfirmed";
@@ -222,7 +223,7 @@ export async function bridgeRequest(request, env, url) {
               // Explicit success is necessary: a plain body was previously
               // indistinguishable from a cached or separately served skill.
               answered.result.content[0].text = "[on-load read confirmed] trace=" + trace +
-                " (diagnostic only; same MCP session required). " +
+                " (diagnostic only). " +
                 await hostedTrace(body, auth, env, request) + "\n\n" + answered.result.content[0].text;
             } else if (detail[status]) {
               // Some clients expose only the first text block or truncate at a byte budget.
