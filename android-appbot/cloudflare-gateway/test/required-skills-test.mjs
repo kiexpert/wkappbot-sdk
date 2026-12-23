@@ -495,3 +495,6 @@ await test("hosted MCP client must retain the exact initialize session across sk
 });
 console.log("GATEWAY REQUIRED RESULT " + ok + "/" + total);
 assert.equal(ok, total);
+
+// Explicit read-only continuation is part of the existing mandatory gateway CI.
+await import("./explicit-continuation-test.mjs");
