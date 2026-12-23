@@ -13,7 +13,7 @@ on:
     inputs:
       core_ref:
         description: 'WKAppBot ref (sha, branch) to prove'
-        default: '0527221576d233289613fa617e24d9afce44720d'
+        default: 'c8341e9201f39a5690a46aafd1aae20607c34f85'
   schedule:
     - cron: '*/15 * * * *'
 
@@ -44,7 +44,7 @@ jobs:
             case "$INPUT_REF" in (*[!0-9A-Za-z._/-]*|"") echo "bad core_ref"; exit 1;; esac
             sha=$(gh api "repos/$core/commits/$INPUT_REF" --jq .sha 2>/dev/null || true)
           elif [ "$EVENT" = "push" ]; then
-            sha=0527221576d233289613fa617e24d9afce44720d
+            sha=c8341e9201f39a5690a46aafd1aae20607c34f85
           else
             # poll: open PRs whose head lives in the core repo itself (never a fork), first one with no sdk-relay status
             for s in $(gh api "repos/$core/pulls?state=open&per_page=100" --jq '.[] | select(.head.repo.full_name == "'"$core"'") | .head.sha' 2>/dev/null || true); do
@@ -108,6 +108,23 @@ jobs:
         with: { path: sdk, persist-credentials: false }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
+      - name: Typing lag, main vs picked (keys injected while the installing thread is busy; runs only when the ref has the test)
+        if: ${{ !cancelled() && hashFiles('head/csharp/tests/WKAppBot.HookLatency/*.csproj') != '' }}
+        shell: pwsh
+        run: |
+          # the same test compiles each tree's own hook sources; main gets a copy when it does not have the test yet
+          if (-not (Test-Path base/csharp/tests/WKAppBot.HookLatency)) {
+            New-Item -ItemType Directory -Force base/csharp/tests | Out-Null
+            Copy-Item -Recurse head/csharp/tests/WKAppBot.HookLatency base/csharp/tests/
+          }
+          $rcs = @{}
+          foreach ($t in 'base', 'head') {
+            $o = & dotnet run --project "$t/csharp/tests/WKAppBot.HookLatency" -c Release 2>&1
+            $rcs[$t] = $LASTEXITCODE
+            $o | Where-Object { "$_" -match '^(PASS|FAIL|SKIP|delay ms)' } | ForEach-Object { Write-Host "TYPING ${t}: $_" }
+            Write-Host "TYPING ${t}: exit $($rcs[$t])"
+          }
+          if ($rcs['head'] -ne 0) { exit 1 }
       - name: Build main and the picked core (single-file publish; output to files, one line each)
         shell: pwsh
         run: |
