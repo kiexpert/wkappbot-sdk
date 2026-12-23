@@ -226,7 +226,7 @@ static int commit_selected(git_repository *repo, const git_reference *head, cons
     git_signature *author = NULL;
     char *data = NULL;
     git_oid tree_id, commit_id;
-    if (!path_ok(file) || !message || !*message || strlen(message) > 240 || strpbrk(message, "\r\n")) return WK_GIT_BAD_INPUT;
+    if (!path_ok(file) || !message || !*message || strlen(message) > WK_LIMIT) return WK_GIT_BAD_INPUT;
     const git_oid *oid = git_reference_target(head);
     if (!oid || git_commit_lookup(&parent, repo, oid) || git_commit_tree(&old_tree, parent) ||
         git_index_new(&index) || git_index_read_tree(index, old_tree)) goto end;
