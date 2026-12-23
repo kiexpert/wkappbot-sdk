@@ -51,7 +51,7 @@ jobs:
             Copy-Item out "neg-$label" -Recurse
             $o = pwsh -NoProfile -File .github/scripts/sign-windows.ps1 -Dir "neg-$label" @extra 2>&1 | Out-String; $rc = $LASTEXITCODE
             foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
-            Write-Host "---- $label rc=$rc"; Write-Host (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 8) -join "`n")
+            Write-Host "---- $label rc=$rc"; Write-Host (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 8) -join "`n")
             if (($rc -ne 0) -ne $mustFail) { throw "case $label rc=$rc, mustFail=$mustFail" }
           }
           Expect 'no-provider' $false @{ WINDOWS_SIGN_PROVIDER = '' }
@@ -64,6 +64,7 @@ jobs:
           Expect 'esigner-bad-login' $true @{ WINDOWS_SIGN_PROVIDER = 'esigner'; ESIGNER_USERNAME = 'dryrun-nobody@example.invalid'; ESIGNER_PASSWORD = 'not-a-password'; ESIGNER_TOTP_SECRET = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }
           Remove-Item neg-* -Recurse -Force
           if ((Get-Hashes) -ne $before) { throw 'negative cases changed out/' }
+          Write-Host 'negative cases: all as expected'; exit 0
       - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e  # v3
         if: env.WINDOWS_SIGN_PROVIDER == 'artifact-signing'
         with:
