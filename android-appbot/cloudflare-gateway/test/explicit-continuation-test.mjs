@@ -169,4 +169,13 @@ await test('typed prefix only; ordinary unprefixed call never opts in',()=>{
   assert.equal(parseContinuation(cli(['--gate-continuation','begin','skill','read','on-load','--keep','one'])).invalid,true);
   const small=JSON.parse(cli(['--gate-continuation','begin','skill','read','on-load']));small.params.arguments.budget=20000;assert.equal(parseContinuation(JSON.stringify(small)).invalid,true);
 });
+await test('a refused request is answered under its own id, never under an id that carries ticket material',async()=>{
+  const t='sc1_'+'ab'.repeat(32), n=forwards.length;
+  const send=async(id,configured=env)=>(await gateway.fetch(new Request(BASE+'/mcp',{method:'POST',headers:{authorization:own,'content-type':'application/json'},
+    body:JSON.stringify({jsonrpc:'2.0',id,method:'tools/call',params:{name:'saf_write',arguments:{text:'quoted '+t}}})}),configured)).json();
+  for(const id of [42,'request-a',0]) assert.equal((await send(id)).id,id);
+  assert.equal((await send(t)).id,null);
+  assert.equal((await send(7,{DEVICE_ORIGIN:'https://fixture.trycloudflare.com'})).id,7);
+  assert.equal(forwards.length,n);
+});
 console.log(`EXPLICIT CONTINUATION RESULT ${passed}/${passed}`);

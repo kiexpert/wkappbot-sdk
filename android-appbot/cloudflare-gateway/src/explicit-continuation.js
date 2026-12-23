@@ -89,6 +89,13 @@ export class ContinuationVault {
   }
 }
 
+// The refused request's own id, so the client can match the answer; null when absent or itself carrying continuation material.
+export function refusalId(body) {
+  let id;
+  try { id = JSON.parse(body)?.id; } catch {}
+  return (typeof id === 'string' || Number.isFinite(id)) && !/--gate-continuation|sc1_[0-9a-f]{64}/.test(String(id)) ? id : null;
+}
+
 export function continuationRefusal(id = null) {
   return Response.json({ jsonrpc:'2.0', id, result:{ isError:true, content:[{type:'text',text:'Explicit session continuation unavailable. No action ran; restart with a current verified full on-load read.'}] } }, { headers:{'Cache-Control':'no-store'} });
 }
