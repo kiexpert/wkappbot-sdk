@@ -36,7 +36,7 @@ jobs:
             New-Item -ItemType Directory -Force res | Out-Null
             Copy-Item "out-$label/wkappbot.exe" "res/$label.exe"
           }
-          $cure = @("-p:CustomAfterMicrosoftCommonTargets=$PWD/brepro.targets", "-p:SourceRevisionId=$sha")
+          $cure = @("-p:CustomAfterMicrosoftCommonTargets=$PWD/brepro.targets", "-p:SourceRevisionId=$sha", '-p:EnableSourceControlManagerQueries=false')
           Build 'A-release-flags' 55
           Build 'B-release-flags-again' 55
           Build 'D-cure' 55 $cure
