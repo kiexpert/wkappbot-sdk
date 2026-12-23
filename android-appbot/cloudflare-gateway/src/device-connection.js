@@ -1,6 +1,7 @@
 // The Durable Object that holds the phone socket (see DeviceConnection).
 import { seatGate } from "./seat.js";
 import { RECEIPT_REASONS } from "./required-skills.js";
+import { ContinuationVault } from "./explicit-continuation.js";
 
 // Single-owner Durable Object: one phone socket and a bounded number of
 // in-flight HTTP requests. WebSocket hibernation avoids always-on CPU billing.
@@ -9,6 +10,7 @@ export class DeviceConnection {
     this.ctx = ctx;
     this.pending = new Map();
     this.pendingReceipts = new Map();
+    this.continuations = new ContinuationVault();
   }
   onlineSocket() {
     return this.ctx.getWebSockets().find(ws => ws.readyState === 1);
@@ -40,6 +42,16 @@ export class DeviceConnection {
       else if (op === "delete") await this.ctx.storage.delete(k);
       else if (op !== "get") return new Response("Bad op", { status: 400 });
       return Response.json({ value: op === "get" ? (await this.ctx.storage.get(k)) ?? null : null }, { headers: { "Cache-Control": "no-store" } });
+    }
+    if (path === "/continuation" && request.method === "POST") {
+      // Internal DO route, callable only by the authenticated owner gateway.
+      const raw = await request.text();
+      if (raw.length > 1024) return new Response("Too large", { status: 413 });
+      let value; try { value = JSON.parse(raw); } catch { return new Response("Bad request", { status: 400 }); }
+      const socket = this.onlineSocket();
+      const out = value?.op === "issue" ? await this.continuations.issue(value, socket)
+        : value?.op === "claim" ? await this.continuations.claim(value, socket) : null;
+      return Response.json({ value: out }, { headers: { "Cache-Control": "no-store" } });
     }
     if (path === "/receipt" && request.method === "POST") {
       // Internal socket only. "Sent" does not prove the phone accepted the receipt.

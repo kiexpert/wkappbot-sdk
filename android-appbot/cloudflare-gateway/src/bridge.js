@@ -5,6 +5,7 @@ import { interceptMcpSkill, skillReceiptTarget } from "./skills.js";
 import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS, DEAD_SESSION_REASONS, RECEIPT_REASONS } from "./required-skills.js";
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
+import { parseContinuation, continuationOwner, continuationRefusal } from "./explicit-continuation.js";
 
 // A diagnostic label, not a session id/credential; an authenticated caller can
 // compare its read ACK and refusal without ever exposing the actual header.
@@ -134,7 +135,7 @@ export async function bridgeRequest(request, env, url) {
   });
   const size = Number(request.headers.get("content-length") || 0);
   if (size > MAX_BODY) return new Response("Request too large", { status: 413 });
-  const body = request.method === "POST" ? await request.text() : "";
+  let body = request.method === "POST" ? await request.text() : "";
   if (enc.encode(body).length > MAX_BODY) return new Response("Request too large", { status: 413 });
   // Skill search/read/list never needs the phone; answer when a bearer is present
   // (unauthenticated clients still get the 401 that starts OAuth discovery).
@@ -170,23 +171,65 @@ export async function bridgeRequest(request, env, url) {
       "WWW-Authenticate": 'Bearer resource_metadata="' + BASE + '/.well-known/oauth-protected-resource", scope="appbot:control"' } });
     auth = "Bearer " + relayGrant.phone;
   }
+  // Explicit proof of possession resumes ONE previously verified phone
+  // session, rather than treating caller metadata as receipt authority. All
+  // phone gates continue to see their original, independently verified id.
+  const continuation = url.pathname === "/mcp" && request.method === "POST" ? parseContinuation(body) : null;
+  let receiptSession = request.headers.get("mcp-session-id") || "";
+  let continuationKey = null, continuationDeadline;
+  const continuationRpc = async value => stub.fetch("https://device.internal/continuation", {
+    method: "POST", body: JSON.stringify(value),
+  }).then(r => r.json()).then(r => r.value).catch(() => null);
+  if (continuation) {
+    if (continuation.invalid || !auth || !/^[0-9a-f]{32}$/.test(receiptSession)) return continuationRefusal(continuation.id);
+    continuationKey = await continuationOwner(auth);
+    if (!continuationKey) return continuationRefusal(continuation.id);
+    if (continuation.stage !== "read") {
+      // Authenticate the NEW transport session with the phone before even
+      // attempting a claim. No local hint or unverified header is sufficient.
+      const pingId = crypto.randomUUID();
+      const verified = await stub.fetch("https://device.internal/forward", { method:"POST", headers:{"content-type":"application/json"},
+        body:JSON.stringify({ method:"POST", path:"/mcp", headers:{ authorization:auth, "mcp-session-id":receiptSession, "content-type":"application/json", accept:"application/json" },
+          body:JSON.stringify({ jsonrpc:"2.0", id:pingId, method:"ping", params:{} }) }) })
+        .then(async r => { if (!r.ok) return false; const j = await r.json(); return j?.jsonrpc === "2.0" && j.id === pingId && j.result && !j.error; }).catch(() => false);
+      if (!verified) return continuationRefusal(continuation.id);
+      const claimed = await continuationRpc({ op:"claim", owner:continuationKey, ticket:continuation.ticket, stage:continuation.stage });
+      if (!claimed || !/^[0-9a-f]{32}$/.test(claimed.source || "") || !Number.isSafeInteger(claimed.deadline)) return continuationRefusal(continuation.id);
+      receiptSession = claimed.source; continuationDeadline = claimed.deadline;
+    }
+    // Strip the capability before local skill handling or sending to the
+    // phone, the harness, its journals, or diagnostic metadata.
+    body = continuation.body;
+  }
+  const offerContinuation = async (answered, stage, source) => {
+    const ticket = await continuationRpc({ op:"issue", owner:continuationKey, source, stage,
+      ...(continuationDeadline !== undefined ? { deadline:continuationDeadline } : {}) });
+    const content = answered?.result?.content?.[0];
+    if (typeof content?.text !== "string") return false;
+    if (typeof ticket !== "string" || !/^sc1_[0-9a-f]{64}$/.test(ticket)) {
+      content.text = "[explicit continuation unavailable; no new capability]\n\n" + content.text;
+      return false;
+    }
+    content.text = "[explicit continuation: " + ticket + "; next=" + stage + "; one use; do not expose in chat or logs]\n\n" + content.text;
+    return true;
+  };
   if (url.pathname === "/mcp" && request.method === "POST" && auth) {
     let servedSkill;
     const local = await interceptMcpSkill(body, env, skill => { servedSkill = skill; });
     if (local) {
       // The gateway answered a skill command itself: tell the phone's gate, or its on-load/skills lock never learns the session read it.
-      const session = request.headers.get("mcp-session-id") || "";
+      const session = receiptSession;
       const target = skillReceiptTarget(body);
       if (target && local.ok) {
         const answered = await local.clone().json().catch(() => null);
         if (answered?.result && !answered.result.isError) {
           let status = session ? "session_header_invalid" : "session_header_missing";
-          let reason;
+          let reason, delivered;
           if (/^[0-9a-f]{32}$/.test(session)) {
             const frame = await receiptFrame(env, session, target, servedSkill);
             const owner = frame ? await receiptCallerKey(auth) : null;
             if (frame && owner) {
-              const delivered = await stub.fetch("https://device.internal/receipt", {
+              delivered = await stub.fetch("https://device.internal/receipt", {
                 method: "POST", body: JSON.stringify({ ...frame, owner }),
               }).then(r => r.json()).catch(() => null);
               const allowed = ["recorded", "pending_catalog", "phone_rejected", "phone_offline", "phone_busy", "ack_timeout"];
@@ -232,17 +275,30 @@ export async function bridgeRequest(request, env, url) {
             }
             answered.result._meta = { ...answered.result._meta, "appbot/onLoadReceipt": { status,
               ...(reason ? { reason } : {}), ...(trace ? { trace } : {}) } };
+            if (continuation?.stage === "read") {
+              if (status !== "recorded") return continuationRefusal(continuation.id);
+              await offerContinuation(answered, "search", session);
+            }
+            return Response.json(answered, { headers: local.headers });
+          }
+          if (continuation?.stage === "search") {
+            // A search frame is queued on the existing authenticated socket.
+            // It is NOT proof of permission: the phone gate checks it before
+            // the next status request. Failure or lost socket fails closed.
+            if (delivered?.sent !== true) return continuationRefusal(continuation.id);
+            await offerContinuation(answered, "status", session);
             return Response.json(answered, { headers: local.headers });
           }
         }
       }
-      return local;
+      return continuation ? continuationRefusal(continuation.id) : local;
     }
   }
+  if (continuation && continuation.stage !== "status") return continuationRefusal(continuation.id);
   const headers = {};
   for (const name of ["authorization", "content-type", "accept",
                       "mcp-protocol-version", "mcp-session-id"]) {
-    const value = name === "authorization" ? auth : request.headers.get(name);
+    const value = name === "authorization" ? auth : name === "mcp-session-id" ? receiptSession : request.headers.get(name);
     if (value) headers[name] = value;
   }
   const reply = await stub.fetch("https://device.internal/forward", {
