@@ -1,0 +1,86 @@
+name: only-eye-repro-1223
+# Reproduces "wkappbot --only-eye skill read on-load" on a fresh Windows install of the public npm package.
+on:
+  push:
+    branches: ['claude/eloquent-cray-10qbj7']
+    paths:
+      - '.github/workflows/only-eye-repro-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      WKAPPBOT_PIPE_TRACE: '1'
+    steps:
+      - name: Install as a customer does
+        shell: pwsh
+        run: |
+          npm i -g wkappbot-code 2>&1 | Select-Object -Last 5
+          wkappbot-code install 2>&1 | Select-Object -Last 25
+      - name: Find the launcher and ask the Eye
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $all = @(Get-Command wkappbot -All -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })
+          Write-Host "on PATH: $($all -join ' | ')"
+          $exe = Get-ChildItem $env:USERPROFILE, $env:LOCALAPPDATA, $env:APPDATA, "$(npm prefix -g)" -Recurse -Filter wkappbot.exe -ErrorAction SilentlyContinue | Select-Object -Unique FullName, Length
+          $exe | Format-Table -AutoSize | Out-String -Width 220 | Write-Host
+          $w = ($exe | Sort-Object Length -Descending | Select-Object -First 1).FullName
+          if (-not $w) { Write-Host 'NO LAUNCHER EXE'; exit 1 }
+          Write-Host "launcher: $w"
+          function PipeUp { @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'WKAppBot' }) }
+          function Call([string]$label, [string[]]$a) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $o = & $w @a 2>&1 | Out-String
+            $rc = $LASTEXITCODE; $ms = $sw.ElapsedMilliseconds
+            $why = ($o -split "`r?`n" | Where-Object { $_ -match '\[PIPE\]|\[LAUNCHER\]|only-eye|unavailable' }) -join ' ## '
+            Write-Host "CASE $label rc=$rc ms=$ms chars=$($o.Length) :: $why"
+          }
+          Write-Host "pipes before: $((PipeUp) -join ', ')"
+          Call 'before-eye only-eye' @('--only-eye','skill','read','on-load')
+          Write-Host "cores: $(@(Get-Process wkappbot-core -ErrorAction SilentlyContinue).Count)"
+          Start-Process -FilePath $w -ArgumentList 'eye' -WindowStyle Hidden -RedirectStandardOutput "$env:RUNNER_TEMP\eo.txt" -RedirectStandardError "$env:RUNNER_TEMP\ee.txt"
+          for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; if (@(PipeUp | Where-Object { $_ -match 'WKAppBotCmdPipe' }).Count) { break } }
+          Write-Host "pipe after $i s: $((PipeUp) -join ', ')"
+          Call 'version only-eye' @('--only-eye','version')
+          1..4 | ForEach-Object { Call "on-load only-eye $_" @('--only-eye','skill','read','on-load') }
+          Call 'on-load plain' @('skill','read','on-load')
+          Call 'on-load only-core' @('--only-core','skill','read','on-load')
+          Call 'agent-on-load only-eye' @('--only-eye','skill','read','agent-on-load')
+          Call 'skill list only-eye' @('--only-eye','skill','list')
+          Call 'file read only-eye' @('--only-eye','file','read',"$env:WINDIR\win.ini")
+          Call 'verbose stderr' @('--stderr','--only-eye','skill','read','on-load')
+          $s = "$env:TEMP\wkappbot-eye-wedged.stamp"; Write-Host "mute stamp: $(Test-Path $s) $((Get-Item $s -ErrorAction SilentlyContinue).LastWriteTimeUtc) now $((Get-Date).ToUniversalTime())"
+          Get-ChildItem (Split-Path $w) -Recurse -Filter eye-bypass.txt -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "bypass: $($_.FullName)"; Get-Content $_.FullName }
+      - name: Talk to the pipe directly, with the time of every line
+        shell: pwsh
+        run: |
+          foreach ($cmd in @(@('version'), @('skill','read','on-load'), @('skill','read','on-load'))) {
+            Write-Host "== $($cmd -join ' ')"
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = [IO.Pipes.NamedPipeClientStream]::new('.', 'WKAppBotCmdPipe', [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous)
+            try { $p.Connect(5000) } catch { Write-Host "connect failed: $($_.Exception.Message)"; continue }
+            Write-Host "connected ms=$($sw.ElapsedMilliseconds)"
+            $wr = [IO.StreamWriter]::new($p); $wr.AutoFlush = $true
+            $rd = [IO.StreamReader]::new($p)
+            $wr.WriteLine((ConvertTo-Json -Compress -InputObject @(@("__cwd:$PWD") + $cmd)))
+            $n = 0
+            while ($true) {
+              $t = $rd.ReadLineAsync()
+              if (-not $t.Wait(20000)) { Write-Host "SILENT 20 s after line $n"; break }
+              $l = $t.Result
+              if ($null -eq $l) { Write-Host "CLOSED after line $n ms=$($sw.ElapsedMilliseconds)"; break }
+              $n++
+              $show = $l.Replace([string][char]0, '\0'); if ($show.Length -gt 110) { $show = $show.Substring(0, 110) }
+              if ($n -le 6 -or $l.Contains('END')) { Write-Host "line $n ms=$($sw.ElapsedMilliseconds) $show" }
+              if ($l.StartsWith([string][char]0 + 'END')) { break }
+            }
+            $p.Dispose()
+          }
+      - name: The Eye's own log
+        if: always()
+        shell: pwsh
+        run: |
+          foreach ($f in "$env:RUNNER_TEMP\eo.txt", "$env:RUNNER_TEMP\ee.txt") { Write-Host "== $f"; Get-Content $f -Tail 60 -ErrorAction SilentlyContinue }
