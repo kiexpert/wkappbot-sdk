@@ -89,7 +89,6 @@ internal fun HomeScreen(
                     }
                 },
                 actions = {
-                    DictationPinnedStop()
                     // Keep setup reachable at any scroll position or display height.
                     TextButton(
                         onClick = { onAdvancedOpenChange(!advancedOpen) },
@@ -154,6 +153,7 @@ internal fun HomeScreen(
                 }
                 // Everything the old Settings screen held, inline below the row (token, port, tunnel, sessions, pairing, bridge, ...).
                 settingsContent()
+                item(key = "dictation_settings") { DictationCanaryControls(showStop = true) }
                 item {
                     TextButton(onClick = onReviewConsent, modifier = Modifier.fillMaxWidth().testTag("home_consent_review_button")) {
                         Text(stringResource(R.string.home_consent_review_button))

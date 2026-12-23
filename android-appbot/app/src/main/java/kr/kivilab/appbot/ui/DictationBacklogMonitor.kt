@@ -44,4 +44,10 @@ internal class DictationBacklogMonitor(
 /** Written by the capture worker, read by the screen. */
 internal object DictationBacklog {
     @Volatile var level = DictationBacklogMonitor.Level.KEEPING_UP
+        set(value) {
+            // Capture publishes every frame; only transitions need the UI event lock.
+            if (field == value) return
+            field = value
+            DictationStatusTimeline.events.backlog(value)
+        }
 }

@@ -26,6 +26,7 @@ import kr.kivilab.appbot.ui.DictationAutoStartup
 import kr.kivilab.appbot.ui.DictationCanaryModels
 import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.DictationStatus
+import kr.kivilab.appbot.ui.DictationStatusTimeline
 import kr.kivilab.appbot.ui.OwnerOfflineDictation
 import java.util.concurrent.Executors
 
@@ -44,6 +45,8 @@ class McpServer : Service() {
         const val CHANNEL_ID = "appbot_mcp"
         const val NOTIF_ID = 8765
         const val ACTION_STOP = "kr.kivilab.appbot.STOP"
+        private const val ACTION_DICTATION_STOP = "kr.kivilab.appbot.DICTATION_STOP"
+        private const val EXTRA_DICTATION_NOTICE = "dictation_notice"
         const val PREFS = "appbot"
         const val KEY_TOKEN = "token"
 
@@ -145,8 +148,17 @@ class McpServer : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_DICTATION_STOP) {
+            // Only the current microphone notification can stop a matching live capture.
+            // A stale PendingIntent must neither launch MCP nor stop a newer consent session.
+            val notice = dictationStopNoticeId
+            if (notice != null && notice == intent.getStringExtra(EXTRA_DICTATION_NOTICE)) {
+                DictationAutoStartup.stop(this)
+            } else if (!running && notice == null) stopSelf(startId)
+            return if (running || notice != null) START_STICKY else START_NOT_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
-            // Stop is the in-app kill switch (Home > Advanced > MCP server switch); the notification no longer carries it.
+            // MCP kill switch remains under Home > Advanced. The microphone notice only stops dictation.
             // Prevent a later package replacement or sticky restart from reconnecting.
             DeviceBridge.setOwnerEnabled(this, false)
             if (BuildConfig.OFFLINE_DICTATION) DictationAutoStartup.setEnabled(this, false)
@@ -186,10 +198,11 @@ class McpServer : Service() {
         startForeground(NOTIF_ID, buildStatusNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
     }
 
-    private val dictationGate = DictationForegroundGate()
+    private val dictationGate = DictationForegroundGate { DictationStatusTimeline.events.phase(it.name) }
     private var dictationToken: DictationForegroundGate.Token? = null
     private var dictationWorker: OwnerOfflineDictation? = null
     @Volatile private var dictationNoticeVisible = false
+    @Volatile private var dictationStopNoticeId: String? = null
     internal val dictationCanaryPhase get() = dictationGate.phase
 
     /** Visible owner UI reads only the current audio-backed tentative preview and capture phase. */
@@ -267,6 +280,8 @@ class McpServer : Service() {
                 // Could not retype to special-use only: drop the foreground state so no mic FGS type lingers.
                 try { stopForeground(Service.STOP_FOREGROUND_DETACH) } catch (_: RuntimeException) {}
                 dictationToken = null
+                dictationStopNoticeId = null
+                refreshNotification()
             },
         )
     }
@@ -276,7 +291,10 @@ class McpServer : Service() {
             var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
             if (enable) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             // Existing, unobscured notice only; preserve the platform microphone indicator.
-            startForeground(NOTIF_ID, buildStatusNotification(), type)
+            // A fresh identifier never lets a delayed click stop a future capture.
+            val notice = if (enable) java.util.UUID.randomUUID().toString() else null
+            startForeground(NOTIF_ID, buildStatusNotification(notice), type)
+            dictationStopNoticeId = notice
             true
         } catch (_: RuntimeException) { false }
     }
@@ -286,6 +304,7 @@ class McpServer : Service() {
     @Volatile private var notifyPending = false
 
     private fun refreshNotification() {
+        if (instance !== this) return
         val now = System.currentTimeMillis()
         if (now - lastNotifyMs < 2000) {
             // Throttled: post once more when the window ends, so a call made right after initialize never leaves a stale line.
@@ -296,15 +315,24 @@ class McpServer : Service() {
             return
         }
         lastNotifyMs = now
-        try { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, buildStatusNotification()) } catch (_: Exception) {}
+        // Keep notification construction on the calling thread as before, but serialize
+        // the actual post with foreground retyping. Discard stale microphone controls.
+        val notice = dictationStopNoticeId
+        val notification = try { buildStatusNotification(notice) } catch (_: Exception) { return }
+        notifyHandler.post {
+            if (instance === this && dictationStopNoticeId == notice) {
+                try { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification) } catch (_: Exception) {}
+            }
+        }
     }
 
     /**
-     * The persistent notification is a status line, not a control: title = connected/waiting, body = which AIs, tool count,
+     * The persistent notification shows connected/waiting, which AIs, tool count,
      * last tool call, core version, a pending update, and one short line for missing permissions. Tapping opens the app
-     * (Home checklist); there is no Stop action -- stopping lives in the app under Advanced.
+     * (Home checklist). The microphone FGS additionally offers a dictation-only Stop action.
+     * MCP's own kill switch remains under Advanced.
      */
-    private fun buildStatusNotification(): Notification {
+    private fun buildStatusNotification(dictationNotice: String? = dictationStopNoticeId): Notification {
         val ais = ClientSessions.liveSessions().map { it.clientInfo?.optString("name").orEmpty().ifEmpty { it.tokenName } }.distinct()
         val toolCount = runCatching { toolList().length() }.getOrDefault(0)
         val last = lastToolCallAtMs?.let {
@@ -333,7 +361,8 @@ class McpServer : Service() {
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
         )
-        return Notification.Builder(this, CHANNEL_ID)
+        if (dictationNotice != null) lines.add(0, "받아쓰기 중")
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setContentIntent(openPi)
             .setContentTitle(if (ais.isEmpty()) "AppBot waiting" else "AppBot connected")
             .setContentText(lines.first())
@@ -341,7 +370,20 @@ class McpServer : Service() {
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .build()
+        if (dictationNotice != null) {
+            val stopPi = android.app.PendingIntent.getService(
+                this, 0, Intent(this, McpServer::class.java)
+                    .setAction(ACTION_DICTATION_STOP)
+                    .setData(android.net.Uri.parse("appbot://dictation-stop/$dictationNotice"))
+                    .putExtra(EXTRA_DICTATION_NOTICE, dictationNotice),
+                android.app.PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+                "받아쓰기 중지", stopPi,
+            ).build())
+        }
+        return builder.build()
     }
 
     private fun startServer() {
