@@ -40,6 +40,7 @@ E1=no; elevated && E1=yes
 echo "leg $LEG; release $RELEASE_TAG; console elevated: $E1"
 if [ "$LEG" = limited-user ]; then row "console elevation" 0 0 "$(judge [ $E1 = no ])" "elevated=$E1 (limited local user)"
 else row "console elevation" 0 0 INFO "elevated=$E1"; fi
+row "antivirus on this runner" 0 0 INFO "${DEFENDER_STATE:-not read}"
 
 if [ "$LEG" = slow-releases-proxy ]; then
   cat > "$T/proxy.js" <<'JS'
@@ -115,7 +116,8 @@ shell_checks() {  # shell_checks LABEL
 
   ask() {  # ask NAME SOURCE [DIR] -> runs SOURCE in wksh; sets STATS and WHY
     rm -f "$T/stats"
-    ( cd "${3:-.}" && WKSH_STATS="$(cygpath -w "$T/stats")" WKAPPBOT_WKSH_GIT_WHY=1 step "$L $1" "$SH" -c "$2"; echo "$LAST_RC $LAST_S" > "$T/rc" )
+    # the reason switch only for git: set on another call it makes the shell hand that call to a program
+    ( cd "${3:-.}" && case "$2" in git\ *) export WKAPPBOT_WKSH_GIT_WHY=1;; esac; WKSH_STATS="$(cygpath -w "$T/stats")" step "$L $1" "$SH" -c "$2"; echo "$LAST_RC $LAST_S" > "$T/rc" )
     read -r LAST_RC LAST_S < "$T/rc"
     STATS="$(tr -d '\r' < "$T/stats" 2>/dev/null)"; WHY="$(grep -m1 '^wksh-git:' "$T/last" | tr -d '\r' | sed 's/^wksh-git: //')"
     echo "stats: ${STATS:-none}"
@@ -124,9 +126,9 @@ shell_checks() {  # shell_checks LABEL
 
   ask "skill read on-load" 'wkappbot skill read on-load'
   row "$L skill read built in" "$LAST_RC" "$LAST_S" "$(judge eval 'builtin_call && printf "%s" "$STATS" | grep -q "^hosted=1"')" "${STATS:-no stats}"
-  grep -vE '^\[(ACT|LOG|PULSE|SUDO|LAUNCHER[^]]*|EYE[^]]*)\]' "$T/last" | tr -d '\r' > "$T/skill.wksh"
+  grep -vE '^\[(ACT|LOG|PULSE|SUDO|LAUNCHER[^]]*|EYE[^]]*)\]|^ *raw: ' "$T/last" | tr -d '\r' > "$T/skill.wksh"
   step "$L skill read on-load (no shell)" "$core/wkappbot.exe" skill read on-load
-  grep -vE '^\[(ACT|LOG|PULSE|SUDO|LAUNCHER[^]]*|EYE[^]]*)\]' "$T/last" | tr -d '\r' > "$T/skill.core"
+  grep -vE '^\[(ACT|LOG|PULSE|SUDO|LAUNCHER[^]]*|EYE[^]]*)\]|^ *raw: ' "$T/last" | tr -d '\r' > "$T/skill.core"
   missing=$(diff "$T/skill.core" "$T/skill.wksh" | grep -c '^<')
   row "$L skill text = launcher" "$LAST_RC" "$LAST_S" "$(judge eval '[ "$missing" = 0 ] && [ -s "$T/skill.core" ]')" "$(wc -c < "$T/skill.wksh") bytes, $missing launcher lines missing"
 

@@ -42,6 +42,7 @@ on:
       fake_net_fail: { type: string, default: '0' }
       skip_install: { type: string, default: '0' }
       release_tag: { type: string, default: '' }
+      measure_defender: { type: boolean, default: false }
   workflow_dispatch:
     inputs:
       leg: { description: "run only this leg (empty = all)", type: string, default: '' }
@@ -53,6 +54,7 @@ on:
       fake_net_fail: { description: "1 = fake a dead network on the first attempt, all = on every attempt (proof hooks)", type: string, default: '0' }
       skip_install: { description: "1 = skip npm i + wkappbot-code install (RED proof of the AI-CLI CASE step)", type: string, default: '0' }
       release_tag: { description: "core release tag (v<X.Y.Z>-sdk): run ONLY the Windows company-install legs for it", type: string, default: '' }
+      measure_defender: { description: "with release_tag: also time start-ups under three antivirus states of a throwaway runner", type: boolean, default: false }
   push:
     branches: [main, 'qa/respawn-a-*', 'qa/respawn-b-*', 'qa/pystub-*', 'qa/aicli-*']
     paths:
@@ -98,6 +100,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      # like a company PC: real-time scanning on, nothing excluded. This changes only this throwaway runner; no
+      # script we ship ever adds an exclusion or changes an antivirus setting.
+      - name: Antivirus as on a company PC (this runner only)
+        shell: powershell
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $false
+            $p = Get-MpPreference
+            foreach ($x in @($p.ExclusionPath | Where-Object { $_ })) { Remove-MpPreference -ExclusionPath $x }
+            foreach ($x in @($p.ExclusionProcess | Where-Object { $_ })) { Remove-MpPreference -ExclusionProcess $x }
+            foreach ($x in @($p.ExclusionExtension | Where-Object { $_ })) { Remove-MpPreference -ExclusionExtension $x }
+          } catch { Write-Output "the runner refused a change: $($_.Exception.Message)" }
+          Start-Sleep 10
+          $st = Get-MpComputerStatus; $p = Get-MpPreference
+          $n = @(@($p.ExclusionPath) + @($p.ExclusionProcess) + @($p.ExclusionExtension) | Where-Object { $_ }).Count
+          $state = "real-time=$($st.RealTimeProtectionEnabled) exclusions=$n tamper=$($st.IsTamperProtected)"
+          Write-Output $state
+          "DEFENDER_STATE=$state" >> $env:GITHUB_ENV
       - name: Install, check and install again
         if: matrix.leg != 'limited-user'
         shell: bash
@@ -130,6 +150,84 @@ jobs:
           path: ${{ runner.temp }}/table/table.txt
           if-no-files-found: ignore
           overwrite: true
+
+  # Optional (measure_defender): start-up times with the antivirus as the image ships, on, and on with only our
+  # install folder excluded. Throwaway runner only; nothing we ship adds an exclusion or changes these settings.
+  company-defender:
+    if: ${{ inputs.release_tag && inputs.measure_defender }}
+    runs-on: windows-latest
+    name: company antivirus timing
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/qa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: The antivirus of this runner as shipped
+        shell: powershell
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+-sdk$') { throw 'release_tag must look like v1.2.3-sdk' }
+          $st = Get-MpComputerStatus; $p = Get-MpPreference
+          Write-Output "real-time protection: $($st.RealTimeProtectionEnabled)"
+          Write-Output "antivirus enabled: $($st.AntivirusEnabled)"
+          Write-Output "tamper protection: $($st.IsTamperProtected)"
+          Write-Output "platform version: $($st.AMProductVersion); engine: $($st.AMEngineVersion)"
+          $paths = @($p.ExclusionPath | Where-Object { $_ })
+          Write-Output "exclusions: paths=$($paths.Count) processes=$(@($p.ExclusionProcess | Where-Object { $_ }).Count) extensions=$(@($p.ExclusionExtension | Where-Object { $_ }).Count)"
+          $roots = @($paths | Where-Object { $_ -match '^[A-Za-z]:\\?$' } | ForEach-Object { $_.Substring(0, 1) })
+          Write-Output "whole drives excluded: $(if ($roots) { $roots -join ' ' } else { 'none' })"
+      - name: Install once, so later installs differ only in our own files
+        shell: bash
+        run: |
+          export WK_BIN_BASE="https://github.com/kiexpert/wkappbot-sdk/releases/download/$RELEASE_TAG"
+          mkdir -p "$(cygpath -u "$RUNNER_TEMP")/company"
+          npm i -g wkappbot-code@latest > /dev/null 2>&1
+          wkappbot-code.cmd install --shell > /dev/null 2>&1 < /dev/null; echo "warm-up install rc=$?"
+      - name: Times, a as shipped
+        shell: bash
+        run: |
+          export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"
+          bash scripts/qa/company-defender-run.sh "a as shipped"
+      - name: Real-time scanning on, no exclusions
+        shell: powershell
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $false
+            $p = Get-MpPreference
+            foreach ($x in @($p.ExclusionPath | Where-Object { $_ })) { Remove-MpPreference -ExclusionPath $x }
+            foreach ($x in @($p.ExclusionProcess | Where-Object { $_ })) { Remove-MpPreference -ExclusionProcess $x }
+            foreach ($x in @($p.ExclusionExtension | Where-Object { $_ })) { Remove-MpPreference -ExclusionExtension $x }
+          } catch { Write-Output "the runner refused a change: $($_.Exception.Message)" }
+          Start-Sleep 10
+          $st = Get-MpComputerStatus; $p = Get-MpPreference
+          $n = @(@($p.ExclusionPath) + @($p.ExclusionProcess) + @($p.ExclusionExtension) | Where-Object { $_ }).Count
+          $state = "real-time=$($st.RealTimeProtectionEnabled) exclusions=$n tamper=$($st.IsTamperProtected)"
+          Write-Output $state
+          if (-not $st.RealTimeProtectionEnabled -or $n -ne 0) { throw 'state b was not reached; stopping here' }
+      - name: Times, b real-time on, no exclusions
+        shell: bash
+        run: |
+          export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"
+          bash scripts/qa/company-defender-run.sh "b real-time on, no exclusions"
+      - name: Real-time scanning on, only our install folder excluded
+        shell: powershell
+        run: |
+          try { Add-MpPreference -ExclusionPath (Join-Path $env:USERPROFILE '.local\share\wkappbot') } catch { Write-Output "the runner refused: $($_.Exception.Message)" }
+          Start-Sleep 10
+          $st = Get-MpComputerStatus; $p = Get-MpPreference
+          $n = @(@($p.ExclusionPath) + @($p.ExclusionProcess) + @($p.ExclusionExtension) | Where-Object { $_ }).Count
+          $state = "real-time=$($st.RealTimeProtectionEnabled) exclusions=$n tamper=$($st.IsTamperProtected)"
+          Write-Output $state
+          if (-not $st.RealTimeProtectionEnabled -or $n -ne 1) { throw 'state c was not reached; stopping here' }
+      - name: Times, c real-time on, only our install folder excluded
+        shell: bash
+        run: |
+          export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"
+          bash scripts/qa/company-defender-run.sh "c real-time on, only our install folder excluded"
 
   company-table:
     needs: company-install
