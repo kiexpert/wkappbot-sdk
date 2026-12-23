@@ -279,20 +279,22 @@ class AppBotA11yService : AccessibilityService() {
                 val pkg = root.packageName?.toString() ?: continue
                 if (root.windowId != window.id || !YoutubeSkipAd.targetPackageMatches(this, pkg)) continue
                 visibleTargetWindow = true
-                // Reuses the exact-window, visible node and refresh checks. Never switches focus.
-                YoutubeSkipAd.maybeSkip(this, this, pkg, window.id)
+                // Use this already-validated accessibility root, not a second cross-display snapshot.
+                // Same exact-window, visible node and refresh checks as the event path. Never switches focus.
+                if (clickSkipAdInRoot(pkg, window.id, root, secondary = true)) YoutubeSkipAd.recordPress(this)
             }
         }
-        if (!visibleTargetWindow) YoutubeSkipAd.noteFixtureRoute(this, packageName, "secondary_no_exposed_target_window" + seen)
+        if (!visibleTargetWindow) {
+            YoutubeSkipAd.noteFixtureRoute(this, packageName, "secondary_no_exposed_target_window" + seen)
+            // Fixed stage name only: the display list above stays in the debug-only fixture route.
+            YoutubeSkipAd.noteStage(secondary = true, stage = "source_root_unavailable")
+        }
     }
 
     /** Automatic presses are bound to the exact window, never a coordinate or a focused fallback. */
     fun clickSkipAdForEvent(packageName: String, windowId: Int): Boolean {
         if (!YoutubeSkipAd.targetPackageMatches(this, packageName)) return false
-        fun stopped(stage: String): Boolean {
-            YoutubeSkipAd.noteFixtureRoute(this, packageName, stage)
-            return false
-        }
+        fun stopped(stage: String): Boolean = finishSkipAttempt(packageName, false, stage)
         if (windowId < 0) return stopped("event_without_window")
         fun matches(node: AccessibilityNodeInfo) =
             node.windowId == windowId && node.packageName?.toString() == packageName
@@ -306,6 +308,29 @@ class AppBotA11yService : AccessibilityService() {
             rootOf = { it.root },
             matches = ::matches
         ) ?: return stopped("source_root_unavailable")
+        return clickSkipAdInRoot(packageName, windowId, root, secondary = false)
+    }
+
+    private fun finishSkipAttempt(pkg: String, secondary: Boolean, stage: String): Boolean {
+        YoutubeSkipAd.noteFixtureRoute(this, pkg, stage)
+        if (pkg == YoutubeSkipAd.YOUTUBE_PACKAGE || DeviceChecks.isDebugBuild(this)) {
+            YoutubeSkipAd.noteStage(secondary, stage)
+        }
+        return stage == "action_dispatched"
+    }
+
+    private fun clickSkipAdInRoot(
+        packageName: String,
+        windowId: Int,
+        root: AccessibilityNodeInfo,
+        secondary: Boolean
+    ): Boolean {
+        // The owner may switch off automation between snapshots.
+        if (!YoutubeSkipAd.isEnabled(this)) return false
+        fun stopped(stage: String): Boolean = finishSkipAttempt(packageName, secondary, stage)
+        fun matches(node: AccessibilityNodeInfo) =
+            node.windowId == windowId && node.packageName?.toString() == packageName
+        if (!matches(root)) return stopped("source_root_unavailable")
 
         fun actionable(node: AccessibilityNodeInfo) =
             matches(node) && node.isVisibleToUser && node.isEnabled && node.isClickable
@@ -328,8 +353,7 @@ class AppBotA11yService : AccessibilityService() {
         // ACCESSIBILITY_FOCUS restore does not bring it back). On the phone screen the press never moves focus. One code path: ACTION_CLICK.
         if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return stopped("action_refused")
         skipPressGuard.notePressed(control, SystemClock.elapsedRealtime())
-        YoutubeSkipAd.noteFixtureRoute(this, packageName, "action_dispatched")
-        return true
+        return finishSkipAttempt(packageName, secondary, "action_dispatched")
     }
 
     /**
