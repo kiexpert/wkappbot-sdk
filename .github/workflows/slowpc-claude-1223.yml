@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        pkg: ['bare', '1.1.23', '1b973a3bae42985f0458222a286457e7e4ec87f3']
+        pkg: ['bare', '1.1.23', '28d5176a3db3e0a63b7af0ac458d3bb7b2a92c3f']
     runs-on: windows-latest
     name: ${{ matrix.pkg }}
     timeout-minutes: 40
@@ -26,10 +26,10 @@ jobs:
         with:
           node-version: '22'
       - uses: actions/checkout@v5
-        if: matrix.pkg == '1b973a3bae42985f0458222a286457e7e4ec87f3'
+        if: matrix.pkg == '28d5176a3db3e0a63b7af0ac458d3bb7b2a92c3f'
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: '1b973a3bae42985f0458222a286457e7e4ec87f3'
+          ref: '28d5176a3db3e0a63b7af0ac458d3bb7b2a92c3f'
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           persist-credentials: false
           path: kih
