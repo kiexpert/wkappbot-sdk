@@ -6,23 +6,24 @@ import java.net.URL
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
-/** Public SDK CI only. Never reads stored credentials or accepts a URL. */
+/** Read-only public GitHub Actions. Never reads stored credentials or accepts a URL. */
 internal object PublicSdkActions {
-    private const val REPO = "kiexpert/wkappbot-sdk"
-    private const val USAGE = "usage: git actions status|wait $REPO RUN_ID [--expect-sha SHA]"
+    private const val USAGE = "usage: git actions status|wait OWNER/REPO RUN_ID [--expect-sha SHA]"
+    private val repositoryPattern = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}")
     private val shaPattern = Regex("[0-9a-fA-F]{40}")
     private val idPattern = Regex("[1-9][0-9]{0,18}")
     private val active = setOf("queued", "in_progress", "waiting", "pending", "requested")
     private val conclusions = setOf("success", "failure", "neutral", "cancelled", "skipped", "timed_out", "action_required", "stale", "startup_failure")
     private val inFlight = java.util.concurrent.Semaphore(1)
 
-    internal data class Query(val wait: Boolean, val id: Long, val sha: String?)
+    internal data class Query(val wait: Boolean, val repository: String, val id: Long, val sha: String?)
     internal fun parse(args: List<String>): Query? {
         if (args.size !in setOf(5, 7) || args.take(2) != listOf("git", "actions") ||
-            args[2] !in setOf("status", "wait") || args[3] != REPO || !idPattern.matches(args[4])) return null
+            args[2] !in setOf("status", "wait") || !repositoryPattern.matches(args[3]) ||
+            args[3].substringAfter('/') in setOf(".", "..") || !idPattern.matches(args[4])) return null
         val id = args[4].toLongOrNull() ?: return null
         if (args.size == 7 && (args[5] != "--expect-sha" || !shaPattern.matches(args[6]))) return null
-        return Query(args[2] == "wait", id, args.getOrNull(6)?.lowercase(Locale.ROOT))
+        return Query(args[2] == "wait", args[3].lowercase(Locale.ROOT), id, args.getOrNull(6)?.lowercase(Locale.ROOT))
     }
 
     private fun error(reason: String) = JSONObject().put("ok", false).put("error", reason)
@@ -37,10 +38,10 @@ internal object PublicSdkActions {
         }
     }
 
-    internal fun evaluate(query: Query, get: (Long) -> Pair<Int, JSONObject?>, millis: () -> Long,
+    internal fun evaluate(query: Query, get: (String, Long) -> Pair<Int, JSONObject?>, millis: () -> Long,
                           sleep: (Long) -> Unit): JSONObject {
         for (index in 0..2) {
-            val (code, body) = try { get(query.id) } catch (_: java.io.IOException) {
+            val (code, body) = try { get(query.repository, query.id) } catch (_: java.io.IOException) {
                 return error("actions_network_error")
             } catch (_: org.json.JSONException) {
                 return error("actions_invalid_response")
@@ -55,14 +56,16 @@ internal object PublicSdkActions {
             val attempt = body?.optLong("run_attempt", 0) ?: 0
             val status = body?.optString("status").orEmpty()
             val outcome = body?.optString("conclusion").orEmpty()
+            val returnedRepo = body?.optJSONObject("repository")?.optString("full_name").orEmpty()
+            if (!returnedRepo.equals(query.repository, ignoreCase = true)) return error("actions_repository_mismatch")
             if (body?.optLong("id", -1) != query.id || !shaPattern.matches(sha) || attempt <= 0 ||
                 (status != "completed" && status !in active) || (status == "completed" && outcome !in conclusions))
                 return error("actions_invalid_response")
             if (query.sha != null && query.sha != sha) return error("actions_head_sha_mismatch")
-            val result = JSONObject().put("ok", true).put("repository", REPO).put("run_id", query.id)
+            val result = JSONObject().put("ok", true).put("repository", query.repository).put("run_id", query.id)
                 .put("run_attempt", attempt).put("head_sha", sha).put("status", status)
                 .put("terminal", status == "completed")
-                .put("url", "https://github.com/$REPO/actions/runs/${query.id}")
+                .put("url", "https://github.com/${query.repository}/actions/runs/${query.id}")
             if (status == "completed") return result.put("conclusion", outcome)
             if (!query.wait) return result
             if (index == 2 || millis() >= 4000) return result.put("wait_expired", true)
@@ -75,8 +78,8 @@ internal object PublicSdkActions {
         return error("actions_wait_expired")
     }
 
-    private fun getRun(id: Long): Pair<Int, JSONObject?> {
-        return getJson("/repos/$REPO/actions/runs/$id", 128 * 1024)
+    private fun getRun(repository: String, id: Long): Pair<Int, JSONObject?> {
+        return getJson("/repos/$repository/actions/runs/$id", 128 * 1024)
     }
 
     internal fun getJson(path: String, maxBytes: Int, allowArray: Boolean = false): Pair<Int, JSONObject?> {
