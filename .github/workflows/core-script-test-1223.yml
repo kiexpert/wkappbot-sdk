@@ -13,11 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'msys-argv', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
-          - { test: 'wksh-tools', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
-          - { test: 'wksh-files', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
-          - { test: 'wksh-win', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
-          - { test: 'wksh-warm', sha: 'ce9a1906feb4f4115a002bcdfd58113091fa18fb' }
+          - { test: 'elevated-run', sha: 'fed04e84f68ed77b2f864efa6c6cdcdfe5f4c41c' }
+          - { test: 'pipe-rules', sha: 'fed04e84f68ed77b2f864efa6c6cdcdfe5f4c41c' }
+          - { test: 'spare-guard', sha: 'fed04e84f68ed77b2f864efa6c6cdcdfe5f4c41c' }
+          - { test: 'eye-swap', sha: 'fed04e84f68ed77b2f864efa6c6cdcdfe5f4c41c' }
+          - { test: 'wksh-win', sha: 'fed04e84f68ed77b2f864efa6c6cdcdfe5f4c41c' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -45,7 +45,7 @@ jobs:
           & pwsh -NoProfile -File "head/csharp/tests/$env:T/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" }) *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
-          $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
           $lines | Select-String -Pattern '([\w.]+\.(?:cs|csproj))\((\d+),\d+\): error (\w+)' | ForEach-Object { $g = $_.Matches[0].Groups; "BUILD ERROR $($g[3].Value) $($g[1].Value):$($g[2].Value)" } | Sort-Object -Unique | Select-Object -First 20 | ForEach-Object { Write-Host $_ }
           Write-Host "TEST $env:T exit $rc"
           exit $rc
