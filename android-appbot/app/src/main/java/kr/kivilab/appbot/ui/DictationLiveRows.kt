@@ -30,11 +30,59 @@ internal object DictationLiveRows {
 
 /** Endpoint recognizer's actual VAD-buffer/decode phase, not a text hypothesis or speaker ID.
  * Quantized retained buffer duration avoids a UI snapshot for every 20 ms block. */
-internal data class DictationLiveProgress(val stage: Stage, val tenths: Int) {
+internal data class DictationLiveProgress(val stage: Stage, val tenths: Int, val shorthand: String = "") {
     enum class Stage { COLLECTING, DECODING }
     companion object {
-        fun collecting(frames: Int) = DictationLiveProgress(Stage.COLLECTING, frames / 5)
-        fun decoding(retainedSamples: Int) = DictationLiveProgress(Stage.DECODING, retainedSamples / 1600)
+        fun collecting(frames: Int, shorthand: String = "") = DictationLiveProgress(Stage.COLLECTING, frames / 5, shorthand)
+        fun decoding(retainedSamples: Int, shorthand: String = "") = DictationLiveProgress(Stage.DECODING, retainedSamples / 1600, shorthand)
+    }
+}
+
+/** Non-linguistic live acoustic notation. One glyph per 100ms of the existing
+ * VAD utterance, plus a provisional glyph for its incomplete final block.
+ * Encodes mean absolute signal strength and zero-crossing density only; not
+ * a phoneme, whispered character, speech classifier or speaker identity.
+ * No PCM/FFT/ASR, threshold affects display alone. Worker-owned and reset with
+ * the utterance. 18s existing endpoint bound yields at most 180 glyphs. */
+internal class LiveAcousticShorthand {
+    private val glyphs = StringBuilder(180)
+    private var absolute = 0L
+    private var crossings = 0
+    private var samples = 0
+    private var previous = 0
+    private var frames = 0
+
+    fun offer(frame: ShortArray) {
+        for (value in frame) {
+            val x = value.toInt()
+            absolute += kotlin.math.abs(x)
+            if (x != 0) {
+                if (previous != 0 && (x < 0) != (previous < 0)) crossings++
+                previous = x
+            }
+            samples++
+        }
+        frames++
+        if (frames == 5) {
+            glyphs.append(glyph())
+            absolute = 0; crossings = 0; samples = 0; frames = 0; previous = 0
+        }
+    }
+
+    private fun glyph(): Char {
+        val mean = if (samples == 0) 0L else absolute / samples
+        if (mean < 32) return '·'
+        val strength = when { mean < 128 -> 0; mean < 512 -> 1; mean < 2048 -> 2; else -> 3 }
+        // High crossing density is a texture cue only, never a whisper label.
+        return if (crossings * 8 > samples) "⠁⠃⠇⡇"[strength] else "▁▂▃▄"[strength]
+    }
+
+    fun snapshot(): String = if (frames == 0) glyphs.toString() else glyphs.toString() + glyph()
+
+    fun clear() {
+        // Only non-linguistic display glyphs; no PCM or text retained.
+        glyphs.setLength(0)
+        absolute = 0; crossings = 0; samples = 0; frames = 0; previous = 0
     }
 }
 

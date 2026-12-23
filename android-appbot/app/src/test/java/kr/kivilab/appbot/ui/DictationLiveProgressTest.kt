@@ -22,7 +22,7 @@ class DictationLiveProgressTest {
         repeat(10) { assertSame(OfflineDictationPipeline.Observation.None, recognizer.acceptPcm16(silence, 320)) }
         assertTrue(seen.isEmpty())
         repeat(6) { assertSame(OfflineDictationPipeline.Observation.None, recognizer.acceptPcm16(voice, 320)) }
-        assertEquals(listOf(DictationLiveProgress.collecting(1), DictationLiveProgress.collecting(5)), seen)
+        assertEquals(listOf(DictationLiveProgress.collecting(1, "▃"), DictationLiveProgress.collecting(5, "▃")), seen)
         assertEquals(0, decoded)
         repeat(31) { recognizer.acceptPcm16(silence, 320) }
         assertTrue(recognizer.acceptPcm16(silence, 320) is OfflineDictationPipeline.Observation.Endpoint)
@@ -31,6 +31,36 @@ class DictationLiveProgressTest {
         assertEquals(1, seen.count { it?.stage == DictationLiveProgress.Stage.DECODING })
         repeat(40) { recognizer.acceptPcm16(silence, 320) }
         assertNull(seen.last())
+    }
+
+    @Test fun liveShorthandIsRealBoundedAcousticSignalAndNotASecondDecode() {
+        var now: DictationLiveProgress? = null
+        var decodes = 0
+        val low = ShortArray(320) { 80 }
+        val highCrossing = ShortArray(320) { if (it % 2 == 0) 1400 else -1400 }
+        val r = BoundedOfflineUtterance(Detector(), decode = { _, _ ->
+            decodes++
+            assertEquals(DictationLiveProgress.Stage.DECODING, now!!.stage)
+            assertTrue(now!!.shorthand.startsWith("▁⠇"))
+            assertTrue(now!!.shorthand.length <= 180)
+            OfflineDictationPipeline.Observation.Endpoint("only actual decode", OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
+        }, probe = null, onProgress = { now = it })
+        repeat(5) { r.acceptPcm16(low, 320) }
+        assertEquals("▁", now!!.shorthand)
+        repeat(5) { r.acceptPcm16(highCrossing, 320) }
+        assertEquals("▁⠇", now!!.shorthand)
+        assertEquals(0, decodes)
+        repeat(889) { r.acceptPcm16(voice, 320) }
+        assertEquals(179, now!!.shorthand.length)
+        assertTrue(r.acceptPcm16(voice, 320) is OfflineDictationPipeline.Observation.Endpoint)
+        assertEquals(1, decodes)
+        assertNull(now)
+        r.acceptPcm16(highCrossing, 320)
+        assertEquals("⠇", now!!.shorthand)
+        r.reset()
+        assertNull(now)
+        repeat(10) { r.acceptPcm16(silence, 320) }
+        assertNull(now)
     }
 
     @Test fun discardAndResetClearProgressWithoutCallingDecode() {
