@@ -13,8 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'grep-builtin', sha: '92ceac78b2e5715d1d866aebc0061d80fa801ad5' }
-          - { test: 'wksh-tools-default', sha: '92ceac78b2e5715d1d866aebc0061d80fa801ad5' }
+          - { test: 'wksh-win', sha: 'ccfebe2038b3f73dcdee50e77495dc251bb7b7db' }
+          - { test: 'wksh-git', sha: 'ccfebe2038b3f73dcdee50e77495dc251bb7b7db' }
+          - { test: 'wksh-files', sha: 'ccfebe2038b3f73dcdee50e77495dc251bb7b7db' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
