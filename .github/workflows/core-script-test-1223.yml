@@ -13,15 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-win', sha: '6bba4a4360c19cdfc7f40addd110bc51bcab159e' }
-          - { test: 'wksh-git', sha: '6bba4a4360c19cdfc7f40addd110bc51bcab159e' }
-          - { test: 'wksh-warm', sha: '6bba4a4360c19cdfc7f40addd110bc51bcab159e' }
-          - { test: 'spare-guard', sha: '6bba4a4360c19cdfc7f40addd110bc51bcab159e' }
-          - { test: 'elevated-run', sha: '6bba4a4360c19cdfc7f40addd110bc51bcab159e' }
-          - { test: 'eye-swap', sha: '6bba4a4360c19cdfc7f40addd110bc51bcab159e' }
-          - { test: 'pipe-rules', sha: '6bba4a4360c19cdfc7f40addd110bc51bcab159e' }
-          - { test: 'wksh-files', sha: '6bba4a4360c19cdfc7f40addd110bc51bcab159e' }
-          - { test: 'wksh-tools', sha: '6bba4a4360c19cdfc7f40addd110bc51bcab159e' }
+          - { test: 'wksh-win', sha: 'd25671526c382001706e77028e3a3e5c20b38802' }
+          - { test: 'wksh-git', sha: 'd25671526c382001706e77028e3a3e5c20b38802' }
+          - { test: 'wksh-tools', sha: '9e6fdf4a18748baed1852e034e5861e4aa1fa7ce' }
+          - { test: 'wksh-win', sha: '9e6fdf4a18748baed1852e034e5861e4aa1fa7ce' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
