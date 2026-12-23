@@ -63,7 +63,7 @@ env:
   # 2026-11-10: core main cc38653 (WKAppBot PR 195): a ".wkappbot-code-install" marker beside the exe = npm install (licensed).
   # 2026-12-02: v7.13.0-sdk pinned to core main f33a6081 (WKAppBot PR 225: Eye top-right placement + reflex card, on top of PR 222 and PR 221).
   # (older notes below are history) 2026-12-12: v7.14 pinned to WKAppBot main 89ac9430 (core 7.14.N; on top of the 7.14 bump 76e4d4ed: PR 273 native eye client, PR 274 version bump, #265, #268, #275, #263 and #261 warm core pool, #276 Windows default pool of 2).
-  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || 'c8081d24080088921d58a0a2f9806c7660f9a2ea' }}  # 2026-12-23: WKAppBot main c8081d24 (PR 302: input hooks on their own thread, so typing does not wait for drawing; PR 300 and 301: eye git lane). Before: 360ad617 (PR 299).
+  CORE_REF: ${{ inputs.core_ref || github.event.client_payload.ref || '8fc3a7a65e1a85efe5e1d517b9f1f6e34bd1a86c' }}  # 2026-12-23: WKAppBot main 8fc3a7a6 (PR 303: wksh, the bash-compatible shell). Before: c8081d24 (PR 302: input hooks on their own thread, so typing does not wait for drawing; PR 300 and 301: eye git lane). Before: 360ad617 (PR 299).
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 
@@ -165,11 +165,20 @@ jobs:
           dotnet publish core/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release `
             -p:SkipDeployLauncher=true -o launcher-publish
           if (!(Test-Path launcher-publish/wkappbot.exe)) { throw 'wkappbot.exe missing after publish' }
+      - name: Build wksh.exe (the bash-compatible shell; the portable core under another name, precompiled for its start time)
+        shell: pwsh
+        env:
+          WKAPPBOT_PATCH: ${{ needs.resolve.outputs.patch }}
+        run: |
+          dotnet publish core/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj --configuration Release -r win-x64 --self-contained true `
+            -p:WKAppBotPatch=${{ needs.resolve.outputs.patch }} --verbosity minimal -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -o wksh-publish
+          if (!(Test-Path wksh-publish/wkappbot.exe)) { throw 'the portable core is missing after publish' }
       - name: Stage
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item core-publish/wkappbot-core.exe, launcher-publish/wkappbot.exe out/
+          Copy-Item wksh-publish/wkappbot.exe out/wksh.exe
           Get-ChildItem out | Format-Table Name, Length
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         with:
@@ -261,6 +270,13 @@ jobs:
       - name: REQUIRED smoke (--version + label, skill read/search/list, file write/read/edit/new folder)
         shell: bash
         run: bash .github/scripts/portable-smoke.sh "$RUNNER_TEMP/bin/wkappbot" ${{ matrix.rid }}
+      - name: wksh smoke (the same binary started under the name wksh; required on Linux, a warning on macOS)
+        shell: bash
+        run: |
+          ln -sf wkappbot "$RUNNER_TEMP/bin/wksh"
+          got="$("$RUNNER_TEMP/bin/wksh" -c 'n=0; for w in a b c; do n=$((n+1)); done; printf "%s\n" "$n $(echo hi | tr a-z A-Z)" | cat' 2>&1 || true)"
+          echo "wksh: ${got:0:200}"; [ "$got" = "3 HI" ] && exit 0
+          case "${{ matrix.rid }}" in osx-*) echo "::warning::wksh does not answer on ${{ matrix.rid }} yet";; *) echo "::error::wksh did not print '3 HI'"; exit 1;; esac
       - name: ADVISORY smoke (help, suggest list)
         shell: bash
         continue-on-error: true
@@ -347,6 +363,11 @@ jobs:
           git -C core fetch --quiet --depth 1 origin "$CORE_REF" && git -C core -c advice.detachedHead=false checkout --quiet FETCH_HEAD
           cp bin/wkappbot-core.exe core/bin/wktest-core-ci.exe
           cd core/bin && bash ./wktest-smoke.sh wktest-core-ci.exe
+      - name: REQUIRED wksh smoke (loop, arithmetic, substitution, pipe, exit code)
+        shell: bash
+        run: |
+          got="$(bin/wksh.exe -c 'n=0; for w in a b c; do n=$((n+1)); done; printf "%s\n" "$n $(echo hi | tr a-z A-Z)" | cat; exit 7')" && rc=0 || rc=$?
+          echo "wksh: $got rc=$rc"; [ "$got" = "3 HI" ] && [ "$rc" = 7 ] || { echo "::error::wksh printed '$got' rc $rc, want '3 HI' rc 7"; exit 1; }
       - name: Launcher present and versioned
         shell: pwsh
         run: |
@@ -404,8 +425,9 @@ jobs:
             xz -9 -T0 wkappbot-core.exe
             echo "wkappbot-core.exe was $size bytes -> wkappbot-core.exe.xz"
           fi
+          xz -9 -T0 wksh.exe
           chmod +x wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64
-          sha256sum wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot.exe wkappbot-core.exe* > SHA256SUMS
+          sha256sum wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot.exe wkappbot-core.exe* wksh.exe.xz > SHA256SUMS
           cat SHA256SUMS
           ls -la
           {
