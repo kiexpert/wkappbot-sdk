@@ -1,0 +1,292 @@
+name: ZZ sign dry run (temporary, never merged)
+on:
+  push:
+    branches: [claude/sign-dryrun-1223]
+permissions:
+  contents: read
+jobs:
+  build-windows:
+    name: stand-in build (released v7.14.55-sdk files)
+    runs-on: windows-latest
+    steps:
+      - name: Download the released Windows files
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir dl out && cd dl
+          for p in wkappbot.exe wkappbot-core.exe.xz wksh.exe.xz SHA256SUMS; do gh release download v7.14.55-sdk --repo "$GITHUB_REPOSITORY" --pattern "$p"; done
+          sha256sum -c --ignore-missing SHA256SUMS
+          xz -d *.xz && cp wkappbot.exe wkappbot-core.exe wksh.exe ../out/
+          cd ../out && sha256sum * && ls -l
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with:
+          name: bin-win-x64
+          path: out/
+          retention-days: 1
+
+  sign-windows:
+    name: sign win-x64
+    needs: build-windows
+    runs-on: windows-latest
+    environment: ${{ vars.WINDOWS_SIGN_PROVIDER != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'release-signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WINDOWS_SIGN_PROVIDER: selftest   # DRY RUN ONLY
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: bin-win-x64
+          path: out
+      - name: DRY negative cases (each must stop; no provider must pass unsigned)
+        shell: pwsh
+        run: |
+          function Get-Hashes { (Get-ChildItem out -File | Sort-Object Name | ForEach-Object { (Get-FileHash $_).Hash }) -join ',' }
+          $before = Get-Hashes
+          function Expect([string]$label, [bool]$mustFail, [hashtable]$vars, [string[]]$extra = @()) {
+            $saved = @{}; foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
+            Copy-Item out "neg-$label" -Recurse
+            $o = pwsh -NoProfile -File .github/scripts/sign-windows.ps1 -Dir "neg-$label" @extra 2>&1 | Out-String; $rc = $LASTEXITCODE
+            foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+            Write-Host "---- $label rc=$rc"; Write-Host (($o -split "`n" | Where-Object { $_.Trim() } | Select-Object -First 8) -join "`n")
+            if (($rc -ne 0) -ne $mustFail) { throw "case $label rc=$rc, mustFail=$mustFail" }
+          }
+          Expect 'no-provider' $false @{ WINDOWS_SIGN_PROVIDER = '' }
+          Expect 'unsigned-verify' $true @{} @('-VerifyOnly')
+          Expect 'unknown-provider' $true @{ WINDOWS_SIGN_PROVIDER = 'nope' }
+          Expect 'selftest-on-main' $true @{ GITHUB_REF = 'refs/heads/main' }
+          Expect 'selftest-on-tag' $true @{ GITHUB_REF = 'refs/tags/v0.0.0-sdk' }
+          Expect 'artifact-no-secrets' $true @{ WINDOWS_SIGN_PROVIDER = 'artifact-signing' }
+          Expect 'artifact-bad-account' $true @{ WINDOWS_SIGN_PROVIDER = 'artifact-signing'; ARTIFACT_SIGNING_ENDPOINT = 'https://eus.codesigning.azure.net'; ARTIFACT_SIGNING_ACCOUNT = 'none'; ARTIFACT_SIGNING_PROFILE = 'none' }
+          Expect 'esigner-bad-login' $true @{ WINDOWS_SIGN_PROVIDER = 'esigner'; ESIGNER_USERNAME = 'dryrun-nobody@example.invalid'; ESIGNER_PASSWORD = 'not-a-password'; ESIGNER_TOTP_SECRET = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' }
+          Remove-Item neg-* -Recurse -Force
+          if ((Get-Hashes) -ne $before) { throw 'negative cases changed out/' }
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e  # v3
+        if: env.WINDOWS_SIGN_PROVIDER == 'artifact-signing'
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign what we built (or say in one line that it stays unsigned)
+        env:
+          ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: ./.github/scripts/sign-windows.ps1 -Dir out
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        if: env.WINDOWS_SIGN_PROVIDER != ''
+        with:
+          name: bin-win-x64
+          path: out/
+          overwrite: true
+          retention-days: 14
+
+  verify-windows:
+    needs: sign-windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: bin-win-x64
+          path: bin
+      - name: DRY trust the throwaway public certificate on this second runner
+        shell: pwsh
+        run: |
+          $c = (Get-AuthenticodeSignature bin/wkappbot.exe).SignerCertificate
+          Write-Host "before trust: $((Get-AuthenticodeSignature bin/wkappbot.exe).Status)"
+          [IO.File]::WriteAllBytes("$PWD/public.cer", $c.Export('Cert'))
+          Import-Certificate -FilePath public.cer -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+      - name: VerifyOnly (the PR's install check)
+        shell: pwsh
+        run: ./.github/scripts/sign-windows.ps1 -Dir bin -VerifyOnly
+      - name: DRY digest, description, URL, and a damaged copy must be refused
+        shell: pwsh
+        run: |
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\10.*\x64\signtool.exe" | Select-Object -Last 1
+          foreach ($n in 'wkappbot.exe', 'wkappbot-core.exe', 'wksh.exe') {
+            $o = & $signtool verify /pa /v /tw "bin/$n" 2>&1 | Out-String
+            if ($LASTEXITCODE) { throw "signtool verify failed on $n" }
+            $alg = ($o -split "`n" | Select-String 'Hash of file').Line -replace ':\s+[0-9A-F]+\s*$', ''
+            $ts = [bool]($o -match 'The signature is timestamped')
+            $bytes = [IO.File]::ReadAllBytes("$PWD/bin/$n")
+            $tail = $bytes[($bytes.Length - 20000)..($bytes.Length - 1)]
+            $hay = [Text.Encoding]::Latin1.GetString($tail)
+            $d = $hay.Contains([Text.Encoding]::Latin1.GetString([Text.Encoding]::BigEndianUnicode.GetBytes('WKAppBot')))
+            $u = $hay.Contains('https://github.com/kiexpert/wkappbot-sdk')
+            Write-Host "$n : $alg; timestamped=$ts; description=$d url=$u size=$($bytes.Length)"
+            if ($alg -notmatch 'sha256' -or -not $ts -or -not $d -or -not $u) { throw "$n : signature properties wrong" }
+          }
+          New-Item -ItemType Directory bad | Out-Null; Copy-Item bin/wkappbot.exe, bin/wkappbot-core.exe, bin/wksh.exe bad/
+          $b = [IO.File]::ReadAllBytes("$PWD/bad/wkappbot-core.exe"); $b[100000000] = $b[100000000] -bxor 1; [IO.File]::WriteAllBytes("$PWD/bad/wkappbot-core.exe", $b)
+          pwsh -NoProfile -File .github/scripts/sign-windows.ps1 -Dir bad -VerifyOnly
+          if ($LASTEXITCODE -eq 0) { throw 'a damaged bundle byte was accepted' }
+          Write-Host 'damaged bundle byte: refused'; exit 0
+      - name: DRY behaviour PROBE (version, wksh built-in git, extracted libgit2)
+        shell: pwsh
+        run: |
+          function Probe([string]$dir, [string]$label) {
+            $home2 = "$env:RUNNER_TEMP/home-$label"; New-Item -ItemType Directory -Force "$home2/tmp", "$home2/local" | Out-Null
+            $keep = $env:TEMP, $env:TMP, $env:LOCALAPPDATA, $env:USERPROFILE, $env:HOME
+            $env:TEMP = "$home2/tmp"; $env:TMP = "$home2/tmp"; $env:LOCALAPPDATA = "$home2/local"; $env:USERPROFILE = $home2; $env:HOME = $home2
+            Write-Host "======== $label"
+            foreach ($exe in 'wkappbot-core.exe', 'wkappbot.exe') { $v = & "$dir/$exe" --version 2>&1 | Out-String; Write-Host "$exe --version rc=$LASTEXITCODE : $(($v -split "`n" | Select-String '^wkappbot v' | Select-Object -First 1))" }
+            $env:WKSH_STATS = '1'
+            foreach ($n in 1, 2) {
+              $o = & "$dir/wksh.exe" -c 'git rev-parse --abbrev-ref HEAD; git log -1 --format=%h' 2>&1 | Out-String
+              Write-Host "wksh run $n rc=$LASTEXITCODE"; Write-Host $o
+            }
+            $env:WKSH_STATS = $null
+            $libs = @(Get-ChildItem $home2 -Recurse -File -Filter 'git2*' -ErrorAction SilentlyContinue)
+            $libs | ForEach-Object { Write-Host "extracted $($_.Name) sha256=$((Get-FileHash $_).Hash.ToLower())" }
+            if ($libs.Count) {
+              # damage the extracted library: the embedded hash check must not load it
+              $f = $libs[0].FullName; $good = (Get-FileHash $f).Hash
+              $b = [IO.File]::ReadAllBytes($f); $b[$b.Length - 1] = $b[$b.Length - 1] -bxor 0xFF; [IO.File]::WriteAllBytes($f, $b)
+              $env:WKSH_STATS = '1'
+              $o = & "$dir/wksh.exe" -c 'git rev-parse --abbrev-ref HEAD' 2>&1 | Out-String
+              $env:WKSH_STATS = $null
+              Write-Host "after damaging it: rc=$LASTEXITCODE restored=$((Get-FileHash $f).Hash -eq $good)"; Write-Host $o
+            }
+            $env:TEMP, $env:TMP, $env:LOCALAPPDATA, $env:USERPROFILE, $env:HOME = $keep
+          }
+          New-Item -ItemType Directory unsigned | Out-Null
+          Push-Location unsigned
+          foreach ($p in 'wkappbot.exe', 'wkappbot-core.exe.xz', 'wksh.exe.xz') { gh release download v7.14.55-sdk --repo $env:GITHUB_REPOSITORY --pattern $p }
+          Get-ChildItem *.xz | ForEach-Object { bash -c "xz -d '$($_.Name)'" }
+          Pop-Location
+          Probe "$PWD/unsigned" unsigned
+          Probe "$PWD/bin" signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Seed skills
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force bin/wkappbot.hq/skills/wkappbot-workflow | Out-Null
+          Copy-Item skills/wkappbot-workflow/on-load*.skill.json bin/wkappbot.hq/skills/wkappbot-workflow/
+      - name: REQUIRED core --version and skill read on-load (120 s budget each)
+        shell: pwsh
+        run: |
+          function Invoke-Budget([string[]]$cmdArgs, [string]$name) {
+            $p = Start-Process bin/wkappbot-core.exe -ArgumentList $cmdArgs -NoNewWindow -PassThru `
+              -RedirectStandardOutput "$name.out" -RedirectStandardError "$name.err"
+            if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "wkappbot-core $($cmdArgs -join ' ') hung > 120 s" }
+            $out = Get-Content "$name.out" -Raw
+            Write-Host "---- $name (rc=$($p.ExitCode))"; Write-Host $out; Get-Content "$name.err" | Write-Host
+            if ($p.ExitCode -ne 0) { throw "$name rc=$($p.ExitCode)" }
+            if (-not $out) { throw "$name printed nothing" }
+            return $out
+          }
+          Invoke-Budget @('--version') 'version' | Out-Null
+          $s = Invoke-Budget @('skill', 'read', 'on-load') 'skill-read'
+          if ($s -notmatch 'on-load') { throw 'skill read on-load did not print the skill' }
+      - name: REQUIRED wksh smoke (loop, arithmetic, substitution, pipe, exit code)
+        shell: bash
+        run: |
+          got="$(bin/wksh.exe -c 'n=0; for w in a b c; do n=$((n+1)); done; printf "%s\n" "$n $(echo hi | tr a-z A-Z)" | cat; exit 7')" && rc=0 || rc=$?
+          echo "wksh: $got rc=$rc"; [ "$got" = "3 HI" ] && [ "$rc" = 7 ] || { echo "::error::wksh printed '$got' rc $rc, want '3 HI' rc 7"; exit 1; }
+      - name: REQUIRED eye tick brings the AppBot eye up (also when only wkappbot-core.new.exe is on disk)
+        # Owner 2026-12-15: "check in QA that the AppBot eye comes up from the eye tick command line", and from the work PC:
+        # "with only the new exe the eye does not come up -- fill it, even by a copy". Through the launcher, as a user runs it.
+        shell: bash
+        run: |
+          set +e
+          up() { node -e 'process.exit(require("fs").readdirSync("\\\\.\\pipe\\").some((n) => ["WKAppBotCmdPipe", "WKAppBotCmdPipe.admin"].includes(n)) ? 0 : 1)'; }
+          stop() { taskkill //F //IM wkappbot-core.exe >/dev/null 2>&1; taskkill //F //IM wkappbot-core.new.exe >/dev/null 2>&1; for i in $(seq 1 20); do up || return 0; sleep 0.5; done; }
+          tick() {  # tick LABEL -> ok=yes|no|unknown
+            stop
+            if up; then echo "$1: an Eye is still up after stopping every core -- cannot judge"; ok=unknown; return; fi
+            node -e 'const fs=require("fs"),f=process.argv[1],fd=fs.openSync(f,"w");const r=require("child_process").spawnSync("bin/wkappbot.exe",["eye","tick"],{stdio:["ignore",fd,fd],timeout:60000});fs.closeSync(fd);if(r.error)fs.appendFileSync(f,"spawn error: "+r.error.message+"\n");process.exit(r.status===null?124:r.status)' "$RUNNER_TEMP/eye-tick.log"; rc=$?
+            echo "--- $1: wkappbot eye tick rc=$rc"; tr -d '\r' < "$RUNNER_TEMP/eye-tick.log" | head -12
+            ok=no; for i in $(seq 1 30); do if up; then ok=yes; echo "$1: Eye up ${i} s after eye tick"; break; fi; sleep 1; done
+            tasklist //FI "IMAGENAME eq wkappbot-core*" 2>&1 | tail -n +3
+          }
+          fail=""
+          tick canonical; [ "$ok" = yes ] || fail="the AppBot eye did not come up within 30 s of wkappbot eye tick (eye=$ok)"
+          stop
+          if mv -f bin/wkappbot-core.exe bin/wkappbot-core.new.exe && [ ! -f bin/wkappbot-core.exe ] && [ -f bin/wkappbot-core.new.exe ]; then
+            tick newonly; filled=no; [ -f bin/wkappbot-core.exe ] && filled=yes
+            echo "newonly: wkappbot-core.exe filled=$filled"; ls -la bin | grep -i 'wkappbot-core'
+            if [ "$ok" != yes ] || [ $filled != yes ]; then fail="${fail:+$fail; }with only wkappbot-core.new.exe on disk eye tick did not fill wkappbot-core.exe and bring the Eye up (eye=$ok filled=$filled)"; fi
+          else
+            ls -la bin | grep -i 'wkappbot-core'
+            fail="${fail:+$fail; }could not set up the new-exe-only case: moving bin/wkappbot-core.exe to bin/wkappbot-core.new.exe failed"
+          fi
+          stop
+          [ -f bin/wkappbot-core.exe ] || mv -f bin/wkappbot-core.new.exe bin/wkappbot-core.exe
+          rm -f bin/wkappbot-core.new.exe
+          [ -z "$fail" ] || { echo "::error::FAIL $fail"; echo "CASE eye-tick-starts-eye FAIL"; exit 1; }
+          echo "CASE eye-tick-starts-eye PASS"
+
+  checksums:
+    name: SHA256SUMS
+    needs: verify-windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: bin-win-x64
+          path: dist
+      - name: Compress core over 100 MB, then SHA256SUMS
+        run: |
+          cd dist
+          size=$(stat -c %s wkappbot-core.exe)
+          if [ "$size" -gt 104857600 ]; then
+            xz -9 -T0 wkappbot-core.exe
+            echo "wkappbot-core.exe was $size bytes -> wkappbot-core.exe.xz"
+          fi
+          xz -9 -T0 wksh.exe
+          touch wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64   # DRY: not part of this run
+          chmod +x wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64
+          sha256sum wkappbot.exe wkappbot-core.exe wksh.exe 2>/dev/null || true
+          sha256sum wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot.exe wkappbot-core.exe* wksh.exe.xz > SHA256SUMS
+          cat SHA256SUMS
+          ls -la
+          {
+            echo '### SHA256SUMS'; echo '```'; cat SHA256SUMS; echo '```'
+            echo "core: (dry run) (ref $CORE_REF)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with:
+          name: release-assets
+          path: dist/
+          retention-days: 1
+
+  consumers:
+    needs: checksums
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: release-assets
+          path: dist
+      - name: DRY npm wkappbot-code core-fetch and wk-bin-acquire on the signed assets
+        shell: bash
+        run: |
+          mkdir pkg && cd pkg && npm pack wkappbot-code@1.1.24 >/dev/null && tar xzf *.tgz && cd ..
+          cat dist/SHA256SUMS
+          base="file:///$(cygpath -m "$PWD/dist")"
+          WK_BIN_BASE="$base" bash pkg/package/lib/wk-bin-acquire.sh acquire --dest "$(cygpath -u "$RUNNER_TEMP")/acq"
+          cat > fetch.mjs <<'JS'
+          import { ensureCore } from "./pkg/package/lib/core-fetch.js";
+          const [base, dest, cacheDir] = process.argv.slice(2);
+          const r = ensureCore({ base, dest, cacheDir });
+          console.log(JSON.stringify({ ok: r.ok, refused: r.refused, source: r.source, note: r.note }));
+          process.exit(r.ok && r.source === "release" ? 0 : 1);
+          JS
+          node fetch.mjs "$base" "$RUNNER_TEMP/fetch" "$RUNNER_TEMP/cache"
+          for d in acq fetch; do
+            echo "== installed by $d"; (cd "$(cygpath -u "$RUNNER_TEMP")/$d" && sha256sum wkappbot.exe wkappbot-core.exe $(ls wksh.exe 2>/dev/null))
+          done
+      - name: DRY hot swap accepts a staged signed core (wkappbot-core.new.exe newer than the core)
+        shell: pwsh
+        run: |
+          $d = "$env:RUNNER_TEMP/acq"
+          Copy-Item "$d/wkappbot-core.exe" "$d/wkappbot-core.new.exe"; (Get-Item "$d/wkappbot-core.new.exe").LastWriteTimeUtc = [DateTime]::UtcNow
+          $o = & "$d/wkappbot.exe" --version 2>&1 | Out-String; Write-Host $o; if ($LASTEXITCODE) { exit 1 }
