@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { build, on, off, rows, clear, ROOT_KEY } from "./slowpc.mjs";
+import { build, on, off, rows, clear, io, ROOT_KEY } from "./slowpc.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url)), N = process.execPath;
 let good = 0, all = 0;
@@ -15,9 +15,18 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const before = key("node.exe").status;
 const plain = run(["-e", "console.log('hi')"]);
 ok("c1 plain start is fast", plain.ms < 700, plain.ms + " ms");
-{ const e = { ...process.env, CI: "" }; const r = spawnSync(N, [path.join(HERE, "slowpc.mjs"), "on", "node.exe"], { encoding: "utf8", env: e }); ok("c12 refused without CI", r.status !== 0 && /refused/.test(r.stderr) && key("node.exe").status === before, "rc=" + r.status); }
+for (const [k, v] of [["CI", ""], ["GITHUB_ACTIONS", ""], ["RUNNER_ENVIRONMENT", "self-hosted"]]) { const r = spawnSync(N, [path.join(HERE, "slowpc.mjs"), "on", "node.exe"], { encoding: "utf8", env: { ...process.env, [k]: v } }); ok("c12 refused with " + k + "=" + JSON.stringify(v), r.status !== 0 && /refused/.test(r.stderr) && key("node.exe").status === before, "rc=" + r.status); }
 build(path.join(HERE, "slowpc.cs")); clear();
+const said = (f) => { try { f(); return "no throw"; } catch (e) { return e.message; } }, undo = () => fs.existsSync("C:\\slowpc\\undo.json"), real = io.reg;
 try {
+  let adds = 0; io.reg = (...a) => (a[0] === "add" && ++adds === 2 ? { status: 5, stderr: "denied" } : real(...a));
+  let m = said(() => on(["slowpc-a.exe", "slowpc-b.exe"], 1, "every")); io.reg = real;
+  ok("c14 a failed on takes back what it set", /denied/.test(m) && key("slowpc-a.exe").status === 1 && !undo(), m);
+  on(["slowpc-a.exe", "slowpc-b.exe"], 1, "every");
+  io.reg = (...a) => (a[0] === "delete" && a[1].endsWith("slowpc-b.exe") ? { status: 5, stderr: "denied" } : real(...a));
+  m = said(off); io.reg = real;
+  ok("c15 a failed off says so and keeps the record", /still set.*: slowpc-b\.exe$/.test(m) && undo() && key("slowpc-b.exe").status === 0 && key("slowpc-a.exe").status === 1, m);
+  m = said(off); ok("c16 the next off finishes it", m === "no throw" && !undo() && key("slowpc-b.exe").status === 1, m);
   on(["node.exe"], 1000, "every");
   let r = run(["-e", "console.log('hi')"]);
   ok("c2 delayed, same output", r.ms >= 1000 && r.ms < 4000 && r.stdout === plain.stdout, r.ms + " ms out=" + JSON.stringify(r.stdout) + " err=" + (r.stderr || "").slice(0, 200));
@@ -37,7 +46,7 @@ try {
   const git = "C:\\Program Files\\Git\\bin\\bash.exe"; on([git + "*2"], 1000, "every");
   const t = Date.now(); const b = spawnSync(git, ["-c", "echo a | cat; (echo b)"], { encoding: "utf8", timeout: 60000 }); const ms = Date.now() - t;
   ok("c13 Git Bash by path, twice the delay, forks work", b.stdout === "a\nb\n" && ms >= 2000 && rows().length === 1, ms + " ms out=" + JSON.stringify(b.stdout) + " err=" + (b.stderr || "").slice(0, 200) + " lines=" + rows().length);
-} catch (e) { ok("no throw", false, e.message); } finally { off(); }
+} catch (e) { ok("no throw", false, e.message); } finally { io.reg = real; off(); }
 const last = run(["-e", "0"]);
 ok("c11 off restores the registry and the speed", key("node.exe").status === before && key("bash.exe").status !== 0 && last.ms < 700, last.ms + " ms");
 console.log("RESULT " + good + "/" + all); process.exit(good === all ? 0 : 1);

@@ -22,3 +22,5 @@ jobs:
       - uses: actions/checkout@v5
         with: { persist-credentials: false }
       - run: node scripts/qa/slowpc/${{ matrix.file }}
+      - if: always() && runner.os == 'Windows'
+        run: node scripts/qa/slowpc/slowpc.mjs off

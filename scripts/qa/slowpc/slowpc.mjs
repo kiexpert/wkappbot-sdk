@@ -3,7 +3,7 @@
 //   node slowpc.mjs on --ms 5000 [--mode every|first] NAME.exe[*N] "C:\full\path\bash.exe"[*N] ...
 //   node slowpc.mjs off | report | clear
 // A full path delays only that file (needed for Git Bash: its inner bash.exe must fork itself undelayed); *N = N delays.
-// Refused unless CI=true: a real PC must never get it.
+// Refused outside a GitHub-hosted runner (thrown away after the job): a real PC must never get it.
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -12,7 +12,8 @@ import { fileURLToPath } from "node:url";
 const DIR = "C:\\slowpc", EXE = DIR + "\\slowpc.exe", UNDO = DIR + "\\undo.json", LOG = DIR + "\\log.txt";
 const ROOT = "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options";
 const CSC = "C:\\Windows\\Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe";
-const reg = (...a) => spawnSync("C:\\Windows\\System32\\reg.exe", a, { encoding: "utf8", windowsHide: true });
+export const io = { reg: (...a) => spawnSync("C:\\Windows\\System32\\reg.exe", a, { encoding: "utf8", windowsHide: true }) };   // the selftest makes it fail
+const reg = (...a) => io.reg(...a);
 const must = (r, what) => { if (r.status !== 0) throw new Error(what + ": " + (r.stderr || r.stdout || r.error)); };
 
 export function build(src) {
@@ -23,7 +24,8 @@ export function build(src) {
 }
 
 export function on(targets, ms, mode) {
-  if (process.env.CI !== "true") throw new Error("refused: CI is not true (runners only)");
+  const e = process.env;
+  if (e.CI !== "true" || e.GITHUB_ACTIONS !== "true" || e.RUNNER_ENVIRONMENT !== "github-hosted") throw new Error("refused: not a GitHub-hosted runner");
   if (fs.existsSync(UNDO)) throw new Error("already on: run off first");
   const plan = targets.map((t) => { const [, p, n] = /^(.*?)(?:\*(\d))?$/.exec(t); return { p, n: n || "1", name: path.win32.basename(p), full: path.win32.isAbsolute(p) }; });
   const byName = {};
@@ -31,7 +33,7 @@ export function on(targets, ms, mode) {
   for (const name in byName) if (reg("query", ROOT + "\\" + name, "/s").status === 0) throw new Error("refused: " + name + " already has a key of its own");
   fs.writeFileSync(DIR + "\\delay.txt", String(ms)); fs.writeFileSync(DIR + "\\mode.txt", mode);
   fs.writeFileSync(UNDO, JSON.stringify(Object.keys(byName)));   // before the first change, so off always knows
-  for (const name in byName) {
+  try { for (const name in byName) {
     const key = ROOT + "\\" + name;
     byName[name].forEach((x, i) => {
       const k = x.full ? key + "\\" + i : key;
@@ -41,13 +43,15 @@ export function on(targets, ms, mode) {
       }
       must(reg("add", k, "/v", "Debugger", "/t", "REG_SZ", "/d", EXE + " x" + x.n, "/f"), "debugger");
     });
-  }
+  } } catch (err) { off(); throw err; }   // half on is worse than off
 }
 
 export function off() {
   if (!fs.existsSync(UNDO)) return 0;
   const names = JSON.parse(fs.readFileSync(UNDO, "utf8"));
   for (const n of names) reg("delete", ROOT + "\\" + n, "/f");   // on refused every name that had a key, so each key is ours
+  const left = names.filter((n) => reg("query", ROOT + "\\" + n).status !== 1);   // 1 = no such key; anything else is not proven gone
+  if (left.length) { fs.writeFileSync(UNDO, JSON.stringify(left)); throw new Error("off: still set, run off again: " + left.join(", ")); }
   fs.rmSync(UNDO); return names.length;
 }
 
