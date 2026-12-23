@@ -17,7 +17,7 @@ jobs:
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::$TAG exists already: not mine to use"; exit 1; fi
           gh release create "$TAG" --draft --title "temporary dry run, to be deleted" --notes "made-up files" --target "$GITHUB_SHA"
-          build() { mkdir -p bin; echo "made-up $1 exe" > bin/wkappbot.exe; echo "made-up $1 zip" > "wkappbot-9.9.9.zip"; rm -rf rel; }
+          build() { mkdir -p bin; echo "made-up $1 exe" > bin/wkappbot.exe; echo "made-up $1 zip" > "wkappbot-9.9.9.zip"; }
           step() { VER=9.9.9 bash .github/dry-upload-step.sh 2>&1 | tee last.log; }
           said() { grep -q "$1" last.log || { echo "::error::expected: $1"; exit 1; }; }
           state() { gh api "repos/$GITHUB_REPOSITORY/releases/$(gh release view "$TAG" --json databaseId --jq .databaseId)/assets" --jq '.[]|"\(.name) \(.digest) id=\(.id)"' | sort; }

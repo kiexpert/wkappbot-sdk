@@ -1,5 +1,5 @@
 set -e
-mkdir -p rel
+rm -rf rel; mkdir rel
 cp bin/wkappbot.exe rel/
 if [ -f "wkappbot-$VER.zip" ]; then cp "wkappbot-$VER.zip" rel/; fi
 names="$(cd rel && ls)"
