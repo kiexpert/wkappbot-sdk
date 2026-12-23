@@ -412,6 +412,20 @@ await test("hosted MCP client must retain the exact initialize session across sk
   assert.equal(spoofed.isError, true);
   assert.match(spoofed.content[0].text, /edge-client-cert=absent/);
   assert.equal(hostMatch(spoofed.content[0].text), hostTrace);
+  // The known protocol hint is diagnostic only. Unknown values must not be
+  // echoed or change the refusal for this unstudied session.
+  for (const [header, expected] of [
+    ["2025-11-25", "2025-11-25"], ["2026-07-28", "2026-07-28"],
+    ["arbitrary-private-value", "other"],
+  ]) {
+    const versioned = new Request(BASE + "/mcp", { method: "POST", body: cli(["apk-update", "status"], hostMeta),
+      headers: { authorization: tokenA, "content-type": "application/json", "mcp-session-id": second,
+        "mcp-protocol-version": header } });
+    const versionedResult = (await (await gateway.fetch(versioned, fixtureEnv)).json()).result;
+    assert.equal(versionedResult.isError, true);
+    assert.ok(versionedResult.content[0].text.includes("mcp-protocol=" + expected));
+    assert.ok(!versionedResult.content[0].text.includes("arbitrary-private-value"));
+  }
   for (const [tlsClientAuth, expected] of [
     [{ certPresented: "1", certVerified: "SUCCESS", certRevoked: "0" }, "edge-verified"],
     [{ certPresented: "1", certVerified: "FAILED", certRevoked: "0" }, "present"],

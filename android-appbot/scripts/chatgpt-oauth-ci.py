@@ -155,6 +155,16 @@ check("authenticated tools/list", status == 200 and len(advertised) == len(expec
       all(by_name.get(n, {}).get("annotations", {}).get("readOnlyHint") is True
           for n in ("a11y_windows", "a11y_window_tree", "ime_status")) and
       set(by_name["a11y_window_tree"]["inputSchema"]["required"]) == {"packageName", "displayId", "windowId"})
+# A sessionful server cannot claim the stateless 2026 protocol. A client
+# probing it via the legacy initialize must receive the supported revision.
+status, protocol_headers, body = mcp(access, "initialize", {
+    "protocolVersion": "2026-07-28",
+    "clientInfo": {"name": "chatgpt-ci-version-probe", "version": "1"},
+    "capabilities": {},
+})
+check("unsupported stateless version negotiates legacy sessionful protocol", status == 200 and
+      json.loads(body)["result"]["protocolVersion"] == "2025-11-25" and
+      re.fullmatch(r"[0-9a-f]{32}", next((v for k, v in protocol_headers.items() if k.lower() == "mcp-session-id"), "")) is not None)
 status, _, body = mcp(access, "initialize", {
     "protocolVersion": "2025-11-25",
     "clientInfo": {"name": "chatgpt-ci", "version": "1"},
