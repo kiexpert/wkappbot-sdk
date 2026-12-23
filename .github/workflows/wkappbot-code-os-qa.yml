@@ -100,9 +100,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        older: ['', '1.1.17']   # '' = fresh machine; a version = the PC already holds that one
+        leg: [fresh, over-1.1.20-eye-running, admin-console, slow-releases-proxy]
     runs-on: windows-latest
-    name: company install (${{ matrix.older || 'fresh' }})
+    name: company install (${{ matrix.leg }})
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -114,7 +114,7 @@ jobs:
       - name: Install, check and install again
         shell: bash
         env:
-          OLDER: ${{ matrix.older }}
+          LEG: ${{ matrix.leg }}
         run: |
           set -u
           export PATH="$HOME/.local/bin:$PATH"
@@ -132,7 +132,7 @@ jobs:
             local name="$1"; shift
             echo "=================== $name"
             local t0 t1 rc
-            t0=$(date +%s%3N); timeout 900 "$@" > "$T/raw" 2>&1 < /dev/null; rc=$?; t1=$(date +%s%3N)
+            t0=$(date +%s%3N); timeout 600 "$@" > "$T/raw" 2>&1 < /dev/null; rc=$?; t1=$(date +%s%3N)
             node "$T/clean.js" "$T/raw"
             LAST_RC=$rc; LAST_S=$(awk "BEGIN{printf \"%.1f\", ($t1-$t0)/1000}")
             cp "$T/raw" "$T/last"
@@ -140,9 +140,48 @@ jobs:
           row() { echo "$1 | rc=$2 | ${3}s | $4 | $5" >> "$TABLE"; [ "$4" = OK ] || red=1; }
           plain() { step "$@"; row "$1" "$LAST_RC" "$LAST_S" "$([ "$LAST_RC" = 0 ] && echo OK || echo RED)" ""; }
 
-          if [ -n "$OLDER" ]; then
-            plain "npm i older $OLDER" npm i -g "wkappbot-code@$OLDER"
-            plain "install older $OLDER" wkappbot-code.cmd install
+          core="$HOME/.local/share/wkappbot"
+          elevated() { net session > /dev/null 2>&1; }
+          echo "leg $LEG; console elevated: $(elevated && echo yes || echo no)"
+          if [ "$LEG" = admin-console ]; then
+            elevated && row "console is elevated" 0 0 OK "hosted runners always run as administrator; every leg is elevated" || row "console is elevated" 1 0 RED "not elevated"
+          fi
+          if [ "$LEG" = over-1.1.20-eye-running ]; then
+            plain "npm i older 1.1.20" npm i -g wkappbot-code@1.1.20
+            plain "install older 1.1.20" wkappbot-code.cmd install
+            # an older core where the install put it: the previous release's launcher and core
+            old=https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.46-sdk
+            curl -fsSL -o "$T/wkappbot.exe" "$old/wkappbot.exe" && curl -fsSL -o "$T/core.xz" "$old/wkappbot-core.exe.xz" && xz -dc "$T/core.xz" > "$T/wkappbot-core.exe"
+            taskkill //F //IM wkappbot-core.exe > /dev/null 2>&1; sleep 2
+            cp -f "$T/wkappbot.exe" "$core/wkappbot.exe" && cp -f "$T/wkappbot-core.exe" "$core/wkappbot-core.exe"
+            row "old core 7.14.46 in place" $? 0 "$([ -s "$core/wkappbot-core.exe" ] && echo OK || echo RED)" ""
+            node -e 'require("child_process").spawn("wkappbot",["eye","tick"],{stdio:"ignore",shell:true,detached:true}).unref()'
+            sleep 20
+            n=$(tasklist //FI "IMAGENAME eq wkappbot-core.exe" | grep -ci wkappbot-core)
+            row "old Eye running before upgrade" 0 20 "$([ "$n" -gt 0 ] && echo OK || echo RED)" "$n core process(es)"
+            step "old core answers" "$core/wkappbot.exe" --version; grep -m1 -oE '7\.[0-9]+\.[0-9]+' "$T/last"
+          fi
+          if [ "$LEG" = slow-releases-proxy ]; then
+            cat > "$T/proxy.js" <<'JS'
+          // CONNECT proxy: GitHub release asset hosts at ~250 KB/s after a 3 s delay, everything else at full speed.
+          const net = require("net"), http = require("http");
+          const slow = /githubusercontent\.com$/i;
+          const s = http.createServer((q, r) => { r.writeHead(501); r.end(); });
+          s.on("connect", (req, client, head) => {
+            const [host, port] = req.url.split(":");
+            const up = net.connect(+port || 443, host, () => {
+              const go = () => { client.write("HTTP/1.1 200 Connection Established\r\n\r\n"); if (head.length) up.write(head); client.pipe(up);
+                if (!slow.test(host)) return up.pipe(client);
+                up.on("data", (d) => { up.pause(); client.write(d); setTimeout(() => up.resume(), d.length / 250); }); up.on("end", () => client.end()); };
+              setTimeout(go, slow.test(host) ? 3000 : 0);
+            });
+            up.on("error", () => client.destroy()); client.on("error", () => up.destroy());
+          });
+          s.listen(8899, "127.0.0.1");
+          JS
+            node "$T/proxy.js" & sleep 2
+            export HTTPS_PROXY=http://127.0.0.1:8899 HTTP_PROXY=http://127.0.0.1:8899 https_proxy=http://127.0.0.1:8899 http_proxy=http://127.0.0.1:8899
+            export npm_config_proxy=$HTTP_PROXY npm_config_https_proxy=$HTTPS_PROXY NO_PROXY=localhost,127.0.0.1 NODE_USE_ENV_PROXY=1
           fi
           echo "registry latest: $(npm view wkappbot-code version)"
           plain "npm i latest" npm i -g wkappbot-code@latest
@@ -171,7 +210,16 @@ jobs:
               echo "stats: ${st:-none}"
               row "$L $1" "$LAST_RC" "$LAST_S" "$ok" "${st:-no stats}"
             }
+            step "$L wksh starts" "$SH" -c 'echo wksh-started'
+            row "$L wksh starts" "$LAST_RC" "$LAST_S" "$([ "$LAST_RC" = 0 ] && grep -q wksh-started "$T/last" && echo OK || echo RED)" ""
             ask "skill read on-load" '^hosted=1 programs=0' 'wkappbot skill read on-load'
+            cp "$T/last" "$T/skill.wksh"
+            step "$L skill read on-load (no shell)" "$core/wkappbot.exe" skill read on-load
+            local a b; a=$(tr -d '\r' < "$T/skill.wksh" | wc -c); b=$(tr -d '\r' < "$T/last" | wc -c)
+            row "$L skill whole" "$LAST_RC" "$LAST_S" "$([ "$a" -gt 200 ] && [ "$a" -ge "$((b * 95 / 100))" ] && ! grep -qiE 'truncated|\[cut\]|output cut' "$T/skill.wksh" && echo OK || echo RED)" "in wksh $a bytes, launcher $b bytes, $(wc -l < "$T/skill.wksh") lines"
+            step "$L core answering" "$core/wkappbot.exe" --version
+            row "$L core answering" "$LAST_RC" "$LAST_S" "$(grep -q 7.14.55 "$T/last" && echo OK || echo RED)" "$(grep -m1 -oE '7\.[0-9]+\.[0-9]+' "$T/last" | head -1)"
+            step "$L eye processes" tasklist //FI "IMAGENAME eq wkappbot-core.exe"
             ask "git status" 'programs=0' 'git status'
             ask "git log -1" 'programs=0' 'git log -1 --oneline'
             ask "echo round trip" 'programs=0' 'x=$(echo round-trip-ok); echo "$x"'
@@ -185,8 +233,8 @@ jobs:
 
           echo "=================== versions"; wkappbot-code.cmd --version 2>&1 | tail -1
           echo "=================== doctor rows that are not PASS"; grep -E '^(FAIL|WARN)' "$T/doctor" | tr -d '\r' > "$T/bad" || true; node "$T/clean.js" "$T/bad"
-          echo "=================== TABLE (${OLDER:-fresh})"; cat "$TABLE"
-          { echo "### company install (${OLDER:-fresh})"; echo '```'; cat "$TABLE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          echo "=================== TABLE ($LEG)"; cat "$TABLE"
+          { echo "### company install ($LEG)"; echo '```'; cat "$TABLE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           wkappbot eye stop >/dev/null 2>&1 || true; taskkill //F //IM wkappbot-core.exe >/dev/null 2>&1 || true
           exit $red
 
