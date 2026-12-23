@@ -1,0 +1,97 @@
+name: ownerpc-upgrade-1223
+# The road of a real Windows PC: an old published package with the user's own settings (or no package at all), then the
+# packed candidate, `install --shell`, and a real look at the hooks, the shell and the kept entries.
+on:
+  push:
+    branches: ['claude/eloquent-cray-10qbj7']
+    paths:
+      - '.github/workflows/ownerpc-upgrade-1223.yml'
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        from: ['1.1.22', '1.1.23', 'none']
+    runs-on: windows-latest
+    name: from ${{ matrix.from }}
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: '1b973a3bae42985f0458222a286457e7e4ec87f3'
+          token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          persist-credentials: false
+          path: kih
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Pack the candidate
+        run: |
+          set -eu
+          cd kih/wkappbot-code
+          npm pack -s --pack-destination "$RUNNER_TEMP" > /dev/null
+          ls -la "$RUNNER_TEMP"/*.tgz
+      - name: The whole road
+        run: |
+          set +e
+          export LC_ALL=C.UTF-8
+          TGZ="$(cygpath -m "$RUNNER_TEMP")/$(basename "$RUNNER_TEMP"/*.tgz)"
+          H="$(cygpath -m "$RUNNER_TEMP")/홍 길동"; P="$(cygpath -m "$RUNNER_TEMP")/npm prefix"; mkdir -p "$H/.claude" "$P"
+          export HOME="$H" USERPROFILE="$(cygpath -w "$H")" npm_config_prefix="$P"
+          export APPDATA="$(cygpath -w "$H/AppData/Roaming")" LOCALAPPDATA="$(cygpath -w "$H/AppData/Local")"; mkdir -p "$H/AppData/Roaming" "$H/AppData/Local"
+          export PATH="$(cygpath -u "$P"):$PATH"
+          printf '%s' '{"model":"mine","env":{"MINE":"1"},"permissions":{"allow":["Bash(my-own:*)"]},"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"echo my-own-prompt"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"echo my-own-pre"}]}]}}' > "$H/.claude/settings.json"
+          bad=0
+          t() { local s=$SECONDS; "${@:2}" > "$RUNNER_TEMP/step.log" 2>&1; local rc=$?; echo "TIME $1 $((SECONDS-s)) s rc=$rc"; tail -n "${TAILN:-14}" "$RUNNER_TEMP/step.log" | cut -c1-260 | sed 's/^/LOG  /'; return $rc; }
+          if [ '${{ matrix.from }}' != none ]; then
+            TAILN=3 t "old npm i -g" npm i -g "wkappbot-code@${{ matrix.from }}"
+            TAILN=6 t "old install" wkappbot-code install
+            node -e 'const h=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).hooks||{};for(const e in h)console.log("CASE before "+e+" entries="+h[e].length)' "$H/.claude/settings.json"
+          fi
+          TAILN=3 t "new npm i -g" npm i -g "$TGZ" || { echo "FAIL npm i -g"; bad=1; }
+          TAILN=40 t "install --shell" wkappbot-code install --shell || { echo "FAIL install --shell"; bad=1; }
+          TAILN=40 t "doctor" wkappbot-code doctor
+          cat > "$RUNNER_TEMP/check.cjs" <<'EOF'
+          const fs=require("fs"),cp=require("child_process"),path=require("path");
+          const f=path.join(process.env.USERPROFILE,".claude","settings.json");const s=JSON.parse(fs.readFileSync(f,"utf8"));
+          let bad=0;const ok=(n,v,d)=>{if(!v)bad++;console.log((v?"ok   ":"FAIL ")+n+(d?"  "+String(d).slice(0,240):""));};
+          const h=s.hooks||{},all=[];for(const e in h)for(const m of h[e])for(const c of m.hooks||[])all.push({e,c});
+          const mine=x=>/my-own/.test(x.c.command||"");
+          for(const x of all)console.log("CASE hook "+x.e+" "+JSON.stringify(x.c).slice(0,300));
+          ok("own prompt entry kept",all.some(x=>x.e==="UserPromptSubmit"&&mine(x)));
+          ok("own pre entry kept",all.some(x=>x.e==="PreToolUse"&&mine(x)));
+          ok("model, env and allow kept",s.model==="mine"&&s.env&&s.env.MINE==="1"&&(s.permissions.allow||[]).includes("Bash(my-own:*)"));
+          ok("no prompt hook of ours",!all.some(x=>x.e==="UserPromptSubmit"&&!mine(x)));
+          const ours=all.filter(x=>!mine(x));
+          ok("our hooks exist",ours.length>0,ours.length);
+          ok("every hook of ours starts node, no shell",ours.every(x=>Array.isArray(x.c.args)&&/node(\.exe)?$/i.test(x.c.command||"")),ours.filter(x=>!Array.isArray(x.c.args)).map(x=>x.e).join(","));
+          // run each hook the way Claude Code does (exec form: command plus args, no shell) and time it
+          const pay={SessionStart:{source:"startup"},PreToolUse:{tool_name:"Bash",tool_input:{command:"git status"}},PostToolUse:{tool_name:"Bash",tool_input:{command:"git status"},tool_response:{stdout:""}},Stop:{stop_hook_active:false}};
+          for(const x of ours){if(!Array.isArray(x.c.args)||!pay[x.e])continue;
+            const inp=JSON.stringify(Object.assign({session_id:"0c0c0c0c-1111-4222-8333-444444444444",hook_event_name:x.e,cwd:process.cwd(),transcript_path:""},pay[x.e]));
+            const t=Date.now();const r=cp.spawnSync(x.c.command,x.c.args,{input:inp,encoding:"utf8",timeout:60000,windowsHide:true,env:Object.assign({},process.env,s.env||{})});
+            ok("hook "+x.e+" runs",!r.error&&r.status===0,"rc="+r.status+" "+(Date.now()-t)+" ms "+(r.error?r.error.code:"")+" "+(r.stderr||"").split("\n")[0]);}
+          // the shell Claude Code will use
+          const sh=(s.env||{}).CLAUDE_CODE_GIT_BASH_PATH;console.log("CASE shell "+sh);
+          ok("the shell switch points at wksh.exe",/wksh\.exe$/i.test(sh||"")&&fs.existsSync(sh));
+          if(sh&&fs.existsSync(sh)){const run=(n,cmd,want)=>{const t=Date.now();const r=cp.spawnSync(sh,["-c",cmd],{encoding:"utf8",timeout:60000,windowsHide:true});const o=(r.stdout||"").replace(/\r/g,"").trim();ok("shell "+n,want(o,r),"rc="+r.status+" "+(Date.now()-t)+" ms out="+o.slice(0,120)+" err="+(r.stderr||"").slice(0,100));};
+            run("korean and quotes","echo '홍 길동' \"a  b\"",(o)=>o==="홍 길동 a  b");
+            run("pipe","printf 'a\\nb\\n' | wc -l",(o)=>o==="2");
+            run("and-or","false || echo yes && echo two",(o)=>o==="yes\ntwo");
+            run("exit code","exit 7",(o,r)=>r.status===7);
+            run("node","node -e 'console.log(6*7)'",(o)=>o==="42");
+            run("git","git --version",(o)=>/^git version/.test(o));
+            run("cd korean","cd \"$USERPROFILE\" && pwd",(o)=>/홍 길동/.test(o));
+            run("wkappbot","wkappbot skill search install windows shell hook setup | head -n 3",(o)=>o.length>0);}
+          console.log("RESULT checks failed="+bad);process.exit(bad?1:0);
+          EOF
+          node "$(cygpath -m "$RUNNER_TEMP")/check.cjs" || bad=1
+          TAILN=10 t "shell off" wkappbot-code shell off || { echo "FAIL shell off"; bad=1; }
+          node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const v=(s.env||{}).CLAUDE_CODE_GIT_BASH_PATH;console.log((v?"FAIL ":"ok   ")+"shell off removes the switch");process.exit(v?1:0)' "$H/.claude/settings.json" || bad=1
+          exit $bad
