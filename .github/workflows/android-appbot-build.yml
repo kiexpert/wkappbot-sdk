@@ -1074,6 +1074,7 @@ jobs:
           path: |
             notif-shade.png
             notif-shade-connected.png
+            update-notice-fail.png
           if-no-files-found: ignore
 
   ui-screenshots:
