@@ -2819,6 +2819,21 @@ printf '%s' "$BADD" | llm_check 'import json,sys; r=json.load(sys.stdin)["result
 sleep 1
 BADW="$(bcall a11y_screenshot '{"windowId":2147483000}')"
 printf '%s' "$BADW" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and "no_window" in r["content"][0]["text"], r' "a missing window was not refused"
+# windowOnly (true single-window capture): the owner's switch is off by default, no tool can set it, and every refusal is plain (never the display crop)
+window_only_refused() {  # $1 = screenshot arguments, $2 = expected error code
+  bcall a11y_screenshot "$1" | WANT="$2" llm_check 'import json,os,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] and all(c["type"]!="image" for c in r["content"]), r; assert json.loads(r["content"][0]["text"])["error"]==os.environ["WANT"], r' "windowOnly $1 was not refused with $2"
+}
+window_only_refused "{\"windowId\":$SWIN,\"windowOnly\":true}" owner_window_capture_disabled
+window_only_refused "{\"windowId\":$SWIN,\"windowOnly\":\"true\"}" invalid_arguments
+window_only_refused '{"windowOnly":true}' invalid_arguments
+mcp_tool app_settings_set '{"setting":"window_capture","enabled":true}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["error"]=="invalid_arguments", d' "app_settings_set accepted the owner-only window capture switch"
+window_only_refused "{\"windowId\":$SWIN,\"windowOnly\":true}" owner_window_capture_disabled
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' "$URL" | llm_check '
+import json,sys
+t={x["name"]:x for x in json.load(sys.stdin)["result"]["tools"]}
+p=t["a11y_screenshot"]["inputSchema"]["properties"]
+assert sorted(p)==["displayId","maxEdge","windowId","windowOnly"] and p["windowOnly"]["type"]=="boolean", p' "a11y_screenshot does not advertise windowOnly"
+echo "PASS: windowOnly capture is refused while the owner's switch is off"
 # the new tools are advertised with the security annotations
 TL="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":3,"method":"tools/list"}' "$URL")"
 printf '%s' "$TL" | llm_check '

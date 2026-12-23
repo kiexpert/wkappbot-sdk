@@ -43,6 +43,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.UpdateManager
+import kr.kivilab.appbot.WindowCapture
 
 /** One named bearer token (step 7: identity) -- never the raw value kept any longer than shown. */
 data class TokenUi(val token: String, val name: String)
@@ -110,6 +111,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     onSkipToggle = onSkipAdToggle,
                 )
             }
+            if (android.os.Build.VERSION.SDK_INT >= 34) item { WindowCaptureCard() }
 }
 
 @Composable
@@ -421,6 +423,29 @@ private fun CoreCard() {
                 else -> R.string.settings_core_update_unavailable
             }
             updateMessage?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall) }
+        }
+    }
+}
+
+/** The only place the single-window capture opt-in is set (default off). */
+@Composable
+private fun WindowCaptureCard() {
+    val ctx = LocalContext.current.applicationContext
+    var enabled by remember { mutableStateOf(WindowCapture.enabled(ctx)) }
+    var busy by remember { mutableStateOf(false) }
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("MCP 창 캡처 허용", modifier = Modifier.weight(1f))
+                Switch(checked = enabled, onCheckedChange = { on ->
+                    val changed = WindowCapture.setEnabledByOwner(ctx, on)
+                    if (changed) enabled = on
+                    busy = !changed
+                }, modifier = Modifier.testTag("settings_window_capture_switch"))
+            }
+            Text("켜면 AI가 다른 창에 가려진 앱 창의 내용도 캡처할 수 있어요. 보호 화면, 비밀번호 입력칸, 민감 정보가 감지되면 거부합니다.",
+                style = MaterialTheme.typography.bodySmall)
+            if (busy) Text("MCP 도구가 방금 실행됐어요. 10초 뒤에 직접 다시 켜 주세요.", style = MaterialTheme.typography.bodySmall)
         }
     }
 }

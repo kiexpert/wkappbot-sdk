@@ -24,7 +24,7 @@ object OutputBudget {
 
     /** Read tools whose output is bounded here. a11y_inspect has its own budget/keep; session_read/pull page by their own maxBytes; writes and launches are small. */
     val TOOLS: Set<String> = setOf(
-        "a11y_tree", "a11y_find", "a11y_snapshot", "a11y_windows", "a11y_window_tree", "a11y_window_screenshot",
+        "a11y_tree", "a11y_find", "a11y_snapshot", "a11y_windows", "a11y_window_tree",
         "saf_read", "saf_list", "kakao_rooms", "kakao_read", "kakao_files", "browser_eval", "app_list", "wkappbot_cli",
     )
 

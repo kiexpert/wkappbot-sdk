@@ -1,0 +1,97 @@
+package kr.kivilab.appbot
+
+/**
+ * Decisions for `a11y_screenshot {windowId, windowOnly:true}` (true per-window capture, Android 14+). No Android types,
+ * so the JVM unit tests cover them. It can show pixels another window covers, so every doubt is a refusal: the caller
+ * never gets the display crop instead.
+ */
+internal object WindowCapturePolicy {
+    const val MIN_SDK = 34
+    const val OWNER_QUIET_MS = 10_000L
+    const val MAX_NODES = 4000
+    const val MAX_DEPTH = 60
+
+    class Refusal(val code: String, val message: String)
+
+    enum class Mode { DISPLAY, WINDOW, INVALID }
+
+    /** [raw] is the `windowOnly` argument as parsed. Only a real boolean counts: "true" must not fall back to the display crop. */
+    fun mode(raw: Any?): Mode = when (raw) {
+        null, false -> Mode.DISPLAY
+        true -> Mode.WINDOW
+        else -> Mode.INVALID
+    }
+
+    /** Checks that need no window: the arguments, the Android version, then the owner's opt-in. */
+    fun preflight(mode: Mode, hasWindowId: Boolean, sdk: Int, ownerEnabled: Boolean): Refusal? = when {
+        mode == Mode.INVALID -> Refusal("invalid_arguments", "windowOnly must be true or false.")
+        !hasWindowId -> Refusal("invalid_arguments", "windowOnly needs the windowId of the window to capture (from a11y_windows or a snapshot).")
+        sdk < MIN_SDK -> Refusal("unsupported", "windowOnly needs Android 14 (API $MIN_SDK) or newer; this device runs API $sdk.")
+        !ownerEnabled -> Refusal("owner_window_capture_disabled",
+            "Single-window capture is off. Only the phone owner can turn it on, in the AppBot app under 고급 설정; no tool can.")
+        else -> null
+    }
+
+    /** What the node walk of the target window found. */
+    class Scan(val complete: Boolean, val sensitive: Boolean)
+
+    /** Walks every node, visible or not. An unreadable child or a tree over the budget is "not complete". */
+    fun <N> scan(root: N, sensitive: (N) -> Boolean, childCount: (N) -> Int, child: (N, Int) -> N?): Scan {
+        var left = MAX_NODES
+        var complete = true
+        var found = false
+        fun go(n: N, depth: Int) {
+            if (found) return
+            if (left <= 0 || depth > MAX_DEPTH) { complete = false; return }
+            left--
+            if (sensitive(n)) { found = true; return }
+            for (i in 0 until childCount(n)) {
+                if (found) return
+                if (left <= 0) { complete = false; return }
+                val c = child(n, i)
+                if (c == null) complete = false else go(c, depth + 1)
+            }
+        }
+        go(root, 0)
+        return Scan(complete, found)
+    }
+
+    /** May this window be captured? [rootPackage] is null when the window has no readable root of its own. */
+    fun window(application: Boolean, rootPackage: String?, ownPackage: String, scan: Scan?): Refusal? = when {
+        !application -> Refusal("window_not_capturable", "Only application windows can be captured on their own.")
+        rootPackage.isNullOrBlank() || scan == null ->
+            Refusal("window_not_capturable", "That window has no readable content, so it cannot be checked for sensitive fields.")
+        rootPackage == ownPackage ->
+            Refusal("sensitive_window", "AppBot's own windows show access tokens and are not captured on their own.")
+        scan.sensitive -> Refusal("sensitive_window", "That window has a password field or data the app marked sensitive.")
+        !scan.complete -> Refusal("sensitive_window", "That window could not be checked completely for sensitive fields.")
+        else -> null
+    }
+
+    /** AccessibilityService.takeScreenshotOfWindow error codes. */
+    fun failure(errorCode: Int): Refusal = when (errorCode) {
+        2 -> Refusal("no_screenshot_access", "The accessibility service has no screenshot capability: re-enable the AppBot accessibility service after updating the APK.")
+        3 -> Refusal("too_frequent", "Android allows one screenshot about every 333 ms: retry shortly.")
+        5 -> Refusal("window_not_capturable", "Android cannot capture that window.")
+        6 -> Refusal("secure_window", "The window blocks screenshots (secure content).")
+        else -> Refusal("screenshot_failed", "Android refused the window screenshot (code $errorCode).")
+    }
+}
+
+/**
+ * MCP tool calls in flight. MCP gestures and clicks can reach AppBot's own screen, so the opt-in switch turns on only
+ * when no call is running and none ended in the last [WindowCapturePolicy.OWNER_QUIET_MS]: a tool cannot grant it.
+ */
+internal class ToolActivity(private val clock: () -> Long) {
+    private var running = 0
+    private var lastEnd: Long? = null
+
+    fun <T> during(block: () -> T): T {
+        synchronized(this) { running++ }
+        try { return block() } finally { synchronized(this) { running--; lastEnd = clock() } }
+    }
+
+    @Synchronized
+    fun ownerMayEnable(): Boolean =
+        running == 0 && lastEnd.let { it == null || clock() - it >= WindowCapturePolicy.OWNER_QUIET_MS }
+}
