@@ -13,9 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-tools', sha: 'ff045ee299558dc3ffe26792cb29d53841aafdf5' }
-          - { test: 'wksh-win', sha: 'ff045ee299558dc3ffe26792cb29d53841aafdf5' }
-          - { test: 'bash-name', sha: 'ff045ee299558dc3ffe26792cb29d53841aafdf5' }
+          - { test: 'wksh-files', sha: '2eca07c4ef7ff90de78fae2aad830836251b7540' }
+          - { test: 'wksh-win', sha: '2eca07c4ef7ff90de78fae2aad830836251b7540' }
+          - { test: 'wksh-aot', sha: '9cc1f15c1dda5bf0ab003a7ab7c21ada4fdb37d2' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
