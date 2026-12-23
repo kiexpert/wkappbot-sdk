@@ -33,6 +33,7 @@ internal class BoundedOfflineUtterance(
     private var quiet = 0
     private var weakStreak = 0
     private var progress: DictationLiveProgress? = null
+    private val shorthand = if (onProgress != null) LiveAcousticShorthand() else null
 
     override val betweenUtterances get() = partial == 0 && frames == 0
 
@@ -98,15 +99,19 @@ internal class BoundedOfflineUtterance(
         }
         frame.copyInto(utterance, frames++ * FRAME)
         if (voiced) { speech++; quiet = 0 } else quiet++
+        shorthand?.offer(frame)
         if (quiet < END_SILENCE && frames < LIMIT) {
-            publishProgress(DictationLiveProgress.collecting(frames))
+            // Only once per 100ms, plus the first buffered frame. This preserves
+            // the existing presentation cadence even when the provisional glyph changes.
+            if (progress == null || frames % 5 == 0)
+                publishProgress(DictationLiveProgress.collecting(frames, shorthand?.snapshot().orEmpty()))
             return OfflineDictationPipeline.Observation.None
         }
         return try {
             if (speech < MIN_SPEECH) return OfflineDictationPipeline.Observation.Discard
             val retained = (frames - (quiet - TAIL).coerceAtLeast(0)) * FRAME
             utterance.fill(0, retained, frames * FRAME)
-            publishProgress(DictationLiveProgress.decoding(retained))
+            publishProgress(DictationLiveProgress.decoding(retained, shorthand?.snapshot().orEmpty()))
             if (probe != null && onProbe != null) {
                 // One ASR call, not baseline followed by a second confidence decode.
                 val result = probe.invoke(utterance, retained) ?: return OfflineDictationPipeline.Observation.Discard
@@ -133,6 +138,7 @@ internal class BoundedOfflineUtterance(
 
     private fun clearUtterance() {
         publishProgress(null)
+        shorthand?.clear()
         utterance.fill(0)
         frames = 0
         speech = 0

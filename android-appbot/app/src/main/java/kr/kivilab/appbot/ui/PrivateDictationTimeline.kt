@@ -234,19 +234,22 @@ internal fun PrivateDictationTimeline(
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
-        // Keep the uncertainty label, but inline it rather than spend a separate
-        // vertical row. No invented attribution and no clipping of mixed text.
+        // One independent, compact line per actual producer stream; a growing
+        // hypothesis scrolls horizontally instead of adding another speaker row.
         val label = stringResource(R.string.dictation_live_unconfirmed)
         val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
-        Text(buildAnnotatedString {
-            withStyle(SpanStyle(color = tentativeColor)) {
-                if (row.streamId == null) append("익명 · ")
-                append(label); append(" ")
-            }
-            append(row.view.stable)
-            withStyle(SpanStyle(color = tentativeColor)) { append(row.view.tentative) }
-        }, modifier = Modifier.fillMaxWidth().testTag("local_dictation_live_preview"),
-            style = memoStyle, softWrap = true)
+        val scroll = rememberScrollState()
+        LaunchedEffect(row.view, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+        Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview"),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text((if (row.streamId == null) "익명 · " else "") + label + " ",
+                color = tentativeColor, style = memoStyle, maxLines = 1, softWrap = false)
+            Text(buildAnnotatedString {
+                append(row.view.stable)
+                withStyle(SpanStyle(color = tentativeColor)) { append(row.view.tentative) }
+            }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
+                style = memoStyle, maxLines = 1, softWrap = false)
+        }
     }
     val renderProgress: @Composable (DictationLiveProgress) -> Unit = { progress ->
         val label = when (progress.stage) {
@@ -254,8 +257,30 @@ internal fun PrivateDictationTimeline(
                 progress.tenths / 10, progress.tenths % 10)
             DictationLiveProgress.Stage.DECODING -> stringResource(R.string.dictation_decoding_live)
         }
-        Text(label, modifier = Modifier.fillMaxWidth().testTag("local_dictation_live_progress"),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle, softWrap = true)
+        val signal = progress.shorthand
+        if (signal.isEmpty()) {
+            Text(label, modifier = Modifier.fillMaxWidth().testTag("local_dictation_live_progress"),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle, softWrap = true)
+        } else {
+            // Keep a single compact row, with the newest actual acoustic glyph at the tail.
+            // The fixed label remains visible even after the glyphs horizontally scroll.
+            val scroll = rememberScrollState()
+            LaunchedEffect(signal, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+            Row(Modifier.fillMaxWidth().testTag("local_dictation_live_progress"),
+                verticalAlignment = Alignment.CenterVertically) {
+                val shortLabel = when (progress.stage) {
+                    DictationLiveProgress.Stage.COLLECTING -> stringResource(R.string.dictation_collecting_signal,
+                        progress.tenths / 10, progress.tenths % 10)
+                    DictationLiveProgress.Stage.DECODING -> stringResource(R.string.dictation_decoding_signal)
+                }
+                Text(shortLabel + " ", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = memoStyle, maxLines = 1, softWrap = false)
+                Text(signal, modifier = Modifier.weight(1f).horizontalScroll(scroll)
+                    .testTag("local_dictation_live_signal"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle,
+                    maxLines = 1, softWrap = false)
+            }
+        }
     }
     if (compact) {
         Column(modifier.testTag("home_dictation_feed")) {

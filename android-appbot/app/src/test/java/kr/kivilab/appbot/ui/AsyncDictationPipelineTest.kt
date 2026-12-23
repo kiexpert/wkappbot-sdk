@@ -178,6 +178,50 @@ class AsyncDictationPipelineTest {
         check(f.graph.advance() == OfflineDictationPipeline.Outcome.QUIET)
         check(f.resets == 1)
     }
+    @Test fun actualVADShorthandIsRouteBoundAndClearsBeforeNewRoute() {
+        val rows = mutableListOf<String>()
+        val results = OfflineDictationResults({ _, _, _, text, _ ->
+            rows.add(text); OfflineDictationResults.Write.INSERTED
+        })
+        val lifecycle = DictationCaptureLifecycle(results)
+        val owner = checkNotNull(lifecycle.start(true, true, true, true))
+        val allowed = AtomicBoolean(true)
+        val source = Source()
+        val cached = AtomicReference<Pair<OfflineDictationResults.Route, DictationLiveProgress>?>()
+        lateinit var graph: OfflineDictationPipeline
+        var decodes = 0
+        val r = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = frame[0] != 0.toShort()
+            override fun reset() {}
+        }, decode = { _, _ ->
+            decodes++; error("no endpoint in this synthetic test")
+        }, probe = null, onProgress = { next ->
+            cached.set(graph.routeForPresentation()?.let { route -> next?.let { route to it } })
+        })
+        graph = OfflineDictationPipeline(results, lifecycle, owner, source, allowed::get, r,
+            asynchronousCapture = true)
+        graph.use {
+            source.frames.add(80.toShort())
+            until { graph.backlogged }
+            graph.advance()
+            val first = checkNotNull(cached.get())
+            check(first.second.shorthand == "▁" && first.first.isAuthorized())
+            source.device.set(null)
+            until { !first.first.isAuthorized() }
+            check(cached.get()?.takeIf { it.first.isAuthorized() } == null)
+            source.device.set(2)
+            source.frames.add(1400.toShort())
+            until { graph.backlogged }
+            graph.advance()
+            val second = checkNotNull(cached.get())
+            check(second.first !== first.first && second.second.shorthand == "▃")
+            owner.revoke(); allowed.set(false); graph.requestStop()
+            check(cached.get()?.takeIf { it.first.isAuthorized() } == null)
+            graph.advance()
+            check(rows.isEmpty() && decodes == 0 && cached.get() == null)
+        }
+    }
+
     @Test fun stopWakesIdleProducerAndWipesQueueBeforeAnyConsumerAdmission() = Fixture().use { f ->
         repeat(3) { f.add(it + 1) }
         until { f.source.reads.get() == 3 && f.graph.backlogged }
