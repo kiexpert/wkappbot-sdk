@@ -138,23 +138,26 @@ jobs:
             $env:TEMP = "$home2/tmp"; $env:TMP = "$home2/tmp"; $env:LOCALAPPDATA = "$home2/local"; $env:USERPROFILE = $home2; $env:HOME = $home2
             Write-Host "======== $label"
             foreach ($exe in 'wkappbot-core.exe', 'wkappbot.exe') { $v = & "$dir/$exe" --version 2>&1 | Out-String; Write-Host "$exe --version rc=$LASTEXITCODE : $(($v -split "`n" | Select-String '^wkappbot v' | Select-Object -First 1))" }
-            $env:WKSH_STATS = '1'
-            foreach ($n in 1, 2) {
-              $o = & "$dir/wksh.exe" -c 'git rev-parse --abbrev-ref HEAD; git log -1 --format=%h' 2>&1 | Out-String
-              Write-Host "wksh run $n rc=$LASTEXITCODE"; Write-Host $o
-            }
-            $env:WKSH_STATS = $null
-            $libs = @(Get-ChildItem $home2 -Recurse -File -Filter 'git2*' -ErrorAction SilentlyContinue)
-            $libs | ForEach-Object { Write-Host "extracted $($_.Name) sha256=$((Get-FileHash $_).Hash.ToLower())" }
-            if ($libs.Count) {
-              # damage the extracted library: the embedded hash check must not load it
-              $f = $libs[0].FullName; $good = (Get-FileHash $f).Hash
-              $b = [IO.File]::ReadAllBytes($f); $b[$b.Length - 1] = $b[$b.Length - 1] -bxor 0xFF; [IO.File]::WriteAllBytes($f, $b)
-              $env:WKSH_STATS = '1'
+            $env:WKSH_STATS = "$home2/stats.txt"; $env:WKAPPBOT_WKSH_GIT_WHY = '1'
+            function Run([string]$title) {
+              Remove-Item $env:WKSH_STATS -ErrorAction SilentlyContinue
               $o = & "$dir/wksh.exe" -c 'git rev-parse --abbrev-ref HEAD' 2>&1 | Out-String
-              $env:WKSH_STATS = $null
-              Write-Host "after damaging it: rc=$LASTEXITCODE restored=$((Get-FileHash $f).Hash -eq $good)"; Write-Host $o
+              $st = if (Test-Path $env:WKSH_STATS) { (Get-Content $env:WKSH_STATS -Raw).Trim() } else { 'no stats' }
+              Write-Host "[$label] $title : rc=$LASTEXITCODE stats=[$st] output=[$($o.Trim() -replace '\r?\n', ' | ')]"
             }
+            Run 'first run (extracts)'; Run 'second run'
+            $libs = @(Get-ChildItem $home2 -Recurse -File -Filter 'git2*' -ErrorAction SilentlyContinue)
+            $libs | ForEach-Object { Write-Host "extracted $($_.FullName.Substring($home2.Length)) sha256=$((Get-FileHash $_).Hash.ToLower())" }
+            foreach ($where in 'last', 'middle') {
+              if (-not $libs.Count) { break }
+              $f = $libs[0].FullName; $good = (Get-FileHash $f).Hash
+              $b = [IO.File]::ReadAllBytes($f); $i = if ($where -eq 'last') { $b.Length - 1 } else { [int]($b.Length / 2) }
+              $b[$i] = $b[$i] -bxor 0xFF; [IO.File]::WriteAllBytes($f, $b)
+              Run "after damaging the $where byte"
+              Write-Host "[$label] library file restored=$((Get-FileHash $f).Hash -eq $good)"
+              $b[$i] = $b[$i] -bxor 0xFF; [IO.File]::WriteAllBytes($f, $b)
+            }
+            $env:WKSH_STATS = $null; $env:WKAPPBOT_WKSH_GIT_WHY = $null
             $env:TEMP, $env:TMP, $env:LOCALAPPDATA, $env:USERPROFILE, $env:HOME = $keep
           }
           New-Item -ItemType Directory unsigned | Out-Null
