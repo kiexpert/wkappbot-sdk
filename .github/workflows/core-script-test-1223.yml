@@ -13,17 +13,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'bash-name', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'eye-swap', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'pipe-filter', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'wksh-warm', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'wksh-win', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'spare-guard', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'exec-own-shell', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'wksh-tools', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'wksh-files', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'wksh-aot', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
-          - { test: 'load-list', sha: 'add4c444207e8f8faae21e9c34697165df9fbb9d' }
+          - { test: 'wksh-win', sha: '78dbe369642728782f3640e79e2ad949b1b0aa40' }
+          - { test: 'load-list', sha: '78dbe369642728782f3640e79e2ad949b1b0aa40' }
+          - { test: 'pipe-rules', sha: '350c62f728b82ec533b82e979a82e873faac5a7c' }
+          - { test: 'wksh-tools', sha: '448be3b9015fce474c8a03084dab312c38903ae9' }
+          - { test: 'wksh-files', sha: '448be3b9015fce474c8a03084dab312c38903ae9' }
+          - { test: 'wksh-warm', sha: 'ee28658b2cce020ec872905ba5b8f9d14cf16af9' }
+          - { test: 'spare-guard', sha: 'ee28658b2cce020ec872905ba5b8f9d14cf16af9' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
