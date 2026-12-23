@@ -13,13 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'spare-guard', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
-          - { test: 'bash-name', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
-          - { test: 'wksh-win', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
-          - { test: 'wksh-warm', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
-          - { test: 'eye-swap', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
-          - { test: 'pipe-filter', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
-          - { test: 'git-editor', sha: '278afc572da860e720e4f891e1d2d97d4f5ad0a3' }
+          - { test: 'exec-own-shell', sha: '34f29b7b1bedfe661748816d7b64c87265554c94' }
+          - { test: 'git-editor', sha: '2b52ccb697a7f9b181a695b714bbbed4f518c780' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
