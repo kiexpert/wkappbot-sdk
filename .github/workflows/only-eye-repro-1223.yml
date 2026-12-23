@@ -57,17 +57,15 @@ jobs:
             $full = @($rows | Where-Object { ($_.ToCharArray() | Where-Object { [int]$_ -eq 0xAC00 }).Count -eq 6 }).Count
             $kor = @($x | Where-Object { $_ -match '[\uAC00-\uD7A3]' }).Count
             Write-Host "CASE $label cp=$cp $($x[0]) lines=$($x.Count) rows=$($rows.Count) whole=$full missing=$($miss.Count) first-missing=$($miss | Select-Object -First 1) korean-lines=$kor last=[$((($x | Where-Object { $_ })[-1]).Trim())]"
-            if ($label -match 'skill') { Write-Host "SCREEN $label cp=$cp"; $x | Select-Object -Last 8 | ForEach-Object { Write-Host "  | $_" } }
+            if ($label -match 'skill') { Write-Host "SCREEN $label cp=$cp"; $x | Select-Object -First 45 | ForEach-Object { Write-Host "  | $_" } }
           }
-          foreach ($cp in 949, 65001) {
-            foreach ($i in 1..2) {
-              Shot 'file eye'  $cp "file read '$big' --raw".Replace("'", '') '' ''
-              Shot 'file warm' $cp "file read $big --raw" 'no-such-eye' ''
-              Shot 'file cold' $cp "file read $big --raw" 'cold' ''
-              Shot 'file only-core' $cp "--only-core file read $big --raw" '' ''
-            }
-            Shot 'skill eye' $cp 'skill read on-load' '' ''
-            Shot 'skill warm' $cp 'skill read on-load' 'no-such-eye' ''
-            Shot 'skill cold' $cp 'skill read on-load' 'cold' ''
-            Shot 'skill only-core' $cp '--only-core skill read on-load' '' ''
+          foreach ($i in 1..2) {
+            Shot 'skill A console keyboard' 65001 '--only-core skill read on-load' '' ''
+            Shot 'skill B keyboard closed' 65001 '--only-core skill read on-load <nul' '' ''
+            Shot 'skill C keyboard closed 949' 949 '--only-core skill read on-load <nul' '' ''
+            Shot 'skill D written to a file' 65001 "--only-core skill read on-load >$t\f$i.txt" '' ''
+            Write-Host "CASE D file bytes=$((Get-Item "$t\f$i.txt" -ErrorAction SilentlyContinue).Length)"
           }
+          $env:WKAPPBOT_PROFILE = '1'
+          Shot 'skill E trace' 65001 '--stderr --verbose --only-core skill read on-load' '' ''
+          Shot 'skill F trace keyboard closed' 65001 '--stderr --verbose --only-core skill read on-load <nul' '' ''
