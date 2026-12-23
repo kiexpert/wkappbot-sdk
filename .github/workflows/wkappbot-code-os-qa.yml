@@ -56,7 +56,7 @@ on:
       release_tag: { description: "core release tag (v<X.Y.Z>-sdk): run ONLY the Windows company-install legs for it", type: string, default: '' }
       measure_defender: { description: "with release_tag: also time start-ups under three antivirus states of a throwaway runner", type: boolean, default: false }
   push:
-    branches: [main, 'qa/respawn-a-*', 'qa/respawn-b-*', 'qa/pystub-*', 'qa/aicli-*']
+    branches: [main, 'qa/respawn-a-*', 'qa/respawn-b-*', 'qa/pystub-*', 'qa/aicli-*', 'claude/install-qa-*']
     paths:
       - .github/workflows/wkappbot-code-os-qa.yml
       - scripts/qa/wkappbot-code-e2e.mjs
@@ -76,13 +76,13 @@ permissions:
 concurrency:
   # a pre-publish call runs in its caller's group, so it never waits behind (or replaces) a registry QA run
   # a respawned leg also gets its own group, so a newer registry run can never replace it while it waits
-  group: wkappbot-code-os-qa-${{ (inputs.tgz_artifact != '' || inputs.leg != '' || inputs.release_tag || github.ref_name != 'main') && github.run_id || 'registry' }}
+  group: wkappbot-code-os-qa-${{ (inputs.tgz_artifact != '' || inputs.leg != '' || (inputs.release_tag || (startsWith(github.ref_name, 'claude/install-qa-') && 'v7.14.55-sdk') || '') || github.ref_name != 'main') && github.run_id || 'registry' }}
   cancel-in-progress: false
 
 jobs:
   # Run after every core release: gh workflow run wkappbot-code-os-qa.yml -f release_tag=v<X.Y.Z>-sdk
   company-install:
-    if: ${{ inputs.release_tag }}
+    if: ${{ (inputs.release_tag || (startsWith(github.ref_name, 'claude/install-qa-') && 'v7.14.55-sdk') || '') }}
     strategy:
       fail-fast: false
       matrix:
@@ -92,7 +92,7 @@ jobs:
     timeout-minutes: 45
     env:
       LEG: ${{ matrix.leg }}
-      RELEASE_TAG: ${{ inputs.release_tag }}
+      RELEASE_TAG: ${{ (inputs.release_tag || (startsWith(github.ref_name, 'claude/install-qa-') && 'v7.14.55-sdk') || '') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -154,12 +154,12 @@ jobs:
   # Optional (measure_defender): start-up times with the antivirus as the image ships, on, and on with only our
   # install folder excluded. Throwaway runner only; nothing we ship adds an exclusion or changes these settings.
   company-defender:
-    if: ${{ inputs.release_tag && inputs.measure_defender }}
+    if: ${{ ((inputs.release_tag || (startsWith(github.ref_name, 'claude/install-qa-') && 'v7.14.55-sdk') || '') || (startsWith(github.ref_name, 'claude/install-qa-') && 'v7.14.55-sdk') || '') }}
     runs-on: windows-latest
     name: company antivirus timing
     timeout-minutes: 45
     env:
-      RELEASE_TAG: ${{ inputs.release_tag }}
+      RELEASE_TAG: ${{ (inputs.release_tag || (startsWith(github.ref_name, 'claude/install-qa-') && 'v7.14.55-sdk') || '') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -231,11 +231,11 @@ jobs:
 
   company-table:
     needs: company-install
-    if: ${{ always() && inputs.release_tag }}
+    if: ${{ always() && (inputs.release_tag || (startsWith(github.ref_name, 'claude/install-qa-') && 'v7.14.55-sdk') || '') }}
     runs-on: ubuntu-latest
     name: company install table
     env:
-      RELEASE_TAG: ${{ inputs.release_tag }}
+      RELEASE_TAG: ${{ (inputs.release_tag || (startsWith(github.ref_name, 'claude/install-qa-') && 'v7.14.55-sdk') || '') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -247,7 +247,7 @@ jobs:
       - run: node scripts/qa/company-install-table.js tables fresh over-older-eye-running slow-releases-proxy limited-user
 
   plan:
-    if: ${{ !inputs.release_tag }}
+    if: ${{ !(inputs.release_tag || (startsWith(github.ref_name, 'claude/install-qa-') && 'v7.14.55-sdk') || '') }}
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
