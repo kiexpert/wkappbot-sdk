@@ -543,6 +543,46 @@ for tool in tools:
 print(f"PASS: all {len(tools)} MCP tools advertise required security annotations")
 '
 
+# Exercise the actual MCP routes while there is only the default named credential.
+# The invalid job ID is deliberate: these checks never make a GitHub request.
+URL="$URL" TOKEN="$TOKEN" python3 - <<'PY_MCP_ROUTES'
+import json
+import os
+import urllib.request
+
+def call(name, arguments, *, expect_error):
+    payload = json.dumps({
+        "jsonrpc": "2.0", "id": 81, "method": "tools/call",
+        "params": {"name": name, "arguments": arguments},
+    }).encode()
+    req = urllib.request.Request(os.environ["URL"], data=payload, headers={
+        "Authorization": "Bearer " + os.environ["TOKEN"],
+        "Content-Type": "application/json",
+    })
+    with urllib.request.urlopen(req, timeout=12) as reply:
+        assert reply.status == 200, (name, reply.status)
+        envelope = json.load(reply)
+    assert envelope.get("id") == 81 and "error" not in envelope, (name, envelope)
+    result = envelope["result"]
+    assert result.get("isError", False) is expect_error, (name, result)
+    return result
+
+result = call("github_fetch_workflow_job_logs", {"repo_full_name": "owner/repo", "job_id": 0}, expect_error=True)
+assert result["content"][0]["text"] == "invalid_arguments", result
+print("PASS: invalid Actions log job ID is rejected before transport")
+
+def recipients(name, args):
+    result = call(name, args, expect_error=False)
+    body = json.loads(result["content"][0]["text"])
+    assert body.get("ok") is True and isinstance(body.get("recipients"), list), name
+    return sorted(item["recipientId"] for item in body["recipients"])
+
+current = recipients("ai_list", {})
+assert recipients("ai_recipients", {}) == current, "Legacy AI tool changed recipient visibility"
+assert recipients("wkappbot_cli", {"args": ["ai", "list"]}) == current, "CLI changed recipient visibility"
+print("PASS: canonical, legacy and CLI AI listing have the same recipient visibility")
+PY_MCP_ROUTES
+
 # PR search is a public exact-repository read, not a pending placeholder.
 # Reject unsupported selectors before transport; these negative probes make no GitHub request.
 PR_SEARCH='{"repository_full_name":"owner/repo","query":"fix"}'
@@ -2176,6 +2216,65 @@ saf_grant_via_picker
 SAF_AGAIN="$(mcp_tool saf_read '{"label":"documents","path":"appbot/saf-proof.txt"}')"
 printf '%s' "$SAF_AGAIN" | grep -q 'saf proof ok' || { echo "FAIL: regrant did not restore access: $SAF_AGAIN"; exit 1; }
 echo "PASS: SAF folder grant persists, lists, reads, writes, revokes and re-grants"
+
+# Real named + typed CLI writes use the existing disposable Documents grant. The blocked
+# overwrite must keep the prior bytes; the next ordinary overwrite must still take effect.
+WK_PRECHECK_URL="$URL" WK_PRECHECK_TOKEN="$TOKEN" python3 - <<'PYWRITEGATE'
+import itertools, json, os, re, subprocess, urllib.request
+
+url = os.environ["WK_PRECHECK_URL"]
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url), "loopback emulator endpoint required"
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+ids = itertools.count(4300)
+
+def call(name, args):
+    rid = next(ids)
+    body = json.dumps({"jsonrpc":"2.0", "id":rid, "method":"tools/call",
+                       "params":{"name":name, "arguments":args}}).encode()
+    req = urllib.request.Request(url, data=body, headers={
+        "Authorization":"Bearer " + os.environ["WK_PRECHECK_TOKEN"],
+        "Content-Type":"application/json"})
+    with opener.open(req, timeout=12) as response:
+        wire = json.load(response)
+    assert wire.get("id") == rid and "result" in wire, "write QA RPC failed"
+    return wire["result"]
+
+def read_back(path, expected):
+    r = call("saf_read", {"label":"documents", "path":path})
+    assert r["isError"] is False, r
+    page = json.loads(r["content"][0]["text"])
+    assert page["ok"] is True and page["truncated"] is False and page["text"] == expected, page
+    disk = subprocess.check_output(["adb", "exec-out", "cat", "/sdcard/Documents/" + path], timeout=10)
+    assert disk == expected.encode(), "disk bytes differ from named read-back"
+
+def write(route, path, marker, block=False):
+    if route == "named":
+        name, args = "saf_write", {"label":"documents", "path":path, "text":marker}
+    else:
+        name, args = "wkappbot_cli", {"args":["file", "write", path, marker]}
+    if block:
+        args["__harness_test_block"] = True
+    r = call(name, args)
+    if block:
+        assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r
+        assert r.get("structuredContent") == {
+            "ok":False, "error":"harness_precheck_blocked", "phase":"pre_execution"}, r
+    else:
+        assert r["isError"] is False, r
+        if route == "named":
+            assert json.loads(r["content"][0]["text"])["ok"] is True, r
+
+for route in ("named", "cli"):
+    path = f"appbot/precheck-{route}-write-proof.txt"
+    first, refused, latest = (f"WK precheck {route} {state}" for state in ("before", "blocked", "after"))
+    write(route, path, first)
+    read_back(path, first)
+    write(route, path, refused, block=True)
+    read_back(path, first)
+    write(route, path, latest)
+    read_back(path, latest)
+    print(f"PASS: {route} precheck allows write, blocks overwrite without changing disk, then allows write")
+PYWRITEGATE
 # wkappbot_cli verbs the JS core answers (file, suggest, help) and the app-answered app list, on the live grant above
 cli() { mcp_tool wkappbot_cli "$(python3 -c 'import json,sys; print(json.dumps({"args":sys.argv[1:]}))' "$@")"; }
 CLI_HELP="$(cli help)"
@@ -3152,6 +3251,64 @@ for verb in a11y_select a11y_copy a11y_cut a11y_paste; do
 done
 echo "PASS: clipboard and selection: select all, copy, paste into another input, partial select, cut, no_selection, and the password input reported as Android answers"
 adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
+# A coordinate gesture for a named window must never land on the window above it: "covered-target" lies under a second window
+# and is not clickable, so a11y_click needs its gesture rung. "open-target" (same kind, uncovered) proves that rung works.
+adb shell am start -W -n $PKG/$NS.DebugCoveredFixtureActivity >/dev/null
+COV_WINS=""
+for _ in $(seq 1 20); do
+  sleep 1
+  COV_WINS="$(mcp_tool a11y_windows '{}' | PKG="$PKG" python3 -c '
+import json,os,sys
+w=[x for x in json.load(sys.stdin)["windows"] if x["packageName"]==os.environ["PKG"] and x["displayId"]==0 and x["type"]=="application"]
+assert len(w)==2, w
+area=lambda x:(x["bounds"][2]-x["bounds"][0])*(x["bounds"][3]-x["bounds"][1])
+base,cover=sorted(w,key=area,reverse=True)
+assert cover["layer"]>base["layer"], w
+print(base["windowId"], *cover["bounds"])' 2>/dev/null || true)"
+  [ -n "$COV_WINS" ] && break
+done
+[ -n "$COV_WINS" ] || { echo "FAIL: covered fixture: no base window plus a higher cover window"; mcp_tool a11y_windows '{}'; exit 1; }
+read -r COV_BASE COV_BOUNDS <<< "$COV_WINS"
+COV_POINT="$(mcp_tool a11y_snapshot "{\"windowId\":$COV_BASE}" | COV_BOUNDS="$COV_BOUNDS" python3 -c '
+import json,os,re,sys
+d=json.load(sys.stdin); assert d["ok"], d
+def node(name):
+    l=[x for x in d["lines"] if ("\"%s\"" % name) in x]; assert len(l)==1, d["lines"]
+    a,b,c,e=map(int,re.search(r"\[(-?\d+),(-?\d+),(-?\d+),(-?\d+)\]$",l[0]).groups())
+    assert " c" not in l[0].rsplit(" [",1)[0].split("\"")[-1], l[0]
+    return l[0].split(" ",1)[0],(a+c)//2,(b+e)//2
+l,t,r,b=map(int,os.environ["COV_BOUNDS"].split())
+ref,x,y=node("covered-target"); _,ox,oy=node("open-target")
+assert l<=x<r and t<=y<b, ("cover misses the target",(x,y),(l,t,r,b))
+assert not (l<=ox<r and t<=oy<b), ("cover hides the control target",(ox,oy))
+print(ref,x,y)')" || { echo "FAIL: covered fixture geometry is not proven"; exit 1; }
+read -r COV_REF COV_X COV_Y <<< "$COV_POINT"
+cov_log() { adb shell "run-as $PKG cat files/covered-taps.log" | tr -d '\r'; }
+COV_OPEN="$(mcp_tool a11y_click "{\"windowId\":$COV_BASE,\"query\":\"open-target\",\"exact\":true}")"
+sleep 1
+echo "a11y_click (uncovered, gesture rung) -> $(printf '%s' "$COV_OPEN" | head -c 300)"
+printf '%s' "$COV_OPEN" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] and d["performed"]=="gesture", d' "covered fixture: the uncovered control was not tapped by gesture"
+[ "$(cov_log)" = "open" ] || { echo "FAIL: covered fixture: control tap log is '$(cov_log)', expected 'open'"; exit 1; }
+COV_OUT="$(mcp_tool a11y_click "{\"windowId\":$COV_BASE,\"query\":\"covered-target\",\"exact\":true}")"
+sleep 1
+echo "a11y_click (covered) -> $(printf '%s' "$COV_OUT" | head -c 300)"
+echo "touch log after the covered click: $(cov_log | tr '\n' ' ')"
+[ "$(cov_log)" = "open" ] || { echo "FAIL: a11y_click with windowId sent its tap into the window covering the target"; exit 1; }
+printf '%s' "$COV_OUT" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="window_covered", d' "covered click was not refused with window_covered"
+# every other coordinate route that names the window or package is refused the same way
+for CALL in "a11y_tap {\"windowId\":$COV_BASE,\"ref\":\"$COV_REF\"}" \
+            "a11y_tap {\"package\":\"$PKG\",\"x\":$COV_X,\"y\":$COV_Y}" \
+            "a11y_long_press {\"windowId\":$COV_BASE,\"x\":$COV_X,\"y\":$COV_Y}" \
+            "a11y_swipe {\"windowId\":$COV_BASE,\"x1\":$COV_X,\"y1\":$COV_Y,\"x2\":$COV_X,\"y2\":$((COV_Y+300))}" \
+            "a11y_swipe {\"windowId\":$COV_BASE,\"ref\":\"$COV_REF\",\"direction\":\"left\"}"; do
+  mcp_tool "${CALL%% *}" "${CALL#* }" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="window_covered", d' "not refused: ${CALL%% *}"
+done
+mcp_tool a11y_snapshot "{\"windowId\":$COV_BASE,\"package\":\"com.android.settings\"}" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="window_package_mismatch", d' "a windowId of another package was not refused"
+sleep 1
+[ "$(cov_log)" = "open" ] || { echo "FAIL: covered fixture: a refused call still touched a window: $(cov_log | tr '\n' ' ')"; exit 1; }
+echo "PASS: coordinate gestures for a named window are refused when another window covers the point; the cover received no touch"
+adb shell input keyevent KEYCODE_BACK; sleep 1
+adb shell am start -n $PKG/$NS.MainActivity >/dev/null; sleep 1
 
 # app_list / app_launch / intent are host tools the signed core does not know: they were advertised but answered "unknown tool"
 mcp_tool app_list '{}' | llm_check 'import json,sys; d=json.load(sys.stdin); assert d.get("ok") is not False, d; assert "com.android.settings" in json.dumps(d), "app_list lacks Settings"' "app_list did not answer a list of apps (unknown tool?)"
@@ -3228,6 +3385,10 @@ echo "PASS: caller tracking wrote a Claude-shaped session file (chain, pairs, re
 GATE="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4242,"method":"tools/call","params":{"name":"speak","arguments":{"text":"must not be spoken","__harness_test_block":true}}}' "$URL")"
 echo "gate -> $(printf '%s' "$GATE" | head -c 300)"
 printf '%s' "$GATE" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is True and "harness-core test rule" in r["content"][0]["text"], r' "a blocked call was not refused with the guard text"
+printf '%s' "$GATE" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r.get("structuredContent")=={"ok":False,"error":"harness_precheck_blocked","phase":"pre_execution"}, r' "precheck refusal lost its stable machine reason"
+GATE_RECOVERY="$(curl -s -X POST -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":4243,"method":"tools/call","params":{"name":"core_status","arguments":{}}}' "$URL")"
+printf '%s' "$GATE_RECOVERY" | llm_check 'import json,sys; r=json.load(sys.stdin)["result"]; assert r["isError"] is False and r.get("structuredContent",{}).get("error")!="harness_precheck_blocked", r' "ordinary read after block did not recover"
+echo "PASS: MCP precheck refusal has its own stable code, and a subsequent read succeeds"
 # the session file is bigger than one page (256 KB), so read its TAIL: from (size - 150000) on; the first, partial line is dropped
 SES_BYTES="$(mcp_tool session_list '{}' | python3 -c 'import json,sys; c,f=sys.argv[1:]; print(next(x["bytes"] for x in json.load(sys.stdin)["sessions"] if x["client"]==c and x["file"]==f))' "$SES_CLIENT" "$SES_FILE")"
 SES_OFFSET=$(( SES_BYTES > 150000 ? SES_BYTES - 150000 : 0 ))

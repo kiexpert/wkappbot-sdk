@@ -28,13 +28,129 @@ internal object DictationLiveRows {
     }
 }
 
+/** Presentation only. Current archive and single live microphone have no verified
+ * speaker name. Genuine producer IDs still key independent rows; an opaque ID is
+ * not a name or proof of a person's identity. */
+internal object DictationChatPresentation {
+    enum class State { FINAL, PARTIAL, COLLECTING, DECODING }
+    data class Line(val stable: String, val tentative: String, val state: State, val acoustic: Boolean = false) {
+        val prefix: String get() = if (acoustic) "익명 : =" else "익명 : "
+        val text: String get() = stable + tentative
+    }
+    fun confirmed(text: String) = Line(text, "", State.FINAL)
+    fun live(row: DictationLiveRows.Row) = Line(row.view.stable, row.view.tentative, State.PARTIAL)
+    fun pending(progress: DictationLiveProgress): Line {
+        val code = encodeAcoustic(progress.shorthand)
+        val state = if (progress.stage == DictationLiveProgress.Stage.COLLECTING) State.COLLECTING else State.DECODING
+        return if (code == null) Line("", "…", state) else Line("", code, state, acoustic = true)
+    }
+
+    // One byte per actual acoustic glyph, serialized as canonical URL-safe
+    // Base64 without padding. The feature value uses intensity 1..4 in the
+    // low bits, bit 4 for high crossing density, and zero for near-silence.
+    // This is not a phonetic code. Unknown glyphs never become invented bits.
+    private const val LOW = "▁▂▃▄"
+    private const val HIGH = "⠁⠃⠇⡇"
+    private val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
+    private val decoder = java.util.Base64.getUrlDecoder()
+    fun encodeAcoustic(glyphs: String): String? {
+        if (glyphs.isEmpty()) return null
+        val tokens = ByteArray(glyphs.length)
+        for ((i, glyph) in glyphs.withIndex()) {
+            val low = LOW.indexOf(glyph)
+            val high = HIGH.indexOf(glyph)
+            val value = when {
+                glyph == '·' -> 0
+                low >= 0 -> low + 1
+                high >= 0 -> 16 + high + 1
+                else -> return null
+            }
+            tokens[i] = value.toByte()
+        }
+        return encoder.encodeToString(tokens)
+    }
+
+    fun decodeAcoustic(code: String): String? {
+        if (code.isEmpty()) return null
+        val tokens = try { decoder.decode(code) } catch (_: IllegalArgumentException) { return null }
+        if (encoder.encodeToString(tokens) != code) return null
+        return buildString(tokens.size) {
+            for (token in tokens) {
+                val glyph = when (val value = token.toInt() and 255) {
+                    0 -> '·'
+                    in 1..4 -> LOW[value - 1]
+                    in 17..20 -> HIGH[value - 17]
+                    else -> return null
+                }
+                append(glyph)
+            }
+        }
+    }
+
+}
+
 /** Endpoint recognizer's actual VAD-buffer/decode phase, not a text hypothesis or speaker ID.
  * Quantized retained buffer duration avoids a UI snapshot for every 20 ms block. */
-internal data class DictationLiveProgress(val stage: Stage, val tenths: Int) {
+internal data class DictationLiveProgress(val stage: Stage, val tenths: Int, val shorthand: String = "") {
     enum class Stage { COLLECTING, DECODING }
     companion object {
-        fun collecting(frames: Int) = DictationLiveProgress(Stage.COLLECTING, frames / 5)
-        fun decoding(retainedSamples: Int) = DictationLiveProgress(Stage.DECODING, retainedSamples / 1600)
+        fun collecting(frames: Int, shorthand: String = "") = DictationLiveProgress(Stage.COLLECTING, frames / 5, shorthand)
+        fun decoding(retainedSamples: Int, shorthand: String = "") = DictationLiveProgress(Stage.DECODING, retainedSamples / 1600, shorthand)
+    }
+}
+
+/** Non-linguistic live acoustic notation. One glyph per 100ms of the existing
+ * VAD utterance, plus a provisional glyph for its incomplete final block.
+ * Encodes mean absolute signal strength and zero-crossing density only; not
+ * a phoneme, whispered character, speech classifier or speaker identity.
+ * No PCM/FFT/ASR, threshold affects display alone. Worker-owned and reset with
+ * the utterance. The existing 18s endpoint bound yields at most 181 glyphs
+ * (one extra partial block only when the retained lead-in is under 100ms). */
+internal class LiveAcousticShorthand {
+    private val glyphs = StringBuilder(181)
+    private var absolute = 0L
+    private var crossings = 0
+    private var samples = 0
+    private var previous = 0
+    private var frames = 0
+
+    fun offer(frame: ShortArray, offset: Int = 0, count: Int = frame.size) {
+        require(offset >= 0 && count > 0 && offset <= frame.size - count)
+        for (i in offset until offset + count) {
+            val x = frame[i].toInt()
+            absolute += kotlin.math.abs(x)
+            if (x != 0) {
+                if (previous != 0 && (x < 0) != (previous < 0)) crossings++
+                previous = x
+            }
+            samples++
+        }
+        frames++
+        if (frames == 5) finishBlock()
+    }
+
+    /** Commit a partial lead-in block when the first VAD-positive frame arrives.
+     * The preceding acoustic signal is not labeled as speech. */
+    fun finishBlock() {
+        if (frames == 0) return
+        glyphs.append(glyph())
+        absolute = 0; crossings = 0; samples = 0; frames = 0; previous = 0
+    }
+
+    private fun glyph(): Char {
+        val mean = if (samples == 0) 0L else absolute / samples
+        if (mean < 32) return '·'
+        val strength = when { mean < 128 -> 0; mean < 512 -> 1; mean < 2048 -> 2; else -> 3 }
+        // High crossing density is a texture cue only, never a whisper label.
+        return if (crossings * 8 > samples) "⠁⠃⠇⡇"[strength] else "▁▂▃▄"[strength]
+    }
+
+    fun snapshot(): String = if (frames == 0) glyphs.toString() else glyphs.toString() + glyph()
+
+    fun clear() {
+        // Only non-linguistic display glyphs; no PCM or text retained.
+        glyphs.setLength(0)
+        absolute = 0; crossings = 0; samples = 0; frames = 0; previous = 0
     }
 }
 

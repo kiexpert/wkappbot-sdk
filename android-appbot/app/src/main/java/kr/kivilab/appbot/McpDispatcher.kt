@@ -46,8 +46,16 @@ internal class McpDispatcher(
         }
         // the harness gate: a block verdict answers here and the tool never runs
         val reply = try {
-            if (rec?.verdict?.blocks == true) result(parsed!!.opt("id") ?: JSONObject.NULL, textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true))
-            else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == Isolation.DIAGNOSTIC)
+            if (rec?.verdict?.blocks == true) {
+                val refused = textResult(rec.verdict.text.ifEmpty { "blocked by harness" }, true)
+                // Keep the MCP error and legacy text. The machine reason never includes arguments,
+                // rule text or caller metadata, and is distinct from ordinary tool failures.
+                refused.put("structuredContent", JSONObject()
+                    .put("ok", false)
+                    .put("error", "harness_precheck_blocked")
+                    .put("phase", "pre_execution"))
+                result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
+            } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == Isolation.DIAGNOSTIC)
         } finally { if (playAction) backend.playEnd() }
         rec?.reply(reply)
         return reply
@@ -189,7 +197,11 @@ internal class McpDispatcher(
         val notification = if (localMessage != null) localMessage
             else if (notificationArgv.firstOrNull() == "ai") notify.cli(token, publicBase, notificationArgv, sessionKey, verifiedSession)
             else notify.call(token, publicBase, name, args, sessionKey, verifiedSession)
-        val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok"))
+        val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok")).also {
+                // Only the stable error code: no mailbox data or auth detail.
+                if (notification.optString("error") == "pairing_required")
+                    it.put("structuredContent", JSONObject().put("error", "pairing_required"))
+            }
             else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
         // A projected argument or a budget-truncated response is not a complete
         // locally served skill read. Credit only what was actually returned.

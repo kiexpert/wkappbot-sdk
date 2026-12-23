@@ -145,6 +145,17 @@ def oauth_pairing_id(token):
 status, headers, _ = mcp()
 check("unauthenticated challenge", status == 401 and "resource_metadata=" in next((v for k, v in headers.items() if k.lower() == "www-authenticate"), ""))
 check("invalid OAuth access rejected", mcp("0" * 64)[0] == 401)
+legacy_request = {"name": "ai_recipients", "arguments": {}}
+check("legacy AI tool requires OAuth", mcp(None, "tools/call", legacy_request)[0] == 401)
+legacy_status, _, legacy_body = mcp(access, "tools/call", legacy_request)
+normal_status, _, normal_body = mcp(access, "tools/call", {"name": "ai_list", "arguments": {}})
+check("legacy and current AI tool return HTTP 200", legacy_status == normal_status == 200)
+legacy_payload = json.loads(json.loads(legacy_body)["result"]["content"][0]["text"])
+normal_payload = json.loads(json.loads(normal_body)["result"]["content"][0]["text"])
+legacy_chatgpt = [r["recipientId"] for r in legacy_payload.get("recipients", []) if r["name"] == "ChatGPT"]
+check("legacy AI tool has the same OAuth pairing address",
+      legacy_payload.get("ok") is True and normal_payload.get("ok") is True
+      and len(legacy_chatgpt) == 1 and legacy_chatgpt[0] == oauth_pairing_id(access))
 status, _, body = mcp(access)
 expected_names = json.loads(Path(__file__).with_name("mcp-tools-contract.json").read_text(encoding="utf-8"))
 expected_tools = set(expected_names)

@@ -985,12 +985,14 @@ class McpServer : Service() {
             }
             if (GitHubCoreReads.owns(argv)) {
                 val target=GitHubCoreReads.parse(argv) ?: return textResult("invalid_arguments", true)
-                val public=GitHubCoreReads.call(target)
-                val reply=if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth &&
-                    public.optInt("http_status",0) in setOf(401,403,404))
-                    OwnerGitWorkspace.githubCoreRead(applicationContext,target) else public
-                return textResult(reply.toString(),reply.has("error")).also {
-                    if (!reply.has("error")) it.put("structuredContent",reply)
+                val public = GitHubCoreReads.call(target)
+                val ownerRead: (() -> JSONObject)? = if (BuildConfig.OWNER_GIT_RELEASE && ownerGitOAuth)
+                    ({ OwnerGitWorkspace.githubCoreRead(applicationContext, target) }) else null
+                val reply = if (target.isLog) GitHubCoreReads.resolveRead(public, ownerRead)
+                    else if (ownerRead != null && public.optInt("http_status", 0) in setOf(401, 403, 404))
+                        ownerRead() else public
+                return textResult(reply.toString(), reply.has("error")).also {
+                    if (target.isLog || !reply.has("error")) it.put("structuredContent", reply)
                 }
             }
             if (GitHubPrSearch.owns(argv)) {

@@ -22,7 +22,7 @@ class DictationLiveProgressTest {
         repeat(10) { assertSame(OfflineDictationPipeline.Observation.None, recognizer.acceptPcm16(silence, 320)) }
         assertTrue(seen.isEmpty())
         repeat(6) { assertSame(OfflineDictationPipeline.Observation.None, recognizer.acceptPcm16(voice, 320)) }
-        assertEquals(listOf(DictationLiveProgress.collecting(1), DictationLiveProgress.collecting(5)), seen)
+        assertEquals(listOf(DictationLiveProgress.collecting(1, "▃"), DictationLiveProgress.collecting(5, "▃")), seen)
         assertEquals(0, decoded)
         repeat(31) { recognizer.acceptPcm16(silence, 320) }
         assertTrue(recognizer.acceptPcm16(silence, 320) is OfflineDictationPipeline.Observation.Endpoint)
@@ -31,6 +31,103 @@ class DictationLiveProgressTest {
         assertEquals(1, seen.count { it?.stage == DictationLiveProgress.Stage.DECODING })
         repeat(40) { recognizer.acceptPcm16(silence, 320) }
         assertNull(seen.last())
+    }
+
+    @Test fun liveShorthandIsRealBoundedAcousticSignalAndNotASecondDecode() {
+        var now: DictationLiveProgress? = null
+        var decodes = 0
+        val low = ShortArray(320) { 80 }
+        val highCrossing = ShortArray(320) { if (it % 2 == 0) 1400 else -1400 }
+        val r = BoundedOfflineUtterance(Detector(), decode = { _, _ ->
+            decodes++
+            assertEquals(DictationLiveProgress.Stage.DECODING, now!!.stage)
+            assertTrue(now!!.shorthand.startsWith("▁⠇"))
+            assertTrue(now!!.shorthand.length <= 180)
+            OfflineDictationPipeline.Observation.Endpoint("only actual decode", OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
+        }, probe = null, onProgress = { now = it })
+        repeat(5) { r.acceptPcm16(low, 320) }
+        assertEquals("▁", now!!.shorthand)
+        repeat(5) { r.acceptPcm16(highCrossing, 320) }
+        assertEquals("▁⠇", now!!.shorthand)
+        assertEquals(0, decodes)
+        repeat(889) { r.acceptPcm16(voice, 320) }
+        assertEquals(179, now!!.shorthand.length)
+        assertTrue(r.acceptPcm16(voice, 320) is OfflineDictationPipeline.Observation.Endpoint)
+        assertEquals(1, decodes)
+        assertNull(now)
+        r.acceptPcm16(highCrossing, 320)
+        assertEquals("⠇", now!!.shorthand)
+        r.reset()
+        assertNull(now)
+        repeat(10) { r.acceptPcm16(silence, 320) }
+        assertNull(now)
+    }
+
+    @Test fun leadRingDisplaysOnlyLastHundredMsAfterVadAndKeepsActualAsrLead() {
+        var now: DictationLiveProgress? = null
+        var decoded = 0
+        val r = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = frame[0].toInt() == 1400
+            override fun reset() {}
+        }, decode = { pcm, count ->
+            decoded++
+            // Full existing 200ms pre-roll remains chronological and unmodified.
+            assertEquals((2013..2017).toList() + (80..84).toList(), List(10) { pcm[it * 320].toInt() })
+            assertEquals(20 * 320, count)
+            assertTrue(now!!.shorthand.startsWith("▁▃"))
+            OfflineDictationPipeline.Observation.Endpoint("real synthetic endpoint", OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
+        }, probe = null, retainLeadingAudio = true, onProgress = { now = it })
+        fun feed(value: Int) = r.acceptPcm16(ShortArray(320) { value.toShort() }, 320)
+        for (i in 2001..2017) feed(i)
+        for (i in 80..84) feed(i)
+        assertNull(now)
+        assertEquals(0, decoded)
+        feed(1400)
+        assertEquals("▁▃", now!!.shorthand)
+        repeat(4) { feed(1400) }
+        repeat(32) { feed(0) }
+        assertEquals(1, decoded)
+        assertNull(now)
+    }
+
+    @Test fun partialLeadDisplaysSeparateRealSignalAndResetClearsIt() {
+        var now: DictationLiveProgress? = null
+        val r = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = frame[0].toInt() == 1400
+            override fun reset() {}
+        }, decode = { _, _ -> error("no endpoint here") }, probe = null,
+            retainLeadingAudio = true, onProgress = { now = it })
+        fun feed(value: Int) = r.acceptPcm16(ShortArray(320) { value.toShort() }, 320)
+        feed(80); feed(90)
+        assertNull(now)
+        feed(1400)
+        assertEquals("▁▃", now!!.shorthand)
+        r.reset()
+        assertNull(now)
+        feed(1400)
+        assertEquals("▃", now!!.shorthand)
+        r.reset()
+        repeat(1000) { feed(80) }
+        assertNull(now)
+    }
+
+    @Test fun splitPartialLeadRemainsBoundedByExistingEndpointLimit() {
+        var now: DictationLiveProgress? = null
+        var decoded = 0
+        val r = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = frame[0].toInt() == 1400
+            override fun reset() {}
+        }, decode = { _, count ->
+            decoded++
+            // One partial lead glyph + ceil(899/5) speech glyphs, no new audio cap.
+            assertEquals(181, now!!.shorthand.length)
+            assertEquals(288_000, count)
+            OfflineDictationPipeline.Observation.Discard
+        }, probe = null, retainLeadingAudio = true, onProgress = { now = it })
+        r.acceptPcm16(ShortArray(320) { 80 }, 320)
+        repeat(899) { r.acceptPcm16(voice, 320) }
+        assertEquals(1, decoded)
+        assertNull(now)
     }
 
     @Test fun discardAndResetClearProgressWithoutCallingDecode() {
@@ -85,6 +182,54 @@ class DictationLiveProgressTest {
         } catch (_: IllegalStateException) {}
         assertNull(last)
         assertTrue(r.betweenUtterances)
+    }
+
+    @Test fun chatProjectionPreservesRealTextAndLabelsOnlyKnownAnonymousSource() {
+        val confirmed = DictationChatPresentation.confirmed("실제 확정 문장과 수정 원문")
+        assertEquals("익명 : 실제 확정 문장과 수정 원문", confirmed.prefix + confirmed.text)
+        assertEquals(DictationChatPresentation.State.FINAL, confirmed.state)
+        val a = DictationLiveRows.Row("opaque-actual-stream-a", LocalCaptionPreview.View("첫", " 발화"))
+        val b = DictationLiveRows.Row("opaque-actual-stream-b", LocalCaptionPreview.View("", "둘째 발화"))
+        val progress = DictationLiveProgress.collecting(5, "▃")
+        val snapshot = DictationLiveRows.Snapshot(listOf(a,b), progress)
+        assertNull(snapshot.displayProgress())
+        val lines = snapshot.displayRows().map(DictationChatPresentation::live)
+        assertEquals(listOf("익명 : 첫 발화", "익명 : 둘째 발화"), lines.map { it.prefix + it.text })
+        assertEquals(listOf("첫", ""), lines.map { it.stable })
+        assertTrue(lines.all { it.state == DictationChatPresentation.State.PARTIAL && !it.acoustic })
+        assertNotEquals(a.key, b.key)
+        val changed = snapshot.copy(rows = listOf(a.copy(view = LocalCaptionPreview.View("첫", " 발화 갱신")), b))
+        assertEquals(listOf("익명 : 첫 발화 갱신", "익명 : 둘째 발화"),
+            changed.displayRows().map { DictationChatPresentation.live(it).let { line -> line.prefix + line.text } })
+    }
+
+    @Test fun chatPendingCodesAreCanonicalBase64ActualBinsNotGlyphsOrPhonemes() {
+        val glyphs = "·▁▂▃▄⠁⠃⠇⡇"
+        val ascii = DictationChatPresentation.encodeAcoustic(glyphs)
+        assertEquals("AAECAwQREhMU", ascii)
+        assertEquals("AQ", DictationChatPresentation.encodeAcoustic("▁"))
+        assertEquals("AxE", DictationChatPresentation.encodeAcoustic("▃⠁"))
+        assertEquals("BBQA", DictationChatPresentation.encodeAcoustic("▄⡇·"))
+        assertArrayEquals(byteArrayOf(0,1,2,3,4,17,18,19,20), java.util.Base64.getUrlDecoder().decode(ascii))
+        assertEquals(glyphs, DictationChatPresentation.decodeAcoustic(ascii!!))
+        val line = DictationChatPresentation.pending(DictationLiveProgress.collecting(45, glyphs))
+        assertEquals("익명 : =AAECAwQREhMU", line.prefix + line.text)
+        assertTrue(line.acoustic)
+        assertEquals(DictationChatPresentation.State.COLLECTING, line.state)
+        assertTrue(line.text.all { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" })
+        assertEquals(DictationChatPresentation.State.DECODING,
+            DictationChatPresentation.pending(DictationLiveProgress.decoding(28800, "▁")).state)
+        for (bad in listOf("", "▁X", "unknown", "ㅏ")) {
+            val pending = DictationChatPresentation.pending(DictationLiveProgress.collecting(5,bad))
+            assertEquals("익명 : …", pending.prefix + pending.text)
+            assertFalse(pending.acoustic)
+        }
+        assertNull(DictationChatPresentation.decodeAcoustic("A"))
+        assertNull(DictationChatPresentation.decodeAcoustic("AQ==")) // noncanonical padding
+        assertNull(DictationChatPresentation.decodeAcoustic("Ag=="))
+        assertNull(DictationChatPresentation.decodeAcoustic("BQ")) // unknown feature byte
+        assertNull(DictationChatPresentation.decodeAcoustic("AR")) // noncanonical tail bits
+        assertEquals("▃⠁", DictationChatPresentation.decodeAcoustic("AxE"))
     }
 
     @Test fun verifiedProducerSnapshotDisplaysIndependentRowsAndNoPhantomProgress() {
