@@ -29,6 +29,12 @@
             android:name=".DebugClipboardFixtureActivity"
             android:exported="true"
             android:label="Clipboard Fixture" />
+        <!-- CI-only fixture: a label covered by a second window; see DebugCoveredFixtureActivity. -->
+        <activity
+            android:name=".DebugCoveredFixtureActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
+            android:label="Covered Fixture" />
         <!-- CI-only: lets the emulator test start the folder picker hop from adb. -->
         <activity
             android:name=".SafGrantActivity"
