@@ -12,7 +12,7 @@ class DictationQueueAccessTest {
     private val gate = DictationForegroundGate()
     private var reads = 0
     private fun read(token: DictationForegroundGate.Token?, notice: Boolean = true, mic: Boolean = true) =
-        gate.captureRead(token, notice, { mic }) { reads++; "snapshot" }
+        gate.captureRead({ token }, { notice }, { mic }) { reads++; "snapshot" }
     private fun start() = checkNotNull(gate.start(visible = true, permission = true) { true })
 
     @Test fun readableWhileStartingAndActive() {
@@ -36,6 +36,22 @@ class DictationQueueAccessTest {
         gate.finished(token) { true }
         assertNull(read(token))
         assertEquals(0, reads)
+    }
+    @Test fun stopDuringReadDropsTheSnapshot() {
+        val token = start(); gate.ready(token)
+        assertNull(gate.captureRead({ token }, { true }, { true }) { gate.stop(token) {}; "snapshot" })
+    }
+    @Test fun permissionLostDuringReadDropsTheSnapshot() {
+        val token = start(); var mic = true
+        assertNull(gate.captureRead({ token }, { true }, { mic }) { mic = false; "snapshot" })
+    }
+    @Test fun noticeOrServiceLostDuringReadDropsTheSnapshot() {
+        val token = start(); var notice = true
+        assertNull(gate.captureRead({ token }, { notice }, { true }) { notice = false; "snapshot" })
+    }
+    @Test fun replacedTokenDuringReadDropsTheSnapshot() {
+        var current: DictationForegroundGate.Token? = start()
+        assertNull(gate.captureRead({ current }, { true }, { true }) { current = null; "snapshot" })
     }
     @Test fun statusPrintsNullWithoutASnapshot() {
         val out = DictationStatus.result(Route.ALL, true, Phase.OFF, { "absent" }, { WhisperReviewStore.Mode.OFF }, { null }, null)
