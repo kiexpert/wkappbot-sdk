@@ -30,7 +30,7 @@ private tailrec fun Context.findDictationOwner(): ComponentActivity? =
         baseContext.findDictationOwner() else null
 
 @Composable
-internal fun DictationCanaryControls(compact: Boolean = false) {
+internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: Boolean = false, showStop: Boolean = false) {
     if (!BuildConfig.OFFLINE_DICTATION) return
     if (!McpServer.offlineDictationEngineAvailable()) {
         if (!compact) Text("이 기기에서는 받아쓰기 엔진을 사용할 수 없어요.")
@@ -70,9 +70,9 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         if (!compact) {
             Text("오프라인 받아쓰기", style = MaterialTheme.typography.titleMedium)
-            Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 받아쓰기가 자동 시작돼요. 녹음은 저장하거나 전송하지 않아요.")
+            Text("켜면 필요한 모델(약 ${DictationCanaryModels.downloadMegabytes}MB)을 한 번 받습니다. 이후 앱봇을 열면 받아쓰기가 자동 시작돼요. 음성 파일은 저장하거나 전송하지 않아요.")
         }
-        when (phase) {
+        if (!timelineStatus || phase == DictationForegroundGate.Phase.OFF) when (phase) {
             DictationForegroundGate.Phase.ACTIVE -> Text("받아쓰는 중 · 자동 음향 분석" +
                 if (acousticCandidates > 0) " · 약한 음향 단서 ${acousticCandidates}회" else "",
                 style = MaterialTheme.typography.labelMedium)
@@ -87,14 +87,14 @@ internal fun DictationCanaryControls(compact: Boolean = false) {
             }
         }
         // Never drop speech silently: "lost" stays on screen after Stop, until the next session.
-        when (backlog) {
+        if (!timelineStatus) when (backlog) {
             DictationBacklogMonitor.Level.LOST ->
                 Text("받아쓰기가 너무 밀려 일부 음성이 빠졌어요.", color = MaterialTheme.colorScheme.error)
             DictationBacklogMonitor.Level.BEHIND -> if (phase == DictationForegroundGate.Phase.ACTIVE)
                 Text("받아쓰기가 밀리고 있어요. 잠시 천천히 말해 주세요.")
             DictationBacklogMonitor.Level.KEEPING_UP -> Unit
         }
-        if (enabled || phase != DictationForegroundGate.Phase.OFF) {
+        if (showStop && (enabled || phase != DictationForegroundGate.Phase.OFF)) {
             TextButton(
                 enabled = phase != DictationForegroundGate.Phase.STOPPING,
                 onClick = { status = ""; DictationAutoStartup.stop(owner) },

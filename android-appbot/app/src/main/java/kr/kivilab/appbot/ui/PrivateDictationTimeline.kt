@@ -54,6 +54,7 @@ private data class TimelineItem(
     val id: String,
     val at: Long,
     val entry: PrivateDictationArchive.Entry? = null,
+    val status: DictationStatusEvents.Event? = null,
 )
 
 private data class HistoryRequest(
@@ -74,10 +75,15 @@ internal fun PrivateDictationTimeline(
     val scope = rememberCoroutineScope()
     var workerLive by remember { mutableStateOf<DictationLiveRows.Snapshot?>(null) }
     var reviewRows by remember { mutableStateOf(emptyList<WhisperReviewStore.View>()) }
+    var statusRows by remember { mutableStateOf(emptyList<DictationStatusEvents.Event>()) }
     LaunchedEffect(Unit) {
         while (true) {
             workerLive = McpServer.instance?.dictationLiveSnapshot()
             reviewRows = WhisperReviewStore.current.snapshot()
+            if (kr.kivilab.appbot.BuildConfig.OFFLINE_DICTATION) {
+                DictationStatusTimeline.events.weakCandidates(WhisperReviewStore.current.candidateCount())
+                statusRows = DictationStatusTimeline.events.snapshot()
+            }
             delay(100)
         }
     }
@@ -121,6 +127,20 @@ internal fun PrivateDictationTimeline(
     val notice = draft.result
     val rows = DictationFeedOrder.rows(buildList {
         if (latest && notice != null) add(TimelineItem("notice", draft.submittedAt))
+        if (latest) {
+            // The compact feed only shows events in the visible recent-sentence
+            // range, unless no sentence has arrived yet.
+            val oldest = if (compact && loadedRequest == request && entries.isNotEmpty())
+                entries.minOf { it.spokenAt() } else Long.MIN_VALUE
+            val visibleStatus = if (compact && entries.isEmpty()) {
+                // A status-only home preview shows the last activity and last known loss;
+                // full status history remains in the scrollable records screen.
+                listOfNotNull(statusRows.lastOrNull { it.error }, statusRows.lastOrNull()).distinctBy { it.id }
+            } else statusRows.filter { it.at >= oldest }
+            visibleStatus.forEach {
+                add(TimelineItem("status:${it.id}", it.at, status = it))
+            }
+        }
         // An in-flight cursor change never renders the outgoing page as the incoming one.
         if (loadedRequest == request) entries.forEach { e ->
             add(TimelineItem("s:${e.session().length}:${e.session()}:${e.sequence()}", e.spokenAt(), e))
@@ -207,6 +227,10 @@ internal fun PrivateDictationTimeline(
                 style = memoStyle,
                 softWrap = true,
             )
+        } else if (item.status != null) {
+            Text(item.status.text, modifier = Modifier.fillMaxWidth().testTag("dictation_status_event"),
+                color = if (item.status.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                style = memoStyle, softWrap = true)
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
