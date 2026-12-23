@@ -7,7 +7,9 @@
 #   empty or incomplete        -> the whole set of this build is uploaded, never one file into another build's set
 #   REPLACE=true               -> the whole set is uploaded over the old one (a person asked for it)
 # SHA256SUMS is removed first and uploaded last, so it never describes files other than the ones beside it.
-# Env: GH_TOKEN, GH_REPO or GITHUB_REPOSITORY, REPLACE. Run book: docs/platform-release.md
+# KEEP_UNSUMMED=true (release.yml): a release with NO SHA256SUMS that already has every REQUIRED-NAME is a
+# complete one from before there were sums: SKIP too.
+# Env: GH_TOKEN, GH_REPO or GITHUB_REPOSITORY, REPLACE, KEEP_UNSUMMED. Run book: docs/platform-release.md
 set -euo pipefail
 # No arguments = self-test (script-selftest runs every changed script this way): a stand-in gh keeps the
 # "release" in a folder, so nothing outside the temp directory is touched.
@@ -27,7 +29,7 @@ esac
 FAKE
   chmod +x "$t/path/gh"
   mk() { rm -rf "$t/$1"; mkdir -p "$t/$1"; echo "$1 one" > "$t/$1/a"; echo "$1 two" > "$t/$1/b.xz"; (cd "$t/$1" && sha256sum a b.xz > SHA256SUMS); }
-  run() { PATH="$t/path:$PATH" FAKE_REL="$t/rel" GH_REPO=self/test REPLACE="${REPLACE:-}" bash "$0" tag "$t/$1" a b > "$t/log" 2>&1 || { cat "$t/log"; exit 1; }; }
+  run() { PATH="$t/path:$PATH" FAKE_REL="$t/rel" GH_REPO=self/test REPLACE="${REPLACE:-}" KEEP_UNSUMMED="${KEEP_UNSUMMED:-}" bash "$0" tag "$t/$1" a b > "$t/log" 2>&1 || { cat "$t/log"; exit 1; }; }
   check() {  # check CASE BUILD-EXPECTED LOG-WORD
     grep -q "$3" "$t/log" && grep -q "^$2 one" "$t/rel/a" && (cd "$t/rel" && sha256sum -c --quiet SHA256SUMS) || { echo "FAIL $1"; cat "$t/log"; exit 1; }
     echo "ok $1"
@@ -38,6 +40,11 @@ FAKE
   rm "$t/rel/b.xz" "$t/rel/SHA256SUMS"; run B; check "partial release gets one whole build" B "not complete"
   echo stray > "$t/rel/b.xz"; run A; check "a file that differs from the sums" A "not complete"
   REPLACE=true run B; check "replace asked" B REPLACE
+  rm "$t/rel/SHA256SUMS"; run A   # without KEEP_UNSUMMED this is a partial upload
+  check "no sums, not asked to keep" A "not complete"
+  rm "$t/rel/SHA256SUMS"; KEEP_UNSUMMED=true run B
+  grep -q SKIP "$t/log" && grep -q "^A one" "$t/rel/a" && [ ! -f "$t/rel/SHA256SUMS" ] || { echo "FAIL old release without sums"; cat "$t/log"; exit 1; }
+  echo "ok old release without sums is left as it is"
   exit 0
 fi
 
@@ -71,6 +78,10 @@ if grep -q '^SHA256SUMS	' "$work/assets"; then
   done
 else
   why=" no SHA256SUMS on the release;"
+  if [ "${KEEP_UNSUMMED:-}" = true ]; then
+    missing=""; for req in "$@"; do [ -n "$(held "$req")$(held "$req.xz")" ] || missing="$missing $req"; done
+    [ -n "$missing" ] || why=""
+  fi
 fi
 
 if [ -z "$why" ] && [ "${REPLACE:-}" != true ]; then

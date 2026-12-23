@@ -8,6 +8,10 @@ on:
       tag:
         description: 'Tag to release (e.g. v7.3.0)'
         required: true
+      replace:
+        description: 'Overwrite the files of a release that already holds them'
+        type: boolean
+        default: false
 
 jobs:
   release:
@@ -161,19 +165,22 @@ jobs:
           --generate-notes
         Write-Host "Release created: $tag"
 
+    # Never changes a release that already holds its files (same script as platform-release.yml; the log says
+    # SKIP or UPLOADED). A dispatch with replace=true overwrites.
     - name: Upload release assets
-      shell: pwsh
+      shell: bash
       env:
         GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        TAG: ${{ steps.ver.outputs.tag }}
+        VER: ${{ steps.ver.outputs.version }}
+        REPLACE: ${{ inputs.replace }}
       run: |
-        $tag = '${{ steps.ver.outputs.tag }}'
-        $assets = @('bin/wkappbot.exe')
-        $zip = "wkappbot-${{ steps.ver.outputs.version }}.zip"
-        if (Test-Path $zip) { $assets += $zip }
-
-        Write-Host "Uploading assets for $tag : $($assets -join ', ')"
-        gh release upload $tag @assets --clobber
-        Write-Host "Assets uploaded: https://github.com/${{ github.repository }}/releases/tag/$tag"
+        rm -rf rel; mkdir rel
+        cp bin/wkappbot.exe rel/
+        if [ -f "wkappbot-$VER.zip" ]; then cp "wkappbot-$VER.zip" rel/; fi
+        names="$(cd rel && ls)"
+        (cd rel && sha256sum $names | sed 's/ \*/  /' > SHA256SUMS && cat SHA256SUMS)
+        KEEP_UNSUMMED=true bash .github/scripts/release-upload.sh "$TAG" rel $names
 
   # Portable core binaries (linux-x64, osx-arm64, osx-x64) + SHA256SUMS for `wkappbot-code install`.
   # A release created with GITHUB_TOKEN triggers no other workflow, so it is called from here.
