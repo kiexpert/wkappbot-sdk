@@ -38,7 +38,7 @@ const stub = { fetch: async (uri, init) => {
 const env = { DEVICE_KEY: "a".repeat(64), DEVICE: { idFromName: n => n, get: () => stub } };
 const SESSION = "1".repeat(32);
 const OWNER = await receiptCallerKey("Bearer phone-token");
-const cli = args => JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "wkappbot_cli", arguments: { args } } });
+const cli = (args, meta) => JSON.stringify({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "wkappbot_cli", arguments: { args }, ...(meta !== undefined ? { _meta: meta } : {}) } });
 const mcp = (body, session = SESSION) => gateway.fetch(new Request(BASE + "/mcp", { method: "POST", body, headers: {
   authorization: "Bearer phone-token", "content-type": "application/json", ...(session ? { "mcp-session-id": session } : {}) } }), env);
 
@@ -241,7 +241,7 @@ await test("status diagnostics never decorate 401/404 or successful status, and 
   phoneRefuses = true;
   try {
     for (phoneStatus of [401,404]) {
-      const response = await mcp(cli("apk-update status"));
+      const response = await mcp(cli("apk-update status", { "openai/session": "not-a-public-identifier" }));
       assert.equal(response.status, phoneStatus);
       assert.ok(!(await response.text()).includes("trace="));
       assert.ok(![...response.headers].some(([name]) => name.startsWith("x-appbot")));
@@ -367,29 +367,76 @@ await test("hosted MCP client must retain the exact initialize session across sk
     assert.equal((await post(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }), token, session)).status, 202);
     return session;
   };
-  const read = async (token, session) => {
-    const response = await post(cli(["skill", "read", "on-load"]), token, session);
+  const read = async (token, session, meta) => {
+    const response = await post(cli(["skill", "read", "on-load"], meta), token, session);
     assert.equal(response.headers.get("mcp-session-id"), null, "ordinary read cannot replace session");
     return response;
   };
-  const probe = (token, session) => post(cli(["apk-update", "status"]), token, session);
+  const probe = (token, session, meta) => post(cli(["apk-update", "status"], meta), token, session);
+  const hostMeta = { "openai/session": "opaque-conversation-fixture-A" };
+  const hostMatch = t => t.match(/host-conversation=([a-f0-9]{32})/)?.[1];
   const first = await init(tokenA);
   await post(cli(["skill", "search", "on-load"]), tokenA, first);
-  const confirmed = (await (await read(tokenA, first)).json()).result;
+  const confirmed = (await (await read(tokenA, first, hostMeta)).json()).result;
   assert.equal(confirmed._meta["appbot/onLoadReceipt"].status, "recorded");
   const readTrace = confirmed._meta["appbot/onLoadReceipt"].trace;
+  const hostTrace = hostMatch(confirmed.content[0].text);
+  assert.ok(hostTrace);
+  assert.ok(!confirmed.content[0].text.includes(hostMeta["openai/session"]));
   const same = await probe(tokenA, first);
   assert.equal(same.headers.get("mcp-session-id"), null, "ordinary status cannot replace session");
   assert.equal((await same.json()).result.content[0].text, "fixture status reached");
   // The observed hosted symptom: another valid initialize session using the
   // same owner sees a new trace and cannot borrow the old read.
   const second = await init(tokenA);
-  const different = (await (await probe(tokenA, second)).json()).result;
+  const different = (await (await probe(tokenA, second, hostMeta)).json()).result;
   assert.equal(different.isError, true);
   const refusalTrace = different.content[0].text.match(/trace=([a-f0-9]{16})$/)?.[1];
   assert.ok(refusalTrace && refusalTrace !== readTrace);
+  // A stable logical-conversation hint diagnoses the changed transport, but
+  // does NOT unlock a new session. A forged same value has no effect either.
+  assert.equal(hostMatch(different.content[0].text), hostTrace);
+  assert.match(different.content[0].text, /edge-client-cert=absent/);
+  assert.ok(!different.content[0].text.includes(hostMeta["openai/session"]));
+  const changed = (await (await probe(tokenA, second, { "openai/session": "other-conversation" })).json()).result;
+  assert.equal(changed.isError, true);
+  assert.notEqual(hostMatch(changed.content[0].text), hostTrace);
+  assert.ok(hostMatch(changed.content[0].text));
+  const absent = (await (await probe(tokenA, second)).json()).result;
+  assert.equal(absent.isError, true);
+  assert.match(absent.content[0].text, /host-conversation=absent/);
+  const spoof = new Request(BASE + "/mcp", { method: "POST", body: cli(["apk-update", "status"], hostMeta),
+    headers: { authorization: tokenA, "content-type": "application/json", "mcp-session-id": second,
+      "client-cert": "spoofed-certificate", "x-client-cert-verified": "SUCCESS" } });
+  const spoofed = (await (await gateway.fetch(spoof, fixtureEnv)).json()).result;
+  assert.equal(spoofed.isError, true);
+  assert.match(spoofed.content[0].text, /edge-client-cert=absent/);
+  assert.equal(hostMatch(spoofed.content[0].text), hostTrace);
+  for (const [tlsClientAuth, expected] of [
+    [{ certPresented: "1", certVerified: "SUCCESS", certRevoked: "0" }, "edge-verified"],
+    [{ certPresented: "1", certVerified: "FAILED", certRevoked: "0" }, "present"],
+    [{ certPresented: "1", certVerified: "SUCCESS", certRevoked: "1" }, "present"],
+  ]) {
+    const edge = new Request(BASE + "/mcp", { method: "POST", body: cli(["apk-update", "status"], hostMeta),
+      headers: { authorization: tokenA, "content-type": "application/json", "mcp-session-id": second } });
+    Object.defineProperty(edge, "cf", { value: { tlsClientAuth } });
+    const r = (await (await gateway.fetch(edge, fixtureEnv)).json()).result;
+    assert.equal(r.isError, true);
+    assert.ok(r.content[0].text.includes("edge-client-cert=" + expected + " "));
+  }
+  for (const invalid of [null, {}, ["spoof"], "x".repeat(257), "line\nbreak"]) {
+    const r = (await (await probe(tokenA, second, { "openai/session": invalid })).json()).result;
+    assert.equal(r.isError, true);
+    assert.match(r.content[0].text, /host-conversation=invalid/);
+  }
+  const otherOwner = await init(tokenB);
+  const otherOwnerResult = (await (await probe(tokenB, otherOwner, hostMeta)).json()).result;
+  assert.equal(otherOwnerResult.isError, true);
+  assert.ok(hostMatch(otherOwnerResult.content[0].text));
+  assert.notEqual(hostMatch(otherOwnerResult.content[0].text), hostTrace);
+  assert.equal((await probe(tokenB, first, hostMeta)).status, 404);
   // Foreign and expired reads cannot record or leak ownership/ids.
-  const foreign = await read(tokenB, first);
+  const foreign = await read(tokenB, first, hostMeta);
   assert.equal(foreign.status, 404);
   const foreignBody = await foreign.text();
   assert.equal((await probe(tokenB, first)).status, 404);
