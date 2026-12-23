@@ -2,6 +2,13 @@
 # unelevated token). Hosted runners are always elevated, so this is the only way to see a normal user's install.
 # The password is generated here, masked, and never printed; the account lives only as long as the runner.
 $ErrorActionPreference = 'Stop'
+# Script self-test (no release given): check the script this one runs; no account or task is created.
+if (-not $env:RELEASE_TAG) {
+  bash -n scripts/qa/company-install.sh
+  if ($LASTEXITCODE) { exit $LASTEXITCODE }
+  Write-Output 'self-test OK: syntax only (no release given, no account created)'
+  exit 0
+}
 $dir = 'C:\wkqa'; New-Item -ItemType Directory -Force -Path $dir | Out-Null
 $bytes = New-Object byte[] 18; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $pw = 'Q7!' + ([Convert]::ToBase64String($bytes) -replace '[+/=]', 'x').Substring(0, 11)
