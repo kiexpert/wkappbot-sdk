@@ -6,7 +6,10 @@ package kr.kivilab.appbot.ui
  * AudioRecord observations, and cancel/clear its PCM work when a route is invalidated.
  */
 internal class DictationCaptureLifecycle(private val results: OfflineDictationResults) {
-    class Capture internal constructor()
+    class Capture internal constructor(private val session: OfflineDictationResults.Session) {
+        internal fun revoke() = session.revoke()
+        internal fun isAuthorized() = session.isAuthorized()
+    }
     class Input internal constructor()
     enum class State { OFF, WAITING_FOR_AUDIO, LISTENING, INTERRUPTED }
 
@@ -15,7 +18,7 @@ internal class DictationCaptureLifecycle(private val results: OfflineDictationRe
     private var input: Input? = null
     private var route: OfflineDictationResults.Route? = null
 
-    var state = State.OFF
+    @Volatile var state = State.OFF
         private set
 
     fun start(
@@ -28,12 +31,12 @@ internal class DictationCaptureLifecycle(private val results: OfflineDictationRe
             !microphoneForegroundServiceReady) return null
         session = results.startAuthorizedSession() ?: return null
         state = State.WAITING_FOR_AUDIO
-        return Capture().also { capture = it }
+        return Capture(checkNotNull(session)).also { capture = it }
     }
 
     /** Not a start; only a current authorized session can replace its physical input. */
     fun attachInput(owner: Capture): Input? {
-        if (capture !== owner) return null
+        if (capture !== owner || !owner.isAuthorized()) return null
         closeResultRoute()
         state = State.WAITING_FOR_AUDIO
         return Input().also { input = it }
@@ -43,7 +46,7 @@ internal class DictationCaptureLifecycle(private val results: OfflineDictationRe
 
     /** Positive PCM sample count plus a non-silenced, current OS audio stream is the active proof. */
     fun read(key: Input, samples: Int, silenced: Boolean): OfflineDictationResults.Route? {
-        if (input !== key) return null
+        if (input !== key || capture?.isAuthorized() != true) return null
         if (silenced || samples < 0) {
             closeResultRoute()
             // A failed AudioRecord must be replaced; late callbacks cannot revive it.
@@ -60,6 +63,7 @@ internal class DictationCaptureLifecycle(private val results: OfflineDictationRe
     /** Invoked on Stop, permission revocation, or loss of the microphone FGS, not on focus changes. */
     fun stop(owner: Capture): Boolean {
         if (capture !== owner) return false
+        owner.revoke()
         closeResultRoute()
         session?.let(results::stop)
         session = null
@@ -70,7 +74,9 @@ internal class DictationCaptureLifecycle(private val results: OfflineDictationRe
     }
 
     private fun closeResultRoute() {
-        route?.let(results::closeRoute)
+        // Revoke before acquiring the archive lock: UI or decoder callbacks cannot
+        // treat this route as current even if a previously admitted DB write is running.
+        route?.let { it.revoke(); results.closeRoute(it) }
         route = null
     }
 }

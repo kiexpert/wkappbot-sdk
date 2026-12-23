@@ -16,24 +16,28 @@ import java.util.concurrent.atomic.AtomicReference
 internal class OwnerOfflineDictation private constructor() {
     private val stopping = AtomicBoolean(false)
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
-    private val latestPreview = AtomicReference<LocalCaptionPreview.View?>()
-    private val liveProgress = AtomicReference<DictationLiveProgress?>()
+    private val activeCapture = AtomicReference<DictationCaptureLifecycle.Capture?>()
+    private val activeGraph = AtomicReference<OfflineDictationPipeline?>()
+    private val latestPreview = AtomicReference<Pair<OfflineDictationResults.Route, LocalCaptionPreview.View>?>()
+    private val liveProgress = AtomicReference<Pair<OfflineDictationResults.Route, DictationLiveProgress>?>()
     private val activeReview = AtomicReference<WhisperReviewStore.Capture?>()
 
     /** The capture source currently has one stream and no speaker labels. UI only. */
     fun currentPreview(): LocalCaptionPreview.View? =
-        latestPreview.get().takeUnless { stopping.get() }
+        latestPreview.get()?.takeIf { it.first.isAuthorized() && !stopping.get() }?.second
 
     fun liveSnapshot(): DictationLiveRows.Snapshot? {
         if (stopping.get()) return null
         val rows = listOfNotNull(currentPreview()?.let { DictationLiveRows.Row(null, it) })
-        val progress = liveProgress.get()
+        val progress = liveProgress.get()?.takeIf { it.first.isAuthorized() }?.second
         if (stopping.get()) return null
         return DictationLiveRows.Snapshot(rows, progress)
     }
 
     fun requestStop() {
         stopping.set(true)
+        activeCapture.get()?.revoke() // nonblocking result admission cutoff before native cancellation
+        activeGraph.get()?.requestStop()
         latestPreview.set(null)
         liveProgress.set(null)
         activeReview.getAndSet(null)?.close()
@@ -86,6 +90,8 @@ internal class OwnerOfflineDictation private constructor() {
                             micGranted = permitted(), microphoneForegroundServiceReady = microphoneFgsCurrent(),
                         ) ?: return@execute
                         capture = owner
+                        run.activeCapture.set(owner)
+                        if (!permitted()) { owner.revoke(); return@execute }
                         val recorder = AndroidDictationPcmSource.open(app, permitted) ?: return@execute
                         source = recorder
                         if (!permitted()) return@execute
@@ -98,23 +104,28 @@ internal class OwnerOfflineDictation private constructor() {
                             DeferredReviewCanary(true, permitted, retryThreshold = .55,
                                 review = it, retainRetryPcm = false)
                         }
-                        val graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
+                        DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
+                        lateinit var graph: OfflineDictationPipeline
+                        graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
                             BoundedOfflineUtterance(availableDetector, decoder::decodeReviewOnly,
                                 decoder::probeLexicalReview, retainLeadingAudio = true,
-                                onWeakCandidate = { review?.noteAcousticCandidate() },
-                                onProgress = { progress -> run.liveProgress.set(progress.takeIf { permitted() }) }), canary)
+                                onWeakCandidate = { if (graph.routeForPresentation() != null) review?.noteAcousticCandidate() },
+                                onProgress = { progress -> run.liveProgress.set(
+                                    graph.routeForPresentation()?.let { current -> progress?.let { current to it } }) }), canary,
+                            asynchronousCapture = true,
+                            onBacklog = { DictationBacklog.level = it },
+                            onCaptureEnded = { run.requestStop() })
                         pipeline = graph
+                        run.activeGraph.set(graph)
                         source = null
                         var notified = false
-                        DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
                         while (permitted() && graph.advance() != OfflineDictationPipeline.Outcome.CLOSED) {
-                            run.latestPreview.set(graph.currentPreview().takeIf { permitted() })
+                            run.latestPreview.set(graph.currentLivePreview().takeIf { permitted() })
                             if (!notified && controller.state == DictationCaptureLifecycle.State.LISTENING) {
                                 onListening()
                                 notified = true
                             }
                             // Catch up after a slow decode without pausing; idle at the usual pace otherwise.
-                            DictationBacklog.level = graph.backlogLevel
                             if (!graph.backlogged) Thread.sleep(12)
                         }
                     } catch (_: InterruptedException) {
@@ -125,10 +136,12 @@ internal class OwnerOfflineDictation private constructor() {
                         run.requestStop()
                         try {
                             pipeline?.close() ?: source?.close()
+                            run.activeGraph.set(null)
                         } finally {
                             try {
                                 try {
                                     capture?.let { lifecycle?.stop(it) }
+                                    run.activeCapture.set(null)
                                 } finally {
                                     run.activeDecoder.getAndSet(null)?.close()
                                 }

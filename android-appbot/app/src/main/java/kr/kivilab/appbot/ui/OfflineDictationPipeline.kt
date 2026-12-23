@@ -1,7 +1,7 @@
 package kr.kivilab.appbot.ui
 
 /**
- * Runs only on the capture worker. The trusted installed recognizer is synchronous and
+ * Runs only on the decoder worker. The trusted installed recognizer is synchronous and
  * offline, never retains the borrowed PCM array, and discards all acoustic context on reset.
  * This class does not choose a recognizer or start Android capture by itself.
  */
@@ -14,6 +14,10 @@ internal class OfflineDictationPipeline(
     private val recognizer: Recognizer,
     private val canary: DeferredReviewCanary? = null,
     private val whisperWindow: ExplicitWhisperWindow? = null,
+    asynchronousCapture: Boolean = false,
+    onBacklog: (DictationBacklogMonitor.Level) -> Unit = {},
+    onCaptureEnded: () -> Unit = {},
+    capacityFrames: Int = 4_500,
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -37,21 +41,33 @@ internal class OfflineDictationPipeline(
     private var utterance: OfflineDictationResults.Utterance? = null
     private var step = 0L
     private var outcome = Outcome.QUIET
-    private val pump = LocalPcmCapture(lifecycle, owner, source, authorized, ::consume)
+    private var frameObservedAt: Long? = null
+    private val pump = if (!asynchronousCapture) LocalPcmCapture(lifecycle, owner, source, authorized, ::consume) else null
+    private val asyncPump = if (asynchronousCapture) AsyncDictationPump(lifecycle, owner, source, authorized,
+        { current, frame, length, gap, observedAt ->
+            if (gap) clearRoute()
+            frameObservedAt = observedAt
+            consume(current, frame, length)
+        },
+        onBacklog, onCaptureEnded, capacityFrames) else null
+
+    private fun routeCurrent(current: OfflineDictationResults.Route) =
+        authorized() && current.isAuthorized() && (asyncPump?.isCurrentRoute(current) ?: true)
+    private fun refreshBacklogEstimate() = pump?.refreshBacklogEstimate() ?: backlogLevel
 
     /** True while queued audio is still being drained (see [LocalPcmCapture.backlogged]). */
-    val backlogged: Boolean get() = pump.backlogged
-    val backlogLevel: DictationBacklogMonitor.Level get() = pump.backlogLevel
+    val backlogged: Boolean get() = asyncPump?.backlogged ?: checkNotNull(pump).backlogged
+    val backlogLevel: DictationBacklogMonitor.Level get() = asyncPump?.backlogLevel ?: checkNotNull(pump).backlogLevel
 
     fun advance(): Outcome {
         outcome = Outcome.QUIET
-        return when (pump.tick()) {
+        return when (asyncPump?.tick() ?: checkNotNull(pump).tick()) {
             LocalPcmCapture.Tick.CLOSED -> {
                 clearRoute()
                 Outcome.CLOSED
             }
             LocalPcmCapture.Tick.WAIT -> {
-                if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING) clearRoute()
+                if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING || route?.let { !routeCurrent(it) } == true) clearRoute()
                 whisperWindow?.expireOrCancel(backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP)
                 if (authorized() && lifecycle.state == DictationCaptureLifecycle.State.LISTENING &&
                     route != null && recognizer.betweenUtterances && backlogLevel == DictationBacklogMonitor.Level.KEEPING_UP
@@ -64,9 +80,15 @@ internal class OfflineDictationPipeline(
         }
     }
 
-    fun currentPreview(): LocalCaptionPreview.View? = route?.let(results::currentPreview)
+    fun routeForPresentation(): OfflineDictationResults.Route? = route?.takeIf(::routeCurrent)
+
+    fun currentLivePreview(): Pair<OfflineDictationResults.Route, LocalCaptionPreview.View>? =
+        routeForPresentation()?.let { current -> results.currentPreview(current)?.let { current to it } }
+
+    fun currentPreview(): LocalCaptionPreview.View? = currentLivePreview()?.second
 
     private fun consume(current: OfflineDictationResults.Route, frame: ShortArray, length: Int) {
+        if (!routeCurrent(current)) return
         if (route !== current) {
             clearRoute()
             route = current
@@ -75,10 +97,11 @@ internal class OfflineDictationPipeline(
                 check(authorized())
                 val identity=archiveEndpoint(current,
                     Observation.Endpoint(probe.reviewText,OfflineDictationResults.Evidence.CONFIRMED_REVIEW), needIdentity=true)
-                if (identity != null && authorized() && canary?.mayProbe() == true) canary.admit(identity,borrowed,count,probe)
+                if (identity != null && routeCurrent(current) && canary?.mayProbe() == true) canary.admit(identity,borrowed,count,probe)
                 identity
             } == true) {
             check(authorized())
+            if (!routeCurrent(current)) { clearRoute(); return }
             if (!whisperWindow.isCapturing()) recognizer.reset()
             return
         }
@@ -88,12 +111,13 @@ internal class OfflineDictationPipeline(
             val text = probe.reviewText
             val obs = Observation.Endpoint(text, OfflineDictationResults.Evidence.CONFIRMED_REVIEW)
             val identity = archiveEndpoint(current, obs, needIdentity = true)
-            if (identity != null && authorized()) {
+            if (identity != null && routeCurrent(current)) {
                 canary.admit(identity, borrowed, count, probe,
-                    allowAcousticHint = pump.refreshBacklogEstimate() == DictationBacklogMonitor.Level.KEEPING_UP)
+                    allowAcousticHint = refreshBacklogEstimate() == DictationBacklogMonitor.Level.KEEPING_UP)
             }
         } else recognizer.acceptPcm16(frame, length)
         check(authorized()) // Decode can outlast the authorization observed at the time of the read.
+        if (!routeCurrent(current)) { clearRoute(); return }
         when (obs) {
             Observation.None -> Unit
             Observation.Discard -> endUtterance()
@@ -107,6 +131,7 @@ internal class OfflineDictationPipeline(
 
     private fun archiveEndpoint(current: OfflineDictationResults.Route, obs: Observation.Endpoint,
         needIdentity: Boolean): DeferredRecognitionQueue.Key? {
+        if (!routeCurrent(current)) return null
         if (obs.evidence == OfflineDictationResults.Evidence.UNVERIFIED) {
             endUtterance(); return null
         }
@@ -116,6 +141,7 @@ internal class OfflineDictationPipeline(
         var result = results.submitFinal(key, order, obs.text, obs.evidence)
         if (result == OfflineDictationResults.Outcome.RETRY_REQUIRED) {
             check(authorized())
+            if (!routeCurrent(current)) { endUtterance(); return null }
             result = results.submitFinal(key, order, obs.text, obs.evidence)
         }
         outcome = if (result == OfflineDictationResults.Outcome.ARCHIVED) Outcome.ARCHIVED else Outcome.FINAL_NOT_SAVED
@@ -132,18 +158,18 @@ internal class OfflineDictationPipeline(
         if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING) {
             canary?.clearRoute(); return null
         }
-        if (!quiescentGuaranteed || route == null || backlogged ||
+        if (asyncPump != null || !quiescentGuaranteed || route == null || backlogged ||
             backlogLevel != DictationBacklogMonitor.Level.KEEPING_UP || !recognizer.betweenUtterances) return null
         return canary?.retry(abort, retryDecode)
     }
 
     fun mayShowRetry(candidate: DeferredRecognitionQueue.ReviewOnlyCandidate): Boolean {
         if (!authorized()) { canary?.close(); return false }
-        return route != null && canary?.mayShow(candidate) == true
+        return route?.let(::routeCurrent) == true && canary?.mayShow(candidate) == true
     }
 
     private fun currentUtterance(current: OfflineDictationResults.Route): OfflineDictationResults.Utterance? =
-        utterance ?: results.beginUtterance(current)?.also { utterance = it }
+        utterance ?: results.beginUtterance(current, frameObservedAt)?.also { utterance = it }
 
     private fun endUtterance() {
         utterance?.let(results::discard)
@@ -160,9 +186,12 @@ internal class OfflineDictationPipeline(
         recognizer.reset()
     }
 
+    /** Wake/revoke asynchronous producer without blocking caller on cleanup. */
+    fun requestStop() { asyncPump?.requestStop() }
+
     override fun close() {
         try {
-            pump.close()
+            asyncPump?.close() ?: pump?.close()
         } finally {
             try { clearRoute() } finally { try { canary?.close() } finally { whisperWindow?.close() } }
         }

@@ -15,6 +15,7 @@ internal class DictationBacklogMonitor(
     private var startNanos: Long? = null
     private var read = 0L
     private var lost = 0L
+    internal val estimatedLostSamples get() = lost
 
     var level = Level.KEEPING_UP
         private set

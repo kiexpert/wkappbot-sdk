@@ -34,13 +34,13 @@ java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -Xlint:-opti
     "$src"/{DictationArchiveSql,PrivateDictationArchive,WhisperPcmBridge}.java
 java -cp "$kotlin" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 -no-stdlib -no-reflect \
     -d "$classes" -classpath "$api:$classes:$stdlib:$junit" \
-    "$src"/{LocalCaptionPreview,DictationLiveRows,DictationFeedOrder,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AndroidDictationPcmSource,DictationBacklogMonitor,DictationStatusTimeline,DictationForegroundGate,DictationRecordBuffer,OfflineDictationPipeline,BoundedOfflineUtterance,DictationNativeLibrary,OfflineWhisperSession,DeferredRecognitionQueue,DeferredReviewCanary,WhisperReviewStore,ExplicitWhisperWindow,WhisperSoundCode}.kt \
-    "$test"/{LocalCaptionPreviewTest,DictationLiveRowsTest,DictationLiveProgressTest,BoundedOfflineUtteranceTest,DictationFeedOrderTest,DictationStatusEventsTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest,DeferredRecognitionQueueTest,DeferredReviewCanaryTest,ExplicitWhisperWindowTest,WhisperSoundCodeTest,WhisperNoiseHintIntegrationTest,DefaultAcousticAnalysisTest}.kt
+    "$src"/{LocalCaptionPreview,DictationLiveRows,DictationFeedOrder,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AsyncDictationPump,AndroidDictationPcmSource,DictationBacklogMonitor,DictationStatusTimeline,DictationForegroundGate,DictationRecordBuffer,OfflineDictationPipeline,BoundedOfflineUtterance,DictationNativeLibrary,OfflineWhisperSession,DeferredRecognitionQueue,DeferredReviewCanary,WhisperReviewStore,ExplicitWhisperWindow,WhisperSoundCode}.kt \
+    "$test"/{LocalCaptionPreviewTest,DictationLiveRowsTest,DictationLiveProgressTest,BoundedOfflineUtteranceTest,DictationFeedOrderTest,DictationStatusEventsTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,OfflineDictationPipelineTest,AsyncDictationPipelineTest,DeferredRecognitionQueueTest,DeferredReviewCanaryTest,ExplicitWhisperWindowTest,WhisperSoundCodeTest,WhisperNoiseHintIntegrationTest,DefaultAcousticAnalysisTest}.kt
 java -cp "$classes:$stdlib:$junit" org.junit.runner.JUnitCore \
     kr.kivilab.appbot.ui.DictationLiveRowsTest kr.kivilab.appbot.ui.DictationLiveProgressTest kr.kivilab.appbot.ui.BoundedOfflineUtteranceTest kr.kivilab.appbot.ui.DictationFollowPolicyTest kr.kivilab.appbot.ui.DictationFeedOrderTest kr.kivilab.appbot.ui.DictationStatusEventsTest \
     kr.kivilab.appbot.ui.LocalCaptionPreviewTest kr.kivilab.appbot.ui.OfflineDictationResultsTest \
     kr.kivilab.appbot.ui.DictationCaptureLifecycleTest kr.kivilab.appbot.ui.LocalPcmCaptureTest \
-    kr.kivilab.appbot.ui.OfflineDictationPipelineTest \
+    kr.kivilab.appbot.ui.OfflineDictationPipelineTest kr.kivilab.appbot.ui.AsyncDictationPipelineTest \
     kr.kivilab.appbot.ui.DeferredRecognitionQueueTest kr.kivilab.appbot.ui.DeferredReviewCanaryTest \
     kr.kivilab.appbot.ui.ExplicitWhisperWindowTest kr.kivilab.appbot.ui.WhisperSoundCodeTest kr.kivilab.appbot.ui.WhisperNoiseHintIntegrationTest kr.kivilab.appbot.ui.DefaultAcousticAnalysisTest
 PYTHONDONTWRITEBYTECODE=1 python3 scripts/test-dictation-archive-sqlite.py
