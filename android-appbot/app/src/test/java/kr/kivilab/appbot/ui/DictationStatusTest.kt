@@ -41,6 +41,21 @@ class DictationStatusTest {
             {PrivateDictationArchive.StatusCounts(0,0,0,false)})
         assertEquals("not_created", empty.getString("archive_status")); assertEquals(0, empty.getInt("latest_count"))
     }
+    @Test fun queueDiagnosticsAreNumbersOnlyAndDoNotLoadNativeEngine() {
+        val loadedBefore = DictationNativeLibrary.loadedVariant
+        val q = DictationQueueSnapshot(1600, 32_000, 2, 640, 320, 80, 4500,
+            DictationBacklogMonitor.Level.KEEPING_UP, true)
+        val out = DictationStatus.result(Route.ALL, true, Phase.ACTIVE, { "active_verified" },
+            { WhisperReviewStore.Mode.ACTIVE }, { null }, q)
+        val c = out.getJSONObject("capture_queue")
+        assertEquals(setOf("queued_ms", "peak_queued_ms", "capacity_frames", "dropped_frames", "dropped_samples",
+            "route_discarded_samples", "platform_estimated_lost_samples", "current_pressure", "historical_loss"), c.keys().asSequence().toSet())
+        assertEquals(100L, c.getLong("queued_ms")); assertEquals(2000L, c.getLong("peak_queued_ms"))
+        assertEquals(2L, c.getLong("dropped_frames")); assertEquals(80L, c.getLong("platform_estimated_lost_samples"))
+        assertEquals("keeping_up", c.getString("current_pressure")); assertTrue(c.getBoolean("historical_loss"))
+        assertEquals(loadedBefore, DictationNativeLibrary.loadedVariant)
+        assertEquals(loadedBefore.name.lowercase(java.util.Locale.ROOT), out.getString("native_variant"))
+    }
     @Test fun everyStatusCommandKeepsTheRealSessionAndIntentGate() {
         val g = McpActionGate { 12345L }
         val hash = "a".repeat(64)
