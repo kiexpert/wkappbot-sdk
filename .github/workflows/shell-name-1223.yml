@@ -60,6 +60,8 @@ jobs:
           }
           try none ""
           try sub-bash "$W\\wksh\\bash.exe"
+          grep -a -m1 'Full snapshot script' "$T/dbg-sub-bash.log" | sed 's/.*Full snapshot script/"/' | node -e 'let s=require("fs").readFileSync(0,"utf8").trim();try{s=JSON.parse(s)}catch(e){s="RAW "+s};for(const l of s.split("\n"))console.log("CASE script "+l)'
+          grep -a 'snapshot' "$T/dbg-sub-bash.log" | grep -aE 'std(err|out)|exit|code' | rev | cut -c1-900 | rev | sed 's/^/CASE tail /'
           H="$T/h-sub-bash"; X="$T/한 글/bin/wksh/bash.exe"; export HOME="$H"
           echo "CASE self path rc=$("$X" -lc 'echo "$PATH"' > "$T/p.txt" 2>&1; echo $?) $(head -c 700 "$T/p.txt")"
           echo "CASE git path $("/c/Program Files/Git/bin/bash.exe" -lc 'echo "$PATH"' 2>&1 | head -c 400)"
