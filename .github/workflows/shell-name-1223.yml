@@ -56,8 +56,14 @@ jobs:
               timeout 150 claude -p "probe" --allowedTools Bash --debug-file "$(cygpath -w "$T/dbg-$n.log")" > "$T/say-$n.txt" 2>&1 ); echo "CASE $n rc=$? $((SECONDS-s)) s say=$(head -c 200 "$T/say-$n.txt" | tr '\n' ' ')"
             kill $m; wait $m 2>/dev/null
             echo "CASE $n result $(head -n 1 "$out" | cut -c1-900)"
-            grep -iE 'bash/sh binary|GIT_BASH|auto-detect|using bash|shell path|snapshot' "$T/dbg-$n.log" | head -n 6 | cut -c1-300 | sed "s/^/CASE $n debug /"
+            grep -iE 'bash/sh binary|GIT_BASH|auto-detect|using bash|shell path|snapshot' "$T/dbg-$n.log" | head -n 40 | cut -c1-700 | sed "s/^/CASE $n debug /"
           }
           try none ""
           try sub-bash "$W\\wksh\\bash.exe"
+          H="$T/h-sub-bash"; X="$T/한 글/bin/wksh/bash.exe"; export HOME="$H"
+          echo "CASE self path rc=$("$X" -lc 'echo "$PATH"' > "$T/p.txt" 2>&1; echo $?) $(head -c 700 "$T/p.txt")"
+          echo "CASE git path $("/c/Program Files/Git/bin/bash.exe" -lc 'echo "$PATH"' 2>&1 | head -c 400)"
+          printf '%s\n' 'source "$HOME/.bashrc" < /dev/null' 'declare -F | cut -d" " -f3' 'declare -f probe_f' 'alias' 'shopt -p | head -n 3' > "$T/snap.sh"
+          "$X" "$T/snap.sh" 2>&1 | head -n 20 | sed 's/^/CASE self snap /'
+          "$X" -c -l "$(cat "$T/snap.sh")" 2>&1 | head -n 20 | sed 's/^/CASE self snap-l /'
           true
