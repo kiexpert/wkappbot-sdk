@@ -159,6 +159,10 @@ await test('legacy tunnel refuses reserved material rather than forwarding proof
   const r=await gateway.fetch(new Request(BASE+'/mcp',{method:'POST',headers:{authorization:own,'content-type':'application/json'},body:cli(['--gate-continuation',t,'dictation','status'])}),{DEVICE_ORIGIN:'https://fixture.trycloudflare.com'});
   assert.match(result(await r.json()),/unavailable/);
 });
+await test('ordinary source/document text mentioning a bare prefix remains an ordinary call',async()=>{
+  const n=forwards.length;await call(['file','write','example','document --gate-continuation option'],S2);
+  assert.equal(forwards.length,n+1);assert.deepEqual(forwards.at(-1).msg.params.arguments.args,['file','write','example','document --gate-continuation option']);
+});
 await test('typed prefix only; ordinary unprefixed call never opts in',()=>{
   assert.equal(parseContinuation(cli(['skill','read','on-load'])),null);
   assert.equal(parseContinuation(cli('--gate-continuation begin skill read on-load')).invalid,true);

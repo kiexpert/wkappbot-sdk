@@ -16,9 +16,15 @@ const DIAGNOSTICS = new Set(['apk-update status', 'dictation status', 'dictation
 // Block accidental forwarding of a capability outside its reserved route,
 // including repeats hidden in JSON-escaped metadata/search arguments.
 export function hasContinuationMaterial(body) {
-  let value = body;
-  try { value = JSON.stringify(JSON.parse(body)); } catch {}
-  return typeof value === 'string' && /--gate-continuation|sc1_[0-9a-f]{64}/.test(value);
+  let msg, value = body;
+  try { msg = JSON.parse(body); value = JSON.stringify(msg); } catch {}
+  if (typeof value === 'string' && /sc1_[0-9a-f]{64}/.test(value)) return true;
+  // A literal prefix in a source file or an ordinary search is not a wrapper.
+  // Catch reserved wrapper-shaped argv (also in a JSON-RPC batch) before relay.
+  const wrapper = argv => Array.isArray(argv) ? argv[0] === PREFIX
+    : typeof argv === 'string' && argv.trimStart().split(/\s+/, 1)[0] === PREFIX;
+  return (Array.isArray(msg) ? msg : [msg]).some(m => m?.method === 'tools/call' &&
+    (wrapper(m.params?.arguments?.args) || wrapper(m.params?.arguments?.command)));
 }
 
 // The caller's wrapper is deliberately explicit. No metadata hint can invoke
