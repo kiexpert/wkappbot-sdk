@@ -1,6 +1,15 @@
 # Strict Android on-load: production decision and compatibility gates
 
-Status: technical proof passed, no production startup manifest selected, no rollout approved here.
+## State on 2026-12-23
+
+- Android release builds enforce a versioned required-skill list (`GET /skills/required`, currently `on-load`), added after the check below by [#1057](https://github.com/kiexpert/wkappbot-sdk/pull/1057).
+- With release `android-appbot-r1249` and the Worker from [#1142](https://github.com/kiexpert/wkappbot-sdk/pull/1142) and [#1146](https://github.com/kiexpert/wkappbot-sdk/pull/1146), two read-only status calls (`dictation status`, `apk-update status`) succeeded on the paired phone through the explicit continuation path, as reported in [this #1142 comment](https://github.com/kiexpert/wkappbot-sdk/pull/1142#issuecomment-7992830503).
+- **Not verified:** continuity for ordinary named tools or actions on a hosted client that opens a new session per call.
+- The notification inbox ([#1095](https://github.com/kiexpert/wkappbot-sdk/pull/1095)) needs its own owner consent. Nothing above grants it.
+
+## Earlier record (checked at `651abf947`, 2026-12-19)
+
+The rest of this page is that dated record. Status then: technical proof passed, no production startup manifest selected, no rollout approved here.
 
 ## What is authoritative today
 

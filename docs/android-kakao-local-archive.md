@@ -11,11 +11,11 @@
 
 ## 구현별 책임과 검증 상태
 
-| 변경 | 동작 | 검증 (2026-12-19 KST) |
+| 변경 | 동작 | 검증 (2026-12-19 KST 시점 기록) |
 | --- | --- | --- |
-| [#1008 기기 알림/로컬 Git](https://github.com/kiexpert/wkappbot-sdk/pull/1008) | Android가 제공한 알림을 앱 구분 없이 수집. 앱 전용 SQLite에 먼저 적고 원격 없는 로컬 Git에 커밋. Git 오류 시 대기열 보존 및 상태 조회 시 재시도. 카카오톡이 이미 연 화면은 표시/창 ID를 고정해서 수동 보강할 수 있다. | 로컬 Git 2건 및 초기 에뮬레이터의 수동 보강 통과. 초기 CI 마지막 알림 테스트는 재설치 뒤 MCP를 너무 일찍 호출해 실패. 순서 수정 후 [재시험](https://github.com/kiexpert/wkappbot-sdk/actions/runs/50461530352) 진행 중. |
-| [#1010 지능 알림 조회](https://github.com/kiexpert/wkappbot-sdk/pull/1010) | `ai_device_notifications` / `ai device-notifications`. 기존 AI 메시지 수신과 분리. Android 알림 원문만 명시적으로 공유한 연결에 반환. 기기/출처 앱, 제공된 대화명·보낸 사람·본문·링크와 화면 탐색 힌트 반환. 액빌 보강 기록은 공유하지 않는다. | 로컬 6건 통과. [CI](https://github.com/kiexpert/wkappbot-sdk/actions/runs/50461536111) 및 허용 연결 A/격리 B/철회 실기 검증은 별도. |
-| [#1011 카카오톡 화면 보강](https://github.com/kiexpert/wkappbot-sdk/pull/1011) | 안내의 고급 설정에서 선택. 실제 포커스된 카카오톡 창만 읽고 두 번 확인된 가시 메시지 영역을 저장. 발신자와 본문을 같은 메시지에서 확인할 때만 구조화. 대화 목록·검색·입력 중인 초안은 메시지로 처리하지 않는다. | 로컬 5건 통과, [카카오톡 대역 앱 CI](https://github.com/kiexpert/wkappbot-sdk/actions/runs/50462145615) 진행 중. 실제 앱 및 실기 미검증. |
+| [#1008 기기 알림/로컬 Git](https://github.com/kiexpert/wkappbot-sdk/pull/1008) | Android가 제공한 알림을 앱 구분 없이 수집. 앱 전용 SQLite에 먼저 적고 원격 없는 로컬 Git에 커밋. Git 오류 시 대기열 보존 및 상태 조회 시 재시도. 카카오톡이 이미 연 화면은 표시/창 ID를 고정해서 수동 보강할 수 있다. | 로컬 Git 2건 및 초기 에뮬레이터의 수동 보강 통과. 초기 CI 마지막 알림 테스트는 재설치 뒤 MCP를 너무 일찍 호출해 실패. 순서 수정 후 [재시험](https://github.com/kiexpert/wkappbot-sdk/actions/runs/50461530352) 통과. |
+| [#1010 지능 알림 조회](https://github.com/kiexpert/wkappbot-sdk/pull/1010) | `ai_device_notifications` / `ai device-notifications`. 기존 AI 메시지 수신과 분리. Android 알림 원문만 명시적으로 공유한 연결에 반환. 기기/출처 앱, 제공된 대화명·보낸 사람·본문·링크와 화면 탐색 힌트 반환. 액빌 보강 기록은 공유하지 않는다. | 로컬 6건 통과. [CI](https://github.com/kiexpert/wkappbot-sdk/actions/runs/50461536111) 통과. 허용 연결 A/격리 B/철회 실기 검증은 별도. |
+| [#1011 카카오톡 화면 보강](https://github.com/kiexpert/wkappbot-sdk/pull/1011) | 안내의 고급 설정에서 선택. 실제 포커스된 카카오톡 창만 읽고 두 번 확인된 가시 메시지 영역을 저장. 발신자와 본문을 같은 메시지에서 확인할 때만 구조화. 대화 목록·검색·입력 중인 초안은 메시지로 처리하지 않는다. | 로컬 5건 통과, [카카오톡 대역 앱 CI](https://github.com/kiexpert/wkappbot-sdk/actions/runs/50462145615) 실패(에뮬레이터 MCP 검사 단계). 실제 앱 및 실기 미검증. |
 
 위 변경은 문서 작성 시점에 병합·배포되지 않았다. #1010과 #1011은 각각 #1008 위에서 작업한다. 같은 앱·테스트 파일을 수정하므로 합칠 때 정확한 합친 커밋에서 다시 검증한다.
 
