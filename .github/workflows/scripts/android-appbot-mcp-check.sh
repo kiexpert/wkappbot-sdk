@@ -2076,7 +2076,7 @@ done
 printf '%s' "$CLI_HELP" | grep -q 'unsupported command' && { echo "FAIL: help was refused: $CLI_HELP"; exit 1; }
 printf '%s' "$CLI_HELP" | grep -q 'exec bash' && { echo "FAIL: help advertises a raw shell (exec bash -c)"; exit 1; }
 # Status commands return only bounded metadata, never transcript or capture actions.
-cli dictation status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status","whisper_review_mode","archive_status","latest_count","review_count","ime_count"} and d["ok"] is True and d["schema"]==1 and all(d[k] is None or 0<=d[k]<=9 for k in ("latest_count","review_count","ime_count")), d'
+cli dictation status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status","whisper_review_mode","archive_status","latest_count","review_count","ime_count","native_variant","capture_queue"} and d["ok"] is True and d["schema"]==1 and d["capture_queue"] is None and d["native_variant"] in ("not_loaded","baseline","dotprod") and all(d[k] is None or 0<=d[k]<=9 for k in ("latest_count","review_count","ime_count")), d'
 cli dictation model-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status"} and d["ok"] is True,d'
 cli dictation review-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","whisper_review_mode"} and d["ok"] is True,d'
 cli dictation archive-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","archive_status","latest_count","review_count","ime_count"} and d["ok"] is True,d'
