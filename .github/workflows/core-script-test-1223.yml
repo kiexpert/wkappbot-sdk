@@ -13,9 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-win', sha: '11be274c3f04a11b073b09f7350c1c119a0c1512' }
-          - { test: 'bash-name', sha: '11be274c3f04a11b073b09f7350c1c119a0c1512' }
-          - { test: 'wksh-warm', sha: '11be274c3f04a11b073b09f7350c1c119a0c1512' }
+          - { test: 'spare-guard', sha: '1f849bf518e5d98ebe76cdff3afae1540d215333' }
+          - { test: 'wksh-win', sha: '1f849bf518e5d98ebe76cdff3afae1540d215333' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
