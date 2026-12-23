@@ -201,17 +201,22 @@ class AsyncDictationPipelineTest {
         graph = OfflineDictationPipeline(results, lifecycle, owner, source, allowed::get, r,
             asynchronousCapture = true)
         graph.use {
-            source.frames.add(80.toShort())
-            until { graph.backlogged }
-            graph.advance()
-            check(cached.get() == null) // negative-only retained lead, not displayed
+            repeat(5) {
+                source.frames.add(80.toShort())
+                until { graph.backlogged }
+                graph.advance()
+            }
+            val idle = checkNotNull(cached.get())
+            check(idle.second == DictationLiveProgress.unclassified("▁") && idle.first.isAuthorized())
             source.frames.add(1400.toShort())
             until { graph.backlogged }
             graph.advance()
             val first = checkNotNull(cached.get())
             check(first.second.shorthand == "▁▃" && first.first.isAuthorized())
+            check(first.second.stage == DictationLiveProgress.Stage.COLLECTING)
             source.device.set(null)
             until { !first.first.isAuthorized() }
+            check(!idle.first.isAuthorized())
             check(cached.get()?.takeIf { it.first.isAuthorized() } == null)
             source.device.set(2)
             source.frames.add(1400.toShort())

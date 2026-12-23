@@ -256,24 +256,7 @@ internal fun PrivateDictationTimeline(
         }
     }
     val renderProgress: @Composable (DictationLiveProgress) -> Unit = { progress ->
-        val line = DictationChatPresentation.pending(progress)
-        val label = when (line.state) {
-            DictationChatPresentation.State.COLLECTING -> stringResource(R.string.dictation_collecting_live,
-                progress.tenths / 10, progress.tenths % 10)
-            else -> stringResource(R.string.dictation_decoding_live)
-        }
-        // Base64 is an explicitly labeled acoustic signal only, never phonemes or
-        // speculative words. A missing/unknown signal becomes an ellipsis.
-        val scroll = rememberScrollState()
-        LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-        Row(Modifier.fillMaxWidth().testTag("local_dictation_live_progress")
-            .semantics { stateDescription = if (line.acoustic) "$label · 음향 속기 코드" else label }, verticalAlignment = Alignment.CenterVertically) {
-            Text(line.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = memoStyle, maxLines = 1, softWrap = false)
-            Text(line.text, modifier = Modifier.weight(1f).horizontalScroll(scroll),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle,
-                maxLines = 1, softWrap = false)
-        }
+        DictationLiveProgressRow(progress, memoStyle)
     }
     if (compact) {
         Column(modifier.testTag("home_dictation_feed")) {
@@ -404,5 +387,28 @@ internal fun PrivateDictationTimeline(
                 TextButton(enabled = !busy, onClick = { edit = null }) { Text(stringResource(R.string.dictation_edit_cancel)) }
             },
         )
+    }
+}
+
+@Composable
+internal fun DictationLiveProgressRow(progress: DictationLiveProgress, memoStyle: androidx.compose.ui.text.TextStyle) {
+    val line = DictationChatPresentation.pending(progress)
+    val label = when (line.state) {
+        DictationChatPresentation.State.UNCLASSIFIED -> stringResource(R.string.dictation_unclassified_live)
+        DictationChatPresentation.State.COLLECTING -> stringResource(R.string.dictation_collecting_live,
+            progress.tenths / 10, progress.tenths % 10)
+        else -> stringResource(R.string.dictation_decoding_live)
+    }
+    // Base64 is an explicitly labeled acoustic signal only, never phonemes or
+    // speculative words. A missing/unknown signal becomes an ellipsis.
+    val scroll = rememberScrollState()
+    LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    Row(Modifier.fillMaxWidth().testTag("local_dictation_live_progress")
+        .semantics { stateDescription = if (line.acoustic) "$label · 음향 속기 코드" else label }, verticalAlignment = Alignment.CenterVertically) {
+        Text(line.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = memoStyle, maxLines = 1, softWrap = false)
+        Text(line.text, modifier = Modifier.weight(1f).horizontalScroll(scroll),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle,
+            maxLines = 1, softWrap = false)
     }
 }

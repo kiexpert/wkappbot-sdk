@@ -80,7 +80,7 @@ class DictationLiveProgressTest {
         fun feed(value: Int) = r.acceptPcm16(ShortArray(320) { value.toShort() }, 320)
         for (i in 2001..2017) feed(i)
         for (i in 80..84) feed(i)
-        assertNull(now)
+        assertEquals(DictationLiveProgress.Stage.UNCLASSIFIED, now!!.stage)
         assertEquals(0, decoded)
         feed(1400)
         assertEquals("▁▃", now!!.shorthand)
@@ -108,6 +108,39 @@ class DictationLiveProgressTest {
         assertEquals("▃", now!!.shorthand)
         r.reset()
         repeat(1000) { feed(80) }
+        assertEquals(DictationLiveProgress.unclassified("▁".repeat(12)), now)
+        repeat(5) { feed(0) }
+        assertNull(now)
+    }
+
+    @Test fun negativeActivityIsBoundedAndNeverAdmittedAsSpeech() {
+        var now: DictationLiveProgress? = null
+        var callbacks = 0
+        val r = BoundedOfflineUtterance(object : BoundedOfflineUtterance.Detector {
+            override fun speech(frame: ShortArray) = false
+            override fun reset() {}
+        }, decode = { _, _ -> error("no decoder for unclassified signal") }, probe = null,
+            retainLeadingAudio = true, onProgress = { now = it; callbacks++ })
+        val signal = ShortArray(320) { if (it % 2 == 0) 80 else -80 }
+        repeat(4) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(signal, 320)) }
+        assertNull(now)
+        assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(signal, 320))
+        assertEquals(DictationLiveProgress.unclassified("⠁"), now)
+        val line = DictationChatPresentation.pending(now!!)
+        assertEquals("미확정 음향 : =EQ", line.prefix + line.text)
+        assertEquals(DictationChatPresentation.State.UNCLASSIFIED, line.state)
+        repeat(5000) { assertSame(OfflineDictationPipeline.Observation.None, r.acceptPcm16(signal, 320)) }
+        assertEquals(12, now!!.shorthand.length)
+        assertTrue(callbacks <= 1001)
+        assertTrue(r.betweenUtterances)
+        repeat(5) { r.acceptPcm16(silence, 320) }
+        assertNull(now)
+        repeat(20) { r.acceptPcm16(ShortArray(320) { 10 }, 320) }
+        assertNull(now)
+        repeat(5) { r.acceptPcm16(signal, 320) }
+        r.reset()
+        assertNull(now)
+        repeat(4) { r.acceptPcm16(signal, 320) }
         assertNull(now)
     }
 

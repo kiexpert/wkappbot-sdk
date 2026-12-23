@@ -34,6 +34,7 @@ internal class BoundedOfflineUtterance(
     private var weakStreak = 0
     private var progress: DictationLiveProgress? = null
     private val shorthand = if (onProgress != null) LiveAcousticShorthand() else null
+    private val unclassified = if (onProgress != null) UnclassifiedAcousticWindow(::publishProgress) else null
 
     override val betweenUtterances get() = partial == 0 && frames == 0
 
@@ -79,6 +80,7 @@ internal class BoundedOfflineUtterance(
         }
         if (frames == 0) {
             if (!voiced) {
+                unclassified?.offer(frame)
                 // Retain only a short, worker-owned lead-in while every frame still reaches VAD.
                 // Never treat a VAD-negative frame as verified speech or decode it on its own.
                 if (retainLeadingAudio) {
@@ -88,6 +90,7 @@ internal class BoundedOfflineUtterance(
                 }
                 return OfflineDictationPipeline.Observation.None
             }
+            unclassified?.clear()
             if (retainLeadingAudio) {
                 val oldest = (leadNext - leadCount + LEAD) % LEAD
                 repeat(leadCount) { i ->
@@ -108,7 +111,7 @@ internal class BoundedOfflineUtterance(
         if (quiet < END_SILENCE && frames < LIMIT) {
             // Only once per 100ms, plus the first buffered frame. This preserves
             // the existing presentation cadence even when the provisional glyph changes.
-            if (progress == null || frames % 5 == 0)
+            if (progress == null || progress?.stage == DictationLiveProgress.Stage.UNCLASSIFIED || frames % 5 == 0)
                 publishProgress(DictationLiveProgress.collecting(frames, shorthand?.snapshot().orEmpty()))
             return OfflineDictationPipeline.Observation.None
         }
@@ -144,6 +147,7 @@ internal class BoundedOfflineUtterance(
     private fun clearUtterance() {
         publishProgress(null)
         shorthand?.clear()
+        unclassified?.clear()
         utterance.fill(0)
         frames = 0
         speech = 0

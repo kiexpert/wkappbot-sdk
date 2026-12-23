@@ -32,16 +32,22 @@ internal object DictationLiveRows {
  * speaker name. Genuine producer IDs still key independent rows; an opaque ID is
  * not a name or proof of a person's identity. */
 internal object DictationChatPresentation {
-    enum class State { FINAL, PARTIAL, COLLECTING, DECODING }
+    enum class State { FINAL, PARTIAL, UNCLASSIFIED, COLLECTING, DECODING }
     data class Line(val stable: String, val tentative: String, val state: State, val acoustic: Boolean = false) {
-        val prefix: String get() = if (acoustic) "익명 : =" else "익명 : "
+        val prefix: String get() = if (state == State.UNCLASSIFIED) {
+            if (acoustic) "미확정 음향 : =" else "미확정 음향 : "
+        } else if (acoustic) "익명 : =" else "익명 : "
         val text: String get() = stable + tentative
     }
     fun confirmed(text: String) = Line(text, "", State.FINAL)
     fun live(row: DictationLiveRows.Row) = Line(row.view.stable, row.view.tentative, State.PARTIAL)
     fun pending(progress: DictationLiveProgress): Line {
         val code = encodeAcoustic(progress.shorthand)
-        val state = if (progress.stage == DictationLiveProgress.Stage.COLLECTING) State.COLLECTING else State.DECODING
+        val state = when (progress.stage) {
+            DictationLiveProgress.Stage.UNCLASSIFIED -> State.UNCLASSIFIED
+            DictationLiveProgress.Stage.COLLECTING -> State.COLLECTING
+            DictationLiveProgress.Stage.DECODING -> State.DECODING
+        }
         return if (code == null) Line("", "…", state) else Line("", code, state, acoustic = true)
     }
 
@@ -92,8 +98,9 @@ internal object DictationChatPresentation {
 /** Endpoint recognizer's actual VAD-buffer/decode phase, not a text hypothesis or speaker ID.
  * Quantized retained buffer duration avoids a UI snapshot for every 20 ms block. */
 internal data class DictationLiveProgress(val stage: Stage, val tenths: Int, val shorthand: String = "") {
-    enum class Stage { COLLECTING, DECODING }
+    enum class Stage { UNCLASSIFIED, COLLECTING, DECODING }
     companion object {
+        fun unclassified(shorthand: String) = DictationLiveProgress(Stage.UNCLASSIFIED, shorthand.length, shorthand)
         fun collecting(frames: Int, shorthand: String = "") = DictationLiveProgress(Stage.COLLECTING, frames / 5, shorthand)
         fun decoding(retainedSamples: Int, shorthand: String = "") = DictationLiveProgress(Stage.DECODING, retainedSamples / 1600, shorthand)
     }
@@ -151,6 +158,38 @@ internal class LiveAcousticShorthand {
         // Only non-linguistic display glyphs; no PCM or text retained.
         glyphs.setLength(0)
         absolute = 0; crossings = 0; samples = 0; frames = 0; previous = 0
+    }
+}
+
+/** Idle-route acoustic activity only. Preserve the existing feature definition,
+ * publish once per complete 100ms block, and keep a rolling display of at most
+ * 12 glyphs. A silent/near-silent block clears the entire preview; no extra PCM
+ * buffer, speaker assignment, speech admission or persistent record. */
+internal class UnclassifiedAcousticWindow(private val publish: (DictationLiveProgress?) -> Unit) {
+    private val block = LiveAcousticShorthand()
+    private val recent = StringBuilder(12)
+    private var frames = 0
+
+    fun offer(frame: ShortArray) {
+        block.offer(frame)
+        if (++frames < 5) return
+        val glyph = block.snapshot().single()
+        block.clear()
+        frames = 0
+        if (glyph == '·') {
+            recent.setLength(0)
+            publish(null)
+            return
+        }
+        if (recent.length == 12) recent.deleteCharAt(0)
+        recent.append(glyph)
+        publish(DictationLiveProgress.unclassified(recent.toString()))
+    }
+
+    fun clear() {
+        block.clear()
+        recent.setLength(0)
+        frames = 0
     }
 }
 
