@@ -26,6 +26,10 @@ try {
   io.reg = (...a) => (a[0] === "delete" && a[1].endsWith("slowpc-b.exe") ? { status: 5, stderr: "denied" } : real(...a));
   m = said(off); io.reg = real;
   ok("c15 a failed off says so and keeps the record", /still set.*: slowpc-b\.exe$/.test(m) && undo() && key("slowpc-b.exe").status === 0 && key("slowpc-a.exe").status === 1, m);
+  for (const [n, bad] of [["denied", { status: 1, stderr: "ERROR: Access is denied." }], ["empty", { status: 0, stdout: "" }]]) {
+    io.reg = (...a) => (a[0] === "query" || a[0] === "delete" ? bad : real(...a)); m = said(off); io.reg = real;
+    ok("c17 a query that is " + n + " keeps the record", /cannot list/.test(m) && undo() && key("slowpc-b.exe").status === 0, m);
+  }
   m = said(off); ok("c16 the next off finishes it", m === "no throw" && !undo() && key("slowpc-b.exe").status === 1, m);
   on(["node.exe"], 1000, "every");
   let r = run(["-e", "console.log('hi')"]);

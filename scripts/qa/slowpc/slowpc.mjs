@@ -16,6 +16,14 @@ export const io = { reg: (...a) => spawnSync("C:\\Windows\\System32\\reg.exe", a
 const reg = (...a) => io.reg(...a);
 const must = (r, what) => { if (r.status !== 0) throw new Error(what + ": " + (r.stderr || r.stdout || r.error)); };
 
+// The names that have a key, read from the parent's list: reg answers 1 for "no such key" and for "access denied" alike.
+function present() {
+  const r = reg("query", ROOT); must(r, "cannot list the keys");
+  const names = r.stdout.split(/\r?\n/).filter((l) => /^HKEY_/.test(l)).map((l) => l.trim().split("\\").pop().toLowerCase());
+  if (!names.length) throw new Error("cannot list the keys: empty answer");   // Windows always has some of its own
+  return new Set(names);
+}
+
 export function build(src) {
   fs.mkdirSync(DIR, { recursive: true });
   if (fs.existsSync(EXE)) return;
@@ -30,7 +38,8 @@ export function on(targets, ms, mode) {
   const plan = targets.map((t) => { const [, p, n] = /^(.*?)(?:\*(\d))?$/.exec(t); return { p, n: n || "1", name: path.win32.basename(p), full: path.win32.isAbsolute(p) }; });
   const byName = {};
   for (const x of plan) (byName[x.name] ||= []).push(x);
-  for (const name in byName) if (reg("query", ROOT + "\\" + name, "/s").status === 0) throw new Error("refused: " + name + " already has a key of its own");
+  const own = present();
+  for (const name in byName) if (own.has(name.toLowerCase())) throw new Error("refused: " + name + " already has a key of its own");
   fs.writeFileSync(DIR + "\\delay.txt", String(ms)); fs.writeFileSync(DIR + "\\mode.txt", mode);
   fs.writeFileSync(UNDO, JSON.stringify(Object.keys(byName)));   // before the first change, so off always knows
   try { for (const name in byName) {
@@ -43,14 +52,14 @@ export function on(targets, ms, mode) {
       }
       must(reg("add", k, "/v", "Debugger", "/t", "REG_SZ", "/d", EXE + " x" + x.n, "/f"), "debugger");
     });
-  } } catch (err) { off(); throw err; }   // half on is worse than off
+  } } catch (err) { try { off(); } catch (e2) { err.message += "; " + e2.message; } throw err; }   // half on is worse than off
 }
 
 export function off() {
   if (!fs.existsSync(UNDO)) return 0;
   const names = JSON.parse(fs.readFileSync(UNDO, "utf8"));
   for (const n of names) reg("delete", ROOT + "\\" + n, "/f");   // on refused every name that had a key, so each key is ours
-  const left = names.filter((n) => reg("query", ROOT + "\\" + n).status !== 1);   // 1 = no such key; anything else is not proven gone
+  const now = present(), left = names.filter((n) => now.has(n.toLowerCase()));   // throws, with the record kept, when it cannot tell
   if (left.length) { fs.writeFileSync(UNDO, JSON.stringify(left)); throw new Error("off: still set, run off again: " + left.join(", ")); }
   fs.rmSync(UNDO); return names.length;
 }
