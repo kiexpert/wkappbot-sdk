@@ -5,6 +5,17 @@
 #      QA_DIR = scratch folder; the table is written to $QA_DIR/table.txt
 # Output is filtered so no home path or account name reaches the log.
 set -u
+# Script self-test (no inputs at all): check the syntax and the output filter offline; nothing is installed.
+if [ -z "${LEG:-}${RELEASE_TAG:-}${QA_DIR:-}" ]; then
+  bash -n "$0" || exit 1
+  t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+  sed -n "/^cat > \"\$T\/clean.js\" <<'JS'\$/,/^JS\$/p" "$0" | sed '1d;$d' > "$t/clean.js"
+  [ -s "$t/clean.js" ] || { echo "self-test: output filter not found"; exit 1; }
+  printf '%s\n' 'C:\Users\someone\x /c/Users/other/y runneradmin' > "$t/in"
+  out=$(node "$t/clean.js" "$t/in") || exit 1
+  [ "$out" = '<home>\x <home>/y <user>' ] || { echo "self-test: output filter gave: $out"; exit 1; }
+  echo "self-test OK: syntax and output filter (no release given, nothing installed)"; exit 0
+fi
 : "${LEG:?}" "${RELEASE_TAG:?}" "${QA_DIR:?}"
 export PATH="$HOME/.local/bin:$PATH"
 T="$QA_DIR/work"; rm -rf "$T"; mkdir -p "$T"; TABLE="$QA_DIR/table.txt"; : > "$TABLE"

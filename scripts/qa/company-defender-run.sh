@@ -2,6 +2,11 @@
 # Measure one antivirus state: remove our install folder, time `install --shell`, then time the starts.
 # usage: company-defender-run.sh "<state label>"   (throwaway CI runner only: it stops every wkappbot process)
 set -u
+# Script self-test (no inputs at all): syntax only. This script stops processes, so nothing below may run.
+if [ $# -eq 0 ] && [ -z "${RELEASE_TAG:-}${QA_DIR:-}" ]; then
+  bash -n "$0" && node --check "$(dirname "$0")/company-defender-measure.js" || exit 1
+  echo "self-test OK: syntax only (no release given, nothing run)"; exit 0
+fi
 export PATH="$HOME/.local/bin:$PATH"
 : "${RELEASE_TAG:?}" "${QA_DIR:?}"
 export WK_BIN_BASE="https://github.com/kiexpert/wkappbot-sdk/releases/download/$RELEASE_TAG"

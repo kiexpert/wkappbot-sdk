@@ -450,6 +450,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      latest_tag: ${{ steps.pub.outputs.latest_tag }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
@@ -457,6 +459,7 @@ jobs:
           name: release-assets
           path: dist
       - name: Create or update release
+        id: pub
         env:
           GH_TOKEN: ${{ github.token }}
           CORE_VERSION: ${{ needs.resolve.outputs.version }}
@@ -496,12 +499,43 @@ jobs:
               pre=--latest=false
             fi
           fi
+          # not latest yet: company-install tests this very release first, then promote-latest marks it
+          [ "$pre" = --latest ] && { echo "latest_tag=$TAG" >> "$GITHUB_OUTPUT"; pre=--latest=false; }
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "WKAppBot $TAG" --notes-file notes.md "${target[@]}" $pre
           gh release upload "$TAG" dist/* --clobber
-          [ "$pre" = --latest ] && gh release edit "$TAG" --latest >/dev/null
           echo "release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
+
+  company-install:
+    needs: release
+    if: needs.release.outputs.latest_tag != ''
+    permissions:
+      contents: read
+      actions: write   # required by a skipped job of the called workflow
+    uses: ./.github/workflows/wkappbot-code-os-qa.yml
+    with:
+      release_tag: ${{ needs.release.outputs.latest_tag }}
+
+  promote-latest:
+    name: mark the release latest
+    needs: [release, company-install]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.release.outputs.latest_tag }}
+        run: |
+          # a newer release may have appeared while the installs ran
+          top=$(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-sdk$' | sort -V | tail -1)
+          if [ -n "$top" ] && [ "$(printf '%s\n%s\n' "$top" "$TAG" | sort -V | tail -1)" != "$TAG" ]; then
+            echo "::notice::$TAG is older than $top: not marked latest"
+          else
+            gh release edit "$TAG" --latest
+          fi
 
   publish-to-kih:
     name: publish binaries to kih bin/
