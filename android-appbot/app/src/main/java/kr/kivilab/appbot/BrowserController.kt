@@ -13,6 +13,7 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CountDownLatch
@@ -38,6 +39,13 @@ object BrowserController {
     internal data class ExtraTab(val id: Int, val label: String)
     private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long)
     private val extra = linkedMapOf<Int, ExtraPage>()
+    private val windows = mutableMapOf<WebView, BrowserWindowGroup>()
+    private val _sdkLabel = mutableStateOf<String?>(null)
+    internal val sdkLabel: String? get() = _sdkLabel.value
+    internal fun windowGroup(view: WebView): BrowserWindowGroup? = windows[view] // UI thread
+    private fun registerWindows(view: WebView, updateLabel: (String?) -> Unit): BrowserWindowGroup =
+        BrowserWindowGroup(view, updateLabel).also { windows[view] = it }
+
     private val _extraTabs = mutableStateListOf<ExtraTab>()
     internal val extraTabs: List<ExtraTab> get() = _extraTabs
     private var tabClock = 0L
@@ -67,7 +75,10 @@ object BrowserController {
         w.settings.domStorageEnabled = true // persistent logins (localStorage) + cookies
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        val group = registerWindows(w) { _sdkLabel.value = it }
         w.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { group.started(v, url) }
+            override fun onPageCommitVisible(v: WebView, url: String) { group.committed(v, url) }
             override fun onPageFinished(v: WebView, url: String) {
                 CookieManager.getInstance().flush()
                 loadLatch?.countDown()
@@ -140,11 +151,12 @@ object BrowserController {
         if (route.slot == 1) return open(ctx, route.url, controlReturn).put("tabId", "sdk").put("slot", 1).put("created", false)
         return onMain {
             val id = BrowserTabSlots.select(route.slot, extra.values.map {
-                BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
+                BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, (it.owner.ownerReason != null || (windows[it.view]?.size ?: 0) > 0))
             }) ?: error("덮어쓸 수 있는 브라우저 탭이 없어요.")
             val tab = ExtraTab(id, if (CdpAdapter.isDataPage(route.url)) "data page" else java.net.URI(route.url).host.take(45))
             val current = extra[id]
             if (current != null) {
+                windows[current.view]?.resetChildren()
                 current.view.loadUrl(route.url)
                 current.owner.bindControlReturn(controlReturn?.let { callback -> { callback(id) } })
                 current.lastUsed = ++tabClock
@@ -158,13 +170,28 @@ object BrowserController {
             page.settings.domStorageEnabled = true
             page.settings.allowFileAccess = false
             page.settings.allowContentAccess = false
-            page.webViewClient = WebViewClient() // Keep valid web navigation in this detached tab.
+            val group = registerWindows(page) { label ->
+                // Ignore a stale callback from a previous WebView in this slot.
+                extra[id]?.takeIf { it.view === page }?.let { live ->
+                    if (label != null && label != live.tab.label) {
+                        live.tab = live.tab.copy(label = label)
+                        _extraTabs[_extraTabs.indexOfFirst { it.id == id }] = live.tab
+                    }
+                }
+            }
+            page.webViewClient = object : WebViewClient() {
+                override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) {
+                    group.started(v, url)
+                }
+                override fun onPageCommitVisible(v: WebView, url: String) { group.committed(v, url) }
+            }
             try {
                 page.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
                 page.layout(0, 0, W, H)
                 page.loadUrl(route.url)
             } catch (e: Exception) {
+                windows.remove(page)?.dispose()
                 page.destroy()
                 throw e
             }
@@ -202,6 +229,7 @@ object BrowserController {
         if (visibleExtra == id) visibleExtra = null
         val page = extra.remove(id)
         if (page != null) {
+            windows.remove(page.view)?.dispose()
             (page.view.parent as? android.view.ViewGroup)?.removeView(page.view)
             page.view.setOnTouchListener(null)
             page.view.destroy()
@@ -218,7 +246,9 @@ object BrowserController {
             requireAgentControl()
             loadError = null
             loadLatch = latch
-            view(ctx).loadUrl(url)
+            val page = view(ctx)
+            windows[page]?.resetChildren()
+            page.loadUrl(url)
             ownership.bindControlReturn(controlReturn?.let { callback -> { callback(1) } })
             hasRequestedNavigation = true
         }
