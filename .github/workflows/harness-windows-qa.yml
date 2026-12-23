@@ -1812,6 +1812,10 @@ jobs:
           # 2026-12-23 (seat 1223): the install marker is protected by path rules that differ per desktop, and a customer's first edit must pass.
           UMG=tools/wkjs/guards/pre/userinstall-marker-guard.selftest.js
           if [ -f "$UMG" ]; then leg "install marker guard" node "$UMG"; else echo "NOTE $UMG is not in this harness commit"; fi
+          # the parts 1.1.21 moved to node: hub contract, session cache, on-load verdict, session reader, agent launcher
+          for NT in tools/wkjs/selftest.js tools/wkjs/common/transcript-shared.selftest.js tools/wkjs/guards/pre/on-load/compliance.selftest.js tools/wkjs/reflex/view.selftest.js tools/wkjs/reflex/judge.selftest.js tools/agent/agent.selftest.js; do
+            if [ -f "$NT" ]; then leg "node $NT" node "$NT"; else echo "NOTE $NT is not in this harness commit"; fi
+          done
           LOT=tools/wkharness-lite-onload-selftest.sh
           if [ -f "$LOT" ]; then
             if [ "$RUNNER_OS" = macOS ]; then leg "lite onload /bin/bash" /bin/bash "$LOT" tools/wkharness-lite.sh tools/wkharness-lite-onload.sh
