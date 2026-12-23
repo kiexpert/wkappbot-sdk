@@ -1,0 +1,63 @@
+name: ZZ publish-once dry run (temporary, never merged)
+on:
+  push:
+    branches: [claude/publish-once-dry-1224]
+permissions:
+  contents: write
+jobs:
+  dry:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: zz-dry-publish-once-1224   # a DRAFT release of this run's own, with tiny made-up files: no git tag, not visible, never latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - name: Which part of the dry run is this
+        id: p
+        run: echo "part=$(cat .github/dry-part)" >> "$GITHUB_OUTPUT"
+      - name: Helpers and two different builds
+        run: |
+          cat > "$RUNNER_TEMP/h.sh" <<'H'
+          set -euo pipefail
+          REQ="wkappbot.exe wkappbot-core.exe wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64"
+          names="wkappbot.exe wkappbot-core.exe.xz wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64"
+          mk() { rm -rf "$RUNNER_TEMP/$1"; mkdir -p "$RUNNER_TEMP/$1"; for n in $names; do echo "made-up $1 $n" > "$RUNNER_TEMP/$1/$n"; done; (cd "$RUNNER_TEMP/$1" && sha256sum $names > SHA256SUMS); }
+          up() { bash .github/scripts/release-upload.sh "$TAG" "$RUNNER_TEMP/$1" $REQ 2>&1 | tee "$RUNNER_TEMP/last.log"; }
+          rid() { gh release view "$TAG" --json databaseId --jq .databaseId; }
+          state() { gh api "repos/$GITHUB_REPOSITORY/releases/$(rid)/assets" --jq '.[]|"\(.name) \(.digest) id=\(.id)"' | sort; }
+          consistent() { rm -rf "$RUNNER_TEMP/dl"; gh release download "$TAG" -D "$RUNNER_TEMP/dl"; (cd "$RUNNER_TEMP/dl" && sha256sum -c SHA256SUMS && [ "$(wc -l < SHA256SUMS)" = 5 ]); }
+          is_draft() { [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] || { echo "::error::$TAG is not a draft"; exit 1; }; }
+          said() { grep -q "$1" "$RUNNER_TEMP/last.log" || { echo "::error::expected the log to say: $1"; exit 1; }; }
+          H
+      - name: Run 1 - empty release is filled
+        if: steps.p.outputs.part == '1'
+        run: |
+          . "$RUNNER_TEMP/h.sh"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::$TAG exists already: not mine to use"; exit 1; fi
+          gh release create "$TAG" --draft --title "temporary dry run, to be deleted" --notes "made-up files, deleted by the same dry run" --target "$GITHUB_SHA"
+          is_draft; mk A; up A; said "UPLOADED"; consistent; state
+      - name: Run 2 - same tag, different build, must SKIP; then partial, replace, and clean up
+        if: steps.p.outputs.part == '2'
+        run: |
+          . "$RUNNER_TEMP/h.sh"
+          is_draft; mk B
+          echo "== case complete release, a later build (no replace)"
+          state | tee "$RUNNER_TEMP/before"; up B; said "SKIP"; state > "$RUNNER_TEMP/after"
+          diff "$RUNNER_TEMP/before" "$RUNNER_TEMP/after" && echo "assets unchanged (same digests, same asset ids)"; consistent
+          echo "== case partly uploaded (one file and SHA256SUMS missing)"
+          gh release delete-asset "$TAG" wkappbot-osx-x64 --yes; gh release delete-asset "$TAG" SHA256SUMS --yes
+          up B; said "not complete"; said "UPLOADED"; consistent; grep -q "made-up B" "$RUNNER_TEMP/dl/wkappbot.exe"; echo "whole set is build B, sums match"
+          echo "== case sums present but one file differs from them"
+          echo stray > "$RUNNER_TEMP/wkappbot.exe"; gh release upload "$TAG" "$RUNNER_TEMP/wkappbot.exe" --clobber
+          mk A; up A; said "not complete"; consistent; grep -q "made-up A" "$RUNNER_TEMP/dl/wkappbot.exe"
+          echo "== case replace asked by a person"
+          mk B; REPLACE=true up B; said "REPLACE"; consistent; grep -q "made-up B" "$RUNNER_TEMP/dl/wkappbot.exe"
+          echo "== case the three-portable-files writer on a complete release"
+          mkdir "$RUNNER_TEMP/P"; (cd "$RUNNER_TEMP/P" && for n in wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64; do echo "portable $n" > $n; done && sha256sum wkappbot-* > SHA256SUMS)
+          bash .github/scripts/release-upload.sh "$TAG" "$RUNNER_TEMP/P" wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64 | tee "$RUNNER_TEMP/last.log"; said "SKIP"; consistent
+          echo "== the same writer with replace keeps the other files listed"
+          REPLACE=true bash .github/scripts/release-upload.sh "$TAG" "$RUNNER_TEMP/P" wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64; consistent; cat "$RUNNER_TEMP/dl/SHA256SUMS"
+      - name: Delete the draft this dry run made
+        if: always() && steps.p.outputs.part == '2'
+        run: |
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] && gh release delete "$TAG" --yes && echo "draft $TAG deleted"
