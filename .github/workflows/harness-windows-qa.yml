@@ -1817,6 +1817,7 @@ jobs:
             if [ -f "$NT" ]; then leg "node $NT" node "$NT"; else echo "NOTE $NT is not in this harness commit"; fi
           done
           HCA=tools/wk-hub-crash-arms-selftest.sh; if [ -f "$HCA" ]; then if [ "$RUNNER_OS" = macOS ]; then leg "hub crash arms /bin/bash" /bin/bash "$HCA"; else leg "hub crash arms Git Bash" bash "$HCA"; fi; else echo "NOTE $HCA is not in this harness commit"; fi
+          WCS=tools/wk-card-seam-selftest.sh; if [ -f "$WCS" ]; then if [ "$RUNNER_OS" = macOS ]; then leg "card seam /bin/bash" /bin/bash "$WCS"; else leg "card seam Git Bash" bash "$WCS"; fi; else echo "NOTE $WCS is not in this harness commit"; fi
           LOT=tools/wkharness-lite-onload-selftest.sh
           if [ -f "$LOT" ]; then
             if [ "$RUNNER_OS" = macOS ]; then leg "lite onload /bin/bash" /bin/bash "$LOT" tools/wkharness-lite.sh tools/wkharness-lite-onload.sh
