@@ -14,10 +14,6 @@ jobs:
       matrix:
         include:
           - { test: 'wksh-tools', sha: '9004471123e804c8373752657df81cebbeb76087' }
-          - { test: 'wksh-warm', sha: '9004471123e804c8373752657df81cebbeb76087' }
-          - { test: 'spare-guard', sha: '9004471123e804c8373752657df81cebbeb76087' }
-          - { test: 'wksh-win', sha: '9004471123e804c8373752657df81cebbeb76087' }
-          - { test: 'wksh-files', sha: '9004471123e804c8373752657df81cebbeb76087' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -42,7 +38,7 @@ jobs:
         env:
           T: ${{ matrix.test }}
         run: |
-          & pwsh -NoProfile -File "head/csharp/tests/$env:T/run.ps1" *> t.log
+          & pwsh -NoProfile -File "head/csharp/tests/$env:T/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" }) *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
           $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
