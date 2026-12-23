@@ -152,10 +152,10 @@ class McpServer : Service() {
             // Only the current microphone notification can stop a matching live capture.
             // A stale PendingIntent must neither launch MCP nor stop a newer consent session.
             val notice = dictationStopNoticeId
-            if (running && notice != null && notice == intent.getStringExtra(EXTRA_DICTATION_NOTICE)) {
+            if (notice != null && notice == intent.getStringExtra(EXTRA_DICTATION_NOTICE)) {
                 DictationAutoStartup.stop(this)
-            } else if (!running) stopSelf(startId)
-            return if (running) START_STICKY else START_NOT_STICKY
+            } else if (!running && notice == null) stopSelf(startId)
+            return if (running || notice != null) START_STICKY else START_NOT_STICKY
         }
         if (intent?.action == ACTION_STOP) {
             // MCP kill switch remains under Home > Advanced. The microphone notice only stops dictation.
