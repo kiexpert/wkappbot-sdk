@@ -1,5 +1,5 @@
 name: only-eye-repro-1223
-# Does the launcher lose the end of a command's output when the core answers instead of the Eye?
+# What does a real cmd window show when the core answers instead of the Eye? (code pages 949 and 65001, screen read back)
 on:
   push:
     branches: ['claude/eloquent-cray-10qbj7']
@@ -17,44 +17,57 @@ jobs:
         run: |
           npm i -g wkappbot-code 2>&1 | Select-Object -Last 3
           wkappbot-code install 2>&1 | Select-Object -Last 3
-      - name: Same command, two routes, fast and slow reader
+      - name: Read the screen of a real console window
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          $d = "$env:USERPROFILE\.local\share\wkappbot"
-          $w = "$d\wkappbot.exe"; $core = "$d\wkappbot-core.exe"
-          $big = "$env:RUNNER_TEMP\big.txt"
-          1..6000 | ForEach-Object { "row $_ " + ('x' * 60) } | Set-Content $big -Encoding ascii
-          function Take([string]$exe, [string]$arg, [int]$slow) {
-            $p = [Diagnostics.Process]::new()
-            $p.StartInfo.FileName = $exe; $p.StartInfo.Arguments = $arg
-            $p.StartInfo.UseShellExecute = $false; $p.StartInfo.RedirectStandardOutput = $true; $p.StartInfo.RedirectStandardError = $true
-            $sw = [Diagnostics.Stopwatch]::StartNew()
-            [void]$p.Start()
-            $et = $p.StandardError.ReadToEndAsync()
-            $buf = [byte[]]::new(4096); $ms = [IO.MemoryStream]::new()
-            while (($n = $p.StandardOutput.BaseStream.Read($buf, 0, 4096)) -gt 0) { $ms.Write($buf, 0, $n); if ($slow) { Start-Sleep -Milliseconds $slow } }
-            $p.WaitForExit()
-            $t = [Text.Encoding]::UTF8.GetString($ms.ToArray())
-            $last = ($t.TrimEnd() -split "`n")[-1].Trim(); if ($last.Length -gt 46) { $last = $last.Substring(0, 46) }
-            [pscustomobject]@{ bytes = $ms.Length; rc = $p.ExitCode; ms = $sw.ElapsedMilliseconds; last = $last }
+          $t = $env:RUNNER_TEMP
+          $w = "$env:USERPROFILE\.local\share\wkappbot\wkappbot.exe"
+          $big = "$t\big.txt"
+          [IO.File]::WriteAllLines($big, [string[]](1..100 | ForEach-Object { "row $_ " + ([string][char]0xAC00 + [char]0xB098 + [char]0xB2E4 + ' ') * 6 }))
+          $inner = @'
+          param($Cp, $Out, $W, $CmdArgs, $EyeName, $Budget)
+          $ErrorActionPreference = 'Continue'
+          try { $Host.UI.RawUI.BufferSize = [Management.Automation.Host.Size]::new(160, 3000) } catch { "size: $_" | Add-Content "$Out.err" }
+          & chcp.com $Cp | Out-Null
+          if ($EyeName) { $env:WKAPPBOT_EYE_PIPE_NAME_TEST = $EyeName }
+          if ($EyeName -eq 'cold') { $env:WKAPPBOT_WARM_HANDOFF = '0' }
+          if ($Budget) { $env:WKAPPBOT_OUTPUT_BUDGET = $Budget }
+          Clear-Host
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          & cmd.exe /d /c "`"$W`" $CmdArgs"
+          $rc = $LASTEXITCODE; $ms = $sw.ElapsedMilliseconds
+          $y = $Host.UI.RawUI.CursorPosition.Y
+          $rect = [Management.Automation.Host.Rectangle]::new(0, 0, 159, [Math]::Max(1, $y))
+          $cells = $Host.UI.RawUI.GetBufferContents($rect)
+          $lines = for ($r = 0; $r -lt $cells.GetLength(0); $r++) { $s = [Text.StringBuilder]::new(); for ($c = 0; $c -lt $cells.GetLength(1); $c++) { $ch = $cells[$r, $c]; if ($ch.BufferCellType -ne 'Trailing') { [void]$s.Append($ch.Character) } }; $s.ToString().TrimEnd() }
+          [IO.File]::WriteAllText($Out, "rc=$rc ms=$ms`n" + ($lines -join "`n"))
+          '@
+          $inner = ($inner -split "`n" | ForEach-Object { $_ -replace '^ {10}', '' }) -join "`n"
+          [IO.File]::WriteAllText("$t\inner.ps1", $inner)
+          function Shot([string]$label, [int]$cp, [string]$cmdArgs, [string]$eye, [string]$budget) {
+            $o = "$t\shot-$([guid]::NewGuid().ToString('N')).txt"
+            $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$t\inner.ps1`" -Cp $cp -Out `"$o`" -W `"$w`" -CmdArgs `"$cmdArgs`" -EyeName `"$eye`" -Budget `"$budget`""
+            [void]$p.WaitForExit(60000)
+            if (-not (Test-Path $o)) { Write-Host "CASE $label cp=$cp NO SCREEN $(Get-Content "$o.err" -ErrorAction SilentlyContinue)"; return }
+            $x = [IO.File]::ReadAllText($o) -split "`n"
+            $rows = @($x | Where-Object { $_ -match '^\s*(\d+\S?\s*)?row (\d+) ' -or $_ -match '\brow (\d+) ' })
+            $nums = @($rows | ForEach-Object { if ($_ -match '\brow (\d+) ') { [int]$Matches[1] } })
+            $miss = @(1..100 | Where-Object { $_ -notin $nums })
+            $full = @($rows | Where-Object { ($_.ToCharArray() | Where-Object { [int]$_ -eq 0xAC00 }).Count -eq 6 }).Count
+            $kor = @($x | Where-Object { $_ -match '[\uAC00-\uD7A3]' }).Count
+            Write-Host "CASE $label cp=$cp $($x[0]) lines=$($x.Count) rows=$($rows.Count) whole=$full missing=$($miss.Count) first-missing=$($miss | Select-Object -First 1) korean-lines=$kor last=[$((($x | Where-Object { $_ })[-1]).Trim())]"
+            if ($label -match 'skill') { Write-Host "SCREEN $label cp=$cp"; $x | Select-Object -Last 8 | ForEach-Object { Write-Host "  | $_" } }
           }
-          $env:WKAPPBOT_OUTPUT_BUDGET = '5000000'
-          $cases = [ordered]@{
-            'big file read' = "file read `"$big`" --raw --limit 6000"
-            'skill list'    = 'skill list --all --raw'
-            'skill read'    = 'skill read on-load'
-          }
-          foreach ($k in $cases.Keys) {
-            foreach ($slow in 0, 15) {
-              foreach ($route in @(@('core itself', $core, ''), @('launcher only-core', $w, '--only-core '), @('launcher only-eye', $w, '--only-eye '))) {
-                $r = 1..4 | ForEach-Object { Take $route[1] ($route[2] + $cases[$k]) $slow }
-                Write-Host "CASE $k slow=$slow $($route[0]): bytes=$(($r.bytes) -join ',') rc=$(($r.rc) -join ',') ms=$(($r.ms) -join ',') last=[$($r[0].last)]"
-              }
+          foreach ($cp in 949, 65001) {
+            foreach ($i in 1..2) {
+              Shot 'file eye'  $cp "file read '$big' --raw".Replace("'", '') '' ''
+              Shot 'file warm' $cp "file read $big --raw" 'no-such-eye' ''
+              Shot 'file cold' $cp "file read $big --raw" 'cold' ''
+              Shot 'file only-core' $cp "--only-core file read $big --raw" '' ''
             }
-          }
-          $env:WKAPPBOT_OUTPUT_BUDGET = $null
-          foreach ($route in @(@('only-core', '--only-core '), @('only-eye', '--only-eye '))) {
-            $r = Take $w ($route[1] + "file read `"$big`"") 0
-            Write-Host "CASE default budget $($route[0]): bytes=$($r.bytes) last=[$($r.last)]"
+            Shot 'skill eye' $cp 'skill read on-load' '' ''
+            Shot 'skill warm' $cp 'skill read on-load' 'no-such-eye' ''
+            Shot 'skill cold' $cp 'skill read on-load' 'cold' ''
+            Shot 'skill only-core' $cp '--only-core skill read on-load' '' ''
           }
