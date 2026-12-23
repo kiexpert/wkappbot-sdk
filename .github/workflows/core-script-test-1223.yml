@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'pipe-filter', sha: 'da0ef31de151bf39699b4d828f35bf6c8515dd30' }
+          - { test: 'wksh-warm', sha: '1c318908252dd77f6175f6c6430f7673cc61ab0d' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
