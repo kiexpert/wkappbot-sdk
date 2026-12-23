@@ -8,6 +8,7 @@ on:
       - '.github/workflows/shell-name-1223.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   win:
     runs-on: windows-latest
@@ -19,20 +20,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/download-artifact@v4
+        with: { name: bin-win-x64, run-id: "51329521580", github-token: "${{ github.token }}", path: art }
       - name: Try each name
         run: |
-          set +e
+          set +e; A="$(cygpath -m "$PWD")/art"
           T="$(cygpath -m "$RUNNER_TEMP")"; cd "$T"
           npm i -g @anthropic-ai/claude-code > npm.log 2>&1; echo "CASE claude $(claude --version)"
           B=https://github.com/kiexpert/wkappbot-sdk/releases/latest/download
           mkdir -p "$T/한 글/bin" && cd "$T/한 글/bin"
-          for f in wksh.exe.xz wkappbot.exe wkappbot-core.exe.xz; do curl -fsSL --retry 3 -o $f "$B/$f" || echo "CASE no $f"; done
-          for f in *.xz; do xz -d "$f" 2>/dev/null || 7z x -y "$f" > /dev/null; done
+          cp "$A"/*.exe .
           mkdir -p wksh other; cp wksh.exe wksh/bash.exe; cp wksh.exe bash.exe; cp wksh.exe other/sh.exe; ls -la | sed 's/^/CASE /'
           W="$(cygpath -w "$PWD")"
           cat > "$T/mock.cjs" <<'EOF'
           const http=require("http"),fs=require("fs");
-          const CMD='echo "S=$0 V=$BASH_VERSION"; echo "홍 길동" | wc -l; false || echo or-ok; pwd | wc -c; ls | head -n 2';
+          const CMD='echo "S=$0 V=$BASH_VERSION"; echo "홍 길동" | wc -l; false || echo or-ok; pwd | wc -c; ls | head -n 2; probe_f hi; probe_a; wkappbot --version | head -n 1; node -p 1+1; python -c "print(3)"';
           http.createServer((q,r)=>{let b="";q.on("data",d=>b+=d);q.on("end",()=>{
             if(!/\/v1\/messages/.test(q.url)||/count_tokens/.test(q.url)){r.writeHead(200,{"content-type":"application/json"});return r.end(/count_tokens/.test(q.url)?'{"input_tokens":10}':"{}");}
             let j={};try{j=JSON.parse(b)}catch{}
@@ -47,7 +49,7 @@ jobs:
             e("message_delta",{delta:{stop_reason:use?"tool_use":"end_turn",stop_sequence:null},usage:{output_tokens:5}});e("message_stop",{});r.end();});}).listen(8971,"127.0.0.1");
           EOF
           try() {
-            local n="$1" p="$2" out="$T/res-$1.txt" H="$T/h-$1"; rm -f "$out"; : > "$out"; mkdir -p "$H/.claude" "$H/work"; echo a > "$H/work/a.txt"
+            local n="$1" p="$2" out="$T/res-$1.txt" H="$T/h-$1"; rm -f "$out"; : > "$out"; mkdir -p "$H/.claude" "$H/work"; echo a > "$H/work/a.txt"; printf "%s\n" "probe_f() { echo \"fn \$1\"; }" "alias probe_a=\"echo alias-ok\"" > "$H/.bashrc"
             node -e 'const v=process.argv[2];require("fs").writeFileSync(process.argv[1],JSON.stringify(v?{env:{CLAUDE_CODE_GIT_BASH_PATH:v}}:{}))' "$H/.claude/settings.json" "$p"
             node "$T/mock.cjs" "$out" & local m=$!; sleep 2; local s=$SECONDS
             ( cd "$H/work"; HOME="$H" USERPROFILE="$(cygpath -w "$H")" CLAUDE_CONFIG_DIR="$(cygpath -w "$H/.claude")" ANTHROPIC_BASE_URL=http://127.0.0.1:8971 ANTHROPIC_API_KEY=stand-in-key CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
@@ -57,8 +59,5 @@ jobs:
             grep -iE 'bash/sh binary|GIT_BASH|auto-detect|using bash|shell path|snapshot' "$T/dbg-$n.log" | head -n 6 | cut -c1-300 | sed "s/^/CASE $n debug /"
           }
           try none ""
-          try wksh "$W\\wksh.exe"
           try sub-bash "$W\\wksh\\bash.exe"
-          try bin-bash "$W\\bash.exe"
-          try sub-sh "$W\\other\\sh.exe"
           true
