@@ -47,6 +47,7 @@ on:
       - '.github/scripts/kih-install.sh'
       - '.github/scripts/publish-to-kih.sh'
       - '.github/scripts/win-gui-qa.ps1'
+      - '.github/scripts/sign-windows.ps1'
       - 'install.sh'
       - 'csharp/src/WKAppBot.Launcher/**'
 
@@ -76,6 +77,7 @@ jobs:
       build: ${{ steps.r.outputs.build }}
       patch: ${{ steps.p.outputs.patch }}
       version: ${{ steps.p.outputs.version }}
+      on_main: ${{ steps.m.outputs.on_main }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       - name: Resolve ref, and on cron skip an unchanged core
@@ -95,6 +97,11 @@ jobs:
         id: p
         if: steps.r.outputs.build == 'true'
         run: bash .github/scripts/core-patch.sh
+      - name: Is the core sha on core main (only such a build is signed)
+        id: m
+        if: steps.r.outputs.build == 'true'
+        run: |
+          if git -C core merge-base --is-ancestor HEAD origin/main; then echo on_main=true; else echo on_main=false; fi >> "$GITHUB_OUTPUT"
 
   build-portable:
     name: build ${{ matrix.rid }}
@@ -184,6 +191,52 @@ jobs:
         with:
           name: bin-win-x64
           path: out/
+          retention-days: 14
+
+  # Authenticode, before SHA256SUMS / verify / publish: overwrites bin-win-x64 with the signed files. A job of its
+  # own, so the signing secrets and the OIDC token never share a runner with a core build. Off until the repository
+  # variable WINDOWS_SIGN_PROVIDER is set (docs/windows-code-signing.md).
+  sign-windows:
+    name: sign win-x64
+    needs: [resolve, build-windows]
+    runs-on: windows-latest
+    environment: ${{ vars.WINDOWS_SIGN_PROVIDER != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'release-signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      WINDOWS_SIGN_PROVIDER: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.WINDOWS_SIGN_PROVIDER || '' }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: bin-win-x64
+          path: out
+      - name: Signing needs a core sha from core main
+        if: env.WINDOWS_SIGN_PROVIDER != '' && needs.resolve.outputs.on_main != 'true'
+        run: |
+          throw 'refusing to sign: the core sha being built is not on core main'
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e  # v3
+        if: env.WINDOWS_SIGN_PROVIDER == 'artifact-signing'
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign what we built (or say in one line that it stays unsigned)
+        env:
+          ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+          ESIGNER_USERNAME: ${{ secrets.ESIGNER_USERNAME }}
+          ESIGNER_PASSWORD: ${{ secrets.ESIGNER_PASSWORD }}
+          ESIGNER_TOTP_SECRET: ${{ secrets.ESIGNER_TOTP_SECRET }}
+        run: ./.github/scripts/sign-windows.ps1 -Dir out
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        if: env.WINDOWS_SIGN_PROVIDER != ''
+        with:
+          name: bin-win-x64
+          path: out/
+          overwrite: true
           retention-days: 14
 
   build-wasm:
@@ -297,7 +350,7 @@ jobs:
 
   verify-windows:
     name: verify win-x64 on windows-latest
-    needs: [resolve, build-windows]
+    needs: [resolve, build-windows, sign-windows]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
@@ -305,6 +358,10 @@ jobs:
         with:
           name: bin-win-x64
           path: bin
+      - name: REQUIRED signatures on the finished files (when a provider is configured)
+        if: vars.WINDOWS_SIGN_PROVIDER != '' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        shell: pwsh
+        run: ./.github/scripts/sign-windows.ps1 -Dir bin -VerifyOnly
       - name: Seed skills
         shell: pwsh
         run: |
