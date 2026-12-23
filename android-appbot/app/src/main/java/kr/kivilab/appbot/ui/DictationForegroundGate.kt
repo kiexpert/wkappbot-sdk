@@ -32,15 +32,18 @@ internal class DictationForegroundGate(private val onPhase: (Phase) -> Unit = {}
         (phase == Phase.STARTING || phase == Phase.ACTIVE)
 
     /**
-     * Read live capture diagnostics only with a live token, the notice shown and the microphone grant; otherwise null, without reading.
-     * Stop, the foreground service, the notice or the permission can change while [read] runs, so every condition is checked again
-     * afterwards, for the same token, and the result is dropped if any no longer holds.
+     * Read queue counters only for the same current service and live capture.
+     * Permission/notice and Stop can change on another thread during the read.
+     * Do not hold the service/main thread or grant/extend any capture authority.
      */
-    fun <T : Any> captureRead(token: () -> Token?, noticeVisible: () -> Boolean, micGranted: () -> Boolean, read: () -> T?): T? {
-        val held = token() ?: return null
-        fun allowed() = token() === held && noticeVisible() && authorized(held) && micGranted()
-        if (!allowed()) return null
-        return read()?.takeIf { allowed() }
+    fun <T : Any> captureRead(token: Token?, noticeVisible: () -> Boolean, micGranted: () -> Boolean,
+                              serviceCurrent: () -> Boolean, read: () -> T?): T? {
+        if (token == null) return null
+        fun eligible(): Boolean = serviceCurrent() && noticeVisible() && authorized(token) && micGranted() &&
+            authorized(token) && serviceCurrent() && noticeVisible()
+        if (!eligible()) return null
+        val snapshot = read() ?: return null
+        return snapshot.takeIf { eligible() }
     }
 
     fun stop(token: Token, cancel: () -> Unit): Boolean {
