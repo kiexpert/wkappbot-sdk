@@ -10,7 +10,7 @@ name: wkappbot-code-os-qa
 # The cases mirror the kih driver wkappbot-code/selftest-opencode-e2e.sh. A second Linux job REMOVES PowerShell, so
 # the bash lite harness alone must refuse the same risky set.
 # A respawned leg names itself so the release gate can find the newest run of that leg (see the respawn note below).
-run-name: wkappbot-code-os-qa${{ inputs.leg != '' && format(' leg={0} respawn={1} parent={2}', inputs.leg, inputs.respawn, inputs.parent) || '' }}
+run-name: wkappbot-code-os-qa${{ inputs.release_tag && format(' company-install {0}', inputs.release_tag) || '' }}${{ inputs.leg != '' && format(' leg={0} respawn={1} parent={2}', inputs.leg, inputs.respawn, inputs.parent) || '' }}
 
 # RESPAWN ON A BAD NETWORK (owner 2026-11-09, the scalper-runner road: a runner whose network is bad is dropped and a
 # fresh one started). Each leg first probes the hosts it needs, each with curl --retry 6 --retry-delay 5. If a probe still fails
@@ -41,6 +41,8 @@ on:
       tgz_run_id: { type: string, default: '' }
       fake_net_fail: { type: string, default: '0' }
       skip_install: { type: string, default: '0' }
+      release_tag: { type: string, default: '' }
+      measure_defender: { type: boolean, default: false }
   workflow_dispatch:
     inputs:
       leg: { description: "run only this leg (empty = all)", type: string, default: '' }
@@ -51,6 +53,8 @@ on:
       version: { description: "the version the tgz carries", type: string, default: '' }
       fake_net_fail: { description: "1 = fake a dead network on the first attempt, all = on every attempt (proof hooks)", type: string, default: '0' }
       skip_install: { description: "1 = skip npm i + wkappbot-code install (RED proof of the AI-CLI CASE step)", type: string, default: '0' }
+      release_tag: { description: "core release tag (v<X.Y.Z>-sdk): run ONLY the Windows company-install legs for it", type: string, default: '' }
+      measure_defender: { description: "with release_tag: also time start-ups under three antivirus states of a throwaway runner", type: boolean, default: false }
   push:
     branches: [main, 'qa/respawn-a-*', 'qa/respawn-b-*', 'qa/pystub-*', 'qa/aicli-*']
     paths:
@@ -72,11 +76,178 @@ permissions:
 concurrency:
   # a pre-publish call runs in its caller's group, so it never waits behind (or replaces) a registry QA run
   # a respawned leg also gets its own group, so a newer registry run can never replace it while it waits
-  group: wkappbot-code-os-qa-${{ (inputs.tgz_artifact != '' || inputs.leg != '' || github.ref_name != 'main') && github.run_id || 'registry' }}
+  group: wkappbot-code-os-qa-${{ (inputs.tgz_artifact != '' || inputs.leg != '' || inputs.release_tag || github.ref_name != 'main') && github.run_id || 'registry' }}
   cancel-in-progress: false
 
 jobs:
+  # Run after every core release: gh workflow run wkappbot-code-os-qa.yml -f release_tag=v<X.Y.Z>-sdk
+  company-install:
+    if: ${{ inputs.release_tag }}
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [fresh, over-older-eye-running, slow-releases-proxy, limited-user]
+    runs-on: windows-latest
+    name: company install (${{ matrix.leg }})
+    timeout-minutes: 45
+    env:
+      LEG: ${{ matrix.leg }}
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/qa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      # like a company PC: real-time scanning on, nothing excluded. This changes only this throwaway runner; no
+      # script we ship ever adds an exclusion or changes an antivirus setting.
+      - name: Antivirus as on a company PC (this runner only)
+        shell: powershell
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $false
+            $p = Get-MpPreference
+            foreach ($x in @($p.ExclusionPath | Where-Object { $_ })) { Remove-MpPreference -ExclusionPath $x }
+            foreach ($x in @($p.ExclusionProcess | Where-Object { $_ })) { Remove-MpPreference -ExclusionProcess $x }
+            foreach ($x in @($p.ExclusionExtension | Where-Object { $_ })) { Remove-MpPreference -ExclusionExtension $x }
+          } catch { Write-Output "the runner refused a change: $($_.Exception.Message)" }
+          Start-Sleep 10
+          $st = Get-MpComputerStatus; $p = Get-MpPreference
+          $n = @(@($p.ExclusionPath) + @($p.ExclusionProcess) + @($p.ExclusionExtension) | Where-Object { $_ }).Count
+          $state = "real-time=$($st.RealTimeProtectionEnabled) exclusions=$n tamper=$($st.IsTamperProtected)"
+          Write-Output $state
+          "DEFENDER_STATE=$state" >> $env:GITHUB_ENV
+      - name: Install, check and install again
+        if: matrix.leg != 'limited-user'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$RELEASE_TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+-sdk$' || { echo "release_tag must look like v1.2.3-sdk"; exit 1; }
+          export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"; mkdir -p "$QA_DIR"
+          # the newest -sdk release below the tested one: what an upgrading PC already holds
+          export PREV_TAG="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-sdk$' | { cat; echo "$RELEASE_TAG"; } | sort -uV | grep -x -B1 "$RELEASE_TAG" | head -1)"
+          unset GH_TOKEN
+          bash scripts/qa/company-install.sh
+      - name: Install as a user that is not an administrator
+        if: matrix.leg == 'limited-user'
+        shell: powershell
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+-sdk$') { throw 'release_tag must look like v1.2.3-sdk' }
+          & scripts/qa/company-install-limited.ps1
+      - name: Keep the table of this leg
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/table"
+          if [ "$LEG" = limited-user ]; then f=/c/wkqa/table.txt; else f="$(cygpath -u "$RUNNER_TEMP")/company/table.txt"; fi
+          cp "$f" "$RUNNER_TEMP/table/table.txt" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: company-table-${{ matrix.leg }}
+          path: ${{ runner.temp }}/table/table.txt
+          if-no-files-found: ignore
+          overwrite: true
+
+  # Optional (measure_defender): start-up times with the antivirus as the image ships, on, and on with only our
+  # install folder excluded. Throwaway runner only; nothing we ship adds an exclusion or changes these settings.
+  company-defender:
+    if: ${{ inputs.release_tag && inputs.measure_defender }}
+    runs-on: windows-latest
+    name: company antivirus timing
+    timeout-minutes: 45
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/qa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: The antivirus of this runner as shipped
+        shell: powershell
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+-sdk$') { throw 'release_tag must look like v1.2.3-sdk' }
+          $st = Get-MpComputerStatus; $p = Get-MpPreference
+          Write-Output "real-time protection: $($st.RealTimeProtectionEnabled)"
+          Write-Output "antivirus enabled: $($st.AntivirusEnabled)"
+          Write-Output "tamper protection: $($st.IsTamperProtected)"
+          Write-Output "platform version: $($st.AMProductVersion); engine: $($st.AMEngineVersion)"
+          $paths = @($p.ExclusionPath | Where-Object { $_ })
+          Write-Output "exclusions: paths=$($paths.Count) processes=$(@($p.ExclusionProcess | Where-Object { $_ }).Count) extensions=$(@($p.ExclusionExtension | Where-Object { $_ }).Count)"
+          $roots = @($paths | Where-Object { $_ -match '^[A-Za-z]:\\?$' } | ForEach-Object { $_.Substring(0, 1) })
+          Write-Output "whole drives excluded: $(if ($roots) { $roots -join ' ' } else { 'none' })"
+      - name: Install once, so later installs differ only in our own files
+        shell: bash
+        run: |
+          export WK_BIN_BASE="https://github.com/kiexpert/wkappbot-sdk/releases/download/$RELEASE_TAG"
+          mkdir -p "$(cygpath -u "$RUNNER_TEMP")/company"
+          npm i -g wkappbot-code@latest > /dev/null 2>&1
+          wkappbot-code.cmd install --shell > /dev/null 2>&1 < /dev/null; echo "warm-up install rc=$?"
+      - name: Times, a as shipped
+        shell: bash
+        run: |
+          export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"
+          bash scripts/qa/company-defender-run.sh "a as shipped"
+      - name: Real-time scanning on, no exclusions
+        shell: powershell
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $false
+            $p = Get-MpPreference
+            foreach ($x in @($p.ExclusionPath | Where-Object { $_ })) { Remove-MpPreference -ExclusionPath $x }
+            foreach ($x in @($p.ExclusionProcess | Where-Object { $_ })) { Remove-MpPreference -ExclusionProcess $x }
+            foreach ($x in @($p.ExclusionExtension | Where-Object { $_ })) { Remove-MpPreference -ExclusionExtension $x }
+          } catch { Write-Output "the runner refused a change: $($_.Exception.Message)" }
+          Start-Sleep 10
+          $st = Get-MpComputerStatus; $p = Get-MpPreference
+          $n = @(@($p.ExclusionPath) + @($p.ExclusionProcess) + @($p.ExclusionExtension) | Where-Object { $_ }).Count
+          $state = "real-time=$($st.RealTimeProtectionEnabled) exclusions=$n tamper=$($st.IsTamperProtected)"
+          Write-Output $state
+          if (-not $st.RealTimeProtectionEnabled -or $n -ne 0) { throw 'state b was not reached; stopping here' }
+      - name: Times, b real-time on, no exclusions
+        shell: bash
+        run: |
+          export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"
+          bash scripts/qa/company-defender-run.sh "b real-time on, no exclusions"
+      - name: Real-time scanning on, only our install folder excluded
+        shell: powershell
+        run: |
+          try { Add-MpPreference -ExclusionPath (Join-Path $env:USERPROFILE '.local\share\wkappbot') } catch { Write-Output "the runner refused: $($_.Exception.Message)" }
+          Start-Sleep 10
+          $st = Get-MpComputerStatus; $p = Get-MpPreference
+          $n = @(@($p.ExclusionPath) + @($p.ExclusionProcess) + @($p.ExclusionExtension) | Where-Object { $_ }).Count
+          $state = "real-time=$($st.RealTimeProtectionEnabled) exclusions=$n tamper=$($st.IsTamperProtected)"
+          Write-Output $state
+          if (-not $st.RealTimeProtectionEnabled -or $n -ne 1) { throw 'state c was not reached; stopping here' }
+      - name: Times, c real-time on, only our install folder excluded
+        shell: bash
+        run: |
+          export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"
+          bash scripts/qa/company-defender-run.sh "c real-time on, only our install folder excluded"
+
+  company-table:
+    needs: company-install
+    if: ${{ always() && inputs.release_tag }}
+    runs-on: ubuntu-latest
+    name: company install table
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/qa
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          pattern: company-table-*
+          path: tables
+      - run: node scripts/qa/company-install-table.js tables fresh over-older-eye-running slow-releases-proxy limited-user
+
   plan:
+    if: ${{ !inputs.release_tag }}
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
