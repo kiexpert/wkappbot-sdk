@@ -1,5 +1,6 @@
 name: only-eye-repro-1223
-# What does a real cmd window show when the core answers instead of the Eye? (code pages 949 and 65001, screen read back)
+# Builds one core commit (launcher + core) and checks how commands reach the Eye, and what a real console window shows when they do not.
+# The token appears only in the clone step; only CASE / PASS / FAIL / RESULT lines are printed.
 on:
   push:
     branches: ['claude/eloquent-cray-10qbj7']
@@ -10,62 +11,134 @@ permissions:
 jobs:
   win:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
-      - name: Install as a customer does
+      - name: Check out the private core
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CLONE_REF: '3317ef91d64ca86d16f55b3a44e52ef3a982e79b'
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q --depth 1 origin "$CLONE_REF" || { echo "CLONE head: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build core and launcher
         shell: pwsh
         run: |
-          npm i -g wkappbot-code 2>&1 | Select-Object -Last 3
-          wkappbot-code install 2>&1 | Select-Object -Last 3
-      - name: Read the screen of a real console window
+          dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:SkipLauncherPublish=true -p:SkipDeployCore=true -o out/core *> core.log
+          $a = $LASTEXITCODE
+          dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -o out/launcher *> launcher.log
+          $b = $LASTEXITCODE
+          Write-Host "CASE build core rc=$a launcher rc=$b"
+          Get-Content core.log, launcher.log | Select-String -Pattern '([\w.]+\.(?:cs|csproj))\((\d+),\d+\): error (\w+)' | ForEach-Object { $g = $_.Matches[0].Groups; "FAIL build $($g[3].Value) $($g[1].Value):$($g[2].Value)" } | Sort-Object -Unique | Select-Object -First 20 | ForEach-Object { Write-Host $_ }
+          if ($a -or $b) { exit 1 }
+      - name: Install as a customer does, then put the built files in
+        shell: pwsh
+        run: |
+          npm i -g wkappbot-code 2>&1 | Select-Object -Last 2
+          wkappbot-code install 2>&1 | Select-Object -Last 2
+          Get-Process wkappbot-core, wkappbot -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          $d = "$env:USERPROFILE\.local\share\wkappbot"
+          Copy-Item out/core/wkappbot-core.exe "$d\wkappbot-core.exe" -Force
+          Copy-Item out/launcher/wkappbot.exe "$d\wkappbot.exe" -Force
+          Write-Host "CASE installed $((& "$d\wkappbot-core.exe" version 2>$null | Select-Object -First 1))"
+      - name: Cases
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
           $t = $env:RUNNER_TEMP
           $w = "$env:USERPROFILE\.local\share\wkappbot\wkappbot.exe"
+          $script:pass = 0; $script:total = 0
+          function Judge([string]$label, [bool]$ok, [string]$facts) { $script:total++; if ($ok) { $script:pass++ }; Write-Host "$(if ($ok) { 'PASS' } else { 'FAIL' }) $label :: $facts" }
+          function Pipes { (@([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'WKAppBotCmdPipe' } | ForEach-Object { $_ -replace '.*\\', '' } | Sort-Object -Unique) -join ',') }
+          function StopAll { Get-Process wkappbot-core, wkappbot -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 2; Remove-Item "$env:TEMP\wkappbot-eye-*.stamp" -ErrorAction SilentlyContinue }
+          function StartEye { Start-Process -FilePath $w -ArgumentList 'eye' -WindowStyle Hidden; for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; if (Pipes) { break } } }
+
+          # 1. a real console window, its screen read back
           $big = "$t\big.txt"
           [IO.File]::WriteAllLines($big, [string[]](1..100 | ForEach-Object { "row $_ " + ([string][char]0xAC00 + [char]0xB098 + [char]0xB2E4 + ' ') * 6 }))
           $inner = @'
-          param($Cp, $Out, $W, $CmdArgs, $EyeName, $Budget)
+          param($Cp, $Out, $W, $CmdArgs)
           $ErrorActionPreference = 'Continue'
-          try { $Host.UI.RawUI.BufferSize = [Management.Automation.Host.Size]::new(160, 3000) } catch { "size: $_" | Add-Content "$Out.err" }
+          try { $Host.UI.RawUI.BufferSize = [Management.Automation.Host.Size]::new(160, 3000) } catch { }
           & chcp.com $Cp | Out-Null
-          if ($EyeName) { $env:WKAPPBOT_EYE_PIPE_NAME_TEST = $EyeName }
-          if ($EyeName -eq 'cold') { $env:WKAPPBOT_WARM_HANDOFF = '0' }
-          if ($Budget) { $env:WKAPPBOT_OUTPUT_BUDGET = $Budget }
           Clear-Host
           $sw = [Diagnostics.Stopwatch]::StartNew()
           & cmd.exe /d /c "`"$W`" $CmdArgs"
           $rc = $LASTEXITCODE; $ms = $sw.ElapsedMilliseconds
           $y = $Host.UI.RawUI.CursorPosition.Y
-          $rect = [Management.Automation.Host.Rectangle]::new(0, 0, 159, [Math]::Max(1, $y))
-          $cells = $Host.UI.RawUI.GetBufferContents($rect)
+          $cells = $Host.UI.RawUI.GetBufferContents([Management.Automation.Host.Rectangle]::new(0, 0, 159, [Math]::Max(1, $y)))
           $lines = for ($r = 0; $r -lt $cells.GetLength(0); $r++) { $s = [Text.StringBuilder]::new(); for ($c = 0; $c -lt $cells.GetLength(1); $c++) { $ch = $cells[$r, $c]; if ($ch.BufferCellType -ne 'Trailing') { [void]$s.Append($ch.Character) } }; $s.ToString().TrimEnd() }
           [IO.File]::WriteAllText($Out, "rc=$rc ms=$ms`n" + ($lines -join "`n"))
           '@
-          $inner = ($inner -split "`n" | ForEach-Object { $_ -replace '^ {10}', '' }) -join "`n"
-          [IO.File]::WriteAllText("$t\inner.ps1", $inner)
-          function Shot([string]$label, [int]$cp, [string]$cmdArgs, [string]$eye, [string]$budget) {
+          [IO.File]::WriteAllText("$t\inner.ps1", (($inner -split "`n" | ForEach-Object { $_ -replace '^ {10}', '' }) -join "`n"))
+          function Shot([string]$label, [int]$cp, [string]$cmdArgs) {
             $o = "$t\shot-$([guid]::NewGuid().ToString('N')).txt"
-            $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$t\inner.ps1`" -Cp $cp -Out `"$o`" -W `"$w`" -CmdArgs `"$cmdArgs`" -EyeName `"$eye`" -Budget `"$budget`""
+            $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$t\inner.ps1`" -Cp $cp -Out `"$o`" -W `"$w`" -CmdArgs `"$cmdArgs`""
             [void]$p.WaitForExit(60000)
-            if (-not (Test-Path $o)) { Write-Host "CASE $label cp=$cp NO SCREEN $(Get-Content "$o.err" -ErrorAction SilentlyContinue)"; return }
+            if (-not (Test-Path $o)) { Judge "$label cp=$cp" $false 'no screen'; return }
             $x = [IO.File]::ReadAllText($o) -split "`n"
-            $rows = @($x | Where-Object { $_ -match '^\s*(\d+\S?\s*)?row (\d+) ' -or $_ -match '\brow (\d+) ' })
-            $nums = @($rows | ForEach-Object { if ($_ -match '\brow (\d+) ') { [int]$Matches[1] } })
-            $miss = @(1..100 | Where-Object { $_ -notin $nums })
-            $full = @($rows | Where-Object { ($_.ToCharArray() | Where-Object { [int]$_ -eq 0xAC00 }).Count -eq 6 }).Count
-            $kor = @($x | Where-Object { $_ -match '[\uAC00-\uD7A3]' }).Count
-            Write-Host "CASE $label cp=$cp $($x[0]) lines=$($x.Count) rows=$($rows.Count) whole=$full missing=$($miss.Count) first-missing=$($miss | Select-Object -First 1) korean-lines=$kor last=[$((($x | Where-Object { $_ })[-1]).Trim())]"
-            if ($label -match 'skill') { Write-Host "SCREEN $label cp=$cp"; $x | Select-Object -First 45 | ForEach-Object { Write-Host "  | $_" } }
+            $nums = @($x | ForEach-Object { if ($_ -match '\brow (\d+) ') { [int]$Matches[1] } })
+            $whole = @($x | Where-Object { ($_.ToCharArray() | Where-Object { [int]$_ -eq 0xAC00 }).Count -eq 6 }).Count
+            $miss = @(1..100 | Where-Object { $_ -notin $nums }).Count
+            $end = @($x | Where-Object { $_ -match 'never raw' }).Count
+            if ($cmdArgs -match 'skill') { Judge "$label cp=$cp" ($end -ge 1 -and $x[0] -match '^rc=0') "$($x[0]) lines=$($x.Count) closing-line=$end" }
+            else { Judge "$label cp=$cp" ($miss -eq 0 -and $x[0] -match '^rc=0') "$($x[0]) lines=$($x.Count) missing=$miss korean-whole=$whole" }
           }
-          foreach ($i in 1..2) {
-            Shot 'skill A console keyboard' 65001 '--only-core skill read on-load' '' ''
-            Shot 'skill B keyboard closed' 65001 '--only-core skill read on-load <nul' '' ''
-            Shot 'skill C keyboard closed 949' 949 '--only-core skill read on-load <nul' '' ''
-            Shot 'skill D written to a file' 65001 "--only-core skill read on-load >$t\f$i.txt" '' ''
-            Write-Host "CASE D file bytes=$((Get-Item "$t\f$i.txt" -ErrorAction SilentlyContinue).Length)"
+          StopAll
+          foreach ($cp in 949, 65001) {
+            1..3 | ForEach-Object { Shot 'console core file' $cp "--only-core file read $big --raw" }
+            1..3 | ForEach-Object { Shot 'console core skill' $cp '--only-core skill read on-load' }
           }
-          $env:WKAPPBOT_PROFILE = '1'
-          Shot 'skill E trace' 65001 '--stderr --verbose --only-core skill read on-load' '' ''
-          Shot 'skill F trace keyboard closed' 65001 '--stderr --verbose --only-core skill read on-load <nul' '' ''
+          # the same under load: every processor busy
+          $busy = 1..([Environment]::ProcessorCount * 2) | ForEach-Object { Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile -Command while($true){}' }
+          1..4 | ForEach-Object { Shot 'console core file, busy PC' 949 "--only-core file read $big --raw" }
+          $busy | Stop-Process -Force
+
+          # 2. piped output keeps every byte
+          $n = @(1..4 | ForEach-Object { (& $w --only-core file read $big --raw 2>$null | Where-Object { $_ -match '^.*row \d+ ' }).Count })
+          Judge 'piped core file' (@($n | Where-Object { $_ -ne 100 }).Count -eq 0) "rows=$($n -join ',')"
+
+          # 3. Eye off: --only-eye starts one, a plain call starts one behind it, eye stop is respected
+          function Call([string]$label, [string[]]$a, [scriptblock]$ok) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $env:WKAPPBOT_PIPE_TRACE = '1'
+            $o = & $w @a 2>&1 | Out-String; $rc = $LASTEXITCODE; $ms = $sw.ElapsedMilliseconds
+            $env:WKAPPBOT_PIPE_TRACE = $null
+            $route = if ($o -match 'route=(eye|warm|core)') { $Matches[1] } else { 'none' }
+            Judge $label (& $ok) "rc=$rc ms=$ms route=$route pipes=$(Pipes)"
+          }
+          $r = @('--only-eye', 'skill', 'read', 'on-load')
+          StopAll
+          Call 'eye off, --only-eye starts it' $r { $rc -eq 0 -and $route -eq 'eye' }
+          Call 'eye now on' $r { $rc -eq 0 -and $route -eq 'eye' -and $ms -lt 1500 }
+          StopAll
+          Call 'eye off, plain call answers' @('skill', 'read', 'on-load') { $rc -eq 0 }
+          Start-Sleep 12
+          Call 'eye was started behind it' $r { $rc -eq 0 -and $route -eq 'eye' -and $ms -lt 1500 }
+          & $w eye stop *> $null; Start-Sleep 3; Get-Process wkappbot-core -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1
+          & $w skill read on-load *> $null; Start-Sleep 10
+          Judge 'eye stop is respected by a plain call' (-not (Pipes)) "pipes=$(Pipes)"
+
+          # 4. rights: administrator Eye running, a normal-rights caller
+          StopAll; StartEye
+          Call 'admin caller, admin eye' $r { $rc -eq 0 -and $route -eq 'eye' }
+          $bat = "$env:PUBLIC\c.cmd"; $out = "$env:PUBLIC\c-out.txt"
+          Set-Content $bat "@set WKAPPBOT_PIPE_TRACE=1`r`n@`"$w`" --stderr --only-eye skill read on-load > `"$out`" 2>&1`r`n@echo rc=%errorlevel%>> `"$out`"`r`n@`"$w`" --stderr --only-eye skill read on-load >> `"$out`" 2>&1`r`n@echo rc=%errorlevel%>> `"$out`"`r`n@echo done>> `"$out`"" -Encoding ascii
+          runas /trustlevel:0x20000 "cmd /c $bat" | Out-Null
+          for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; if ((Get-Content $out -ErrorAction SilentlyContinue) -match '^done') { break } }
+          $x = @(Get-Content $out -ErrorAction SilentlyContinue)
+          $rcs = @($x | Where-Object { $_ -match '^rc=' }) -join ','
+          $why = @($x | Where-Object { $_ -match '^\[PIPE\]|^\[LAUNCHER\]' } | Select-Object -Unique | ForEach-Object { $_.Substring(0, [Math]::Min(150, $_.Length)) }) -join ' ## '
+          Judge 'normal caller beside an admin eye' ($rcs -eq 'rc=0,rc=0') "$rcs pipes=$(Pipes) $why"
+          StopAll
+          Write-Host "RESULT $($script:pass)/$($script:total)"
+          if ($script:pass -ne $script:total) { exit 1 }
