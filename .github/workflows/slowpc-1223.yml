@@ -1,0 +1,16 @@
+name: slowpc-1223
+on:
+  push:
+    branches: ['claude/eloquent-cray-10qbj7']
+    paths: ['.github/workflows/slowpc-1223.yml', 'scripts/qa/slowpc/**']
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { sparse-checkout: scripts/qa/slowpc, persist-credentials: false }
+      - run: node scripts/qa/slowpc/slowpc-selftest.mjs
+        shell: cmd
