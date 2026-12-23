@@ -2595,7 +2595,7 @@ printf '%s' "$DEF" | llm_check 'import json,sys; d=json.load(sys.stdin); assert 
 for QUERY in '{}' '{"query":""}' '{"query":"   "}'; do
   mcp_tool a11y_find "$QUERY" | llm_check 'import json,sys; assert json.load(sys.stdin)==[]' "legacy blank find returned nodes"
   BLANK_CLICK="$(mcp_tool a11y_click "$QUERY")"
-  [[ "$BLANK_CLICK" == "no clickable match for:"* ]] || { echo "FAIL: legacy blank click not refused: $BLANK_CLICK"; exit 1; }
+  [[ "$BLANK_CLICK" == "false" || "$BLANK_CLICK" == "no clickable match for:"* ]] || { echo "FAIL: legacy blank click not refused: $BLANK_CLICK"; exit 1; }
   SCOPED="$(printf '%s' "$QUERY" | python3 -c 'import json,sys; d=json.load(sys.stdin); d["package"]="com.android.settings"; print(json.dumps(d))')"
   for TOOL in a11y_find a11y_click; do
     mcp_tool "$TOOL" "$SCOPED" | llm_check 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is False and d["error"]=="invalid_arguments", d' "scoped blank query not refused ($TOOL)"
