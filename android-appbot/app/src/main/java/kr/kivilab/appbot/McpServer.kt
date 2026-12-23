@@ -1007,6 +1007,17 @@ class McpServer : Service() {
                     if (!reply.has("error")) it.put("structuredContent", reply)
                 }
             }
+            // Device-local SAF write; dispatched only after the ordinary typed CLI harness.
+            if (GitHubArtifactSafSave.owns(argv)) {
+                if (raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String }) {
+                    return textResult(GitHubArtifactSafSave.USAGE + " (typed argv)", true)
+                }
+                val request = GitHubArtifactSafSave.parse(argv) ?: return textResult(GitHubArtifactSafSave.USAGE, true)
+                val reply = SafStore.saveGitHubArtifact(applicationContext, request)
+                return textResult(reply.toString(), !reply.optBoolean("ok")).also {
+                    if (reply.optBoolean("ok")) it.put("structuredContent", reply)
+                }
+            }
             if (argv.take(2) == listOf("git", "actions")) {
                 val reply = PublicSdkActions.call(argv)
                 return textResult(reply.toString(), !reply.optBoolean("ok"))
