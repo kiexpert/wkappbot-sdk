@@ -52,7 +52,7 @@ on:
       fake_net_fail: { description: "1 = fake a dead network on the first attempt, all = on every attempt (proof hooks)", type: string, default: '0' }
       skip_install: { description: "1 = skip npm i + wkappbot-code install (RED proof of the AI-CLI CASE step)", type: string, default: '0' }
   push:
-    branches: [main, 'qa/respawn-a-*', 'qa/respawn-b-*', 'qa/pystub-*', 'qa/aicli-*']
+    branches: [main, 'qa/respawn-a-*', 'qa/respawn-b-*', 'qa/pystub-*', 'qa/aicli-*', 'claude/install-qa-*']
     paths:
       - .github/workflows/wkappbot-code-os-qa.yml
       - scripts/qa/wkappbot-code-e2e.mjs
@@ -77,6 +77,7 @@ concurrency:
 
 jobs:
   plan:
+    if: ${{ !startsWith(github.ref_name, 'claude/install-qa-') }}
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
@@ -90,6 +91,104 @@ jobs:
           m="$all"
           if [ -n "$LEG" ]; then m="$(printf '%s' "$all" | jq -c --arg l "$LEG" '[.[] | select(.leg == $l)]')"; [ "$m" != "[]" ] || { echo "unknown leg: $LEG"; exit 1; }; fi
           echo "matrix={\"include\":$m}" >> "$GITHUB_OUTPUT"
+
+  # A company Windows PC install, end to end with the registry package and the release core (branch claude/install-qa-* only):
+  # npm i -> install --shell -> doctor -> the installed shell with the Eye running -> a second install over the first.
+  # Every line is filtered first: no home paths or account names in the log.
+  company-install:
+    if: ${{ startsWith(github.ref_name, 'claude/install-qa-') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        older: ['', '1.1.17']   # '' = fresh machine; a version = the PC already holds that one
+    runs-on: windows-latest
+    name: company install (${{ matrix.older || 'fresh' }})
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/qa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install, check and install again
+        shell: bash
+        env:
+          OLDER: ${{ matrix.older }}
+        run: |
+          set -u
+          export PATH="$HOME/.local/bin:$PATH"
+          T="$RUNNER_TEMP/ci"; mkdir -p "$T"; TABLE="$T/table.txt"; : > "$TABLE"; red=0
+          cat > "$T/clean.js" <<'JS'
+          let s = require("fs").readFileSync(process.argv[2], "utf8");
+          s = s.replace(/\x1b\[[0-9;]*m/g, "").replace(/\r/g, "")
+            .replace(/(?:[A-Za-z]:|\/[a-z])[\\/]+Users[\\/]+[^\\/\s"',;)]+/gi, "<home>")
+            .replace(/(?:[A-Za-z]:|\/[a-z])[\\/]+a[\\/]+(?:_temp|[^\\/\s"']+[\\/]+[^\\/\s"']+)/gi, "<work>")
+            .replace(/runneradmin/gi, "<user>")
+            .replace(/gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}/g, "<redacted>");
+          process.stdout.write(s.split("\n").slice(0, 200).join("\n") + "\n");
+          JS
+          step() {  # step NAME CMD... -> prints the cleaned output, records exit code and seconds
+            local name="$1"; shift
+            echo "=================== $name"
+            local t0 t1 rc
+            t0=$(date +%s%3N); timeout 900 "$@" > "$T/raw" 2>&1 < /dev/null; rc=$?; t1=$(date +%s%3N)
+            node "$T/clean.js" "$T/raw"
+            LAST_RC=$rc; LAST_S=$(awk "BEGIN{printf \"%.1f\", ($t1-$t0)/1000}")
+            cp "$T/raw" "$T/last"
+          }
+          row() { echo "$1 | rc=$2 | ${3}s | $4 | $5" >> "$TABLE"; [ "$4" = OK ] || red=1; }
+          plain() { step "$@"; row "$1" "$LAST_RC" "$LAST_S" "$([ "$LAST_RC" = 0 ] && echo OK || echo RED)" ""; }
+
+          if [ -n "$OLDER" ]; then
+            plain "npm i older $OLDER" npm i -g "wkappbot-code@$OLDER"
+            plain "install older $OLDER" wkappbot-code.cmd install
+          fi
+          echo "registry latest: $(npm view wkappbot-code version)"
+          plain "npm i latest" npm i -g wkappbot-code@latest
+          plain "version" wkappbot-code.cmd --version
+          plain "install --shell" wkappbot-code.cmd install --shell
+          plain "doctor" wkappbot-code.cmd doctor
+          cp "$T/last" "$T/doctor"
+          core="$HOME/.local/share/wkappbot"
+          step "core version" "$core/wkappbot.exe" --version
+          row "core version" "$LAST_RC" "$LAST_S" "$(grep -q 7.14.55 "$T/last" && echo OK || echo RED)" "$(grep -m1 -oE 'v?7\.[0-9]+\.[0-9]+[^ ]*' "$T/last" | head -1)"
+
+          shell_checks() {  # shell_checks LABEL
+            local L="$1" SH
+            SH="$(node -e 'try{const d=JSON.parse(require("fs").readFileSync(require("os").homedir()+"/.claude/settings.json","utf8"));process.stdout.write((d.env||{}).CLAUDE_CODE_GIT_BASH_PATH||"")}catch{}')"
+            if [ -z "$SH" ]; then row "$L shell switch" 1 0 RED "CLAUDE_CODE_GIT_BASH_PATH is not set; checking wksh.exe directly"; SH="$core/wksh.exe"; else row "$L shell switch" 0 0 OK "$(basename "$SH")"; fi
+            [ -f "$SH" ] || { row "$L shell exe" 1 0 RED "missing"; return; }
+            step "$L eye tick" wkappbot eye tick
+            row "$L eye tick" "$LAST_RC" "$LAST_S" "$([ "$LAST_RC" = 0 ] && echo OK || echo RED)" ""
+            local i; for i in $(seq 1 30); do pwsh -NoProfile -Command "if ([IO.Directory]::GetFiles('\\\\.\\pipe\\') -match 'WKAppBotCmdPipe') { exit 0 } else { exit 1 }" && break; sleep 1; done
+            pwsh -NoProfile -Command "if ([IO.Directory]::GetFiles('\\\\.\\pipe\\') -match 'WKAppBotCmdPipe') { exit 0 } else { exit 1 }" && row "$L eye up" 0 "$i" OK "" || row "$L eye up" 1 30 RED "no command pipe"
+            ask() {  # ask NAME WANT_STATS SOURCE
+              rm -f "$T/stats"
+              WKSH_STATS="$(cygpath -w "$T/stats")" step "$L $1" "$SH" -c "$3"
+              local st ok; st="$(tr -d '\r' < "$T/stats" 2>/dev/null)"
+              ok=RED; [ "$LAST_RC" = 0 ] && printf '%s' "$st" | grep -qE "$2" && ok=OK
+              echo "stats: ${st:-none}"
+              row "$L $1" "$LAST_RC" "$LAST_S" "$ok" "${st:-no stats}"
+            }
+            ask "skill read on-load" '^hosted=1 programs=0' 'wkappbot skill read on-load'
+            ask "git status" 'programs=0' 'git status'
+            ask "git log -1" 'programs=0' 'git log -1 --oneline'
+            ask "echo round trip" 'programs=0' 'x=$(echo round-trip-ok); echo "$x"'
+            grep -q '^round-trip-ok' "$T/last" || row "$L echo text" 1 0 RED "wrong output"
+          }
+          shell_checks "first"
+
+          plain "second install" wkappbot-code.cmd install --shell
+          plain "second doctor" wkappbot-code.cmd doctor
+          shell_checks "second"
+
+          echo "=================== versions"; wkappbot-code.cmd --version 2>&1 | tail -1
+          echo "=================== doctor rows that are not PASS"; grep -E '^(FAIL|WARN)' "$T/doctor" | tr -d '\r' > "$T/bad" || true; node "$T/clean.js" "$T/bad"
+          echo "=================== TABLE (${OLDER:-fresh})"; cat "$TABLE"
+          { echo "### company install (${OLDER:-fresh})"; echo '```'; cat "$TABLE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          wkappbot eye stop >/dev/null 2>&1 || true; taskkill //F //IM wkappbot-core.exe >/dev/null 2>&1 || true
+          exit $red
 
   qa:
     needs: plan
