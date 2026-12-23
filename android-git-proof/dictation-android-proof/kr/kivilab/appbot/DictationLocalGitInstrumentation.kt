@@ -54,6 +54,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                 AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
             automation.serviceInfo = info
             check(automation.serviceInfo.flags and AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS != 0)
+            proveLiveProgressRow(app)
             // Exercise the actual app records screen and confirmation controls, not a direct save call.
             startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.MainActivity")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -314,6 +315,64 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             SystemClock.uptimeMillis() < cleanupDeadline) SystemClock.sleep(100)
         check(app.noBackupFilesDir.listFiles()?.none { it.name.startsWith(".dictation-stage-") } == true)
         android.util.Log.i("DictationLocalGitProof", "PASS actual Android WAL writer concurrent and streamed archive bytes=$bytes")
+    }
+
+    // Exercise the exact production Compose row in a debug-only synthetic fixture.
+    // The fixture never runs ASR/capture and this is a UI proof, not real mic evidence.
+    private fun proveLiveProgressRow(app: android.content.Context) {
+        val fixture = startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        fun assertRow(prefix: String, code: String) {
+            val until = SystemClock.uptimeMillis() + 15_000
+            while (SystemClock.uptimeMillis() < until) {
+                val root = uiAutomation.rootInActiveWindow
+                if (owned(root)) {
+                    val row = nodes(root).firstOrNull {
+                        owned(it) && it.isVisibleToUser &&
+                            (it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" ||
+                                it.stateDescription?.toString()?.contains("음향 속기 코드") == true)
+                    }
+                    if (row != null) {
+                        val subtree = nodes(row).filter { owned(it) && it.isVisibleToUser }.toList()
+                        val texts = subtree.mapNotNull { it.text?.toString()?.trim() }
+                        if ((prefix in texts && code in texts) || texts.any {
+                                it == "$prefix$code" || it == "$prefix, $code"
+                            }) {
+                            check(subtree.none { it.isEditable || it.isClickable ||
+                                it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK ||
+                                    action.id == AccessibilityNodeInfo.ACTION_SET_TEXT } }) {
+                                "A progress row must not offer edit/click actions"
+                            }
+                            return
+                        }
+                    }
+                }
+                SystemClock.sleep(100)
+            }
+            error("Expected exact synthetic acoustic prefix and feature code")
+        }
+        try {
+            assertRow("미확정 음향 : =", "AQ")
+            click("fixture VAD transition")
+            assertRow("익명 : =", "Aw")
+            click("fixture clear progress")
+            val clearUntil = SystemClock.uptimeMillis() + 15_000
+            while (SystemClock.uptimeMillis() < clearUntil) {
+                val root = uiAutomation.rootInActiveWindow
+                if (owned(root)) {
+                    val visible = nodes(root).filter { owned(it) && it.isVisibleToUser }.toList()
+                    if (visible.any { it.viewIdResourceName?.substringAfterLast('/') == "fixture_clear_progress" ||
+                            it.text?.toString() == "fixture clear progress" } &&
+                        visible.none { it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" ||
+                            it.text?.toString()?.contains("익명 : =") == true ||
+                            it.text?.toString()?.contains("미확정 음향 : =") == true }) return
+                }
+                SystemClock.sleep(100)
+            }
+            error("Synthetic progress row did not clear")
+        } finally {
+            runOnMainSync { fixture.finish() }
+        }
     }
 
     private fun proveCompactRows() {

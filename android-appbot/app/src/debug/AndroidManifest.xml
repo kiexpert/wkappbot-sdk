@@ -43,5 +43,6 @@
         <activity
             android:name=".DebugNodeWriteFixtureActivity"
             android:exported="true" />
+        <activity android:name=".DebugDictationProgressFixtureActivity" android:exported="false" />
     </application>
 </manifest>
