@@ -1758,8 +1758,9 @@ jobs:
             out=$("$@" 2>&1); rc=$?
             r=$(printf '%s\n' "$out" | grep -E '^RESULT' | tail -1)
             printf '%s\n' "$out" | grep -E '^(FAIL|RESULT)' | sed "s|^|  [$label] |" | head -20
-            set -- $r
-            if [ "$rc" = 0 ] && [ -n "$r" ] && [ "${2%%/*}" = "${2##*/}" ]; then echo "LEG $label PASS ($r)"
+            # the count may follow a suite name (RESULT lite-onload 13/13), so take the first N/M of the line, never word two
+            n=$(printf '%s\n' "$r" | grep -oE '[0-9]+/[0-9]+' | head -1)
+            if [ "$rc" = 0 ] && [ -n "$n" ] && [ "${n%%/*}" = "${n##*/}" ]; then echo "LEG $label PASS ($r)"
             else echo "LEG $label FAIL (rc=$rc, ${r:-no RESULT line})"; printf '%s\n' "$out" | grep -v '^RESULT' | tail -8 | sed "s/^/    /"; fail=1; fi
           }
           PS1T=tools/Get-WkRootDefaultModel-selftest.ps1
@@ -1808,6 +1809,14 @@ jobs:
             if [ "$RUNNER_OS" = macOS ]; then leg "hook crash post stop /bin/bash" /bin/bash "$HPS"
             else leg "hook crash post stop Git Bash" bash "$HPS"; fi
           else echo "NOTE $HPS is not in this harness commit"; fi
+          # 2026-12-23 (seat 1223): the install marker is protected by path rules that differ per desktop, and a customer's first edit must pass.
+          UMG=tools/wkjs/guards/pre/userinstall-marker-guard.selftest.js
+          if [ -f "$UMG" ]; then leg "install marker guard" node "$UMG"; else echo "NOTE $UMG is not in this harness commit"; fi
+          LOT=tools/wkharness-lite-onload-selftest.sh
+          if [ -f "$LOT" ]; then
+            if [ "$RUNNER_OS" = macOS ]; then leg "lite onload /bin/bash" /bin/bash "$LOT" tools/wkharness-lite.sh tools/wkharness-lite-onload.sh
+            else leg "lite onload Git Bash" bash "$LOT" tools/wkharness-lite.sh tools/wkharness-lite-onload.sh; fi
+          else echo "NOTE $LOT is not in this harness commit"; fi
           # 2026-12-23 (seat 1223): the detached harness update must start only after the calling hook ended, and a live
           # folder is replaced file by file; both depend on process ids and file locks, so prove them on each desktop.
           SWT=tools/wk-swap-tree.selftest.js
