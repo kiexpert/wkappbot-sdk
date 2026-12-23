@@ -5,6 +5,7 @@ import { loadVault } from "./auth-vault.js";
 import { skillsHttp } from "./skills.js";
 import { requiredHttp, REQUIRED_SKILL_IDS } from "./required-skills.js";
 import { handleSeatToken } from "./seat.js";
+import { hasContinuationMaterial, continuationRefusal } from "./explicit-continuation.js";
 export { DeviceConnection } from "./device-connection.js";
 
 // Single-phone MCP + OAuth gateway. Device owns authorization and executes tools.
@@ -162,6 +163,11 @@ export default {
           params.set("resource", mapResource(params.get("resource"), upstream));
         body = params.toString();
         headers.set("content-type", "application/x-www-form-urlencoded");
+      } else if (url.pathname === "/mcp" && request.method === "POST") {
+        if (Number(request.headers.get("content-length")) > 1048576) return new Response("Request too large", { status:413 });
+        body = await request.text();
+        if (body.length > 1048576) return new Response("Request too large", { status:413 });
+        if (hasContinuationMaterial(body)) return continuationRefusal();
       } else {
         body = request.body;
       }

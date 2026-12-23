@@ -17,15 +17,21 @@ internal object DictationNativeLibrary {
         return cores.isNotEmpty() && cores.all { it.containsAll(listOf("asimddp", "asimdhp", "fphp")) }
     }
 
+    enum class Variant { NOT_LOADED, BASELINE, DOTPROD }
+    @Volatile var loadedVariant = Variant.NOT_LOADED
+        private set
+
     private val loaded: Boolean by lazy {
         val fast = try { supportsDotprod(File("/proc/cpuinfo").readText()) } catch (_: Exception) { false }
         if (fast) {
             try {
                 System.loadLibrary(DOTPROD)
+                loadedVariant = Variant.DOTPROD
                 return@lazy true
             } catch (_: LinkageError) { /* not packaged or refused: baseline */ }
         }
         System.loadLibrary(BASELINE)
+        loadedVariant = Variant.BASELINE
         true
     }
 

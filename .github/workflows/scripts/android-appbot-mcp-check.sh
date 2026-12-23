@@ -1711,26 +1711,71 @@ GOOD_REQUEST="{\"args\":[\"apk-update\",\"request\",\"$PROOF_CODE\",\"$PROOF_SHA
 mcp_tool wkappbot_cli "$GOOD_REQUEST" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["accepted"] is True, d'
 check_update_stays_background
 echo "PASS: connected MCP CLI checks and prepares the APK without taking focus"
+# uiautomator can fail to dump (the window never idles) and leaves the previous file behind: remove it first, so an old
+# screen is never read as the current one. A failed dump leaves $1 absent.
+fresh_dump() {
+  rm -f "$1"
+  adb shell rm -f /sdcard/ui.xml >/dev/null 2>&1 || true
+  adb shell uiautomator dump /sdcard/ui.xml >dump.log 2>&1 || true
+  adb pull /sdcard/ui.xml "$1" >/dev/null 2>&1 || { echo "ui dump failed: $(head -c 200 dump.log)"; rm -f "$1"; }
+}
+# Tap the update notice in the shade only, and only once two fresh dumps agree on where it is (the shade has settled).
+tap_update_notice() {
+  local prev="" cur _
+  adb shell cmd statusbar expand-notifications
+  for _ in 1 2 3 4 5 6; do
+    fresh_dump notice.xml
+    cur="$(python3 - <<'PY'
+import re, xml.etree.ElementTree as ET
+try:
+    for n in ET.parse("notice.xml").iter("node"):
+        if n.get("package") == "com.android.systemui" and (n.get("text") or "").strip() == "WKAppBot 업데이트하시겠습니까?":
+            l, t, r, b = map(int, re.findall(r"\d+", n.get("bounds")))
+            print((l + r) // 2, (t + b) // 2)
+            break
+except Exception:
+    pass
+PY
+)"
+    if [ -n "$cur" ] && [ "$cur" = "$prev" ]; then
+      adb shell input tap $cur
+      echo "update notice tapped at $cur"
+      return 0
+    fi
+    prev="$cur"
+    sleep 0.5
+  done
+  return 1
+}
+update_notice_diag() {
+  echo "--- screen at failure (fresh dump: package | text | bounds) ---"
+  fresh_dump mcp_update.xml
+  grep -o '<node [^>]*>' mcp_update.xml 2>/dev/null | python3 -c '
+import re, sys
+for line in sys.stdin:
+    a = dict(re.findall(r"([\w-]+)=\"([^\"]*)\"", line))
+    if a.get("text") or a.get("content-desc"):
+        print(a.get("package"), "|", a.get("text") or a.get("content-desc"), "|", a.get("bounds"))' | head -60 || true
+  echo "--- notifications posted by the app ---"
+  adb shell dumpsys notification --noredact | grep -E "NotificationRecord\(.*kr\.kivilab\.appbot|android\.title=|groupKey=.*kr\.kivilab\.appbot" | head -40 || true
+  adb exec-out screencap -p > update-notice-fail.png || true
+}
 FOUND_NOTICE=""
 for i in $(seq 1 20); do
-  adb shell cmd statusbar expand-notifications
-  if tap_if_present "WKAppBot 업데이트하시겠습니까?"; then FOUND_NOTICE=1; break; fi
+  if tap_update_notice; then FOUND_NOTICE=1; break; fi
   sleep 1
 done
-[ -n "$FOUND_NOTICE" ] || { echo "FAIL: owner update notification missing"; exit 1; }
+[ -n "$FOUND_NOTICE" ] || { echo "FAIL: owner update notification missing"; update_notice_diag; exit 1; }
 FOUND_CONFIRM=""
 for i in $(seq 1 15); do
-  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
-  adb pull /sdcard/ui.xml mcp_update.xml >/dev/null 2>&1 || true
-  if grep -q 'packageinstaller.*id/button1\|package="com.android.packageinstaller"\|package="com.google.android.packageinstaller"' mcp_update.xml; then
+  fresh_dump mcp_update.xml
+  if grep -q 'packageinstaller.*id/button1\|package="com.android.packageinstaller"\|package="com.google.android.packageinstaller"' mcp_update.xml 2>/dev/null; then
     FOUND_CONFIRM=1; break
   fi
   # A tap while the shade still slides open can miss. The notice is one-shot and auto-cancelled, so when it is
   # still listed the tap did not reach it: tap again. A notice that is gone without a window still fails below.
   if [ $((i % 4)) -eq 0 ]; then
-    adb shell cmd statusbar expand-notifications
-    sleep 1
-    if tap_if_present "WKAppBot 업데이트하시겠습니까?"; then echo "update notice was still there after $i checks: tapped again"; fi
+    if tap_update_notice; then echo "update notice was still there after $i checks: tapped again"; fi
   fi
   sleep 1
 done
@@ -1740,6 +1785,7 @@ done
   echo "focus now: $(update_foreground)"
   echo "packages on screen: $(grep -o 'package="[^"]*"' mcp_update.xml 2>/dev/null | sort | uniq -c | sort -rn | head -6 | tr '\n' ' ')"
   echo "update status: $(mcp_tool apk_update_status '{}' 2>&1 | head -c 700)"
+  update_notice_diag
   exit 1
 }
 # Observe what the actual enabled AppBot service sees, without issuing any click.
@@ -2078,7 +2124,7 @@ done
 printf '%s' "$CLI_HELP" | grep -q 'unsupported command' && { echo "FAIL: help was refused: $CLI_HELP"; exit 1; }
 printf '%s' "$CLI_HELP" | grep -q 'exec bash' && { echo "FAIL: help advertises a raw shell (exec bash -c)"; exit 1; }
 # Status commands return only bounded metadata, never transcript or capture actions.
-cli dictation status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status","whisper_review_mode","archive_status","latest_count","review_count","ime_count"} and d["ok"] is True and d["schema"]==1 and all(d[k] is None or 0<=d[k]<=9 for k in ("latest_count","review_count","ime_count")), d'
+cli dictation status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status","whisper_review_mode","archive_status","latest_count","review_count","ime_count","native_variant","capture_queue"} and d["ok"] is True and d["schema"]==1 and d["capture_queue"] is None and d["native_variant"] in ("not_loaded","baseline","dotprod") and all(d[k] is None or 0<=d[k]<=9 for k in ("latest_count","review_count","ime_count")), d'
 cli dictation model-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","engine_available","phase","model_status"} and d["ok"] is True,d'
 cli dictation review-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","whisper_review_mode"} and d["ok"] is True,d'
 cli dictation archive-status | python3 -c 'import json,sys; d=json.load(sys.stdin); assert set(d)=={"ok","schema","archive_status","latest_count","review_count","ime_count"} and d["ok"] is True,d'
