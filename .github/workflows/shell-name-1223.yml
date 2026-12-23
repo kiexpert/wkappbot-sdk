@@ -1,0 +1,64 @@
+name: shell-name-1223
+# Does the real Claude Code on Windows use the shell named in CLAUDE_CODE_GIT_BASH_PATH? A stand-in model server on
+# localhost asks for one Bash call; the answer says which shell ran it. No account, no real key.
+on:
+  push:
+    branches: ['claude/eloquent-cray-10qbj7']
+    paths:
+      - '.github/workflows/shell-name-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Try each name
+        run: |
+          set +e
+          T="$(cygpath -m "$RUNNER_TEMP")"; cd "$T"
+          npm i -g @anthropic-ai/claude-code > npm.log 2>&1; echo "CASE claude $(claude --version)"
+          B=https://github.com/kiexpert/wkappbot-sdk/releases/latest/download
+          mkdir -p "$T/한 글/bin" && cd "$T/한 글/bin"
+          for f in wksh.exe.xz wkappbot.exe wkappbot-core.exe.xz; do curl -fsSL --retry 3 -o $f "$B/$f" || echo "CASE no $f"; done
+          for f in *.xz; do xz -d "$f" 2>/dev/null || 7z x -y "$f" > /dev/null; done
+          mkdir -p wksh other; cp wksh.exe wksh/bash.exe; cp wksh.exe bash.exe; cp wksh.exe other/sh.exe; ls -la | sed 's/^/CASE /'
+          W="$(cygpath -w "$PWD")"
+          cat > "$T/mock.cjs" <<'EOF'
+          const http=require("http"),fs=require("fs");
+          const CMD='echo "S=$0 V=$BASH_VERSION"; echo "홍 길동" | wc -l; false || echo or-ok; pwd | wc -c; ls | head -n 2';
+          http.createServer((q,r)=>{let b="";q.on("data",d=>b+=d);q.on("end",()=>{
+            if(!/\/v1\/messages/.test(q.url)||/count_tokens/.test(q.url)){r.writeHead(200,{"content-type":"application/json"});return r.end(/count_tokens/.test(q.url)?'{"input_tokens":10}':"{}");}
+            let j={};try{j=JSON.parse(b)}catch{}
+            const last=JSON.stringify((j.messages||[]).slice(-1));const hasBash=(j.tools||[]).some(t=>t.name==="Bash");const done=/tool_result/.test(JSON.stringify(j.messages||[]));
+            if(done)fs.appendFileSync(process.argv[2],last.slice(0,3000)+"\n");
+            const use=hasBash&&!done;const block=use?{type:"tool_use",id:"toolu_1",name:"Bash",input:{}}:{type:"text",text:""};
+            const delta=use?{type:"input_json_delta",partial_json:JSON.stringify({command:CMD,description:"probe"})}:{type:"text_delta",text:"done"};
+            const msg={id:"msg_1",type:"message",role:"assistant",model:j.model||"m",content:[],stop_reason:null,stop_sequence:null,usage:{input_tokens:1,output_tokens:1}};
+            if(!j.stream){r.writeHead(200,{"content-type":"application/json"});return r.end(JSON.stringify({...msg,content:[use?{...block,input:{command:CMD,description:"probe"}}:{type:"text",text:"done"}],stop_reason:use?"tool_use":"end_turn"}));}
+            r.writeHead(200,{"content-type":"text/event-stream"});const e=(t,d)=>r.write("event: "+t+"\ndata: "+JSON.stringify({type:t,...d})+"\n\n");
+            e("message_start",{message:msg});e("content_block_start",{index:0,content_block:block});e("content_block_delta",{index:0,delta});e("content_block_stop",{index:0});
+            e("message_delta",{delta:{stop_reason:use?"tool_use":"end_turn",stop_sequence:null},usage:{output_tokens:5}});e("message_stop",{});r.end();});}).listen(8971,"127.0.0.1");
+          EOF
+          try() {
+            local n="$1" p="$2" out="$T/res-$1.txt" H="$T/h-$1"; rm -f "$out"; : > "$out"; mkdir -p "$H/.claude" "$H/work"; echo a > "$H/work/a.txt"
+            node -e 'const v=process.argv[2];require("fs").writeFileSync(process.argv[1],JSON.stringify(v?{env:{CLAUDE_CODE_GIT_BASH_PATH:v}}:{}))' "$H/.claude/settings.json" "$p"
+            node "$T/mock.cjs" "$out" & local m=$!; sleep 2; local s=$SECONDS
+            ( cd "$H/work"; HOME="$H" USERPROFILE="$(cygpath -w "$H")" CLAUDE_CONFIG_DIR="$(cygpath -w "$H/.claude")" ANTHROPIC_BASE_URL=http://127.0.0.1:8971 ANTHROPIC_API_KEY=stand-in-key CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+              timeout 150 claude -p "probe" --allowedTools Bash --debug-file "$(cygpath -w "$T/dbg-$n.log")" > "$T/say-$n.txt" 2>&1 ); echo "CASE $n rc=$? $((SECONDS-s)) s say=$(head -c 200 "$T/say-$n.txt" | tr '\n' ' ')"
+            kill $m; wait $m 2>/dev/null
+            echo "CASE $n result $(head -n 1 "$out" | cut -c1-900)"
+            grep -iE 'bash/sh binary|GIT_BASH|auto-detect|using bash|shell path|snapshot' "$T/dbg-$n.log" | head -n 6 | cut -c1-300 | sed "s/^/CASE $n debug /"
+          }
+          try none ""
+          try wksh "$W\\wksh.exe"
+          try sub-bash "$W\\wksh\\bash.exe"
+          try bin-bash "$W\\bash.exe"
+          try sub-sh "$W\\other\\sh.exe"
+          true
