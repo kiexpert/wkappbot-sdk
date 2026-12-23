@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
-          ref: '1ae5e8793b7ce757f048797120ed0b86e2455b25'
+          ref: '14c5ee7273def464b650e095eb7f7b3076f7e104'
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           persist-credentials: false
           path: kih
