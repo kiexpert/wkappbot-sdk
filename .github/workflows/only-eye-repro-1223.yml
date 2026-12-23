@@ -83,8 +83,8 @@ jobs:
           function Shot([string]$label, [int]$cp, [string]$cmdArgs) {
             $o = "$t\shot-$([guid]::NewGuid().ToString('N')).txt"
             $p = Start-Process powershell.exe -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$t\inner.ps1`" -Cp $cp -Out `"$o`" -W `"$w`" -CmdArgs `"$cmdArgs`""
-            [void]$p.WaitForExit(60000)
-            if (-not (Test-Path $o)) { Judge "$label cp=$cp" $false 'no screen'; return }
+            $ended = $p.WaitForExit(240000); if (-not $ended) { & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null }
+            if (-not (Test-Path $o)) { Judge "$label cp=$cp" $false "no screen, window ended by itself=$ended"; return }
             $x = [IO.File]::ReadAllText($o) -split "`n"
             $nums = @($x | ForEach-Object { if ($_ -match '\brow (\d+) ') { [int]$Matches[1] } })
             $whole = @($x | Where-Object { ($_.ToCharArray() | Where-Object { [int]$_ -eq 0xAC00 }).Count -eq 6 }).Count
@@ -132,13 +132,15 @@ jobs:
           StopAll; StartEye
           Call 'admin caller, admin eye' $r { $rc -eq 0 -and $route -eq 'eye' }
           $bat = "$env:PUBLIC\c.cmd"; $out = "$env:PUBLIC\c-out.txt"
-          Set-Content $bat "@set WKAPPBOT_PIPE_TRACE=1`r`n@`"$w`" --stderr --only-eye skill read on-load > `"$out`" 2>&1`r`n@echo rc=%errorlevel%>> `"$out`"`r`n@`"$w`" --stderr --only-eye skill read on-load >> `"$out`" 2>&1`r`n@echo rc=%errorlevel%>> `"$out`"`r`n@echo done>> `"$out`"" -Encoding ascii
+          Set-Content $bat "@set WKAPPBOT_PIPE_TRACE=1`r`n@`"$w`" --stderr --only-eye skill read on-load > `"$out`" 2>&1`r`n@>>`"$out`" echo rc=%errorlevel%`r`n@`"$w`" --stderr --only-eye skill read on-load >> `"$out`" 2>&1`r`n@>>`"$out`" echo rc=%errorlevel%`r`n@echo done>> `"$out`"" -Encoding ascii
           runas /trustlevel:0x20000 "cmd /c $bat" | Out-Null
           for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; if ((Get-Content $out -ErrorAction SilentlyContinue) -match '^done') { break } }
           $x = @(Get-Content $out -ErrorAction SilentlyContinue)
           $rcs = @($x | Where-Object { $_ -match '^rc=' }) -join ','
           $why = @($x | Where-Object { $_ -match '^\[PIPE\]|^\[LAUNCHER\]' } | Select-Object -Unique | ForEach-Object { $_.Substring(0, [Math]::Min(150, $_.Length)) }) -join ' ## '
           Judge 'normal caller beside an admin eye' ($rcs -eq 'rc=0,rc=0') "$rcs pipes=$(Pipes) $why"
+          Judge 'admin eye still there' ((Pipes) -match '\.admin') "pipes=$(Pipes)"
+          Call 'admin caller again' $r { $rc -eq 0 -and $route -eq 'eye' -and $ms -lt 1500 }
           StopAll
           Write-Host "RESULT $($script:pass)/$($script:total)"
           if ($script:pass -ne $script:total) { exit 1 }
