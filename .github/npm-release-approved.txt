@@ -211,3 +211,5 @@
 1.1.20
 # 1.1.21: kih main 8863a2197cc98da368a665cd46cbcaa790fb2cb1 (approval line from scripts/npm-approve-line.sh)
 1.1.21
+# 1.1.22: kih main 4c11d10d0ab32d6f3f1625b1ac9c7eda1531acf7 (approval line from scripts/npm-approve-line.sh)
+1.1.22
