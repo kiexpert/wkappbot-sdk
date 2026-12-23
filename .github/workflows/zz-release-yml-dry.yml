@@ -1,0 +1,32 @@
+name: ZZ release.yml upload dry run (temporary, never merged)
+on:
+  push:
+    branches: [claude/release-yml-dry-1224]
+permissions:
+  contents: write
+jobs:
+  dry:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: zz-dry-release-yml-1224   # a DRAFT release of this run's own with made-up files; deleted at the end
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - name: release.yml's upload step (copied verbatim) against a draft
+        shell: bash
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "::error::$TAG exists already: not mine to use"; exit 1; fi
+          gh release create "$TAG" --draft --title "temporary dry run, to be deleted" --notes "made-up files" --target "$GITHUB_SHA"
+          build() { mkdir -p bin; echo "made-up $1 exe" > bin/wkappbot.exe; echo "made-up $1 zip" > "wkappbot-9.9.9.zip"; rm -rf rel; }
+          step() { VER=9.9.9 bash .github/dry-upload-step.sh 2>&1 | tee last.log; }
+          said() { grep -q "$1" last.log || { echo "::error::expected: $1"; exit 1; }; }
+          state() { gh api "repos/$GITHUB_REPOSITORY/releases/$(gh release view "$TAG" --json databaseId --jq .databaseId)/assets" --jq '.[]|"\(.name) \(.digest) id=\(.id)"' | sort; }
+          echo "== first run fills the release"; build A; step; said UPLOADED; state | tee before
+          echo "== second run, same tag, different bytes"; build B; step; said SKIP; state > after; diff before after && echo "unchanged: same digests and asset ids"
+          echo "== an old release: files, no SHA256SUMS"; gh release delete-asset "$TAG" SHA256SUMS --yes; state > before; step; said SKIP; state > after; diff before after && echo "unchanged"
+          echo "== one file missing and no sums"; gh release delete-asset "$TAG" wkappbot-9.9.9.zip --yes; step; said "not complete"; said UPLOADED
+          echo "== replace asked by a person"; build C; REPLACE=true step; said REPLACE; said UPLOADED
+      - name: Delete the draft this dry run made
+        if: always()
+        shell: bash
+        run: '[ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] && gh release delete "$TAG" --yes && echo "draft $TAG deleted"'
