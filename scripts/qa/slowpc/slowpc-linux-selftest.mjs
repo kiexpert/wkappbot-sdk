@@ -11,6 +11,7 @@ const ok = (n, v, d) => { all++; if (v) good++; console.log((v ? "ok   " : "FAIL
 const go = (names, cmd, o = {}) => { const t = Date.now(); const r = spawnSync(N, [TOOL, "run", "--ms", "700", ...names, "--", ...cmd], { encoding: "utf8", maxBuffer: 1 << 26, timeout: 60000, ...o }); return { ...r, ms: Date.now() - t, starts: (r.stderr.match(/^STARTS .*/gm) || []).join("; "), err: r.stderr.replace(/^STARTS .*\n/gm, "") }; };
 const left = () => fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith("slowpc-")).length;
 
+go(["nothing"], [N, "-e", "0"]); // the first start is cold: not measured
 const before = left(), base = go(["nothing"], [N, "-e", "console.log('hi')"]);
 let r = go([node], [N, "-e", "console.log('hi')"]);
 ok("c1 a named program waits 700 ms", r.ms - base.ms > 600 && r.ms - base.ms < 1100, base.ms + " -> " + r.ms + " ms");
