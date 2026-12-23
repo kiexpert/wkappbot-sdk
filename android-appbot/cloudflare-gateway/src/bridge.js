@@ -5,7 +5,7 @@ import { interceptMcpSkill, skillReceiptTarget } from "./skills.js";
 import { receiptFrame, receiptCallerKey, REQUIRED_SKILL_IDS, DEAD_SESSION_REASONS, RECEIPT_REASONS } from "./required-skills.js";
 import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCode } from "./devices.js";
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
-import { parseContinuation, continuationOwner, continuationRefusal, hasContinuationMaterial, ISOLATED_DIAGNOSTIC_META } from "./explicit-continuation.js";
+import { parseContinuation, continuationOwner, continuationRefusal, hasContinuationMaterial, refusalId, ISOLATED_DIAGNOSTIC_META } from "./explicit-continuation.js";
 
 // A diagnostic label, not a session id/credential; an authenticated caller can
 // compare its read ACK and refusal without ever exposing the actual header.
@@ -98,7 +98,7 @@ export async function bridgeRequest(request, env, url) {
     if (size > MAX_BODY) return new Response("Request too large", { status: 413 });
     const body = request.method === "POST" ? await request.text() : "";
     if (enc.encode(body).length > MAX_BODY) return new Response("Request too large", { status: 413 });
-    if (hasContinuationMaterial(body)) return continuationRefusal();
+    if (hasContinuationMaterial(body)) return continuationRefusal(refusalId(body));
     const appAuth = request.headers.get("x-appbot-authorization") || "";
     const auth = /^Bearer [\x21-\x7e]{16,4096}$/.test(appAuth) ? appAuth : request.headers.get("authorization");
     const headers = {};
@@ -176,7 +176,7 @@ export async function bridgeRequest(request, env, url) {
   // session, rather than treating caller metadata as receipt authority. All
   // phone gates continue to see their original, independently verified id.
   const continuation = url.pathname === "/mcp" && request.method === "POST" ? parseContinuation(body) : null;
-  if (!continuation && hasContinuationMaterial(body)) return continuationRefusal();
+  if (!continuation && hasContinuationMaterial(body)) return continuationRefusal(refusalId(body));
   let receiptSession = request.headers.get("mcp-session-id") || "";
   let continuationKey = null, continuationDeadline, continuationGeneration;
   const continuationRpc = async value => stub.fetch("https://device.internal/continuation", {
