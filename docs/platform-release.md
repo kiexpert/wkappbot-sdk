@@ -85,7 +85,8 @@ The SHA256SUMS lines are printed in the `SHA256SUMS` job log and its step summar
 
 ## A published release does not change
 
-`.github/scripts/release-upload.sh` does every upload of this pipeline and of `release-portable-assets.yml`,
+`.github/scripts/release-upload.sh` does every upload of this pipeline, of `release.yml` and of
+`release-portable-assets.yml`,
 and the log says which of these happened:
 
 - **SKIP**: the release already holds its files (its `SHA256SUMS` lists them and every line matches an asset).
@@ -96,4 +97,4 @@ and the log says which of these happened:
 `SHA256SUMS` is removed before any file changes and uploaded last. While files are changing there is no
 `SHA256SUMS`, so an installer refuses them instead of seeing sums that do not match.
 
-`release.yml` (tags `v*`) uploads with its own commands and does not follow these rules.
+`release.yml` (tags `v*`) also leaves alone an older release that has its files but no `SHA256SUMS`.
