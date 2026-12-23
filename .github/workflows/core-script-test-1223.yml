@@ -13,7 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-swap', sha: 'a51e7a01bef715cd6ee2a70d8253090c496be09c' }
+          - { test: 'wksh-warm', sha: 'c366b4d92c594352567d0899531a718b8c185c0e' }
+          - { test: 'eye-swap', sha: 'bd17f3e54ccae8bf441a5ae45cc0fec47ee8af69' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
