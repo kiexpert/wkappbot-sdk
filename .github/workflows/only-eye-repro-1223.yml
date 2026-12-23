@@ -17,7 +17,7 @@ jobs:
         shell: bash
         env:
           WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
-          CLONE_REF: 'dc526e97d85b8c56e7a441e26e81061abfe9fe35'
+          CLONE_REF: '3b9e3d7777cf1fd1d73a245d4067f561288a2c4f'
         run: |
           b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
           echo "::add-mask::$b64"
