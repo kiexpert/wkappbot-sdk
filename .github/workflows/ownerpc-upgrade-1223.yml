@@ -14,8 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         from: ['1.1.22', '1.1.23', 'none']
+        prefix: ['npm']
+        include: [{ from: '1.1.22', prefix: 'npm prefix' }, { from: 'none', prefix: 'npm prefix' }]
     runs-on: windows-latest
-    name: from ${{ matrix.from }}
+    name: from ${{ matrix.from }} into ${{ matrix.prefix }}
     timeout-minutes: 50
     defaults:
       run:
@@ -42,7 +44,7 @@ jobs:
           set +e
           export LC_ALL=C.UTF-8
           TGZ="$(cygpath -m "$RUNNER_TEMP")/$(basename "$RUNNER_TEMP"/*.tgz)"
-          H="$(cygpath -m "$RUNNER_TEMP")/홍 길동"; P="$(cygpath -m "$RUNNER_TEMP")/npm prefix"; mkdir -p "$H/.claude" "$P"
+          H="$(cygpath -m "$RUNNER_TEMP")/홍 길동"; P="$(cygpath -m "$RUNNER_TEMP")/${{ matrix.prefix }}"; mkdir -p "$H/.claude" "$P"
           export HOME="$H" USERPROFILE="$(cygpath -w "$H")" npm_config_prefix="$P"
           export APPDATA="$(cygpath -w "$H/AppData/Roaming")" LOCALAPPDATA="$(cygpath -w "$H/AppData/Local")"; mkdir -p "$H/AppData/Roaming" "$H/AppData/Local"
           export PATH="$(cygpath -u "$P"):$PATH"
