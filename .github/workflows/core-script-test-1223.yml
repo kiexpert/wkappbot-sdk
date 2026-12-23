@@ -13,8 +13,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'pipe-rules', sha: '886b5e83cc3e7855a89b0ad1ed65660e561d73f4' }
-          - { test: 'wksh-aot', sha: 'a50689b2ba05ee0864c8e404da8c58cc8cd61a06' }
+          - { test: 'bash-name', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
+          - { test: 'eye-swap', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
+          - { test: 'pipe-filter', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
+          - { test: 'wksh-warm', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
+          - { test: 'wksh-win', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
+          - { test: 'spare-guard', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
+          - { test: 'exec-own-shell', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
+          - { test: 'wksh-tools', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
+          - { test: 'wksh-files', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
+          - { test: 'wksh-aot', sha: '38455d7e00b53e4f704c84584d0858cfa9d3287e' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
