@@ -207,3 +207,5 @@
 1.1.18
 # 1.1.19: kih main 70581853c1fcc097f9ac8fd333b08c0f227744b2 (QA run 51198613375, 32/32 jobs green on Windows and macOS)
 1.1.19
+# 1.1.20: kih main d440b5a4f864f977d4b365452dd25e316499e99c (approval line from scripts/npm-approve-line.sh)
+1.1.20
