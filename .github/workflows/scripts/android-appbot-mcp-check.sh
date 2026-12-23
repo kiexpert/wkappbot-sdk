@@ -1466,6 +1466,67 @@ printf '%s' "$FORGED" | grep -q '"code":-32001' || { echo "FAIL: not-found body 
 printf '%s' "$FORGED" | grep -q 'harness' && { echo "FAIL: a forged id reached the harness gate"; exit 1; }
 echo "PASS: MCP session ids are server-minted at initialize, a client id on initialize is ignored, forged/malformed/cross-caller ids all get the same 404 before the harness, no header stays legacy"
 
+# The generic precheck must block only the marked call, never poison either live session.
+WK_QA_URL="$URL" WK_QA_TOKEN_A="$TOKEN" WK_QA_TOKEN_B="$TOKEN2" WK_QA_SESSION_A="$SID1" python3 - <<'PYPRECHECK'
+import json
+import os
+import re
+import urllib.request
+
+url = os.environ["WK_QA_URL"]
+assert re.fullmatch(r"http://127\.0\.0\.1:\d+/mcp", url), "fixture must use loopback MCP"
+a, b = (os.environ["WK_QA_TOKEN_" + name] for name in ("A", "B"))
+sid_a = os.environ["WK_QA_SESSION_A"]
+assert a and b and a != b, "two active fixture pairings are required"
+assert re.fullmatch("[0-9a-f]{32}", sid_a), "missing primary fixture session"
+client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def rpc(token, req_id, method, params, sid=None):
+    headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+    if sid:
+        headers["Mcp-Session-Id"] = sid
+    request = urllib.request.Request(
+        url, json.dumps(dict(jsonrpc="2.0", id=req_id, method=method, params=params)).encode(), headers
+    )
+    with client.open(request, timeout=25) as response:
+        envelope = json.load(response)
+        assert envelope.get("id") == req_id and "result" in envelope, f"invalid RPC response for {req_id}"
+        return envelope["result"], response.headers.get("Mcp-Session-Id")
+
+
+_, sid_b = rpc(b, "precheck-init-b", "initialize", dict(
+    protocolVersion="2025-06-18", capabilities={}, clientInfo=dict(name="proof-second", version="1")
+))
+assert re.fullmatch("[0-9a-f]{32}", sid_b or "") and sid_a != sid_b, "missing independent fixture session"
+
+
+def call(token, sid, name, args, label, blocked=False):
+    result, _ = rpc(token, "precheck-" + label, "tools/call", dict(name=name, arguments=args), sid)
+    reply = result["content"][0]["text"]
+    if blocked:
+        assert result.get("isError") is True and "harness-core test rule" in reply, f"expected precheck block: {label}"
+        return None
+    assert not result.get("isError"), f"ordinary read refused: {label}"
+    if name == "core_status":
+        version = json.loads(reply)["coreVersion"]
+        assert isinstance(version, str) and version, f"missing runtime version: {label}"
+        return version
+    assert "; core " in reply, f"missing CLI runtime version: {label}"
+    return reply
+
+
+for name, args, route in (
+    ("core_status", {}, "named"), ("wkappbot_cli", {"args": ["version"]}, "cli")
+):
+    baseline = call(a, sid_a, name, args, route + "-a-before")
+    call(a, sid_a, name, dict(args, __harness_test_block=True), route + "-a-block", blocked=True)
+    assert call(a, sid_a, name, args, route + "-a-after") == baseline, f"A was not restored: {route}"
+    assert call(b, sid_b, name, args, route + "-b-after") == baseline, f"B was affected: {route}"
+
+print("PASS: read-only precheck blocks exactly one call; same and second live sessions recover on named and CLI routes")
+PYPRECHECK
+
 # Three independent MCP sessions, using the same AppBot credential and no WkSig pairing.
 APPBOT_TEST_LOCAL_TOKEN="$TOKEN" APPBOT_TEST_BROWSER_ACTIVITY="$PKG/$NS.MainActivity" python3 android-appbot/scripts/local-ai-smoke.py
 # ON-LOAD + INTENT LOCK proof on the real device (runs right after local-ai-smoke: its fresh sessions register as local chat-bar peers and would crowd the chips; probes only): with the debug-only bypass off, action tools are refused until the briefing was
