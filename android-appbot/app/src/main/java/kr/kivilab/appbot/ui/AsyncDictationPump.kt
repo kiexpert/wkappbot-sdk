@@ -11,7 +11,8 @@ internal class DictationPcmRing(private val capacity: Int) {
         val route: OfflineDictationResults.Route, val sequence: Long, val count: Int,
         val readAtMillis: Long, val gapBefore: Boolean,
     )
-    data class Metrics(val pendingFrames: Int, val lostSamples: Long, val invalidatedSamples: Long)
+    data class Metrics(val pendingFrames: Int, val lostSamples: Long, val invalidatedSamples: Long,
+        val pendingSamples: Int, val peakSamples: Int, val droppedFrames: Long)
     private val pcm = ShortArray(Math.multiplyExact(capacity, FRAME_SAMPLES))
     private val lengths = IntArray(capacity)
     private val sequences = LongArray(capacity)
@@ -23,6 +24,9 @@ internal class DictationPcmRing(private val capacity: Int) {
     private var size = 0
     private var lost = 0L
     private var invalidated = 0L
+    private var pendingSamples = 0
+    private var peakSamples = 0
+    private var droppedFrames = 0L
     private var closed = false
 
     @Synchronized fun offer(route: OfflineDictationResults.Route, source: ShortArray, count: Int, readAtMillis: Long, platformGap: Boolean = false): Offer {
@@ -36,6 +40,7 @@ internal class DictationPcmRing(private val capacity: Int) {
         val sequence = next++
         if (size == capacity) {
             lost += count
+            droppedFrames++
             return Offer.FULL
         }
         val idx = (head + size) % capacity
@@ -44,6 +49,8 @@ internal class DictationPcmRing(private val capacity: Int) {
         timestamps[idx] = readAtMillis
         sequences[idx] = sequence
         size++
+        pendingSamples += count
+        peakSamples = maxOf(peakSamples, pendingSamples)
         return Offer.ACCEPTED
     }
 
@@ -63,6 +70,7 @@ internal class DictationPcmRing(private val capacity: Int) {
         sequences[head] = 0L
         head = (head + 1) % capacity
         size--
+        pendingSamples -= count
         expected = sequence + 1
         return frame
     }
@@ -77,13 +85,14 @@ internal class DictationPcmRing(private val capacity: Int) {
 
     /** Fast precheck only. OfflineDictationResults still guards route/utterance at archive. */
     @Synchronized fun isCurrent(route: OfflineDictationResults.Route): Boolean = !closed && currentRoute === route
-    @Synchronized fun metrics() = Metrics(size, lost, invalidated)
+    @Synchronized fun metrics() = Metrics(size, lost, invalidated, pendingSamples, peakSamples, droppedFrames)
     @Synchronized internal fun isWipedForTest() = pcm.all { it == 0.toShort() } &&
         lengths.all { it == 0 } && timestamps.all { it == 0L } && sequences.all { it == 0L }
 
     private fun invalidateLocked() {
         if (currentRoute == null && size == 0) return // repeated muted-route WAIT is cheap
-        invalidated += lengths.sumOf { it.toLong() }
+        invalidated += pendingSamples.toLong()
+        pendingSamples = 0
         pcm.fill(0)
         lengths.fill(0)
         sequences.fill(0)
@@ -94,6 +103,34 @@ internal class DictationPcmRing(private val capacity: Int) {
 }
 
 
+/** Current decoder pressure is not the historical loss of any earlier audio. */
+internal class DictationQueuePressure {
+    data class State(val level: DictationBacklogMonitor.Level, val sustained: Boolean)
+    private var enteredAt: Long? = null
+    private var level = DictationBacklogMonitor.Level.KEEPING_UP
+
+    fun observe(pendingSamples: Int, platformBehind: Boolean, nowNanos: Long): State {
+        val behind = platformBehind || pendingSamples > 16_000 ||
+            (level == DictationBacklogMonitor.Level.BEHIND && pendingSamples > 8_000)
+        level = if (behind) DictationBacklogMonitor.Level.BEHIND else DictationBacklogMonitor.Level.KEEPING_UP
+        if (behind && enteredAt == null) enteredAt = nowNanos
+        if (!behind) enteredAt = null
+        // Pressure is immediate for optional acoustic work. Warn only after three
+        // continuous seconds, so brief routine endpoint decodes don't spam the feed.
+        return State(level, enteredAt?.let { nowNanos - it >= 3_000_000_000L } ?: false)
+    }
+}
+
+/** Read-only capture counters; no PCM, text, endpoint contents, or device identity. */
+internal data class DictationQueueSnapshot(
+    val pendingSamples: Int, val peakSamples: Int, val droppedFrames: Long,
+    val droppedSamples: Long, val routeDiscardedSamples: Long, val platformEstimatedLostSamples: Long, val capacityFrames: Int,
+    val currentPressure: DictationBacklogMonitor.Level, val historicalLoss: Boolean,
+) {
+    val queuedMillis get() = pendingSamples.toLong() * 1000 / 16_000
+    val peakMillis get() = peakSamples.toLong() * 1000 / 16_000
+}
+
 /** One producer owns every read and source close. Decoder remains on the original worker. */
 internal class AsyncDictationPump(
     lifecycle: DictationCaptureLifecycle,
@@ -103,7 +140,7 @@ internal class AsyncDictationPump(
     private val consume: (OfflineDictationResults.Route, ShortArray, Int, Boolean, Long) -> Unit,
     private val onBacklog: (DictationBacklogMonitor.Level) -> Unit,
     private val onCaptureEnded: () -> Unit,
-    capacityFrames: Int = 4_500,
+    private val capacityFrames: Int = 4_500,
 ) : AutoCloseable {
     private val ring = DictationPcmRing(capacityFrames)
     private val stopping = AtomicBoolean(false)
@@ -111,10 +148,20 @@ internal class AsyncDictationPump(
     @Volatile private var ended = false
     @Volatile var backlogLevel = DictationBacklogMonitor.Level.KEEPING_UP
         private set
+    @Volatile var currentPressureLevel = DictationBacklogMonitor.Level.KEEPING_UP
+        private set
+    @Volatile private var platformEstimatedLostSamples = 0L
+    fun snapshot(): DictationQueueSnapshot {
+        val q = ring.metrics()
+        return DictationQueueSnapshot(q.pendingSamples, q.peakSamples, q.droppedFrames, q.lostSamples,
+            q.invalidatedSamples, platformEstimatedLostSamples, capacityFrames, currentPressureLevel,
+            backlogLevel == DictationBacklogMonitor.Level.LOST || q.lostSamples > 0 || q.invalidatedSamples > 0 || platformEstimatedLostSamples > 0)
+    }
     val backlogged get() = ring.metrics().pendingFrames > 0
     private val producer = Thread({
         var capture: LocalPcmCapture? = null
         var platformLoss = 0L
+        val pressureTracker = DictationQueuePressure()
         try {
             val actual = LocalPcmCapture(lifecycle, owner, source, ::authorized) { route, pcm, count ->
                 if (authorized()) {
@@ -126,14 +173,17 @@ internal class AsyncDictationPump(
             capture = actual
             while (authorized()) {
                 val tick = actual.tick()
+                platformEstimatedLostSamples = actual.estimatedLostSamples
                 if (tick == LocalPcmCapture.Tick.CLOSED) break
                 if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING) ring.invalidate()
                 val queue = ring.metrics()
+                val pressure = pressureTracker.observe(queue.pendingSamples,
+                    actual.currentPressureLevel == DictationBacklogMonitor.Level.BEHIND, System.nanoTime())
+                currentPressureLevel = pressure.level
                 val next = when {
                     backlogLevel == DictationBacklogMonitor.Level.LOST || queue.lostSamples > 0 ||
                         queue.invalidatedSamples > 0 || actual.backlogLevel == DictationBacklogMonitor.Level.LOST -> DictationBacklogMonitor.Level.LOST
-                    queue.pendingFrames > 50 || actual.backlogLevel == DictationBacklogMonitor.Level.BEHIND ->
-                        DictationBacklogMonitor.Level.BEHIND
+                    pressure.sustained -> DictationBacklogMonitor.Level.BEHIND
                     else -> DictationBacklogMonitor.Level.KEEPING_UP
                 }
                 if (backlogLevel != next) {

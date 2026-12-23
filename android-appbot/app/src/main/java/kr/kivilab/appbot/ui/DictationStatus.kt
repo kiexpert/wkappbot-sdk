@@ -36,7 +36,8 @@ internal object DictationStatus {
 
     internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
                         model: () -> String, review: () -> WhisperReviewStore.Mode,
-                        archive: () -> PrivateDictationArchive.StatusCounts?): JSONObject {
+                        archive: () -> PrivateDictationArchive.StatusCounts?,
+                        queue: DictationQueueSnapshot? = null): JSONObject {
         val out = JSONObject().put("ok", true).put("schema", 1)
         if (route == Route.ALL || route == Route.MODEL) {
             out.put("engine_available", available)
@@ -53,10 +54,23 @@ internal object DictationStatus {
                 .put("review_count", counts?.review() ?: JSONObject.NULL)
                 .put("ime_count", counts?.ime() ?: JSONObject.NULL)
         }
+        if (route == Route.ALL) {
+            // Reading this enum never initializes the native engine or reads /proc/cpuinfo.
+            out.put("native_variant", DictationNativeLibrary.loadedVariant.name.lowercase(Locale.ROOT))
+            out.put("capture_queue", queue?.let { q ->
+            JSONObject().put("queued_ms", q.queuedMillis).put("peak_queued_ms", q.peakMillis)
+                .put("capacity_frames", q.capacityFrames).put("dropped_frames", q.droppedFrames)
+                .put("dropped_samples", q.droppedSamples).put("route_discarded_samples", q.routeDiscardedSamples)
+                .put("platform_estimated_lost_samples", q.platformEstimatedLostSamples)
+                .put("current_pressure", q.currentPressure.name.lowercase(Locale.ROOT))
+                .put("historical_loss", q.historicalLoss)
+            } ?: JSONObject.NULL)
+        }
         return out
     }
 
-    fun read(context: Context, route: Route, available: Boolean, phase: DictationForegroundGate.Phase): JSONObject =
+    fun read(context: Context, route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
+             queue: DictationQueueSnapshot? = null): JSONObject =
         result(route, available, phase, {
             modelState(available, phase) {
                 val root = context.noBackupFilesDir.toPath().resolve("offline-models")
@@ -65,5 +79,5 @@ internal object DictationStatus {
                     Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) == model.size
                 }
             }
-        }, { WhisperReviewStore.current.mode() }, { PrivateDictationArchive.statusCounts(context) })
+        }, { WhisperReviewStore.current.mode() }, { PrivateDictationArchive.statusCounts(context) }, queue)
 }
