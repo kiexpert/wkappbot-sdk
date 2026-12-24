@@ -420,6 +420,12 @@ def diagnostics():
                         r"tombstone|UnsatisfiedLink|quickjs|16 ?KB|kivilab\.appbot.*(died|crash|kill)|ActivityManager.*kivilab|"
                         r"lowmemorykiller|AppBotMcp|McpServer")
     print(f"app pid now: {adb('shell', 'pidof', PKG, check=False).strip() or 'none'}")
+    # a device that ran out of memory: who holds it (native children such as python3 and node are not in lmkd's lines)
+    print("--- memory ---")
+    print(adb("shell", "head", "-n", "8", "/proc/meminfo", check=False).strip())
+    ps = adb("shell", "ps", "-A", "-o", "RSS,PID,PPID,NAME", check=False).splitlines()[1:]
+    rows = sorted((row.split(None, 3) for row in ps), key=lambda r: -int(r[0]) if r and r[0].isdigit() else 0)
+    print("\n".join(" ".join(r) for r in rows[:15]))
     print("--- logcat (runtime lines) ---")
     print("\n".join([line for line in log.splitlines() if wanted.search(line)][-80:]))
 
