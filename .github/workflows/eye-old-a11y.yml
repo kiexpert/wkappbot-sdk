@@ -1,0 +1,90 @@
+name: eye-old-a11y
+# Public releases only. An older Eye runs, then released wkappbot-code 1.1.24 is installed over it:
+# which Eye process serves afterwards, and on which core. Prints versions, pids and status lines, no paths.
+on:
+  push:
+    branches: ['claude/eye-olda11y-qa-1224']
+    paths:
+      - '.github/workflows/eye-old-a11y.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: old 107 a11y against dark consoles
+    steps:
+      - name: Old 107 processes against two maximized dark consoles
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type @'
+          using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+          public static class W {
+            delegate bool Each(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each cb, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+            struct R { public int l, t, rr, b; }
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+            public static IntPtr Find(string title) { IntPtr f = IntPtr.Zero; EnumWindows((h, l) => { var s = new StringBuilder(200); GetWindowTextW(h, s, 200); if (s.ToString().Contains(title) && IsWindowVisible(h)) { f = h; return false; } return true; }, IntPtr.Zero); return f; }
+            public static string Size(IntPtr h) { R r; GetWindowRect(h, out r); return (r.rr - r.l) + "x" + (r.b - r.t); }
+          }
+          '@
+          Add-Type -AssemblyName System.Windows.Forms
+          $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+          Write-Host "-- work area $($wa.Width)x$($wa.Height)"
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; $exe = Join-Path $dir 'wkappbot.exe'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.107-sdk/wkappbot.exe" -OutFile $exe
+          Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.107-sdk/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+          $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+          curl.exe -s -o pkg.tgz https://registry.npmjs.org/wkappbot-code/-/wkappbot-code-1.1.24.tgz; tar -xzf pkg.tgz
+          function Procs { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'wkappbot-core*' }) }
+          function Role($p) { if ($p.CommandLine -match '__warm') { 'warm' } elseif ($p.CommandLine -match '\bmcp\b') { 'mcp' } elseif ($p.CommandLine -match 'guardian') { 'guardian' } elseif ($p.CommandLine -match 'screensaver') { 'screensaver' } elseif ($p.CommandLine -match '\beye\b') { 'eye' } else { 'other' } }
+          function Old([string]$when) { $o = Procs | Where-Object { $_.CreationDate -lt $script:swapAt }; Write-Host "-- old processes $when`: $(if ($o) { ($o | ForEach-Object { "$(Role $_)($($_.ProcessId))" }) -join ' ' } else { 'none' })" }
+          & $exe eye tick *> tick.log
+          for ($i = 0; $i -lt 6; $i++) { $null = & $exe --only-eye version 2>&1; Start-Sleep -Seconds 4 }
+          $psi = [Diagnostics.ProcessStartInfo]::new($exe, 'mcp'); $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+          $mcp = [Diagnostics.Process]::Start($psi)
+          $lines = [Collections.Concurrent.ConcurrentQueue[string]]::new()
+          $null = Register-ObjectEvent $mcp OutputDataReceived -Action { if ($EventArgs.Data) { $Event.MessageData.Enqueue($EventArgs.Data) } } -MessageData $lines
+          $null = Register-ObjectEvent $mcp ErrorDataReceived -Action { }
+          $mcp.BeginOutputReadLine(); $mcp.BeginErrorReadLine()
+          function Rpc([string]$j) { $mcp.StandardInput.WriteLine($j); $mcp.StandardInput.Flush() }
+          function Answer([int]$id, [int]$sec) { $t = [Diagnostics.Stopwatch]::StartNew(); while ($t.Elapsed.TotalSeconds -lt $sec) { $x = $null; while ($lines.TryDequeue([ref]$x)) { if ($x -match "`"id`"\s*:\s*$id\b") { return $x } }; Start-Sleep -Milliseconds 300 }; return $null }
+          Rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"qa","version":"1"}}}'
+          Write-Host "-- old MCP core answered initialize: $([bool](Answer 1 40))"
+          $cons = foreach ($n in 'WKQA1','WKQA2') { Start-Process cmd.exe -ArgumentList "/k title $n & mode con cols=160 lines=60 & prompt `$S & cls" -PassThru }
+          Start-Sleep -Seconds 4
+          $h = @{}; foreach ($n in 'WKQA1','WKQA2') { $h[$n] = [W]::Find($n) }
+          function Max { foreach ($n in 'WKQA1','WKQA2') { [void][W]::ShowWindow($h[$n], 9); [void][W]::ShowWindow($h[$n], 3) }; Start-Sleep -Seconds 3 }
+          function State([string]$when) { $i = 0; foreach ($n in 'WKQA1','WKQA2') { Write-Host "-- $when $n size=$([W]::Size($h[$n])) visible=$([W]::IsWindowVisible($h[$n])) minimized=$([W]::IsIconic($h[$n])) process-alive=$(-not $cons[$i].HasExited)"; $i++ } }
+          $script:swapAt = Get-Date
+          $env:WK_BIN_NO_REPO = '1'; $env:WK_BIN_TIMEOUT = '60'
+          & 'C:\Program Files\Git\bin\bash.exe' -c 'bash package/lib/wk-bin-acquire.sh acquire --dest "$(cygpath -u "$TODIR")"' *> acq.log
+          Write-Host "-- renamed to $(((Get-Item "$dir\wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0]) rc=$LASTEXITCODE"
+          Start-Sleep -Seconds 60
+          Old '60 s after the rename'
+          foreach ($case in @(@('a launcher', @('a11y','find','*nothing-xyz*')), @('a2 launcher --only-core', @('--only-core','a11y','find','*nothing-xyz*')))) {
+            Max; State "$($case[0]) before"
+            $warmBefore = @(Procs | Where-Object { $_.CommandLine -match '__warm' -and $_.CreationDate -lt $script:swapAt }).Count
+            $a = $case[1]; $out = & $exe @a 2>&1 | Out-String
+            Start-Sleep -Seconds 5
+            Write-Host "-- $($case[0]): rc=$LASTEXITCODE; old warm helpers idle before the call: $warmBefore; overlay-guard lines: $(($out -split "`n" | Where-Object { $_ -match 'OVERLAY' }).Count)"
+            State "$($case[0]) after"
+          }
+          Max; State 'b old MCP core before'
+          Old 'before the MCP call'
+          Write-Host "-- old MCP core process alive: $(-not $mcp.HasExited)"
+          Rpc '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"wkappbot_cli","arguments":{"argv":["a11y","find","*nothing-xyz*"]}}}'
+          $r = Answer 2 60
+          Start-Sleep -Seconds 5
+          Write-Host "-- old MCP answered: $([bool]$r); overlay-guard mentioned: $([bool]($r -match 'OVERLAY-GUARD'))"
+          State 'b old MCP core after'
+          try { $mcp.Kill($true) } catch { }
+          foreach ($c in $cons) { try { $c.Kill($true) } catch { } }
+          exit 0
