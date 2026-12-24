@@ -15,6 +15,14 @@ internal object DictationLiveRows {
         fun displayProgress(): DictationLiveProgress? = progress.takeIf { displayRows().isEmpty() }
     }
 
+    // Current capture observation is UI-only; keep authoritative decoder
+    // progress when it is collecting or no newer accepted frame is queued.
+    fun selectProgress(decoder: DictationLiveProgress?, backlogged: Boolean,
+        capture: () -> DictationLiveProgress?): DictationLiveProgress? =
+        if (decoder?.stage == DictationLiveProgress.Stage.DECODING && backlogged)
+            capture()?.takeIf { it.stage == DictationLiveProgress.Stage.UNCLASSIFIED } ?: decoder
+        else decoder
+
     fun project(input: List<Row>): List<Row> {
         // Each producer snapshot may contain one update per stream. Last update wins,
         // but the original insertion order/row key is retained.

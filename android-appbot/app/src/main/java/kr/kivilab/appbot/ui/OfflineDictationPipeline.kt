@@ -91,6 +91,8 @@ internal class OfflineDictationPipeline(
 
     fun currentPreview(): LocalCaptionPreview.View? = currentLivePreview()?.second
 
+    fun captureLiveProgress(): DictationLiveProgress? = asyncPump?.captureLiveProgress()
+
     private fun consume(current: OfflineDictationResults.Route, frame: ShortArray, length: Int) {
         if (!routeCurrent(current)) return
         if (route !== current) {
@@ -101,7 +103,11 @@ internal class OfflineDictationPipeline(
                 check(authorized())
                 val identity=archiveEndpoint(current,
                     Observation.Endpoint(probe.reviewText,OfflineDictationResults.Evidence.CONFIRMED_REVIEW), needIdentity=true)
-                if (identity != null && routeCurrent(current) && canary?.mayProbe() == true) canary.admit(identity,borrowed,count,probe)
+                if (identity != null && routeCurrent(current) && canary?.mayProbe() == true) {
+                    canary.admit(identity, borrowed, count, probe,
+                        allowAcousticHint = keepingUpNow(refresh = true),
+                        optionalCurrent = { routeCurrent(current) && keepingUpNow() })
+                }
                 identity
             } == true) {
             check(authorized())
@@ -117,7 +123,8 @@ internal class OfflineDictationPipeline(
             val identity = archiveEndpoint(current, obs, needIdentity = true)
             if (identity != null && routeCurrent(current)) {
                 canary.admit(identity, borrowed, count, probe,
-                    allowAcousticHint = keepingUpNow(refresh = true))
+                    allowAcousticHint = keepingUpNow(refresh = true),
+                    optionalCurrent = { routeCurrent(current) && keepingUpNow() })
             }
         } else recognizer.acceptPcm16(frame, length)
         check(authorized()) // Decode can outlast the authorization observed at the time of the read.

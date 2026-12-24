@@ -11,6 +11,18 @@ class DictationLiveProgressTest {
         override fun reset() {}
     }
 
+    @Test fun currentCapturePrecedesOldDecodeOnlyWhenBackloggedAndActuallyUnclassified() {
+        val collecting = DictationLiveProgress.collecting(5, "▃")
+        val decoding = DictationLiveProgress.decoding(3200, "▃")
+        val candidate = DictationLiveProgress.unclassified("▁")
+        assertSame(decoding, DictationLiveRows.selectProgress(decoding, false) { error("no optional read") })
+        assertSame(collecting, DictationLiveRows.selectProgress(collecting, true) { error("no optional read") })
+        assertNull(DictationLiveRows.selectProgress(null, true) { error("no optional read") })
+        assertSame(candidate, DictationLiveRows.selectProgress(decoding, true) { candidate })
+        assertSame(decoding, DictationLiveRows.selectProgress(decoding, true) { null })
+        assertSame(decoding, DictationLiveRows.selectProgress(decoding, true) { collecting })
+    }
+
     @Test fun progressIsVisibleInsideRealEndpointCallAndNoExtraDecodeOrText() {
         val seen = mutableListOf<DictationLiveProgress?>()
         var decoded = 0
