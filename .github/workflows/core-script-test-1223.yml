@@ -1,0 +1,155 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/w-rows-1224-b14f']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          STAGES: new
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new b14fcc6a91f18b9195a5c12307fe620d328fa1ec
+          case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+          case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the stages
+        shell: pwsh
+        env:
+          STAGES: new
+          SINGLE: true
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in ($env:STAGES -split ' ')) {
+            Publish "$n core" "src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "stage-$n" @("-p:PublishSingleFile=$env:SINGLE", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')
+            Publish "$n launcher" "src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "launcher-$n" @('-p:SkipDeployLauncher=true')
+            Copy-Item "launcher-$n/wkappbot.exe" "stage-$n" -Force
+            Write-Host "-- stage $n core version $(((Get-Item "stage-$n/wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0])"
+          }
+      - name: Rows W1 to W7
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = (Resolve-Path stage-new).Path; $exe = "$dir\wkappbot.exe"; $env:WKAPPBOT_HQ_DIR = "$dir\hq"
+          Set-Content srv.py @'
+          import http.server, time, urllib.parse as u
+          class H(http.server.BaseHTTPRequestHandler):
+              def log_message(self, *a): pass
+              def do_GET(self):
+                  p = u.urlparse(self.path); q = u.parse_qs(p.query)
+                  if p.path == '/stall': time.sleep(130); body = ''
+                  elif p.path == '/hit': open('hit%s.txt' % q['w'][0], 'a').write('line\n'); body = 'ok'
+                  elif p.path == '/living': body = '<title>WLIVING</title><body>slow page<img src=/stall>'
+                  else: body = '<title>%s</title><body>page' % q.get('t', ['WPAGE'])[0]
+                  self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Access-Control-Allow-Origin', '*'); self.end_headers(); self.wfile.write(body.encode())
+          http.server.ThreadingHTTPServer(('127.0.0.1', 8765), H).serve_forever()
+          '@
+          $srv = Start-Process python -ArgumentList srv.py -PassThru -WindowStyle Hidden
+          function Hide([string]$x) { $t = $x -replace '[A-Za-z]:\\[^\s''"]*', 'PATH' -replace '\\\\[.?]\\[^\s''"]*', 'PIPE'; $t.Substring(0, [Math]::Min(220, $t.Length)) }
+          $script:k = 0; $script:bad = 0
+          function Go([string]$line, [string]$road = '--only-eye') {
+            $script:k++; $o = "$PWD\c$($script:k)"
+            $p = Start-Process $exe -ArgumentList "$road $line" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$o.out" -RedirectStandardError "$o.err"; $null = $p.Handle
+            [pscustomobject]@{ P = $p; O = $o; Clock = [Diagnostics.Stopwatch]::StartNew() }
+          }
+          function Out($c) { "$(Get-Content "$($c.O).out" -Raw -ErrorAction SilentlyContinue)`n$(Get-Content "$($c.O).err" -Raw -ErrorAction SilentlyContinue)" }
+          function End-In($c, [int]$s) { $done = $c.P.WaitForExit($s * 1000); $c.Clock.Stop(); if (-not $done) { try { $c.P.Kill($true) } catch { } }; $done }
+          function Said($c, [string]$re) { (Out $c) -split "`n" | Where-Object { $_ -match $re } | Select-Object -Last 4 | ForEach-Object { Write-Host "-- said: $(Hide $_.Trim())" } }
+          function Row([string]$n, [bool]$ok, [string]$d, $c, [string]$re = 'error|fail|timeout|dialog|closed|ended|answer|\[WAIT\]|\[SUDO|ELEVATION') {
+            if ($ok) { Write-Host "ok   $n  $d" } else { $script:bad++; Write-Host "FAIL $n  $d" }
+            if ($c) { Said $c $re }
+          }
+          function Hits([int]$w) { @(Get-Content "hit$w.txt" -ErrorAction SilentlyContinue).Count }
+          $eye = Start-Process "$dir\wkappbot-core.exe" -ArgumentList eye -PassThru -WindowStyle Hidden -WorkingDirectory $PWD -RedirectStandardOutput eye.out -RedirectStandardError eye.err
+          Start-Sleep 25; Write-Host "-- Eye started: $(-not $eye.HasExited)"
+          function Open([string]$t) {
+            $c = Go "cdp open http://127.0.0.1:8765/page?t=$t"; $done = End-In $c 90
+            $m = [regex]::Match((Out $c), 'cdp:\s*(\d+)'); if ($m.Success) { $script:port = [int]$m.Groups[1].Value }
+            Write-Host "-- opened $t : ended=$done exit=$($done ? $c.P.ExitCode : '') port=$($script:port)"
+            if (-not $done -or $c.P.ExitCode) { Said $c '.' }
+          }
+          function Grap([string]$t) { "`"{proc:'chrome',cdp:$($script:port),title:'*$t*'}`"" }
+          function Eval([string]$t, [string]$js, [string]$road = '--only-eye', [string]$more = '') { Go "a11y read $(Grap $t) --eval-js `"$js`"$more" $road }
+
+          Open WONE
+          $c = Go "cdp navigate $(Grap 'WONE') http://127.0.0.1:8765/living"; $done = End-In $c 220
+          Row 'W1 navigate to a living page whose load takes 130 s' ($done -and $c.P.ExitCode -eq 0 -and (Out $c) -match 'WLIVING') "ended=$done exit=$($done ? $c.P.ExitCode : '') after $([int]$c.Clock.Elapsed.TotalSeconds) s" $c 'Title|OK|error|fail|timeout|closed|answer'
+
+          Open WTWO
+          $c = Eval WTWO "(async()=>{await fetch('/hit?w=2');window.__n=(window.__n||0)+1;await new Promise(r=>setTimeout(r,70000));return 'done-'+window.__n})()"; $done = End-In $c 150
+          Row 'W2 eval awaiting 70 s without --timeout, sent once' ($done -and $c.P.ExitCode -eq 0 -and (Out $c) -match 'done-1' -and (Hits 2) -eq 1) "ended=$done exit=$($done ? $c.P.ExitCode : '') sent=$(Hits 2) result=$((Out $c) -match 'done-1') after $([int]$c.Clock.Elapsed.TotalSeconds) s" $c
+
+          Open WTHREE
+          $c = Eval WTHREE "(async()=>{await fetch('/hit?w=3');await new Promise(r=>setTimeout(r,60000));return 'late'})()"
+          for ($i = 0; $i -lt 60 -and (Hits 3) -eq 0; $i++) { Start-Sleep 1 }; Start-Sleep 3
+          $tab = @(Invoke-RestMethod "http://127.0.0.1:$($script:port)/json/list" | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' -and $_.url -match 'WTHREE' })
+          if ($tab) { $null = Invoke-RestMethod "http://127.0.0.1:$($script:port)/json/close/$($tab[0].id)" }
+          $t0 = $c.Clock.Elapsed.TotalSeconds; $done = End-In $c 30
+          Row 'W3 the tab is closed during an eval: ends soon with a reason' ($tab.Count -gt 0 -and $done -and $c.P.ExitCode -ne 0 -and (Out $c) -match 'closed') "tab closed=$($tab.Count) ended=$done exit=$($done ? $c.P.ExitCode : '') $([int]($c.Clock.Elapsed.TotalSeconds - $t0)) s after the close" $c
+
+          Open WFOUR
+          $c = Eval WFOUR "(async()=>{setTimeout(()=>alert('x'),3000);await new Promise(r=>setTimeout(r,60000));return 'late'})()"; $done = End-In $c 45
+          Row 'W4 alert() during an eval: ends naming the dialog' ($done -and $c.P.ExitCode -ne 0 -and (Out $c) -match 'dialog') "ended=$done exit=$($done ? $c.P.ExitCode : '') after $([int]$c.Clock.Elapsed.TotalSeconds) s" $c
+          $d = Go "cdp dialog $(Grap 'WFOUR') --accept"; $null = End-In $d 30
+
+          Set-Content win.ps1 'Add-Type -AssemblyName System.Windows.Forms; $f = [Windows.Forms.Form]::new(); $f.Text = "W5handover"; [Windows.Forms.Application]::Run($f)'
+          $win = Start-Process pwsh -ArgumentList '-NoProfile', '-File', "$PWD\win.ps1" -PassThru -WindowStyle Hidden; Start-Sleep 6
+          $c = Go "a11y wait `"*W5handover*#no-such-element`" --timeout 120000"; Start-Sleep 12
+          $running = -not $c.P.HasExited; Stop-Process -Id $win.Id -Force; $t0 = $c.Clock.Elapsed.TotalSeconds; $done = End-In $c 30
+          Row "W5 a11y wait, the window's program ends: ends with a reason" ($running -and $done -and $c.P.ExitCode -ne 0 -and (Out $c) -match 'ended') "was waiting=$running ended=$done exit=$($done ? $c.P.ExitCode : '') $([int]($c.Clock.Elapsed.TotalSeconds - $t0)) s after the end" $c
+
+          function Admins { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) -and $_.CommandLine -match '--elevated' }) }
+          function AdminPipe { @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'wkappbot_elevated' }).Count -gt 0 }
+          function Normal([string]$name, [int]$w) {
+            $js = "(async()=>{await fetch('/hit?w=$w');await new Promise(r=>setTimeout(r,45000));return 'late'})()"
+            Set-Content "$name.cmd" "@echo off`r`n`"$exe`" a11y read $((Grap "W$name") -replace '%','%%') --eval-js `"$js`" --sudo > `"$PWD\$name.log`" 2>&1`r`necho rc=%errorlevel%> `"$PWD\$name.rc`""
+            Start-Process runas.exe -ArgumentList "/trustlevel:0x20000 `"$PWD\$name.cmd`"" -WindowStyle Hidden
+          }
+          function RcOf([string]$name, [int]$s) { for ($i = 0; $i -lt $s -and -not (Test-Path "$name.rc"); $i++) { Start-Sleep 1 }; $r = Get-Content "$name.rc" -ErrorAction SilentlyContinue; if ($r) { "$r".Trim() } else { 'no end' } }
+          function Log([string]$name) { Get-Content "$name.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match 'SUDO|ELEVATION|error|fail|dialog|closed|late' } | Select-Object -Last 5 | ForEach-Object { Write-Host "-- said: $(Hide $_)" } }
+
+          Open Wsix
+          $adm = Start-Process "$dir\wkappbot-core.exe" -ArgumentList 'eye', '--elevated' -PassThru -WindowStyle Hidden -WorkingDirectory $PWD -RedirectStandardOutput adm.out -RedirectStandardError adm.err
+          for ($i = 0; $i -lt 60 -and -not (AdminPipe); $i++) { Start-Sleep 1 }
+          Write-Host "-- admin Eye pipe: $(AdminPipe)"
+          Normal six 6
+          for ($i = 0; $i -lt 60 -and (Hits 6) -eq 0; $i++) { Start-Sleep 1 }; Start-Sleep 3
+          $before = Hits 6; $kill = @(Admins); $kill | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          $rc = RcOf six 60; Start-Sleep 20
+          Row 'W6 admin Eye ended after the command was sent: exit 1, sent once' ($before -eq 1 -and $kill.Count -gt 0 -and $rc -eq 'rc=1' -and (Hits 6) -eq 1) "admin processes ended=$($kill.Count) $rc lines=$(Hits 6)" $null
+          Log six
+
+          Open Wseven
+          @(Admins) | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 5
+          Write-Host "-- admin Eye pipe before W7: $(AdminPipe)"
+          Normal seven 7
+          $rc = RcOf seven 150; Start-Sleep 10
+          Row 'W7 no admin pipe at first: runs once' ((Hits 7) -eq 1) "$rc lines=$(Hits 7)" $null
+          Log seven
+
+          Write-Host "-- rows failed: $($script:bad)"
+          Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue
+          exit $(if ($script:bad) { 1 } else { 0 })
