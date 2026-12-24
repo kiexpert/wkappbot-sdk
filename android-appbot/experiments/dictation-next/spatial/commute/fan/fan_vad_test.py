@@ -4,7 +4,8 @@ if __name__ == '__main__':
     if len(_sys.argv) != 2 or _sys.argv[1] != '--run':
         print('Usage: python SCRIPT --run (isolated scratch copy; public fixtures only)')
         raise SystemExit(0 if len(_sys.argv) == 1 or _sys.argv[1] in ('-h', '--help') else 2)
-    if any((parent / '.git').exists() for parent in _Path(__file__).resolve().parents):
+    if any((parent / '.git').is_file() or (parent / '.git' / 'HEAD').is_file()
+           for parent in _Path(__file__).resolve().parents):
         print('Refusing to run in a Git checkout; copy the experiment to scratch first.')
         raise SystemExit(2)
 
