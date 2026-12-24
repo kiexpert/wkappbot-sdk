@@ -13,14 +13,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'pipe-rules', sha: 'df3eb9e72068f640896c95b01467a6a0ea8f1055' }
-          - { test: 'eye-pipe-slow', sha: 'df3eb9e72068f640896c95b01467a6a0ea8f1055' }
-          - { test: 'wksh-win', sha: 'df3eb9e72068f640896c95b01467a6a0ea8f1055' }
-          - { test: 'eye-scan', sha: 'df3eb9e72068f640896c95b01467a6a0ea8f1055' }
-          - { test: 'eye-swap', sha: 'df3eb9e72068f640896c95b01467a6a0ea8f1055' }
-          - { test: 'dead-card', sha: 'df3eb9e72068f640896c95b01467a6a0ea8f1055' }
-          - { test: 'kill-protect', sha: 'df3eb9e72068f640896c95b01467a6a0ea8f1055' }
-          - { test: 'taskkill-refused', sha: 'df3eb9e72068f640896c95b01467a6a0ea8f1055' }
+          - { test: 'pipe-rules', sha: '75ad21fc504615cb769e6a55f6e27e954d348ef8' }
+          - { test: 'eye-pipe-slow', sha: '75ad21fc504615cb769e6a55f6e27e954d348ef8' }
+          - { test: 'wksh-win', sha: '75ad21fc504615cb769e6a55f6e27e954d348ef8' }
+          - { test: 'eye-scan', sha: '75ad21fc504615cb769e6a55f6e27e954d348ef8' }
+          - { test: 'eye-many', sha: '75ad21fc504615cb769e6a55f6e27e954d348ef8' }
+          - { test: 'eye-swap', sha: '75ad21fc504615cb769e6a55f6e27e954d348ef8' }
+          - { test: 'kill-protect', sha: '75ad21fc504615cb769e6a55f6e27e954d348ef8' }
+          - { test: 'dead-card', sha: '75ad21fc504615cb769e6a55f6e27e954d348ef8' }
+          - { test: 'answer-first', sha: '75ad21fc504615cb769e6a55f6e27e954d348ef8' }
+          - { test: 'wksh-kill-road', sha: 'c4f5be937789e67b4202ab3ab236232f4b98a0f7' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
