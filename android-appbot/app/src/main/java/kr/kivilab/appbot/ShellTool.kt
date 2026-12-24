@@ -21,8 +21,13 @@ object ShellTool {
 
     private fun binary(ctx: Context) = File(ctx.applicationInfo.nativeLibraryDir, "libwksh.so")
 
-    private fun environment(ctx: Context, shellPath: String, path: String? = null) =
-        PhoneShell.environment(ctx.filesDir, ctx.cacheDir, ctx.applicationInfo.nativeLibraryDir, shellPath, path ?: System.getenv("PATH"))
+    private fun path(ctx: Context, inherited: String?): String {
+        val shipped = ctx.applicationInfo.nativeLibraryDir
+        return PhoneShell.path(PhoneShell.linkPrograms(File(ctx.filesDir, "shell-bin"), File(shipped)), inherited, shipped)
+    }
+
+    private fun environment(ctx: Context, shellPath: String, inherited: String? = null) =
+        PhoneShell.environment(ctx.filesDir, ctx.cacheDir, path(ctx, inherited ?: System.getenv("PATH")), shellPath)
 
     /** The exec shell of this app start; the first caller runs the self-check (McpServer does so when it starts). */
     fun shell(ctx: Context): PhoneShell.Choice = chosen ?: synchronized(this) {
@@ -43,8 +48,8 @@ object ShellTool {
         if (cmd.isBlank()) return JSONObject().put("ok", false).put("error", "usage: sh <command>").toString()
         Log.i("AppBotShell", "wkappbot_cli sh: $cmd")
         val path = shell?.path ?: PhoneShell.SYSTEM_PATH
-        // "sh" keeps the app's own environment; exec adds python3 and node ([runtimes]) under its own HOME and TMPDIR
-        val env = if (shell == null) emptyMap() else runtimes + environment(ctx, path, runtimes["PATH"])
+        // "sh" keeps the app's own environment but for `nohup`; exec adds python3 and node ([runtimes]) under its own HOME and TMPDIR
+        val env = if (shell == null) mapOf("PATH" to path(ctx, System.getenv("PATH"))) else runtimes + environment(ctx, path, runtimes["PATH"])
         return try {
             ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill).toString()
         } catch (e: java.io.IOException) {

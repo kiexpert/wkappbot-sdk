@@ -149,6 +149,7 @@ android {
             useLegacyPackaging = true
             // Package the same dictation engine bytes that the release audit hashes.
             keepDebugSymbols += "**/libwk_dictation_whisper.so"
+            keepDebugSymbols += "**/libwknohup.so" // a script
             // The shell ships exactly as built (already stripped), so CI can compare its digest.
             keepDebugSymbols += "**/libwksh.so"
             // the runtimes are shipped exactly as downloaded
@@ -216,6 +217,18 @@ android.sourceSets.getByName("main").jniLibs.srcDir(stagedRuntimes.map { it.dir(
 android.sourceSets.getByName("main").assets.srcDir(stagedRuntimes.map { it.dir("assets") })
 android.sourceSets.getByName("debug").jniLibs.srcDir(stagedRuntimes.map { it.dir("x86_64/jniLibs") })
 tasks.named("preBuild") { dependsOn(preparePhoneRuntimes) }
+
+// `nohup` for the exec shell (src/main/shell/nohup.sh). Only a file in the native library folder can be executed.
+val shellPrograms = layout.buildDirectory.dir("generated/shell-programs")
+val prepareShellPrograms by tasks.registering(Copy::class) {
+    for (abi in listOf("arm64-v8a", "x86_64")) from("src/main/shell/nohup.sh") {
+        into(abi)
+        rename { "libwknohup.so" }
+    }
+    into(shellPrograms)
+}
+android.sourceSets.getByName("main").jniLibs.srcDir(shellPrograms)
+tasks.named("preBuild") { dependsOn(prepareShellPrograms) }
 
 // Offline dictation ships in the existing direct release APK, not in a second package.
 offlineDictationDir?.let { directory ->

@@ -50,10 +50,28 @@ object PhoneShell {
         }
     }
 
+    /** [bin]/nohup points at the APK's script; redone when an update moved the native library folder. Returns [bin]. */
+    @Synchronized
+    fun linkPrograms(bin: File, shipped: File): File {
+        val link = File(bin, "nohup").toPath()
+        val target = File(shipped, "libwknohup.so").toPath()
+        runCatching {
+            if (!java.nio.file.Files.isSymbolicLink(link) || java.nio.file.Files.readSymbolicLink(link) != target) {
+                bin.mkdirs()
+                java.nio.file.Files.deleteIfExists(link)
+                java.nio.file.Files.createSymbolicLink(link, target)
+            }
+        }
+        return bin
+    }
+
+    /** PATH with the app's own programs first (its `nohup`), then what it was, /system/bin and what the app ships. */
+    fun path(bin: File, inherited: String?, shipped: String): String =
+        (listOf(bin.path) + inherited.orEmpty().split(':') + "/system/bin" + shipped).filter { it.isNotEmpty() }.distinct().joinToString(":")
+
     /** cwd and HOME are the app's files folder, TMPDIR its cache; PATH keeps /system/bin and what the app ships; no profile is read. */
-    fun environment(home: File, tmp: File, shipped: String, shell: String, inheritedPath: String?): Map<String, String?> {
-        val parts = (inheritedPath.orEmpty().split(':') + "/system/bin" + shipped).filter { it.isNotEmpty() }.distinct()
-        return mapOf("HOME" to home.path, "TMPDIR" to tmp.path, "PATH" to parts.joinToString(":"), "SHELL" to shell,
+    fun environment(home: File, tmp: File, path: String, shell: String): Map<String, String?> {
+        return mapOf("HOME" to home.path, "TMPDIR" to tmp.path, "PATH" to path, "SHELL" to shell,
             "ENV" to null, "BASH_ENV" to null)
     }
 

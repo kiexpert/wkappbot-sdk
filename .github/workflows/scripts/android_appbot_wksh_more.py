@@ -70,6 +70,15 @@ def detached_rows(app):
     app.row("a nohup job outlives its call", survives("nohup", 9951))
     app.row("a setsid job outlives its call", survives("setsid", 9952))
 
+    def nested():
+        a = app.exec_("bash -c 'nohup sleep 9957 >/dev/null 2>&1 & echo started'")
+        time.sleep(3)
+        alive = len(processes(app, "sleep 9957"))
+        end(app, "sleep 9957")
+        if a.get("stdout") != "started\n" or alive != 1:
+            return "%d alive: %s" % (alive, a)
+    app.row("a nohup job started in a nested shell outlives its call", nested)
+
     def time_limit():
         a = app.exec_("nohup sleep 9953 >/dev/null 2>&1 & setsid sleep 9954 >/dev/null 2>&1 & sleep 9955")
         time.sleep(1)
@@ -112,31 +121,18 @@ def runtime_rows(app):
             if waiting and all(waiting.values()):
                 break
             time.sleep(2)
-        names = ("libwkpython.so --wait", "libwknode_run.so --wait")
-        before = [processes(app, name) for name in names]
-        if not all(before):
-            return "no waiting process: %s %s" % (waiting, before)
+        # by the argument only: node renames its process
+        before = processes(app, "--wait")
+        if len(before) < 2:
+            return "no two waiting processes: %s %s" % (waiting, before)
         a = app.exec_("sleep 9961 & sleep 9962")  # ends at the time limit, with everything it started
-        after = [processes(app, name) for name in names]
+        after = processes(app, "--wait")
         if not a.get("timedOut") or before != after:
             return "waiting processes %s became %s" % (before, after)
     app.row("the waiting python3 and node survive another call's cleanup", waiting_survives)
 
 
-def diagnose(app):
-    pid = app.adb("shell", "pidof", app.PKG).decode().split()[:1]
-    if pid:
-        status = app.adb("shell", "run-as", app.PKG, "cat", "/proc/%s/status" % pid[0]).decode(errors="replace")
-        print("     DIAG app %s" % [x for x in status.splitlines() if x.startswith("Sig")])
-    a = app.exec_("sleep 9999 & p=$!; sleep 1; grep -E '^Sig(Ign|Blk)' /proc/$p/status; cat /proc/$p/stat /proc/$$/stat")
-    print("     DIAG job %r" % a.get("stdout"))
-    for line in app.adb("shell", "ps", "-A", "-o", "PID,PPID,PGID,ARGS").decode(errors="replace").splitlines():
-        if "libwk" in line or "sleep" in line:
-            print("     DIAG ps %s" % line.strip()[:160])
-
-
 def run(app):
-    diagnose(app)
     data_rows.run_rows(AppShell(app), app.row)
     detached_rows(app)
     runtime_rows(app)

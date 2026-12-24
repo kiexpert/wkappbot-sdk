@@ -10,7 +10,11 @@ class PhoneShellTest {
     private val sh = File("/bin/sh")
     private val tmp: File = Files.createTempDirectory("shell-test").toFile()
     private fun kill(pid: Int) { ProcessBuilder("kill", "-9", pid.toString()).start().waitFor() }
-    private val env = mapOf<String, String?>("LC_ALL" to "C.UTF-8")
+    private val bin = File(tmp, "bin").apply {
+        mkdirs()
+        File(this, "nohup").apply { writeText("#!/bin/sh\nWKSH_KEEP=1 exec /usr/bin/nohup \"$@\"\n"); setExecutable(true) }
+    }
+    private val env = mapOf<String, String?>("LC_ALL" to "C.UTF-8", "PATH" to bin.path + ":" + System.getenv("PATH"))
     private fun run(source: String, ms: Long = 10_000) = ShellProcess.run(listOf(sh.path, "-c", source), tmp, env, ms, ::kill)
     private fun running(args: String) = (File("/proc").list() ?: emptyArray()).count { pid ->
         runCatching { File("/proc/$pid/cmdline").readText().replace('\u0000', ' ').trim() == args }.getOrDefault(false)
@@ -115,10 +119,25 @@ class PhoneShellTest {
     }
 
     @Test fun theEnvironmentKeepsSystemBinAndSetsHomeAndTmp() {
-        val e = PhoneShell.environment(File("/h"), File("/c"), "/lib/app", "/lib/app/libwksh.so", "/system/bin:/vendor/bin")
-        assertEquals("/h", e["HOME"]); assertEquals("/c", e["TMPDIR"])
-        assertEquals("/system/bin:/vendor/bin:/lib/app", e["PATH"])
+        val path = PhoneShell.path(File("/b"), "/system/bin:/vendor/bin", "/lib/app")
+        assertEquals("/b:/system/bin:/vendor/bin:/lib/app", path)
+        assertEquals("/b:/system/bin:/x", PhoneShell.path(File("/b"), null, "/x"))
+        val e = PhoneShell.environment(File("/h"), File("/c"), path, "/lib/app/libwksh.so")
+        assertEquals("/h", e["HOME"]); assertEquals("/c", e["TMPDIR"]); assertEquals(path, e["PATH"])
         assertTrue(e.containsKey("BASH_ENV") && e["BASH_ENV"] == null)
-        assertEquals("/system/bin:/x", PhoneShell.environment(File("/h"), File("/c"), "/x", "/x/s", null)["PATH"])
+    }
+
+    @Test fun nohupPointsAtTheScriptOfTheInstalledApk() {
+        val bin = File(tmp, "shell-bin")
+        for (apk in listOf("first", "updated")) {
+            PhoneShell.linkPrograms(bin, File(tmp, apk))
+            assertEquals(File(tmp, "$apk/libwknohup.so").toPath(), Files.readSymbolicLink(File(bin, "nohup").toPath()))
+        }
+    }
+
+    /** As on Android, where every child ignores SIGHUP already: that alone keeps nothing. */
+    @Test fun aChildThatOnlyIgnoresHangupEndsWithItsCall() {
+        assertEquals("started\n", run("trap '' HUP; sleep 4720 & echo started").getString("stdout"))
+        assertEquals(0, running("sleep 4720"))
     }
 }

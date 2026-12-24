@@ -10,11 +10,12 @@ import java.util.concurrent.TimeUnit
 /**
  * One command as one process tree (no Android types, so the JVM unit tests run it): stdin closed, stdout and stderr drained and capped.
  * When the call ends, at its time limit or on its own, what it started ends with it -- except work detached on purpose: a `setsid` job (its
- * own session) or a `nohup` job (ignores SIGHUP). The tree is found by a per-call marker in the environment and by the call's own process
+ * own session) or a `nohup` job (marked by the app's `nohup`, [KEEP]: an Android app ignores SIGHUP anyway, so the signal tells nothing). The tree is found by a per-call marker in the environment and by the call's own process
  * group (`setsid`, when the system has one). [collect] is the one place a command's output is gathered, also for python3 and node.
  */
 object ShellProcess {
     const val MARKER = "WKSH_CALL"
+    const val KEEP = "WKSH_KEEP=1"
     const val CAP_BYTES = 64 * 1024
     private const val DRAIN_MS = 2000L
 
@@ -132,11 +133,6 @@ object ShellProcess {
 
     private class Seen(val pid: Int, val group: Int, val marked: Boolean, val detached: Boolean)
 
-    private fun ignoresHangup(pid: Int): Boolean = runCatching {
-        val mask = File("/proc/$pid/status").readLines().first { it.startsWith("SigIgn:") }.substringAfter(':').trim()
-        mask.takeLast(1).toInt(16) and 1 == 1
-    }.getOrDefault(false)
-
     /** Still on its way to detaching: `nohup` or `setsid` itself, seen before it has done so. */
     private fun detaching(pid: Int): Boolean = runCatching {
         File("/proc/$pid/cmdline").readText().split('\u0000').take(2).any { it.substringAfterLast('/') in setOf("nohup", "setsid") }
@@ -149,8 +145,8 @@ object ShellProcess {
             val pid = name.toIntOrNull() ?: return@mapNotNull null
             val s = stat(name) ?: return@mapNotNull null
             if (s.state == "Z") return@mapNotNull null
-            val marked = runCatching { File("/proc/$pid/environ").readText().split('\u0000').contains(wanted) }.getOrDefault(false)
-            Seen(pid, s.group, marked, (session != null && s.session != session) || ignoresHangup(pid) || detaching(pid))
+            val env = runCatching { File("/proc/$pid/environ").readText().split('\u0000') }.getOrDefault(emptyList())
+            Seen(pid, s.group, wanted in env, (session != null && s.session != session) || KEEP in env || detaching(pid))
         }
     }
 
