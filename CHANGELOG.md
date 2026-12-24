@@ -22,6 +22,19 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.107-sdk] - 2026-12-24
+
+### Fixed
+
+- The Eye no longer moves, closes or ends a console, window or program it does not own. A console that an Eye is run in stays where it is.
+- A hot swap leaves running commands alone.
+- Already in 7.14.72-sdk: the automatic screensaver and the Eye cleanup no longer close consoles, terminals or other programs' windows.
+- Built-in shell (wksh), `grep`: matches Git's `grep` on late binary data and rare characters, and `grep -m` leaves the rest of its input for the next command. A recursive search over more than 500 files is left to the installed `grep`.
+- Built-in shell, `comm`: unsorted input gives the same lines, messages and exit code as GNU `comm`, in the same order.
+- Built-in shell, standard input: commands and programs that share input or a file no longer lose data; a background job has its own variables; on Windows `<(command)` and `/dev/stdin` work with the built-in tools.
+
+---
+
 ## [7.14.0-sdk] - 2026-12-12
 
 ### Aligned with WKAppBot core v7.14: eye pipe hardening, a faster eye client, smaller core
