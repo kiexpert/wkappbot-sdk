@@ -1,0 +1,88 @@
+name: npm-eye-rows
+on:
+  push:
+    branches: ['claude/npm-eyerows-1224']
+    paths:
+      - '.github/workflows/npm-eye-rows.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  eyerows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { row: W1, old: '7.14.107', caller: elevated }
+          - { row: W1b, old: '7.14.126', caller: elevated }
+          - { row: W2, old: '7.14.107', caller: normal }
+          - { row: W4, old: 'none', caller: elevated }
+          - { row: W5, old: '7.14.126', caller: twice }
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: eye rows ${{ matrix.row }}
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: npm-candidate
+          path: ${{ runner.temp }}/cand
+          run-id: 51544342675
+          github-token: ${{ github.token }}
+      - name: The Eye across install of the candidate
+        shell: pwsh
+        env:
+          ROW: ${{ matrix.row }}
+          OLD: ${{ matrix.old }}
+          CALLER: ${{ matrix.caller }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Hide([string]$s) { $s -replace '[A-Za-z]:[\\/][^\s''"]*', 'PATH' }
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; $exe = Join-Path $dir 'wkappbot.exe'
+          $tgz = (Get-ChildItem "$env:RUNNER_TEMP\cand\*.tgz" | Select-Object -First 1).FullName
+          $core = (Get-ChildItem "$env:RUNNER_TEMP\cand\core\wkappbot-core-win32-x64-*.tgz" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          function Eyes { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'wkappbot-core.exe' -and $_.CommandLine -match '(^|["\s])eye(\s+--|\s*$)' }) }
+          function Ver { $o = & $exe --only-eye version 2>&1 | Out-String; ([regex]::Match($o, 'wkappbot v([\d.]+)')).Groups[1].Value }
+          if ($env:OLD -ne 'none') {
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:OLD)-sdk/wkappbot.exe" -OutFile $exe
+            Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:OLD)-sdk/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+            $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+            & $exe eye tick *> tick.log; for ($i = 0; $i -lt 8; $i++) { $null = Ver; Start-Sleep -Seconds 4 }
+          }
+          $before = Eyes
+          Write-Host "-- Eyes before: $($before.Count) pid $($before.ProcessId -join ',') version $(if ($before) { Ver })"
+          $cons = 1..2 | ForEach-Object { Start-Process cmd.exe -ArgumentList '/k' -PassThru }
+          $at = Get-Date
+          $files = @($tgz, $core) | Where-Object { $_ } | ForEach-Object { "`"$_`"" }
+          Set-Content inst.cmd "@echo off`r`ncall npm i -g $($files -join ' ') > `"$PWD\npm.log`" 2>&1`r`ncall wkappbot-code install > `"$PWD\inst.log`" 2>&1`r`necho rc=%errorlevel% >> `"$PWD\inst.log`""
+          if ($env:CALLER -eq 'normal') {
+            Start-Process runas.exe -ArgumentList "/trustlevel:0x20000 `"$PWD\inst.cmd`"" -WindowStyle Hidden -Wait
+            for ($i = 0; $i -lt 180 -and -not ((Test-Path inst.log) -and (Select-String -Path inst.log -Pattern '^rc=' -Quiet)); $i++) { Start-Sleep -Seconds 2 }
+          } else { cmd /c inst.cmd }
+          $log = @(Get-Content inst.log -ErrorAction SilentlyContinue)
+          Write-Host "-- install $(($log | Select-String '^rc=').Line)"
+          if ($env:CALLER -eq 'twice') {
+            Start-Sleep -Seconds 30; $before = Eyes; $at = Get-Date
+            Write-Host "-- after the first install: Eyes pid $($before.ProcessId -join ',')"
+            cmd /c inst.cmd; $log = @(Get-Content inst.log); Write-Host "-- second install $(($log | Select-String '^rc=').Line)"
+          }
+          $log | Where-Object { $_ -match 'Eye now runs|eye:|\[eye|WARN.*[Ee]ye' } | Select-Object -Last 6 | ForEach-Object { Write-Host "-- install said: $(Hide $_)" }
+          Start-Sleep -Seconds 45
+          $after = Eyes; $v = Ver; $said = @($log | Where-Object { $_ -match 'Eye now runs' }).Count
+          Write-Host "-- Eyes after: pid $($after.ProcessId -join ',') version $v; core file on disk $(((Get-Item "$dir\wkappbot-core.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion -split '\+')[0])"
+          $left = @($after | Where-Object { $_.CreationDate -lt $at })
+          if ($env:ROW -eq 'W5') {
+            Write-Host $(if ($after.Count -ge 1 -and ($after.ProcessId -join ',') -eq ($before.ProcessId -join ',')) { "ok   core already newest: no swap, the same Eye" } else { "FAIL the Eye changed on a second install" })
+            Write-Host $(if ($said -eq 0) { "ok   and no 'Eye now runs' line" } else { "FAIL said 'Eye now runs' $said times" })
+          } elseif ($env:ROW -eq 'W4') {
+            Write-Host $(if ($after.Count -eq 1) { "ok   no Eye before: the install started one ($v)" } else { "FAIL Eyes after the install: $($after.Count)" })
+          } else {
+            Write-Host $(if (-not $left -and $after.Count -ge 1) { "ok   the old Eye pid is gone, a new one runs ($v)" } else { "FAIL the old Eye is still there: $($left.ProcessId -join ',') (eyes $($after.Count))" })
+            Write-Host $(if ($said -eq 1) { "ok   one line 'Eye now runs X'" } else { "FAIL 'Eye now runs' lines: $said" })
+          }
+          Write-Host $(if (@($cons | Where-Object { -not $_.HasExited }).Count -eq 2) { "ok   both consoles alive" } else { "FAIL a console ended" })
+          Write-Host $(if (-not (Get-Process consent -ErrorAction SilentlyContinue)) { "ok   no UAC box" } else { "FAIL a UAC box is up" })
+          foreach ($c in $cons) { try { $c.Kill($true) } catch { } }
+          exit 0
