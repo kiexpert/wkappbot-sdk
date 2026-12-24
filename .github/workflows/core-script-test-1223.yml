@@ -1,0 +1,62 @@
+name: core-script-test-1223
+# Reproduces the win-x64-nopy uninstall row with the packed package of one publish run, and prints what uninstall leaves.
+on:
+  push:
+    branches: ['claude/uninstall-nopy-1223d']
+    paths: ['.github/workflows/core-script-test-1223.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            scripts/qa
+            scripts/win-python-store-stub.ps1
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Fresh HOME and npm prefix
+        run: |
+          H="$RUNNER_TEMP/home"; P="$RUNNER_TEMP/prefix"; mkdir -p "$H" "$P"
+          { echo "HOME=$H"; echo "USERPROFILE=$H"; echo "XDG_CONFIG_HOME=$H/.config"; echo "npm_config_prefix=$P"; } >> "$GITHUB_ENV"
+          echo "$P" >> "$GITHUB_PATH"; echo "$H/.local/bin" >> "$GITHUB_PATH"
+          git config --global user.email qa@example.invalid; git config --global user.name qa
+      - name: No python (as the nopy leg)
+        shell: powershell
+        run: '& scripts/win-python-store-stub.ps1'
+      - name: The user's own settings
+        run: |
+          mkdir -p "$HOME/.claude"
+          printf '%s\n' '{"permissions":{"allow":["Bash(ls)"]},"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"/usr/local/bin/my-own-linter.sh"}]}]}}' > "$HOME/.claude/settings.json"
+          cp "$HOME/.claude/settings.json" "$RUNNER_TEMP/before.json"; wc -c "$RUNNER_TEMP/before.json"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: wkappbot-code-tgz
+          path: ${{ runner.temp }}/tgz
+          run-id: 51623107064
+          github-token: ${{ github.token }}
+      - name: Install, then uninstall
+        run: |
+          set +e
+          S="$HOME/.claude/settings.json"
+          src="$(ls "$RUNNER_TEMP"/tgz/*.tgz | head -1)"; core="$(ls "$RUNNER_TEMP"/tgz/core/wkappbot-core-win32-x64-*.tgz 2>/dev/null | head -1)"
+          npm i -g "$src" $core > npm.log 2>&1; echo "STEP npm rc=$? settings=$(wc -c < "$S")"
+          wkappbot-code install > install.log 2>&1; echo "STEP install rc=$? settings=$(wc -c < "$S")"
+          grep -a -E 'settings|shell:' install.log | sed 's/^/INSTALL /' | cut -c1-260
+          cp "$S" installed.json
+          wkappbot eye tick > /dev/null 2>&1 < /dev/null & sleep 25; echo "STEP eye tick settings=$(wc -c < "$S")"
+          taskkill //F //IM wkappbot-core.exe > /dev/null 2>&1; taskkill //F //IM wkappbot-core.new.exe > /dev/null 2>&1; sleep 3
+          wkappbot-code doctor > doctor.log 2>&1; echo "STEP doctor rc=$? settings=$(wc -c < "$S")"
+          wkappbot-code uninstall > un.log 2>&1; echo "STEP uninstall rc=$? settings=$(wc -c < "$S")"
+          echo "=== uninstall output"; sed 's/^/UN /' un.log | cut -c1-300
+          echo "=== settings.json after uninstall"; sed 's/^/AFTER /' "$S"; echo
+          echo "=== diff before -> after"; node -e 'const fs=require("fs");const f=(p)=>JSON.stringify(JSON.parse(fs.readFileSync(p,"utf8")),null,1).split("\n");const a=f(process.argv[1]),b=f(process.argv[2]);console.log("BEFORE-KEYS "+Object.keys(JSON.parse(fs.readFileSync(process.argv[1],"utf8"))));console.log("AFTER-KEYS "+Object.keys(JSON.parse(fs.readFileSync(process.argv[2],"utf8"))))' "$RUNNER_TEMP/before.json" "$S"
+          exit 0
