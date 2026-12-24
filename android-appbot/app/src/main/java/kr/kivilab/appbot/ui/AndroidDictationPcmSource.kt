@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
@@ -116,8 +117,6 @@ internal class AndroidDictationPcmSource private constructor(
             device?.let { StereoCaptureContract.InputDevice(it.id, it.isSource) }
 
         private fun probeDirectRoute(record: AudioRecord): StereoCaptureContract.Probe {
-            fun format(value: AudioFormat) = StereoCaptureContract.Format(value.sampleRate,
-                value.encoding == AudioFormat.ENCODING_PCM_16BIT, value.channelCount)
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
                 return StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
             return StereoCaptureContract.inspectMetadata(
@@ -127,15 +126,30 @@ internal class AndroidDictationPcmSource private constructor(
                 record = { format(record.format) },
                 client = { format(it.clientFormat) },
                 device = { format(it.format) },
-                microphones = {
-                    record.activeMicrophones.map { mic ->
-                        StereoCaptureContract.Mic(mic.id, mic.description, mic.channelMapping.map {
-                            StereoCaptureContract.Channel(it.first, it.second == MicrophoneInfo.CHANNEL_MAPPING_DIRECT)
-                        })
-                    }
-                },
+                microphones = { microphones(record) },
             )
         }
+
+        private fun format(value: AudioFormat) = StereoCaptureContract.Format(value.sampleRate,
+            value.encoding == AudioFormat.ENCODING_PCM_16BIT, value.channelCount)
+
+        private fun microphones(record: AudioRecord) = record.activeMicrophones.map { mic ->
+            StereoCaptureContract.Mic(mic.id, mic.description, mic.channelMapping.map {
+                StereoCaptureContract.Channel(it.first, it.second == MicrophoneInfo.CHANNEL_MAPPING_DIRECT)
+            })
+        }
+
+        private fun diagnoseRouteNull(context: Context, record: AudioRecord, authorized: () -> Boolean) =
+            StereoCaptureContract.diagnoseRouteNull(
+                authorized, { record.activeRecordingConfiguration },
+                {
+                    corroborateDevice(record, it) == StereoCaptureContract.DeviceProbe.Rejected(
+                        StereoCaptureContract.Failure.ROUTED_DEVICE_NULL)
+                },
+                { context.getSystemService(AudioManager::class.java)?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) },
+                { format(record.format) }, { format(it.clientFormat) }, { format(it.format) },
+                { microphones(record) },
+            )
 
         @SuppressLint("MissingPermission")
         private fun openStarted(mask: Int, authorized: () -> Boolean): AudioRecord? {
@@ -170,6 +184,7 @@ internal class AndroidDictationPcmSource private constructor(
         /** Caller holds existing permission and microphone foreground service. */
         @SuppressLint("MissingPermission")
         fun open(context: Context, currentForegroundSession: () -> Boolean,
+            onDiagnostic: (StereoCaptureContract.StartupDiagnostic?) -> Unit = {},
             onMode: (DictationStereoTrial.Mode) -> Unit = {}): AndroidDictationPcmSource? {
             val authorized = {
                 context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
@@ -177,6 +192,7 @@ internal class AndroidDictationPcmSource private constructor(
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !authorized()) return null
             var fallback = DictationStereoTrial.Mode.FALLBACK_MONO
+            var diagnostic: StereoCaptureContract.StartupDiagnostic? = null
             val selection = StereoCaptureContract.open(
                 { openStarted(AudioFormat.CHANNEL_IN_STEREO, authorized) },
                 { candidate ->
@@ -187,6 +203,8 @@ internal class AndroidDictationPcmSource private constructor(
                         is StereoCaptureContract.Probe.Ready -> probe.route
                         is StereoCaptureContract.Probe.Rejected -> {
                             fallback = DictationStereoTrial.fallbackFor(probe.reason)
+                            if (probe.reason == StereoCaptureContract.Failure.ROUTED_DEVICE_NULL)
+                                diagnostic = diagnoseRouteNull(context, candidate, authorized)
                             null
                         }
                     }
@@ -194,6 +212,7 @@ internal class AndroidDictationPcmSource private constructor(
                 authorized) ?: return null
             val (recorder, route) = selection
             if (!authorized()) { release(recorder); return null }
+            try { onDiagnostic(diagnostic) } catch (_: RuntimeException) {}
             return AndroidDictationPcmSource(recorder, authorized, route, onMode).also {
                 it.report(if (route != null) DictationStereoTrial.Mode.TRYING else fallback)
             }

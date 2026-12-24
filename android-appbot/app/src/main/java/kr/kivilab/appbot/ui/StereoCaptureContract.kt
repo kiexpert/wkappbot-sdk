@@ -20,6 +20,58 @@ internal object StereoCaptureContract {
         data class Rejected(val reason: Failure) : Probe
     }
 
+    enum class RawSourceSupport { SUPPORTED, UNSUPPORTED, UNKNOWN }
+    enum class FormatKind { PCM16_STEREO_16K, PCM16_STEREO_48K, PCM16_STEREO_OTHER_RATE, OTHER }
+    enum class MappingKind { EMPTY, INDEPENDENT_DIRECT, NON_INDEPENDENT, UNAVAILABLE }
+    data class StartupDiagnostic(val rawSource: RawSourceSupport, val record: FormatKind,
+        val client: FormatKind, val device: FormatKind, val mapping: MappingKind)
+
+    fun rawSupport(property: String?): RawSourceSupport = when (property) {
+        "true" -> RawSourceSupport.SUPPORTED
+        "false" -> RawSourceSupport.UNSUPPORTED
+        else -> RawSourceSupport.UNKNOWN
+    }
+
+    fun formatKind(format: Format): FormatKind = when {
+        !format.pcm16 || format.channels != 2 -> FormatKind.OTHER
+        format.rate == RATE -> FormatKind.PCM16_STEREO_16K
+        format.rate == 48_000 -> FormatKind.PCM16_STEREO_48K
+        else -> FormatKind.PCM16_STEREO_OTHER_RATE
+    }
+
+    fun mappingKind(mics: List<Mic>): MappingKind = when {
+        mics.isEmpty() -> MappingKind.EMPTY
+        independentChannels(mics) -> MappingKind.INDEPENDENT_DIRECT
+        else -> MappingKind.NON_INDEPENDENT
+    }
+
+    /** Only after terminal route-null startup rejection; never changes capture admission.
+     * A single bounded metadata snapshot has no audio, microphone IDs or descriptions.
+     * If the route/configuration changes or consent expires, discard it altogether. */
+    inline fun <C : Any> diagnoseRouteNull(
+        authorized: () -> Boolean, configuration: () -> C?, routeStillNull: (C) -> Boolean,
+        property: () -> String?, record: () -> Format, client: (C) -> Format,
+        device: (C) -> Format, microphones: () -> List<Mic>,
+    ): StartupDiagnostic? {
+        return try {
+            if (!authorized()) return null
+            val config = configuration() ?: return null
+            if (!routeStillNull(config) || configuration() != config || !authorized()) return null
+            val raw = try { rawSupport(property()) } catch (_: RuntimeException) { RawSourceSupport.UNKNOWN }
+            val recordKind = formatKind(record())
+            val clientKind = formatKind(client(config))
+            val deviceKind = formatKind(device(config))
+            val mapping = try { mappingKind(microphones()) }
+                catch (_: java.io.IOException) { MappingKind.UNAVAILABLE }
+                catch (_: RuntimeException) { MappingKind.UNAVAILABLE }
+            if (!authorized() || configuration() != config || !routeStillNull(config) ||
+                configuration() != config || !authorized())
+                return null
+            StartupDiagnostic(raw, recordKind, clientKind, deviceKind, mapping)
+        } catch (_: java.io.IOException) { null }
+        catch (_: RuntimeException) { null }
+    }
+
     /** Client samples are exactly the production ASR input format. The hardware may
      * independently provide 48kHz stereo which Android resamples to the 16kHz client.
      * Device-side stereo PCM16 and DIRECT mapping still must be independently verified. */
@@ -124,12 +176,16 @@ internal object StereoCaptureContract {
         mics: List<Mic>, deviceRate: Int = RATE): DirectRoute? {
         if (rate != RATE || !pcm16 || channels != 2 || device == null ||
             device <= 0 || silenced || mics.size != 2 || (deviceRate != RATE && deviceRate != 48_000)) return null
-        if (mics.any { it.id <= 0 || it.description.isBlank() || it.mapping.size != 1 ||
-                !it.mapping.single().direct || it.mapping.single().index !in 0..1 }) return null
-        if (mics[0].id == mics[1].id || mics[0].description == mics[1].description ||
-            mics[0].mapping.single().index == mics[1].mapping.single().index) return null
+        if (!independentChannels(mics)) return null
         val ordered = mics.sortedBy { it.mapping.single().index }
         return DirectRoute(device, ordered[0].id, ordered[1].id, ordered[0].description, ordered[1].description, deviceRate)
+    }
+
+    private fun independentChannels(mics: List<Mic>): Boolean {
+        if (mics.size != 2 || mics.any { it.id <= 0 || it.description.isBlank() || it.mapping.size != 1 ||
+                !it.mapping.single().direct || it.mapping.single().index !in 0..1 }) return false
+        return mics[0].id != mics[1].id && mics[0].description != mics[1].description &&
+            mics[0].mapping.single().index != mics[1].mapping.single().index
     }
 
     /** Always negotiate at fresh authorized session startup. No separate mode
