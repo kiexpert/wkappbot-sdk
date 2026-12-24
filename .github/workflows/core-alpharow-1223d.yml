@@ -1,0 +1,49 @@
+name: core-alpharow-1223d
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1223d']
+    paths:
+      - '.github/workflows/core-alpharow-1223d.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the private core
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add head 45a9a904066eabf9d2946078eab66f182dfa6f83
+          add base 59c48f490
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Alpha guard rows, red on base then green on head
+        shell: pwsh
+        run: |
+          foreach ($n in 'head', 'base') {
+            & dotnet publish "$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=false -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -o "stage-$n" -v q -nologo *> build.log
+            if ($LASTEXITCODE) { Write-Host "BUILD $n failed"; exit 1 }
+            Write-Host "BUILD $n ok"
+          }
+          $bad = 0
+          foreach ($t in @('alpha-guard')) {
+            foreach ($n in 'base', 'head') {
+              Write-Host "== $t on $n"
+              & pwsh -NoProfile -File "head/csharp/tests/$t/run.ps1" -Stage (Resolve-Path "stage-$n").Path -DisposableRunner *> t.log
+              $c = $LASTEXITCODE
+              Get-Content t.log | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|--)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:\\[^\s"'']*', 'PATH') }
+              Write-Host "TEST $t $n exit $c"
+              if ($n -eq 'head' -and $c -ne 0) { $bad = 1 }
+              if ($n -eq 'base' -and $c -eq 0) { $bad = 1 }
+            }
+          }
+          exit $bad
