@@ -1,0 +1,185 @@
+name: eye-swap-elevations
+# Public releases only. An older Eye runs, then released wkappbot-code 1.1.24 is installed over it:
+# which Eye process serves afterwards, and on which core. Prints versions, pids and status lines, no paths.
+on:
+  push:
+    branches: ['claude/eye-nodie-1224']
+    paths:
+      - '.github/workflows/eye-swap-elevations.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ['head', '7.14.126']
+        caller: ['elevated']
+        road: ['rename']
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: eye ${{ matrix.old }}, ${{ matrix.caller }} caller, ${{ matrix.road }} road
+    steps:
+      - name: Build the new core and launcher from the head (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          HEAD_SHA: 587383a9ddebec95c7bd0e2d90bfa5cb440f4347
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git src && break; rm -rf src; sleep $((i*5)); done
+          git -C src cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git -C src fetch -q origin "$HEAD_SHA"
+          git -C src -c advice.detachedHead=false checkout -q --detach "$HEAD_SHA" || { echo "CHECKOUT failed"; exit 1; }
+          b() { dotnet publish "src/csharp/src/$1/$1.csproj" -c Release "${@:3}" -p:SkipDeployLauncher=true -p:UseSharedCompilation=false --disable-build-servers -o "$2" -v q -nologo > build.log 2>&1 || { grep -oE 'error [A-Z]+[0-9]+' build.log | sort -u | head; echo "BUILD $1 failed"; exit 1; }; }
+          b WKAppBot.CLI new -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipLauncherPublish=true
+          b WKAppBot.Launcher newl; cp newl/wkappbot.exe new/
+          WKAPPBOT_PATCH=999 b WKAppBot.CLI newer -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipLauncherPublish=true
+          cp new/wkappbot.exe newer/
+          echo "BUILD ok"
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Old Eye, npm update, hotswap
+        shell: pwsh
+        env:
+          OLD: ${{ matrix.old }}
+          CALLER: ${{ matrix.caller }}
+          ROAD: ${{ matrix.road }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type @'
+          using System; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+          public static class Pipe { [DllImport("kernel32.dll")] public static extern bool GetNamedPipeServerProcessId(SafePipeHandle h, out uint pid); }
+          '@
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'
+          $exe = Join-Path $dir 'wkappbot.exe'
+          function Hide([string]$s) { $s -replace '[A-Za-z]:[\\/][^\s''"]*', 'PATH' }
+          Add-Type @'
+          using System; using System.Text; using System.Runtime.InteropServices;
+          public static class Tok {
+            [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, int id);
+            [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr p, uint a, out IntPtr t);
+            [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr t, int c, out int v, int n, out int got);
+            [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+            public static int Open(int id) { var p = OpenProcess(0x1000, false, id); if (p == IntPtr.Zero) return -1; IntPtr t; int v = -1, g; if (OpenProcessToken(p, 8, out t)) { if (!GetTokenInformation(t, 20, out v, 4, out g)) v = -1; CloseHandle(t); } CloseHandle(p); return v < 0 ? -1 : (v != 0 ? 1 : 0); }
+            delegate bool Each(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each cb, IntPtr l);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+            public static int Consoles() { int n = 0; EnumWindows((h, l) => { if (IsWindowVisible(h)) { var s = new StringBuilder(128); GetClassNameW(h, s, 128); var c = s.ToString(); if (c == "ConsoleWindowClass" || c.StartsWith("CASCADIA")) n++; } return true; }, IntPtr.Zero); return n; }
+          }
+          '@
+          function Server {
+            $names = @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'WKAppBotCmdPipe' } | ForEach-Object { Split-Path $_ -Leaf })
+            foreach ($n in $names) {
+              try { $c = [IO.Pipes.NamedPipeClientStream]::new('.', $n, 'InOut'); $c.Connect(3000); $id = [uint32]0; $ok = [Pipe]::GetNamedPipeServerProcessId($c.SafePipeHandle, [ref]$id); $c.Dispose(); if ($ok) { return [int]$id } } catch { }
+            }
+            return 0
+          }
+          function Procs {
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'wkappbot*' } | ForEach-Object {
+              $v = if ($_.ExecutablePath -and (Test-Path $_.ExecutablePath)) { ((Get-Item $_.ExecutablePath).VersionInfo.ProductVersion -split '\+')[0] } else { '?' }
+              [pscustomobject]@{ Id = [int]$_.ProcessId; Name = $_.Name; Eye = [bool]($_.CommandLine -match '\beye\b'); File = (Split-Path $_.ExecutablePath -Leaf); Ver = $v; Start = $_.CreationDate.ToUniversalTime().ToString('HH:mm:ss') }
+            }
+          }
+          Add-Type @'
+          using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+          public static class Img {
+            [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint a, bool i, int id);
+            [DllImport("psapi.dll", CharSet = CharSet.Unicode)] static extern int GetProcessImageFileNameW(IntPtr h, StringBuilder s, int n);
+            [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+            public static string Name(int id) { var p = OpenProcess(0x1000, false, id); if (p == IntPtr.Zero) return "?"; var s = new StringBuilder(1024); GetProcessImageFileNameW(p, s, 1024); CloseHandle(p); var t = s.ToString(); return t.Substring(t.LastIndexOf('\\') + 1); }
+            delegate bool Each(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each cb, IntPtr l);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+            public static string[] Windows(int[] pids) { var set = new HashSet<int>(pids); var r = new List<string>(); EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); if (set.Contains((int)pid)) { var s = new StringBuilder(200); GetWindowTextW(h, s, 200); if (IsWindowVisible(h) || s.ToString().IndexOf("Eye", StringComparison.OrdinalIgnoreCase) >= 0) r.Add(pid + " visible=" + IsWindowVisible(h) + " title=" + s); } return true; }, IntPtr.Zero); return r.ToArray(); }
+          }
+          '@
+          function Table1 {
+            $all = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'wkappbot*' })
+            foreach ($p in $all | Sort-Object CreationDate) {
+              $cl = (Hide $p.CommandLine); if ($cl.Length -gt 140) { $cl = $cl.Substring(0, 140) }
+              Write-Host "-- p pid=$($p.ProcessId) parent=$($p.ParentProcessId) start=$($p.CreationDate.ToUniversalTime().ToString('HH:mm:ss')) image=$([Img]::Name([int]$p.ProcessId)) cmd=$cl"
+            }
+            foreach ($w in [Img]::Windows([int[]]@($all.ProcessId))) { Write-Host "-- window pid=$(Hide $w)" }
+          }
+          function Read1([string]$when) {
+            $out = & $exe --only-eye version 2>&1 | Out-String; $rc = $LASTEXITCODE
+            $s = Server
+            Write-Host "== $when (UTC $([DateTime]::UtcNow.ToString('HH:mm:ss')))"
+            Write-Host "-- --only-eye version: exit $rc"
+            ($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 6) | ForEach-Object { Write-Host "   $(Hide $_)" }
+            Write-Host "-- pipe server pid: $s; old Eye pid $($script:oldPid) alive: $([bool](Get-Process -Id $script:oldPid -ErrorAction SilentlyContinue))"
+            Write-Host "-- core file on disk: $(((Get-Item "$dir\wkappbot-core.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion -split '\+')[0])"
+            Write-Host "-- consoles alive: $(@($script:consoles | Where-Object { -not $_.HasExited }).Count) of 2; chat shell alive: $(-not $script:chat.HasExited); provider alive: $([bool](Get-Process claude -ErrorAction SilentlyContinue))"
+          }
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          if ($env:OLD -eq 'head') { Copy-Item new\wkappbot.exe, new\wkappbot-core.exe $dir } else {
+          $base = "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:OLD)-sdk"
+          Invoke-WebRequest "$base/wkappbot.exe" -OutFile $exe
+          Invoke-WebRequest "$base/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+          & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$USERPROFILE")/.local/share/wkappbot/wkappbot-core.exe.xz"'
+          }
+          if (-not (Test-Path "$dir\wkappbot-core.exe")) { Write-Host 'FAIL old core not unpacked'; exit 1 }
+          Set-Content provider.cs 'class P { static void Main() { System.Console.WriteLine("stand-in provider"); System.Threading.Thread.Sleep(900000); } }'
+          powershell.exe -NoProfile -Command "Add-Type -TypeDefinition (Get-Content provider.cs -Raw) -OutputAssembly '$dir\claude.exe' -OutputType ConsoleApplication"
+          $script:consoles = 1..2 | ForEach-Object { Start-Process cmd.exe -ArgumentList '/k' -PassThru }
+          & $exe eye tick *> tick.log
+          Start-Sleep -Seconds 10
+          $script:oldPid = Server
+          if (-not $script:oldPid) { Write-Host "FAIL no old Eye came up"; exit 1 }
+          $script:chat = Start-Process cmd.exe -ArgumentList "/d /c `"`"$exe`" chat 2> `"$PWD\chat.err`"`"" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 10
+          function Elevated([int]$id) {
+            $h = [Tok]::Open($id); if ($h -lt 0) { '?' } else { [bool]$h }
+          }
+          function Windows1 { [Tok]::Consoles() }
+          # settle: the Eye that owns the window must be the same, visible one for 20 s before anything is swapped
+          function Owner { $ids = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'wkappbot*' }).ProcessId; $w = [Img]::Windows([int[]]$ids) | Where-Object { $_ -match 'visible=True title=WK AppBot Eye' } | Select-Object -First 1; if ($w) { [int]($w -split ' ')[0] } else { 0 } }
+          $last = -1; $same = 0; for ($i = 0; $i -lt 60 -and $same -lt 4; $i++) { $null = & $exe --only-eye version 2>&1; $o = Owner; if ($o -and $o -eq $last) { $same++ } else { $same = 0; $last = $o }; Start-Sleep -Seconds 5 }
+          if ($same -lt 4) { Write-Host "FAIL start state: no Eye window settled (owner $last)" } else { Write-Host "-- settled: Eye window owner $last for 20 s" }
+          $script:oldPid = $last
+          $script:chatBefore = if ($script:chat.HasExited) { 'ended' } else { 'alive' }
+          Read1 "0 before the swap: old Eye $($env:OLD)"
+          Write-Host "-- old Eye elevated: $(Elevated $script:oldPid)"
+          function Tags([string]$line) { $x = Hide $line; $x.Substring(0, [Math]::Min(200, $x.Length)) }
+          foreach ($run in 1, 2, 3) {
+            Write-Host "== run $run (UTC $([DateTime]::UtcNow.ToString('HH:mm:ss.fff')))"
+            $owner = Owner
+            $eye = if ($owner) { Get-Process -Id $owner -ErrorAction SilentlyContinue } else { $null }
+            if ($eye) { $null = $eye.Handle }
+            $ew = (Get-CimInstance Win32_Process -Filter "ProcessId=$owner").CommandLine
+            Write-Host "-- Eye owner pid=$owner cmd=$(Hide "$ew")"
+            $start = Get-Date
+            Remove-Item long.out, long.err -ErrorAction SilentlyContinue
+            $long = Start-Process $exe -ArgumentList '--only-eye exec cmd /c "ping -n 31 127.0.0.1 >nul & echo long-done"' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\long.out" -RedirectStandardError "$PWD\long.err"
+            $null = $long.Handle
+            $died = $null
+            while (-not $long.HasExited -and ((Get-Date) - $start).TotalSeconds -lt 90) { if ($eye -and $eye.HasExited -and -not $died) { $died = $eye.ExitTime }; Start-Sleep -Milliseconds 250 }
+            $secs = [int]((Get-Date) - $start).TotalSeconds
+            $done = [bool]((Get-Content long.out -Raw -ErrorAction SilentlyContinue) -match '(?m)^long-done|OK exec-pty exited code=0')
+            Write-Host $(if ($long.HasExited -and $long.ExitCode -eq 0 -and $done) { "ok   run $run the command ran its 30 s and exited 0 ($secs s)" } else { "FAIL run $run the command: exit=$(if ($long.HasExited) { $long.ExitCode }) after $secs s, finished=$done" })
+            Get-Content long.out, long.err -ErrorAction SilentlyContinue | Where-Object { $_ -match '\[PIPE\]|\[EYE-MCP\]|Timeout|FAIL' } | Select-Object -Last 4 | ForEach-Object { Write-Host "-- caller said: $(Tags $_)" }
+            if ($eye) { if ($eye.HasExited) { Write-Host "-- the Eye pid=$owner EXITED at $($eye.ExitTime.ToUniversalTime().ToString('HH:mm:ss.fff')) code=$($eye.ExitCode) (0x$('{0:X8}' -f $eye.ExitCode))" } else { Write-Host "-- the Eye pid=$owner is still alive" } }
+            Start-Sleep -Seconds 12
+            Write-Host "-- Eye window owner now: $(Owner)"
+            $ev = @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $start } -ErrorAction SilentlyContinue | Where-Object { $_.ProviderName -match '\.NET Runtime|Application Error|Application Hang|Windows Error Reporting' })
+            Write-Host "-- application events: $($ev.Count)"
+            foreach ($e in $ev | Select-Object -First 6) {
+              $m = "$($e.Message)"
+              $type = ([regex]::Match($m, 'Exception Info:\s*([\w.]+)')).Groups[1].Value
+              $code = ([regex]::Match($m, '(?i)exception code:?\s*(0x[0-9a-f]+)')).Groups[1].Value
+              $mod = ([regex]::Match($m, '(?i)faulting module name:\s*([\w.\-]+)')).Groups[1].Value
+              $app = ([regex]::Match($m, '(?i)(faulting application name|Application):\s*([\w.\-]+)')).Groups[2].Value
+              Write-Host "-- event $($e.TimeCreated.ToUniversalTime().ToString('HH:mm:ss.fff')) $($e.ProviderName) id=$($e.Id) app=$app exception=$type code=$code module=$mod"
+            }
+            $logs = @(Get-ChildItem $dir, "$env:TEMP" -Recurse -File -Include *.log, *.txt -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 20MB -and ($_.Name -match "eye\.pid=$owner\b" -or $_.Name -match 'eye-swap|eye-exit|shutdown') })
+            foreach ($f in $logs | Select-Object -First 3) {
+              Get-Content $f.FullName -Tail 400 -ErrorAction SilentlyContinue | Where-Object { $_ -match '(?i)shutdown|shutting|evict|asked to leave|leave|exit|FATAL|Exception|unhandled|crash|kill|\[HOTSWAP\]|\[EYE' } | Select-Object -Last 15 | ForEach-Object { Write-Host "-- log $($f.Name): $(Tags $_)" }
+            }
+          }
+          foreach ($p in $script:consoles + $script:chat) { try { $p.Kill($true) } catch { } }
+          exit 0
