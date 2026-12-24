@@ -19,6 +19,20 @@ class BrowserOpenRouteTest {
         assertNull(BrowserOpenRoute.parse(listOf("cdp", "open", "https://example.com", "--unknown")))
     }
 
+    @Test fun aRefusalSaysWhyAndNeverRepeatsTheUrl() {
+        fun why(vararg rest: String, typed: Boolean = true) = BrowserOpenRoute.refusal(listOf("cdp", "open") + rest, typed)
+        assertTrue(why("https://a.test", typed = false).contains("문자열 배열"))
+        assertTrue(why().contains("URL이 없어요"))
+        assertTrue(why("https://a.test/x y").contains("공백"))
+        assertTrue(why("file:///x").contains("http, https"))
+        assertTrue(why("https://user:pw-7731@a.test/").contains("비밀번호"))
+        assertFalse(why("https://user:pw-7731@a.test/").contains("pw-7731"))
+        assertTrue(why("https://").contains("URL"))
+        assertTrue(why("https://a.test", "--unknown").contains("모르는 옵션"))
+        assertTrue(why("https://a.test", "--tab", "10").contains("0~9"))
+        assertTrue(why("https://a.test", "--tab", "10").endsWith(BrowserOpenRoute.USAGE))
+    }
+
     @Test fun autoUsesFirstFreeSlotBeforeReusingAnything() {
         val slots = listOf(BrowserTabSlots.Slot(2, 1, false, false), BrowserTabSlots.Slot(4, 2, false, false))
         assertEquals(3, BrowserTabSlots.select(0, slots))

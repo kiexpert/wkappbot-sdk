@@ -958,7 +958,8 @@ class McpServer : Service() {
             if (argv.take(2) == listOf("cdp", "open")) {
                 val route = BrowserOpenRoute.parse(argv)
                 if (route == null || raw !is JSONArray || (0 until raw.length()).any { raw.opt(it) !is String }) {
-                    return textResult("사용법: wkappbot cdp open <http(s) or data:text/html URL> [--tab 0..9 | --new-tab [0..9]] (typed argv)", true)
+                    val typed = raw is JSONArray && (0 until raw.length()).all { raw.opt(it) is String }
+                    return textResult(BrowserOpenRoute.refusal(argv, typed), true)
                 }
                 return runCatching {
                     val result = BrowserController.openCdp(applicationContext, route, controlReturn)

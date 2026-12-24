@@ -5,6 +5,31 @@ import java.net.URI
 /** AppBot's portable command, not a raw remote CDP listener. */
 internal data class BrowserOpenRoute(val url: String, val slot: Int) {
     companion object {
+        const val USAGE = "사용법: wkappbot cdp open <http(s) or data:text/html URL> [--tab 0..9 | --new-tab [0..9]] (typed argv)"
+
+        /**
+         * Why a `cdp open` was not accepted, then the usage line. The URL is never repeated: it may carry a password.
+         * [typed] is false when the command came as one string or with non-string items.
+         */
+        fun refusal(args: List<String>, typed: Boolean): String {
+            val url = args.getOrNull(2)
+            val u = url?.let { runCatching { URI(it) }.getOrNull() }
+            val why = when {
+                !typed -> "args는 문자열 배열로 보내야 해요 (한 줄 문자열은 안 받아요)"
+                url.isNullOrEmpty() -> "URL이 없어요"
+                url.length > 4096 -> "URL이 4096자를 넘어요"
+                url.any { it.isWhitespace() || it.isISOControl() } -> "URL에 공백이나 제어 문자가 있어요 (%20처럼 인코딩해 주세요)"
+                !CdpAdapter.isDataPage(url) && u?.scheme !in setOf("http", "https") ->
+                    "http, https, data:text/html 주소만 열어요"
+                !CdpAdapter.isDataPage(url) && u?.rawUserInfo != null -> "URL에 사용자 이름이나 비밀번호를 넣을 수 없어요"
+                !CdpAdapter.isDataPage(url) && u?.host == null -> "URL에 호스트 이름이 없어요"
+                args.size == 3 -> "URL을 읽을 수 없어요"
+                args[3] !in setOf("--tab", "--new-tab") -> "모르는 옵션이에요 (--tab, --new-tab만 돼요)"
+                else -> "탭 번호는 0~9 한 자리이고, 옵션 뒤에는 그것만 올 수 있어요"
+            }
+            return "cdp open 거절: $why. $USAGE"
+        }
+
         fun parse(args: List<String>): BrowserOpenRoute? {
             if (args.take(2) != listOf("cdp", "open") || args.size !in 3..5) return null
             val slot = when {
