@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
+import android.media.AudioDeviceInfo
 import android.media.MediaRecorder
 import android.media.MicrophoneInfo
 import android.os.Build
@@ -71,6 +73,11 @@ internal class AndroidDictationPcmSource private constructor(
         val active = recorder ?: return null
         val config = active.activeRecordingConfiguration ?: return null
         if (config.isClientSilenced) return null
+        // Stereo's strict inner route and the outer, independent lifecycle
+        // check must agree even if the primary device getter is unavailable.
+        // Keep the existing mono path unchanged.
+        if (direct != null)
+            return (corroborateDevice(active, config) as? StereoCaptureContract.DeviceProbe.Ready)?.id
         return active.routedDevice?.id
     }
 
@@ -92,6 +99,22 @@ internal class AndroidDictationPcmSource private constructor(
             } finally { recorder.release() }
         }
 
+        private fun corroborateDevice(record: AudioRecord, config: AudioRecordingConfiguration):
+            StereoCaptureContract.DeviceProbe =
+            StereoCaptureContract.corroborateDevice(
+                config = config,
+                recorderSession = { record.audioSessionId },
+                recording = { record.recordingState == AudioRecord.RECORDSTATE_RECORDING },
+                configSession = { it.clientAudioSessionId },
+                silenced = { it.isClientSilenced },
+                routed = { inputDevice(record.routedDevice) },
+                configured = { inputDevice(it.audioDevice) },
+                currentConfiguration = { record.activeRecordingConfiguration },
+            )
+
+        private fun inputDevice(device: AudioDeviceInfo?): StereoCaptureContract.InputDevice? =
+            device?.let { StereoCaptureContract.InputDevice(it.id, it.isSource) }
+
         private fun probeDirectRoute(record: AudioRecord): StereoCaptureContract.Probe {
             fun format(value: AudioFormat) = StereoCaptureContract.Format(value.sampleRate,
                 value.encoding == AudioFormat.ENCODING_PCM_16BIT, value.channelCount)
@@ -99,7 +122,7 @@ internal class AndroidDictationPcmSource private constructor(
                 return StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
             return StereoCaptureContract.inspectMetadata(
                 configuration = { record.activeRecordingConfiguration },
-                routedDevice = { record.routedDevice?.id },
+                routedDevice = { corroborateDevice(record, it) },
                 silenced = { it.isClientSilenced },
                 record = { format(record.format) },
                 client = { format(it.clientFormat) },
