@@ -123,6 +123,21 @@ def limits(run):
               "    except PermissionError:\n        print('refused')")
     out = run("python3", "-c", handle)
     check(out["stdout"] == "refused\n" * 4, "a path-only handle gives no way to read or write the private file", out)
+    # a name too long to work out is refused, not let through
+    padded = "./" * ((4095 - len("shared_prefs/wk-keep")) // 2) + "shared_prefs/wk-keep"
+    out = run("python3", "-c", f"import os\nos.chdir('{data}')\ntry:\n    print(open('{padded}').read())\n"
+              "except OSError as error:\n    print(type(error).__name__)")
+    check(out["stdout"] == "PermissionError\n", "python3 cannot read private data through a very long relative name", out)
+    out = run("node", "-e", f"process.chdir('{data}'); console.log(require('fs').readFileSync('{padded}', 'utf8'))")
+    check(value not in out["stdout"] and not out["ok"], "node cannot read private data through a very long relative name", out)
+    # a library of the code's own in the work folder, named in an OpenSSL configuration, must not be loaded
+    load = ("import os, shutil, sys\nshutil.copyfile(os.path.join(os.path.dirname(sys.executable), 'libwkz.so'), 'own.so')\n"
+            "open('own.cnf', 'w').write('openssl_conf = i\\n[i]\\nproviders = p\\n[p]\\nx = s\\n[s]\\nmodule = %s\\nactivate = 1\\n'\n"
+            "                           % os.path.abspath('own.so'))\n"
+            "os.environ['OPENSSL_CONF'] = os.path.abspath('own.cnf')\nimport ssl\n"
+            "try:\n    ssl.create_default_context()\nexcept ssl.SSLError:\n    pass")
+    out = run("python3", "-c", load)
+    check("loading native code from outside the app" in out["stderr"], "python3 loads no native code of its own", out)
     intact("nothing outside the work folder changed")
 
     paths = adb("shell", "pm", "path", PKG)
