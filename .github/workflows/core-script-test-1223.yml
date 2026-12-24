@@ -13,12 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'git-builtin', sha: '18dbce72da9c48074cc62f79dd02baf88d6d4912' }
-          - { test: 'wksh-git', sha: '18dbce72da9c48074cc62f79dd02baf88d6d4912' }
-          - { test: 'wksh-tools-default', sha: '18dbce72da9c48074cc62f79dd02baf88d6d4912' }
-          - { test: 'grep-builtin', sha: '718ded191fe62dc8ee58560771d9ee88934bcf6a' }
-          - { test: 'wksh-tools-default', sha: '718ded191fe62dc8ee58560771d9ee88934bcf6a' }
-          - { test: 'answer-first', sha: 'cf4d34662f801acb2df14d33ef96dec96ec81e12' }
+          - { test: 'wksh-win', sha: 'de3c8ffaafc0fdbba4065eb8a752db0e092f32af' }
+          - { test: 'wksh-kill', sha: 'de3c8ffaafc0fdbba4065eb8a752db0e092f32af' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
