@@ -122,4 +122,9 @@ approve_main() {
   echo "STATE approved $VER sha=$NEW"
 }
 
+# The script self-test job runs every changed script with no argument: there that means "test yourself".
+if [ $# -eq 0 ] && [ "${GITHUB_ACTIONS:-}" = true ]; then
+  exec sh "$(dirname "$0")/npm-approve-line-selftest.sh"
+fi
+
 approve_main "$@"
