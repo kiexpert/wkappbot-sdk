@@ -123,7 +123,20 @@ def runtime_rows(app):
     app.row("the waiting python3 and node survive another call's cleanup", waiting_survives)
 
 
+def diagnose(app):
+    pid = app.adb("shell", "pidof", app.PKG).decode().split()[:1]
+    if pid:
+        status = app.adb("shell", "run-as", app.PKG, "cat", "/proc/%s/status" % pid[0]).decode(errors="replace")
+        print("     DIAG app %s" % [x for x in status.splitlines() if x.startswith("Sig")])
+    a = app.exec_("sleep 9999 & p=$!; sleep 1; grep -E '^Sig(Ign|Blk)' /proc/$p/status; cat /proc/$p/stat /proc/$$/stat")
+    print("     DIAG job %r" % a.get("stdout"))
+    for line in app.adb("shell", "ps", "-A", "-o", "PID,PPID,PGID,ARGS").decode(errors="replace").splitlines():
+        if "libwk" in line or "sleep" in line:
+            print("     DIAG ps %s" % line.strip()[:160])
+
+
 def run(app):
+    diagnose(app)
     data_rows.run_rows(AppShell(app), app.row)
     detached_rows(app)
     runtime_rows(app)
