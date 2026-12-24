@@ -25,11 +25,19 @@ Set-Content -Path "$dir\rights.inf" -Value $inf -Encoding Unicode
 secedit /configure /db "$dir\rights.sdb" /cfg "$dir\rights.inf" /areas USER_RIGHTS | Out-Null
 Copy-Item scripts/qa/company-install.sh "$dir\company-install.sh"
 $node = Split-Path (Get-Command node).Source
+$extra = @()
+if ($env:PKG_SPEC) {   # an unpublished candidate tarball (npm-candidate-qa.yml): the new user gets a copy
+  Copy-Item $env:PKG_SPEC "$dir\pkg.tgz"; $extra += 'set PKG_SPEC=C:/wkqa/pkg.tgz'
+  if ($env:PKG_CORE) { Copy-Item $env:PKG_CORE "$dir\core.tgz"; $extra += 'set PKG_CORE=C:/wkqa/core.tgz' }
+}
+if ($env:OLD_VER) { $extra += "set OLD_VER=$env:OLD_VER" }
+$extra = $extra -join "`r`n"
 @"
 @echo off
 set LEG=limited-user
 set RELEASE_TAG=$env:RELEASE_TAG
 set QA_DIR=C:/wkqa
+$extra
 set "DEFENDER_STATE=$env:DEFENDER_STATE"
 set npm_config_prefix=%USERPROFILE%\npm
 set PATH=$node;%USERPROFILE%\npm;C:\Program Files\Git\bin;C:\Program Files\Git\cmd;%PATH%

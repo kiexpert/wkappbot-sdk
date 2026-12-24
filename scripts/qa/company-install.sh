@@ -3,6 +3,8 @@
 # Env: LEG = fresh | over-older-eye-running | slow-releases-proxy | limited-user
 #      RELEASE_TAG = the core release to install (v<X.Y.Z>-sdk)   PREV_TAG = an older release (upgrade leg)
 #      QA_DIR = scratch folder; the table is written to $QA_DIR/table.txt
+#      Optional (npm-candidate-qa.yml): PKG_SPEC = an unpublished tarball to install instead of the registry's latest,
+#      PKG_CORE = its core tarball, OLD_VER = the published version the upgrade leg starts from
 # Output is filtered so no home path or account name reaches the log.
 set -u
 # the lines the launcher or the shell adds about itself; everything else must be the same text
@@ -33,6 +35,8 @@ REPO_URL=https://github.com/kiexpert/wkappbot-sdk
 export WK_BIN_BASE="$REPO_URL/releases/download/$RELEASE_TAG"
 WANT="${RELEASE_TAG#v}"; WANT="${WANT%-sdk}"
 core="$HOME/.local/share/wkappbot"
+OLD_VER="${OLD_VER:-1.1.20}"
+NEW_LABEL=latest; [ -z "${PKG_SPEC:-}" ] || NEW_LABEL=candidate
 
 cat > "$T/clean.js" <<'JS'
 let s = require("fs").readFileSync(process.argv[2], "utf8");
@@ -40,6 +44,8 @@ s = s.replace(/\x1b\[[0-9;]*m/g, "").replace(/\r/g, "")
   .replace(/(?:[A-Za-z]:|\/[a-z])[\\/]+Users[\\/]+[^\\/\s"',;)]+/gi, "<home>")
   .replace(/(?:[A-Za-z]:|\/[a-z])[\\/]+a[\\/]+(?:_temp|[^\\/\s"']+[\\/]+[^\\/\s"']+)/gi, "<work>")
   .replace(/runneradmin/gi, "<user>")
+  // a candidate is not published yet: names of the harness's own files stay out of the public log
+  .replace(process.env.PKG_SPEC ? /(wk-harness[\\/]+|(?<![A-Za-z])tools[\\/]+)[^\s"',;)]+/g : /(?!)/g, "$1<file>")
   .replace(/gh[pousr]_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}/g, "<redacted>");
 process.stdout.write(s.split("\n").slice(0, 200).join("\n") + "\n");
 JS
@@ -88,8 +94,8 @@ fi
 
 if [ "$LEG" = over-older-eye-running ]; then
   : "${PREV_TAG:?}"
-  plain "npm i older 1.1.20" npm i -g wkappbot-code@1.1.20
-  WK_BIN_BASE="$REPO_URL/releases/download/$PREV_TAG" plain "install older 1.1.20" wkappbot-code.cmd install
+  plain "npm i older $OLD_VER" npm i -g "wkappbot-code@$OLD_VER"
+  WK_BIN_BASE="$REPO_URL/releases/download/$PREV_TAG" plain "install older $OLD_VER" wkappbot-code.cmd install
   old="$REPO_URL/releases/download/$PREV_TAG"
   curl -fsSL -o "$T/wkappbot.exe" "$old/wkappbot.exe" && curl -fsSL -o "$T/core.xz" "$old/wkappbot-core.exe.xz" && xz -dc "$T/core.xz" > "$T/wkappbot-core.exe"
   taskkill //F //IM wkappbot-core.exe > /dev/null 2>&1; sleep 2
@@ -102,7 +108,7 @@ if [ "$LEG" = over-older-eye-running ]; then
 fi
 
 echo "registry latest: $(npm view wkappbot-code version)"
-plain "npm i latest" npm i -g wkappbot-code@latest
+plain "npm i $NEW_LABEL" npm i -g "${PKG_SPEC:-wkappbot-code@latest}" ${PKG_CORE:+"$PKG_CORE"}
 plain "version" wkappbot-code.cmd --version
 plain "install --shell" wkappbot-code.cmd install --shell
 plain "doctor" wkappbot-code.cmd doctor

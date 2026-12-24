@@ -1,0 +1,195 @@
+name: npm-candidate-qa
+
+# Proof of an UNPUBLISHED wkappbot-code candidate before it is released: the company-install checks of
+# wkappbot-code-os-qa.yml with a tarball built from one ref of the target repo instead of npm latest, plus the rows of
+# scripts/qa/npm-candidate-rows.mjs on Windows, macOS and Linux. Publishes nothing. A red row is a result.
+# To test another ref: change the default in KIH_REF below and push, or (once this file is on the default branch)
+# run it by hand with the kih_ref input.
+on:
+  push:
+    branches: [claude/npm-120-qa-1223]
+  workflow_dispatch:
+    inputs:
+      kih_ref: { description: "branch, tag or full commit of the target repo", type: string, default: main }
+
+env:
+  KIH_REF: ${{ inputs.kih_ref || 'main' }}   # <- the ref under test (the 1.2.0 line: claude/release-1.2.0-1223f)
+  OLD_VER: '1.1.24'                          # the published version the upgrade rows start from
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-candidate-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      ver: ${{ steps.pack.outputs.ver }}
+      core: ${{ steps.pack.outputs.core }}
+      release_tag: ${{ steps.pack.outputs.release_tag }}
+      prev_tag: ${{ steps.pack.outputs.prev_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Find the target repo and a token that can reach it
+        env:
+          TARGET_HASH: 23ade98d428c8527
+          T1: ${{ secrets.GH_LICENSE_TOKEN }}
+          T2: ${{ secrets.WKAPPBOT_PAT }}
+          T3: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: bash .github/scripts/npm-find-target.sh
+      - name: Pack the candidate through the publish gate (scrub, mask, scan)
+        id: pack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUT: ${{ runner.temp }}/cand-out
+        run: bash .github/scripts/npm-candidate-pack.sh
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with:
+          name: npm-candidate
+          path: ${{ runner.temp }}/cand-out/
+          retention-days: 1
+
+  company-install:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [fresh, over-older-eye-running, slow-releases-proxy, limited-user]
+    runs-on: windows-latest
+    name: company install (${{ matrix.leg }})
+    timeout-minutes: 45
+    env:
+      LEG: ${{ matrix.leg }}
+      RELEASE_TAG: ${{ needs.pack.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/qa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: npm-candidate
+          path: ${{ runner.temp }}/cand
+      - name: Where the candidate is
+        shell: bash
+        run: |
+          d="$(cygpath -m "$RUNNER_TEMP")/cand"
+          echo "PKG_SPEC=$(ls "$d"/*.tgz | head -1)" >> "$GITHUB_ENV"
+          echo "PKG_CORE=$(ls "$d"/core/wkappbot-core-win32-x64-*.tgz 2>/dev/null | head -1)" >> "$GITHUB_ENV"
+      # like a company PC: real-time scanning on, nothing excluded (this throwaway runner only)
+      - name: Antivirus as on a company PC (this runner only)
+        shell: powershell
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $false
+            $p = Get-MpPreference
+            foreach ($x in @($p.ExclusionPath | Where-Object { $_ })) { Remove-MpPreference -ExclusionPath $x }
+            foreach ($x in @($p.ExclusionProcess | Where-Object { $_ })) { Remove-MpPreference -ExclusionProcess $x }
+            foreach ($x in @($p.ExclusionExtension | Where-Object { $_ })) { Remove-MpPreference -ExclusionExtension $x }
+          } catch { Write-Output "the runner refused a change: $($_.Exception.Message)" }
+          Start-Sleep 10
+          $st = Get-MpComputerStatus; $p = Get-MpPreference
+          $n = @(@($p.ExclusionPath) + @($p.ExclusionProcess) + @($p.ExclusionExtension) | Where-Object { $_ }).Count
+          $state = "real-time=$($st.RealTimeProtectionEnabled) exclusions=$n tamper=$($st.IsTamperProtected)"
+          Write-Output $state
+          "DEFENDER_STATE=$state" >> $env:GITHUB_ENV
+      - name: Install, check and install again
+        if: matrix.leg != 'limited-user'
+        shell: bash
+        env:
+          PREV_TAG: ${{ needs.pack.outputs.prev_tag }}
+        run: |
+          export QA_DIR="$(cygpath -m "$RUNNER_TEMP")/company"; mkdir -p "$QA_DIR"
+          bash scripts/qa/company-install.sh
+      - name: Install as a user that is not an administrator
+        if: matrix.leg == 'limited-user'
+        shell: powershell
+        run: '& scripts/qa/company-install-limited.ps1'
+      - name: Keep the table of this leg
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/table"
+          if [ "$LEG" = limited-user ]; then f=/c/wkqa/table.txt; else f="$(cygpath -u "$RUNNER_TEMP")/company/table.txt"; fi
+          cp "$f" "$RUNNER_TEMP/table/table.txt" 2>/dev/null || true
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        if: always()
+        with:
+          name: company-table-${{ matrix.leg }}
+          path: ${{ runner.temp }}/table/table.txt
+          if-no-files-found: ignore
+          overwrite: true
+
+  rows:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, leg: windows }
+          - { os: macos-latest, leg: macos }
+          - { os: ubuntu-latest, leg: linux }
+    runs-on: ${{ matrix.os }}
+    name: new rows (${{ matrix.leg }})
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/qa
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: npm-candidate
+          path: ${{ runner.temp }}/cand
+      - name: Default shell, shell off choice, update with an Eye, hook times, uninstall
+        shell: bash
+        env:
+          PKG_VER: ${{ needs.pack.outputs.ver }}
+          CORE_VER: ${{ needs.pack.outputs.core }}
+        run: |
+          t="$RUNNER_TEMP"; [ "$RUNNER_OS" = Windows ] && t="$(cygpath -m "$RUNNER_TEMP")"
+          case "${{ matrix.leg }}" in windows) plat=win32-x64 ;; macos) plat=darwin-arm64 ;; *) plat=linux-x64 ;; esac
+          export PKG_TGZ="$(ls "$t"/cand/*.tgz | head -1)"
+          export PKG_CORE="$(ls "$t"/cand/core/wkappbot-core-$plat-*.tgz 2>/dev/null | head -1)"
+          export QA_DIR="$t/rows"
+          node scripts/qa/npm-candidate-rows.mjs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        if: always()
+        with:
+          name: company-table-${{ matrix.leg }}
+          path: ${{ runner.temp }}/rows/table.txt
+          if-no-files-found: ignore
+          overwrite: true
+
+  table:
+    needs: [pack, company-install, rows]
+    if: ${{ always() && needs.pack.result == 'success' }}
+    runs-on: ubuntu-latest
+    name: proof table
+    timeout-minutes: 10
+    env:
+      RELEASE_TAG: ${{ needs.pack.outputs.release_tag }} candidate ${{ needs.pack.outputs.ver }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/qa
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          pattern: company-table-*
+          path: tables
+      - name: New rows, per OS
+        run: node scripts/qa/company-install-table.js tables windows macos linux
+      - name: Company-install checks (Windows)
+        if: always()
+        run: node scripts/qa/company-install-table.js tables fresh over-older-eye-running slow-releases-proxy limited-user
