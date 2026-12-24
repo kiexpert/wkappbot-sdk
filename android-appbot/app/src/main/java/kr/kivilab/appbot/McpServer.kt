@@ -169,6 +169,7 @@ class McpServer : Service() {
         }
         startForegroundCompat()
         if (!running) startServer()
+        RuntimeHost.serviceStarted(this)
         if (DeviceBridge.ownerEnabled(this)) DeviceBridge.start(this)
         return START_STICKY
     }
@@ -179,10 +180,21 @@ class McpServer : Service() {
         instance = null
         AiLifecycleHost.stopping(this, "stopped") // no-op when exit/update already notified in this process
         AiNotificationTools.mailbox.disconnectReceivers()
+        RuntimeHost.serviceStopped()
         DeviceBridge.stop() // remote reverse WebSocket is also stopped by MCP kill switch
         TunnelManager.stop() // the kill switch (Stop MCP server) also tears down the tunnel
         try { server?.close() } catch (_: Exception) {}
         super.onDestroy()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (RuntimePolicy.isMemoryPressure(level)) RuntimeHost.memoryPressure()
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        RuntimeHost.memoryPressure()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -831,7 +843,8 @@ class McpServer : Service() {
 
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
-        if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
+        if (name == "core_status") return textResult(CoreHost.status(applicationContext)
+            .put("runtimes", RuntimeHost.status(applicationContext)).toString(), false)
         // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
         if (CoreRoute.routable(name)) {
             val listed = CoreHost.toolsListJson(applicationContext)
@@ -902,6 +915,7 @@ class McpServer : Service() {
             val argv = GitHubWriteTools.argv(name, a) ?: return textResult("invalid_arguments", true)
             return callTool("wkappbot_cli", JSONObject().put("args", JSONArray(argv)), ownerGitOAuth, callerKey, controlReturn)
         }
+        var exec: ExecTool.Parsed? = null
         val coreArgs = if (name == "wkappbot_cli") {
             val raw = a.opt("args")
             val argv = argvOf(raw)
@@ -914,8 +928,15 @@ class McpServer : Service() {
             }
             val shell = shCommand(raw)
             // exec bash -c "<cmd>": the harness judges the command text itself, exactly like `sh <cmd>`
-            val execRun = ExecTool.parse(argv) as? ExecTool.Parsed.Run
-            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(argv, shell ?: execRun?.command)) != null) {
+            // python3 / node: the harness judges the code text; a script file is read here once and only that text runs
+            exec = if (shell != null) null else when (val parsed = ExecTool.parse(argv)) {
+                is ExecTool.Parsed.Script ->
+                    ExecTool.load(parsed, ExecTool.workDir(applicationContext), applicationContext.dataDir)
+                else -> parsed
+            }
+            val execRun = exec as? ExecTool.Parsed.Run
+            val judged = (exec as? ExecTool.Parsed.Code)?.let(ExecTool::guardedArgv) ?: argv
+            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }
             // Dictation diagnostics use the existing ordinary tool + harness guards.
@@ -1104,7 +1125,7 @@ class McpServer : Service() {
             when (argv.getOrNull(0)?.lowercase()) {
                 "browser" -> return BrowserTools.cli(applicationContext, argv, controlReturn).let { textResult(it, it.contains("\"ok\":false")) }
                 // exec bash -c "<cmd>" (harness-gated above) and exec <package|label>: host-run, the core answers "unsupported command" for exec
-                "exec" -> return execCli(argv)
+                "exec" -> return execCli(argv, exec)
                 "youtube" -> if (argv.getOrNull(1)?.lowercase() == "skip") {
                     val svc = AppBotA11yService.instance
                         ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
@@ -1180,13 +1201,16 @@ class McpServer : Service() {
     }
 
     /** `exec bash -c <cmd>` runs the (already harness-approved) command; `exec <package|label>` launches the app. */
-    private fun execCli(argv: List<String>): JSONObject = when (val ex = ExecTool.parse(argv)) {
+    private fun execCli(argv: List<String>, ex: ExecTool.Parsed?): JSONObject = when (ex) {
         is ExecTool.Parsed.Run -> {
             val out = ExecTool.run(this, ex.command)
             val ok = try { JSONObject(out).optBoolean("ok", false) } catch (_: Exception) { false }
             textResult(out, !ok)
         }
         is ExecTool.Parsed.Refuse -> textResult(ex.message, true)
+        is ExecTool.Parsed.Code -> ExecTool.run(this, ex).let { textResult(it.toString(), !it.optBoolean("ok")) }
+        // a script file is loaded (or refused) before the gate; one that was not never runs
+        is ExecTool.Parsed.Script -> textResult("exec: the script was not judged; nothing was run", true)
         null -> appLaunchCliResult(argv.getOrNull(1).orEmpty())
     }
 

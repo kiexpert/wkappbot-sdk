@@ -429,6 +429,29 @@ another window. Unpinned reads use the foreground KakaoTalk window, or the
 one exposed KakaoTalk window if it is unique. `pages>0` uses the existing
 accessibility scroll action only within the originally selected window.
 
+## Python and Node on the phone
+
+arm64 release builds carry Python 3.14 (python.org's Android release) and Node 24 LTS (the Termux build). No new
+Android permission. Pinned downloads and digests: `runtimes/pins.json`; licences: `runtimes/licenses/NOTICE.txt`.
+
+```
+wkappbot_cli ["exec", "python3", "-c", "print(1)"]
+wkappbot_cli ["exec", "node", "-e", "console.log(1)"]
+wkappbot_cli ["exec", "python3", "script.py"]          # read once, judged by the harness, and exactly that text runs
+wkappbot_cli ["exec", "bash", "-c", "node -e 'console.log(1)' | python3 -c 'print(input())'"]
+```
+
+The answer is the same JSON as `exec bash -c`, plus `started` (`waiting` or `fresh`) and `runtimeMs`.
+
+- Every command line passes the harness first. A script longer than 8192 bytes cannot be judged and is refused.
+- Code uses the network as `curl` can. It cannot read the app's private data. It writes and deletes only in the work
+  folder (Documents, else `files/work`) and the app's temp folder, leaves `.git` and the harness's own files alone, and starts no program (use `exec bash`
+  for shell commands). The limits are inside the binaries, not in a launcher that can be skipped.
+- This is a guard rail for code a model writes, not a sandbox: it does not defend against code built to break out.
+- While the service runs, one idle `python3` and one idle `node` wait, each used once. They are closed under memory
+  pressure or battery saver. Settings has a switch (on by default); `core_status` shows `runtimes`.
+- Not included: `npm`, `pip`, `ctypes`, `sqlite3` for Python, native add-ons; Node's locale data is English and Korean.
+
 ## LLM-shaped accessibility tools
 
 Addressing on the phone: Compose-style apps expose mostly bare `View` containers with labels on the clickable parents and almost no view ids (measured on one screen: about 30 % of nodes carry text, about 2 % carry an id), so address by label (`a11y_click "text"`) or by the `ref` that `a11y_snapshot` returns; id-based addressing rarely works.

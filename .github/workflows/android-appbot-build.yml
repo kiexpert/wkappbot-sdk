@@ -231,6 +231,16 @@ jobs:
 
       # PR-only fixture, built with the same disposable debug key as this job's debug APK.
       # Never build or upload a future version signed with the production signing key.
+      - name: Collect the runtime mirror files (packages, licences, sources, digests; nothing is published)
+        run: python3 runtimes/mirror.py "$RUNNER_TEMP/runtime-mirror" --cache "$HOME/.gradle/caches/wk-runtime-downloads"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-runtime-packages
+          path: ${{ runner.temp }}/runtime-mirror/
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Build the next debug APK for the update prompt proof
         if: github.event_name == 'pull_request'
         run: |
@@ -1076,6 +1086,42 @@ jobs:
             notif-shade-connected.png
             update-notice-fail.png
           if-no-files-found: ignore
+
+  # python3 and node on the phone (scripts/runtimes-ci.py): SDK 36, with 4 KB and 16 KB memory pages.
+  emulator-runtimes:
+    name: Emulator python3 and node (API 36, ${{ matrix.target }})
+    needs: build-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [google_apis, google_apis_ps16k]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-debug-apk
+          path: apk
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Prove the runtimes through the app's MCP server
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: ${{ matrix.target }}
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          # the default is too little for the API 36 images: Android was killing system apps right after boot
+          ram-size: 4096M
+          script: python3 android-appbot/scripts/runtimes-ci.py apk
 
   ui-screenshots:
     name: Compose UI screenshots (light/dark, 360dp)

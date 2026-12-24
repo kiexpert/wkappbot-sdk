@@ -149,6 +149,9 @@ android {
             useLegacyPackaging = true
             // Package the same dictation engine bytes that the release audit hashes.
             keepDebugSymbols += "**/libwk_dictation_whisper.so"
+            // the runtimes are shipped exactly as downloaded
+            keepDebugSymbols += listOf("**/libwknode*.so", "**/libwkpy*.so", "**/libwk{z,ca,sql,cry,ssl,iin,iuc,idt,cxx,grd}.so",
+                "**/libpython3.14.so", "**/lib*_python.so")
         }
     }
 }
@@ -196,6 +199,22 @@ val preparePublicGuard by tasks.registering(Exec::class) {
     outputs.file(packagedGuard.map { it.file("wkharness-lite.sh") })
     commandLine("python3", prepareScript, packagedGuard.get().asFile)
 }
+// Python and Node on the phone: pinned, sha256-checked downloads plus our two launchers (runtimes/prepare.py).
+// arm64 ships in every build; x86_64 only in debug builds, which is what the emulator runs.
+val runtimeSources = rootProject.projectDir.resolve("runtimes")
+val stagedRuntimes = layout.buildDirectory.dir("generated/runtimes")
+val preparePhoneRuntimes by tasks.registering(Exec::class) {
+    val sdk = android.sdkDirectory // prepare.py takes the NDK version pinned in runtimes/pins.json from here
+    inputs.dir(runtimeSources)
+    outputs.dir(stagedRuntimes)
+    commandLine("python3", runtimeSources.resolve("prepare.py").path, stagedRuntimes.get().asFile.path, sdk.path,
+        "--cache", gradle.gradleUserHomeDir.resolve("caches/wk-runtime-downloads").path)
+}
+android.sourceSets.getByName("main").jniLibs.srcDir(stagedRuntimes.map { it.dir("arm64/jniLibs") })
+android.sourceSets.getByName("main").assets.srcDir(stagedRuntimes.map { it.dir("assets") })
+android.sourceSets.getByName("debug").jniLibs.srcDir(stagedRuntimes.map { it.dir("x86_64/jniLibs") })
+tasks.named("preBuild") { dependsOn(preparePhoneRuntimes) }
+
 // Offline dictation ships in the existing direct release APK, not in a second package.
 offlineDictationDir?.let { directory ->
     val root = file(directory)

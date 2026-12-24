@@ -33,24 +33,46 @@ object ShellTool {
     }
 
     /** [prefix] is fixed host text run before [cmd] (the exec bash shim); only [cmd] is logged and was seen by the harness. */
-    fun run(ctx: Context, cmd: String, dir: java.io.File = ctx.filesDir, prefix: String = "", timeoutSec: Long = TIMEOUT_SEC): String {
+    fun run(ctx: Context, cmd: String, dir: java.io.File = ctx.filesDir, prefix: String = "", timeoutSec: Long = TIMEOUT_SEC,
+            env: Map<String, String> = emptyMap()): String {
         if (cmd.isBlank()) return JSONObject().put("ok", false).put("error", "usage: sh <command>").toString()
         Log.i("AppBotShell", "wkappbot_cli sh: $cmd")
         val process = try {
             ProcessBuilder("/system/bin/sh", "-c", prefix + cmd)
                 .directory(dir)
                 .redirectErrorStream(false)
+                .apply { environment().putAll(env) }
                 .start()
         } catch (e: Exception) {
             return JSONObject().put("ok", false).put("error", "could not start shell: ${e.message}").toString()
         }
         process.outputStream.close() // no stdin for this tool
+        return collect(process, timeoutSec).toString()
+    }
+
+    /**
+     * Process.waitFor(time, unit) looks only every 100 ms on Android, which would hide what a waiting python3 saves;
+     * this looks after 1 ms and then less often, up to every 10 ms.
+     */
+    fun waitForExit(process: Process, timeoutSec: Long): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSec)
+        var pause = 1L
+        while (process.isAlive) {
+            if (System.nanoTime() >= deadline) return false
+            Thread.sleep(pause)
+            pause = minOf(pause * 2, 10L)
+        }
+        return true
+    }
+
+    /** Waits for a started process (its stdin already closed) and gives the capped result. */
+    fun collect(process: Process, timeoutSec: Long): JSONObject {
         val stdoutHolder = arrayOf("" to false)
         val stderrHolder = arrayOf("" to false)
         val outThread = Thread { stdoutHolder[0] = readCapped(process.inputStream, CAP_BYTES) }
         val errThread = Thread { stderrHolder[0] = readCapped(process.errorStream, CAP_BYTES) }
         outThread.start(); errThread.start()
-        val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
+        val finished = waitForExit(process, timeoutSec)
         if (!finished) process.destroyForcibly()
         outThread.join(2000); errThread.join(2000)
         val (stdout, outTrunc) = stdoutHolder[0]
@@ -63,6 +85,5 @@ object ShellTool {
             .put("timedOut", timedOut)
             .put("stdout", stdout).put("stdoutTruncated", outTrunc)
             .put("stderr", stderr).put("stderrTruncated", errTrunc)
-            .toString()
     }
 }
