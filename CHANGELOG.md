@@ -22,6 +22,20 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.N-sdk] - 2026-12-24
+
+### Fixed
+
+- `a11y` commands no longer minimize or hide a large window just because it looks uniformly black, consoles included.
+- `a11y close --force` and `kill` by pattern no longer take other windows or a shell with them; `kill` says, for each name it left alone, the command that ends it.
+- A core update no longer ends a running `wkappbot chat`; the newer core applies at the next chat start.
+
+### Changed
+
+- After an update, an older Eye that still runs from another folder is asked to leave, so the new build takes over. If it cannot be asked, one line tells you to restart the PC.
+
+---
+
 ## [7.14.120-sdk] - 2026-12-24
 
 ### Fixed
