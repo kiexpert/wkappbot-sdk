@@ -34,10 +34,19 @@ import kr.kivilab.appbot.GitHubOwnerPrompt
 
 /** Keep the existing home flow and only attach the browser after choosing the SDK tab. */
 @Composable
-internal fun HomeSdkTabs(activity: ComponentActivity, guide: @Composable () -> Unit) {
+internal fun HomeSdkTabs(
+    activity: ComponentActivity,
+    onLeaveGuide: () -> Unit,
+    guide: @Composable () -> Unit,
+) {
     var selected by remember { mutableStateOf(0) } // 안내=0, SDK=-1, extra pages > 0.
     val gitRequest by GitHubOwnerPrompt.request.collectAsState()
-    LaunchedEffect(gitRequest) { if (gitRequest != null) selected = -1 }
+    LaunchedEffect(gitRequest) {
+        if (gitRequest != null) {
+            onLeaveGuide()
+            selected = -1
+        }
+    }
     val extra = BrowserController.extraTabs
     val extraIndex = extra.indexOfFirst { it.id == selected }
     val selectedIndex = when (selected) {
@@ -51,12 +60,14 @@ internal fun HomeSdkTabs(activity: ComponentActivity, guide: @Composable () -> U
             Tab(selected = selected == 0, onClick = { selected = 0 },
                 modifier = Modifier.testTag("appbot_guide_tab"), text = { Text("안내") })
             Tab(selected = selectedIndex == 1, onClick = {
+                onLeaveGuide()
                 if (selected == -1 && gitRequest == null) BrowserController.humanDone()
                 selected = -1
             }, modifier = Modifier.testTag("appbot_sdk_tab"), text = { Text(if (gitRequest == null) "1 SDK" else "GitHub 로그인") })
             extra.forEach { tab ->
                 key(tab.id) {
                     Tab(selected = selected == tab.id, onClick = {
+                        onLeaveGuide()
                         if (selected == tab.id) BrowserController.resumeExtraTab(tab.id)
                         BrowserController.selectExtraTab(tab.id)
                         selected = tab.id
