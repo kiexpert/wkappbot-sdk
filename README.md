@@ -174,6 +174,7 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 
 - The Eye no longer moves, closes or ends a console, window or program it does not own.
 - A hot swap leaves running commands alone.
+- The built-in shell's `grep`, `comm` and standard-input handling behave closer to GNU and Git Bash.
 - If you run an earlier 7.14 build, update: before 7.14.72-sdk the automatic screensaver and Eye cleanup could close consoles and other programs' windows.
 
 ### v7.14.0-sdk highlights (core v7.14 — eye pipe hardening, a faster eye client)
