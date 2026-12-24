@@ -7,66 +7,7 @@ import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCod
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
 import { parseContinuation, continuationOwner, continuationRefusal, hasContinuationMaterial, refusalId, ISOLATED_DIAGNOSTIC_META } from "./explicit-continuation.js";
 
-// A diagnostic label, not a session id/credential; an authenticated caller can
-// compare its read ACK and refusal without ever exposing the actual header.
-async function onLoadTrace(session) {
-  return /^[0-9a-f]{32}$/.test(session || "")
-    ? (await hexDigest("appbot-onload-trace-v1|" + session)).slice(0, 16) : null;
-}
-// ChatGPT may create a new transport session per call. Its documented
-// params._meta["openai/session"] is a conversation correlation hint, NOT
-// authority. Only report a per-bearer keyed diagnostic after the phone has
-// already authenticated a read receipt/refusal. Never use it in dispatch,
-// receipt attribution, authorization, or session recovery.
-async function hostedTrace(body, auth, env, request) {
-  let value;
-  try {
-    const msg = JSON.parse(body);
-    value = msg?.method === "tools/call" ? msg?.params?._meta?.["openai/session"] : undefined;
-  } catch {}
-  let conversation = value === undefined ? "absent" : "invalid";
-  if (typeof value === "string" && /^[!-~]{1,256}$/.test(value)) {
-    try {
-      const key = await crypto.subtle.importKey("raw", enc.encode(env.DEVICE_KEY),
-        { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-      const mac = await crypto.subtle.sign("HMAC", key,
-        enc.encode(JSON.stringify(["appbot-hosted-conversation-diagnostic-v1", auth, value])));
-      conversation = [...new Uint8Array(mac)].slice(0, 16).map(x => x.toString(16).padStart(2, "0")).join("");
-    } catch { conversation = "unavailable"; }
-  }
-  // This is edge telemetry only, and does not verify OpenAI's certificate
-  // chain or SAN. Ignore ordinary client-supplied certificate headers.
-  const tls = request.cf?.tlsClientAuth;
-  const cert = tls?.certPresented === "1"
-    ? (tls.certVerified === "SUCCESS" && tls.certRevoked !== "1" ? "edge-verified" : "present")
-    : "absent";
-  // The caller's protocol header is a diagnostic hint, not a negotiated
-  // version or authority. Never reflect an arbitrary supplied header value.
-  const header = request.headers.get("mcp-protocol-version");
-  const known = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25", "2026-07-28"];
-  const version = header === null ? "absent" : known.includes(header) ? header : "other";
-  return "host-conversation=" + conversation + " edge-client-cert=" + cert + " mcp-protocol=" + version;
-}
-function isOnLoadStatusProbe(body) {
-  try {
-    const msg = JSON.parse(body);
-    const args = msg?.params?.arguments?.args;
-    return msg?.method === "tools/call" && msg?.params?.name === "wkappbot_cli" &&
-      (args === "apk-update status" ||
-       (Array.isArray(args) && args.length === 2 && args[0] === "apk-update" && args[1] === "status"));
-  } catch { return false; }
-}
-
-// Diagnostic classification only: the only named tool added is the read-only
-// window list, with its existing optional arguments. No session or dispatch changes.
-function namedWindowsProbe(body) {
-  try {
-    const m = JSON.parse(body), p = m?.params, a = p?.arguments ?? {};
-    return m?.jsonrpc === "2.0" && (typeof m.id === "string" || Number.isFinite(m.id)) &&
-      m.method === "tools/call" && p?.name === "a11y_windows" && a &&
-      typeof a === "object" && !Array.isArray(a) && Object.keys(a).every(k => k === "budget" || k === "keep") ? m : null;
-  } catch { return null; }
-}
+import { onLoadTrace, hostedTrace, isOnLoadStatusProbe, namedWindowsProbe } from "./on-load-diagnostics.js";
 
 export async function bridgeRequest(request, env, url) {
   const stub = getDeviceStub(env);
