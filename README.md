@@ -170,7 +170,7 @@ and the chain grows from one life to the next.
 
 Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
 
-### v7.14.N-sdk: your windows stay yours (core v7.14)
+### v7.14.107-sdk: your windows stay yours (core v7.14)
 
 - The Eye no longer moves, closes or ends a console, window or program it does not own.
 - A hot swap leaves running commands alone.
