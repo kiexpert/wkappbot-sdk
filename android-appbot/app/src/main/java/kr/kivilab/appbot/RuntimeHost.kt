@@ -116,6 +116,7 @@ object RuntimeHost {
             "WKRT_HOME" to File(root, "python").path,
             "SSL_CERT_DIR" to certs,
             "HOME" to ExecTool.home(ctx.filesDir).path,
+            "WK_PROC" to ProcBroker.name(ctx),
         )
     }
 

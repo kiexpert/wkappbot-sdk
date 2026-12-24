@@ -123,13 +123,15 @@ object ShellProcess {
     }.getOrNull()
 
     /** Runs [argv] in [dir]; [env] entries override the inherited environment and a null value removes one. */
-    fun run(argv: List<String>, dir: File, env: Map<String, String?>, timeoutMs: Long, kill: (Int) -> Unit): JSONObject {
+    fun run(argv: List<String>, dir: File, env: Map<String, String?>, timeoutMs: Long, kill: (Int) -> Unit,
+            started: (Process) -> Unit = {}): JSONObject {
         val marker = UUID.randomUUID().toString()
         val wrapper = SETSID
         val builder = ProcessBuilder(if (wrapper != null) listOf(wrapper) + argv else argv).directory(dir)
         for ((k, v) in env) if (v == null) builder.environment().remove(k) else builder.environment()[k] = v
         builder.environment()[MARKER] = marker
         val process = builder.start()
+        started(process)
         // setsid makes the program the leader of a new session, numbered like the program; else the call stays in this app's session
         val own = stat(runCatching { File("/proc/self/stat").readText() }.getOrNull())
         val child = pidOf(process)

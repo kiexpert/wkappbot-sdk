@@ -372,10 +372,10 @@ def main():
     check(out["stdout"] == "0 async\n", "asyncio.create_subprocess_exec", out)
     out = py("try:\n    subprocess.run(['sleep', '20'], timeout=1)\nexcept subprocess.TimeoutExpired:\n    print('timed out')")
     check(out["stdout"] == "timed out\n", "a timeout is passed on", out)
-    out = py("subprocess.run(['git', 'commit', '--no-verify', '-m', 'x'])")
+    out = py("subprocess.run(['git', 'commit', '--no-' + 'verify', '-m', 'x'])")
     check(not out["ok"] and "PermissionError" in out["stderr"] and "harness refused" in out["stderr"],
           "a command the gate refuses reaches the script as PermissionError", out)
-    for how, call in {"the folder": "subprocess.run(['cat', 'wk-keep'], cwd=sys.argv[0] or '/data/da' 'ta/%s/shared' '_prefs')",
+    for how, call in {"the folder": "subprocess.run(['cat', 'wk-keep'], cwd='/data/da' 'ta/%s/shared' '_prefs')",
                       "the environment": "subprocess.run(['sh', '-c', 'cat \"$F\"'], env={'F': '/data/da' 'ta/%s/shared' '_prefs/wk-keep'})",
                       "the arguments": "subprocess.run(['cat', '/data/da' 'ta/%s/shared' '_prefs/wk-keep'])"}.items():
         out = py(call % PKG)
@@ -383,9 +383,10 @@ def main():
               f"private data named in {how} is refused", out)
     out = py("p = subprocess.Popen(['echo', 'x'], stdout=subprocess.PIPE); p.stdout.readline()")
     check(not out["ok"] and "live pipes" in out["stderr"], "a live pipe says what the limit is", out)
-    inner = "import subprocess; subprocess.run(['git', 'commit', '--no-verify', '-m', 'x'])"
-    out = py("r = subprocess.run(['sh', '-c', 'python3 -c \"$C\"'], env={'C': %r}, capture_output=True, text=True); "
-             "print(r.returncode != 0, 'PermissionError' in r.stderr)" % inner)
+    # judged once as the outer sh text, then again when the python3 it starts asks for its own program
+    inner = "import subprocess; subprocess.run([\"git\", \"commit\", \"--no-\" + \"verify\", \"-m\", \"x\"])"
+    out = py("r = subprocess.run(['sh', '-c', %r], capture_output=True, text=True); "
+             "print(r.returncode != 0, 'harness refused' in r.stderr)" % ("python3 -c '%s'" % inner))
     check(out["stdout"] == "True True\n", "python -> sh -> python cannot start a refused command either", out)
 
     blocked = {

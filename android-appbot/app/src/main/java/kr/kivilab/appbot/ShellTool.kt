@@ -44,14 +44,14 @@ object ShellTool {
 
     /** [prefix] is fixed host text run before [cmd] (the exec bash shim); only [cmd] is logged and was seen by the harness. */
     fun run(ctx: Context, cmd: String, dir: File = ctx.filesDir, prefix: String = "", timeoutSec: Long = TIMEOUT_SEC,
-            shell: PhoneShell.Choice? = null, runtimes: Map<String, String> = emptyMap()): String {
+            shell: PhoneShell.Choice? = null, runtimes: Map<String, String> = emptyMap(), started: (Process) -> Unit = {}): String {
         if (cmd.isBlank()) return JSONObject().put("ok", false).put("error", "usage: sh <command>").toString()
         Log.i("AppBotShell", "wkappbot_cli sh: $cmd")
         val path = shell?.path ?: PhoneShell.SYSTEM_PATH
         // "sh" keeps the app's own environment but for HOME and `nohup`; exec adds python3 and node ([runtimes]) under its own HOME and TMPDIR
         val env = if (shell == null) mapOf("HOME" to ExecTool.home(ctx.filesDir).path, "PATH" to path(ctx, System.getenv("PATH"))) else runtimes + environment(ctx, path, runtimes["PATH"])
         return try {
-            ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill).toString()
+            ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill, started).toString()
         } catch (e: java.io.IOException) {
             JSONObject().put("ok", false).put("error", "could not start shell: ${e.message}").toString()
         }

@@ -117,13 +117,13 @@ object ExecTool {
     fun home(files: File): File = File(files, "work/home").apply { mkdirs() }
 
     /** Runs an already harness-approved command; the answer is ShellTool's JSON plus `workDir`, `shell` and, on /system/bin/sh, `shellReason`. */
-    fun run(ctx: Context, command: String): String {
+    fun run(ctx: Context, command: String, started: (Process) -> Unit = {}): String {
         val shell = ShellTool.shell(ctx)
         val dir = workDir(ctx)
         // a failed unpack only means python3 and node are missing inside this shell
         val runtimes = runCatching { RuntimeHost.environment(ctx, dir) }.getOrDefault(emptyMap())
         val out = ShellTool.run(ctx, command, dir = dir, prefix = if (shell.isWksh) PhoneShell.shim(shell.path) else SHIM,
-            timeoutSec = TIMEOUT_SEC, shell = shell, runtimes = runtimes)
+            timeoutSec = TIMEOUT_SEC, shell = shell, runtimes = runtimes, started = started)
         return runCatching {
             val answer = JSONObject(out).put("workDir", dir.path).put("shell", shell.name)
             shell.reason?.let { answer.put("shellReason", it) }
