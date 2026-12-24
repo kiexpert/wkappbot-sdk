@@ -280,7 +280,7 @@ def main():
     adb("forward", "tcp:8765", "tcp:8765")
     TOKEN = OLD_TOKEN
     print(f"app pid at start: {adb('shell', 'pidof', PKG, check=False).strip()}")
-    adb("shell", "run-as", PKG, "touch", "files/gate-bypass")
+    adb("shell", "run-as", PKG, "sh", "-c", "'mkdir -p files && touch files/gate-bypass'")
     for attempt in range(60):  # the token exists before the server listens; a slow image takes a while
         try:
             status = json.loads(tool("core_status", {}))["runtimes"]
