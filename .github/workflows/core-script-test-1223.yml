@@ -2,7 +2,7 @@ name: core-script-test-1223
 # Runs Windows tests of the private core; prints only their rows and results.
 on:
   push:
-    branches: ['claude/core-test-1224-closeguard']
+    branches: ['claude/core-test-1224-closeguard2']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -14,7 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'a11y-close-guard', red: true }
+          - { test: 'a11y-close-guard', red: false }
           - { test: 'chat-core-keep', red: false }
     runs-on: windows-latest
     timeout-minutes: 45
