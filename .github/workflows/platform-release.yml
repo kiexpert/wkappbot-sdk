@@ -148,7 +148,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 8.0.428   # exact: the SDK picks the compiler and the runtime that go into wksh.exe
       - name: Clone core
         shell: bash
         env:
@@ -172,12 +172,18 @@ jobs:
           if (!(Test-Path launcher-publish/wkappbot.exe)) { throw 'wkappbot.exe missing after publish' }
       - name: Build wksh.exe (the bash-compatible shell; the portable core under another name, precompiled for its start time)
         shell: pwsh
-        env:
-          WKAPPBOT_PATCH: ${{ needs.resolve.outputs.patch }}
         run: |
+          # SAME SOURCE, SAME BYTES, release to release (an antivirus scanner remembers a file by its hash). So, for wksh.exe only:
+          # an exact SDK, a fixed version stamp (7.minor.0, no commit hash: it moves with every core commit) and /Brepro (the
+          # linker then writes no build time or random id). Always compiled from the current source. A runner image update can
+          # still change the bytes (its linker). The release version is the release tag's and wkappbot-core.exe's.
+          '{"sdk":{"version":"8.0.428","rollForward":"disable"}}' | Set-Content global.json
+          '<Project><ItemGroup><LinkerArg Include="/Brepro" /></ItemGroup></Project>' | Set-Content "$env:RUNNER_TEMP/brepro.targets"
           dotnet publish core/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj --configuration Release -r win-x64 --self-contained true `
-            -p:WKAppBotPatch=${{ needs.resolve.outputs.patch }} --verbosity minimal -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -o wksh-publish
+            -p:WKAppBotPatch=0 -p:EnableSourceControlManagerQueries=false "-p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/brepro.targets" `
+            --verbosity minimal -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -o wksh-publish
           if (!(Test-Path wksh-publish/wkappbot.exe)) { throw 'the portable core is missing after publish' }
+          Write-Host "wksh.exe sha256=$((Get-FileHash wksh-publish/wkappbot.exe).Hash.ToLower()) sdk=$(dotnet --version)"
       - name: Stage
         shell: pwsh
         run: |
