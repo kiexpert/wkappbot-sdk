@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [the-commit, plus-empty-commit]
+        leg: [the-commit]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
@@ -56,7 +56,7 @@ jobs:
             }
           }
           function Show([string]$dir, [string[]]$a, [int]$lines = 3) {
-            $o = & "$dir/wkappbot.exe" @a 2>&1 | Out-String
+            $o = & "$dir/wkappbot.exe" @a 2>$null | Out-String   # stdout: stderr carries launch diagnostics
             $rc = $LASTEXITCODE
             $first = ($o -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First $lines) -join ' | '
             Write-Host "CHECK [$dir] wkappbot $($a -join ' ') rc=$rc : $first"
