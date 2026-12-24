@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [main]
+        ref: [fb3392aa3b2079d796f28c63b2b2469ec449e285]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
