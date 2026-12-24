@@ -1,0 +1,145 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-88c6']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['88c63c70eab07d8c90759d48e2c308b4a56ff7c1']
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          STAGES: new
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new ${{ matrix.ref }}
+          case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+          case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the stages
+        shell: pwsh
+        env:
+          STAGES: new
+          SINGLE: true
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in ($env:STAGES -split ' ')) {
+            Publish "$n core" "src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "stage-$n" @("-p:PublishSingleFile=$env:SINGLE", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')
+            Publish "$n launcher" "src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "launcher-$n" @('-p:SkipDeployLauncher=true')
+            Copy-Item "launcher-$n/wkappbot.exe" "stage-$n" -Force
+            Write-Host "-- stage $n core version $(((Get-Item "stage-$n/wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0])"
+          }
+      - name: Eye shutdown rows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = (Resolve-Path stage-new).Path; $exe = "$dir\wkappbot.exe"; $env:WKAPPBOT_HQ_DIR = "$dir\hq"
+          function Mine { @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }) }
+          function Kind($p) { if ($p.CommandLine -match '\beye\s+guardian') { 'guardian' } elseif ($p.CommandLine -match '\sscreensaver\b') { 'screensaver' } elseif ($p.CommandLine -match '\smcp\b') { 'mcp' } elseif ($p.CommandLine -match '__warm') { 'warm' } elseif ($p.CommandLine -match '\seye(\s|"|$)') { 'eye' } else { 'other' } }
+          function List($ps) { if ($ps) { ($ps | ForEach-Object { "$(Kind $_)($($_.ProcessId))" }) -join ' ' } else { 'none' } }
+          function Pipe { @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'WKAppBotCmdPipe' }).Count }
+          function Go([string]$line, [int]$s = 60) {
+            $p = Start-Process $exe -ArgumentList $line -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\o.txt" -RedirectStandardError "$PWD\e.txt"; $null = $p.Handle
+            $clock = [Diagnostics.Stopwatch]::StartNew(); $done = $p.WaitForExit($s * 1000); if (-not $done) { try { $p.Kill($true) } catch { } }
+            [pscustomobject]@{ Done = $done; Code = $(if ($done) { $p.ExitCode } else { '' }); Secs = [Math]::Round($clock.Elapsed.TotalSeconds, 1); Text = "$(Get-Content o.txt -Raw -ErrorAction SilentlyContinue)`n$(Get-Content e.txt -Raw -ErrorAction SilentlyContinue)" }
+          }
+          function Row([string]$n, [bool]$ok, [string]$d) { Write-Host "$(if ($ok) { 'ok  ' } else { 'FAIL' }) $n  $d" }
+          function StartEye([int]$settle) {
+            $p = Start-Process "$dir\wkappbot-core.exe" -ArgumentList eye -PassThru -WindowStyle Hidden -WorkingDirectory $PWD -RedirectStandardOutput "$PWD\eye.out" -RedirectStandardError "$PWD\eye.err"
+            for ($i = 0; $i -lt 120 -and -not (Pipe); $i++) { Start-Sleep -Milliseconds 500 }
+            Start-Sleep $settle; $p
+          }
+          function StopAll { Mine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 3 }
+          function Wait90 { $p = Start-Process $exe -ArgumentList '--only-eye a11y wait "*no-such-window-nocut*" --timeout 90000' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\w.out" -RedirectStandardError "$PWD\w.err"; $null = $p.Handle; [pscustomobject]@{ P = $p; Clock = [Diagnostics.Stopwatch]::StartNew() } }
+          function WaitRow([string]$n, $w) {
+            $done = $w.P.WaitForExit(150000); $secs = [int]$w.Clock.Elapsed.TotalSeconds; $text = "$(Get-Content w.out -Raw)`n$(Get-Content w.err -Raw)"
+            Row $n ($done -and $w.P.ExitCode -eq 1 -and $secs -ge 85 -and $secs -le 110 -and $text -match 'no-such-window-nocut' -and $text -match '\[WAIT\]|timeout') "ended=$done exit=$(if ($done) { $w.P.ExitCode }) after $secs s"
+            $text -split "`n" | Where-Object { $_ -match '\[WAIT\]|pipe closed|EYE-MCP|worker' } | Select-Object -Last 2 | ForEach-Object { Write-Host "-- said: $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" }
+          }
+          StopAll; $eye = StartEye 20; $w = Wait90; Start-Sleep 70; Row 'still running at 70 s (no 60 s cut)' (-not $w.P.HasExited) "exited=$($w.P.HasExited)"; WaitRow 'plain: a 90 s a11y command ends with its own output and code' $w
+          StopAll; $eye = StartEye 20; $w = Wait90; Start-Sleep 5
+          $r = Go 'eye shutdown' 100; Write-Host "-- eye shutdown during it: exit=$($r.Code) after $($r.Secs) s"
+          WaitRow 'eye shutdown during a 90 s a11y command: it ends with its own output and code' $w
+          for ($i = 0; $i -lt 60 -and -not $eye.HasExited; $i++) { Start-Sleep -Milliseconds 500 }
+          Row 'eye shutdown: the Eye is gone after the command' $eye.HasExited "alive=$(-not $eye.HasExited)"
+          StopAll; $eye = StartEye 20; $w = Wait90; Start-Sleep 5
+          Copy-Item "$dir\wkappbot-core.exe" "$dir\next.bin"; $f = [IO.File]::Open("$dir\next.bin", 'Append'); $f.Write([byte[]]::new(64), 0, 64); $f.Close()
+          Move-Item "$dir\next.bin" "$dir\wkappbot-core.new.exe" -Force
+          $sw = [Diagnostics.Stopwatch]::StartNew(); $new = $null
+          while ($sw.Elapsed.TotalSeconds -lt 60 -and -not $new) { $new = @(Mine | Where-Object { (Kind $_) -eq 'eye' -and $_.ProcessId -ne $eye.Id }) | Select-Object -First 1; Start-Sleep -Milliseconds 500 }
+          Row 'hot swap: a new Eye takes over while it runs' ([bool]$new -and -not $w.P.HasExited) "new=$([bool]$new) after $([int]$sw.Elapsed.TotalSeconds) s"
+          WaitRow 'hot swap during a 90 s a11y command: it ends with its own output and code' $w
+          StopAll; Remove-Item "$dir\wkappbot-core.old*" -ErrorAction SilentlyContinue; $eye = StartEye 20; $w = Wait90; Start-Sleep 8
+          $workers = @(Mine | Where-Object { $_.ParentProcessId -eq $eye.Id -and (Kind $_) -eq 'mcp' })
+          $workers | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; $t0 = $w.Clock.Elapsed.TotalSeconds
+          $done = $w.P.WaitForExit(20000)
+          Row 'dead worker is noticed: the command ends at once with an error' ($workers.Count -ge 1 -and $done -and $w.P.ExitCode -ne 0) "workers ended=$($workers.Count) command ended=$done exit=$(if ($done) { $w.P.ExitCode }) $([int]($w.Clock.Elapsed.TotalSeconds - $t0)) s later"
+          $n = Go 'a11y windows "*"' 60; Row 'dead worker: the next command works' ($n.Done -and $n.Code -eq 0) "exit=$($n.Code) after $($n.Secs) s"
+          if ($n.Code -ne 0) { $n.Text -split "`n" | Where-Object { $_ -match 'error|Error|fail|FAIL|\[A11Y|\[PIPE|Usage' -and $_ -notmatch 'KNOWHOW|SKILL' } | Select-Object -First 6 | ForEach-Object { Write-Host "-- said: $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" } }
+          Add-Type -Name Nt -Namespace Q -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("ntdll.dll")] public static extern int NtResumeProcess(IntPtr h);'
+          function Named([string]$text) { @([regex]::Matches($text, '(?m)^\[PIPE\][^\r\n]*(?:exit code to|is moved to|writing its output to): *(.+?)\s*$') | ForEach-Object { $_.Groups[1].Value }) }
+          function Said([string]$text) { $text -split "`n" | Where-Object { $_ -match '^\[PIPE\]' } | ForEach-Object { Write-Host "-- said: $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" } }
+          function Read1([string]$f) { if (Test-Path $f) { Get-Content $f -Raw -ErrorAction SilentlyContinue } else { '' } }
+          StopAll; $env:WKAPPBOT_HQ_DIR = "$dir\hq60"; $eye = StartEye 20
+          Set-Content long60.cmd "@echo off`r`nping -n 91 127.0.0.1 >nul`r`necho late-output-60`r`necho done>`"$PWD\mark60.txt`""
+          $r = Go "--only-eye exec cmd /c $PWD\long60.cmd --timeout 60" 120
+          $f = @(Named $r.Text); $there = @($f | Where-Object { Test-Path $_ })
+          Row 'exec: gives up at 60 s, exit 2, names one result file that is not there yet' ($r.Done -and $r.Secs -ge 58 -and $r.Secs -le 75 -and $r.Code -eq 2 -and $f.Count -eq 1 -and $there.Count -eq 0) "after $($r.Secs) s exit=$($r.Code); named $($f.Count); there already $($there.Count)"
+          Said $r.Text
+          for ($i = 0; $i -lt 60 -and -not (Test-Path mark60.txt); $i++) { Start-Sleep 1 }
+          Start-Sleep 5; $body = if ($f.Count) { Read1 $f[0] } else { '' }
+          Row 'exec: after the command ends the named file is there with its output' ((Test-Path mark60.txt) -and $body -match 'late-output-60') "ended=$(Test-Path mark60.txt) file=$([bool]$body) has-late-line=$($body -match 'late-output-60') header-has-exit-code=$($body -match 'exit code 0')"
+          foreach ($case in @(@{ n = 'a11y --timeout 20'; line = '--only-eye a11y windows "*" --timeout 20'; min = 18; max = 35; code = 2; hq = 'hqa' }, @{ n = 'a11y default limit'; line = '--only-eye a11y windows "*"'; min = 118; max = 135; code = 124; hq = 'hqb' })) {
+            StopAll; $env:WKAPPBOT_HQ_DIR = "$dir\$($case.hq)"; $eye = StartEye 25
+            $wk = @(Mine | Where-Object { (Kind $_) -eq 'mcp' })
+            $procs = @($wk | ForEach-Object { Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue })
+            $procs | ForEach-Object { [void][Q.Nt]::NtSuspendProcess($_.Handle) }
+            $r = Go $case.line ($case.max + 30)
+            $f = @(Named $r.Text); $there = @($f | Where-Object { Test-Path $_ })
+            $procs | ForEach-Object { [void][Q.Nt]::NtResumeProcess($_.Handle) }
+            Row "$($case.n), worker held: gives up, exit $($case.code), names one file that is not there yet" ($procs.Count -ge 1 -and $r.Done -and $r.Secs -ge $case.min -and $r.Secs -le $case.max -and $r.Code -eq $case.code -and $f.Count -eq 1 -and $there.Count -eq 0) "workers held $($procs.Count); after $($r.Secs) s exit=$($r.Code); named $($f.Count); there already $($there.Count)"
+            Said $r.Text
+            for ($i = 0; $i -lt 40 -and $f.Count -and -not (Test-Path $f[0]); $i++) { Start-Sleep 1 }
+            Start-Sleep 1; $body = if ($f.Count) { Read1 $f[0] } else { '' }
+            $lines = @($body -split "`n" | Where-Object { $_.Trim() }).Count
+            Row "$($case.n): after the worker goes on the named file is there with the result" ($lines -ge 2) "file=$([bool]$body) lines=$lines header-has-exit-code=$($body -match 'exit code \d')"
+          }
+          StopAll; $env:WKAPPBOT_HQ_DIR = "$dir\hqlog"; $eye = StartEye 20
+          $lf = "$($PWD.Path -replace '\\', '/')/late.log"; Set-Content late.log 'start'
+          $r = Go "--only-eye logcat LATE $lf -f --timeout 60 --timeout=110" 130
+          $note = @($r.Text -split "`n" | Where-Object { $_ -match '^\[PIPE\]' })
+          $files = @([regex]::Matches($r.Text, '(?m)^\[PIPE\][^\r\n]*(?:is moved to|writing its output to): *(.+?)\s*$') | ForEach-Object { $_.Groups[1].Value })
+          Row 'in-Eye command: the launcher gives up at 60 s and names the log files' ($r.Done -and $r.Secs -ge 58 -and $r.Secs -le 75 -and $files.Count -eq 2) "returned after $($r.Secs) s exit=$($r.Code); log files named: $($files.Count)"
+          $note | ForEach-Object { Write-Host "-- said: $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" }
+          Start-Sleep 5; Add-Content late.log 'LATE-after-the-launcher-left'
+          Start-Sleep 8
+          $early = @($files | Where-Object { Test-Path $_ } | Where-Object { (Get-Content $_ -Raw -ErrorAction SilentlyContinue) -match 'LATE-after' })
+          Start-Sleep 50
+          $final = @($files | Where-Object { Test-Path $_ } | Where-Object { (Get-Content $_ -Raw -ErrorAction SilentlyContinue) -match 'LATE-after' })
+          Row 'in-Eye command: a line printed after the launcher left is in the live log' ($early.Count -ge 1) "named files holding it while it runs: $($early.Count)"
+          Row 'in-Eye command: after it ends the line is in the final log' ($final.Count -ge 1 -and $files.Count -eq 2 -and (Test-Path $files[1])) "named files holding it: $($final.Count); final file exists: $($files.Count -eq 2 -and (Test-Path $files[1]))"
+          StopAll
+          exit 0
