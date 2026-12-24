@@ -1,0 +1,90 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-88c6w']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['88c63c70eab07d8c90759d48e2c308b4a56ff7c1']
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          STAGES: new
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new ${{ matrix.ref }}
+          case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+          case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the stages
+        shell: pwsh
+        env:
+          STAGES: new
+          SINGLE: true
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in ($env:STAGES -split ' ')) {
+            Publish "$n core" "src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "stage-$n" @("-p:PublishSingleFile=$env:SINGLE", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')
+            Publish "$n launcher" "src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "launcher-$n" @('-p:SkipDeployLauncher=true')
+            Copy-Item "launcher-$n/wkappbot.exe" "stage-$n" -Force
+            Write-Host "-- stage $n core version $(((Get-Item "stage-$n/wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0])"
+          }
+      - name: Eye shutdown rows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = (Resolve-Path stage-new).Path; $exe = "$dir\wkappbot.exe"; $env:WKAPPBOT_HQ_DIR = "$dir\hq"
+          function Mine { @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }) }
+          function Kind($p) { if ($p.CommandLine -match '\beye\s+guardian') { 'guardian' } elseif ($p.CommandLine -match '\sscreensaver\b') { 'screensaver' } elseif ($p.CommandLine -match '\smcp\b') { 'mcp' } elseif ($p.CommandLine -match '__warm') { 'warm' } elseif ($p.CommandLine -match '\seye(\s|"|$)') { 'eye' } else { 'other' } }
+          function List($ps) { if ($ps) { ($ps | ForEach-Object { "$(Kind $_)($($_.ProcessId))" }) -join ' ' } else { 'none' } }
+          function Pipe { @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'WKAppBotCmdPipe' }).Count }
+          function Go([string]$line, [int]$s = 60) {
+            $p = Start-Process $exe -ArgumentList $line -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\o.txt" -RedirectStandardError "$PWD\e.txt"; $null = $p.Handle
+            $clock = [Diagnostics.Stopwatch]::StartNew(); $done = $p.WaitForExit($s * 1000); if (-not $done) { try { $p.Kill($true) } catch { } }
+            [pscustomobject]@{ Done = $done; Code = $(if ($done) { $p.ExitCode } else { '' }); Secs = [Math]::Round($clock.Elapsed.TotalSeconds, 1); Text = "$(Get-Content o.txt -Raw -ErrorAction SilentlyContinue)`n$(Get-Content e.txt -Raw -ErrorAction SilentlyContinue)" }
+          }
+          function Row([string]$n, [bool]$ok, [string]$d) { Write-Host "$(if ($ok) { 'ok  ' } else { 'FAIL' }) $n  $d" }
+          function StartEye([int]$settle) {
+            $p = Start-Process "$dir\wkappbot-core.exe" -ArgumentList eye -PassThru -WindowStyle Hidden -WorkingDirectory $PWD -RedirectStandardOutput "$PWD\eye.out" -RedirectStandardError "$PWD\eye.err"
+            for ($i = 0; $i -lt 120 -and -not (Pipe); $i++) { Start-Sleep -Milliseconds 500 }
+            Start-Sleep $settle; $p
+          }
+          function StopAll { Mine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 3 }
+          function Wait90 { $p = Start-Process $exe -ArgumentList '--only-eye a11y wait "*no-such-window-nocut*" --timeout 90000' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\w.out" -RedirectStandardError "$PWD\w.err"; $null = $p.Handle; [pscustomobject]@{ P = $p; Clock = [Diagnostics.Stopwatch]::StartNew() } }
+          function WaitRow([string]$n, $w) {
+            $done = $w.P.WaitForExit(150000); $secs = [int]$w.Clock.Elapsed.TotalSeconds; $text = "$(Get-Content w.out -Raw)`n$(Get-Content w.err -Raw)"
+            Row $n ($done -and $w.P.ExitCode -eq 1 -and $secs -ge 85 -and $secs -le 110 -and $text -match 'no-such-window-nocut' -and $text -match '\[WAIT\]|timeout') "ended=$done exit=$(if ($done) { $w.P.ExitCode }) after $secs s"
+            $text -split "`n" | Where-Object { $_ -match '\[WAIT\]|pipe closed|EYE-MCP|worker' } | Select-Object -Last 2 | ForEach-Object { Write-Host "-- said: $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" }
+          }
+          StopAll; $env:WKAPPBOT_HQ_DIR = "$dir\hqc"; $eye = StartEye 30
+          foreach ($line in '--only-eye a11y windows "*"', '--only-eye a11y windows "*"', '--only-eye a11y windows *', '--only-eye a11y windows "*" --timeout 20000', 'a11y windows "*"', '--only-eye windows') {
+            $r = Go $line 60
+            $all = @($r.Text -split "`n" | Where-Object { $_.Trim() })
+            Write-Host "-- said: CONTROL <$line> exit=$($r.Code) secs=$($r.Secs) lines=$($all.Count) worker=$(@(Mine | Where-Object { (Kind $_) -eq 'mcp' }).Count)"
+            $all | Where-Object { $_ -match '^\s*(\[(A11Y|PIPE|EYE|CMD|FALLBACK|ERR)|Error|error|Usage)|requires|not found|no window|unknown' -and $_ -notmatch 'KNOWHOW|skill|unclassified' } | Select-Object -First 4 | ForEach-Object { Write-Host "-- said:   $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" }
+          }
+          StopAll
+          exit 0
