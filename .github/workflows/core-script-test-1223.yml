@@ -1,0 +1,54 @@
+name: core-script-test-1223
+# Runs one Windows test script of the private core at given commits; prints only its case lines.
+on:
+  push:
+    branches: ['claude/core-test-1224-grep']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: 'grep-builtin', sha: 'e0fdc3eab7f86ebd9c99245030f1a85eb2c99cd0' }
+          - { test: 'wksh-tools', sha: 'e0fdc3eab7f86ebd9c99245030f1a85eb2c99cd0' }
+          - { test: 'wksh-win', sha: 'e0fdc3eab7f86ebd9c99245030f1a85eb2c99cd0' }
+          - { test: 'wksh-files', sha: 'e0fdc3eab7f86ebd9c99245030f1a85eb2c99cd0' }
+          - { test: 'wksh-stdin', sha: 'e0fdc3eab7f86ebd9c99245030f1a85eb2c99cd0' }
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CLONE_REF: ${{ matrix.sha }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git init -q head && cd head
+          git remote add origin https://github.com/kiexpert/WKAppBot.git
+          git fetch -q --depth 1 origin "$CLONE_REF" || { echo "CLONE head: fetch failed"; exit 1; }
+          git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+          git fetch -q --depth 1 origin +refs/heads/main:refs/remotes/origin/main 8fc3a7a65e1a85efe5e1d517b9f1f6e34bd1a86c fbc20a46b2f5ee2be9a9e1d0a6dc595417c6ef42 || echo "CLONE base refs missing"
+          echo "CLONE head: $(git rev-parse --short=12 HEAD)"
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Test
+        shell: pwsh
+        env:
+          T: ${{ matrix.test }}
+        run: |
+          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" }) *> t.log
+          $rc = $LASTEXITCODE
+          $lines = @(Get-Content t.log -Encoding utf8)
+          $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          $lines | Select-String -Pattern '([\w.]+\.(?:cs|csproj))\((\d+),\d+\): error (\w+)' | ForEach-Object { $g = $_.Matches[0].Groups; "BUILD ERROR $($g[3].Value) $($g[1].Value):$($g[2].Value)" } | Sort-Object -Unique | Select-Object -First 20 | ForEach-Object { Write-Host $_ }
+          $lines | Select-String -Pattern '(\w+\.ps1):(\d+)' | ForEach-Object { "-- thrown at $($_.Matches[0].Value)" } | Select-Object -Unique -First 5 | ForEach-Object { Write-Host $_ }
+          $lines | Select-Object -Last 12 | Where-Object { $_ -match '^\s*(\d+ )?\| ' -or $_ -match 'Exception|cannot|failed' } | ForEach-Object { Write-Host "-- end: $(($_ -replace '[A-Za-z]:\\[^\s''"]*\\', '').Substring(0, [Math]::Min(200, ($_ -replace '[A-Za-z]:\\[^\s''"]*\\', '').Length)))" }
+          Write-Host "TEST $env:T exit $rc"
+          exit $rc
