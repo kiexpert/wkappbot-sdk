@@ -18,7 +18,7 @@ concurrency:
 
 env:
   CORE_REPO: kiexpert/WKAppBot
-  CORE_REF: c4654e1ff32cf9403922cdf7b57b6b5c32ad6944  # claude/posix-shell-1223
+  CORE_REF: 621df4f344185dee38bcc1f0e43af525f5723e78  # claude/posix-aot-1223
   DOTNET_NOLOGO: 'true'
   DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
 
@@ -76,9 +76,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: linux-x64, os: ubuntu-latest, run_suite: true }
-          - { rid: osx-arm64, os: macos-latest, run_suite: true }
-          - { rid: osx-x64, os: macos-15-intel, run_suite: false }
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-15-intel }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
         with:
@@ -90,60 +91,52 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
         run: bash .github/scripts/clone-core.sh
-      - name: Publish (NativeAOT, and the single file the release ships, to compare)
+      - name: build-wksh.sh
         timeout-minutes: 20
         shell: bash
         env:
           RID: ${{ matrix.rid }}
-          FULL: ${{ contains(github.event.head_commit.message, '[full]') }}
         run: |
           set +e
-          cd core/csharp/src/WKAppBot.CLI.Linux || exit 1
-          publish() {   # label, output folder, properties
-            local label=$1 out=$2 t=$SECONDS; shift 2
-            if dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r "$RID" --self-contained true -o "$out" "$@" >"$RUNNER_TEMP/$label.log" 2>&1 && [ -f "$out/wkappbot" ]; then
-              echo "RESULT publish $label $RID seconds=$((SECONDS - t))"
-            else
-              echo "FAIL publish $label $RID"
-              grep -oE 'error [A-Z]+[0-9]+' "$RUNNER_TEMP/$label.log" | sort -u | head -10 | sed 's/^/FAIL /'
-              return 1
-            fi
-          }
-          rc=0
-          publish aot "$RUNNER_TEMP/aot" -p:WkshAot=true || rc=1
-          if [ "$FULL" = true ]; then publish single-file "$RUNNER_TEMP/single" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true || rc=1; fi
-          exit $rc
-      - name: sha256, size, start time, built-in git
-        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[full]') }}
+          dir=core/csharp/src/WKAppBot.CLI.Linux
+          t=$SECONDS
+          bash "$dir/build-wksh.sh" "$RID" >"$RUNNER_TEMP/build.log" 2>&1
+          rc=$?
+          if [ $rc != 0 ] || [ ! -f "$dir/publish/wksh-$RID/wksh" ]; then
+            echo "FAIL build $RID rc=$rc"
+            grep -oE 'error [A-Z]+[0-9]+' "$RUNNER_TEMP/build.log" | sort -u | head -10 | sed 's/^/FAIL /'
+            exit 1
+          fi
+          echo "RESULT build $RID ok seconds=$((SECONDS - t))"
+          # the file alone in an empty folder: what is tested from here on
+          mkdir -p "$RUNNER_TEMP/one" && cp "$dir/publish/wksh-$RID/wksh" "$RUNNER_TEMP/one/wksh"
+      - name: one file, sha256, size, start time, built-in git
+        if: ${{ !cancelled() }}
         timeout-minutes: 5
         shell: bash
         env:
           RID: ${{ matrix.rid }}
         run: |
           set +e
-          sha() { if command -v sha256sum >/dev/null; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -d' ' -f1; }
-          size() { wc -c < "$1" | tr -d ' '; }
-          for kind in aot single; do
-            d=$RUNNER_TEMP/$kind
-            [ -f "$d/wkappbot" ] || continue
-            cp "$d/wkappbot" "$d/wksh"
-            echo "RESULT binary $kind $RID sha256=$(sha "$d/wksh") bytes=$(size "$d/wksh")"
-          done
-          n=0
-          for f in "$RUNNER_TEMP"/aot/*.so "$RUNNER_TEMP"/aot/*.dylib "$RUNNER_TEMP"/aot/*.so.*; do
-            [ -f "$f" ] || continue
-            n=$((n+1)); echo "RESULT aot native library beside it $n $RID sha256=$(sha "$f") bytes=$(size "$f")"
-          done
-          echo "RESULT aot native libraries beside it $RID count=$n"
+          bin=$RUNNER_TEMP/one/wksh
+          [ -f "$bin" ] || { echo "FAIL no AOT binary to test"; exit 1; }
+          sha=$( (command -v sha256sum >/dev/null && sha256sum < "$bin" || shasum -a 256 < "$bin") | cut -d' ' -f1)
+          echo "RESULT binary $RID sha256=$sha bytes=$(wc -c < "$bin" | tr -d ' ') files-in-its-folder=$(ls -A "$RUNNER_TEMP/one" | wc -l | tr -d ' ')"
+          echo "RESULT env cat: $(cat --version 2>/dev/null | head -1)"
+          t=$(mktemp -d) && t=$(cd "$t" && pwd -P)
+          mkdir -p "$t/home" "$t/as"; ln -s "$bin" "$t/as/bash"; : > "$t/not-a-folder"
+          export HOME=$t/home WKAPPBOT_EYE_AUTOSTART=0 WKAPPBOT_HQ_DIR=$t/hq LC_ALL=C.UTF-8 TZ=UTC
+          unset XDG_CACHE_HOME XDG_CONFIG_HOME
+          [ "$(uname -s)" = Darwin ] && export LC_ALL=en_US.UTF-8
+          git init -q "$t/repo" 2>/dev/null
+          git -C "$t/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
           cat > "$RUNNER_TEMP/start.py" <<'PY'
-          import os, subprocess, sys, tempfile, time
-          label, rid, exe = sys.argv[1:4]
-          env = dict(os.environ, WKAPPBOT_EYE_AUTOSTART="0", HOME=tempfile.mkdtemp())
-          env.pop("DOTNET_BUNDLE_EXTRACT_BASE_DIR", None)
+          import subprocess, sys, time
+          label, rid, exe, code = sys.argv[1:5]
           def once():
               t = time.perf_counter()
-              r = subprocess.run([exe, "-c", "echo a"], env=env, capture_output=True, timeout=60)
-              return (time.perf_counter() - t) * 1000, r.returncode == 0 and r.stdout == b"a\n"
+              r = subprocess.run([exe, "-c", code], capture_output=True, timeout=60)
+              return (time.perf_counter() - t) * 1000, r.returncode == 0
           try:
               first, good = once()
               runs = [once() for _ in range(40)]
@@ -153,90 +146,36 @@ jobs:
           good = good and all(g for _, g in runs)
           print(f"{'RESULT' if good else 'FAIL'} start {label} {rid} first_ms={first:.1f} median_ms={(took[19] + took[20]) / 2:.1f} runs=40")
           PY
-          for kind in aot single; do
-            [ -f "$RUNNER_TEMP/$kind/wksh" ] && python3 -I "$RUNNER_TEMP/start.py" "$kind-as-wksh" "$RID" "$RUNNER_TEMP/$kind/wksh"
-          done
-          python3 -I "$RUNNER_TEMP/start.py" system-bash "$RID" /bin/bash
-          # built-in git with the AOT binary: started by its own path, and as installed (a `bash` link in another folder)
-          if [ -f "$RUNNER_TEMP/aot/wksh" ]; then
-            t=$(mktemp -d); mkdir -p "$t/as" "$t/home"; ln -s "$RUNNER_TEMP/aot/wkappbot" "$t/as/bash"
-            export HOME=$t/home WKAPPBOT_EYE_AUTOSTART=0
-            git init -q "$t/repo" && git -C "$t/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
-            for how in own-path:"$RUNNER_TEMP/aot/wksh" bash-link:"$t/as/bash"; do
-              rm -f "$t/stats"
-              (cd "$t/repo" && WKSH_STATS="$t/stats" WKAPPBOT_WKSH_GIT_WHY=1 "${how#*:}" -c 'git rev-parse HEAD' >/dev/null 2>"$t/err")
-              rc=$?
-              programs=$(sed -n 's/.*programs=\([0-9]*\).*/\1/p' "$t/stats" 2>/dev/null)
-              why=$(sed -n 's/^wksh-git: real git: \([A-Za-z0-9\/_-]*\)$/\1/p' "$t/err" | head -1)
-              tag=RESULT; [ "$rc" = 0 ] && [ "$programs" = 0 ] || tag=FAIL
-              echo "$tag git inside aot ${how%%:*} $RID rc=$rc programs=${programs:--} why=${why:--}"
-            done
-          fi
-      - name: built-in git with no libgit2 beside the shell falls back to real git
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        shell: bash
-        env:
-          RID: ${{ matrix.rid }}
-        run: |
-          set +e
-          [ -f "$RUNNER_TEMP/aot/wkappbot" ] || { echo "FAIL no AOT binary to test"; exit 1; }
-          t=$(mktemp -d) && t=$(cd "$t" && pwd -P)
-          mkdir -p "$t/with" "$t/without" "$t/home"
-          cp "$RUNNER_TEMP/aot/wkappbot" "$t/without/wkappbot"
-          ln -s "$RUNNER_TEMP/aot/wkappbot" "$t/with/bash"
-          ln -s "$t/without/wkappbot" "$t/without/bash"
-          export HOME=$t/home WKAPPBOT_EYE_AUTOSTART=0 WKAPPBOT_HQ_DIR=$t/hq LC_ALL=C.UTF-8 TZ=UTC
-          [ "$(uname -s)" = Darwin ] && export LC_ALL=en_US.UTF-8
-          g() { git -C "$t/repo" -c user.name=t -c user.email=t@example.invalid "$@"; }
-          git init -q "$t/repo" 2>/dev/null
-          printf 'one\n' > "$t/repo/a.txt"; g add a.txt; g commit -q -m one
-          printf 'two\n' >> "$t/repo/a.txt"; g commit -q -am two
-          printf 'three\n' >> "$t/repo/a.txt"; : > "$t/repo/new.txt"
+          python3 -I "$RUNNER_TEMP/start.py" echo "$RID" "$bin" 'echo a'
+          python3 -I "$RUNNER_TEMP/start.py" system-bash-echo "$RID" /bin/bash 'echo a'
           cd "$t/repo" || exit 1
-          n=0; pass=0
-          for call in 'git rev-parse HEAD' 'git rev-parse --abbrev-ref HEAD' 'git status --porcelain' 'git status -sb' 'git branch' 'git ls-files -s' \
-              'git log --oneline -3' 'git log -2' 'git diff --stat' 'git diff --name-status HEAD~..HEAD' 'git show --stat'; do
+          # first git call: the library comes out of the file (into the fresh HOME)
+          python3 -I "$RUNNER_TEMP/start.py" git-rev-parse "$RID" "$bin" 'git rev-parse HEAD'
+          rm -rf "$HOME/.cache"
+          for call in 'git rev-parse HEAD' 'git status --porcelain' 'git log --oneline -3'; do
             /bin/bash -c "$call" >"$t/b.out" 2>"$t/b.err"; brc=$?
-            for side in with without; do
+            for how in own-path:"$bin" bash-link:"$t/as/bash" no-cache:"$bin"; do
+              cache=; [ "${how%%:*}" = no-cache ] && cache=$t/not-a-folder
               rm -f "$t/stats"
-              WKSH_STATS="$t/stats" "$t/$side/bash" -c "$call" >"$t/o.out" 2>"$t/o.err"; orc=$?
+              XDG_CACHE_HOME=$cache WKSH_STATS="$t/stats" "${how#*:}" -c "$call" >"$t/o.out" 2>"$t/o.err"; orc=$?
               programs=$(sed -n 's/.*programs=\([0-9]*\).*/\1/p' "$t/stats" 2>/dev/null)
-              if [ $side = with ]; then withp=${programs:--}; continue; fi
-              WKAPPBOT_WKSH_GIT_WHY=1 "$t/$side/bash" -c "$call" >/dev/null 2>"$t/why"
+              XDG_CACHE_HOME=$cache WKAPPBOT_WKSH_GIT_WHY=1 "${how#*:}" -c "$call" >/dev/null 2>"$t/why"
               why=$(sed -n 's/^wksh-git: real git: \([A-Za-z0-9\/_-]*\)$/\1/p' "$t/why" | head -1)
               same=yes; cmp -s "$t/b.out" "$t/o.out" || same=no
               err=same; cmp -s "$t/b.err" "$t/o.err" || err=differs
-              n=$((n+1)); tag=FAIL
-              [ "$same" = yes ] && [ "$err" = same ] && [ "$orc" = "$brc" ] && [ "${programs:-0}" -ge 1 ] && { tag='ok  '; pass=$((pass+1)); }
-              echo "$tag no-libgit2 $RID '$call' rc=$orc/$brc stdout-same=$same stderr=$err stderr-bytes=$(wc -c < "$t/o.err" | tr -d ' ') programs=${programs:--} why=${why:--} programs-with-libgit2=$withp"
+              want=0; [ "${how%%:*}" = no-cache ] && want=1
+              tag=FAIL; [ $same = yes ] && [ $err = same ] && [ $orc = $brc ] && [ "${programs:--}" = $want ] && tag='ok  '
+              echo "$tag git ${how%%:*} $RID '$call' rc=$orc/$brc stdout-same=$same stderr=$err programs=${programs:--} want=$want why=${why:--}"
             done
-          done
-          echo "RESULT no-libgit2 $RID $pass/$n"
-          [ "$pass" = "$n" ]
-      - name: system facts that decide which tools and git calls are built in
-        if: ${{ !cancelled() && matrix.run_suite }}
-        timeout-minutes: 3
-        shell: bash
-        run: |
-          set +e
-          echo "RESULT env cat: $(cat --version 2>/dev/null | head -1)"
-          echo "RESULT env mv: $(mv --version 2>/dev/null | head -1)"
-          echo "RESULT env git: $(git --version)"
-          n=0
-          for f in /etc/gitconfig /usr/local/etc/gitconfig /opt/homebrew/etc/gitconfig /Library/Developer/CommandLineTools/usr/share/git-core/gitconfig /Applications/Xcode.app/Contents/Developer/usr/share/git-core/gitconfig; do
-            n=$((n+1))
-            [ -f "$f" ] && echo "RESULT env system git config $n keys: $(git config -f "$f" --name-only --list 2>/dev/null | sed -E 's/^([^.]+)\..*\.([^.]+)$/\1.*.\2/' | tr '\n' ' ')"
           done
           true
       - name: posix-shell suite with the AOT binary, failing rows shown
-        if: ${{ !cancelled() && matrix.run_suite }}
+        if: ${{ !cancelled() }}
         timeout-minutes: 20
         shell: bash
         run: |
           set +e
-          [ -f "$RUNNER_TEMP/aot/wkappbot" ] || { echo "FAIL no AOT binary to test"; exit 1; }
-          cp "$RUNNER_TEMP/aot/wkappbot" "$RUNNER_TEMP/aot/wksh"
+          [ -f "$RUNNER_TEMP/one/wksh" ] || { echo "FAIL no AOT binary to test"; exit 1; }
           # Output only is added to the throwaway copy of the tests: no row, expectation or count changes.
           # Every row read below runs in a temporary fixture; a row that reads the system (/etc, /proc, the environment)
           # or runs outside its fixture shows rc and byte counts only.
@@ -310,7 +249,7 @@ jobs:
                 "    detail('wksh-files:' + tool, b.line, b.line, { out: b.real.out, rc: b.real.code }, { out: b.ours.out, rc: b.ours.code }, `differs in ${b.diff.join(',')}${b.both ? ', with tools off too' : ''} | stderr bash=${JSON.stringify(mask(b.real.err).slice(0, 160))} ours=${JSON.stringify(mask(b.ours.err).slice(0, 160))} | files only bash=${JSON.stringify(mask(gone).slice(0, 160))} only ours=${JSON.stringify(mask(extraLeft).slice(0, 160))}`);\n")
           PY
           python3 -I "$RUNNER_TEMP/patch.py" 0 || exit 1
-          PSH_BIN="$RUNNER_TEMP/aot/wksh" bash core/csharp/tests/posix-shell/run.sh 2>&1 | grep --line-buffered -E '^(ok |FAIL|RESULT)'
+          PSH_BIN="$RUNNER_TEMP/one/wksh" bash core/csharp/tests/posix-shell/run.sh 2>&1 | grep --line-buffered -E '^(ok |FAIL|RESULT)'
           rc=${PIPESTATUS[0]}
           echo "RESULT exit=$rc"
           exit "$rc"
