@@ -172,7 +172,7 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 
 ### v7.14.N-sdk: leaves other work alone (core v7.14)
 
-- `exec` no longer closes or ends a program it did not start.
+- `exec` no longer closes or ends a program it did not start itself.
 - Windows: no more stray console windows.
 - Built-in shell: `kill` and jobs leave terminals, editors and AI sessions alone.
 - A hot swap ends the old Eye only after checking it is that Eye.
