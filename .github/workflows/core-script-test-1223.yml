@@ -13,13 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-swap', sha: 'dfc586c44a8fe9b90393ee3d8b32c9495836e40d' }
-          - { test: 'dead-card', sha: 'dfc586c44a8fe9b90393ee3d8b32c9495836e40d' }
-          - { test: 'kill-protect', sha: 'dfc586c44a8fe9b90393ee3d8b32c9495836e40d' }
-          - { test: 'pipe-rules', sha: 'dfc586c44a8fe9b90393ee3d8b32c9495836e40d' }
-          - { test: 'eye-pipe-slow', sha: 'dfc586c44a8fe9b90393ee3d8b32c9495836e40d' }
-          - { test: 'wksh-win', sha: 'dfc586c44a8fe9b90393ee3d8b32c9495836e40d' }
-          - { test: 'taskkill-refused', sha: 'dfc586c44a8fe9b90393ee3d8b32c9495836e40d' }
+          - { test: 'no-console-kill', sha: 'dfc586c44a8fe9b90393ee3d8b32c9495836e40d' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -45,7 +39,17 @@ jobs:
         env:
           T: ${{ matrix.test }}
         run: |
-          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" }) *> t.log
+          $more = @()
+          if ($env:T -eq "no-console-kill") {
+            git -C head worktree add -q ../mainsrc refs/remotes/origin/main; $o = "$env:RUNNER_TEMP\mainstage"
+            $f = @('-c','Release','-p:SkipDeployCore=true','-p:SkipDeployLauncher=true','-p:SkipLauncherPublish=true','-p:UseSharedCompilation=false','--disable-build-servers','-v','q','-nologo')
+            dotnet publish mainsrc/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj @f -o $o *> m1.log; $r1 = $LASTEXITCODE
+            dotnet publish mainsrc/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj @f -o "$env:RUNNER_TEMP\mainlauncher" *> m2.log; $r2 = $LASTEXITCODE
+            Copy-Item "$env:RUNNER_TEMP\mainlauncher\wkappbot.exe" $o -Force
+            Write-Host "BUILD main core $r1 launcher $r2"
+            $more = @('-MainStage', $o, '-DisposableRunner')
+          }
+          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" } else { $more }) *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
           $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
