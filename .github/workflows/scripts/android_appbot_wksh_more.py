@@ -13,6 +13,17 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import android_appbot_wksh_bytes as data_rows  # noqa: E402
 
 
+def runtimes(app):
+    """PIDs of the python3 and node processes, matched as runtimes-ci.py does: a waiting node renames itself `node ...`."""
+    found = []
+    for line in app.adb("shell", "ps", "-A", "-o", "PID,ARGS").decode(errors="replace").splitlines():
+        pid, _, args = line.strip().partition(" ")
+        args = args.strip()
+        if pid.isdigit() and ("libwkpython.so" in args or "libwknode.so" in args or args.startswith("node ")):
+            found.append(int(pid))
+    return sorted(found)
+
+
 def work_folder(path):
     return path.endswith("/Documents") or path.endswith("/files/work")
 
@@ -121,12 +132,11 @@ def runtime_rows(app):
             if waiting and all(waiting.values()):
                 break
             time.sleep(2)
-        # by the argument only: node renames its process
-        before = processes(app, "--wait")
+        before = runtimes(app)
         if len(before) < 2:
             return "no two waiting processes: %s %s" % (waiting, before)
         a = app.exec_("sleep 9961 & sleep 9962")  # ends at the time limit, with everything it started
-        after = processes(app, "--wait")
+        after = runtimes(app)
         if not a.get("timedOut") or before != after:
             return "waiting processes %s became %s" % (before, after)
     app.row("the waiting python3 and node survive another call's cleanup", waiting_survives)
