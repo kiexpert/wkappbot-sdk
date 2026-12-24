@@ -50,7 +50,7 @@ import kr.kivilab.appbot.UpdateManager
 import kr.kivilab.appbot.WindowCapture
 
 /** One named bearer token (step 7: identity) -- never the raw value kept any longer than shown. */
-data class TokenUi(val token: String, val name: String)
+data class TokenUi(val id: String, val name: String, val secret: String?)
 
 /** One live session (this run only) under a named token -- see ClientSessions' own doc comment. */
 data class SessionUi(
@@ -198,13 +198,16 @@ private fun ConnectionInfoCard(endpoint: String, eventsEndpoint: String) {
 @Composable
 private fun TokenCard(entry: TokenUi, canRevoke: Boolean, onCopyToken: (TokenUi) -> Unit,
                       onRevokeToken: (TokenUi) -> Unit, onRotateToken: (TokenUi) -> Unit) {
-    var confirmRotate by remember(entry.token) { mutableStateOf(false) }
+    var confirmRotate by remember(entry.id) { mutableStateOf(false) }
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(entry.name, style = MaterialTheme.typography.titleMedium)
-            SelectionContainer { Text(entry.token, style = MaterialTheme.typography.bodyMedium) }
+            val secret = entry.secret
+            if (secret != null) SelectionContainer { Text(secret, style = MaterialTheme.typography.bodyMedium) }
+            Text(stringResource(if (secret != null) R.string.settings_token_shown_once else R.string.settings_token_hidden),
+                style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { onCopyToken(entry) }, modifier = Modifier.testTag("token_copy_${entry.name}")) {
+                TextButton(onClick = { onCopyToken(entry) }, enabled = entry.secret != null, modifier = Modifier.testTag("token_copy_${entry.name}")) {
                     Text(stringResource(R.string.settings_token_copy))
                 }
                 TextButton(onClick = { confirmRotate = true }, modifier = Modifier.testTag("token_rotate_${entry.name}")) {

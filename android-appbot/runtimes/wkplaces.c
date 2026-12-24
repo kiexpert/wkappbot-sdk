@@ -98,3 +98,12 @@ int wk_node_args(const char *out[WK_NODE_ARGS]) {
     out[k++] = WK_NODE_BOOT;
     return k;
 }
+
+int wk_switched_off(void) {
+    char flag[PATH_MAX + 32];
+    struct stat st;
+    const wk_places *p = wk_places_get();
+    if (!p) return 1;
+    snprintf(flag, sizeof flag, "%s/files/runtimes-off", p->app_data);
+    return stat(flag, &st) == 0;
+}

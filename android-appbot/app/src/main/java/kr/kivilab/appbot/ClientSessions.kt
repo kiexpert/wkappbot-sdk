@@ -9,13 +9,14 @@ import org.json.JSONObject
  * app Context first (idempotent); the session state and the locks need no Context, so existing callers keep their signatures.
  */
 object ClientSessions {
-    private const val KEY_TOKENS = "named_tokens" // JSON array: [{"token":"...","name":"..."}]
+    private const val KEY_TOKENS = "named_tokens" // JSON array: [{"tokenSha256":"...","name":"..."}]
 
     private class PrefsStore(private val ctx: Context) : TokenStore {
         private fun prefs() = ctx.getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
         override fun read(): String? = prefs().getString(KEY_TOKENS, null)
         override fun legacyToken(): String? = prefs().getString(McpServer.KEY_TOKEN, null)
         override fun write(json: String): Boolean = prefs().edit().putString(KEY_TOKENS, json).commit()
+        override fun forgetLegacy() { prefs().edit().remove(McpServer.KEY_TOKEN).commit() }
     }
 
     private class LateStore : TokenStore {
@@ -24,6 +25,7 @@ object ClientSessions {
         override fun read() = d().read()
         override fun legacyToken() = d().legacyToken()
         override fun write(json: String) = d().write(json)
+        override fun forgetLegacy() = d().forgetLegacy()
     }
 
     private val late = LateStore()
@@ -45,9 +47,10 @@ object ClientSessions {
     fun list(ctx: Context): List<ClientRegistry.TokenEntry> = bound(ctx).list()
     fun ensureAtLeastOne(ctx: Context): List<ClientRegistry.TokenEntry> = bound(ctx).ensureAtLeastOne()
     fun add(ctx: Context, name: String): ClientRegistry.TokenEntry = bound(ctx).add(name)
-    fun revoke(ctx: Context, token: String) = bound(ctx).revoke(token)
+    fun revoke(ctx: Context, id: String) = bound(ctx).revoke(id)
+    fun freshSecret(id: String): String? = registry.freshSecret(id)
     internal fun <T> withNamed(ctx: Context, token: String, block: (AiPairing) -> T): T? = bound(ctx).withNamed(token, block)
-    internal fun rotate(ctx: Context, token: String): ClientRegistry.TokenEntry? = bound(ctx).rotate(token)
+    internal fun rotate(ctx: Context, id: String): ClientRegistry.TokenEntry? = bound(ctx).rotate(id)
     fun nameFor(ctx: Context, token: String): String? = bound(ctx).nameFor(token)
     fun isValid(ctx: Context, token: String): Boolean = bound(ctx).isValid(token)
     fun recordActivity(ctx: Context, token: String, initializeClientInfo: JSONObject? = null) = bound(ctx).recordActivity(token, initializeClientInfo)

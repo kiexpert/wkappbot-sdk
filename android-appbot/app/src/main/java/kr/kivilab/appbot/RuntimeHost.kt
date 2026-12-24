@@ -25,6 +25,7 @@ import java.util.zip.ZipInputStream
 object RuntimeHost {
     private const val TAG = "AppBotRuntime"
     const val KEY_KEEP_WARM = "warm_runtimes"
+    private const val OFF_FLAG = "runtimes-off"
     private const val FILL_DELAY_MS = 5_000L
     private const val PRESSURE_DELAY_MS = 60_000L
 
@@ -128,6 +129,8 @@ object RuntimeHost {
     /** Runs already harness-approved code in a process of its own; the answer is ShellTool's JSON plus how it started. */
     fun execute(ctx: Context, runtime: Runtime, code: String, dir: File, timeoutSec: Long): JSONObject {
         app = ctx.applicationContext
+        if (!enabled(ctx)) return JSONObject().put("ok", false)
+            .put("error", "${runtime.command} is switched off in the app's settings; nothing was run")
         if (!installed(ctx)) return JSONObject().put("ok", false)
             .put("error", "${runtime.command} is not installed in this build (arm64 phones only); nothing was run")
         val request = RuntimePolicy.request(dir.path, code)
@@ -162,7 +165,17 @@ object RuntimeHost {
     private fun powerSave(ctx: Context): Boolean = ctx.getSystemService(PowerManager::class.java).isPowerSaveMode
 
     private fun allowed(ctx: Context): Boolean =
-        RuntimePolicy.mayWait(installed(ctx), keepWarm(ctx), serviceUp, powerSave(ctx), lowMemory(ctx))
+        enabled(ctx) && RuntimePolicy.mayWait(installed(ctx), keepWarm(ctx), serviceUp, powerSave(ctx), lowMemory(ctx))
+
+    /** The Settings switch, on by default. The launchers read the same file, so a call by path is refused too. */
+    fun enabled(ctx: Context): Boolean = !File(ctx.filesDir, OFF_FLAG).exists()
+
+    fun setEnabled(ctx: Context, on: Boolean) {
+        app = ctx.applicationContext
+        val flag = File(ctx.filesDir, OFF_FLAG)
+        if (on) flag.delete() else flag.writeText("off")
+        worker.execute { if (on) fill() else drop() }
+    }
 
     /** Worker thread only. Starts what is missing and comes back later to see that it is still there. */
     private fun fill() {
@@ -185,7 +198,7 @@ object RuntimeHost {
             if (slots.values.all { it.peek() != null }) {
                 lastError = null
                 checkDelay = FILL_DELAY_MS
-            } else if (keepWarm(ctx) && installed(ctx)) {
+            } else if (keepWarm(ctx) && enabled(ctx) && installed(ctx)) {
                 checkDelay = RuntimePolicy.nextCheckDelay(checkDelay)
                 fill()
             }
@@ -236,6 +249,7 @@ object RuntimeHost {
             .put("installed", installed(ctx))
             .put("python", index?.optString("python") ?: JSONObject.NULL)
             .put("node", index?.optString("node") ?: JSONObject.NULL)
+            .put("enabled", enabled(ctx))
             .put("keepWaiting", keepWarm(ctx))
             .put("waiting", JSONObject().also { o -> slots.forEach { (r, s) -> o.put(r.command, s.peek() != null) } })
             .put("waitingReason", if (slots.values.all { it.peek() != null }) JSONObject.NULL else

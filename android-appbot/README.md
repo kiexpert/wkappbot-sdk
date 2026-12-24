@@ -447,7 +447,16 @@ The answer is the same JSON as `exec bash -c`, plus `started` (`waiting` or `fre
 - Code uses the network as `curl` can. It cannot read the app's private data. It writes and deletes only in the work
   folder (Documents, else `files/work`) and the app's temp folder, leaves `.git` and the harness's own files alone, and starts no program (use `exec bash`
   for shell commands). The limits are inside the binaries, not in a launcher that can be skipped.
-- This is a guard rail for code a model writes, not a sandbox: it does not defend against code built to break out.
+- Python's `shutil.rmtree` is refused, so also the clean-up of `tempfile.TemporaryDirectory`.
+- No native code is loaded from outside the app's library folder and the system.
+- **This is a guard rail for code a model writes, not a sandbox.** The harness reads the command text; it does not
+  understand Python or JavaScript. The limits are enforced inside the same process that runs the code, under the same
+  Android uid as the app, so they do not defend against code built to break out. `exec bash` runs under that uid too and
+  is judged by its text only. Do not give a connection to a client you would not trust with the app's own data.
+- Settings has a switch that turns `python3` / `node` off (on by default), also inside `exec bash -c`; a second one
+  only stops the waiting processes. A shell running under the app's uid can undo the app's settings.
+- `exec` text that names the app's private data is refused. That reads text only; it is not a boundary.
+- Client tokens are stored as digests only and shown once, when made.
 - While the service runs, one idle `python3` and one idle `node` wait, each used once. They are closed under memory
   pressure or battery saver. Settings has a switch (on by default); `core_status` shows `runtimes`.
 - Not included: `npm`, `pip`, `ctypes`, `sqlite3` for Python, native add-ons; Node's locale data is English and Korean.

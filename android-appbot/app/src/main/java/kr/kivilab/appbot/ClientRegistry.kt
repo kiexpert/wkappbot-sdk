@@ -13,6 +13,8 @@ interface TokenStore {
     fun legacyToken(): String?
     /** Persist [json]; false when it could not be written (the caller then fails loudly). */
     fun write(json: String): Boolean
+    /** Removes the pre-feature token once the named list holds its digest. */
+    fun forgetLegacy() {}
 }
 
 /**
@@ -29,7 +31,28 @@ class ClientRegistry(
     private val onRevoke: (String) -> Unit = {},
     private val onRotate: (String) -> Unit = {},
 ) {
-    data class TokenEntry(val token: String, val name: String, val pairingId: String = AiPairing.newId())
+    /**
+     * [id] is the SHA-256 of the client's token and is all that is stored: reading the file gives nothing a client can
+     * present. [secret] is the token itself, only on the entry returned when it was made.
+     */
+    data class TokenEntry(val id: String, val name: String, val pairingId: String = AiPairing.newId(), val secret: String? = null)
+
+    /** Tokens made since this process started, so the screen can show each one; never persisted. */
+    private val fresh = ConcurrentHashMap<String, String>()
+
+    /** The token behind [id] while this process still remembers having made it. */
+    fun freshSecret(id: String): String? = fresh[id]
+
+    private fun minted(name: String, secret: String = generateToken(), pairingId: String = AiPairing.newId()): TokenEntry {
+        val id = digest(secret)
+        fresh[id] = secret
+        return TokenEntry(id, name, pairingId, secret)
+    }
+
+    companion object {
+        fun digest(token: String): String = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(token.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+    }
 
     class Session(val tokenName: String, val startedAtEpochMs: Long) {
         @Volatile var clientInfo: JSONObject? = null
@@ -38,7 +61,7 @@ class ClientRegistry(
         @Volatile var lockRefusals: Int = 0
     }
 
-    private val sessions = ConcurrentHashMap<String, Session>() // keyed by token value
+    private val sessions = ConcurrentHashMap<String, Session>() // keyed by token digest
 
     /** The on-load and intent locks of every session on this registry. */
     val gate = McpActionGate()
@@ -50,7 +73,7 @@ class ClientRegistry(
 
     private fun save(entries: List<TokenEntry>) {
         val arr = JSONArray()
-        entries.forEach { arr.put(JSONObject().put("token", it.token).put("name", it.name).put("pairingId", it.pairingId)) }
+        entries.forEach { arr.put(JSONObject().put("tokenSha256", it.id).put("name", it.name).put("pairingId", it.pairingId)) }
         check(store.write(arr.toString())) { "Could not persist named pairings" }
     }
 
@@ -61,16 +84,23 @@ class ClientRegistry(
             val arr = JSONArray(raw)
             val rawIds = (0 until arr.length()).map { arr.getJSONObject(it).optString("pairingId") }
             val ids = AiPairing.migrateIds(rawIds)
+            var plain = false
             val entries = (0 until arr.length()).map { i ->
                 val o = arr.getJSONObject(i)
-                TokenEntry(o.getString("token"), o.getString("name"), ids[i])
+                // a list written before digests: replaced in place, the client keeps its token
+                val id = o.optString("tokenSha256").ifEmpty { plain = true; digest(o.getString("token")) }
+                TokenEntry(id, o.getString("name"), ids[i])
             }
-            if (rawIds != ids) save(entries)
+            if (rawIds != ids || plain) {
+                save(entries)
+                store.forgetLegacy()
+            }
             return entries
         }
         val legacy = store.legacyToken()
-        val seeded = if (legacy != null) listOf(TokenEntry(legacy, "기본")) else emptyList()
+        val seeded = if (legacy != null) listOf(TokenEntry(digest(legacy), "기본")) else emptyList()
         save(seeded)
+        store.forgetLegacy()
         return seeded
     }
 
@@ -78,59 +108,64 @@ class ClientRegistry(
     @Synchronized fun ensureAtLeastOne(): List<TokenEntry> {
         val current = list()
         if (current.isNotEmpty()) return current
-        val seeded = listOf(TokenEntry(generateToken(), "기본"))
+        val seeded = listOf(minted("기본"))
         save(seeded)
         return seeded
     }
 
     @Synchronized fun add(name: String): TokenEntry {
-        val entry = TokenEntry(generateToken(), name)
+        val entry = minted(name)
         save(list() + entry)
         return entry
     }
 
     /** Adds a token with a caller-chosen value (the JVM host seeds its fixed QA token this way). */
     @Synchronized fun addWithToken(token: String, name: String): TokenEntry {
-        val entry = TokenEntry(token, name)
+        val entry = minted(name, token)
         save(list() + entry)
         return entry
     }
 
-    @Synchronized fun revoke(token: String) {
+    /** The entry a presented token belongs to. A stored digest presented as a token matches nothing. */
+    private fun entryFor(token: String): TokenEntry? = digest(token).let { id -> list().singleOrNull { it.id == id } }
+
+    @Synchronized fun revoke(id: String) {
         val entries = list()
-        val old = entries.singleOrNull { it.token == token } ?: return
-        save(entries.filterNot { it.token == token })
-        sessions.remove(token)
+        val old = entries.singleOrNull { it.id == id } ?: return
+        save(entries.filterNot { it.id == id })
+        sessions.remove(id)
+        fresh.remove(id)
         onRevoke(old.pairingId)
     }
 
     @Synchronized fun <T> withNamed(token: String, block: (AiPairing) -> T): T? =
-        list().singleOrNull { it.token == token }?.let { block(AiPairing(it.pairingId, it.name)) }
+        entryFor(token)?.let { block(AiPairing(it.pairingId, it.name)) }
 
-    @Synchronized fun rotate(token: String): TokenEntry? {
+    @Synchronized fun rotate(id: String): TokenEntry? {
         val entries = list()
-        val current = entries.singleOrNull { it.token == token } ?: return null
-        val next = current.copy(token = generateToken())
+        val current = entries.singleOrNull { it.id == id } ?: return null
+        val next = minted(current.name, pairingId = current.pairingId)
         save(entries.map { if (it === current) next else it })
-        sessions.remove(token)
+        sessions.remove(id)
+        fresh.remove(id)
         onRotate(current.pairingId)
         return next
     }
 
-    fun nameFor(token: String): String? = list().firstOrNull { it.token == token }?.name
+    fun nameFor(token: String): String? = entryFor(token)?.name
 
-    fun isValid(token: String): Boolean = list().any { it.token == token }
+    fun isValid(token: String): Boolean = entryFor(token) != null
 
     /** Called on every authenticated /mcp request; starts that token's session on first sight. */
     @Synchronized fun recordActivity(token: String, initializeClientInfo: JSONObject? = null) {
-        val entry = list().singleOrNull { it.token == token } ?: return
+        val entry = entryFor(token) ?: return
         onSeen(AiPairing(entry.pairingId, entry.name))
-        val s = sessions.getOrPut(token) { Session(tokenName = entry.name, startedAtEpochMs = System.currentTimeMillis()) }
+        val s = sessions.getOrPut(entry.id) { Session(tokenName = entry.name, startedAtEpochMs = System.currentTimeMillis()) }
         if (initializeClientInfo != null) s.clientInfo = initializeClientInfo
     }
 
     /** The clientInfo this token's last initialize carried (name, version), or null. */
-    fun clientInfoFor(token: String): JSONObject? = sessions[token]?.clientInfo
+    fun clientInfoFor(token: String): JSONObject? = sessions[digest(token)]?.clientInfo
 
     /** clientInfo per MCP session id: clients sharing one token must not rename each other's session files. */
     private val sessionClients = ConcurrentHashMap<String, JSONObject>()
@@ -148,10 +183,10 @@ class ClientRegistry(
     fun rememberClaudeSession(token: String, id: String) { claudeSessions[token] = id }
 
     /** Count one on-load/intent-lock refusal against this token's live session (shown in /health sessions). */
-    fun recordRefusal(token: String) { sessions[token]?.let { it.lockRefusals += 1 } }
+    fun recordRefusal(token: String) { sessions[digest(token)]?.let { it.lockRefusals += 1 } }
 
     fun recordToolCall(token: String) {
-        sessions[token]?.let {
+        sessions[digest(token)]?.let {
             it.toolCallCount += 1
             it.lastToolCallAtEpochMs = System.currentTimeMillis()
         }

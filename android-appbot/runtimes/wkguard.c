@@ -26,6 +26,10 @@ __attribute__((constructor)) static void wk_guard(int argc, char **argv, char **
         if (write(2, why, sizeof why - 1) < 0) _exit(126);
         _exit(126);
     }
+    if (wk_switched_off()) {
+        if (write(2, WK_OFF_MESSAGE, sizeof WK_OFF_MESSAGE - 1) < 0) _exit(126);
+        _exit(126);
+    }
     /* settings that would load code or hand permissions back */
     static const char *const drop[] = {"NODE_OPTIONS", "NODE_PATH", "NODE_V8_COVERAGE", "NODE_COMPILE_CACHE",
                                        "NODE_EXTRA_CA_CERTS", "NODE_ICU_DATA", "ICU_DATA", "OPENSSL_MODULES",

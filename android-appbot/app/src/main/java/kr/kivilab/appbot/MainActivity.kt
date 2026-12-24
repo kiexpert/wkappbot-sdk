@@ -64,6 +64,19 @@ class MainActivity : ComponentActivity() {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var ticking = false
+    private val firstSetup = FirstSetupAttempt()
+    private var firstSetupScheduled = false
+    private val firstSetupRunnable = Runnable {
+        firstSetupScheduled = false
+        val prefs = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
+        val eligible = screen == Screen.HOME && !isFinishing && !isDestroyed &&
+            prefs.getBoolean(KEY_DISCLOSURE_SHOWN, false) &&
+            !prefs.getBoolean(KEY_FIRST_SETUP_OPENED, false) && !playDisclosurePending() &&
+            GitHubOwnerPrompt.request.value == null
+        if (firstSetup.dispatch(eligible, topResumed && hasWindowFocus(), ::launchFirstMissingPermissionScreen)) {
+            prefs.edit().putBoolean(KEY_FIRST_SETUP_OPENED, true).apply()
+        }
+    }
 
     // --- Compose state: a plain field `by mutableStateOf(...)` works outside @Composable code
     // too (property-delegate operators from androidx.compose.runtime), so the rest of this class
@@ -145,7 +158,7 @@ class MainActivity : ComponentActivity() {
                         Screen.CONSENT -> ConsentScreen(
                             onContinue = ::acknowledgeConsent,
                         )
-                        Screen.HOME -> HomeSdkTabs(this@MainActivity) { HomeScreen(
+                        Screen.HOME -> HomeSdkTabs(this@MainActivity, onLeaveGuide = ::cancelFirstSetup) { HomeScreen(
                             a11yEnabled = a11yEnabled,
                             onA11yRowClick = { openAccessibilityDetailsSettings() },
                             a11yWizardRestrictedDone = restrictedSettingsAllowed,
@@ -162,12 +175,12 @@ class MainActivity : ComponentActivity() {
                             versionName = DeviceChecks.appVersionName(this@MainActivity),
                             updateLatestVersionName = updateLatestVersionName,
                             updateLastError = updateLastError,
-                            onReviewConsent = { screen = Screen.CONSENT },
+                            onReviewConsent = { cancelFirstSetup(); screen = Screen.CONSENT },
                             advancedOpen = homeAdvancedOpen,
                             onAdvancedOpenChange = { homeAdvancedOpen = it },
                             homeTextVisible = homeTextVisible,
                             notificationDraft = notificationDraft,
-                            onOpenDictation = { screen = Screen.DICTATION_RECORDS },
+                            onOpenDictation = { cancelFirstSetup(); screen = Screen.DICTATION_RECORDS },
                             updateCard = {
                                 UpdateCard(
                                     installedVersionCode = UpdateManager.installedVersionCode(this@MainActivity),
@@ -186,7 +199,7 @@ class MainActivity : ComponentActivity() {
                             },
                             settingsContent = {
                                 settingsItems(
-                                    onOpenAiNotifications = { screen = Screen.AI_NOTIFICATIONS },
+                                    onOpenAiNotifications = { cancelFirstSetup(); screen = Screen.AI_NOTIFICATIONS },
                                     chatGptPairingCode = chatGptPairingCode,
                                     chatGptPairingSeconds = chatGptPairingSeconds,
                                     onGenerateChatGptCode = ::generateChatGptCode,
@@ -199,7 +212,7 @@ class MainActivity : ComponentActivity() {
                                     onCopyDeviceBridgeKey = ::copyDeviceBridgeKey,
                                     endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
                                     eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
-                                    tokens = tokens.map { TokenUi(it.token, it.name) },
+                                    tokens = tokens.map { TokenUi(it.id, it.name, ClientSessions.freshSecret(it.id)) },
                                     onCopyToken = ::copyToken,
                                     onAddToken = ::addToken,
                                     onRevokeToken = ::revokeToken,
@@ -238,22 +251,41 @@ class MainActivity : ComponentActivity() {
         refreshAll()
         if (resumingInstall) UpdateManager.installNow(this)
         startTicking()
+        firstSetup.resume()
+        scheduleFirstSetup()
     }
 
     // Android 10+ also reports focus changes between visible split-screen / DeX activities.
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         topResumed = isTopResumedActivity
-        if (!isTopResumedActivity) BrowserController.appLostFocus(this)
+        if (isTopResumedActivity) scheduleFirstSetup()
+        else {
+            unscheduleFirstSetup()
+            BrowserController.appLostFocus(this)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) scheduleFirstSetup() else unscheduleFirstSetup()
     }
 
     override fun onStop() {
+        cancelFirstSetup()
         super.onStop()
         // Android 8/9 lack top-resumed callbacks. Don't release just for a window/IME popup.
         if (android.os.Build.VERSION.SDK_INT < 29) BrowserController.appLostFocus(this)
     }
 
+    override fun onDestroy() {
+        cancelFirstSetup()
+        super.onDestroy()
+    }
+
     override fun onPause() {
+        firstSetup.pause()
+        unscheduleFirstSetup()
         dictationForeground = false
         super.onPause()
         topResumed = false
@@ -290,27 +322,43 @@ class MainActivity : ComponentActivity() {
         val prefs = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
         prefs.edit().putBoolean(KEY_DISCLOSURE_SHOWN, true).apply()
         screen = Screen.HOME
-        // Fresh install only (this path runs once, when the owner accepts the first-run consent): open the first missing
-        // permission's exact screen so the owner starts on it instead of hunting for it. Never again on later launches.
-        if (!prefs.getBoolean(KEY_FIRST_SETUP_OPENED, false)) {
-            prefs.edit().putBoolean(KEY_FIRST_SETUP_OPENED, true).apply()
-            mainHandler.postDelayed({ openFirstMissingPermissionScreen() }, 600)
-        }
+        // A single in-memory attempt follows explicit consent. Losing focus merely suspends its
+        // queued callback; leaving this activity cancels it. Never arm on an ordinary app launch.
+        firstSetup.accept(prefs.getBoolean(KEY_FIRST_SETUP_OPENED, false))
+        scheduleFirstSetup()
     }
 
-    /** Exact screen of the first gate that is still missing; accessibility comes first and doubles as the old wizard step 1. */
-    private fun openFirstMissingPermissionScreen() {
+    private fun scheduleFirstSetup() {
+        if (!firstSetup.ready || !topResumed || !hasWindowFocus() || firstSetupScheduled) return
+        firstSetupScheduled = true
+        mainHandler.postDelayed(firstSetupRunnable, 600)
+    }
+
+    private fun unscheduleFirstSetup() {
+        mainHandler.removeCallbacks(firstSetupRunnable)
+        firstSetupScheduled = false
+    }
+
+    private fun cancelFirstSetup() {
+        firstSetup.cancel()
+        unscheduleFirstSetup()
+    }
+
+    /** Select the first missing gate, returning true only when its platform launch was dispatched. */
+    private fun launchFirstMissingPermissionScreen(): Boolean {
         refreshAll()
-        try {
+        return try {
             when {
-                !a11yEnabled -> openAccessibilityDetailsSettings()
-                !batteryExempt -> startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-                !notifGranted -> requestNotificationPermission()
-                !installUnknownApps -> startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-                !overlayGranted -> startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                !a11yEnabled -> launchAccessibilityDetailsSettings()
+                !batteryExempt -> { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))); true }
+                !notifGranted -> launchNotificationPermission()
+                !installUnknownApps -> { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))); true }
+                !overlayGranted -> { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))); true }
+                else -> false
             }
         } catch (_: Exception) {
             // The Home checklist still has a button for every gate.
+            false
         }
     }
 
@@ -406,6 +454,7 @@ class MainActivity : ComponentActivity() {
 
     private fun onEyeOverlayToggle(checked: Boolean) {
         if (!Settings.canDrawOverlays(this)) {
+            cancelFirstSetup()
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
@@ -427,6 +476,7 @@ class MainActivity : ComponentActivity() {
     // --- Settings screen's "새 버전 설치" (install new version) button.
 
     private fun onInstallUpdate() {
+        cancelFirstSetup()
         UpdateManager.installNow(this)
         refreshAll()
         if (updateInstallPhase == UpdateManager.InstallPhase.AWAITING_PERMISSION) {
@@ -463,7 +513,7 @@ class MainActivity : ComponentActivity() {
 
     private fun copyToken(entry: TokenUi) {
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("appbot-token-${entry.name}", entry.token))
+        cm.setPrimaryClip(ClipData.newPlainText("appbot-token-${entry.name}", entry.secret ?: return))
         Toast.makeText(this, R.string.home_token_copied_toast, Toast.LENGTH_SHORT).show()
     }
 
@@ -473,12 +523,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun rotateToken(entry: TokenUi) {
-        ClientSessions.rotate(this, entry.token)
+        ClientSessions.rotate(this, entry.id)
         refreshAll()
     }
 
     private fun revokeToken(entry: TokenUi) {
-        ClientSessions.revoke(this, entry.token)
+        ClientSessions.revoke(this, entry.id)
         refreshAll()
     }
 
@@ -489,6 +539,7 @@ class MainActivity : ComponentActivity() {
     // Shared with the Home screen's own dedicated AccessibilityWizardCard (checklist item 1's
     // button does the same thing).
     private fun openAppInfoSettings() {
+        cancelFirstSetup()
         startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
     }
 
@@ -512,7 +563,12 @@ class MainActivity : ComponentActivity() {
         Distribution.PLAY && !getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_PLAY_DISCLOSURE_ACCEPTED, false)
 
     private fun openAccessibilityDetailsSettings() {
-        if (playDisclosurePending()) { screen = Screen.PLAY_DISCLOSURE; return } // never open the settings intent before the disclosure was agreed
+        cancelFirstSetup()
+        launchAccessibilityDetailsSettings()
+    }
+
+    private fun launchAccessibilityDetailsSettings(): Boolean {
+        if (playDisclosurePending()) { screen = Screen.PLAY_DISCLOSURE; return false } // never open the settings intent before the disclosure was agreed
         val key = ComponentName(this, AppBotA11yService::class.java).flattenToString()
         // Owner 2026-12-17: the settings button must land on AppBot's own row. Rung 1 is the
         // details screen with the toggle; rung 2 is the list with AppBot's row highlighted
@@ -531,11 +587,12 @@ class MainActivity : ComponentActivity() {
                 startActivity(intent)
                 // which rung opened (1 = AppBot's own details page, 2 = the list with AppBot highlighted, 3 = the plain list): one line, no personal data
                 android.util.Log.i("AppBot", "accessibility settings opened via rung ${index + 1} of ${rungs.size}")
-                return
+                return true
             } catch (_: Exception) {
                 // try the next rung
             }
         }
+        return false
     }
 
     private fun buildChecklistRows(): List<ChecklistRowUi> = listOf(
@@ -559,7 +616,7 @@ class MainActivity : ComponentActivity() {
             buttonLabel = getString(R.string.checklist_item3_button),
             done = batteryExempt,
             testTag = "checklist_button_3",
-        ) { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) },
+        ) { cancelFirstSetup(); startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) },
         ChecklistRowUi(
             label = getString(R.string.checklist_item4_label),
             hint = getString(R.string.checklist_item4_hint),
@@ -573,14 +630,14 @@ class MainActivity : ComponentActivity() {
             buttonLabel = getString(R.string.checklist_item5_button),
             done = installUnknownApps,
             testTag = "checklist_button_5",
-        ) { startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) },
+        ) { cancelFirstSetup(); startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName"))) },
         ChecklistRowUi(
             label = getString(R.string.checklist_item6_label),
             hint = getString(R.string.checklist_item6_hint),
             buttonLabel = getString(R.string.checklist_item6_button),
             done = overlayGranted,
             testTag = "checklist_button_6",
-        ) { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) },
+        ) { cancelFirstSetup(); startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) },
     )
 
     /** Names of the AIs with a live session this run: the client's own name from initialize, else the token's label. */
@@ -588,7 +645,12 @@ class MainActivity : ComponentActivity() {
         ClientSessions.liveSessions().map { it.clientInfo?.optString("name").orEmpty().ifEmpty { it.tokenName } }.distinct()
 
     private fun requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        cancelFirstSetup()
+        launchNotificationPermission()
+    }
+
+    private fun launchNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val prefs = getSharedPreferences(McpServer.PREFS, Context.MODE_PRIVATE)
         val askedBefore = prefs.getBoolean(KEY_NOTIF_REQUESTED, false)
         val canAskAgain = ActivityCompat.shouldShowRequestPermissionRationale(this, android.Manifest.permission.POST_NOTIFICATIONS)
@@ -600,6 +662,7 @@ class MainActivity : ComponentActivity() {
             // chosen): the only way left is the app's own notification settings screen.
             startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
         }
+        return true
     }
 
     // --- Debug-only CI hooks: see UpdateManager.setDebugBaseUrlOverride's own doc comment for why

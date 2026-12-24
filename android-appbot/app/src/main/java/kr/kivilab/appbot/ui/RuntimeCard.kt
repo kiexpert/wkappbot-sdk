@@ -23,12 +23,28 @@ import androidx.compose.ui.unit.dp
 import kr.kivilab.appbot.R
 import kr.kivilab.appbot.RuntimeHost
 
-/** The "keep python3 and node waiting" switch (on by default). */
+/** Whether python3 and node run at all, and whether one of each is kept waiting (both on by default). */
 @Composable
 internal fun RuntimeCard() {
     val context = LocalContext.current
     var on by remember { mutableStateOf(RuntimeHost.keepWarm(context)) }
+    var enabled by remember { mutableStateOf(RuntimeHost.enabled(context)) }
     Card(modifier = Modifier.fillMaxWidth().testTag("settings_runtime_card")) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.settings_runtimes_label), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.settings_runtimes_summary), style = MaterialTheme.typography.bodySmall)
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = { enabled = it; RuntimeHost.setEnabled(context, it) },
+                modifier = Modifier.testTag("settings_runtimes_enabled_switch"),
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -40,6 +56,7 @@ internal fun RuntimeCard() {
             }
             Switch(
                 checked = on,
+                enabled = enabled,
                 onCheckedChange = { on = it; RuntimeHost.setKeepWarm(context, it) },
                 modifier = Modifier.testTag("settings_runtime_switch"),
             )
