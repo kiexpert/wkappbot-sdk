@@ -1,17 +1,42 @@
 #!/usr/bin/env bash
-# Clone the private core repo at CORE_REF into ./core with full history AND all blobs, so the
-# core's version rule (patch = commit count since the version bump) gives the same 7.12.N on
-# every runner. A blob:none clone printed 7.12.0 on Windows (lazy blob fetch fails inside the
-# msbuild git call) while Linux/macOS printed 7.12.25. Never prints the token.
-# Env: GH_TOKEN (read access), CORE_REPO (owner/name), CORE_REF (branch, tag or sha; default main).
+# Clone the private core repo at CORE_REF into ./core. Never prints the token.
+# Env: GH_TOKEN (read access), CORE_REPO (owner/name), CORE_REF (branch, tag or sha; default main),
+# CORE_CLONE:
+#   full     (default) full history and all blobs, so the core's version rule (patch = commit count since
+#            the version bump) works inside msbuild. A blob:none clone printed 7.12.0 on Windows (lazy blob
+#            fetch fails inside the msbuild git call) while Linux/macOS printed 7.12.25.
+#   tree     one commit, without history/ (most of the tree, no build reads it). For build jobs that are
+#            GIVEN the patch number: every dotnet publish of such a job MUST pass WKAppBotPatch.
+#   history  all commits and trees, no files but the version props: what core-patch.sh reads.
 set -euo pipefail
+# The script self-test workflows run every changed script with no inputs: syntax only there, nothing is cloned.
+# Keyed on the workflow name, so a build that lost its CORE_REPO secret still fails below.
+case "${GITHUB_WORKFLOW:-}" in
+  'Script Self-Test'*) if [ -z "${CORE_REPO:-}" ]; then bash -n "$0"; echo "self-test OK: syntax only (nothing cloned)"; exit 0; fi ;;
+esac
 : "${GH_TOKEN:?WKAPPBOT_CORE_PAT secret is not set}"
 : "${CORE_REPO:?CORE_REPO not set}"
 ref="${CORE_REF:-main}"
-git clone --quiet --no-checkout \
-  "https://x-access-token:${GH_TOKEN}@github.com/${CORE_REPO}.git" core
-git -C core -c advice.detachedHead=false checkout --quiet "$ref"
+url="https://x-access-token:${GH_TOKEN}@github.com/${CORE_REPO}.git"
+mode="${CORE_CLONE:-full}"
+start=$SECONDS
+case "$mode" in
+  full)
+    git clone --quiet --no-checkout "$url" core
+    git -C core -c advice.detachedHead=false checkout --quiet "$ref" ;;
+  tree)
+    git init --quiet core
+    git -C core remote add origin "$url"
+    git -C core sparse-checkout set --no-cone '/*' '!/history/'
+    git -C core fetch --quiet --depth 1 --filter=blob:none origin "$ref"
+    git -C core -c advice.detachedHead=false checkout --quiet FETCH_HEAD ;;
+  history)
+    git clone --quiet --no-checkout --filter=blob:none "$url" core
+    git -C core sparse-checkout set --no-cone /csharp/Directory.Build.props
+    git -C core -c advice.detachedHead=false checkout --quiet "$ref" ;;
+  *) echo "::error::unknown CORE_CLONE '$mode'"; exit 1 ;;
+esac
 sha=$(git -C core rev-parse HEAD)
-echo "core: ${CORE_REPO}@${ref} -> ${sha} (commits: $(git -C core rev-list --count HEAD), shallow: $(git -C core rev-parse --is-shallow-repository))"
+echo "core: ${CORE_REPO}@${ref} -> ${sha} (mode: $mode, commits: $(git -C core rev-list --count HEAD), shallow: $(git -C core rev-parse --is-shallow-repository), $((SECONDS - start)) s)"
 [ -n "${GITHUB_OUTPUT:-}" ] && echo "sha=${sha}" >> "$GITHUB_OUTPUT"
 exit 0

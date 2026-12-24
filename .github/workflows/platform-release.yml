@@ -90,11 +90,12 @@ jobs:
           KIH_TOKEN: ${{ secrets.KIH_PUSH_PAT || secrets.WKAPPBOT_CORE_PAT }}
           EVENT: ${{ github.event_name }}
         run: bash .github/scripts/resolve-core.sh
-      - name: Clone core (full history) for the patch number
+      - name: Clone core (history only) for the patch number
         if: steps.r.outputs.build == 'true'
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REF: ${{ steps.r.outputs.sha }}
+          CORE_CLONE: history
         run: bash .github/scripts/clone-core.sh
       - name: Patch number, once for every platform (core rule; WKAPPBOT_PATCH override)
         id: p
@@ -122,6 +123,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REF: ${{ needs.resolve.outputs.sha }}
+          CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Publish wkappbot-${{ matrix.rid }}
         working-directory: core/csharp/src/WKAppBot.CLI.Linux
@@ -154,6 +156,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REF: ${{ needs.resolve.outputs.sha }}
+          CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Build wkappbot-core.exe
         shell: pwsh
@@ -168,7 +171,7 @@ jobs:
         run: |
           # 2026-12-18: the CORE's launcher source (cloned above into core/), not this repo's own diverged csharp/src/WKAppBot.Launcher tree: it carries the git lane, raw frames and the 4.4 MB build
           dotnet publish core/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj --configuration Release `
-            -p:SkipDeployLauncher=true -o launcher-publish
+            -p:WKAppBotPatch=${{ needs.resolve.outputs.patch }} -p:SkipDeployLauncher=true -o launcher-publish
           if (!(Test-Path launcher-publish/wkappbot.exe)) { throw 'wkappbot.exe missing after publish' }
       - name: Build wksh.exe (the bash-compatible shell; the portable core under another name, precompiled for its start time)
         shell: pwsh
@@ -197,6 +200,35 @@ jobs:
           path: out/
           retention-days: 14
 
+  # xz of the Windows files takes 80-100 s: done beside the verify jobs, not after them. Same runner image, same
+  # commands, so the same bytes; nothing here is published until the verify jobs are green (checksums needs them).
+  pack-windows:
+    name: compress win-x64
+    needs: build-windows
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: bin-win-x64
+          path: dist
+      - name: Compress core over 100 MB, and wksh
+        run: |
+          cd dist
+          size=$(stat -c %s wkappbot-core.exe)
+          mkdir packed
+          if [ "$size" -gt 104857600 ]; then
+            xz -9 -T0 wkappbot-core.exe && mv wkappbot-core.exe.xz packed/
+            echo "wkappbot-core.exe was $size bytes -> wkappbot-core.exe.xz"
+          fi
+          xz -9 -T0 wksh.exe && mv wksh.exe.xz packed/
+          ls -l packed
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with:
+          name: win-packed   # not bin-*: publish-to-kih takes the uncompressed files
+          path: dist/packed/
+          compression-level: 0
+          retention-days: 14
+
   build-wasm:
     name: build + smoke browser-wasm (advisory)
     needs: resolve
@@ -217,11 +249,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REF: ${{ needs.resolve.outputs.sha }}
+          CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Publish WKAppBot.Wasm (no wasm-tools workload)
         run: |
           [ -d core/csharp/src/WKAppBot.Wasm ] || { echo "::error::core has no csharp/src/WKAppBot.Wasm at this sha"; exit 1; }
-          dotnet publish core/csharp/src/WKAppBot.Wasm -c Release -o "$RUNNER_TEMP/wasm-publish"
+          dotnet publish core/csharp/src/WKAppBot.Wasm -c Release -p:WKAppBotPatch=${{ needs.resolve.outputs.patch }} -o "$RUNNER_TEMP/wasm-publish"
           ls -la "$RUNNER_TEMP/wasm-publish/wwwroot"
           for f in index.html main.js a11y.js cdp.js _framework; do
             [ -e "$RUNNER_TEMP/wasm-publish/wwwroot/$f" ] || { echo "::error::bundle missing wwwroot/$f"; exit 1; }
@@ -420,7 +453,7 @@ jobs:
 
   checksums:
     name: SHA256SUMS
-    needs: [resolve, verify-portable, verify-windows]
+    needs: [resolve, verify-portable, verify-windows, pack-windows]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
@@ -428,15 +461,14 @@ jobs:
           pattern: bin-*
           path: dist
           merge-multiple: true
-      - name: Compress core over 100 MB, then SHA256SUMS
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: win-packed
+          path: packed
+      - name: Take the compressed Windows files, then SHA256SUMS
         run: |
+          for f in packed/*.xz; do mv "$f" dist/ && rm "dist/$(basename "$f" .xz)"; done
           cd dist
-          size=$(stat -c %s wkappbot-core.exe)
-          if [ "$size" -gt 104857600 ]; then
-            xz -9 -T0 wkappbot-core.exe
-            echo "wkappbot-core.exe was $size bytes -> wkappbot-core.exe.xz"
-          fi
-          xz -9 -T0 wksh.exe
           chmod +x wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64
           sha256sum wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot.exe wkappbot-core.exe* wksh.exe.xz > SHA256SUMS
           cat SHA256SUMS
