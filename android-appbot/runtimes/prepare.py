@@ -137,13 +137,28 @@ def trim_icu(library):
     return package[:header] + bytes(out)
 
 
-def fetch(pin, cache):
+def asset_name(pin):
+    """The file's name in the mirror release (GitHub does not keep ':' in asset names)."""
+    return pin["url"].rsplit("/", 1)[1].replace(":", ".")
+
+
+def download(pin, mirror):
+    """Termux keeps only its newest packages, so those are also mirrored; the digest decides what is accepted."""
+    sources = [pin["url"]]
+    if mirror and pin["url"].endswith(".deb"):
+        sources.insert(0, mirror + asset_name(pin))
+    for url in sources:
+        try:
+            with urllib.request.urlopen(url, timeout=180) as response:
+                return response.read(LIMIT + 1)
+        except OSError as error:
+            print(f"runtime download failed: {url}: {error}")
+    raise SystemExit(f"no source left for {pin['name']} {pin['version']}")
+
+
+def fetch(pin, cache, mirror=None):
     target = cache / pin["sha256"]
-    if target.exists():
-        data = target.read_bytes()
-    else:
-        with urllib.request.urlopen(pin["url"], timeout=180) as response:
-            data = response.read(LIMIT + 1)
+    data = target.read_bytes() if target.exists() else download(pin, mirror)
     if len(data) > LIMIT or hashlib.sha256(data).hexdigest() != pin["sha256"]:
         raise SystemExit(f"runtime pin mismatch: {pin['name']} {pin['version']} ({pin['url']})")
     target.write_bytes(data)
@@ -184,6 +199,10 @@ def main():
     ap.add_argument("out")
     ap.add_argument("ndk")
     ap.add_argument("--cache")
+    if len(sys.argv) == 1:
+        # the repository's script self-test runs every changed script bare
+        print("SKIP: prepare.py needs OUT_DIR and NDK_DIR (gradle passes them)")
+        return
     args = ap.parse_args()
     out = pathlib.Path(args.out).resolve()
     cache = pathlib.Path(args.cache).resolve() if args.cache else out.parent / "runtime-downloads"
@@ -237,7 +256,7 @@ def main():
         (build / "wkboot.h").write_text(f"#define WK_NODE_BOOT {boot}\n")
         notes = {}
         for pin in abi_pins["debs"]:
-            members = deb_members(fetch(pin, cache))
+            members = deb_members(fetch(pin, cache, pins.get("mirror")))
             for source, packaged in NODE_FILES[pin["name"]]:
                 data = members[TERMUX + source]
                 if pin["name"] == "libicu" and packaged == "libwkidt.so":

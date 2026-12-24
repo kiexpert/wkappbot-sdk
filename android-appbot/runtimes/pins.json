@@ -108,5 +108,6 @@
     }
    ]
   }
- }
+ },
+ "mirror": "https://github.com/kiexpert/wkappbot-sdk/releases/download/android-runtime-packages-node-24.24.0-1/"
 }

@@ -231,6 +231,16 @@ jobs:
 
       # PR-only fixture, built with the same disposable debug key as this job's debug APK.
       # Never build or upload a future version signed with the production signing key.
+      - name: Collect the runtime mirror files (packages, licences, sources, digests; nothing is published)
+        run: python3 runtimes/mirror.py "$RUNNER_TEMP/runtime-mirror" --cache "$HOME/.gradle/caches/wk-runtime-downloads"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-appbot-runtime-packages
+          path: ${{ runner.temp }}/runtime-mirror/
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Build the next debug APK for the update prompt proof
         if: github.event_name == 'pull_request'
         run: |

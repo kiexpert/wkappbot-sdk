@@ -137,6 +137,10 @@ def pss_kb(pid):
 
 def main():
     global TOKEN
+    if len(sys.argv) < 2:
+        # the repository's script self-test runs every changed script bare, with no emulator and no APK
+        print("SKIP: runtimes-ci.py runs only in the emulator job, with the APK folder as its argument")
+        return
     apk = next(pathlib.Path(sys.argv[1]).glob("*.apk"))
     adb("wait-for-device")
     adb("root")
