@@ -1,0 +1,33 @@
+package kr.kivilab.appbot
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class PageLoadTest {
+    @Test fun onlyAnotherPageCountsAsARedirect() {
+        assertNull(PageLoad.redirectedTo("https://a.example", "https://a.example/"))
+        assertNull(PageLoad.redirectedTo("https://a.example/x?q=1", "https://a.example/x?q=2#t"))
+        assertNull(PageLoad.redirectedTo("data:text/html,x", "data:text/html,x"))
+        assertNull(PageLoad.redirectedTo("https://a.example/x", null))
+    }
+
+    @Test fun aRedirectNeverCarriesTheQueryFragmentOrUser() {
+        assertEquals("https://b.example:8443/cb",
+            PageLoad.redirectedTo("https://a.example/login", "https://user:pw@b.example:8443/cb?code=secret#token=t"))
+    }
+
+    @Test fun aJumpIsOnlyWithinThePageShown() {
+        assertTrue(PageLoad.isJump("https://a.example/x", "https://a.example/x#part"))
+        assertFalse(PageLoad.isJump("https://a.example/x", "https://a.example/x"))
+        assertFalse(PageLoad.isJump("https://a.example/x", "https://a.example/y#part"))
+        assertFalse(PageLoad.isJump(null, "https://a.example/x#part"))
+    }
+
+    @Test fun aFinishedLoadIsNotDroppedAfterwards() {
+        val load = PageLoad(false)
+        load.done.countDown()
+        load.drop("later")
+        assertFalse(load.dropped)
+        assertNull(load.error)
+    }
+}

@@ -60,4 +60,41 @@ says "a page's own error does not fail our call" "$(b_eval "document.getElementB
 says "a const from one call is there in the next" "$(b_eval 'const wkKept = 41' >/dev/null; b_eval 'wkKept + 1' || true)" '"result":"42"'
 says "a script ending in a comment still answers its value" "$(b_eval '6 * 7 // the answer' || true)" '"result":"42"'
 says "a script that navigates away answers ok" "$(b_eval "location.href = 'about:blank'; null" || true)" '"ok":true'
+echo "--- in-app browser: an open answers about its own page ---"
+# A small site on the runner; the debug build may talk plain http to the emulator's host (10.0.2.2).
+cat > browser-site.py <<'SITE'
+import http.server, time
+class Page(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        print("GET " + self.path, flush=True)
+        if self.path.startswith("/redirect"):
+            self.send_response(302); self.send_header("Location", "/landed"); self.end_headers(); return
+        if self.path.startswith("/slow"):
+            time.sleep(4)
+        name = self.path.strip("/").split("?")[0] or "root"
+        body = ("<title>site-%s</title>ok" % name).encode()
+        self.send_response(200); self.send_header("Content-Type", "text/html"); self.send_header("Content-Length", str(len(body))); self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *a): pass
+http.server.ThreadingHTTPServer(("127.0.0.1", 8791), Page).serve_forever()
+SITE
+python3 browser-site.py > browser-site.log 2>&1 &
+SITE_PID=$!
+SITE_URL=http://10.0.2.2:8791
+for i in $(seq 1 50); do curl -s -o /dev/null http://127.0.0.1:8791/ready && break; sleep 0.2; done
+says "cdp open in a numbered tab waits for the page" "$(cdp open "$SITE_URL/slow-tab" --tab 3 || true)" '"finished":true'
+says "cdp open in a numbered tab names the page it got" "$(cdp open "$SITE_URL/slow-title" --tab 3 || true)" 'site-slow-title'
+says "a redirect in a numbered tab says where it went" "$(cdp open "$SITE_URL/redirect" --tab 3 || true)" 'landed'
+says "a redirect in the SDK tab says where it went" "$(b_open "$SITE_URL/redirect" || true)" '"redirectedTo":.*landed'
+says "a page that cannot be reached is reported" "$(cdp open 'http://10.0.2.2:9/' --tab 3 || true)" '"error"'
+# Two callers on one tab: the second starts once the site has seen the first one's request.
+b_open "$SITE_URL/slow-first" > browser-first.txt 2>&1 &
+FIRST=$!
+for i in $(seq 1 50); do grep -q 'GET /slow-first' browser-site.log && break; sleep 0.2; done
+SECOND="$(b_open "$SITE_URL/second" || true)"
+wait "$FIRST" || true
+says "the second caller gets its own page" "$SECOND" 'site-second'
+says "the first caller is told its page was replaced" "$(cat browser-first.txt)" 'another call opened'
+says "a jump inside the same page still answers" "$(b_open "$SITE_URL/second#part" || true)" '"finished":true'
+kill "$SITE_PID" 2>/dev/null || true
 [ "$WRONG" = 0 ] || { adb logcat -d | grep -E 'AppBotBrowser|CONSOLE' | tail -20; exit 1; }
