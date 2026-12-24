@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: in-app browser
+
+- A click or type that matches nothing, and JavaScript that throws, now answer `ok:false` with the reason instead of `ok:true`.
+
+### Android AppBot: background jobs
+
+- A `setsid` or `nohup` job started as the last thing of an `exec` call is no longer killed by the end-of-call cleanup when it is still starting.
+- Below Android 14, a background job that was still starting when its call ended could keep running; it now ends with the call.
+
 ### Android AppBot
 
 - `exec bash -c` / `exec sh -c` run on the APK's own shell (`wksh`) on Android 14 and later, after a short self-check at app start; older phones keep `/system/bin/sh`. Every answer names the shell (`shell`, `shellReason`), and `core_status` reports it. The time limit and the end of a call now end the processes the call started; `nohup` and `setsid` jobs keep running.
@@ -27,6 +36,21 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 **0.3.56 (2026-11-23)**
 - A first-use finish waiting on the setup lock can no longer reinstall after an uninstall (the uninstall leaves a mark).
 - The setup worker no longer keeps the parent's copy of `postinstall.log` open, so the OpenCode host cannot pin the log and block its removal.
+
+---
+
+## [7.14.171-sdk] - 2026-12-24
+
+### Fixed
+
+- The Windows shell that runs `bash` no longer changes text that is not UTF-8 when it reads, counts, matches or passes it on, and converts Unix-style paths for Windows programs as Git Bash does. Traps run on `kill` of the shell itself.
+- A failed tool call through the Eye's MCP server says why instead of answering with an empty error.
+- On Linux and macOS, `--help` and `-h` after `skill`, `file`, `suggest` or `eye` only print help; before, `skill install --help` ran the install there. Windows already printed help.
+
+### Known limits
+
+- Bytes that are not UTF-8 arrive already changed when another Git Bash starts the shell, and file names that are not UTF-8 are refused by name.
+- Where the Windows shell cannot behave as Git Bash does, it now stops with an error naming the feature, for example listing jobs that have finished.
 
 ---
 

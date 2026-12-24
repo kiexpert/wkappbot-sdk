@@ -225,3 +225,5 @@
 1.2.2
 # 1.2.3: kih main 4f7b9ce12b9639c678302ea69fbf863c2a3d76ac (kih #911; same tree as 80fadfd16f, green in run 51634538103 on win-x64 and win-x64-nopy)
 1.2.3
+# 1.2.4: kih main afe87990877e58a61680692393306a8f88fc7cd3 (approval line from scripts/npm-approve-line.sh)
+1.2.4
