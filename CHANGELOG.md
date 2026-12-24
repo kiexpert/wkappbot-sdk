@@ -8,6 +8,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ### Android AppBot: background jobs
 
 - A `setsid` or `nohup` job started as the last thing of an `exec` call is no longer killed by the end-of-call cleanup when it is still starting.
+- Below Android 14, a background job that was still starting when its call ended could keep running; it now ends with the call.
 
 ### Android AppBot
 
