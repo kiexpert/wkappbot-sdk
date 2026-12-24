@@ -22,6 +22,16 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.N-sdk] - 2026-12-24
+
+### Fixed
+
+- The Eye no longer moves, closes or ends a console, window or program it does not own. A console that an Eye is run in stays where it is.
+- A hot swap leaves running commands alone.
+- Already in 7.14.72-sdk: the automatic screensaver and the Eye cleanup no longer close consoles, terminals or other programs' windows.
+
+---
+
 ## [7.14.0-sdk] - 2026-12-12
 
 ### Aligned with WKAppBot core v7.14: eye pipe hardening, a faster eye client, smaller core
