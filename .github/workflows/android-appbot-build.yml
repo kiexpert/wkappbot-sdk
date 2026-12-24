@@ -17,6 +17,11 @@ on:
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
+      - ".github/workflows/scripts/android-appbot-wksh-*"
+      - ".github/workflows/scripts/android_appbot_wksh_*"
+      - ".github/workflows/scripts/android-appbot-arm64-sysroot.sh"
+      - ".github/workflows/scripts/android-appbot-lp-extract.py"
+      - ".github/scripts/clone-core.sh"
   push:
     branches: [main]
     paths:
@@ -30,6 +35,8 @@ on:
       - ".github/workflows/scripts/android-appbot-mcp-check.sh"
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
+      - ".github/workflows/scripts/android-appbot-wksh-*"
+      - ".github/scripts/clone-core.sh"
 
 permissions:
   contents: read
@@ -43,15 +50,25 @@ jobs:
   # the hash the release itself publishes, and hands both architectures to build-apk /
   # build-release-apk as a jniLibs tree. Fails the build on any mismatch -- never a silent swap.
   # Pinned to the exact tag read at the start of THIS run, so a run never mixes two tags.
+  # The same job adds the exec shell (libwksh.so), built from a pinned commit of the private core, so every APK job gets
+  # both from one artifact. Only the finished binary leaves this job.
   fetch-cloudflared:
-    name: Fetch + verify cloudflared (official release)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    name: Fetch + verify cloudflared (official release) and build the exec shell
+    runs-on: ubuntu-24.04 # fixed: the shell's pinned digest is this builder's
+    timeout-minutes: 30
     outputs:
       tag: ${{ steps.release.outputs.tag }}
+      wksh: ${{ steps.core.outputs.has }}
+      wksh_arm64: ${{ steps.wksh.outputs.arm64_v8a }}
+      wksh_x86_64: ${{ steps.wksh.outputs.x86_64 }}
     env:
       GH_TOKEN: ${{ github.token }}
+      WKSH_COMMIT: 2cc35b4c724188afd53eecfce4bd778ba8a829eb
+      WKSH_SHA256_ARM64_V8A: 158efe929d90d7d25878654dde1f4d8886452e666f8586440101c3061a7101a6
+      WKSH_SHA256_X86_64: 6e2dce503919d747d833ec4c2d44f7af984bd63c54858bea677b3b403f6eb182
     steps:
+      - uses: actions/checkout@v4
+
       - name: Read the latest official release
         id: release
         run: |
@@ -105,6 +122,37 @@ jobs:
             chmod +x "$RUNNER_TEMP/jniLibs/$abi/libcloudflared.so"
           done
           ls -la "$RUNNER_TEMP/jniLibs/arm64-v8a" "$RUNNER_TEMP/jniLibs/x86_64"
+
+      # A fork has no key: its APK has no libwksh.so and exec stays on /system/bin/sh. On main the key is required.
+      - name: Check out the shell's source (pinned commit)
+        id: core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+          CORE_REF: ${{ env.WKSH_COMMIT }}
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            if [ "$GITHUB_REF" = refs/heads/main ]; then echo "::error::no key to build the exec shell"; exit 1; fi
+            echo "::notice::no key: this APK carries no exec shell"
+            echo "has=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash .github/scripts/clone-core.sh >/dev/null 2>&1 || { echo "::error::could not check out the shell's source"; exit 1; }
+          git -C core remote remove origin
+          echo "has=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-dotnet@v4
+        if: steps.core.outputs.has == 'true'
+        with:
+          dotnet-version: "8.0.428"
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet8
+
+      - name: Build the exec shell for both ABIs
+        if: steps.core.outputs.has == 'true'
+        id: wksh
+        run: bash .github/workflows/scripts/android-appbot-wksh-build.sh "$RUNNER_TEMP/jniLibs"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -759,6 +807,21 @@ jobs:
             app/build/outputs/apk/release/app-release.apk \
             "$ANDROID_HOME/build-tools/34.0.0" "$ANDROID_VERSION_CODE"
 
+      - name: The signed APK carries the built exec shell
+        if: needs.fetch-cloudflared.outputs.wksh == 'true'
+        env:
+          ARM64: ${{ needs.fetch-cloudflared.outputs.wksh_arm64 }}
+          X86_64: ${{ needs.fetch-cloudflared.outputs.wksh_x86_64 }}
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release.apk
+          for pair in "arm64-v8a $ARM64" "x86_64 $X86_64"; do
+            set -- $pair
+            got="$(unzip -p "$apk" "lib/$1/libwksh.so" | sha256sum | cut -d' ' -f1)"
+            [ "$got" = "$2" ] || { echo "::error::lib/$1/libwksh.so is $got, built $2"; exit 1; }
+            echo "lib/$1/libwksh.so matches the build"
+          done
+
       - name: Verify offline dictation in the same signed AppBot package
         if: (vars.WK_ANDROID_OFFLINE_DICTATION || 'true') == 'true'
         env:
@@ -1250,6 +1313,68 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
+  # The arm64 shell (phones are arm64 only) really run: qemu-user with bionic from Google's arm64 system image.
+  wksh-arm64:
+    name: Exec shell on arm64 (qemu)
+    needs: fetch-cloudflared
+    if: needs.fetch-cloudflared.outputs.wksh == 'true'
+    runs-on: ubuntu-24.04 # ubuntu-latest has no qemu-user-static package
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflared-jniLibs
+          path: jniLibs
+      - name: Install qemu-user and the arm64 sysroot
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static binfmt-support >/dev/null
+          bash .github/workflows/scripts/android-appbot-arm64-sysroot.sh --install
+      - name: Self-check and data rows
+        run: python3 .github/workflows/scripts/android-appbot-wksh-arm64.py jniLibs/arm64-v8a/libwksh.so
+
+  # `exec bash -c` / `exec sh -c` on the emulator: on the APK's shell from API 34, on /system/bin/sh below it.
+  # The rows take a client token from the debug build's receiver, as the other emulator scripts do.
+  wksh-rows:
+    name: Exec shell rows (API ${{ matrix.api }})
+    needs: [fetch-cloudflared, build-apk]
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 34, 36]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-debug-apk
+          path: apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Pre-install the emulator system image (retry download)
+        run: |
+          for attempt in 1 2 3; do
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "system-images;android-${{ matrix.api }};google_apis;x86_64" >/dev/null && exit 0
+            sleep 15
+          done
+          exit 1
+      - name: Run the rows
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          ram-size: 4096M
+          script: python3 .github/workflows/scripts/android-appbot-wksh-rows.py apk/*.apk ${{ needs.fetch-cloudflared.outputs.wksh }}
+
   guarded-core-proof:
     name: Require guarded core and Toybox emulator proof
     permissions:
@@ -1284,14 +1409,14 @@ jobs:
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
-    needs: [build-apk, emulator-mcp, emulator-runtimes, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
+    needs: [build-apk, emulator-mcp, emulator-runtimes, wksh-rows, wksh-arm64, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
       needs.emulator-runtimes.result == 'success' &&
       needs.build-release-apk.result == 'success' &&
       needs.upgrade-proof.result == 'success' && needs.guarded-core-proof.result == 'success' &&
-      needs.signed-core-smoke.result == 'success'
+      needs.signed-core-smoke.result == 'success' && needs.wksh-rows.result == 'success' && needs.wksh-arm64.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

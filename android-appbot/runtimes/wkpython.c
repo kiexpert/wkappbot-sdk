@@ -7,7 +7,7 @@
  * One process runs one piece of code and exits, so nothing is left for the next call.
  * WKRT_HOME is the unpacked stdlib. The app's read-only native library folder is where this file itself lives.
  *
- * wkfs.c, linked in, keeps every write inside the work and temp folders and starts no program. On top of it an audit
+ * wkfs.c, linked in, keeps every write inside the work, HOME and temp folders and starts no program. On top of it an audit
  * hook added in C before the interpreter starts (Python code cannot remove it) names the refusal for programs and
  * forks, and keeps native code to the app's own: no ctypes, no extension from elsewhere, no tree delete.
  */

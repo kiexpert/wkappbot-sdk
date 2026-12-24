@@ -5,6 +5,9 @@ import org.json.JSONObject
 
 private const val ISOLATED_DIAGNOSTIC = "appbot/isolatedDiagnostic"
 
+/** The command verbs that can run long enough to outlive the relay. */
+private val DETACHABLE = setOf("exec", "sh")
+
 /**
  * The JSON-RPC dispatch of the phone's /mcp endpoint, with no Android types: session ids, the recorder and harness verdict, the on-load + intent locks,
  * background tasks, the AI mailbox tools and the inbox, agent dispatch, code_wait routing, the output budget and the on-load briefing. The Android verbs
@@ -18,6 +21,7 @@ internal class McpDispatcher(
     private val recorder: McpSessionRecorder,
     private val backend: McpBackend,
     private val tasks: BackgroundTasks = BackgroundTasks(),
+    private val detachAfterMs: Long = BackgroundTasks.DETACH_AFTER_MS,
 ) {
     /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller for the registry -- never logged or echoed back. */
     fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
@@ -179,14 +183,7 @@ internal class McpDispatcher(
                 if (name == "code_wait") codeWait(plain, token, publicBase, verifiedSession)
                 else if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv)) agentDispatch(notificationArgv, token, publicBase, verifiedSession)
                 else backend.callTool(name, plain, ownerGitOAuth, ownerKey, null)
-            }) { t ->
-                val text = (if (t.status == "done" && args.optString("service").isNotEmpty() && name == "code_wait") "task ${t.id} (code_wait) done: the code arrived; read it with task_status"
-                    else if (t.status == "done") "task ${t.id} (${t.tool}) done: " + AgentCliNotices.redact(t.result?.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "")
-                    else "task ${t.id} (${t.tool}) failed: " + (t.error ?: "")).take(1000)
-                notify.withCaller(token, publicBase) { p ->
-                    notify.mailbox.notice(p.id, verifiedSession, if (t.status == "done") "task_done" else "task_failed", text)
-                }
-            }
+            }) { t -> announce(t, args.optString("service"), token, publicBase, verifiedSession) }
             return result(id, textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running").toString(), false))
         }
         if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv))
@@ -197,10 +194,20 @@ internal class McpDispatcher(
         val notification = if (localMessage != null) localMessage
             else if (notificationArgv.firstOrNull() == "ai") notify.cli(token, publicBase, notificationArgv, sessionKey, verifiedSession)
             else notify.call(token, publicBase, name, args, sessionKey, verifiedSession)
+        var budgeted = false // a call that may detach bounds its own result, so the task's stored result is bounded too
         val r = if (notification != null) textResult(notification.toString(), !notification.optBoolean("ok")).also {
                 // Only the stable error code: no mailbox data or auth detail.
                 if (notification.optString("error") == "pairing_required")
                     it.put("structuredContent", JSONObject().put("error", "pairing_required"))
+            }
+            else if (name == "wkappbot_cli" && controlReturn == null && !backend.playIsAction(name) &&
+                McpArgs.argvOf(rawArgs).firstOrNull()?.lowercase() in DETACHABLE) {
+                budgeted = true
+                val (done, task) = tasks.runOrDetach(ownerKey, name, detachAfterMs, {
+                    backend.callTool(name, args, ownerGitOAuth, ownerKey, null).also { r -> if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) } }
+                }) { t -> announce(t, "", token, publicBase, verifiedSession) }
+                done ?: textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running")
+                    .put("note", "still running: read it with task_status {task_id}, stop it with task_cancel").toString(), false)
             }
             else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
         // A projected argument or a budget-truncated response is not a complete
@@ -211,7 +218,7 @@ internal class McpDispatcher(
         if (verifiedSession != null && registry.gate.listRequired)
             McpActionGate.skillSearchWords(servedCli)?.let { registry.gate.recordSearch(verifiedSession, it) }
         val originalSkillContent = if (readId == null) null else r.optJSONArray("content")?.toString()
-        if (budget != null) OutputBudget.apply(budget, r) { backend.coreBudget(it) }
+        if (budget != null && !budgeted) OutputBudget.apply(budget, r) { backend.coreBudget(it) }
         if (verifiedSession != null && readId != null && originalSkillContent != null &&
             originalSkillContent == r.optJSONArray("content")?.toString() &&
             r.optJSONArray("content")?.optJSONObject(0)?.optString("text")?.isNotBlank() == true)
@@ -233,6 +240,16 @@ internal class McpDispatcher(
         }
         backend.refresh()
         return result(id, r)
+    }
+
+    /** The completion notice of a background task, to the client that started it. */
+    private fun announce(t: BackgroundTasks.Task, service: String, token: String, publicBase: String?, session: String?) {
+        val text = (if (t.status == "done" && service.isNotEmpty() && t.tool == "code_wait") "task ${t.id} (code_wait) done: the code arrived; read it with task_status"
+            else if (t.status == "done") "task ${t.id} (${t.tool}) done: " + AgentCliNotices.redact(t.result?.optJSONArray("content")?.optJSONObject(0)?.optString("text") ?: "")
+            else "task ${t.id} (${t.tool}) failed: " + (t.error ?: "")).take(1000)
+        notify.withCaller(token, publicBase) { p ->
+            notify.mailbox.notice(p.id, session, if (t.status == "done") "task_done" else "task_failed", text)
+        }
     }
 
     private val loginSeen = java.util.concurrent.ConcurrentHashMap<String, Long>()

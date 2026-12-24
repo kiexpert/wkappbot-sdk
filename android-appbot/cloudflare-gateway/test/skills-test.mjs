@@ -128,4 +128,29 @@ await test("API 403 falls back to bundled index", async () => {
   assert.equal(r.result.isError, false);
   assert.match(r.result.content[0].text, /^\d+ public skills/);
 });
+await test("skill read and search stay within the caller's budget; without one they are whole", async () => {
+  resetSkillCache();
+  SKILLS["skills/wkappbot-workflow/long-skill.skill.json"] = { id: "long-skill", title: "long skill 긴 글", desc: "긴 설명 ".repeat(40),
+    steps: Array.from({ length: 30 }, (_, i) => `step ${i} 한글 단계 ` + "x".repeat(80)) };
+  for (let i = 0; i < 8; i++) SKILLS[`skills/wkappbot-workflow/long-match-${i}.skill.json`] = { id: `long-match-${i}`, title: "long", desc: "d".repeat(200), steps: [] };
+  const size = (r) => new TextEncoder().encode(r.result.content[0].text).length;
+  const ask = async (args, budget) => (await rpc("/skills/mcp", { jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "wkappbot_cli", arguments: { args, ...(budget === undefined ? {} : { budget }) } } })).json();
+  const whole = await ask(["skill", "read", "long-skill"]);
+  assert.ok(size(whole) > 2000);
+  assert.equal(whole.result._meta, undefined);
+  for (const args of [["skill", "read", "long-skill"], "skill search long", ["skill", "list", "wkappbot-workflow"], "reflex step"]) {
+    for (const budget of [200, 400]) {
+      const r = await ask(args, budget);
+      assert.ok(size(r) <= budget, `${args} budget ${budget}: ${size(r)} bytes`);
+    }
+  }
+  const cut = await ask(["skill", "read", "long-skill"], 400);
+  assert.match(cut.result.content[0].text, /\[budget: cut at 400 of \d+ bytes/);
+  assert.equal(cut.result._meta["appbot/truncated"], true);
+  assert.ok(!cut.result.content[0].text.includes("\uFFFD"));
+  const flag = await ask("skill read long-skill --budget 300");
+  assert.ok(size(flag) <= 300);
+  assert.equal((await ask(["skill", "read", "long-skill"], 100000)).result.content[0].text, whole.result.content[0].text);
+});
 console.log("ALL PASS: " + count + " skills gateway checks");

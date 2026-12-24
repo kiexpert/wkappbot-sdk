@@ -1289,10 +1289,24 @@ focus_add_field() {
   return 1
 }
 FOUND_ADD_FIELD=""
-for i in $(seq 1 7); do
-  if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; break; fi
-  adb shell input swipe 540 1650 540 500 300
-  sleep 1
+# The list keeps whatever position an earlier step left it at ("open" only says the pinned toggle shows), and a swipe can
+# fling past a row: search downward from here, then once more from the top. Each miss prints the rows on screen.
+for from in here top; do
+  [ "$from" = here ] || { echo "add field not below the start; searching again from the top"; scroll_home_top; }
+  for i in $(seq 1 12); do
+    if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; echo "add field found: from $from, look $i"; break 2; fi
+    python3 - "$from $i" <<'PY_ROWS'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    ids = [(n.get("resource-id"), re.findall(r"\d+", n.get("bounds") or "")) for n in ET.parse("ui.xml").iter("node")]
+    print("add field look %s: %s" % (sys.argv[1], " ".join("%s@%s-%s" % (i, b[1], b[3]) for i, b in ids
+          if i and len(b) == 4 and re.match(r"(settings_|home_|core_|device_|runtime)", i))))
+except Exception as e:
+    print("add field look %s: no dump (%s)" % (sys.argv[1], e))
+PY_ROWS
+    adb shell input swipe 540 1650 540 500 300
+    sleep 1
+  done
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
 focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
@@ -3115,8 +3129,8 @@ assert t["a11y_snapshot"]["annotations"]["readOnlyHint"] is True and t["a11y_tap
 INS_FULL="$(mcp_tool a11y_inspect "{\"package\":\"$SET_PKG\",\"budget\":60000}")"
 printf '%s' "$INS_FULL" | llm_check 'import json,sys,re; d=json.load(sys.stdin); assert d["ok"] and d["format"]=="html" and d["html"].startswith("<!doctype html>") and "<style>" in d["html"] and re.search(r"data-grap=\"phone:com.android.settings/0\"", d["html"]), d.get("error")' "a11y_inspect html is not a page with the shared style block and phone: grap"
 INS_BYTES="$(printf '%s' "$INS_FULL" | python3 -c 'import json,sys; print(json.load(sys.stdin)["bytes"])')"
-# a fixed budget a real Settings screen overshoots several times (the full page is tens of KB)
-INS_BUDGET=6000; [ "$INS_BYTES" -gt 9000 ] || { echo "FAIL: the full a11y_inspect page is too small to prove a budget ($INS_BYTES bytes)"; exit 1; }
+# a fixed budget a real Settings screen overshoots several times (the full page is tens of KB, its named nodes alone several KB)
+INS_BUDGET=2000; [ "$INS_BYTES" -gt 9000 ] || { echo "FAIL: the full a11y_inspect page is too small to prove a budget ($INS_BYTES bytes)"; exit 1; }
 # the target: the LAST clickable, named node of the full page (the lowest on screen, the first to go without --keep)
 INS_TARGET="$(printf '%s' "$INS_FULL" | python3 -c '
 import json,sys,re,html
@@ -3139,7 +3153,8 @@ INS_NO="$(mcp_tool a11y_inspect "{\"package\":\"$SET_PKG\",\"budget\":$INS_BUDGE
 printf '%s' "$INS_NO" | INS_T="$INS_TARGET" INS_B="$INS_BUDGET" python3 -c '
 import json,sys,re,os
 d=json.load(sys.stdin); h=d["html"]; t=os.environ["INS_T"]; b=int(os.environ["INS_B"])
-assert d["ok"] and d["bytes"]<=b, d["bytes"]
+assert d["ok"] and d["bytes"]<=b and not d["truncated"], d["bytes"]
+assert len(re.findall(r"data-name=", h))>=3, "a small budget must keep named content, not bare panes"
 te=t.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace(chr(34),"&quot;")
 assert ("data-name=\""+te+"\"") not in h, "the same budget without keep must drop the target"
 print("a11y_inspect without keep dropped", repr(t), "at", d["bytes"], "bytes")' || { echo "FAIL: without --keep the same budget did not drop the target"; exit 1; }

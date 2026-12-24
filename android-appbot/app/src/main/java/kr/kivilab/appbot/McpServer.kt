@@ -144,6 +144,7 @@ class McpServer : Service() {
     override fun onCreate() {
         super.onCreate()
         ClientSessions.ensureAtLeastOne(this)
+        thread(name = "appbot-shell-check", isDaemon = true) { ShellTool.shell(applicationContext) } // self-check only, no shell kept running
         AiLifecycleHost.started(this) // one "back online" notice to the pairings the last graceful stop saved
         startTimeMs = System.currentTimeMillis()
         instance = this
@@ -854,6 +855,7 @@ class McpServer : Service() {
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
         if (name == "core_status") return textResult(CoreHost.status(applicationContext)
+            .put("shell", ShellTool.status(applicationContext))
             .put("runtimes", RuntimeHost.status(applicationContext)).toString(), false)
         // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
         if (CoreRoute.routable(name)) {
@@ -914,7 +916,7 @@ class McpServer : Service() {
             // python3 / node: the harness judges the code text; a script file is read here once and only that text runs
             exec = if (shell != null) null else when (val parsed = ExecTool.parse(argv)) {
                 is ExecTool.Parsed.Script ->
-                    ExecTool.load(parsed, ExecTool.workDir(applicationContext), applicationContext.dataDir)
+                    ExecTool.load(parsed, ExecTool.workDir(applicationContext), applicationContext.dataDir, ExecTool.home(applicationContext.filesDir))
                 else -> parsed
             }
             val execRun = exec as? ExecTool.Parsed.Run

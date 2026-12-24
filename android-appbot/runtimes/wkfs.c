@@ -4,7 +4,7 @@
  *
  * These definitions come before libc in symbol lookup, so libpython, Node, SQLite, OpenSSL and every extension go
  * through them:
- *   - writes, deletes, renames and permission changes only inside the work folder and the app's temp folder;
+ *   - writes, deletes, renames and permission changes only inside the work folder, HOME and the app's temp folder;
  *   - the app's own data (tokens, preferences, databases) cannot be opened for reading either;
  *   - .git, .claude, .githooks and the harness's own files stay untouched there;
  *   - no program is ever started (shell commands belong to `exec bash -c`, which the command gate judges);
@@ -118,14 +118,15 @@ static int private_data(const wk_places *p, const char *path) {
 static int may_read(const wk_places *p, const char *target) {
     if (!private_data(p, target)) return 1;
     return has_prefix_folder(target, p->app_runtimes) || has_prefix_folder(target, p->work) ||
-           has_prefix_folder(target, p->temp);
+           has_prefix_folder(target, p->temp) || has_prefix_folder(target, p->home);
 }
 
 static int may_write(const wk_places *p, const char *target) {
     if (protected_name(target)) return 0;
     /* inside a writable folder, never the folder itself */
     return (has_prefix_folder(target, p->work) && strcmp(target, p->work)) ||
-           (has_prefix_folder(target, p->temp) && strcmp(target, p->temp));
+           (has_prefix_folder(target, p->temp) && strcmp(target, p->temp)) ||
+           (has_prefix_folder(target, p->home) && strcmp(target, p->home));
 }
 
 static int readable(int dirfd, const char *path, int follow) {

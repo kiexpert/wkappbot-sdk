@@ -9,10 +9,11 @@ import java.io.File
 /**
  * `wkappbot_cli ["exec", "bash", "-c", "<command>"]`: the owner's "run bash on the phone" order (2026-12-10).
  *
- * - bash / sh run on the device's own toybox-backed /system/bin/sh; `bash` is a shell function defined for the call (the app cannot execve a
- *   file it writes into its own data dir on current Android, so a PATH shim file would not run) that hands its arguments to that sh.
+ * - bash / sh run on the APK's own shell (libwksh.so) when [ShellTool.shell] chose it, else on the device's /system/bin/sh; the answer's
+ *   `shell` says which one ran (`shellReason` why not the APK's). `bash` is a shell function defined for the call (the app cannot execve a
+ *   file it writes into its own data dir on current Android, so a PATH shim file would not run) that hands its arguments to the same shell.
  * - The work folder is Documents when this build can write it (the direct build with all-files access), else `work` in the app's own
- *   files folder; the answer always says which one it used (`workDir`).
+ *   files folder; the answer always says which one it used (`workDir`). HOME is [home] and TMPDIR the app's cache, on either shell.
  * - EVERY command line passes the harness first (CoreCommandGate on the exact command text, in McpServer.runCli); a refused command never starts.
  * - Only `-c <command text>` is accepted. A script FILE would hide its content from the harness, so it is refused rather than run unseen.
  * - `python3 -c <code>` and `node -e <code>` run in the runtimes packaged in the APK (RuntimeHost), directly or inside
@@ -35,7 +36,7 @@ object ExecTool {
     /** The harness judges at most this much text (CoreCommandGate), so a longer script file cannot be judged. */
     const val MAX_SCRIPT_BYTES = 8192
 
-    /** The shell function that stands in for a `bash` binary inside the command. */
+    /** The shell function that stands in for a `bash` binary inside the command on /system/bin/sh. */
     const val SHIM = "bash() { /system/bin/sh \"\$@\"; }; "
 
     /** null: not an interpreter call (an app launch or something else); otherwise run it or refuse it with a message. */
@@ -69,12 +70,12 @@ object ExecTool {
      * Reads a script file ONCE; the returned text is both what the harness judges and what runs, so a file changed in
      * between changes nothing. Too long, unreadable or not UTF-8 text is refused.
      */
-    fun load(script: Parsed.Script, workDir: File, appData: File? = null): Parsed {
+    fun load(script: Parsed.Script, workDir: File, appData: File? = null, home: File? = null): Parsed {
         fun refuse(why: String) = Parsed.Refuse("exec ${script.runtime.command}: $why; nothing was run")
         val file = File(script.path).let { if (it.isAbsolute) it else File(workDir, script.path) }
         // the app's own data (tokens live there) is not a script: its text would come back in the answer
         fun inside(folder: File) = file.canonicalPath.startsWith(folder.canonicalPath + File.separator)
-        if (appData != null && inside(appData) && !inside(workDir)) return refuse("the app's private files are not scripts")
+        if (appData != null && inside(appData) && !inside(workDir) && !(home != null && inside(home))) return refuse("the app's private files are not scripts")
         if (!file.isFile) return refuse("no such script file")
         val buffer = ByteArray(MAX_SCRIPT_BYTES + 1)
         var size = 0
@@ -112,13 +113,22 @@ object ExecTool {
         if (documents != null && documents.isDirectory && documents.canWrite()) documents
         else File(files, "work").apply { mkdirs() }
 
-    /** Runs an already harness-approved command; the answer is ShellTool's JSON plus `workDir`. */
+    /** HOME of everything a command starts (shell, python3, node): the user's own folder under files/work, whatever the work folder is. */
+    fun home(files: File): File = File(files, "work/home").apply { mkdirs() }
+
+    /** Runs an already harness-approved command; the answer is ShellTool's JSON plus `workDir`, `shell` and, on /system/bin/sh, `shellReason`. */
     fun run(ctx: Context, command: String): String {
+        val shell = ShellTool.shell(ctx)
         val dir = workDir(ctx)
         // a failed unpack only means python3 and node are missing inside this shell
-        val env = runCatching { RuntimeHost.environment(ctx, dir) }.getOrDefault(emptyMap())
-        val out = ShellTool.run(ctx, command, dir = dir, prefix = SHIM, timeoutSec = TIMEOUT_SEC, env = env)
-        return runCatching { JSONObject(out).put("workDir", dir.path).toString() }.getOrDefault(out)
+        val runtimes = runCatching { RuntimeHost.environment(ctx, dir) }.getOrDefault(emptyMap())
+        val out = ShellTool.run(ctx, command, dir = dir, prefix = if (shell.isWksh) PhoneShell.shim(shell.path) else SHIM,
+            timeoutSec = TIMEOUT_SEC, shell = shell, runtimes = runtimes)
+        return runCatching {
+            val answer = JSONObject(out).put("workDir", dir.path).put("shell", shell.name)
+            shell.reason?.let { answer.put("shellReason", it) }
+            answer.toString()
+        }.getOrDefault(out)
     }
 
     /** Runs already harness-approved python / node code. */
