@@ -13,13 +13,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-win', sha: 'bbfe377b7b3e174f750dec201851d8b147f4da9b' }
-          - { test: 'wksh-win-default', sha: 'bbfe377b7b3e174f750dec201851d8b147f4da9b' }
-          - { test: 'wksh-tools', sha: 'bbfe377b7b3e174f750dec201851d8b147f4da9b' }
-          - { test: 'wksh-files', sha: 'bbfe377b7b3e174f750dec201851d8b147f4da9b' }
-          - { test: 'wksh-git', sha: 'bbfe377b7b3e174f750dec201851d8b147f4da9b' }
-          - { test: 'spare-guard', sha: 'bbfe377b7b3e174f750dec201851d8b147f4da9b' }
-          - { test: 'pipe-rules', sha: 'bbfe377b7b3e174f750dec201851d8b147f4da9b' }
+          - { test: 'wksh-win', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'wksh-win-default', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'wksh-git', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'git-builtin', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'wksh-tools', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'eye-pipe-slow', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'pipe-rules', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'eye-swap', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'dead-card', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'kill-protect', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
+          - { test: 'taskkill-refused', sha: '18fafa76ae833b2b871e5d14c6c60b6a18fc9c84' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
