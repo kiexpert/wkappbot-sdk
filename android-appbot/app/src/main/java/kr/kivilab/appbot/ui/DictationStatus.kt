@@ -45,7 +45,8 @@ internal object DictationStatus {
     internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
                         model: () -> String, review: () -> WhisperReviewStore.Mode,
                         archive: () -> PrivateDictationArchive.StatusCounts?,
-                        queue: DictationQueueSnapshot? = null): JSONObject {
+                        queue: DictationQueueSnapshot? = null,
+                        stereoMode: () -> DictationStereoTrial.Mode? = { null }): JSONObject {
         val out = JSONObject().put("ok", true).put("schema", 1)
         if (route == Route.ALL || route == Route.MODEL) {
             out.put("engine_available", available)
@@ -74,12 +75,15 @@ internal object DictationStatus {
                 .put("historical_loss", q.historicalLoss)
                 .put("worker_timing", q.workerTiming?.let(::timingJson) ?: JSONObject.NULL)
             } ?: JSONObject.NULL)
+            // Only the authorized current capture may supply this enum; never the next preference.
+            out.put("stereo_mode", stereoMode()?.name?.lowercase(Locale.ROOT) ?: JSONObject.NULL)
         }
         return out
     }
 
     fun read(context: Context, route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
-             queue: DictationQueueSnapshot? = null): JSONObject =
+             queue: DictationQueueSnapshot? = null,
+             stereoMode: () -> DictationStereoTrial.Mode? = { null }): JSONObject =
         result(route, available, phase, {
             modelState(available, phase) {
                 val root = context.noBackupFilesDir.toPath().resolve("offline-models")
@@ -88,5 +92,5 @@ internal object DictationStatus {
                     Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) == model.size
                 }
             }
-        }, { WhisperReviewStore.current.mode() }, { PrivateDictationArchive.statusCounts(context) }, queue)
+        }, { WhisperReviewStore.current.mode() }, { PrivateDictationArchive.statusCounts(context) }, queue, stereoMode)
 }

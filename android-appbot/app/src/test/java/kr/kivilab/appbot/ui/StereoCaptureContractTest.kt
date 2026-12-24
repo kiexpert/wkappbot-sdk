@@ -55,7 +55,7 @@ class StereoCaptureContractTest {
         val unavailable=StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
         val calls=mutableListOf<String>()
         var probes=0
-        val selected=StereoCaptureContract.open(true,{calls+="stereo";"recorder"},
+        val selected=StereoCaptureContract.open({calls+="stereo";"recorder"},
             { recorder ->
                 check(recorder=="recorder")
                 val outcome=StereoCaptureContract.awaitStartup({true},{
@@ -70,7 +70,7 @@ class StereoCaptureContractTest {
     @Test fun startupUnavailableMaxFiveThenCloseBeforeMonoAndInvalidNeverWaits() {
         val calls=mutableListOf<String>()
         val unavailable=StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
-        val selected=StereoCaptureContract.open(true,{calls+="stereo";"s"},
+        val selected=StereoCaptureContract.open({calls+="stereo";"s"},
             { StereoCaptureContract.awaitStartup({true},{calls+="probe";unavailable},{calls+="pause"})
                 .let{(it as? StereoCaptureContract.Probe.Ready)?.route} },
             {calls+="close:$it"},{calls+="mono";"m"})
@@ -87,7 +87,7 @@ class StereoCaptureContractTest {
     @Test fun revokeDuringWaitClosesRecorderWithoutMonoOrFurtherProbe() {
         val calls=mutableListOf<String>();var allowed=true
         val denied=StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
-        assertNull(StereoCaptureContract.open(true,{calls+="stereo";"s"},
+        assertNull(StereoCaptureContract.open({calls+="stereo";"s"},
             { val result=StereoCaptureContract.awaitStartup({allowed},{calls+="probe";denied},{calls+="pause";allowed=false})
                 assertEquals(StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.REVOKED),result)
                 null },
@@ -98,7 +98,7 @@ class StereoCaptureContractTest {
     @Test fun interruptedStartupClosesRecorderAndNeverStartsMono() {
         val calls=mutableListOf<String>()
         try {
-            StereoCaptureContract.open(true,{calls+="stereo";"s"},
+            StereoCaptureContract.open({calls+="stereo";"s"},
                 { StereoCaptureContract.awaitStartup({true},{StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)},
                     {throw InterruptedException("fixture")}); null },
                 {calls+="close:$it"},{calls+="mono";"m"})
@@ -107,19 +107,22 @@ class StereoCaptureContractTest {
         assertEquals(listOf("stereo","close:s"),calls)
     }
 
-    @Test fun noTrialNeverOpensStereoAndFallbackClosesBeforeMono() {
+    @Test fun eachAuthorizedStartNegotiatesAndInvalidStereoClosesBeforeMono() {
         val calls = mutableListOf<String>()
-        fun choose(trial:Boolean, route:StereoCaptureContract.DirectRoute?) =
-            StereoCaptureContract.open(trial,{calls += "stereo";"s"},
+        fun choose(route:StereoCaptureContract.DirectRoute?) =
+            StereoCaptureContract.open({calls += "stereo";"s"},
                 {calls += "verify";route},{calls += "close:$it"},{calls += "mono";"m"})
-        assertEquals("m" to null, choose(false,expected))
-        assertEquals(listOf("mono"),calls)
-        calls.clear()
-        assertEquals("m" to null,choose(true,null))
+        // No one-shot setting or history: fresh authorized sessions repeat negotiation.
+        assertEquals("m" to null,choose(null))
         assertEquals(listOf("stereo","verify","close:s","mono"),calls)
         calls.clear()
-        assertEquals("s" to expected,choose(true,expected))
+        assertEquals("s" to expected,choose(expected))
         assertEquals(listOf("stereo","verify"),calls)
+        calls.clear()
+        assertEquals("m" to null,StereoCaptureContract.open<String>(
+            {calls+="stereo-unavailable";null},{error("no recorder")},{error("no recorder")},
+            {calls+="mono";"m"}))
+        assertEquals(listOf("stereo-unavailable","mono"),calls)
     }
 
     @Test fun exactChannelZeroAndScratchWipeIncludingExtremeAntiphase() {
@@ -151,12 +154,11 @@ class StereoCaptureContractTest {
         assertEquals(0,reader.read(output,expected,{expected},{true}) { _,_ -> 0 })
     }
 
-    @Test fun oneShotChoiceOnlyChangesPendingState() {
-        val trial=DictationStereoTrial()
-        assertFalse(trial.take())
-        trial.setPending(true); assertTrue(trial.pending())
-        trial.setPending(false); assertFalse(trial.take())
-        trial.setPending(true); assertTrue(trial.take()); assertFalse(trial.take())
+    @Test fun noAuthorizationNeverOpensEitherRecorder() {
+        val calls=mutableListOf<String>()
+        assertNull(StereoCaptureContract.open({calls+="stereo";"s"},
+            {calls+="verify";expected},{calls+="close:$it"},{calls+="mono";"m"},{false}))
+        assertTrue(calls.isEmpty())
     }
 
     @Test fun stereoBuffersPreserveFullFrameDurationAndMonoSizes() {

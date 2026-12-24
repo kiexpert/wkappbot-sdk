@@ -22,16 +22,29 @@ class DictationStatusTest {
     }
     @Test fun scopedQueriesDoNotAccessOtherSources() {
         val model = DictationStatus.result(Route.MODEL, true, Phase.STARTING, { "present_unverified" },
-            { error("review should not be read") }, { error("archive should not be read") })
+            { error("review should not be read") }, { error("archive should not be read") },
+            stereoMode = { error("stereo should not be read") })
         assertEquals(setOf("ok","schema","engine_available","phase","model_status"), model.keys().asSequence().toSet())
         val review = DictationStatus.result(Route.REVIEW, true, Phase.OFF, { error("model") },
-            { WhisperReviewStore.Mode.NEXT_CAPTURE }, { error("archive") })
+            { WhisperReviewStore.Mode.NEXT_CAPTURE }, { error("archive") },
+            stereoMode = { error("stereo should not be read") })
         assertEquals("next_capture", review.getString("whisper_review_mode"))
         assertEquals(setOf("ok","schema","whisper_review_mode"), review.keys().asSequence().toSet())
         val archive = DictationStatus.result(Route.ARCHIVE, true, Phase.OFF, { error("model") }, { error("review") },
-            { PrivateDictationArchive.StatusCounts(9,2,8,true) })
+            { PrivateDictationArchive.StatusCounts(9,2,8,true) },
+            stereoMode = { error("stereo should not be read") })
         assertEquals(setOf("ok","schema","archive_status","latest_count","review_count","ime_count"), archive.keys().asSequence().toSet())
         assertEquals(9, archive.getInt("latest_count")); assertEquals(2, archive.getInt("review_count")); assertEquals(8, archive.getInt("ime_count"))
+    }
+    @Test fun stereoStatusReportsOnlyCurrentFixedEnumOrUnknown() {
+        for (mode in DictationStereoTrial.Mode.entries) {
+            val out = DictationStatus.result(Route.ALL, true, Phase.ACTIVE, { "active_verified" },
+                { WhisperReviewStore.Mode.ACTIVE }, { null }, stereoMode = { mode })
+            assertEquals(mode.name.lowercase(java.util.Locale.ROOT), out.getString("stereo_mode"))
+        }
+        val unknown = DictationStatus.result(Route.ALL, true, Phase.OFF, { "present_unverified" },
+            { WhisperReviewStore.Mode.OFF }, { null }, stereoMode = { null })
+        assertTrue(unknown.has("stereo_mode")); assertTrue(unknown.isNull("stereo_mode"))
     }
     @Test fun unknownArchiveDoesNotLieWithZero() {
         val missing = DictationStatus.result(Route.ALL,false,Phase.OFF,{"unsupported"},{WhisperReviewStore.Mode.OFF},{null})

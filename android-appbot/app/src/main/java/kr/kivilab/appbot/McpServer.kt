@@ -263,7 +263,6 @@ class McpServer : Service() {
             context = this, ownerRequested = true, visibleAtRequest = true,
             microphoneFgsCurrent = { instance === this && dictationNoticeVisible && dictationGate.authorized(token) },
             model = DictationCanaryModels.asr, vadModel = DictationCanaryModels.vad, worker = executor,
-            stereoTrial = DictationStereoTrial.current.take(),
             onListening = { notifyHandler.post { dictationGate.ready(token) } },
             afterClose = {
                 executor.shutdown()
@@ -925,7 +924,8 @@ class McpServer : Service() {
                 val scope = DictationStatus.Route.parse(raw, a.length())
                     ?: return textResult(DictationStatus.Route.USAGE, true)
                 val status = DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase,
-                    if (scope == DictationStatus.Route.ALL) dictationQueueSnapshot() else null)
+                    if (scope == DictationStatus.Route.ALL) dictationQueueSnapshot() else null,
+                    stereoMode = { dictationStereoMode() })
                 return textResult(status.toString(), false)
             }
             // Reuse the host's APK tools when a client has not refreshed its named MCP tools.
