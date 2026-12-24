@@ -1,0 +1,80 @@
+name: console-windows-qa
+# Does a hook-time spawn from a program with no console open a console window on Windows? Only row names and counts.
+on:
+  push:
+    branches: ['claude/console-windows-1223d']
+    paths: ['.github/workflows/console-windows-qa.yml']
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [d09b141f6b62cfe7aa2f478ef451ced42b27f90a, f0c3d09cc0590d9666b32a73866cbece21c70dbb]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ matrix.ref }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Rows
+        shell: pwsh
+        run: |
+          Set-Content host.mjs @'
+          import { spawnSync } from "node:child_process";
+          import { writeFileSync, appendFileSync } from "node:fs";
+          import { join, resolve } from "node:path";
+          import { pathToFileURL } from "node:url";
+          const kih = resolve("kih"), lib = (n) => import(pathToFileURL(join(kih, "wkappbot-code", "lib", n)).href);
+          const mark = (s) => appendFileSync("marks.txt", Date.now() + "\t" + s + "\n");
+          const row = async (name, fn) => { mark("start " + name); let note = ""; try { note = String(await fn() ?? ""); } catch (e) { note = "error " + e.constructor.name; } await new Promise((r) => setTimeout(r, 1500)); mark("end " + name + "\t" + note); };
+          const H = await lib("wk-hook.js"), P = await lib("holders.js"), R = await lib("rmguard.js"), W = await lib("hook-wire.js");
+          await row("control: a child started without windowsHide", () => spawnSync("ping", ["-n", "3", "127.0.0.1"]).status);
+          const base = { session_id: "qa-console", cwd: kih, transcript_path: join(kih, "no-transcript.jsonl") };
+          for (const [arm, extra] of [["session", { hook_event_name: "SessionStart" }], ["prompt", { hook_event_name: "UserPromptSubmit", prompt: "list the files" }],
+              ["pre", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" } }], ["post", { hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "ls" }, tool_response: {} }],
+              ["stop-archive", { hook_event_name: "Stop" }]])
+            await row("hook " + arm, async () => { const r = await H.runHook(arm, { ...base, ...extra }, { kihDir: kih, timeoutMs: 90000 }); return "code " + r.code + (r.skipped ? " skipped" : "") + (r.timedOut ? " timed out" : ""); });
+          await row("on-load lines", () => H.onLoadLines(kih).then ? H.onLoadLines(kih).then(() => "ran") : (H.onLoadLines(kih), "ran"));
+          await row("holders of a folder", () => (P.listHolderRows(kih), "ran"));
+          await row("delete guard git status", () => (R.isScratch(join(kih, "README.md"), kih, process.env), "ran"));
+          await row("hook form probe", () => (W.hookForm(process.env), "ran"));
+          writeFileSync("done.txt", "1");
+          '@
+          Set-Content launch.mjs 'import { spawn } from "node:child_process"; spawn(process.execPath, ["host.mjs"], { detached: true, stdio: "ignore" }).unref();'
+          Add-Type @'
+          using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+          public static class Watch {
+            delegate bool Each(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            public static readonly System.Collections.Concurrent.ConcurrentDictionary<long, long> Seen = new System.Collections.Concurrent.ConcurrentDictionary<long, long>();
+            static volatile bool run = true;
+            static void Scan(bool record) {
+              EnumWindows((h, l) => { var c = new StringBuilder(80); GetClassNameW(h, c, 80); var n = c.ToString();
+                if ((n == "ConsoleWindowClass" || n == "CASCADIA_HOSTING_WINDOW_CLASS" || n == "PseudoConsoleWindow") && IsWindowVisible(h))
+                  Seen.TryAdd(h.ToInt64(), record ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : 0L);
+                return true; }, IntPtr.Zero);
+            }
+            public static void Start() { Scan(false); var t = new Thread(() => { while (run) { Scan(true); Thread.Sleep(10); } }); t.IsBackground = true; t.Start(); }
+            public static void Stop() { run = false; }
+          }
+          '@
+          [Watch]::Start()
+          node launch.mjs
+          for ($i = 0; $i -lt 600 -and -not (Test-Path done.txt); $i++) { Start-Sleep -Milliseconds 500 }
+          Start-Sleep 3; [Watch]::Stop()
+          if (-not (Test-Path done.txt)) { Write-Host "FAIL the host did not finish" }
+          $marks = @(Get-Content marks.txt); $times = @([Watch]::Seen.Values | Where-Object { $_ -gt 0 })
+          $starts = @{}
+          foreach ($m in $marks) {
+            $f = $m -split "`t"; $t = [long]$f[0]
+            if ($f[1] -like 'start *') { $starts[$f[1].Substring(6)] = $t; continue }
+            $name = $f[1].Substring(4); $n = @($times | Where-Object { $_ -ge $starts[$name] -and $_ -le $t }).Count
+            if ($name -like 'control*') { Write-Host "$(if ($n -gt 0) { 'ok  ' } else { 'FAIL' }) $name : console windows seen $n (the watcher must see this one)" }
+            else { Write-Host "$(if ($n -eq 0) { 'ok  ' } else { 'FAIL' }) $name : console windows $n ; $($f[2])" }
+          }
+          exit 0
