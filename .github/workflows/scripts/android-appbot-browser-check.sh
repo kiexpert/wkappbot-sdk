@@ -54,4 +54,8 @@ says "a null result is still a success" "$(b_eval 'null')" '"ok":true'
 says "typing Korean arrives whole" "$(b_type '#i' '한글 입력 ✓' >/dev/null; b_eval 'document.getElementById("i").value')" '한글 입력 ✓'
 says "cdp click on nothing is refused" "$(cdp click '#nope' --tab 2 || true)" '"ok":false,.*no element matches'
 says "cdp eval reports a thrown error" "$(cdp eval "throw new Error('boom')" --tab 2 || true)" '"ok":false,.*boom'
+# The page's own handler throws while our script runs: that is the page's error, not a failure of the call.
+b_open 'data:text/html,%3Cbutton%20id=b%20onclick=%22throw%20new%20Error(1)%22%3Ego%3C/button%3E' >/dev/null
+says "a page's own error does not fail our call" "$(b_eval "document.getElementById('b').click(); null" || true)" '"ok":true'
+says "a const from one call is there in the next" "$(b_eval 'const wkKept = 41' >/dev/null; b_eval 'wkKept + 1' || true)" '"result":"42"'
 [ "$WRONG" = 0 ] || { adb logcat -d | grep -E 'AppBotBrowser|CONSOLE' | tail -20; exit 1; }
