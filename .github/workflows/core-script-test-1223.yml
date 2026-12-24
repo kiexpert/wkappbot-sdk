@@ -13,12 +13,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-scan', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
-          - { test: 'eye-swap', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
-          - { test: 'eye-pipe-slow', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
-          - { test: 'pipe-rules', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
-          - { test: 'dead-card', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
-          - { test: 'wksh-win', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
+          - { test: 'wksh-proc', sha: '92d8063c4d499330779611179e13723e46d8b499' }
+          - { test: 'wksh-kill-road', sha: '92d8063c4d499330779611179e13723e46d8b499' }
+          - { test: 'kill-protect', sha: '92d8063c4d499330779611179e13723e46d8b499' }
+          - { test: 'taskkill-refused', sha: '92d8063c4d499330779611179e13723e46d8b499' }
+          - { test: 'no-wmi', sha: '92d8063c4d499330779611179e13723e46d8b499' }
+          - { test: 'wksh-win', sha: '92d8063c4d499330779611179e13723e46d8b499' }
+          - { test: 'answer-first/kill', sha: '92d8063c4d499330779611179e13723e46d8b499' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
