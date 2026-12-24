@@ -2,7 +2,7 @@ name: core-script-test-1223
 # Runs one Windows test script of the private core at given commits; prints only its case lines.
 on:
   push:
-    branches: ['claude/core-test-1224-grep4']
+    branches: ['claude/core-test-1224-rc']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -13,7 +13,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-tools', sha: 'a3b9346e6b0fed72adb42d3d7772b8621dd0a114' }
+          - { test: 'eye-no-kill', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
+          - { test: 'no-console-kill', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
+          - { test: 'eye-leftovers', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
+          - { test: 'screensaver-verb', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
+          - { test: 'eye-swap', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'kill-protect', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'pipe-rules', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'eye-pipe-slow', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'grep-builtin', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'wksh-files', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'wksh-stdin', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'wksh-tools', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'wksh-win', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -34,15 +46,34 @@ jobs:
           echo "CLONE head: $(git rev-parse --short=12 HEAD)"
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
+      - name: Build the head stage (suites that take -Stage)
+        if: matrix.stage
+        shell: pwsh
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:SkipDeployLauncher=true -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '([\w.]+\.(?:cs|csproj))\((\d+),\d+\): error (\w+)' | ForEach-Object { $g = $_.Matches[0].Groups; "BUILD ERROR $($g[3].Value) $($g[1].Value):$($g[2].Value)" } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          $core = 'csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj'; $launcher = 'csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj'
+          $flags = '-p:PublishSingleFile=false', '-p:SkipDeployCore=true', '-p:SkipLauncherPublish=true'
+          Publish 'head core' "head/$core" stage-head $flags
+          Publish 'head launcher' "head/$launcher" launcher-head @()
+          Copy-Item launcher-head/wkappbot.exe stage-head -Force
+
       - name: Test
         shell: pwsh
         env:
           T: ${{ matrix.test }}
+          STAGE: ${{ matrix.stage }}
         run: |
-          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" }) *> t.log
+          $dir = $env:T.Replace("-default", ""); $st = @(); if ($env:STAGE -eq "true") { $st = @("-Stage", (Resolve-Path stage-head).Path); if ($dir -ne "screensaver-verb") { $st += "-DisposableRunner" } }; & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @st @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" }) *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
-          $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|--)' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
           $lines | Select-String -Pattern '([\w.]+\.(?:cs|csproj))\((\d+),\d+\): error (\w+)' | ForEach-Object { $g = $_.Matches[0].Groups; "BUILD ERROR $($g[3].Value) $($g[1].Value):$($g[2].Value)" } | Sort-Object -Unique | Select-Object -First 20 | ForEach-Object { Write-Host $_ }
           $lines | Select-String -Pattern '(\w+\.ps1):(\d+)' | ForEach-Object { "-- thrown at $($_.Matches[0].Value)" } | Select-Object -Unique -First 5 | ForEach-Object { Write-Host $_ }
           $lines | Select-Object -Last 12 | Where-Object { $_ -match '^\s*(\d+ )?\| ' -or $_ -match 'Exception|cannot|failed' } | ForEach-Object { Write-Host "-- end: $(($_ -replace '[A-Za-z]:\\[^\s''"]*\\', '').Substring(0, [Math]::Min(200, ($_ -replace '[A-Za-z]:\\[^\s''"]*\\', '').Length)))" }
