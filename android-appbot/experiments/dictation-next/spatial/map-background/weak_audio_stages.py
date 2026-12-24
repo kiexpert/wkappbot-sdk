@@ -1,7 +1,23 @@
 #!/usr/bin/env python3
 """Review-only causal weak speech candidate stages, cached licensed existing material only."""
+
 from pathlib import Path
-import argparse, ctypes as C, hashlib, json, subprocess, sys, time, unittest
+import sys
+
+# Bare-Python CI invokes scripts without arguments. Do not load optional
+# scientific/native dependencies for usage or a forbidden checkout run.
+if __name__ == '__main__':
+    _argv = sys.argv[1:]
+    if not _argv or _argv in (['--help'], ['-h']):
+        print('Usage: python weak_audio_stages.py --test | --run --fan-assets PATH --road-assets PATH (scratch only; pinned public material)')
+        raise SystemExit(0)
+    if '--run' in _argv and any(
+        (p / '.git').is_file() or (p / '.git' / 'HEAD').is_file()
+        for p in (*Path(__file__).resolve().parents, Path.cwd(), *Path.cwd().parents)
+    ):
+        raise SystemExit('Refusing --run inside Git checkout; copy to scratch first.')
+
+import argparse, ctypes as C, hashlib, json, subprocess, time, unittest
 import numpy as np
 FS,HOP,MAX_STAGE=16000,512,9
 MS=HOP*1000/FS
@@ -201,8 +217,6 @@ if __name__=='__main__':
     if sys.argv[1:]==['--test']:unittest.main(argv=[sys.argv[0]])
     elif '--run' in sys.argv[1:]:
         parser=argparse.ArgumentParser();parser.add_argument('--run',action='store_true',required=True);parser.add_argument('--fan-assets',type=Path,required=True);parser.add_argument('--road-assets',type=Path,required=True);args=parser.parse_args()
-        if any((p/'.git').is_file() or (p/'.git'/'HEAD').is_file() for p in Path(__file__).resolve().parents):raise SystemExit('Refusing --run inside Git checkout; copy to scratch first.')
         summary,timing=run(args.fan_assets.resolve(),args.road_assets.resolve());Path('weak_audio_stages_aggregate.json').write_text(json.dumps(summary,separators=(',',':'))+'\n')
         print(json.dumps({k:v for k,v in summary.items() if k not in ('rows','controls','clean_rows')},indent=2));print('host timing only',timing)
-    elif len(sys.argv)==1 or sys.argv[1:] in (['--help'],['-h']):print('Usage: python weak_audio_stages.py --test | --run --fan-assets PATH --road-assets PATH (scratch only; pinned public material)')
     else:raise SystemExit(2)
