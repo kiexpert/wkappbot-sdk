@@ -24,8 +24,12 @@ internal object CoreCommandGate {
         val pkg = Regex.escape(packageName)
         val dataDir = Regex("/data/(?:data|user(?:_de)?/[0-9]+)/$pkg(?![A-Za-z0-9_.])(?!/(?:files/(?:work|runtimes)|cache/wkrt-tmp)(?![A-Za-z0-9_-]))")
         // Android projects have folders of these names: only a way up to them counts, or the app's own path above.
+        // A way up is `../name`, or a path that begins with the name on a line that also goes up (`cd ..; cat name/x`).
         val upward = Regex("\\.\\./(?:shared_prefs|databases)(?![A-Za-z0-9_.-])")
-        return dataDir.containsMatchIn(line) || upward.containsMatchIn(line)
+        val goesUp = Regex("(?<![A-Za-z0-9_.])\\.\\.(?![A-Za-z0-9_.])")
+        val begins = Regex("(?:^|[\\s\"'=<>(;&|])(?:\\./)?(?:shared_prefs|databases)(?![A-Za-z0-9_.-])")
+        return dataDir.containsMatchIn(line) || upward.containsMatchIn(line) ||
+            (goesUp.containsMatchIn(line) && begins.containsMatchIn(line))
     }
 
     private fun asset(ctx: Context) = LiteShellGate.Asset { ctx.assets.open("wkharness-lite.sh") }

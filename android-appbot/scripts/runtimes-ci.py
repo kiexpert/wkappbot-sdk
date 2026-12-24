@@ -173,6 +173,8 @@ def rules(run):
     check("names the app's private data" in said, "exec text that names the app's data is refused", said)
     said = cli("exec", "bash", "-c", "cat ../../shared_prefs/appbot.xml")
     check("names the app's private data" in said, "a way up to the app's preferences is refused", said)
+    said = cli("exec", "bash", "-c", "cd ../..; cat shared_prefs/appbot.xml")
+    check("names the app's private data" in said, "going up and then naming the preferences is refused", said)
     out = run("bash", "-c", "echo my_shared_prefs.txt Documents/databases databases.csv")
     check(out["ok"], "ordinary paths with similar words still pass", out)
     out = run("bash", "-c", "mkdir -p proj/shared_prefs; echo kept > proj/shared_prefs/a.txt; grep -r kept proj/shared_prefs")
