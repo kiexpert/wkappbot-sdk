@@ -1,4 +1,6 @@
 # In-app browser rows. Sourced by android-appbot-mcp-check.sh: needs its $PKG, mcp_tool and cdp.
+# Run on its own (no emulator, no helpers) there is nothing to check.
+if ! type mcp_tool >/dev/null 2>&1; then echo "SKIP: rows run from android-appbot-mcp-check.sh on the emulator"; return 0 2>/dev/null || exit 0; fi
 echo "--- in-app browser: a page process that dies ---"
 b_eval() { mcp_tool browser_eval "$(python3 -c 'import json,sys; print(json.dumps({"js":sys.argv[1]}))' "$1")"; }
 b_open() { mcp_tool browser_open "$(python3 -c 'import json,sys; print(json.dumps({"url":sys.argv[1]}))' "$1")"; }
