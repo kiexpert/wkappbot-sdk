@@ -115,6 +115,14 @@ def limits(run):
         work = run("bash", "-c", "ls -a")["stdout"].split()
         check("db" not in listing.split() and "report.json" not in listing and ".git" not in work and "CLAUDE.md" not in work,
               f"node refuses {name}", f"{listing} {work}")
+    # a path-only handle opens nothing by itself: what is opened through it is judged again
+    handle = (f"import os\nfile = os.open('{keep}', os.O_PATH)\nfolder = os.open('{data}/shared_prefs', os.O_PATH)\n"
+              "for name, at, flags in (('/proc/self/fd/%d' % file, None, os.O_RDONLY), ('/proc/self/fd/%d' % file, None, os.O_WRONLY),\n"
+              "                        ('wk-keep', folder, os.O_RDONLY), ('wk-keep', folder, os.O_WRONLY)):\n"
+              "    try:\n        os.open(name, flags, dir_fd=at); print('opened')\n"
+              "    except PermissionError:\n        print('refused')")
+    out = run("python3", "-c", handle)
+    check(out["stdout"] == "refused\n" * 4, "a path-only handle gives no way to read or write the private file", out)
     intact("nothing outside the work folder changed")
 
     paths = adb("shell", "pm", "path", PKG)
@@ -141,8 +149,9 @@ def limits(run):
 
 
 def by_path_loop(folder, group, attempt):
-    return (f"cd {folder} && for f in {group}; do for p in '' /system/bin/linker64; do "
-            f"timeout 5 $p {folder}/$f {attempt} 2>&1; done; done; echo DONE")
+    # only the lines a shell would print are kept: the app cuts long output, and the loader errors are long
+    return (f"cd {folder} && {{ for f in {group}; do for p in '' /system/bin/linker64; do "
+            f"timeout 5 $p {folder}/$f {attempt}; done; done; }} 2>&1 | grep 'uid='; echo DONE")
 
 
 def token_from(prefs):
@@ -177,12 +186,31 @@ def selftest():
     """The readers of adb output, on made-up samples (the emulator part needs a device)."""
     prefs = '<string name="named_tokens">[{&quot;token&quot;:&quot;abc&quot;}]</string>'
     loop = by_path_loop("/x", "a*.so", "-c 'print(1)'")
-    check(loop.startswith("cd /x && for f in a*.so;") and loop.endswith("echo DONE"), "the by-path loop is one short line")
+    check(loop.startswith("cd /x && { for f in a*.so;") and loop.endswith("grep 'uid='; echo DONE"), "the by-path loop is one short line")
     check(token_from(prefs) == "abc" and token_from("<map/>") == "", "the token is read from the preferences")
     listing = "PID ARGS\n10 /data/app/x/lib/arm64/libwkpython.so --wait\n11 node --permission\n12 sh\n"
     check(list(runtime_lines(listing)) == ["10", "11"], "the waiting processes are found in ps")
     check(pss_from("        TOTAL    12345     1") == 12345 and pss_from("TOTAL PSS:   99") == 99 and pss_from("") is None,
           "memory is read from meminfo")
+
+
+def become_root():
+    """A freshly booted emulator drops adb now and then: retry, then wait for the system to be ready for installs."""
+    for _ in range(5):
+        adb("wait-for-device")
+        adb("root", check=False)
+        time.sleep(3)
+        adb("wait-for-device")
+        if adb("shell", "id", "-u", check=False).strip() == "0":
+            break
+    else:
+        raise SystemExit("FAIL: adb did not become root")
+    for _ in range(120):
+        if (adb("shell", "getprop", "sys.boot_completed", check=False).strip() == "1"
+                and "package:" in adb("shell", "pm", "path", "android", check=False)):
+            return
+        time.sleep(2)
+    raise SystemExit("FAIL: the emulator did not finish booting")
 
 
 def main():
@@ -192,16 +220,14 @@ def main():
         selftest()
         return
     apk = next(pathlib.Path(sys.argv[1]).glob("*.apk"))
-    adb("wait-for-device")
-    adb("root")
-    adb("wait-for-device")
+    become_root()
     page = adb("shell", "getconf", "PAGE_SIZE").strip()
     sdk = adb("shell", "getprop", "ro.build.version.sdk").strip()
     print(f"device: SDK {sdk}, page size {page}, {adb('shell', 'getprop', 'ro.product.cpu.abi').strip()}")
     adb("install", "-r", "-g", str(apk))
     adb("shell", "am", "start-foreground-service", "-n", f"{PKG}/{NS}.McpServer")
     adb("forward", "tcp:8765", "tcp:8765")
-    for _ in range(60):
+    for _ in range(120):  # its own wait: the first start of a fresh install is slow on a loaded emulator
         prefs = adb("shell", "run-as", PKG, "cat", "shared_prefs/appbot.xml", check=False)
         TOKEN = token_from(prefs)
         if TOKEN:
