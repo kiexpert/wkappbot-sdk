@@ -1,0 +1,92 @@
+name: eye-leftover-screensaver
+# Public releases only. An older Eye runs, then released wkappbot-code 1.1.24 is installed over it:
+# which Eye process serves afterwards, and on which core. Prints versions, pids and status lines, no paths.
+on:
+  push:
+    branches: ['claude/eye-leftsaver-qa-1224']
+    paths:
+      - '.github/workflows/eye-leftover-screensaver.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: leftover 107 screensaver
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Leftover screensaver against open consoles
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type @'
+          using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+          public static class W {
+            delegate bool Each(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each cb, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+            [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr h);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+            [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+            [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, IntPtr e);
+            public static List<KeyValuePair<IntPtr, string>> All() { var r = new List<KeyValuePair<IntPtr, string>>(); EnumWindows((h, l) => { uint pid; GetWindowThreadProcessId(h, out pid); var s = new StringBuilder(200); GetWindowTextW(h, s, 200); r.Add(new KeyValuePair<IntPtr, string>(h, pid + "|" + s)); return true; }, IntPtr.Zero); return r; }
+          }
+          '@
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; $exe = Join-Path $dir 'wkappbot.exe'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          function Get107([string]$to) {
+            New-Item -ItemType Directory -Force $to | Out-Null
+            Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.107-sdk/wkappbot.exe" -OutFile "$to\wkappbot.exe"
+            Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.107-sdk/wkappbot-core.exe.xz" -OutFile "$to\wkappbot-core.exe.xz"
+            $env:TODIR = $to; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+          }
+          function Savers { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'wkappbot*' -and $_.CommandLine -match '\bscreensaver\b' }) }
+          function State([string]$when) {
+            $all = [W]::All()
+            Write-Host "== $when (UTC $([DateTime]::UtcNow.ToString('HH:mm:ss')))"
+            foreach ($k in $script:cons.Keys) { $h = $script:cons[$k]; Write-Host "-- console $k exists=$([W]::IsWindow($h)) visible=$([W]::IsWindowVisible($h)) minimized=$([W]::IsIconic($h))" }
+            Write-Host "-- console processes alive: $(@($script:procs | Where-Object { -not $_.HasExited }).Count) of $($script:procs.Count)"
+            foreach ($p in Savers) { $w = @($all | Where-Object { $_.Value.StartsWith("$($p.ProcessId)|") -and [W]::IsWindowVisible($_.Key) } | ForEach-Object { $_.Value.Split('|')[1] }); Write-Host "-- screensaver pid=$($p.ProcessId) start=$($p.CreationDate.ToUniversalTime().ToString('HH:mm:ss')) file=$(Split-Path $p.ExecutablePath -Leaf) visible-windows=$($w -join ',')" }
+          }
+          function Input1 { [W]::mouse_event(1, 40, 25, 0, [IntPtr]::Zero); Start-Sleep -Milliseconds 300; [W]::mouse_event(1, -30, -20, 0, [IntPtr]::Zero); [W]::keybd_event(0x10, 0, 0, [IntPtr]::Zero); [W]::keybd_event(0x10, 0, 2, [IntPtr]::Zero) }
+          Get107 $dir
+          $script:procs = @(
+            (Start-Process cmd.exe -ArgumentList '/k title WKQA1' -PassThru),
+            (Start-Process powershell.exe -ArgumentList '-NoProfile -NoExit -Command "$host.UI.RawUI.WindowTitle=\"WKQA2\""' -PassThru))
+          & $exe eye tick *> tick.log
+          for ($i = 0; $i -lt 8; $i++) { $null = & $exe --only-eye version 2>&1; Start-Sleep -Seconds 4 }
+          $script:cons = [ordered]@{}
+          foreach ($n in 'WKQA1','WKQA2') { $m = [W]::All() | Where-Object { $_.Value -like "*|*$n*" } | Select-Object -First 1; if ($m) { $script:cons[$n] = $m.Key } else { Write-Host "-- no window titled $n" } }
+          State '1 old 107 Eye running, two consoles'
+          npm i -g wkappbot-code@1.1.24 *> npm.log; Write-Host "npm i rc=$LASTEXITCODE"
+          wkappbot-code install *> inst.log; Write-Host "wkappbot-code install rc=$LASTEXITCODE"
+          Start-Sleep -Seconds 60
+          State '2 updated, 60 s later'
+          $old = @(Savers | Where-Object { $_.CreationDate -lt (Get-Date).AddSeconds(-60) })
+          if ($old) { Write-Host "-- a screensaver from before the update is left: pid $($old.ProcessId -join ',')" }
+          else {
+            Write-Host '-- none left this time: starting a 107 screensaver from a second copy beside the 126 Eye'
+            $second = Join-Path $env:RUNNER_TEMP 'second\wkappbot'; Get107 $second
+            Start-Process "$second\wkappbot-core.exe" -ArgumentList 'screensaver','--from-eye' -WindowStyle Hidden
+            Start-Sleep -Seconds 15
+          }
+          State '3 leftover screensaver present'
+          Start-Sleep -Seconds 30
+          State '4 after 30 s more, no input'
+          Input1; Start-Sleep -Seconds 8
+          State '5 after mouse and key input'
+          Start-Sleep -Seconds 30; Input1; Start-Sleep -Seconds 8
+          State '6 after a second input, 30 s later'
+          $all = [W]::All()
+          foreach ($p in Savers) { foreach ($w in $all | Where-Object { $_.Value.StartsWith("$($p.ProcessId)|") -and [W]::IsWindowVisible($_.Key) }) { [void][W]::PostMessage($w.Key, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } }
+          Start-Sleep -Seconds 10
+          State '7 after closing the screensaver windows'
+          foreach ($id in @(Savers).ProcessId) { Stop-Process -Id $id -ErrorAction SilentlyContinue }
+          Start-Sleep -Seconds 10
+          State '8 after the screensaver processes ended'
+          foreach ($p in $script:procs) { try { $p.Kill($true) } catch { } }
+          exit 0
