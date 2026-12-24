@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
-import android.util.Log
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JsPromptResult
@@ -57,7 +56,7 @@ object BrowserController {
     internal val sdkGeneration: Int get() = _sdkGeneration.intValue
     /** Set by the full-screen browser while it shows slot 1. Main thread only. */
     internal var onSdkPageGone: (() -> Unit)? = null
-    private const val TAG = "AppBotBrowser"
+    private val evals = java.util.concurrent.atomic.AtomicInteger()
     private const val PAGE_DIED = "the page process died; open the page again"
     val humanReason: String? get() = ownership.ownerReason
 
@@ -131,18 +130,17 @@ object BrowserController {
     }
 
     /**
-     * evaluateJavascript answers "null" for a script that threw, so the error is read from the page's console, where an
-     * injected script goes under no name or the page's own address. It counts only for a call that answered "null".
-     * Dialogs stay suppressed, as they are on a WebView without this client.
+     * evaluateJavascript answers "null" for a script that threw and does not say what it threw: the words are read from
+     * the page's console, where an injected script goes under no name or the page's own address. Whether our script
+     * failed is not decided here (the page's own errors look the same); see [eval]. Dialogs stay suppressed, as they are
+     * on a WebView without this client.
      */
     private fun watchErrors(w: WebView) {
         w.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
                 if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && m.message().startsWith("Uncaught")) {
                     val from = m.sourceId().orEmpty()
-                    val ours = from.isEmpty() || from == w.url
-                    Log.i(TAG, "uncaught error, counted=$ours, source=${from.take(40)}")
-                    if (ours) thrown[w] = m.message().take(500)
+                    if (from.isEmpty() || from == w.url) thrown[w] = m.message().take(500)
                 }
                 return false
             }
@@ -190,9 +188,9 @@ object BrowserController {
         return v to o
     }
 
-    private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000, slot: Int = 1, dataOnly: Boolean = false): String {
+    private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000, slot: Int = 1, dataOnly: Boolean = false,
+                        said: AtomicReference<String>? = null): String {
         val res = AtomicReference<String>(); val done = CountDownLatch(1)
-        val threw = AtomicReference<String>()
         var page: WebView? = null
         onMain {
             val (v, o) = target(ctx, slot, dataOnly)
@@ -201,8 +199,7 @@ object BrowserController {
             if (!pending.waiting(v)) thrown.remove(v) // left from before this call
             pending.add(v, done)
             v.evaluateJavascript(js) { value ->
-                val error = thrown.remove(v)
-                if (value == "null") threw.set(error)
+                thrown.remove(v)?.let { said?.set(it) }
                 if (o.accepts(epoch)) res.set(value)
                 done.countDown()
             }
@@ -214,7 +211,6 @@ object BrowserController {
             check(slot !in gone) { PAGE_DIED }
             check(slot == 1 || extra[slot]?.view === page) { "the tab was closed" }
         }
-        threw.get()?.let { error("the script failed: $it") }
         return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
     }
 
@@ -326,7 +322,21 @@ object BrowserController {
         return r
     }
 
-    fun eval(ctx: Context, js: String, slot: Int = 1, dataOnly: Boolean = false): String = evalRaw(ctx, js, 15_000, slot, dataOnly)
+    /**
+     * The value of [js], or a failure when it threw. A script that threw and one that answers null look alike, so a
+     * `var` is put after it: it runs only if the script got to its end, and as a statement without a value it changes
+     * neither the answer nor what the script leaves behind. The mark on the document keeps a script that navigated
+     * away from counting as failed.
+     */
+    fun eval(ctx: Context, js: String, slot: Int = 1, dataOnly: Boolean = false): String {
+        val n = evals.incrementAndGet()
+        val said = AtomicReference<String>()
+        evalRaw(ctx, "window.__wkd$n=1", 15_000, slot, dataOnly)
+        val answer = evalRaw(ctx, "$js\n;var __wkn$n=1;", 15_000, slot, dataOnly, said)
+        if (answer == "null" && evalRaw(ctx, "window.__wkd$n===1&&window.__wkn$n!==1", 15_000, slot, dataOnly) == "true")
+            error("the script failed: ${said.get() ?: "it threw"}")
+        return answer
+    }
 
     private fun q(s: String) = JSONObject.quote(s)
 
