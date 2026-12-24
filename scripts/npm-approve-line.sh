@@ -7,8 +7,12 @@
 # origin main. The gate (scripts/npm-release-gate.sh, G1) accepts a version when
 # the comment-stripped, whitespace-free file holds it as an exact line.
 #
+# A version listed with ANOTHER kih sha gets its comment line rewritten (a first
+# publish run can use a line up); the same sha is a no-op. Nothing is written
+# for a version npm already serves. WK_APPROVE_NPM overrides the npm command.
+#
 # Run from the repository root. Exit 0 approved or already approved,
-# 2 usage error, 1 stage failed.
+# 2 usage error, 1 stage failed or refused.
 set -u
 
 WT=""
@@ -33,6 +37,12 @@ cleanup() {
 approved_has() {
   command -v wk_stopwatch_lap >/dev/null 2>&1 && wk_stopwatch_lap "approve-has"
   sed 's/#.*//; s/[[:space:]]//g' "$2" 2>/dev/null | grep -qxF "$1"
+}
+
+# The kih sha on the version's own comment line, if it has one.
+approved_sha() {
+  command -v wk_stopwatch_lap >/dev/null 2>&1 && wk_stopwatch_lap "approve-sha"
+  awk -v p="# $1: kih main " 'index($0, p) == 1 { split(substr($0, length(p) + 1), a, /[^0-9a-f]/); s = a[1] } END { print s }' "$2"
 }
 
 approve_main() {
@@ -63,22 +73,41 @@ approve_main() {
   }
 
   F="$WT/.github/npm-release-approved.txt"
+  LINE="# $VER: kih main $SHA (approval line from scripts/npm-approve-line.sh)"
+  VERB=approve
   if approved_has "$VER" "$F"; then
-    echo "[approve] $VER already approved"
-    exit 0
+    OLD="$(approved_sha "$VER" "$F")"
+    case "$OLD" in
+      ""|"$SHA"*) echo "[approve] $VER already approved"; exit 0 ;;
+    esac
+    case "$SHA" in
+      "$OLD"*) echo "[approve] $VER already approved"; exit 0 ;;
+    esac
+    VERB=re-approve
   fi
 
-  # Keep the file newline-terminated before appending.
-  if [ -n "$(tail -c 1 "$F")" ]; then
-    printf '\n' >> "$F" || exit 1
-  fi
-  printf '# %s: kih main %s (approval line from scripts/npm-approve-line.sh)\n%s\n' \
-    "$VER" "$SHA" "$VER" >> "$F" || {
-    echo "[approve] append failed" >&2
+  if [ "$("${WK_APPROVE_NPM:-npm}" view "wkappbot-code@$VER" version 2>/dev/null)" = "$VER" ]; then
+    echo "[approve] npm already serves $VER: refused" >&2
     exit 1
-  }
+  fi
 
-  git -C "$WT" commit -q -m "release(npm): approve wkappbot-code $VER (kih $SHA)" \
+  if [ "$VERB" = re-approve ]; then
+    awk -v p="# $VER: kih main " -v n="$LINE" 'index($0, p) == 1 { print n; next } { print }' "$F" > "$F.new" && mv "$F.new" "$F" || {
+      echo "[approve] rewrite failed" >&2
+      exit 1
+    }
+  else
+    # Keep the file newline-terminated before appending.
+    if [ -n "$(tail -c 1 "$F")" ]; then
+      printf '\n' >> "$F" || exit 1
+    fi
+    printf '%s\n%s\n' "$LINE" "$VER" >> "$F" || {
+      echo "[approve] append failed" >&2
+      exit 1
+    }
+  fi
+
+  git -C "$WT" commit -q -m "release(npm): $VERB wkappbot-code $VER (kih $SHA)" \
     -- .github/npm-release-approved.txt || {
     echo "[approve] commit failed" >&2
     exit 1
