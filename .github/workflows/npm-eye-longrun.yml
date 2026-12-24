@@ -1,3 +1,4 @@
+# repeat run
 name: npm-eye-longrun
 # A command longer than 60 s runs through an old 126 Eye while the npm candidate is installed. Control first, without an update.
 on:
