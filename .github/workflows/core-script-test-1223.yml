@@ -13,9 +13,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'grep-builtin', sha: '5f0b74c588f3dd8e16cb8c4a4311dc0d5ac4d5b9' }
-          - { test: 'wksh-tools-default', sha: '5f0b74c588f3dd8e16cb8c4a4311dc0d5ac4d5b9' }
-          - { test: 'wksh-win', sha: '5f0b74c588f3dd8e16cb8c4a4311dc0d5ac4d5b9' }
+          - { test: 'kill-protect', sha: '0b4dc26a4df75d2eb831aa34eee7e7124b64eecb' }
+          - { test: 'pipe-rules', sha: '0b4dc26a4df75d2eb831aa34eee7e7124b64eecb' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
