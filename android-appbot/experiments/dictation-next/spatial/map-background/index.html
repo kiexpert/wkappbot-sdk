@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>소리시각 · 받아쓰기 배경 실험</title>
+<style>
+:root{color-scheme:light dark;--surface:#f2f6f8;--ink:#12242d;--secondary:#496472;--panel:rgba(247,251,253,.75);--grid:#7d9aa8;--xyz:#147c8e;--xy:#627cb5;--bearing:#ac7736;--moving:#179578;--line:#d5e2e8}
+@media(prefers-color-scheme:dark){:root{--surface:#101b23;--ink:#e7eef1;--secondary:#a8c1cb;--panel:rgba(16,29,39,.76);--grid:#59717d;--xyz:#65c9e2;--xy:#a6b4ff;--bearing:#e5ab6a;--moving:#6bd4b7;--line:#354a57}}
+*{box-sizing:border-box}body{margin:0;background:var(--surface);color:var(--ink);font:14px/1.35 system-ui,sans-serif}main{max-width:460px;min-height:100vh;margin:auto;display:flex;flex-direction:column;border-inline:1px solid var(--line)} header{padding:20px 15px 10px;display:flex;justify-content:space-between;align-items:center;gap:5px}h1{font-size:19px;line-height:1.1;margin:0;font-weight:730;letter-spacing:-.5px}.sub{color:var(--secondary);font-size:11px;margin:4px 0 0}.badge{font:600 11px/1.2 system-ui;padding:5px 7px;border:1px solid var(--line);border-radius:6px;white-space:nowrap;color:var(--secondary)}
+.stage{position:relative;min-height:580px;height: max(580px,calc(100vh - 170px));overflow:hidden;background:linear-gradient(160deg,transparent,rgba(115,165,180,.04))}.world{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.status{position:relative;display:flex;justify-content:space-between;gap:4px;padding:8px 12px 5px;font-size:10px;color:var(--secondary);font-weight:600}.status span{background:var(--panel);border-radius:5px;padding:3px 5px}.transcript{position:relative;padding:81px 12px 0;pointer-events:none}.line{display:flex;gap:3px;align-items:baseline;line-height:17px;font-size:14px;letter-spacing:0;min-width:0;color:var(--ink);padding:2px 3px;max-width:100%;background:var(--panel);border-radius:3px;margin-bottom:1px;overflow-wrap:anywhere}.line b{font-weight:650;white-space:nowrap;flex-shrink:0}.line span{min-width:0}.live{color:var(--moving)}.statusline{font-size:12px;color:var(--secondary);margin-bottom:5px}.legend{position:absolute;bottom:0;inset-inline:0;padding:9px 12px;background:var(--panel);border-top:1px solid var(--line);font-size:11px;color:var(--secondary)}.legend div:first-child{display:flex;gap:10px;flex-wrap:wrap}.legend div:last-child{margin-top:4px}.legend b{font-size:11px;color:var(--ink)} .dot{display:inline-block;width:9px;height:9px;border:1px solid currentColor;border-radius:50%;margin-inline-end:3px;vertical-align:0}.dot.xyz{background:var(--xyz);color:var(--xyz)}.dot.xy{color:var(--xy)}.dot.moving{border:2px dashed var(--moving)}.dash{color:var(--bearing)}
+.controls{display:flex;align-items:center;gap:4px;padding:8px 12px 12px;flex-wrap:wrap;border-top:1px solid var(--line);color:var(--secondary);font-size:12px}.controls button{font:inherit;border:1px solid var(--line);background:transparent;border-radius:6px;padding:7px 9px;color:var(--ink);cursor:pointer}.controls label{display:flex;align-items:center;gap:1px;margin-inline-start:auto;white-space:nowrap}.controls input{accent-color:var(--xyz)}button:focus-visible,input:focus-visible{outline:2px solid var(--xyz);outline-offset:2px}
+</style>
+</head>
+<body><main>
+<header><div><h1>받아쓰기</h1><p class="sub">소리시각 · 고정 공간지도</p></div><div class="badge">시뮬레이션 전용</div></header>
+<section class="stage" aria-label="합성 음원 공간지도와 예시 문장">
+<svg id="world" class="world" viewBox="0 0 360 580" preserveAspectRatio="xMidYMid meet" aria-hidden="true"></svg>
+<div class="status"><span id="status">지도 준비 중</span><span id="counts">—</span></div>
+<div class="transcript" aria-label="합성 문장 예시"><div class="line statusline">예시 · 실제 녹음이나 받아쓴 문장 아님</div>
+<div class="line"><b>익명 :</b><span>오늘 개발 일정부터 정리하겠습니다.</span></div>
+<div class="line"><b>익명 :</b><span>네, 검증 결과를 먼저 확인해 보죠.</span></div>
+<div class="line"><b>익명 :</b><span>동시에 진행 중인 작업도 보여주세요.</span></div>
+<div class="line"><b class="live">익명 :</b><span>검토 중인 문장…</span></div>
+</div>
+<div class="legend"><div><span><i class="dot xyz"></i><b>3D 좌표</b></span><span><i class="dot xy"></i>평면만</span><span><i class="dot moving"></i>이동 추적</span><span class="dash">┄ 방향만</span></div><div>진하기 = 확정도 · 높이와 거리는 검증된 좌표만 · 미확정은 숨김</div></div>
+</section>
+<div class="controls"><button id="play" type="button" aria-pressed="false">재생</button><button id="step" type="button">한 단계</button><button id="reset" type="button">초기화</button><label><input type="checkbox" id="calibrated" checked>검증 가상 자세</label></div>
+</main><script src="model.js"></script><script src="render.js"></script></body></html>

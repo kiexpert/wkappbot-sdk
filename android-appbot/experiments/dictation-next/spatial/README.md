@@ -12,6 +12,8 @@ No app wiring, Gradle dependency, runtime model, audio, decoded transcript, voic
 
 * [commute/README.md](commute/README.md): public fan/road/commute stress, moving-noise trajectories and hypothetical acoustic map. Strong waveform gains do not establish general ASR gains; not app defaults.
 
+* [map-background/README.md](map-background/README.md): offline synthetic world-aligned dictation background; calibrated 3D/XY/bearing-only presentation and pose uncertainty gates, stable map while phone moves. No production wiring or Fold5 spatial accuracy claim.
+
 ## Reproduction
 
 Use fresh isolated scratch. Python 3.12, NumPy2.3.5, SciPy1.17.0, pywhispercpp1.5.1 for the Korean model benchmark (see documented exact binary hashes); do not auto-install. Inputs under per-experiment ignored cache, outputs aggregate only. Public corpus identifiers in pins are corpus-scoped anonymous sample labels, not personal names or voiceprints. Do not download or store user recordings or transmit microphone data.
