@@ -98,14 +98,15 @@ internal object OwnerGitWorkspace {
         withRepositoryCredential(ctx, repo) { GitHubIssueDetails.call(query.copy(repo=repo), it, repo) }
     }
 
+    /** Read access for the router: the same exact binding and live check as every other owner GitHub call. */
+    fun githubReads(ctx: Context) = object : GitHubReadRouter.Owner {
+        override fun read(repo: String, run: (String) -> JSONObject) = withRepositoryCredential(ctx, repo, run)
+        override fun issue(query: GitHubIssueDetails.Query) = githubIssueDetails(ctx, query)
+        override fun enrolledRepository(): String? = synchronized(lock) { runCatching { prefs(ctx).getString("repo", null) }.getOrNull() }
+    }
+
     fun githubWrite(ctx: Context, op: GitHubWriteTools.Operation): JSONObject =
         withRepositoryCredential(ctx, op.repo) { GitHubWriteTools.send(op, it) }
-
-    fun githubCoreRead(ctx: Context, target: GitHubCoreReads.Target): JSONObject =
-        withRepositoryCredential(ctx, target.repo) { GitHubCoreReads.call(target, it) }
-
-    fun githubPrPatches(ctx: Context, query: GitHubPrPatches.Query): JSONObject =
-        withRepositoryCredential(ctx, query.repo) { GitHubPrPatches.call(query, it) }
 
     fun githubReviewLifecycle(ctx: Context, query: GitHubReviewLifecycle.Query): JSONObject =
         withRepositoryCredential(ctx, query.repo) { GitHubReviewLifecycle.call(query, it) }

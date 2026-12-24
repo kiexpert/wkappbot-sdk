@@ -108,7 +108,7 @@ internal object GitHubPrPatches {
             if(q.verb=="file-patch") JSONObject().put("patch",match ?: JSONObject.NULL) else {
                 val title=m.optString("title")
                 val url=m.optString("html_url")
-                JSONObject().put("patches",out).put("display_title",title).put("display_url",url).put("title",title).put("url",url)
+                JSONObject().put("patches",out).put("total_count",count).put("returned_count",out.length()).put("truncated",false).put("display_title",title).put("display_url",url).put("title",title).put("url",url)
             }
         } catch(e:Rejected) { err(e.message.orEmpty()).also { if(e.status!=null) it.put("http_status",e.status) } }
           catch(_:GitHubCoreReads.Oversize){err("github_output_too_large")}
