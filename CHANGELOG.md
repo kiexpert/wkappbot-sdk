@@ -22,6 +22,14 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.N-sdk] - 2026-12-24
+
+### Changed
+
+- After an update, an older Eye that still runs from another folder is asked to leave, so the new build takes over. If it cannot be asked, one line tells you to restart the PC.
+
+---
+
 ## [7.14.120-sdk] - 2026-12-24
 
 ### Fixed
