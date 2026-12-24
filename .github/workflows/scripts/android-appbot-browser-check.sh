@@ -35,3 +35,23 @@ for i in $(seq 1 15); do [ "$(cdp eval document.title --tab 2 | cdp_field result
 [ "$(cdp eval document.title --tab 2 | cdp_field result)" = "alive" ] || { echo "FAIL: slot 2 did not open again after the crash"; exit 1; }
 [ "$(b_eval document.title)" != "" ] && [ "$(app_pid)" = "$APP_BEFORE" ] || { echo "FAIL: the app did not stay up"; exit 1; }
 echo "PASS: a dead page process leaves the app running, running and later calls say so, and both tabs open again"
+
+echo "--- in-app browser: what did nothing says so ---"
+WRONG=0
+says() { # says <what> <answer> <text the answer must carry>
+  if printf '%s' "$2" | grep -q "$3"; then echo "PASS: $1"; else echo "FAIL: $1: $2"; WRONG=1; fi
+}
+b_click() { mcp_tool browser_click "$(python3 -c 'import json,sys; print(json.dumps({"selector":sys.argv[1]}))' "$1")"; }
+b_type() { mcp_tool browser_type "$(python3 -c 'import json,sys; print(json.dumps({"selector":sys.argv[1],"text":sys.argv[2]}))' "$1" "$2")"; }
+b_open 'data:text/html,%3Cdiv%20id=d%3Ex%3C/div%3E%3Cinput%20id=i%3E' >/dev/null
+says "a click on nothing is refused" "$(b_click '#nope' || true)" '"ok":false,.*no element matches'
+says "a click with a broken selector is refused" "$(b_click '[' || true)" '"ok":false,.*not a CSS selector'
+says "typing into nothing is refused" "$(b_type '#nope' hi || true)" '"ok":false,.*no element matches'
+says "typing into a plain box is refused" "$(b_type '#d' hi || true)" '"ok":false,.*not a text field'
+says "a thrown error is reported" "$(b_eval "throw new Error('boom')" || true)" '"ok":false,.*boom'
+says "a syntax error is reported" "$(b_eval 'foo(' || true)" '"ok":false,.*SyntaxError'
+says "a null result is still a success" "$(b_eval 'null')" '"ok":true'
+says "typing Korean arrives whole" "$(b_type '#i' '한글 입력 ✓' >/dev/null; b_eval 'document.getElementById("i").value')" '한글 입력 ✓'
+says "cdp click on nothing is refused" "$(cdp click '#nope' --tab 2 || true)" '"ok":false,.*no element matches'
+says "cdp eval reports a thrown error" "$(cdp eval "throw new Error('boom')" --tab 2 || true)" '"ok":false,.*boom'
+[ "$WRONG" = 0 ] || exit 1
