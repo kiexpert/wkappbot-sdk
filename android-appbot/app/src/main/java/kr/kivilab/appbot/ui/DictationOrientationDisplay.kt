@@ -11,10 +11,9 @@ import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -30,13 +29,13 @@ private tailrec fun Context.orientationOwner(): ComponentActivity? =
  * background sampling. Screen disposal, focus/lifecycle change and existing mic
  * authority loss clear the sample. No spatial audio evidence means orientation only. */
 @Composable
-internal fun rememberDictationOrientation(enabled: Boolean): DictationOrientationSample? {
+internal fun rememberDictationOrientation(enabled: Boolean): State<DictationOrientationSample?> {
     val owner = LocalContext.current.orientationOwner()
-    var sample by remember(owner, enabled) { mutableStateOf<DictationOrientationObservation?>(null) }
+    val sample = remember(owner, enabled) { mutableStateOf<DictationOrientationObservation?>(null) }
     LaunchedEffect(owner, enabled) {
         if (!enabled || !BuildConfig.OFFLINE_DICTATION || owner == null) return@LaunchedEffect
         val manager = owner.getSystemService(SensorManager::class.java) ?: return@LaunchedEffect
-        val controller = DictationOrientationDisplay(owner, manager) { sample = it }
+        val controller = DictationOrientationDisplay(owner, manager) { sample.value = it }
         val lifecycle = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP || event == Lifecycle.Event.ON_DESTROY)
                 controller.stop()
@@ -61,10 +60,20 @@ internal fun rememberDictationOrientation(enabled: Boolean): DictationOrientatio
             controller.stop()
         }
     }
-    if (!enabled || owner == null || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
-        !owner.hasWindowFocus()) return null
-    val service = McpServer.instance ?: return null
-    return sample?.current(service, service.dictationActiveDisplayEpoch(), SystemClock.elapsedRealtimeNanos())
+    // The caller keeps the State object, not its value. Reading at draw time
+    // invalidates only the reference background, not transcript composition.
+    return remember(owner, enabled, sample) {
+        object : State<DictationOrientationSample?> {
+            override val value: DictationOrientationSample?
+                get() {
+                    val observed = sample.value
+                    if (!enabled || owner == null || !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+                        !owner.hasWindowFocus()) return null
+                    val service = McpServer.instance ?: return null
+                    return observed?.current(service, service.dictationActiveDisplayEpoch(), SystemClock.elapsedRealtimeNanos())
+                }
+        }
+    }
 }
 
 private class DictationOrientationDisplay(
