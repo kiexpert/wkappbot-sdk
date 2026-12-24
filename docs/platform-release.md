@@ -97,3 +97,7 @@ and the log says which of these happened:
 `SHA256SUMS`, so an installer refuses them instead of seeing sums that do not match.
 
 `release.yml` (tags `v*`) uploads with its own commands and does not follow these rules.
+
+One job at a time writes a tag (`concurrency` on the `release` job, one group per tag): a second run waits and
+then skips. `publish-to-kih` runs after it and commits only the bytes the release's `SHA256SUMS` lists; where
+this run's build differs (a later run of a released tag), it takes the released file.

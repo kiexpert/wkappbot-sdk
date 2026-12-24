@@ -50,6 +50,7 @@ on:
       - '.github/scripts/kih-harness-qa.sh'
       - '.github/scripts/kih-install.sh'
       - '.github/scripts/publish-to-kih.sh'
+      - '.github/scripts/kih-match-release.sh'
       - '.github/scripts/release-upload.sh'
       - '.github/scripts/win-gui-qa.ps1'
       - 'install.sh'
@@ -491,9 +492,16 @@ jobs:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [resolve, checksums]
     runs-on: ubuntu-latest
+    # ONE writer per release tag (a tag push and a main run can name the same one): the second waits, then finds the
+    # release complete and uploads nothing. GitHub keeps one waiting job per group and cancels an older waiting one;
+    # that loses no release, the group is the tag itself, so the newer job publishes the same release.
+    concurrency:
+      group: publish-release-${{ github.ref_type == 'tag' && github.ref_name || format('v{0}-sdk', needs.resolve.outputs.version) }}
+      cancel-in-progress: false
     permissions:
       contents: write
     outputs:
+      tag: ${{ steps.pub.outputs.tag }}
       latest_tag: ${{ steps.pub.outputs.latest_tag }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
@@ -517,6 +525,7 @@ jobs:
             TAG="v${CORE_VERSION}-sdk"; target=(--target "$GITHUB_SHA")
           fi
           ver="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "release tag: $TAG (core ${CORE_VERSION:-?} @ ${CORE_SHA:0:9})"
           # Windows ZIP (the asset contract of build.cmd and the README install: wkappbot-<ver>.zip holding
           # wkappbot.exe + wkappbot-core.exe). The core ships .xz-compressed over 100 MB, so unpack it for the ZIP.
@@ -585,7 +594,7 @@ jobs:
   publish-to-kih:
     name: publish binaries to kih bin/
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
-    needs: [resolve, verify-portable, verify-windows]
+    needs: [resolve, release]   # after the release: kih gets the released bytes (kih-match-release.sh)
     runs-on: ubuntu-latest
     env:
       KIH_PUSH_PAT_SET: ${{ (secrets.KIH_PUSH_PAT || secrets.GH_LICENSE_TOKEN || secrets.WKAPPBOT_PAT || secrets.WKAPPBOT_CORE_PAT) != '' }}
@@ -602,6 +611,10 @@ jobs:
           pattern: bin-*
           path: dist
           merge-multiple: true
+      - name: The files to publish are the release's, by SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/kih-match-release.sh dist "${{ needs.release.outputs.tag }}"
       - name: Clone kih
         env:
           GH_TOKEN: ${{ secrets.KIH_PUSH_PAT || secrets.GH_LICENSE_TOKEN || secrets.WKAPPBOT_PAT || secrets.WKAPPBOT_CORE_PAT }}
