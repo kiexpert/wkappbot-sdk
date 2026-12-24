@@ -5,6 +5,8 @@
 #      QA_DIR = scratch folder; the table is written to $QA_DIR/table.txt
 # Output is filtered so no home path or account name reaches the log.
 set -u
+# the lines the launcher or the shell adds about itself; everything else must be the same text
+quiet() { grep -vE '^\[(ACT|LOG|PULSE|SUDO|PIPE-MEM|LAUNCHER[^]]*|EYE[^]]*)\]|^ *raw: ' "$1" | tr -d '\r'; }
 # Script self-test (no inputs at all): check the syntax and the output filter offline; nothing is installed.
 if [ -z "${LEG:-}${RELEASE_TAG:-}${QA_DIR:-}" ]; then
   bash -n "$0" || exit 1
@@ -14,7 +16,14 @@ if [ -z "${LEG:-}${RELEASE_TAG:-}${QA_DIR:-}" ]; then
   printf '%s\n' 'C:\Users\someone\x /c/Users/other/y runneradmin' > "$t/in"
   out=$(node "$t/clean.js" "$t/in") || exit 1
   [ "$out" = '<home>\x <home>/y <user>' ] || { echo "self-test: output filter gave: $out"; exit 1; }
-  echo "self-test OK: syntax and output filter (no release given, nothing installed)"; exit 0
+  printf '%s\n' '[PIPE-MEM] skill: 85->92MB (+7)' 'line one' 'line two' > "$t/launcher"
+  for row in "0 line-one line-two" "1 line-one"; do   # memory line alone = same text; a real line gone = still counted
+    set -- $row; want=$1; shift; printf '%s\n' "$@" | tr - ' ' > "$t/shell"
+    got=$(diff <(quiet "$t/launcher") <(quiet "$t/shell") | grep -c '^<')
+    [ "$got" = "$want" ] || { echo "self-test: $got launcher lines missing, want $want"; exit 1; }
+    echo "self-test: $got launcher lines missing, as expected"
+  done
+  echo "self-test OK: syntax and output filters (no release given, nothing installed)"; exit 0
 fi
 : "${LEG:?}" "${RELEASE_TAG:?}" "${QA_DIR:?}"
 export PATH="$HOME/.local/bin:$PATH"
@@ -137,9 +146,9 @@ shell_checks() {  # shell_checks LABEL
 
   ask "skill read on-load" 'wkappbot skill read on-load'
   row "$L skill read built in" "$LAST_RC" "$LAST_S" "$(judge eval 'builtin_call && printf "%s" "$STATS" | grep -q "^hosted=1"')" "${STATS:-no stats}"
-  grep -vE '^\[(ACT|LOG|PULSE|SUDO|LAUNCHER[^]]*|EYE[^]]*)\]|^ *raw: ' "$T/last" | tr -d '\r' > "$T/skill.wksh"
+  quiet "$T/last" > "$T/skill.wksh"
   step "$L skill read on-load (no shell)" "$core/wkappbot.exe" skill read on-load
-  grep -vE '^\[(ACT|LOG|PULSE|SUDO|LAUNCHER[^]]*|EYE[^]]*)\]|^ *raw: ' "$T/last" | tr -d '\r' > "$T/skill.core"
+  quiet "$T/last" > "$T/skill.core"
   missing=$(diff "$T/skill.core" "$T/skill.wksh" | grep -c '^<')
   row "$L skill text = launcher" "$LAST_RC" "$LAST_S" "$(judge eval '[ "$missing" = 0 ] && [ -s "$T/skill.core" ]')" "$(wc -c < "$T/skill.wksh") bytes, $missing launcher lines missing"
 
