@@ -1,0 +1,52 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-skill']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  skills:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new e7ad207043e5b756141d6cdef472a2fdc40bbe6a
+          add src-main a9932c4276dafb921568807abd7a6f38755137fd
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Skill tests
+        shell: bash
+        run: |
+          set +e +o pipefail
+          export MSYS_NO_PATHCONV=0 PYTHONUTF8=1
+          rc=0
+          dotnet test src-new/csharp/tests/WKAppBot.SkillAutoCommit.Tests -c Release -p:SkipDeployLauncher=true -p:SkipDeployCore=true -v q --nologo > t.log 2>&1; c=$?
+          grep -E '^(Passed!|Failed!)|^ +Failed [A-Za-z0-9_.]+|error [A-Z]+[0-9]+' t.log | grep -oE '(Passed!|Failed!).*|Failed [A-Za-z0-9_.]+|error [A-Z]+[0-9]+' | sort -u | head -40
+          echo "TEST xunit SkillAutoCommit exit $c"; [ $c = 0 ] || rc=1
+          dotnet publish src-new/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -o stage -v q --nologo > b.log 2>&1 || { echo "BUILD failed"; exit 1; }
+          B="$(pwd -W)/stage/wkappbot-core.exe"; echo "BUILD ok"
+          for t in home noise rehome-read; do
+            (cd src-new && timeout 900 bash csharp/src/WKAppBot.CLI.Linux/selftest-skill-$t.sh "$B") > t.log 2>&1; c=$?
+            grep -E '^ *(FAIL|NG|not ok|fail|RESULT)' t.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/(tmp|c|d)/[^ ]*#PATH#g' | cut -c1-200 | tail -60
+            echo "TEST selftest-skill-$t exit $c"; [ $c = 0 ] || rc=1
+          done
+          dotnet publish src-main/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -o stage-main -v q --nologo > b.log 2>&1 || { echo "BUILD main failed"; exit 1; }
+          M="$(pwd -W)/stage-main/wkappbot-core.exe"; echo "BUILD main ok; the same rows on main:"
+          for t in home noise; do
+            (cd src-new && timeout 900 bash csharp/src/WKAppBot.CLI.Linux/selftest-skill-$t.sh "$M") > t.log 2>&1; c=$?
+            grep -E '^ *(FAIL|NG|not ok|fail|RESULT)' t.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g' | cut -c1-200 | head -40
+            echo "TEST main selftest-skill-$t exit $c"
+          done
+          exit $rc
