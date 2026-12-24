@@ -82,3 +82,4 @@ jobs:
           $lines | Select-Object -Last 12 | Where-Object { $_ -match '^\s*(\d+ )?\| ' -or $_ -match 'Exception|cannot|failed' } | ForEach-Object { $s = $_ -replace '[A-Za-z]:\\[^\s''"]*\\', ''; Write-Host "-- end: $($s.Substring(0, [Math]::Min(200, $s.Length)))" }
           Write-Host "TEST $env:T exit $rc"
           exit $rc
+# started 2026-12-24 after v7.14.72-sdk was out (spokesman 1224)
