@@ -13,7 +13,7 @@ on:
       kih_ref: { description: "branch, tag or full commit of the target repo", type: string, default: main }
 
 env:
-  KIH_REF: ${{ inputs.kih_ref || '9dda68397b9d2e0328ad209b3f279f7d6686d2ea' }}   # <- the ref under test (the 1.2.0 line: claude/release-1.2.0-1223f)
+  KIH_REF: ${{ inputs.kih_ref || 'ba91e0d44a1b4fe22191ed761c7c7dea46a39a8d' }}   # <- the ref under test (the 1.2.0 line: claude/release-1.2.0-1223f)
   OLD_VER: '1.1.24'                          # the published version the upgrade rows start from
 
 permissions:
@@ -248,6 +248,7 @@ jobs:
           LEGS: linux-x64 osx-arm64 osx-x64 win-x64 win-x64-nopy
         run: bash scripts/npm-release-gate.sh
 
+
   eyerows:
     needs: pack
     strategy:
@@ -310,7 +311,8 @@ jobs:
           $log | Where-Object { $_ -match 'Eye now runs|eye:|\[eye|WARN.*[Ee]ye' } | Select-Object -Last 6 | ForEach-Object { Write-Host "-- install said: $(Hide $_)" }
           Start-Sleep -Seconds 45
           $after = Eyes; $v = Ver; $said = @($log | Where-Object { $_ -match 'Eye now runs' }).Count
-          Write-Host "-- Eyes after: pid $($after.ProcessId -join ',') version $v"
+          Write-Host "-- Eyes after: pid $($after.ProcessId -join ',') version $v; core file on disk $(((Get-Item "$dir\wkappbot-core.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion -split '\+')[0])"
+          $log | Where-Object { $_ -match 'WARN' -and $_ -match '[Ee]ye' } | Select-Object -Last 3 | ForEach-Object { Write-Host "-- install warned: $(Hide $_)" }
           $left = @($after | Where-Object { $_.CreationDate -lt $at })
           if ($env:ROW -eq 'W5') {
             Write-Host $(if ($after.Count -ge 1 -and ($after.ProcessId -join ',') -eq ($before.ProcessId -join ',')) { "ok   core already newest: no swap, the same Eye" } else { "FAIL the Eye changed on a second install" })
@@ -324,4 +326,52 @@ jobs:
           Write-Host $(if (@($cons | Where-Object { -not $_.HasExited }).Count -eq 2) { "ok   both consoles alive" } else { "FAIL a console ended" })
           Write-Host $(if (-not (Get-Process consent -ErrorAction SilentlyContinue)) { "ok   no UAC box" } else { "FAIL a UAC box is up" })
           foreach ($c in $cons) { try { $c.Kill($true) } catch { } }
+          exit 0
+
+  eyelong:
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: W6 long command across npm update
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: npm-candidate
+          path: ${{ runner.temp }}/cand
+      - name: Long command across the update
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Hide([string]$s) { $s -replace '[A-Za-z]:[\\/][^\s''"]*', 'PATH' }
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; $exe = Join-Path $dir 'wkappbot.exe'
+          $tgz = (Get-ChildItem "$env:RUNNER_TEMP\cand\*.tgz" | Select-Object -First 1).FullName
+          $core = (Get-ChildItem "$env:RUNNER_TEMP\cand\core\wkappbot-core-win32-x64-*.tgz" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          function Eyes { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'wkappbot-core.exe' -and $_.CommandLine -match '(^|["\s])eye(\s+--|\s*$)' }) }
+          function Ver { $o = & $exe --only-eye version 2>&1 | Out-String; ([regex]::Match($o, 'wkappbot v([\d.]+)')).Groups[1].Value }
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.126-sdk/wkappbot.exe" -OutFile $exe
+          Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.126-sdk/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+          $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+          & $exe eye tick *> tick.log; for ($i = 0; $i -lt 8; $i++) { $null = Ver; Start-Sleep -Seconds 4 }
+          function Long([string]$n) {
+            $p = Start-Process $exe -ArgumentList '--only-eye exec cmd /c "ping -n 91 127.0.0.1 >nul & exit 7"' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\$n.out" -RedirectStandardError "$PWD\$n.err"; $null = $p.Handle; return $p
+          }
+          function Report([string]$label, $p, $start) {
+            $fin = $p.WaitForExit(150000); $secs = [int]((Get-Date) - $start).TotalSeconds
+            Get-Content "$($label).out", "$($label).err" -ErrorAction SilentlyContinue | Where-Object { $_ -match '\[PIPE\]|Timeout|FAIL' } | Select-Object -Last 3 | ForEach-Object { $x = Hide $_; Write-Host "-- $label said: $($x.Substring(0, [Math]::Min(200, $x.Length)))" }
+            return @($fin, $(if ($fin) { $p.ExitCode }), $secs)
+          }
+          $t = Get-Date; $c = Long control; $r = Report control $c $t
+          Write-Host $(if ($r[0] -and $r[1] -eq 7 -and $r[2] -ge 85) { "ok   control, no update: the 90 s command ran $($r[2]) s and returned its own code 7" } else { "FAIL control, no update: ended=$($r[0]) exit=$($r[1]) after $($r[2]) s" })
+          $t = Get-Date; $p = Long across; Start-Sleep -Seconds 8
+          $before = Eyes; Write-Host "-- Eye before the update pid $($before.ProcessId -join ',') version $(Ver); command running: $(-not $p.HasExited)"
+          $files = @($tgz, $core) | Where-Object { $_ }
+          npm i -g @files *> npm.log; wkappbot-code install *> inst.log; Write-Host "-- install rc=$LASTEXITCODE, command still running after it: $(-not $p.HasExited)"
+          Get-Content inst.log | Where-Object { $_ -match 'Eye now runs|eye:|\[eye|still (working|busy|runs)' } | Select-Object -Last 5 | ForEach-Object { Write-Host "-- install said: $(Hide $_)" }
+          $r = Report across $p $t
+          Write-Host $(if ($r[0] -and $r[1] -eq 7 -and $r[2] -ge 85) { "ok   across the npm update the command finished with its own code 7 ($($r[2]) s)" } else { "FAIL across the npm update: ended=$($r[0]) exit=$($r[1]) after $($r[2]) s" })
+          Start-Sleep -Seconds 45
+          $after = Eyes; Write-Host "-- Eyes after pid $($after.ProcessId -join ',') version $(Ver)"
           exit 0
