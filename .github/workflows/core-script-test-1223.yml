@@ -1,0 +1,91 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/kih906i-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  rows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+        - windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        repository: ${{ github.repository_owner }}/wkappbot-kih
+        ref: f0c78108876abb105f52ac4fe1d045966728e8b2
+        fetch-depth: 1
+        token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        path: kih
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: floor selftest
+      shell: bash
+      run: 'set +e +o pipefail
+
+        export MSYS=winsymlinks:nativestrict
+
+        git -C kih fetch -q --depth 1 origin +refs/heads/main:refs/remotes/origin/main
+
+        echo "head $(git -C kih rev-parse --short HEAD)"
+
+        t=$SECONDS; (cd kih && bash tools/wk-crash-floor-selftest.sh) > o.txt 2>&1; echo "SUITE exit=$? secs=$((SECONDS-t)) $(grep -a -E ''^RESULT'' o.txt)"
+
+        grep -a -E ''^CASE .*FAIL'' o.txt | cut -c1-260 | head -20
+
+        sed -n ''/^DIFF ROWS/,$p'' o.txt | sed -E ''s#/tmp/[^ "]*#TMP#g; s#[A-Za-z]:[\\/][^ "]*#PATH#g'' | cut -c1-300 | head -30
+
+        '
+    - name: existing CRLF checkout
+      if: always()
+      shell: bash
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        H: f0c78108876abb105f52ac4fe1d045966728e8b2
+      run: 'set +e +o pipefail
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        d="$RUNNER_TEMP/old"; git -c core.autocrlf=true clone -q --depth 1 --branch main "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$d" || { echo "FAIL clone"; exit 1; }
+
+        cd "$d"; git config core.autocrlf true
+
+        crlf() { git ls-files --eol | grep ''eol=lf'' | grep -c ''w/crlf''; }
+
+        shcr() { git ls-files ''*.sh'' | tr ''\n'' ''\0'' | xargs -0 grep -lU $''\r'' 2>/dev/null | wc -l; }
+
+        echo "CHECK main checkout: CRLF .sh files=$(shcr) of $(git ls-files ''*.sh'' | wc -l)"
+
+        git fetch -q --depth 1 origin "$H" && git checkout -q --detach FETCH_HEAD; echo "CHECK moved to $(git rev-parse --short HEAD): CRLF .sh files=$(shcr); git status lines=$(git status --porcelain | wc -l)"
+
+        user=tools/wk-hook-child-bash-selftest.sh; printf ''# my own uncommitted line\r\n'' >> $user; before=$(sha256sum $user | cut -c1-16)
+
+        echo "CHECK user edit made in $user: status=$(git status --porcelain)"
+
+        CLAUDE_PROJECT_DIR="$(pwd)" timeout 300 bash .claude/hooks/session-start.sh < /dev/null > ../ss.log 2>&1; echo "CHECK session-start rc=$? head after=$(git rev-parse --short HEAD)"
+
+        echo "CHECK after: CRLF .sh files=$(shcr) (the user''s own file counts if left); eol=lf files still w/crlf=$(crlf)"
+
+        echo "CHECK user file unchanged=$([ "$before" = "$(sha256sum $user | cut -c1-16)" ] && echo yes || echo NO)"
+
+        echo "CHECK git status:"; git status --porcelain | head -15 | sed ''s/^/STATUS /''
+
+        git ls-files ''*.sh'' | tr ''\n'' ''\0'' | xargs -0 grep -lU $''\r'' 2>/dev/null | head -8 | sed ''s/^/CRLFLEFT /''
+
+        if command -v dash >/dev/null; then dash -n tools/wkharness-lite.sh && echo "ok   dash parses the lite harness in the healed checkout" || echo "FAIL dash cannot parse it"; fi
+
+        grep -a -i -E ''eol|crlf'' ../ss.log | head -4 | sed ''s/^/SS /'' | cut -c1-200
+
+        timeout 300 sh tools/wk-eol-heal-selftest.sh > ../h.log 2>&1; echo "SUITE wk-eol-heal-selftest exit=$? $(grep -a -E ''^RESULT'' ../h.log)"; grep -a -E ''^FAIL'' ../h.log | head -8 | cut -c1-200
+
+        '
