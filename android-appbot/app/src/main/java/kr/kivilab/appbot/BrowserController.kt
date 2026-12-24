@@ -9,6 +9,10 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.View
+import android.webkit.ConsoleMessage
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.WebChromeClient
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.CookieManager
 import android.webkit.WebView
@@ -45,7 +49,8 @@ object BrowserController {
     private var tabClock = 0L
     private var visibleExtra: Int? = null
     private val gone = mutableSetOf<Int>() // slots whose page process died and were not opened again. Main thread only.
-    private val pending = mutableMapOf<WebView, MutableSet<CountDownLatch>>() // evals still waiting on a page. Main thread only.
+    private val pending = PageWaiters<WebView>() // evals still waiting on a page. Main thread only.
+    private val thrown = mutableMapOf<WebView, String>() // what the last injected script threw, until its answer. Main thread only.
     private val _sdkGeneration = mutableIntStateOf(0)
     /** Changes when slot 1's WebView was thrown away, so a screen showing it mounts the new one. */
     internal val sdkGeneration: Int get() = _sdkGeneration.intValue
@@ -77,6 +82,7 @@ object BrowserController {
         w.settings.domStorageEnabled = true // persistent logins (localStorage) + cookies
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+        watchErrors(w)
         w.webViewClient = object : WebViewClient() {
             override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
             override fun onPageFinished(v: WebView, url: String) {
@@ -99,7 +105,8 @@ object BrowserController {
      */
     private fun pageGone(v: WebView): Boolean {
         val tabId = extra.values.firstOrNull { it.view === v }?.tab?.id
-        pending.remove(v)?.forEach { it.countDown() }
+        pending.release(v)
+        thrown.remove(v)
         if (tabId != null) {
             gone.add(tabId)
             closeExtraTab(tabId)
@@ -119,6 +126,25 @@ object BrowserController {
         v.setOnTouchListener(null)
         v.destroy()
         return true
+    }
+
+    /**
+     * evaluateJavascript answers "null" for a script that threw, so the error is read from the page's console: an
+     * injected script has no source name there, which tells it apart from the page's own scripts. Dialogs stay
+     * suppressed, as they are on a WebView without this client.
+     */
+    private fun watchErrors(w: WebView) {
+        w.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && m.sourceId().isNullOrEmpty() &&
+                    m.message().startsWith("Uncaught")) thrown[w] = m.message().take(500)
+                return false
+            }
+            override fun onJsAlert(v: WebView, url: String, message: String, r: JsResult) = true.also { r.cancel() }
+            override fun onJsConfirm(v: WebView, url: String, message: String, r: JsResult) = true.also { r.cancel() }
+            override fun onJsPrompt(v: WebView, url: String, message: String, def: String?, r: JsPromptResult) = true.also { r.cancel() }
+            override fun onJsBeforeUnload(v: WebView, url: String, message: String, r: JsResult) = true.also { r.confirm() }
+        }
     }
 
     /** The activity takes the live WebView out of / back into the controller. */
@@ -160,21 +186,28 @@ object BrowserController {
 
     private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000, slot: Int = 1, dataOnly: Boolean = false): String {
         val res = AtomicReference<String>(); val done = CountDownLatch(1)
+        val threw = AtomicReference<String>()
         var page: WebView? = null
         onMain {
             val (v, o) = target(ctx, slot, dataOnly)
             val epoch = o.epoch
             page = v
-            pending.getOrPut(v) { mutableSetOf() }.add(done)
+            pending.add(v, done)
             v.evaluateJavascript(js) { value ->
+                val error = thrown.remove(v)
+                if (value == "null") threw.set(error)
                 if (o.accepts(epoch)) res.set(value)
                 done.countDown()
             }
         }
         val answered = done.await(timeoutMs, TimeUnit.MILLISECONDS)
-        onMain { pending[page]?.remove(done) }
+        onMain { page?.let { pending.done(it, done) } }
         if (!answered) throw IllegalStateException("eval timed out")
-        if (res.get() == null) check(!onMain { slot in gone }) { PAGE_DIED }
+        if (res.get() == null) onMain {
+            check(slot !in gone) { PAGE_DIED }
+            check(slot == 1 || extra[slot]?.view === page) { "the tab was closed" }
+        }
+        threw.get()?.let { error("the script failed: $it") }
         return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
     }
 
@@ -206,6 +239,7 @@ object BrowserController {
             page.settings.domStorageEnabled = true
             page.settings.allowFileAccess = false
             page.settings.allowContentAccess = false
+            watchErrors(page)
             page.webViewClient = object : WebViewClient() { // Keeps valid web navigation in this detached tab.
                 override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
             }
@@ -252,6 +286,8 @@ object BrowserController {
         if (visibleExtra == id) visibleExtra = null
         val page = extra.remove(id)
         if (page != null) {
+            pending.release(page.view)
+            thrown.remove(page.view)
             (page.view.parent as? android.view.ViewGroup)?.removeView(page.view)
             page.view.setOnTouchListener(null)
             page.view.destroy()
@@ -287,17 +323,31 @@ object BrowserController {
 
     private fun q(s: String) = JSONObject.quote(s)
 
+    /** A click or type answers only when it happened; anything else is a refusal that says why. */
+    private fun acted(answer: String, done: String): String = when (answer) {
+        "\"$done\"" -> answer
+        "\"no match\"" -> error("no element matches the selector")
+        "\"bad selector\"" -> error("that is not a CSS selector")
+        "\"not a text field\"" -> error("that element is not a text field")
+        else -> error("the page did not do it")
+    }
+
+    private fun find(selector: String) =
+        "var e;try{e=document.querySelector(${q(selector)})}catch(x){return 'bad selector'}if(!e)return 'no match';"
+
     /** Click via the DOM (works offscreen). */
-    fun click(ctx: Context, selector: String, slot: Int = 1, dataOnly: Boolean = false): String =
-        evalRaw(ctx, "(function(){var e=document.querySelector(${q(selector)});if(!e)return 'no match';e.click();return 'clicked'})()", 15_000, slot, dataOnly)
+    fun click(ctx: Context, selector: String, slot: Int = 1, dataOnly: Boolean = false): String = acted(
+        evalRaw(ctx, "(function(){${find(selector)}e.click();return 'clicked'})()", 15_000, slot, dataOnly), "clicked")
 
     /** Type via the native value setter + input event so React-style editors see it. */
-    fun type(ctx: Context, selector: String, text: String, slot: Int = 1, dataOnly: Boolean = false): String = evalRaw(ctx, """(function(){
-        var e=document.querySelector(${q(selector)});if(!e)return 'no match';e.focus();
+    fun type(ctx: Context, selector: String, text: String, slot: Int = 1, dataOnly: Boolean = false): String = acted(evalRaw(ctx, """(function(){
+        ${find(selector)}
+        if(!e.isContentEditable&&e.tagName!=='TEXTAREA'&&e.tagName!=='INPUT')return 'not a text field';
+        e.focus();
         var p=e.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
         if(e.isContentEditable){e.textContent=${q(text)}}
         else{Object.getOwnPropertyDescriptor(p,'value').set.call(e,${q(text)})}
-        e.dispatchEvent(new Event('input',{bubbles:true}));return 'typed'})()""", 15_000, slot, dataOnly)
+        e.dispatchEvent(new Event('input',{bubbles:true}));return 'typed'})()""", 15_000, slot, dataOnly), "typed")
 
     /** PNG of the current page, base64. Draws the (offscreen or foreground) WebView into a bitmap. */
     fun screenshot(ctx: Context, slot: Int = 1, dataOnly: Boolean = false): String = onMain {
