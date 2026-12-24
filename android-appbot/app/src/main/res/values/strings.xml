@@ -185,5 +185,6 @@
     <string name="dictation_records_hint">저장된 확정 문장을 눌러 고칠 수 있어요.</string>
     <string name="ai_notify_feed_summary">알림 · %1$s</string>
     <string name="dictation_confirm_for_keyboard">확인하고 키보드에 표시</string>
-    <string name="dictation_orientation_reference">기기 방향 기준 · 공간 미확정</string>
+    <string name="dictation_orientation_reference">수평 기준 미확정 · 공간 미확정</string>
+    <string name="dictation_orientation_level">중력 기준 수평면 · 공간 미확정</string>
 </resources>
