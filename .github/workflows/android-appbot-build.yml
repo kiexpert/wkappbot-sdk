@@ -232,8 +232,8 @@ jobs:
           bad = [c.get("name") for c in cases if any(c.find(t) is not None for t in ("failure", "error", "skipped"))]
           for c in cases:
               print("ran:", c.get("name"))
-          assert len(cases) == 5 and not bad, (len(cases), bad)
-          print("PASS: ShellCleanupTest 5 of 5 ran, 0 failed, 0 skipped")
+          assert len(cases) == 8 and not bad, (len(cases), bad)
+          print("PASS: ShellCleanupTest 8 of 8 ran, 0 failed, 0 skipped")
           PY
 
       - name: Test the JS core's wkappbot_cli verbs (help, file, suggest) against a mock host

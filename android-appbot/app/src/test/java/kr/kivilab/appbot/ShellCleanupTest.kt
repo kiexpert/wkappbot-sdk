@@ -27,9 +27,11 @@ class ShellCleanupTest {
     private val marked = "WKSH_CALL=m\u0000"
     private val kept = marked + "WKSH_KEEP=1\u0000"
 
-    private fun killed(states: List<State>, lead: Int = 0): Boolean {
+    /** The call with a session of its own, as with the system's `setsid`; [shared] is Android 11, all in the app's session and group. */
+    private fun killed(states: List<State>, lead: Int = 0, shared: Boolean = false): Boolean {
         val proc = Changing(states, lead)
-        ShellProcess.killTree(ShellProcess.Call("m", SHELL, 1, SHELL, shellLine), { proc.killed = true }, proc)
+        val call = ShellProcess.Call("m", if (shared) APP else SHELL, !shared, APP, SHELL, shellLine, 0)
+        ShellProcess.killTree(call, { proc.killed = true }, proc)
         return proc.killed
     }
 
@@ -59,7 +61,25 @@ class ShellCleanupTest {
         assertTrue(killed(listOf(State(shellLine, marked, SHELL)))) // a subshell that stays one
     }
 
+    private val blank = State("", "", SHELL)
+
+    @Test fun aPlainJobCaughtInTheMiddleOfExecStillEndsWithItsCall() {
+        assertTrue(killed(List(9) { blank } + State(argv("sleep", "9"), marked, SHELL)))
+        val inApp = State("", "", APP, APP)
+        assertTrue(killed(List(9) { inApp } + State(argv("sleep", "9"), marked, APP, APP), shared = true))
+        // only the command line, or only the environment, not there yet
+        assertTrue(killed(List(9) { State(argv("sleep", "9"), "", APP, APP) } + State(argv("sleep", "9"), marked, APP, APP), shared = true))
+        assertTrue(killed(List(9) { State("", marked, APP, APP) } + State(argv("sleep", "9"), marked, APP, APP), shared = true))
+    }
+
+    @Test fun aJobThatClearedItsEnvironmentEndsWithItsCallsSession() =
+        assertTrue(killed(listOf(State(argv("sleep", "9"), "", SHELL, JOB))))
+
+    @Test fun theAppsOwnProcessesAreLeftAloneWhereTheCallHasNoSessionOfItsOwn() =
+        assertFalse(killed(listOf(State(argv("libwkpython.so", "--wait"), "HOME=/x\u0000", APP, APP)), shared = true))
+
     private companion object {
+        const val APP = 7
         const val SHELL = 500
         const val JOB = 501
     }
