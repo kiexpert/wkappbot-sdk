@@ -1,0 +1,182 @@
+name: POSIX shell QA
+
+# QA only, never part of a release: the private core's shell started as `bash` on Linux and macOS
+# (csharp/tests/posix-shell/run.sh), and a NativeAOT build of it. The log is public: it shows only
+# ok / FAIL / RESULT lines and bare compiler error codes. Nothing is uploaded or cached.
+
+on:
+  push:
+    branches: ['claude/posix-shell-qa*']
+    paths: ['.github/workflows/posix-shell-qa.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: posix-shell-qa-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CORE_REPO: kiexpert/WKAppBot
+  CORE_REF: c4654e1ff32cf9403922cdf7b57b6b5c32ad6944  # claude/posix-shell-1223
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+
+jobs:
+  suite:
+    name: run.sh ${{ matrix.os }} ${{ matrix.sh }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, sh: bash-default }
+          - { os: macos-latest, sh: bash-5 }
+          - { os: macos-latest, sh: bin-bash }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: bash .github/scripts/clone-core.sh
+      - name: posix-shell suite
+        timeout-minutes: 20
+        shell: bash
+        env:
+          WANT: ${{ matrix.sh }}
+        run: |
+          set +e
+          case "$WANT" in
+            bin-bash) sh=/bin/bash ;;
+            bash-5)
+              sh="$(brew --prefix)/bin/bash"
+              [ -x "$sh" ] || HOMEBREW_NO_AUTO_UPDATE=1 brew install bash >/dev/null 2>&1 ;;
+            *) sh="$(command -v bash)" ;;
+          esac
+          [ -x "$sh" ] || { echo "FAIL no bash for $WANT"; exit 1; }
+          echo "RESULT env script-bash=$("$sh" -c 'echo $BASH_VERSION') reference-bash=$(/bin/bash -c 'echo $BASH_VERSION') arch=$(uname -m)"
+          "$sh" core/csharp/tests/posix-shell/run.sh 2>&1 | grep --line-buffered -E '^(ok |FAIL|RESULT)|^-- error [A-Z]+[0-9]+$'
+          rc=${PIPESTATUS[0]}
+          echo "RESULT exit=$rc"
+          exit "$rc"
+
+  aot:
+    name: aot ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64, os: macos-15-intel }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.x
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: bash .github/scripts/clone-core.sh
+      - name: Publish (NativeAOT, and the single file the release ships, to compare)
+        timeout-minutes: 20
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          set +e
+          cd core/csharp/src/WKAppBot.CLI.Linux || exit 1
+          publish() {   # label, output folder, properties
+            local label=$1 out=$2 t=$SECONDS; shift 2
+            if dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r "$RID" --self-contained true -o "$out" "$@" >"$RUNNER_TEMP/$label.log" 2>&1 && [ -f "$out/wkappbot" ]; then
+              echo "RESULT publish $label $RID seconds=$((SECONDS - t))"
+            else
+              echo "FAIL publish $label $RID"
+              grep -oE 'error [A-Z]+[0-9]+' "$RUNNER_TEMP/$label.log" | sort -u | head -10 | sed 's/^/FAIL /'
+              return 1
+            fi
+          }
+          rc=0
+          publish aot "$RUNNER_TEMP/aot" -p:WkshAot=true || rc=1
+          publish single-file "$RUNNER_TEMP/single" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true || rc=1
+          exit $rc
+      - name: sha256, size, start time, built-in git
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          set +e
+          sha() { if command -v sha256sum >/dev/null; then sha256sum < "$1"; else shasum -a 256 < "$1"; fi | cut -d' ' -f1; }
+          size() { wc -c < "$1" | tr -d ' '; }
+          for kind in aot single; do
+            d=$RUNNER_TEMP/$kind
+            [ -f "$d/wkappbot" ] || continue
+            cp "$d/wkappbot" "$d/wksh"
+            echo "RESULT binary $kind $RID sha256=$(sha "$d/wksh") bytes=$(size "$d/wksh")"
+          done
+          n=0
+          for f in "$RUNNER_TEMP"/aot/*.so "$RUNNER_TEMP"/aot/*.dylib "$RUNNER_TEMP"/aot/*.so.*; do
+            [ -f "$f" ] || continue
+            n=$((n+1)); echo "RESULT aot native library beside it $n $RID sha256=$(sha "$f") bytes=$(size "$f")"
+          done
+          echo "RESULT aot native libraries beside it $RID count=$n"
+          cat > "$RUNNER_TEMP/start.py" <<'PY'
+          import os, subprocess, sys, tempfile, time
+          label, rid, exe = sys.argv[1:4]
+          env = dict(os.environ, WKAPPBOT_EYE_AUTOSTART="0", HOME=tempfile.mkdtemp())
+          env.pop("DOTNET_BUNDLE_EXTRACT_BASE_DIR", None)
+          def once():
+              t = time.perf_counter()
+              r = subprocess.run([exe, "-c", "echo a"], env=env, capture_output=True, timeout=60)
+              return (time.perf_counter() - t) * 1000, r.returncode == 0 and r.stdout == b"a\n"
+          try:
+              first, good = once()
+              runs = [once() for _ in range(40)]
+          except Exception as e:
+              print(f"FAIL start {label} {rid} {type(e).__name__}"); sys.exit(1)
+          took = sorted(t for t, _ in runs)
+          good = good and all(g for _, g in runs)
+          print(f"{'RESULT' if good else 'FAIL'} start {label} {rid} first_ms={first:.1f} median_ms={(took[19] + took[20]) / 2:.1f} runs=40")
+          PY
+          for kind in aot single; do
+            [ -f "$RUNNER_TEMP/$kind/wksh" ] && python3 -I "$RUNNER_TEMP/start.py" "$kind-as-wksh" "$RID" "$RUNNER_TEMP/$kind/wksh"
+          done
+          python3 -I "$RUNNER_TEMP/start.py" system-bash "$RID" /bin/bash
+          # built-in git with the AOT binary: started by its own path, and as installed (a `bash` link in another folder)
+          if [ -f "$RUNNER_TEMP/aot/wksh" ]; then
+            t=$(mktemp -d); mkdir -p "$t/as" "$t/home"; ln -s "$RUNNER_TEMP/aot/wkappbot" "$t/as/bash"
+            export HOME=$t/home WKAPPBOT_EYE_AUTOSTART=0
+            git init -q "$t/repo" && git -C "$t/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m one
+            for how in own-path:"$RUNNER_TEMP/aot/wksh" bash-link:"$t/as/bash"; do
+              rm -f "$t/stats"
+              (cd "$t/repo" && WKSH_STATS="$t/stats" WKAPPBOT_WKSH_GIT_WHY=1 "${how#*:}" -c 'git rev-parse HEAD' >/dev/null 2>"$t/err")
+              rc=$?
+              programs=$(sed -n 's/.*programs=\([0-9]*\).*/\1/p' "$t/stats" 2>/dev/null)
+              why=$(sed -n 's/^wksh-git: real git: \([A-Za-z0-9\/_-]*\)$/\1/p' "$t/err" | head -1)
+              tag=RESULT; [ "$rc" = 0 ] && [ "$programs" = 0 ] || tag=FAIL
+              echo "$tag git inside aot ${how%%:*} $RID rc=$rc programs=${programs:--} why=${why:--}"
+            done
+          fi
+      - name: posix-shell suite with the AOT binary
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set +e
+          [ -f "$RUNNER_TEMP/aot/wksh" ] || { echo "FAIL no AOT binary to test"; exit 1; }
+          PSH_BIN="$RUNNER_TEMP/aot/wksh" bash core/csharp/tests/posix-shell/run.sh 2>&1 | grep --line-buffered -E '^(ok |FAIL|RESULT)'
+          rc=${PIPESTATUS[0]}
+          echo "RESULT exit=$rc"
+          exit "$rc"
