@@ -58,4 +58,6 @@ says "cdp eval reports a thrown error" "$(cdp eval "throw new Error('boom')" --t
 b_open 'data:text/html,%3Cbutton%20id=b%20onclick=%22throw%20new%20Error(1)%22%3Ego%3C/button%3E' >/dev/null
 says "a page's own error does not fail our call" "$(b_eval "document.getElementById('b').click(); null" || true)" '"ok":true'
 says "a const from one call is there in the next" "$(b_eval 'const wkKept = 41' >/dev/null; b_eval 'wkKept + 1' || true)" '"result":"42"'
+says "a script ending in a comment still answers its value" "$(b_eval '6 * 7 // the answer' || true)" '"result":"42"'
+says "a script that navigates away answers ok" "$(b_eval "location.href = 'about:blank'; null" || true)" '"ok":true'
 [ "$WRONG" = 0 ] || { adb logcat -d | grep -E 'AppBotBrowser|CONSOLE' | tail -20; exit 1; }
