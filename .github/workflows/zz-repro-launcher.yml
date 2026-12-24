@@ -1,0 +1,77 @@
+name: ZZ repro launcher bytes (temporary, never merged)
+on:
+  push:
+    branches: [claude/repro-launcher-1224]
+permissions:
+  contents: read
+jobs:
+  launcher:
+    name: launcher (${{ matrix.leg }})
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        leg: [the-commit, plus-empty-commit]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+          CORE_REF: ddea6bd18e686b8a4296058dcced1ee169f227d6
+        run: bash .github/scripts/clone-core.sh
+      - name: Build the launcher with a fixed stamp (only the hash is printed)
+        shell: pwsh
+        run: |
+          '{"sdk":{"version":"8.0.428","rollForward":"disable"}}' | Set-Content global.json
+          '<Project><ItemGroup><LinkerArg Include="/Brepro" /></ItemGroup></Project>' | Set-Content "$env:RUNNER_TEMP/brepro.targets"
+          if ('${{ matrix.leg }}' -eq 'plus-empty-commit') { git -C core -c user.name=repro -c user.email=repro@example.invalid commit -q --allow-empty -m 'repro: empty commit' }
+          Write-Host "core head built: $((git -C core rev-parse HEAD))"
+          dotnet publish core/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true `
+            -p:WKAppBotPatch=0 -p:EnableSourceControlManagerQueries=false "-p:CustomAfterMicrosoftCommonTargets=$env:RUNNER_TEMP/brepro.targets" -o out --verbosity minimal *> "$env:RUNNER_TEMP/build.log"
+          if ($LASTEXITCODE) {
+            Select-String -Path "$env:RUNNER_TEMP/build.log" -Pattern 'error [A-Z]+\d+' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique
+            throw 'build failed'
+          }
+          Write-Host "RESULT wkappbot.exe sha256=$((Get-FileHash out/wkappbot.exe).Hash.ToLower()) size=$((Get-Item out/wkappbot.exe).Length) fileversion=$((Get-Item out/wkappbot.exe).VersionInfo.FileVersion)"
+      - name: Version, help and update check of the built launcher
+        if: matrix.leg == 'the-commit'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $latest = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName
+          $older = 'v7.14.55-sdk'
+          function Lay([string]$dir, [string]$tag) {
+            New-Item -ItemType Directory -Force $dir | Out-Null
+            Copy-Item out/wkappbot.exe $dir
+            if ($tag) {
+              gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern wkappbot-core.exe.xz --dir $dir
+              bash -c "xz -d '$dir/wkappbot-core.exe.xz'"
+            }
+          }
+          function Show([string]$dir, [string[]]$a, [int]$lines = 3) {
+            $o = & "$dir/wkappbot.exe" @a 2>&1 | Out-String
+            $rc = $LASTEXITCODE
+            $first = ($o -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First $lines) -join ' | '
+            Write-Host "CHECK [$dir] wkappbot $($a -join ' ') rc=$rc : $first"
+            return $first
+          }
+          Write-Host "latest release: $latest"
+          Lay new $latest; Lay old $older; Lay bare ''
+          $want = $latest -replace '^v','' -replace '-sdk$',''
+          $v = Show new @('--version'); $h = Show new @() 1; $u = Show new @('--update-check')
+          $uo = Show old @('--update-check'); $vo = Show old @('--version'); $hb = Show bare @() 1; $ub = Show bare @('--update-check')
+          $fail = @()
+          if ($v -notmatch [regex]::Escape("v$want")) { $fail += 'version' }
+          if ($h -notmatch [regex]::Escape("v$want")) { $fail += 'help header' }
+          if ($u -notmatch 'update available: False') { $fail += 'update check on the latest' }
+          if ($uo -notmatch 'update available: True') { $fail += 'update check on an older install' }
+          if ($vo -notmatch [regex]::Escape(($older -replace '^v','v' -replace '-sdk$',''))) { $fail += 'older version' }
+          if ($fail.Count) { throw "wrong: $($fail -join ', ')" }
+          Write-Host 'behaviour: all as expected'; exit 0
