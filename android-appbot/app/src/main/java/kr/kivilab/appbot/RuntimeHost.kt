@@ -189,13 +189,16 @@ object RuntimeHost {
         checkLater()
     }
 
-    /** A failed start, a process that died and one dropped under pressure are all tried again, less and less often. */
+    /**
+     * A failed start, a process that died and one dropped under pressure are all tried again, less and less often. The same
+     * look gives waiting processes back when they may no longer wait, in case the battery saver broadcast was late or lost.
+     */
     private fun checkLater() {
         check?.cancel(false)
         if (!serviceUp) return
         check = worker.schedule({
             val ctx = app ?: return@schedule
-            if (slots.values.all { it.peek() != null }) {
+            if (slots.values.all { it.peek() != null } && allowed(ctx)) {
                 lastError = null
                 checkDelay = FILL_DELAY_MS
             } else if (keepWarm(ctx) && enabled(ctx) && installed(ctx)) {
@@ -255,6 +258,7 @@ object RuntimeHost {
             .put("waitingReason", if (slots.values.all { it.peek() != null }) JSONObject.NULL else
                 RuntimePolicy.waitingReason(installed(ctx), keepWarm(ctx), serviceUp, powerSave(ctx), lowMemory(ctx),
                     starting, lastError) ?: JSONObject.NULL)
+            .put("powerSave", powerSave(ctx))
             .put("unpackMs", unpackMs ?: JSONObject.NULL)
     }
 }

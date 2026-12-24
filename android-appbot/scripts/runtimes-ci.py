@@ -70,6 +70,19 @@ def wait_until(want, label, seconds=30):
     raise SystemExit(f"FAIL: {label}: waiting processes stayed {status}")
 
 
+def battery_saver_on():
+    """The emulator refuses the mode until it has seen the unplug, so wait for the mode itself before judging the app."""
+    end = time.time() + 30
+    while True:
+        adb("shell", "cmd", "power", "set-mode", "1", check=False)
+        mode = adb("shell", "settings", "get", "global", "low_power").strip()
+        if mode == "1":
+            return print(f"MEASURE battery saver is on (low_power={mode})", flush=True)
+        if time.time() > end:
+            raise SystemExit(f"FAIL: the device did not turn battery saver on (low_power={mode})")
+        time.sleep(0.5)
+
+
 def limits(run):
     """Writes stay in the work and temp folders, and no file in the library folder gives an unlimited runtime."""
     data = f"/data/data/{PKG}"
@@ -402,7 +415,7 @@ def main():
     check(run("python3", "-c", "print(1)")["ok"], "a call still works after they were given back")
     wait_until(True, "refill after a call")
     adb("shell", "dumpsys", "battery", "unplug")
-    adb("shell", "cmd", "power", "set-mode", "1")
+    battery_saver_on()
     wait_until(False, "waiting processes under battery saver")
     check(run("python3", "-c", "print(1)")["ok"], "a call works in battery saver")
     wait_until(False, "no refill in battery saver")
