@@ -1,0 +1,15 @@
+Runtimes shipped in this app (versions and download digests: android-appbot/runtimes/pins.json)
+
+Python: CPython, official Android release from python.org. PSF License Version 2 (cpython-LICENSE.txt, which also
+lists the software incorporated in CPython). The build also contains OpenSSL (Apache-2.0, Apache-2.0.txt), bzip2 (bzip2 licence, https://sourceware.org/bzip2/), XZ/liblzma (0BSD), libffi (MIT) and
+libmpdec (BSD-2-Clause).
+
+Node.js: the Termux package of Node.js LTS. MIT (nodejs-lts-copyright.txt, which also covers ICU, OpenSSL, c-ares,
+zlib and the other bundled dependencies). Shared libraries from the same source: OpenSSL (Apache-2.0), c-ares (MIT),
+ICU (Unicode License V3, in nodejs-lts-copyright.txt), SQLite (public domain), zlib (zlib licence), LLVM libc++
+(Apache-2.0 with LLVM exceptions, https://llvm.org/LICENSE.txt).
+
+Changes to the downloaded Termux binaries: files are renamed to lib*.so so that Android extracts them; the library
+names and run path recorded inside them are rewritten to match; Node's c-ares dependency points at this app's own
+guard library (which loads c-ares); ICU's locale data is reduced to English, Korean and the root rules. The CPython
+binaries are unchanged; the stdlib leaves out tests and the modules listed in runtimes/prepare.py.

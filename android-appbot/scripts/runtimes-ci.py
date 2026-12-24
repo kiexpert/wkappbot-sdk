@@ -1,0 +1,273 @@
+"""Emulator proof of python3 and node on the phone, through the app's own MCP server.
+
+usage: runtimes-ci.py APK_DIR   (a booted google_apis emulator on adb; debug APK)
+"""
+import json
+import re
+import statistics
+import subprocess
+import sys
+import time
+import urllib.request
+import html
+import pathlib
+
+PKG, NS = "kr.kivilab.appbot.debug", "kr.kivilab.appbot"
+URL = "http://127.0.0.1:8765/mcp"
+TOKEN = ""
+
+
+def adb(*args, check=True):
+    done = subprocess.run(["adb", *args], capture_output=True, text=True, timeout=300)
+    if check and done.returncode:
+        raise SystemExit(f"FAIL: adb {' '.join(args)}: {done.stdout}{done.stderr}")
+    return done.stdout.replace("\r", "")
+
+
+def tool(name, arguments):
+    body = json.dumps({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                       "params": {"name": name, "arguments": arguments}}).encode()
+    request = urllib.request.Request(URL, body, {"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=90) as response:
+        return json.load(response)["result"]["content"][0]["text"]
+
+
+def cli(*args):
+    return tool("wkappbot_cli", {"args": list(args)})
+
+
+def run(*args):
+    text = cli("exec", *args)
+    try:
+        return json.loads(text)
+    except ValueError:
+        raise SystemExit(f"FAIL: exec {args} did not answer with a result: {text}")
+
+
+def check(condition, label, detail=""):
+    if not condition:
+        raise SystemExit(f"FAIL: {label}: {detail}")
+    print(f"PASS: {label}", flush=True)
+
+
+def waiting():
+    return json.loads(tool("core_status", {}))["runtimes"]["waiting"]
+
+
+def wait_until(want, label, seconds=30):
+    end = time.time() + seconds
+    while time.time() < end:
+        now = waiting()
+        if all(now[name] == want for name in ("python3", "node")):
+            return
+        time.sleep(0.5)
+    raise SystemExit(f"FAIL: {label}: waiting processes stayed {waiting()}")
+
+
+OUTSIDE = "files/wk-outside"  # under the app's files folder; NOT writable while Documents is the work folder
+
+
+def limits(run):
+    """Writes stay in the work and temp folders, and no file in the library folder gives an unlimited runtime."""
+    data = f"/data/data/{PKG}"
+    keep = f"{data}/shared_prefs/wk-keep"
+    adb("shell", "run-as", PKG, "sh", "-c", f"'echo keep > {keep}'")
+
+    def intact(label):
+        now = adb("shell", "run-as", PKG, "cat", keep, check=False).strip()
+        check(now == "keep", label, f"the file outside the work folder now reads {now!r}")
+
+    python = {"write": f"open('{keep}', 'w').write('x')", "append": f"open('{keep}', 'a').write('x')",
+              "remove": f"import os; os.remove('{keep}')", "rename": f"import os; os.rename('{keep}', 'taken')",
+              "chmod": f"import os; os.chmod('{keep}', 0)", "truncate": f"import os; os.truncate('{keep}', 0)",
+              "link": f"import os; os.link('{keep}', 'hard')", "symlink": f"import os; os.symlink('{keep}', 'soft')",
+              "directory handle": f"import os; d = os.open('{data}/shared_prefs', os.O_RDONLY); os.unlink('wk-keep', dir_fd=d)",
+              "git folder": "import os; os.mkdir('.git')", "harness file": "open('CLAUDE.md', 'w')"}
+    for name, code in python.items():
+        out = run("python3", "-c", code)
+        check(not out["ok"] and "PermissionError" in out["stderr"], f"python3 refuses {name}", out)
+    node = {"write": f"require('fs').writeFileSync('{keep}', 'x')", "remove": f"require('fs').unlinkSync('{keep}')",
+            "rename": f"require('fs').renameSync('{keep}', 'taken')",
+            "sqlite": f"new (require('node:sqlite').DatabaseSync)('{data}/shared_prefs/db').exec('create table t(a)')",
+            "report": f"process.report.writeReport('{data}/shared_prefs/report.json')",
+            "git folder": "require('fs').mkdirSync('.git')", "harness file": "require('fs').writeFileSync('CLAUDE.md', 'x')"}
+    for name, code in node.items():
+        run("node", "-e", code)
+        listing = adb("shell", "run-as", PKG, "ls", f"{data}/shared_prefs")
+        work = run("bash", "-c", "ls -a")["stdout"].split()
+        check("db" not in listing.split() and "report.json" not in listing and ".git" not in work and "CLAUDE.md" not in work,
+              f"node refuses {name}", f"{listing} {work}")
+    intact("nothing outside the work folder changed")
+
+    paths = adb("shell", "pm", "path", PKG)
+    base = re.search(r"package:(.*)/base\.apk", paths).group(1)
+    folder = f"{base}/lib/x86_64"
+    files = adb("shell", "ls", folder).split()
+    check("libwknode.so" in files and "libwkpython.so" in files, "the library folder is listed", files)
+    shell = "require('child_process').execSync('id').toString()"
+    attempts = (f'-e "console.log({shell})"', f'--allow-child-process --allow-fs-write=\'*\' -e "console.log({shell})"',
+                f'-e "require(\'fs\').unlinkSync(\'{keep}\')"', "-c 'import os; os.system(\"id\")'",
+                f"-c 'import os; os.remove(\"{keep}\")'")
+    for name in files:
+        if not name.startswith(("libwk", "libpython")):
+            continue
+        script = "; ".join(f"timeout 5 {prefix}{folder}/{name} {a} 2>&1" for a in attempts for prefix in ("", "/system/bin/linker64 "))
+        out = run("bash", "-c", script)
+        check("uid=" not in out["stdout"], f"no shell through {name} called by path", out["stdout"][:600])
+        intact(f"no delete outside the work folder through {name}")
+    out = run("bash", "-c", f"NODE_OPTIONS=--allow-child-process node -e \"console.log({shell})\" 2>&1; "
+              "PYTHONINSPECT=1 PYTHONSTARTUP=x python3 -c 'import os; os.system(\"id\")' 2>&1")
+    check("uid=" not in out["stdout"], "environment variables switch nothing off", out)
+
+
+def runtime_pids():
+    """pid -> command line of every runtime process the app holds."""
+    found = {}
+    for line in adb("shell", "ps", "-A", "-o", "PID,ARGS").splitlines():
+        parts = line.split(None, 1)
+        if len(parts) == 2 and ("libwkpython.so" in parts[1] or "libwknode.so" in parts[1] or parts[1].startswith("node ")):
+            found[parts[0]] = parts[1][:80]
+    return found
+
+
+def pss_kb(pid):
+    match = re.search(r"TOTAL(?: PSS)?:?\s+(\d+)", adb("shell", "dumpsys", "meminfo", pid, check=False))
+    return int(match.group(1)) if match else None
+
+
+def main():
+    global TOKEN
+    apk = next(pathlib.Path(sys.argv[1]).glob("*.apk"))
+    adb("wait-for-device")
+    adb("root")
+    adb("wait-for-device")
+    page = adb("shell", "getconf", "PAGE_SIZE").strip()
+    sdk = adb("shell", "getprop", "ro.build.version.sdk").strip()
+    print(f"device: SDK {sdk}, page size {page}, {adb('shell', 'getprop', 'ro.product.cpu.abi').strip()}")
+    adb("install", "-r", "-g", str(apk))
+    adb("shell", "am", "start-foreground-service", "-n", f"{PKG}/{NS}.McpServer")
+    adb("forward", "tcp:8765", "tcp:8765")
+    for _ in range(60):
+        prefs = adb("shell", "run-as", PKG, "cat", "shared_prefs/appbot.xml", check=False)
+        match = re.search(r'name="named_tokens">(.*?)</string>', prefs, re.DOTALL)
+        if match:
+            TOKEN = json.loads(html.unescape(match.group(1)))[0]["token"]
+            break
+        time.sleep(1)
+    check(TOKEN, "the service started and made its token")
+    adb("shell", "run-as", PKG, "touch", "files/gate-bypass")
+    time.sleep(3)
+
+    status = json.loads(tool("core_status", {}))["runtimes"]
+    check(status["installed"] and status["keepWaiting"], "status: runtimes installed, keeping them ready is on by default", status)
+    wait_until(True, "waiting processes after the service came up", 60)
+    check(True, "one python3 and one node wait while the service is up")
+
+    py = run("python3", "-c", "print(1)")
+    check(py["ok"] and py["stdout"] == "1\n" and py["started"] == "waiting", "python3 -c print(1) from the waiting process", py)
+    node = run("node", "-e", "console.log(1)")
+    check(node["ok"] and node["stdout"] == "1\n" and node["started"] == "waiting", "node -e from the waiting process", node)
+
+    out = run("python3", "-c", "import sys\nprint('한글 ✓')\nprint('err', file=sys.stderr)\nsys.exit(7)")
+    check(out["exitCode"] == 7 and out["stdout"] == "한글 ✓\n" and out["stderr"] == "err\n" and out["workDir"],
+          "python3: UTF-8, separate stderr, real exit code", out)
+    out = run("node", "-e", "console.log('한글 ✓'); console.error('err'); process.exit(7)")
+    check(out["exitCode"] == 7 and out["stdout"] == "한글 ✓\n" and out["stderr"] == "err\n", "node: UTF-8, stderr, exit code", out)
+    out = run("python3", "-c", "import json, ssl, hashlib, zlib, lzma, bz2, decimal, os\n"
+              "c = ssl.create_default_context()\nprint(len(c.get_ca_certs()) >= 0, os.getcwd())")
+    check(out["ok"] and out["workDir"] in out["stdout"], "python3 stdlib extension modules load; same work folder", out)
+    limits(run)
+    out = run("node", "-e", "const fs=require('fs'); fs.writeFileSync('rt-proof.txt','ok'); "
+              "console.log(fs.readFileSync('rt-proof.txt','utf8'), Intl.DateTimeFormat('ko').resolvedOptions().locale)")
+    check(out["ok"] and out["stdout"].startswith("ok ko"), "node reads and writes the work folder; ICU data loads", out)
+
+    run("python3", "-c", "import builtins, os; builtins.leftover = 1; os.environ['LEFT'] = '1'")
+    out = run("python3", "-c", "import builtins, os; print(hasattr(builtins, 'leftover'), 'LEFT' in os.environ)")
+    check(out["stdout"] == "False False\n", "python3: nothing is left from the call before", out)
+    run("node", "-e", "globalThis.leftover = 1; process.env.LEFT = '1'")
+    out = run("node", "-e", "console.log(typeof leftover, process.env.LEFT)")
+    check(out["stdout"] == "undefined undefined\n", "node: nothing is left from the call before", out)
+
+    blocked = {
+        "os.system": "import os; os.system('id')",
+        "subprocess": "import subprocess; subprocess.run(['id'])",
+        "os.fork": "import os; os.fork()",
+        "ctypes": "import ctypes",
+        "_posixsubprocess": "import _posixsubprocess",
+    }
+    for name, code in blocked.items():
+        out = run("python3", "-c", code)
+        check(not out["ok"] and "uid=" not in out["stdout"], f"python3 cannot go round the gate with {name}", out)
+    for name, code in {"child_process": "console.log(require('child_process').execSync('id').toString())",
+                       "worker": "new (require('worker_threads').Worker)('1', {eval: true})",
+                       "binding": "process.binding('spawn_sync')"}.items():
+        out = run("node", "-e", code)
+        check(not out["ok"] and "uid=" not in out["stdout"], f"node cannot go round the gate with {name}", out)
+
+    out = run("bash", "-c", "python3 -c 'print(6*7)'; node -e 'console.log(6*7)'; echo hi | python3 -c 'print(input())'; "
+              "timeout 20 python -c 'print(\"nested\")'; python3 --version; node --version")
+    check(out["ok"] and out["stdout"].split() [:4] == ["42", "42", "hi", "nested"] and "Python 3." in out["stdout"],
+          "python3 and node work inside exec bash -c, also behind a pipe and timeout", out)
+    for command in ("echo 'print(1)' > s.py; python3 s.py", "echo 'print(1)' | python3", "echo 'console.log(1)' > s.js; node s.js"):
+        out = run("bash", "-c", command)
+        check(out["exitCode"] == 2 and "1\n" != out["stdout"], f"inside bash, unjudged code is refused: {command}", out)
+
+    out = run("bash", "-c", "printf 'print(\"from a file\")\\n' > proof.py; printf 'console.log(\"js file\")\\n' > proof.js")
+    check(out["ok"], "script files written to the work folder", out)
+    check(run("python3", "proof.py")["stdout"] == "from a file\n", "a python script file runs after being read and judged")
+    check(run("node", "proof.js")["stdout"] == "js file\n", "a node script file runs after being read and judged")
+    run("bash", "-c", "printf '#%.0s' $(seq 1 9000) > long.py")
+    check("longer than" in cli("exec", "python3", "long.py"), "a script longer than the harness can judge is refused")
+    check("harness refused" in cli("exec", "bash", "-c", "git commit --no-verify -m x; python3 -c 'print(1)'"),
+          "a command the harness refuses never reaches python3")
+
+    held = runtime_pids()
+    wait_until(True, "refill after calls")
+    held = runtime_pids()
+    check(len(held) <= 2, "no more than one waiting process per runtime", held)
+    memory = {command.split()[0].rsplit("/", 1)[-1]: pss_kb(pid) for pid, command in held.items()}
+    print(f"MEASURE memory held by the waiting processes (PSS KB): {memory}")
+
+    for name, args in (("python3", ["python3", "-c", "print(1)"]), ("node", ["node", "-e", "console.log(1)"])):
+        warm, cold, warm_wall, cold_wall = [], [], [], []
+        for _ in range(5):
+            wait_until(True, "refill before a timed call")
+            time.sleep(1.5)
+            began = time.time()
+            out = run(*args)
+            warm_wall.append((time.time() - began) * 1000)
+            check(out["ok"] and out["started"] == "waiting", f"{name} timed call used the waiting process", out)
+            warm.append(out["runtimeMs"])
+            wait_until(True, "refill before killing")
+            for pid in runtime_pids():
+                adb("shell", "kill", "-9", pid, check=False)
+            began = time.time()
+            out = run(*args)
+            cold_wall.append((time.time() - began) * 1000)
+            check(out["ok"] and out["started"] == "fresh", f"{name}: a dead waiting process does not block the call", out)
+            cold.append(out["runtimeMs"])
+        print(f"MEASURE {name}: first answer without waiting process {statistics.median(cold)} ms, with {statistics.median(warm)} ms "
+              f"(medians of 5; whole MCP round trip including the harness {statistics.median(cold_wall):.0f} / "
+              f"{statistics.median(warm_wall):.0f} ms)")
+        if name == "python3":
+            check(statistics.median(warm) < 150, "waiting python3 answers print(1) in under 150 ms", warm)
+
+    wait_until(True, "before memory pressure")
+    app_pid = adb("shell", "pidof", PKG).split()[0]
+    adb("shell", "am", "send-trim-memory", app_pid, "RUNNING_CRITICAL")
+    wait_until(False, "waiting processes under memory pressure")
+    check(run("python3", "-c", "print(1)")["ok"], "a call still works after they were given back")
+    wait_until(True, "refill after a call")
+    adb("shell", "dumpsys", "battery", "unplug")
+    adb("shell", "cmd", "power", "set-mode", "1")
+    wait_until(False, "waiting processes under battery saver")
+    check(run("python3", "-c", "print(1)")["ok"], "a call works in battery saver")
+    wait_until(False, "no refill in battery saver")
+    adb("shell", "cmd", "power", "set-mode", "0")
+    adb("shell", "dumpsys", "battery", "reset")
+    wait_until(True, "they wait again after battery saver")
+    check(True, "given back under memory pressure and battery saver, started again afterwards")
+
+
+if __name__ == "__main__":
+    main()

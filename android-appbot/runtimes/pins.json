@@ -1,0 +1,112 @@
+{
+ "pythonVersion": "3.14.11",
+ "nodeVersion": "24.24.0",
+ "abis": {
+  "arm64-v8a": {
+   "triple": "aarch64-linux-android",
+   "python": {
+    "name": "cpython",
+    "version": "3.14.11",
+    "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-aarch64-linux-android.tar.gz",
+    "sha256": "7d4ee7897a964d7045a4f0938d19491583a5e747165d69ad25dfa038189e8ab4"
+   },
+   "debs": [
+    {
+     "name": "nodejs-lts",
+     "version": "24.24.0-1",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/nodejs-lts/nodejs-lts_24.24.0-1_aarch64.deb",
+     "sha256": "b7c171b8f490714933be33d522877fd933c49383e75646bb362019b2154a8678"
+    },
+    {
+     "name": "libc++",
+     "version": "30",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_aarch64.deb",
+     "sha256": "53d0b84a7ba7459024257cb94d5b136fe13ef858567f65a8064b35950799f2ca"
+    },
+    {
+     "name": "openssl",
+     "version": "1:4.1.1",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_aarch64.deb",
+     "sha256": "7fc9cc8ce4e8212cabb70d782dbfdebffab1a42a5f9aee15b706be19e51a5368"
+    },
+    {
+     "name": "c-ares",
+     "version": "1.34.9",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/c/c-ares/c-ares_1.34.9_aarch64.deb",
+     "sha256": "623d84855e176f3f2a415d24c0e1d2f529356f4b5439bb3313e6d7ff0da4585c"
+    },
+    {
+     "name": "libicu",
+     "version": "79.1",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libicu/libicu_79.1_aarch64.deb",
+     "sha256": "83c980a010e957738e3567127801d66a1b9bd7e404a4fda98788048ee57d606c"
+    },
+    {
+     "name": "libsqlite",
+     "version": "3.55.0",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsqlite/libsqlite_3.55.0_aarch64.deb",
+     "sha256": "0c8374c392f60b43eb61437dae1b30d1a45807960a6b80f356a398b6b722ea3a"
+    },
+    {
+     "name": "zlib",
+     "version": "1.4",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_aarch64.deb",
+     "sha256": "e3027565ae50bcd8ba5113c988b589754ae192c9cc3e6afbe3e4ed7c06b2598e"
+    }
+   ]
+  },
+  "x86_64": {
+   "triple": "x86_64-linux-android",
+   "python": {
+    "name": "cpython",
+    "version": "3.14.11",
+    "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-x86_64-linux-android.tar.gz",
+    "sha256": "01b813a6500a0408a5294883dec293ccd8aff1c8a906e4701aa097176c4b0cd0"
+   },
+   "debs": [
+    {
+     "name": "nodejs-lts",
+     "version": "24.24.0-1",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/n/nodejs-lts/nodejs-lts_24.24.0-1_x86_64.deb",
+     "sha256": "5ab4f9fc2fd971f2e9648c285c0b8399cd96e10bbfdd9efa61c5e6e35d6d1374"
+    },
+    {
+     "name": "libc++",
+     "version": "30",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libc/libc++/libc++_30_x86_64.deb",
+     "sha256": "c9bcd9a8067a19c9c0e4893a72d314a2e37d6b67ce8dd05c67b9bbacad044b4f"
+    },
+    {
+     "name": "openssl",
+     "version": "1:4.1.1",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/o/openssl/openssl_1:4.1.1_x86_64.deb",
+     "sha256": "df37942cf8c626a925392607e920c1ba4e2afd6ff7a38c9b601bbce30c4e240c"
+    },
+    {
+     "name": "c-ares",
+     "version": "1.34.9",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/c/c-ares/c-ares_1.34.9_x86_64.deb",
+     "sha256": "ac96c37fcc9181d1a7095f60485457fe6c3d784a83b0e8e6e7af9b3bfceda237"
+    },
+    {
+     "name": "libicu",
+     "version": "79.1",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libi/libicu/libicu_79.1_x86_64.deb",
+     "sha256": "541410d7b425ebde5d4027c86218081925b15dc1e5cffaa45449bdc4b2256251"
+    },
+    {
+     "name": "libsqlite",
+     "version": "3.55.0",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/libs/libsqlite/libsqlite_3.55.0_x86_64.deb",
+     "sha256": "442ae4df82e7777b04f04678de190a63dad8bed5ba8fde07bfa1cfdd55c419a9"
+    },
+    {
+     "name": "zlib",
+     "version": "1.4",
+     "url": "https://packages.termux.dev/apt/termux-main/pool/main/z/zlib/zlib_1.4_x86_64.deb",
+     "sha256": "55ab8f16e492d6ed03c2e2bf701af52cf54a313442dd7adedd3d6f3e3eba2e4f"
+    }
+   ]
+  }
+ }
+}

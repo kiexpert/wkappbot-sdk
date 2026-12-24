@@ -1,0 +1,18 @@
+/* Where python3 and node may write, and the fixed way node is started. */
+#include <limits.h>
+
+typedef struct {
+    char work[PATH_MAX];         /* real path of the work folder (Documents, else the app's files folder) */
+    char temp[PATH_MAX];         /* real path of the app's temp folder for runtimes */
+    char app_runtimes[PATH_MAX]; /* the unpacked stdlib and links: never written by the runtimes */
+    char app_core[PATH_MAX];     /* the updatable core */
+    char work_given[PATH_MAX];   /* the same folders as the app names them (before links are resolved) */
+    char temp_given[PATH_MAX];
+} wk_places;
+
+/* NULL when this binary does not live in an installed app's library folder. */
+const wk_places *wk_places_get(void);
+
+#define WK_NODE_ARGS 16
+/* The only arguments libwknode.so accepts before "--": fills `out` (without the NULL) and returns how many. */
+int wk_node_args(const char *out[WK_NODE_ARGS]);
