@@ -41,12 +41,25 @@ object ShellProcess {
         fun text(): Pair<String, Boolean> = synchronized(kept) { String(kept.toByteArray(), Charsets.UTF_8) to truncated }
     }
 
-    private val SETSID = listOf("/system/bin/setsid", "/usr/bin/setsid").firstOrNull { File(it).canExecute() }
+    /**
+     * The system's setsid, only when it hands the program's exit status back. A child that already leads its process group makes some
+     * versions fork and return 0 at once (seen on Android 11); such a child has a group of its own anyway.
+     */
+    private val SETSID: String? by lazy {
+        listOf("/system/bin/setsid", "/usr/bin/setsid").firstOrNull { File(it).canExecute() }?.takeIf { passesStatus(it) }
+    }
+
+    internal fun passesStatus(setsid: String): Boolean = runCatching {
+        val sh = if (File("/system/bin/sh").canExecute()) "/system/bin/sh" else "/bin/sh"
+        val probe = ProcessBuilder(setsid, sh, "-c", "exit 7").start()
+        probe.outputStream.close()
+        probe.waitFor(5, TimeUnit.SECONDS) && probe.exitValue() == 7
+    }.getOrDefault(false)
 
     /** Runs [argv] in [dir]; [env] entries override the inherited environment and a null value removes one. */
     fun run(argv: List<String>, dir: File, env: Map<String, String?>, timeoutMs: Long, kill: (Int) -> Unit): Result {
         val marker = UUID.randomUUID().toString()
-        val builder = ProcessBuilder(if (SETSID != null) listOf(SETSID) + argv else argv).directory(dir)
+        val builder = ProcessBuilder(SETSID?.let { listOf(it) + argv } ?: argv).directory(dir)
         for ((k, v) in env) if (v == null) builder.environment().remove(k) else builder.environment()[k] = v
         builder.environment()[MARKER] = marker
         val process = builder.start()

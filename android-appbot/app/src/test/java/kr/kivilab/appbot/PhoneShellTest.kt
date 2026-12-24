@@ -75,6 +75,13 @@ class PhoneShellTest {
         assertEquals(0, running("sleep 4712"))
     }
 
+    @Test fun aSetsidThatLosesTheExitStatusIsNotUsed() {
+        val forks = File(tmp, "forking-setsid").apply { writeText("#!/bin/sh\n\"$@\" &\nexit 0\n"); setExecutable(true) }
+        assertFalse(ShellProcess.passesStatus(forks.path))
+        val execs = File(tmp, "exec-setsid").apply { writeText("#!/bin/sh\nexec \"$@\"\n"); setExecutable(true) }
+        assertTrue(ShellProcess.passesStatus(execs.path))
+    }
+
     @Test fun theEnvironmentKeepsSystemBinAndSetsHomeAndTmp() {
         val e = PhoneShell.environment(File("/h"), File("/c"), "/lib/app", "/lib/app/libwksh.so", "/system/bin:/vendor/bin")
         assertEquals("/h", e["HOME"]); assertEquals("/c", e["TMPDIR"])

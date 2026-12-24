@@ -180,11 +180,11 @@ def main():
     row("a script file is still refused", script_file)
 
     def environment():
-        a = exec_('echo "$HOME"; echo "$TMPDIR"; echo "$PATH"; pwd')
+        # -ef: the files folder has two names (/data/user/0 is a link), and a shell may print either
+        a = exec_('[ "$HOME" -ef . ] && echo home-is-cwd; echo "$HOME"; echo "$TMPDIR"; echo "$PATH"')
         lines = a.get("stdout", "").split("\n")
-        if len(lines) < 4 or not lines[3].endswith("/files") or "/system/bin" not in lines[2]:
-            return a
-        if want == "wksh" and not (lines[0] == lines[3] and lines[1].endswith("/cache")):
+        if (len(lines) < 4 or lines[0] != "home-is-cwd" or not lines[1].endswith("/files")
+                or not lines[2].endswith("/cache") or "/system/bin" not in lines[3].split(":")):
             return a
     row("cwd, HOME, TMPDIR, PATH", environment)
 
@@ -213,7 +213,13 @@ def main():
 
     def binary_copy():
         data = bytes(range(256)) * 16
-        adb("exec-in", "run-as", PKG, "sh", "-c", "'cat > files/all.bin'", data=data, check=True)
+        with tempfile.NamedTemporaryFile() as source:
+            source.write(data)
+            source.flush()
+            adb("push", source.name, "/data/local/tmp/all.bin", check=True)
+        adb("shell", "cat /data/local/tmp/all.bin | run-as %s sh -c 'cat > files/all.bin'" % PKG, check=True)
+        if adb("exec-out", "run-as", PKG, "cat", "files/all.bin") != data:
+            return "the test file did not reach the app"
         a = exec_("cp all.bin copied.bin && cat all.bin | cat > piped.bin && cat < all.bin > redirected.bin")
         if a.get("exitCode") != 0:
             return a
