@@ -1,0 +1,32 @@
+name: core-update-check-1223
+# Installs the published npm package with its packaged core, then updates to the newest released core.
+on:
+  push:
+    branches: ['claude/eloquent-cray-10qbj7']
+    paths:
+      - '.github/workflows/core-update-check-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Install, update, start the Eye
+        shell: pwsh
+        run: |
+          $env:WK_CORE_NEWEST_OFF = '1'
+          npm i -g wkappbot-code *> i0.log; Write-Host "ROW npm rc $LASTEXITCODE"
+          wkappbot-code install *> i1.log; Write-Host "ROW install rc $LASTEXITCODE"
+          Remove-Item env:WK_CORE_NEWEST_OFF
+          Write-Host "ROW before: $((wkappbot --version 2>$null | Select-Object -First 1))"
+          wkappbot eye stop *> s.log; Write-Host "ROW eye stop rc $LASTEXITCODE"
+          wkappbot-code update *> u0.log; Write-Host "ROW update rc $LASTEXITCODE : $((Select-String -Path u0.log -Pattern 'update:' | Select-Object -Last 1).Line)"
+          Write-Host "ROW after update: $((wkappbot --version 2>$null | Select-Object -First 1))"
+          wkappbot-code install --update *> u1.log; Write-Host "ROW install --update rc $LASTEXITCODE"
+          Write-Host "ROW after install --update: $((wkappbot --version 2>$null | Select-Object -First 1))"
+          wkappbot eye tick *> t.log; Write-Host "ROW eye tick rc $LASTEXITCODE"
+          Start-Sleep 15
+          $p = @([IO.Directory]::GetFiles('\\.\pipe\') -match 'WKAppBotCmdPipe')
+          Write-Host "ROW eye pipes after tick: $($p.Count)"
+          exit 0
