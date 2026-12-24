@@ -1,0 +1,71 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-wkshbase']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  wksh:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        ref: [release, new]
+    name: wksh ${{ matrix.ref }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          REF: ${{ matrix.ref }}
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src 894346afabe1d3e1ad032f04101b218f9a274f8c
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Build the shell and run the six suites (the new head's tests, also against main)
+        shell: bash
+        env:
+          SIDE: ${{ matrix.ref }}
+        run: |
+          set +e +o pipefail
+          case "$RUNNER_OS-$(uname -m)" in Windows*) rid=win-x64;; macOS-arm64) rid=osx-arm64;; macOS*) rid=osx-x64;; Linux-aarch64) rid=linux-arm64;; *) rid=linux-x64;; esac
+          echo "platform $rid"
+          if [ "$SIDE" = release ]; then
+            u=https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.162-sdk; mkdir -p stage
+            curl -fsSL -o wksh.exe.xz $u/wksh.exe.xz && curl -fsSL -o SUMS $u/SHA256SUMS || { echo "DOWNLOAD failed"; exit 1; }
+            grep ' \*\?wksh.exe.xz$' SUMS | sha256sum -c - || { echo "HASH failed"; exit 1; }
+            xz -d wksh.exe.xz; cp wksh.exe stage/wkappbot.exe
+          else
+          dotnet publish src/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj -c Release -r $rid --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -o stage -v q --nologo > b.log 2>&1 || { grep -oE 'error [A-Z]+[0-9]+' b.log | sort -u | head; echo "BUILD failed"; exit 1; }
+          fi
+          if [ $rid = win-x64 ]; then cp stage/wkappbot.exe stage/wksh.exe; W="$PWD/stage/wksh.exe"; BASH_REF="$(command -v bash)"; WN="$(cygpath -w "$W")"; BN="$(cygpath -w "$BASH_REF")"
+          else cp stage/wkappbot stage/wksh; chmod +x stage/wksh; W="$PWD/stage/wksh"; BASH_REF="$(command -v bash)"; [ -x /opt/homebrew/bin/bash ] && BASH_REF=/opt/homebrew/bin/bash; export PATH="$(dirname "$BASH_REF"):$PATH"; WN="$W"; BN="$BASH_REF"; fi
+          command -v timeout >/dev/null || { command -v gtimeout >/dev/null && { mkdir -p tb; ln -s "$(command -v gtimeout)" tb/timeout; export PATH="$PWD/tb:$PATH"; }; }
+          echo "BUILD ok: $("$W" -c 'echo shell-answers') ; reference bash $("$BASH_REF" -c 'echo $BASH_VERSION') ; timeout: $(command -v timeout >/dev/null && echo yes || echo no)"
+          T=src; [ -d t ] && T=t; rc=0
+          shown() { echo "  failing rows: $(grep -cE '^ *FAIL' t.log)"; grep -E '^ *(FAIL|LOUD)' t.log | sed -E 's/ :: .*//' | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/(tmp|private|home|Users)/[^ ]*#PATH#g' | cut -c1-90 | head -70; grep -E '^ *RESULT|^ *(PASS|pass)[^/]*[0-9]+' t.log | tail -3 | cut -c1-120; tail -n 1 t.log | grep -oE '(pass|fail|loud|RESULT)[^,;]*[0-9][0-9/ ]*' | head -4; }
+          if [ "$SIDE" = new ]; then
+            mask() { sed -E 's#[A-Za-z]:[\\/][^ "]*#PATH#g; s#/(tmp|private|home|Users|c/Users|d/a)/[^ "\\]*#PATH#g; s#runneradmin#USER#g' | cut -c1-300; }
+            (cd $T && timeout 900 node csharp/tests/wksh-files/run.mjs "$WN" "$BN") > t.log 2>&1; c=$?; echo "== wksh-files"; grep -a -E '^ *(FAIL|LOUD|RESULT|-- )' t.log | mask | head -200; tail -n 1 t.log | mask; echo "TEST wksh-files exit $c"; exit $c
+          fi
+          for loc in C.UTF-8 C; do (cd $T && WKSH="$W" LOC=$loc timeout 900 bash csharp/tests/wksh-bytes/run.sh) > t.log 2>&1; c=$?; echo "== wksh-bytes LOC=$loc"; grep -E '^ *(FAIL|LOUD|RESULT)' t.log | sed -E 's#[A-Za-z]:[\\/][^ "]*#PATH#g; s#/(tmp|private|home|Users|c/Users)/[^ "]*#PATH#g; s#runneradmin#USER#g' | cut -c1-260; echo "TEST wksh-bytes-$loc exit $c"; [ $c = 0 ] || rc=1; done
+          echo "== git: $(git --version) ; bash $BASH_VERSION"
+          mask() { sed -E 's#[A-Za-z]:[\\/][^ "]*#PATH#g; s#/(tmp|private|home|Users|c/Users|d/a)/[^ "\\]*#PATH#g; s#runneradmin#USER#g' | cut -c1-300; }
+          one() { echo "== $1"; grep -a -E '^ *(FAIL|LOUD|RESULT|-- |--   |skipped)|^  (bash|wksh) |^ *(PASS|pass)[^/]*[0-9]+' t.log | mask | head -200; tail -n 1 t.log | mask; echo "TEST $1 exit $2"; }
+          (cd $T && WKSH="$W" timeout 900 bash csharp/tests/wksh-pathconv/run.sh) > t.log 2>&1; c=$?; one wksh-pathconv $c; [ $c = 0 ] || rc=1
+          (cd $T && WKSH="$W" timeout 900 bash csharp/tests/wksh-compat/run.sh) > t.log 2>&1; c=$?; one wksh-compat $c; [ $c = 0 ] || rc=1
+          sed -i 's/{ both++; continue; }/{ both++; console.log("-- differs with and without tools:"); show({ line, real, ours }); continue; }/' $T/csharp/tests/wksh-tools/run.mjs
+          for t in kill stdin tools files; do (cd $T && timeout 900 node csharp/tests/wksh-$t/run.mjs "$WN" "$BN") > t.log 2>&1; c=$?; one wksh-$t $c; [ $c = 0 ] || rc=1; done
+          exit $rc
