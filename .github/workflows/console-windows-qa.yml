@@ -1,0 +1,34 @@
+name: console-windows-qa
+# Parse five harness PowerShell files and run the routing selftest on Windows. Only result lines are printed.
+on:
+  push:
+    branches: ['claude/ps-parse-901-1223d']
+    paths: ['.github/workflows/console-windows-qa.yml']
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '32596c816b1d89c4505599944cd3de6bafe4c471', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Parse with Windows PowerShell 5.1 and PowerShell 7
+        shell: pwsh
+        run: |
+          Set-Content parse.ps1 'param($root) foreach ($f in "tools/Agent.routing.ps1","tools/Agent.ps1","tools/Agent.routing-selftest.ps1","tools/wkharness-codex-modelvalidate.ps1","tools/wkharness-wkcodex.ps1") { $e = $null; $t = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $root $f), [ref]$t, [ref]$e); if (-not (Test-Path (Join-Path $root $f))) { "FAIL $f missing" } elseif ($e) { "FAIL $f : $($e.Count) parse errors; first at line $($e[0].Extent.StartLineNumber): $($e[0].ErrorId)" } else { "ok   $f" } }'
+          foreach ($sh in 'powershell', 'pwsh') { Write-Host "-- $sh"; & $sh -NoProfile -ExecutionPolicy Bypass -File "$PWD\parse.ps1" "$PWD\kih" | ForEach-Object { Write-Host $_ } }
+      - name: Routing selftest
+        shell: pwsh
+        working-directory: kih
+        run: |
+          foreach ($sh in 'pwsh', 'powershell') {
+            & $sh -NoProfile -ExecutionPolicy Bypass -File tools/Agent.routing-selftest.ps1 *> ../t.log; $c = $LASTEXITCODE
+            Write-Host "-- $sh"
+            Get-Content ../t.log | Where-Object { $_ -match '^\s*(RESULT|FAIL|CASE .*(FAIL|RED))|[0-9]+/[0-9]+' -or $_ -match 'ParserError|is not recognized|Exception' } | ForEach-Object { $x = $_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH'; Write-Host $x.Substring(0, [Math]::Min(200, $x.Length)) } | Out-Null
+            Get-Content ../t.log | Where-Object { $_ -match '^\s*(RESULT|FAIL|CASE .*(FAIL|RED))|[0-9]+/[0-9]+|ParserError|is not recognized' } | Select-Object -Last 15 | ForEach-Object { $x = $_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH'; Write-Host $x.Substring(0, [Math]::Min(200, $x.Length)) }
+            Write-Host "TEST routing-selftest $sh exit $c"
+          }
+          exit 0
