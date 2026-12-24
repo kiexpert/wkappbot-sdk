@@ -6,7 +6,7 @@ import java.net.URL
 import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
-/** Read-only public GitHub Actions. Never reads stored credentials or accepts a URL. */
+/** Read-only public GitHub Actions. Never reads stored credentials (the owner gate may pass one in) or accepts a URL. */
 internal object PublicSdkActions {
     private const val USAGE = "usage: git actions status|wait OWNER/REPO RUN_ID [--expect-sha SHA]"
     private val repositoryPattern = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9_.-]{1,100}")
@@ -82,17 +82,19 @@ internal object PublicSdkActions {
         return getJson("/repos/$repository/actions/runs/$id", 128 * 1024)
     }
 
-    internal fun getJson(path: String, maxBytes: Int, allowArray: Boolean = false): Pair<Int, JSONObject?> {
+    internal fun getJson(path: String, maxBytes: Int, allowArray: Boolean = false, token: String? = null,
+                         deadlineMs: Int = 2500): Pair<Int, JSONObject?> {
         val connection = URL("https://api.github.com$path").openConnection() as HttpsURLConnection
         return try {
             connection.instanceFollowRedirects = false
             connection.useCaches = false
             connection.connectTimeout = 2500
-            connection.readTimeout = 2500
+            connection.readTimeout = deadlineMs
             connection.requestMethod = "GET"
             connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
             connection.setRequestProperty("User-Agent", "WKAppBot-Android")
+            token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
             val code = connection.responseCode
             if (code != 200) return code to null
             val body = connection.inputStream.use { input ->
@@ -100,7 +102,7 @@ internal object PublicSdkActions {
                 val out = ByteArrayOutputStream()
                 val buffer = ByteArray(4096)
                 while (true) {
-                    if ((System.nanoTime() - started) / 1_000_000 >= 2500) throw java.io.IOException("body deadline")
+                    if ((System.nanoTime() - started) / 1_000_000 >= deadlineMs) throw java.io.IOException("body deadline")
                     val count = input.read(buffer)
                     if (count < 0) break
                     if (out.size() + count > maxBytes) throw java.io.IOException("body limit")
@@ -109,7 +111,9 @@ internal object PublicSdkActions {
                 out.toString("UTF-8")
             }
             code to if (allowArray && body.trimStart().startsWith("["))
-                JSONObject().put("_items", org.json.JSONArray(body)) else JSONObject(body)
+                JSONObject().put("_items", org.json.JSONArray(body))
+                    .put("_has_next", connection.getHeaderField("Link")?.contains("rel=\"next\"") == true)
+            else JSONObject(body)
         } finally {
             connection.disconnect()
         }

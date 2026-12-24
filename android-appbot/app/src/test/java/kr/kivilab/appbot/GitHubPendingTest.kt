@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 class GitHubPendingTest {
  @Test fun placeholdersNeverReportSuccessOrClaimNativeGit() {
-  assertEquals(43,GitHubPendingTools.names.size)
+  assertEquals(39,GitHubPendingTools.names.size)
   assertFalse(GitHubPrSearch.NAME in GitHubPendingTools.names)
   for (name in GitHubPendingTools.names) {
    assertTrue(GitHubPendingTools.owns(GitHubPendingTools.argv(name)))

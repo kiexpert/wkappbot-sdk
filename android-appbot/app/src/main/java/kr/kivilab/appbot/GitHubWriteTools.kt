@@ -36,7 +36,8 @@ internal object GitHubWriteTools {
                 "action" -> it.put("enum",JSONArray(listOf("COMMENT","APPROVE","REQUEST_CHANGES")))
             } })
         }
-        JSONObject().put("name",name).put("description","GitHub repository operation: ${s.verb}. Uses the paired, registered owner repository.")
+        JSONObject().put("name",name).put("description","GitHub repository operation: ${s.verb}. Uses the paired, registered owner repository." +
+            if(s.verb=="pr-merge") " expected_head_sha is required: without it nothing is merged and the current head sha is returned." else "")
             .put("inputSchema",JSONObject().put("type","object").put("properties",props)
                 .put("required",JSONArray(listOf(s.repo)+s.required.keys)).put("additionalProperties",false))
             .put("annotations",JSONObject().put("readOnlyHint",false).put("destructiveHint",s.verb=="pr-merge").put("openWorldHint",true))
@@ -149,7 +150,22 @@ internal object GitHubWriteTools {
     }
     private val http=OkHttpClient.Builder().followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
         .callTimeout(8,TimeUnit.SECONDS).build()
+    /** A merge without the reviewed head is never sent: the reply names the current head so the caller can confirm it. */
+    internal fun headRequired(op:Operation,read:(String)->GitHubCoreReads.Wire):JSONObject {
+        val out=error("github_expected_head_sha_required").put("merged",false)
+        val head=runCatching {
+            val w=read(op.route.removeSuffix("/merge"))
+            if(w.status!=200) { out.put("http_status",w.status); null }
+            else JSONObject(w.bytes!!.toString(Charsets.UTF_8)).getJSONObject("head").getString("sha")
+        }.getOrNull()?.takeIf { Regex("[A-Fa-f0-9]{40}").matches(it) }
+        if(head!=null) out.put("head_sha",head)
+        return out.put("message",if(head!=null)
+            "Nothing was merged. The PR head is $head; review it, then call again with expected_head_sha set to that value."
+            else "Nothing was merged. Read the PR head sha and call again with expected_head_sha.")
+    }
     internal fun send(op:Operation,token:String):JSONObject {
+        if(op.verb=="pr-merge" && !op.body.has("sha"))
+            return headRequired(op) { GitHubCoreReads.fixedRead(it,"application/vnd.github+json",token) }
         val req=Request.Builder().url("https://api.github.com${op.route}").header("Authorization","Bearer $token")
             .header("Accept","application/vnd.github+json").header("X-GitHub-Api-Version","2022-11-28")
             .method(op.method,op.body.toString().toRequestBody("application/json".toMediaType())).build()
@@ -178,7 +194,7 @@ internal object GitHubWriteTools {
                 .put("sha",b.optString("sha")) else error("github_merge_not_confirmed").put("merged",false)
             "pr-review" -> if(b.optLong("id")>0) JSONObject().put("success",true).put("review_id",b.getLong("id"))
                 else error("github_write_response_unconfirmed")
-            "issue-create","issue-update" -> if(b.optLong("number")>0) JSONObject().put("issue",b)
+            "issue-create","issue-update" -> if(b.optLong("number")>0) JSONObject().put("issue",GitHubTrim.row(b))
                 .put("display_title",b.optString("title")).put("display_url",b.optString("html_url"))
                 .put("title",b.optString("title")).put("url",b.optString("html_url")) else error("github_write_response_unconfirmed")
             else -> {
@@ -187,6 +203,9 @@ internal object GitHubWriteTools {
                 for(key in listOf("number","title","body","state","draft","mergeable","merged","created_at","updated_at","closed_at","merged_at","merge_commit_sha","additions","deletions","changed_files","commits","requested_reviewers","requested_teams","user"))
                     if(b.has(key)) out.put(if(key=="requested_teams") "requested_team_reviewers" else key,b.opt(key))
                 out.put("display_title",b.optString("title")).put("display_url",b.optString("html_url")).put("url",b.optString("html_url"))
+                for(key in listOf("user","requested_reviewers","requested_team_reviewers")) out.opt(key)?.let { v ->
+                    if(v is JSONObject) out.put(key,GitHubTrim.row(v)) else if(v is JSONArray) out.put(key,GitHubTrim.rows(v))
+                }
                 for(key in listOf("base","head")) b.optJSONObject(key)?.let { ref ->
                     out.put(key,ref.optString("ref")).put("${key}_sha",ref.optString("sha"))
                 }

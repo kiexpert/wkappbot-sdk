@@ -537,3 +537,8 @@ about a minute instead of after the emulator boots.
 broken tool. They now add `reason` (`<code>: <what it means and what to do>`): `no_child_nodes` (the window exposes no nodes below its root), `no_visible_nodes` (nodes
 exist but none is visible to the user) or `no_labelled_nodes` (visible nodes, none with text, a description or an action). The emulator job proves it on a debug
 fixture window that draws pixels only (`DebugCanvasFixtureActivity`).
+
+## GitHub tools
+
+The `github_*` MCP tool names follow the ChatGPT GitHub connector by design. Lists report `total_count` and `truncated`;
+see [the compatibility inventory](../android-git-proof/GITHUB-CONNECTOR-PARITY.md) for what is implemented.

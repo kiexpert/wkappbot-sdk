@@ -98,14 +98,8 @@ internal object GitHubCoreReads {
         if(body.contentLength()>MAX||source.request(MAX+1)) throw Oversize()
         Wire(res.code,bytes=source.readByteArray())
     }
-    internal fun resolveRead(public: JSONObject, owner: (() -> JSONObject)?): JSONObject {
-        if (owner == null || public.optString("stage") == "log_download" ||
-            public.optInt("http_status", 0) !in setOf(401, 403, 404)) return public
-        val fallback = owner()
-        if (fallback.optString("error") != "github_no_matching_current_enrollment") return fallback
-        // Keep the anonymous provider status as well as the missing enrollment reason.
-        return JSONObject(public.toString()).put("owner_error", "github_no_matching_current_enrollment")
-    }
+    internal fun resolveRead(public: JSONObject, owner: (() -> JSONObject)?): JSONObject =
+        if (owner == null) public else GitHubAccess.resolve(public, release = true, paired = true, owner = owner)
 
     fun err(s:String)=JSONObject().put("error",s)
 }

@@ -13,3 +13,4 @@ description: Connect WKAppBot to an Android device and safely inspect or control
 6. If the phone is offline, the tool reports 503, authorization fails, or required permissions are missing, explain the specific blocker instead of simulating a successful action.
 
 The permanent endpoint is `https://wkappbot-mcp.kiexpert.workers.dev/mcp`. It does not require a temporary URL. A user-installed plugin and a successfully paired, authorized handset are both required.
+7. The `github_*` tool names follow the ChatGPT GitHub connector by design. A list reply with `truncated: true` is not the whole list; continue from `next_page`.

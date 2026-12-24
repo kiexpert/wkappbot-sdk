@@ -14,7 +14,7 @@ class GitHubExtraReadsTest {
  @Test fun commentsReviewsAndFileProjection() {
   val p=listOf("git","pr","comments","owner/repo","42")
   val obj=GitHubExtraReads.call(p) { path ->
-   assertEquals("/repos/owner/repo/issues/42/comments",path)
+   assertEquals("/repos/owner/repo/issues/42/comments?per_page=100&page=1",path)
    200 to JSONObject("""{"_items":[{"id":1,"body":"hello"}]}""")
   }
   assertEquals("hello",obj.getJSONArray("comments").getJSONObject(0).getString("body"))
@@ -28,7 +28,7 @@ class GitHubExtraReadsTest {
   val argv=GitHubExtraReads.argv("github_fetch_workflow_run_artifacts",JSONObject()
       .put("repo_full_name","a/b").put("run_id",123).put("name","Build + 2"))!!
   val out=GitHubExtraReads.call(argv) {
-   assertEquals("/repos/a/b/actions/runs/123/artifacts?name=Build+%2B+2",it)
+   assertEquals("/repos/a/b/actions/runs/123/artifacts?name=Build+%2B+2&per_page=100&page=1",it)
    200 to JSONObject("""{"artifacts":[{"name":"Build + 2"}]}""")
   }
   assertEquals("Build + 2",out.getJSONArray("artifacts").getJSONObject(0).getString("name"))
