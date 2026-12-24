@@ -38,6 +38,7 @@ class BrowserActivity : AppCompatActivity() {
             addView(done)
         }
         setContentView(root)
+        BrowserController.onSdkPageGone = { finish() } // nothing left to show: the page process died
         show(intent.getStringExtra("reason"), banner)
     }
 
@@ -88,6 +89,7 @@ class BrowserActivity : AppCompatActivity() {
     override fun onPause() { super.onPause(); BrowserController.release() }
 
     override fun onDestroy() {
+        BrowserController.onSdkPageGone = null
         // Detach so the WebView survives (offscreen) for the next MCP call.
         BrowserController.webView(this).let {
             if (it.parent === root) {

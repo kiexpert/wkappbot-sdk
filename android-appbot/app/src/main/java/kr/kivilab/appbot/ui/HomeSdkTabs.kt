@@ -82,7 +82,7 @@ internal fun HomeSdkTabs(
         Box(Modifier.weight(1f)) {
             if (selected == 0) guide()
             else if (selected == -1 && gitRequest != null) GitHubSignInHandoff(activity)
-            else key(selected) { SdkPage(activity, extra.getOrNull(extraIndex)?.id) }
+            else key(selected, BrowserController.sdkGeneration) { SdkPage(activity, extra.getOrNull(extraIndex)?.id) }
         }
     }
 }
