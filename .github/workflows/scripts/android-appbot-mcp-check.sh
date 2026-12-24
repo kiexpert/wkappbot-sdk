@@ -1009,14 +1009,7 @@ if ! tap_by_resid "settings_skip_ad_switch"; then
   settings_open_required
   sleep 1
   FOUND_SKIP_AD_SWITCH=""
-  for i in $(seq 1 6); do
-    if tap_by_resid "settings_skip_ad_switch"; then
-      FOUND_SKIP_AD_SWITCH=1
-      break
-    fi
-    adb shell input swipe 540 1650 540 500 300
-    sleep 1
-  done
+  tap_scroll_resid "settings_skip_ad_switch" && FOUND_SKIP_AD_SWITCH=1 || true
   if [ -z "$FOUND_SKIP_AD_SWITCH" ]; then
     echo "FAIL: settings_skip_ad_switch not found on Settings screen even after scrolling -- diagnostics follow"
     echo "--- resource-ids present in the last dump ---"
