@@ -1125,6 +1125,8 @@ jobs:
         include:
           # Owner 2026-11-09: only the Store python alias -> install.ps1 must install a python itself (ensurePython).
           - { os: windows-latest, py: stub }
+          # The published Pages line itself is tried only for main: before a merge the live page holds the previous release.
+          - { os: ubuntu-latest, py: live }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:
@@ -1148,6 +1150,12 @@ jobs:
           done
           if [ "$FAKE_NET_FAIL" = 1 ]; then echo "probe: fake_net_fail -> treating the network as down (proof hook)"; down="$down (fake)"; fi
           if [ -n "$down" ]; then { echo "LEG_OFF=1"; echo "NET_DOWN=1"; echo "NET_WHY=probe:$down"; } >> "$GITHUB_ENV"; echo "::warning::$LEG_ID: network down at leg start:$down"; fi
+      - name: The live Pages leg runs for main only
+        if: matrix.py == 'live' && env.LEG_OFF != '1'
+        env:
+          HARNESS_REF: ${{ inputs.harness_ref || 'main' }}
+        run: |
+          if [ "$HARNESS_REF" != main ]; then echo "LEG_OFF=1" >> "$GITHUB_ENV"; echo "live Pages leg is for main only: off for this ref"; fi
       - uses: actions/checkout@v5
         if: env.LEG_OFF != '1'
         with:
@@ -1155,6 +1163,30 @@ jobs:
             README.md
             scripts/win-python-store-stub.ps1
           sparse-checkout-cone-mode: false
+      - name: Check out the harness ref under test
+        if: matrix.py != 'live' && env.LEG_OFF != '1'
+        uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: "${{ inputs.harness_ref || 'main' }}", token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - name: Pack that ref's harness package and serve it on this machine
+        if: matrix.py != 'live' && env.LEG_OFF != '1'
+        run: |
+          set -u
+          W="$RUNNER_TEMP/pkg"; [ "$RUNNER_OS" != Windows ] || W="$(cygpath -u "$RUNNER_TEMP")/pkg"   # GNU tar reads "D:" as a remote host
+          rm -rf "$W"; mkdir -p "$W/serve" "$W/harness"
+          if [ "$RUNNER_OS" = Windows ]; then git -C kih config core.autocrlf false; git -C kih config core.eol lf; git -C kih rm -rq --cached . && git -C kih reset -q --hard; fi
+          GIT_CONFIG_GLOBAL=/dev/null bash kih/tools/wk-harness-min-copy.sh "$PWD/kih" "$W/harness" "$PWD/kih/tools/wk-harness-min-manifest.txt" > "$W/pack.log" 2>&1 || { rc=$?; grep -E 'FAIL|ERROR|[Ee]rror|refus|gate|not found|cannot|denied' "$W/pack.log" | sed -E 's#[A-Za-z]:[^ ]*#PATH#g; s#/[^ ]{2,}#PATH#g' | cut -c1-160 | tail -8; echo "-- pack log: $(wc -l < "$W/pack.log") lines; last 6, names masked:"; tail -n 6 "$W/pack.log" | sed -E 's#[^ ]*[/\\][^ ]*#<path>#g; s#[A-Za-z0-9_.-]+\.(ps1|sh|js|mjs|py|json|md|txt|cmd)#<file>#g' | cut -c1-160; echo "FAIL pack rc $rc"; exit 1; }
+          tar --exclude=.git -czf "$W/serve/wk-harness-min.tar.gz" -C "$W/harness" . || { echo "FAIL tar"; exit 1; }
+          SHA="$( (sha256sum "$W/serve/wk-harness-min.tar.gz" 2>/dev/null || shasum -a 256 "$W/serve/wk-harness-min.tar.gz") | cut -d' ' -f1)"
+          printf '%s  wk-harness-min.tar.gz\n' "$SHA" > "$W/serve/wk-harness-min.tar.gz.sha256"
+          printf '{"version": "candidate-%s", "sha256": "%s", "built": "%s", "files": 1}\n' "${SHA:0:12}" "$SHA" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$W/serve/version.json"
+          cp kih/webvm/x64-build/harness-install.sh "$W/serve/install.sh"
+          cp kih/webvm/x64-build/install.ps1 kih/webvm/x64-build/wk-harness-update.sh "$W/serve/"
+          rm -rf kih
+          PY=$(command -v python3 || command -v python)
+          nohup "$PY" -m http.server 18765 --bind 127.0.0.1 --directory "$([ "$RUNNER_OS" = Windows ] && cygpath -m "$W/serve" || echo "$W/serve")" > "$W/srv.log" 2>&1 &
+          for i in $(seq 1 40); do curl -fsS -o /dev/null http://127.0.0.1:18765/version.json 2>/dev/null && break; sleep 0.5; done
+          curl -fsS -o /dev/null http://127.0.0.1:18765/version.json || { echo "FAIL the local package server does not answer"; exit 1; }
+          echo "package served: sha256 ${SHA:0:12}"
       - name: Store python stub first on PATH, real python hidden (py=stub)
         if: matrix.py == 'stub' && env.LEG_OFF != '1'
         shell: powershell
@@ -1177,6 +1209,11 @@ jobs:
           fi
           # README drift: the exact command line must be in the README, or the leg fails here.
           grep -qxF "$want" README.md || { echo "README DRIFT: README.md has no line exactly: $want"; exit 1; }
+          if [ "${{ matrix.py }}" != live ]; then
+            local=http://127.0.0.1:18765
+            want=${want//https:\/\/kiexpert.github.io\/wkappbot-kih\/webvm\/x64\/harness/$local}
+            echo "WK_HARNESS_BASE=$local" >> "$GITHUB_ENV"
+          fi
           printf '%s\n' "$want" > "$RUNNER_TEMP/readme-line.txt"; echo "README LINE: $want"
       - name: Run the README line (Linux, macOS)
         if: (runner.os != 'Windows') && env.LEG_OFF != '1'
@@ -1215,6 +1252,7 @@ jobs:
         run: |
           set +e
           H="$FRESH_HOME"; D="$H/.wk-harness"; S="$H/.claude/settings.json"; n=0; ok=0; miss=""
+          [ -n "${FRESH_HOME:-}" ] && [ -n "${NONODE_PATH:-}" ] || { echo "FAIL the install did not run: an earlier step of this leg failed (no fresh home or PATH), nothing to assert"; exit 1; }
           chk() { n=$((n+1)); if eval "$2" >/dev/null 2>&1; then ok=$((ok+1)); echo "PASS $1"; else echo "FAIL $1"; fi; }
           echo "REQUIRED-TOOLS ($RUNNER_OS, PATH without node/npm)"
           if [ "$RUNNER_OS" = Windows ]; then tools="tar.exe sh.exe python|python3 powershell"; else tools="curl tar python3 sha256sum|shasum sh"; fi
@@ -1227,14 +1265,42 @@ jobs:
           chk "installed-version written" "[ -s '$D/.installed-version' ]"
           PY=$(PATH="$NONODE_PATH" command -v python3 || PATH="$NONODE_PATH" command -v python)
           cat > "$RUNNER_TEMP/hooks_ok.py" <<'EOF'
-          import json, sys
+          # Each event must route to its node program (exec form or shell form), and that file must exist.
+          import json, os, re, sys
           h = json.load(open(sys.argv[1], encoding="utf-8")).get("hooks", {})
-          missing = [e for e in ("PreToolUse", "Stop", "UserPromptSubmit", "SessionStart") if "wkharness-lite.sh" not in json.dumps(h.get(e, ""))]
-          print("hooks missing: " + ",".join(missing) if missing else "hooks: 4/4 lite")
+          want = {"PreToolUse": ("lite-pre.js", ""), "Stop": ("lite-stop.js", ""), "SessionStart": ("lite-events.js", "session"), "PostToolUse": ("lite-post.js", "")}
+          home = os.environ.get("FRESH_HOME", "")
+          def real(p):
+              p = p.replace("${HOME}", home).replace("$HOME", home).replace("%USERPROFILE%", home)
+              if p.startswith("~"): p = home + p[1:]
+              if os.name == "nt": p = re.sub(r"^/([A-Za-z])/", r"\1:/", p)
+              return p
+          def routed(entry, js, arg):
+              if "args" in entry:
+                  words = [str(entry.get("command", ""))] + [str(a) for a in entry["args"]]
+              else:
+                  words = [a or b or c for a, b, c in re.findall(r'"([^"]*)"|\'([^\']*)\'|(\S+)', str(entry.get("command", "")))]
+              if len(words) < 2 or os.path.basename(words[0]).lower().replace(".exe", "") != "node": return False
+              target = words[1].replace("\\", "/")
+              if not target.endswith("/wkjs/" + js) or not os.path.isfile(real(target)): return False
+              return not arg or words[2:3] == [arg]
+          missing = [e for e, (js, arg) in want.items()
+                     if not any(routed(x, js, arg) for g in h.get(e, []) for x in g.get("hooks", []))]
+          if missing:
+              print("hooks missing: " + ",".join(missing))
+              for e in missing:
+                  for g in h.get(e, []):
+                      for x in g.get("hooks", []):
+                          text = " ".join([str(x.get("command", ""))] + [str(a) for a in x.get("args", [])])
+                          print("  %s has: %s" % (e, text.replace(home, "HOME")[:160]))
+          else:
+              print("hooks: 4/4 routed to their node programs")
           sys.exit(1 if missing else 0)
           EOF
           "$PY" "$RUNNER_TEMP/hooks_ok.py" "$S"
           chk "settings.json carries the 4 lite hooks" "'$PY' '$RUNNER_TEMP/hooks_ok.py' '$S'"
+          "$PY" -c 'import json,sys; d=json.load(open(sys.argv[1],encoding="utf-8")); d.get("hooks",{}).pop("Stop",None); json.dump(d,open(sys.argv[2],"w",encoding="utf-8"))' "$S" "$RUNNER_TEMP/settings-nostop.json"
+          chk "red control: settings without the Stop route are refused" "out=\$('$PY' '$RUNNER_TEMP/hooks_ok.py' '$RUNNER_TEMP/settings-nostop.json'); rc=\$?; [ \$rc = 1 ] && printf '%s' \"\$out\" | grep -q 'hooks missing: .*Stop'"
           chk "settings.json kept prior settings (theme, permissions)" "grep -q '\"theme\"' '$S' && grep -q 'Bash(ls)' '$S'"
           v=$(HOME="$H" PATH="$NONODE_PATH" sh "$D/tools/wkharness-lite.sh" --verify 2>&1); echo "VERIFY: $(printf '%s' "$v" | tail -1)"
           chk "lite verify PASS 6/6" "printf '%s' \"\$v\" | grep -q 'PASS 6/6'"
@@ -1265,6 +1331,7 @@ jobs:
   # Spokesman 2026-11-07: Agent.cmd routing and the polyglot launcher on every OS. The routing selftest runs under
   # pwsh; Agent.cmd --help runs through sh on Linux/macOS and through cmd on Windows. A run that leaves a new
   # *.tmp file in the checkout fails the leg (".tmp-free").
+
   agent-cmd-check:
     strategy:
       fail-fast: false
@@ -1645,6 +1712,7 @@ jobs:
         if: env.LEG_OFF != '1'
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ inputs.harness_ref || 'main' }}   # named: without it checkout asks the API for the default branch, on the account's quota
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
@@ -1854,6 +1922,7 @@ jobs:
         if: env.LEG_OFF != '1'
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ inputs.harness_ref || 'main' }}   # named: without it checkout asks the API for the default branch, on the account's quota
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
