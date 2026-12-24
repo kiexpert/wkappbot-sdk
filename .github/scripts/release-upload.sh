@@ -6,6 +6,7 @@
 #   complete, REPLACE != true  -> nothing is uploaded (SKIP)
 #   empty or incomplete        -> the whole set of this build is uploaded, never one file into another build's set
 #   REPLACE=true               -> the whole set is uploaded over the old one (a person asked for it)
+#   release-upload.sh --complete TAG REQUIRED-NAME...   only asks: rc 0 = TAG is complete, rc 3 = it is not
 # SHA256SUMS is removed first and uploaded last, so it never describes files other than the ones beside it.
 # Env: GH_TOKEN, GH_REPO or GITHUB_REPOSITORY, REPLACE. Run book: docs/platform-release.md
 set -euo pipefail
@@ -38,15 +39,19 @@ FAKE
   rm "$t/rel/b.xz" "$t/rel/SHA256SUMS"; run B; check "partial release gets one whole build" B "not complete"
   echo stray > "$t/rel/b.xz"; run A; check "a file that differs from the sums" A "not complete"
   REPLACE=true run B; check "replace asked" B REPLACE
+  ask() { rc=0; PATH="$t/path:$PATH" FAKE_REL="$t/rel" GH_REPO=self/test bash "$0" --complete tag a b > "$t/log" 2>&1 || rc=$?; [ "$rc" = "$1" ] || { echo "FAIL --complete want $1 got $rc"; cat "$t/log"; exit 1; }; echo "ok --complete rc=$1"; }
+  ask 0; rm "$t/rel/b.xz"; ask 3
   exit 0
 fi
 
-tag="${1:?usage: release-upload.sh TAG DIR REQUIRED-NAME...}"; dir="${2:?DIR}"; shift 2
+only_ask=""
+if [ "$1" = --complete ]; then only_ask=1; shift; tag="${1:?TAG}"; dir=""; shift
+else tag="${1:?usage: release-upload.sh TAG DIR REQUIRED-NAME...}"; dir="${2:?DIR}"; shift 2; fi
 repo="${GH_REPO:-$GITHUB_REPOSITORY}"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
-(cd "$dir" && sha256sum -c --quiet SHA256SUMS)   # this build's own files and sums agree
+[ -n "$only_ask" ] || (cd "$dir" && sha256sum -c --quiet SHA256SUMS)   # this build's own files and sums agree
 
-id="$(gh release view "$tag" --repo "$repo" --json databaseId --jq .databaseId)"   # drafts too
+id="$(gh release view "$tag" --repo "$repo" --json databaseId --jq .databaseId)" || { [ -n "$only_ask" ] && exit 3; exit 1; }   # drafts too
 gh api --paginate "repos/$repo/releases/$id/assets" --jq '.[] | select(.state=="uploaded") | "\(.name)\t\(.digest // "")"' > "$work/assets"
 
 held() {  # held NAME -> sha256 of the asset on the release, empty when there is none
@@ -72,6 +77,8 @@ if grep -q '^SHA256SUMS	' "$work/assets"; then
 else
   why=" no SHA256SUMS on the release;"
 fi
+
+if [ -n "$only_ask" ]; then [ -z "$why" ] || { echo "$tag is not complete (${why# })"; exit 3; }; echo "$tag is complete"; exit 0; fi
 
 if [ -z "$why" ] && [ "${REPLACE:-}" != true ]; then
   echo "::notice::$tag already holds its files: SKIP, nothing uploaded (a manual run with replace=true overwrites)"

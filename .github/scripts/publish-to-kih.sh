@@ -5,7 +5,25 @@
 # unchanged build makes no commit.
 # Usage: publish-to-kih.sh DIST   (DIST holds the raw wkappbot-<rid> files, wkappbot.exe, wkappbot-core.exe)
 set -euo pipefail
+# No arguments = self-test (the script self-test runs every changed script this way): this script against a
+# stand-in kih checkout in a temp folder, a build lower than, equal to and higher than what kih holds. Nothing is pushed.
+if [ $# -eq 0 ]; then
+  self="$(cd "$(dirname "$0")" && pwd)/${0##*/}"; t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+  mkdir -p "$t/kih/tools" "$t/kih/bin/linux-x64" "$t/dist"
+  echo 'exit 0' > "$t/kih/tools/wk-bin-acquire.sh"
+  printf '#!/bin/sh\necho "wkappbot v7.14.61"\n' > "$t/kih/bin/linux-x64/wkappbot"
+  git init -q "$t/kih"; git -C "$t/kih" add -A; git -C "$t/kih" -c user.name=t -c user.email=t@example.invalid commit -qm i
+  for n in wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot.exe wkappbot-core.exe; do echo "$n" > "$t/dist/$n"; done
+  for row in "7.14.60 not.publishing" "7.14.61 nothing.to.push" "7.14.62 nothing.to.push"; do
+    set -- $row
+    printf '#!/bin/sh\necho "wkappbot v%s"\n' "$1" > "$t/dist/wkappbot-linux-x64"
+    out="$(cd "$t" && bash "$self" dist 2>&1)" && grep -q "$2" <<<"$out" || { echo "FAIL build $1"; echo "$out"; exit 1; }
+    echo "ok build $1 over kih 7.14.61: ${2//./ }"
+  done
+  exit 0
+fi
 dist="$(cd "${1:?usage: publish-to-kih.sh DIST}" && pwd)"
+guard="$(cd "$(dirname "$0")" && pwd)/version-guard.sh"
 cd kih
 acq=tools/wk-bin-acquire.sh
 [ -f "$acq" ] || { echo "::error::kih $acq missing"; exit 1; }
@@ -23,16 +41,23 @@ manifest_sha() {  # manifest_sha REL -> sha256 column of the bin/MANIFEST.md row
 vnum() { grep -m1 -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | tr -d v; }
 chmod +x "$dist/wkappbot-linux-x64" 2>/dev/null || true
 newv="$("$dist/wkappbot-linux-x64" --version 2>&1 | tr -d '\r' | vnum || true)"
-kihv=""
-for k in bin/linux-x64/*; do
-  [ -f "$k" ] || continue; chmod +x "$k" 2>/dev/null || true
-  v="$("$k" --version 2>&1 | tr -d '\r' | vnum || true)"; [ -n "$v" ] || continue
-  if [ -z "$kihv" ] || [ "$(printf '%s\n%s\n' "$kihv" "$v" | sort -V | tail -1)" = "$v" ]; then kihv="$v"; fi
-done
-if [ -n "$newv" ] && [ -n "$kihv" ] && [ "$newv" != "$kihv" ] && [ "$(printf '%s\n%s\n' "$kihv" "$newv" | sort -V | tail -1)" = "$kihv" ]; then
+held_version() {  # highest version any kih bin/linux-x64 binary prints -> $kihv
+  local k v; kihv=""
+  for k in bin/linux-x64/*; do
+    [ -f "$k" ] || continue; chmod +x "$k" 2>/dev/null || true
+    v="$("$k" --version 2>&1 | tr -d '\r' | vnum || true)"; [ -n "$v" ] || continue
+    if [ -z "$kihv" ] || [ "$(bash "$guard" "$v" "$kihv")" = go ]; then kihv="$v"; fi
+  done
+}
+no_downgrade() {  # ends the script with a notice (rc 0) when kih holds a newer core than this build
+  local say
+  held_version
+  say="$(bash "$guard" "$newv" "$kihv")"   # no version from this build = red
+  [ "$say" = go ] && return 0
   echo "::notice::this build is core $newv, kih bin/ already holds core $kihv: not publishing (no downgrade)"
   exit 0
-fi
+}
+no_downgrade
 echo "publish guard: build core ${newv:-unknown}, kih bin/ core ${kihv:-none}"
 
 published=0
@@ -97,6 +122,8 @@ for i in 1 2 3 4 5; do
   fi
   echo "push rejected (attempt $i) -- rebasing on kih main"
   git fetch --quiet origin main
+  # someone else pushed: ask again, against what kih main holds NOW (not against our own rebased files)
+  mine="$(git rev-parse HEAD)"; git checkout --quiet --detach origin/main; no_downgrade; git checkout --quiet -B publish "$mine"
   git rebase origin/main || { git rebase --abort; echo "::error::rebase conflict on kih main"; exit 1; }
   sleep $((i * 3))
 done
