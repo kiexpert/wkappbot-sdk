@@ -16,11 +16,19 @@ class AsyncDictationPipelineTest {
         val reads = AtomicInteger()
         val closes = AtomicInteger()
         val reader = AtomicReference<Thread?>()
+        val restartRequest = AtomicBoolean(false)
+        var onRestart: () -> Unit = {}
+        override var needsRestart = false
+            private set
+        override fun restartAfterDiscontinuity(): Boolean {
+            check(needsRestart);onRestart();needsRestart=false;return true
+        }
         override fun activeDeviceId() = device.get()
         override fun read(buffer: ShortArray): Int {
             val current = Thread.currentThread()
             reader.compareAndSet(null, current)
             check(reader.get() === current)
+            if (restartRequest.getAndSet(false)) { needsRestart=true; return 0 }
             val sample = frames.poll() ?: return 0
             buffer.fill(sample)
             reads.incrementAndGet()
@@ -150,9 +158,29 @@ class AsyncDictationPipelineTest {
         check(f.graph.currentPreview() == null && f.rows.isEmpty())
     }
 
+    @Test fun stereoFallbackInvalidatesFifoBeforeSameDeviceReopen() = Fixture(capacity = 12).use { f ->
+        repeat(4) { f.add(1400) }
+        until { f.graph.queueSnapshot()?.pendingSamples == 1280 }
+        val reopened = CountDownLatch(1)
+        f.source.onRestart = {
+            check(f.lifecycle.state == DictationCaptureLifecycle.State.INTERRUPTED)
+            check(f.graph.queueSnapshot()?.pendingSamples == 0)
+            check(f.graph.captureLiveProgress() == null)
+            reopened.countDown()
+        }
+        f.source.restartRequest.set(true)
+        await(reopened)
+        f.add(80)
+        f.awaitBuffered()
+        check(f.graph.advance() == OfflineDictationPipeline.Outcome.ARCHIVED)
+        check(f.rows == listOf("text-80"))
+        check((f.graph.queueSnapshot()?.routeDiscardedSamples ?: 0) >= 1280)
+    }
+
     @Test fun overflowIsReportedAndResetBeforeNextAdmittedFrame() = Fixture(capacity = 2).use { f ->
         listOf(1,2,3,4).forEach(f::add)
-        until { f.source.reads.get() == 4 && f.loss.get() }
+        // Read count advances before the producer offers to the ring. Wait for actual drops.
+        until { f.graph.queueSnapshot()?.droppedFrames == 2L && f.loss.get() }
         repeat(2) { f.awaitBuffered(); f.graph.advance() }
         f.add(5); f.awaitBuffered(); f.graph.advance()
         check(f.rows == listOf("text-1", "text-2", "text-5"))
@@ -291,7 +319,8 @@ class AsyncDictationPipelineTest {
     }
     @Test fun lexicalProbeAfterOverflowResetUsesOnlyNewContiguousFrame() = Fixture(capacity = 2, probe = true).use { f ->
         listOf(1,2,3,4).forEach(f::add)
-        until { f.source.reads.get() == 4 && f.loss.get() }
+        // Read count advances before the producer offers to the ring. Wait for actual drops.
+        until { f.graph.queueSnapshot()?.droppedFrames == 2L && f.loss.get() }
         repeat(2) { f.awaitBuffered(); check(f.graph.advance() == OfflineDictationPipeline.Outcome.ARCHIVED) }
         f.add(5); f.awaitBuffered(); check(f.graph.advance() == OfflineDictationPipeline.Outcome.ARCHIVED)
         check(f.rows == listOf("probe-1", "probe-2", "probe-5") && f.resets == 1)

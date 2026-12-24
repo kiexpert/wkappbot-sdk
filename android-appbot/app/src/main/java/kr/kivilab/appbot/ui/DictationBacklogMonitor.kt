@@ -11,11 +11,12 @@ internal class DictationBacklogMonitor(
     enum class Level { KEEPING_UP, BEHIND, LOST }
 
     // At least one second of slack: scheduling jitter on a tiny fallback buffer must not read as loss.
-    private val capacity = maxOf(capacitySamples, RATE).toLong()
+    private var capacity = maxOf(capacitySamples, RATE).toLong()
     private var startNanos: Long? = null
     private var read = 0L
-    private var lost = 0L
-    internal val estimatedLostSamples get() = lost
+    private var epochLost = 0L
+    private var totalLost = 0L
+    internal val estimatedLostSamples get() = totalLost
 
     var level = Level.KEEPING_UP
         private set
@@ -30,9 +31,11 @@ internal class DictationBacklogMonitor(
             (now - samples * 1_000_000_000L / RATE).also { startNanos = it }
         }
         read += samples
-        var pending = (now - start) / 1_000 * RATE / 1_000_000 - read - lost
+        var pending = (now - start) / 1_000 * RATE / 1_000_000 - read - epochLost
         if (pending > capacity) {
-            lost += pending - capacity
+            val newlyLost = pending - capacity
+            epochLost += newlyLost
+            totalLost += newlyLost
             pending = capacity
             level = Level.LOST // stays until the next session: what is gone does not come back
         }
@@ -41,6 +44,25 @@ internal class DictationBacklogMonitor(
         if (level != Level.LOST) level = currentPressureLevel
         return level
     }
+
+    /** Runtime format fallback discards the old recorder queue and breaks audio continuity.
+     * Count the estimated remaining old epoch exactly once; the next recorder starts clean. */
+    fun sourceRetired() {
+        val start = startNanos
+        if (start != null) {
+            val pending = (nanoTime() - start) / 1_000 * RATE / 1_000_000 - read - epochLost
+            val discarded = pending.coerceAtLeast(0)
+            totalLost += discarded
+            if (discarded > 0) level = Level.LOST
+        }
+        startNanos = null
+        read = 0
+        epochLost = 0
+        currentPressureLevel = Level.KEEPING_UP
+        if (level != Level.LOST) level = Level.KEEPING_UP
+    }
+
+    fun updateCapacity(samples: Int) { capacity = maxOf(samples, RATE).toLong() }
 
     private companion object { const val RATE = 16_000 }
 }

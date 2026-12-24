@@ -1,0 +1,100 @@
+package kr.kivilab.appbot.ui
+
+/** Verified logical capture channels, not calibrated physical positions or speaker identities. */
+internal object StereoCaptureContract {
+    const val RATE = 16_000
+    const val FRAME = 320
+    data class Channel(val index: Int, val direct: Boolean)
+    data class Mic(val id: Int, val description: String, val mapping: List<Channel>)
+    data class DirectRoute(val device: Int, val channel0: Int, val channel1: Int,
+        val description0: String, val description1: String, val deviceRate: Int = RATE)
+    data class Format(val rate: Int, val pcm16: Boolean, val channels: Int)
+    enum class Failure { UNAVAILABLE, FORMAT, MAPPING, SILENCED, REVOKED }
+    sealed interface Probe {
+        data class Ready(val route: DirectRoute) : Probe
+        data class Rejected(val reason: Failure) : Probe
+    }
+
+    /** Client samples are exactly the production ASR input format. The hardware may
+     * independently provide 48kHz stereo which Android resamples to the 16kHz client.
+     * Device-side stereo PCM16 and DIRECT mapping still must be independently verified. */
+    fun validFormats(record: Format, client: Format, device: Format): Boolean =
+        record.rate == RATE && record.pcm16 && record.channels == 2 &&
+            client.rate == RATE && client.pcm16 && client.channels == 2 &&
+            device.pcm16 && device.channels == 2 && (device.rate == RATE || device.rate == 48_000)
+
+    /** No reads, no second recorder, only worker-owned metadata probes. Only
+     * unavailable startup metadata may be retried; explicit format/mapping
+     * failure and silenced/revoked routes are never retried. */
+    fun awaitStartup(authorized: () -> Boolean, probe: () -> Probe, pause: () -> Unit): Probe {
+        repeat(5) { attempt ->
+            if (!authorized()) return Probe.Rejected(Failure.REVOKED)
+            val result = probe()
+            if (!authorized()) return Probe.Rejected(Failure.REVOKED)
+            if (result !is Probe.Rejected || result.reason != Failure.UNAVAILABLE || attempt == 4)
+                return result
+            pause()
+        }
+        return Probe.Rejected(Failure.UNAVAILABLE)
+    }
+
+    fun verify(rate: Int, pcm16: Boolean, channels: Int, device: Int?, silenced: Boolean,
+        mics: List<Mic>, deviceRate: Int = RATE): DirectRoute? {
+        if (rate != RATE || !pcm16 || channels != 2 || device == null ||
+            device <= 0 || silenced || mics.size != 2 || (deviceRate != RATE && deviceRate != 48_000)) return null
+        if (mics.any { it.id <= 0 || it.description.isBlank() || it.mapping.size != 1 ||
+                !it.mapping.single().direct || it.mapping.single().index !in 0..1 }) return null
+        if (mics[0].id == mics[1].id || mics[0].description == mics[1].description ||
+            mics[0].mapping.single().index == mics[1].mapping.single().index) return null
+        val ordered = mics.sortedBy { it.mapping.single().index }
+        return DirectRoute(device, ordered[0].id, ordered[1].id, ordered[0].description, ordered[1].description, deviceRate)
+    }
+
+    fun <T : Any> open(trial: Boolean, stereo: () -> T?, verify: (T) -> DirectRoute?,
+        close: (T) -> Unit, mono: () -> T?, authorized: () -> Boolean = { true }): Pair<T, DirectRoute?>? {
+        if (!authorized()) return null
+        if (trial) {
+            val candidate = stereo()
+            if (candidate != null) {
+                var handedOff = false
+                try {
+                    val route = try { verify(candidate) } catch (_: RuntimeException) { null }
+                    if (route != null && authorized()) {
+                        handedOff = true
+                        return candidate to route
+                    }
+                } finally {
+                    if (!handedOff) close(candidate)
+                }
+            }
+        }
+        if (!authorized()) return null
+        return mono()?.let { it to null }
+    }
+
+    /** Bounded interleaved scratch, wiped for every read. Only logical channel 0 reaches
+     * the single existing ASR. This is not proven equivalent to platform mono mixing. */
+    class Reader {
+        private val scratch = ShortArray(FRAME * 2)
+        fun read(out: ShortArray, expected: DirectRoute, current: () -> DirectRoute?,
+            authorized: () -> Boolean, pull: (ShortArray, Int) -> Int): Int? {
+            var passed = false
+            try {
+                if (!authorized() || current() != expected || !authorized()) return null
+                val limit = minOf(out.size, FRAME) * 2
+                val count = pull(scratch, limit)
+                if (count < 0 || count > limit || count % 2 != 0 ||
+                    !authorized() || current() != expected || !authorized()) return null
+                val frames = count / 2
+                for (i in 0 until frames) out[i] = scratch[2 * i]
+                passed = authorized()
+                return frames.takeIf { passed }
+            } catch (_: RuntimeException) {
+                return null
+            } finally {
+                scratch.fill(0)
+                if (!passed) out.fill(0)
+            }
+        }
+    }
+}
