@@ -16,6 +16,18 @@ internal object CoreCommandGate {
             else "'" + word.replace("'", "'\\''") + "'"
         }
 
+    /**
+     * A speed bump in front of `exec` / `sh`: text that names the app's own data is refused. It reads text only, so a
+     * name built at run time passes; the work folder and ordinary folders with similar names are not touched.
+     */
+    internal fun namesPrivateData(line: String, packageName: String): Boolean {
+        val pkg = Regex.escape(packageName)
+        val dataDir = Regex("/data/(?:data|user(?:_de)?/[0-9]+)/$pkg(?![A-Za-z0-9_.])(?!/(?:files/(?:work|runtimes)|cache/wkrt-tmp)(?![A-Za-z0-9_-]))")
+        val preferences = Regex("(?<![A-Za-z0-9_.-])shared_prefs(?![A-Za-z0-9_.-])")
+        val databases = Regex("\\.\\./databases(?![A-Za-z0-9_.-])")
+        return dataDir.containsMatchIn(line) || preferences.containsMatchIn(line) || databases.containsMatchIn(line)
+    }
+
     private fun asset(ctx: Context) = LiteShellGate.Asset { ctx.assets.open("wkharness-lite.sh") }
 
     fun validate(ctx: Context, line: String, hook: LiteShellGate.Asset = asset(ctx)): String? {

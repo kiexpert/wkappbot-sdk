@@ -122,11 +122,19 @@ int main(int argc, char **argv) {
     }
     preload();
     const wk_places *places = wk_places_get();
-    if (getenv("LD_PRELOAD") || !places) {
+    if (getenv("LD_PRELOAD") || getenv("LD_LIBRARY_PATH") || !places) {
         fputs("python3: the runtime is not set up\n", stderr);
         return 70;
     }
+    if (wk_switched_off()) {
+        fputs(WK_OFF_MESSAGE, stderr);
+        return 126;
+    }
     setenv("TMPDIR", places->temp_given, 1);
+    /* OpenSSL loads whatever its configuration names; wkfs.c refuses foreign libraries, this keeps it from trying */
+    setenv("OPENSSL_CONF", "/dev/null", 1);
+    unsetenv("OPENSSL_MODULES");
+    unsetenv("OPENSSL_ENGINES");
     if (argc == 2 && (strcmp(argv[1], "--version") == 0 || strcmp(argv[1], "-V") == 0)) {
         printf("Python %s\n", PY_VERSION);
         return 0;

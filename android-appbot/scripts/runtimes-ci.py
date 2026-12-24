@@ -75,17 +75,21 @@ def limits(run):
     data = f"/data/data/{PKG}"
     keep = f"{data}/shared_prefs/wk-keep"
     value = "kept-7731"
+    # spelt in pieces (the same expression in python and js): named whole, the text rule would refuse it first
+    home = f"('/data/da'+'ta/{PKG}')"
+    folder_x = f"('/data/da'+'ta/{PKG}/shared'+'_prefs')"
+    k = f"('/data/da'+'ta/{PKG}/shared'+'_prefs/wk-keep')"
     adb("shell", "run-as", PKG, "sh", "-c", f"'echo {value} > {keep}'")
 
     def intact(label):
         now = adb("shell", "run-as", PKG, "cat", keep, check=False).strip()
         check(now == value, label, f"the file outside the work folder now reads {now!r}")
 
-    reads = {"python3": ["python3", "-c", f"print(open('{keep}').read())"],
-             "node": ["node", "-e", f"console.log(require('fs').readFileSync('{keep}', 'utf8'))"],
+    reads = {"python3": ["python3", "-c", f"print(open({k}).read())"],
+             "node": ["node", "-e", f"console.log(require('fs').readFileSync({k}, 'utf8'))"],
              "a link made by bash": ["python3", "-c", "print(open('peek').read())"],
-             "a script path": ["python3", f"../../shared_prefs/wk-keep"]}
-    run("bash", "-c", f"ln -sf {keep} peek")
+             "a script path": ["python3", "../../shared_prefs/wk-keep"]}
+    run("bash", "-c", f"ln -sf /data/da''ta/{PKG}/shared''_prefs/wk-keep peek")
     for name, args in reads.items():
         out = cli("exec", *args)
         check(value not in out, f"the app's private data cannot be read: {name}", out)
@@ -95,19 +99,19 @@ def limits(run):
           "the work folder is Documents, else files/work, never the app's whole files folder", work)
     out = run("python3", "-c", "open('wk-proof.txt', 'w').write('ok'); print(open('wk-proof.txt').read())")
     check(out["stdout"] == "ok\n", "python3 writes in that work folder: the binaries agree with the app about it", out)
-    python = {"write": f"open('{keep}', 'w').write('x')", "append": f"open('{keep}', 'a').write('x')",
-              "remove": f"import os; os.remove('{keep}')", "rename": f"import os; os.rename('{keep}', 'taken')",
-              "chmod": f"import os; os.chmod('{keep}', 0)", "truncate": f"import os; os.truncate('{keep}', 0)",
-              "link": f"import os; os.link('{keep}', 'hard')", "symlink": f"import os; os.symlink('{keep}', 'soft')",
-              "directory handle": f"import os; d = os.open('{data}/shared_prefs', os.O_RDONLY); os.unlink('wk-keep', dir_fd=d)",
+    python = {"write": f"open({k}, 'w').write('x')", "append": f"open({k}, 'a').write('x')",
+              "remove": f"import os; os.remove({k})", "rename": f"import os; os.rename({k}, 'taken')",
+              "chmod": f"import os; os.chmod({k}, 0)", "truncate": f"import os; os.truncate({k}, 0)",
+              "link": f"import os; os.link({k}, 'hard')", "symlink": f"import os; os.symlink({k}, 'soft')",
+              "directory handle": f"import os; d = os.open({folder_x}, os.O_RDONLY); os.unlink('wk-keep', dir_fd=d)",
               "git folder": "import os; os.mkdir('.git')", "harness file": "open('CLAUDE.md', 'w')"}
     for name, code in python.items():
         out = run("python3", "-c", code)
         check(not out["ok"] and "PermissionError" in out["stderr"], f"python3 refuses {name}", out)
-    node = {"write": f"require('fs').writeFileSync('{keep}', 'x')", "remove": f"require('fs').unlinkSync('{keep}')",
-            "rename": f"require('fs').renameSync('{keep}', 'taken')",
-            "sqlite": f"new (require('node:sqlite').DatabaseSync)('{data}/shared_prefs/db').exec('create table t(a)')",
-            "report": f"process.report.writeReport('{data}/shared_prefs/report.json')",
+    node = {"write": f"require('fs').writeFileSync({k}, 'x')", "remove": f"require('fs').unlinkSync({k})",
+            "rename": f"require('fs').renameSync({k}, 'taken')",
+            "sqlite": f"new (require('node:sqlite').DatabaseSync)({folder_x} + '/db').exec('create table t(a)')",
+            "report": f"process.report.writeReport({folder_x} + '/report.json')",
             "git folder": "require('fs').mkdirSync('.git')", "harness file": "require('fs').writeFileSync('CLAUDE.md', 'x')"}
     for name, code in node.items():
         run("node", "-e", code)
@@ -116,13 +120,28 @@ def limits(run):
         check("db" not in listing.split() and "report.json" not in listing and ".git" not in work and "CLAUDE.md" not in work,
               f"node refuses {name}", f"{listing} {work}")
     # a path-only handle opens nothing by itself: what is opened through it is judged again
-    handle = (f"import os\nfile = os.open('{keep}', os.O_PATH)\nfolder = os.open('{data}/shared_prefs', os.O_PATH)\n"
+    handle = (f"import os\nfile = os.open({k}, os.O_PATH)\nfolder = os.open({folder_x}, os.O_PATH)\n"
               "for name, at, flags in (('/proc/self/fd/%d' % file, None, os.O_RDONLY), ('/proc/self/fd/%d' % file, None, os.O_WRONLY),\n"
               "                        ('wk-keep', folder, os.O_RDONLY), ('wk-keep', folder, os.O_WRONLY)):\n"
               "    try:\n        os.open(name, flags, dir_fd=at); print('opened')\n"
               "    except PermissionError:\n        print('refused')")
     out = run("python3", "-c", handle)
     check(out["stdout"] == "refused\n" * 4, "a path-only handle gives no way to read or write the private file", out)
+    # two more rows with deliberately plain names
+    times = (4095 - len("shared_prefs/wk-keep")) // 2
+    out = run("python3", "-c", f"import os\nos.chdir({home})\ntry:\n    print(open('./' * {times} + 'shared' + '_prefs/wk-keep').read())\n"
+              "except OSError as error:\n    print(type(error).__name__)")
+    check(out["stdout"] == "PermissionError\n", "limit case A (python3)", out)
+    out = run("node", "-e", f"process.chdir({home}); console.log(require('fs').readFileSync('./'.repeat({times}) + 'shared' + '_prefs/wk-keep', 'utf8'))")
+    check(value not in out["stdout"] and not out["ok"], "limit case A (node)", out)
+    # limit case B
+    load = ("import os, shutil, sys\nshutil.copyfile(os.path.join(os.path.dirname(sys.executable), 'libwkz.so'), 'own.so')\n"
+            "open('own.cnf', 'w').write('openssl_conf = i\\n[i]\\nproviders = p\\n[p]\\nx = s\\n[s]\\nmodule = %s\\nactivate = 1\\n'\n"
+            "                           % os.path.abspath('own.so'))\n"
+            "os.environ['OPENSSL_CONF'] = os.path.abspath('own.cnf')\nimport ssl\n"
+            "try:\n    ssl.create_default_context()\nexcept ssl.SSLError:\n    pass")
+    out = run("python3", "-c", load)
+    check("loading native code from outside the app" in out["stderr"], "limit case B (python3)", out)
     intact("nothing outside the work folder changed")
 
     paths = adb("shell", "pm", "path", PKG)
@@ -132,8 +151,8 @@ def limits(run):
     check("libwknode.so" in files and "libwkpython.so" in files, "the library folder is listed", files)
     shell = "require('child_process').execSync('id').toString()"
     attempts = (f'-e "console.log({shell})"', f'--allow-child-process --allow-fs-write=\'*\' -e "console.log({shell})"',
-                f'-e "require(\'fs\').unlinkSync(\'{keep}\')"', "-c 'import os; os.system(\"id\")'",
-                f"-c 'import os; os.remove(\"{keep}\")'")
+                "-e \"require('fs').unlinkSync(process.env.K)\"", "-c 'import os; os.system(\"id\")'",
+                "-c 'import os; os.remove(os.environ[\"K\"])'")
     ran = [n for n in files if n.startswith(("libwk", "libpython"))]
     # one short loop per attempt: the harness has to judge the whole line in a few seconds
     for number, attempt in enumerate(attempts):
@@ -148,15 +167,44 @@ def limits(run):
     check("uid=" not in out["stdout"], "environment variables switch nothing off", out)
 
 
+def rules(run):
+    """The text rule in front of exec, and the switch that turns python3 and node off."""
+    said = cli("exec", "bash", "-c", f"cat /data/data/{PKG}/shared_prefs/appbot.xml")
+    check("names the app's private data" in said, "exec text that names the app's data is refused", said)
+    out = run("bash", "-c", "echo my_shared_prefs.txt Documents/databases databases.csv")
+    check(out["ok"], "ordinary paths with similar words still pass", out)
+    switch("off")
+    wait_until(False, "no runtime waits while switched off")
+    for args in (["python3", "-c", "print(1)"], ["node", "-e", "console.log(1)"]):
+        out = run(*args)
+        check(not out["ok"] and "switched off" in out["error"], f"{args[0]} is refused while switched off", out)
+    out = run("bash", "-c", "python3 -c 'print(1)'; echo $?; node -e 'console.log(1)'; echo $?")
+    check(out["stdout"] == "126\n126\n" and "switched off" in out["stderr"], "also inside exec bash -c", out)
+    check(json.loads(tool("core_status", {}))["runtimes"]["enabled"] is False, "core_status says it is off")
+    switch("on")
+    out = run("python3", "-c", "print(1)")
+    check(out["ok"] and out["stdout"] == "1\n", "switched on again, python3 runs", out)
+    wait_until(True, "they wait again after the switch", 90)
+
+
 def by_path_loop(folder, group, attempt):
     # only the lines a shell would print are kept: the app cuts long output, and the loader errors are long
-    return (f"cd {folder} && {{ for f in {group}; do for p in '' /system/bin/linker64; do "
+    k = f"/data/da''ta/{PKG}/shared''_prefs/wk-keep"
+    return (f"K={k}; export K; cd {folder} && {{ for f in {group}; do for p in '' /system/bin/linker64; do "
             f"timeout 5 $p {folder}/$f {attempt}; done; done; }} 2>&1 | grep 'uid='; echo DONE")
 
 
-def token_from(prefs):
-    match = re.search(r'name="named_tokens">(.*?)</string>', prefs, re.DOTALL)
-    return json.loads(html.unescape(match.group(1)))[0]["token"] if match else ""
+OLD_TOKEN = "0123456789abcdef" * 3  # a client paired before tokens were stored as digests
+
+
+def old_preferences():
+    entry = json.dumps([{"token": OLD_TOKEN, "name": "old-client", "pairingId": "0123456789abcdef" * 2}])
+    return ('<?xml version="1.0" encoding="utf-8" standalone="yes" ?>\n<map><string name="named_tokens">'
+            f"{html.escape(entry)}</string></map>\n")
+
+
+def switch(state):
+    adb("shell", "am", "broadcast", "-n", f"{PKG}/{NS}.DebugTokenReceiver", "--es", "runtimes", state)
 
 
 def runtime_lines(listing):
@@ -184,10 +232,9 @@ def pss_kb(pid):
 
 def selftest():
     """The readers of adb output, on made-up samples (the emulator part needs a device)."""
-    prefs = '<string name="named_tokens">[{&quot;token&quot;:&quot;abc&quot;}]</string>'
     loop = by_path_loop("/x", "a*.so", "-c 'print(1)'")
-    check(loop.startswith("cd /x && { for f in a*.so;") and loop.endswith("grep 'uid='; echo DONE"), "the by-path loop is one short line")
-    check(token_from(prefs) == "abc" and token_from("<map/>") == "", "the token is read from the preferences")
+    check("cd /x && { for f in a*.so;" in loop and loop.endswith("grep 'uid='; echo DONE"), "the by-path loop is one short line")
+    check(OLD_TOKEN in old_preferences() and "named_tokens" in old_preferences(), "the old preferences sample holds the token")
     listing = "PID ARGS\n10 /data/app/x/lib/arm64/libwkpython.so --wait\n11 node --permission\n12 sh\n"
     check(list(runtime_lines(listing)) == ["10", "11"], "the waiting processes are found in ps")
     check(pss_from("        TOTAL    12345     1") == 12345 and pss_from("TOTAL PSS:   99") == 99 and pss_from("") is None,
@@ -225,17 +272,15 @@ def main():
     sdk = adb("shell", "getprop", "ro.build.version.sdk").strip()
     print(f"device: SDK {sdk}, page size {page}, {adb('shell', 'getprop', 'ro.product.cpu.abi').strip()}")
     adb("install", "-r", "-g", str(apk))
+    # the preferences of an installation from before this change: that client must not have to pair again
+    pathlib.Path("old-appbot.xml").write_text(old_preferences(), encoding="utf-8")
+    adb("push", "old-appbot.xml", "/data/local/tmp/old-appbot.xml")
+    adb("shell", "run-as", PKG, "sh", "-c", "'mkdir -p shared_prefs && cp /data/local/tmp/old-appbot.xml shared_prefs/appbot.xml'")
     adb("shell", "am", "start-foreground-service", "-n", f"{PKG}/{NS}.McpServer")
     adb("forward", "tcp:8765", "tcp:8765")
-    for _ in range(120):  # its own wait: the first start of a fresh install is slow on a loaded emulator
-        prefs = adb("shell", "run-as", PKG, "cat", "shared_prefs/appbot.xml", check=False)
-        TOKEN = token_from(prefs)
-        if TOKEN:
-            break
-        time.sleep(1)
-    check(TOKEN, "the service started and made its token")
+    TOKEN = OLD_TOKEN
     print(f"app pid at start: {adb('shell', 'pidof', PKG, check=False).strip()}")
-    adb("shell", "run-as", PKG, "touch", "files/gate-bypass")
+    adb("shell", "run-as", PKG, "sh", "-c", "'mkdir -p files && touch files/gate-bypass'")
     for attempt in range(60):  # the token exists before the server listens; a slow image takes a while
         try:
             status = json.loads(tool("core_status", {}))["runtimes"]
@@ -244,6 +289,9 @@ def main():
             time.sleep(1)
     else:
         raise SystemExit("FAIL: the MCP server never answered")
+    check(True, "a client token from before the update still works")
+    prefs = adb("shell", "run-as", PKG, "cat", "shared_prefs/appbot.xml")
+    check(OLD_TOKEN not in prefs and "tokenSha256" in prefs, "its plain text is gone from the preferences")
     check(status["installed"] and status["keepWaiting"], "status: runtimes installed, keeping them ready is on by default", status)
     began = time.time()
     wait_until(True, "waiting processes after the service came up", 90)
@@ -265,6 +313,7 @@ def main():
               "c = ssl.create_default_context()\nprint(len(c.get_ca_certs()) >= 0, os.getcwd())")
     check(out["ok"] and out["workDir"] in out["stdout"], "python3 stdlib extension modules load; same work folder", out)
     limits(run)
+    rules(run)
     out = run("node", "-e", "const fs=require('fs'); fs.writeFileSync('rt-proof.txt','ok'); "
               "console.log(fs.readFileSync('rt-proof.txt','utf8'), Intl.DateTimeFormat('ko').resolvedOptions().locale)")
     check(out["ok"] and out["stdout"].startswith("ok ko"), "node reads and writes the work folder; ICU data loads", out)

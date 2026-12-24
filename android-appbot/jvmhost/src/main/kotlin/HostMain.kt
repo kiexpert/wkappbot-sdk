@@ -139,8 +139,8 @@ private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
             // QA-only token management (the phone does this in its Settings screen), allowed for any valid token
             if (!authorized) return respond(401, "")
             val o = runCatching { JSONObject(body) }.getOrDefault(JSONObject())
-            return if (request.startsWith("POST /admin/token ")) respond(200, JSONObject().put("token", registry.add(o.optString("name", "proof")).token).toString())
-            else { registry.revoke(o.optString("token")); respond(200, "{\"ok\":true}") }
+            return if (request.startsWith("POST /admin/token ")) respond(200, JSONObject().put("token", registry.add(o.optString("name", "proof")).secret).toString())
+            else { registry.revoke(ClientRegistry.digest(o.optString("token"))); respond(200, "{\"ok\":true}") }
         }
         if (!request.startsWith("POST /mcp ")) return respond(404, "")
         if (!authorized) return respond(401, "", mapOf("WWW-Authenticate" to "Bearer"))
