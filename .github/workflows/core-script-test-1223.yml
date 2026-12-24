@@ -1,0 +1,84 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-noremote2']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          STAGES: new
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new 929c944aa8b8bb33832c120abb33ac96793905f4
+          case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+          case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the stages
+        shell: pwsh
+        env:
+          STAGES: new
+          SINGLE: true
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in ($env:STAGES -split ' ')) {
+            Publish "$n core" "src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "stage-$n" @("-p:PublishSingleFile=$env:SINGLE", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')
+            Publish "$n launcher" "src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "launcher-$n" @('-p:SkipDeployLauncher=true')
+            Copy-Item "launcher-$n/wkappbot.exe" "stage-$n" -Force
+            Write-Host "-- stage $n core version $(((Get-Item "stage-$n/wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0])"
+          }
+      - name: No-remote rows (local bare origin only)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'; $env:PYTHONUTF8 = '1'
+          $dir = (Resolve-Path stage-new).Path
+          function Show($lines) { $lines | Where-Object { $_ -match '^\s*(PASS|FAIL)|RESULT' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH') } }
+          # the launcher with a running Eye that does NOT have the variable: the edit must still send nothing
+          $root = "$PWD\nr"; New-Item -ItemType Directory -Force "$root\home", "$root\hq", "$root\work\skills\app" | Out-Null
+          Get-ChildItem env: | Where-Object Name -match '^(WKAPPBOT_|GIT_|GH_|GITHUB_)' | ForEach-Object { Remove-Item "env:$($_.Name)" }
+          $env:HOME = "$root\home"; $env:USERPROFILE = "$root\home"; $env:WKAPPBOT_HQ_DIR = "$root\hq"; $env:GIT_CONFIG_NOSYSTEM = '1'; $env:GIT_TERMINAL_PROMPT = '0'
+          git init -q --bare -b main "$root\origin.git"; git init -q -b main "$root\work"
+          '{"id":"demo","app":"app","title":"demo","title_ko":"","desc":"fixture","steps":["alpha step about apples"],"requirements":[{"cmd":"a","expect":"b"},{"cmd":"a","expect":"b"},{"cmd":"a","expect":"b"}],"primary_cmd":"","tags":[],"source_refs":[],"regression_script":"","author":"t","created":"2026-01-01","updated":"2026-01-01","version":"1.0"}' | Set-Content "$root\work\skills\app\demo.skill.json"
+          Set-Location "$root\work"; git config user.email t@example.com; git config user.name t; git add -A; git commit -qm init; git remote add origin "$root\origin.git"; git push -q -u origin main
+          # the launcher calls above may have left an Eye of their own: end it, so this one is the only one
+          function EyesNow { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) -and $_.CommandLine -match '\seye(\s|"|$)' }) }
+          Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 5
+          $eye = Start-Process "$dir\wkappbot-core.exe" -ArgumentList eye -PassThru -WindowStyle Hidden -WorkingDirectory "$root\work" -RedirectStandardOutput "$root\eye.out" -RedirectStandardError "$root\eye.err"
+          Start-Sleep 25
+          function Tip { git -C "$root\origin.git" rev-parse refs/heads/main }
+          function Edit([string]$step) {
+            $before = Tip; $head = git rev-parse HEAD
+            $o = & "$dir\wkappbot.exe" skill edit demo --add-step $step --why 'qa row' 2>&1 | Out-String
+            [pscustomobject]@{ Out = $o; Code = $LASTEXITCODE; Sent = ((Tip) -ne $before); Committed = ((git rev-parse HEAD) -ne $head) }
+          }
+          Write-Host "-- Eye running without the variable: started=$(-not $eye.HasExited) eye processes=$(@(EyesNow).Count)"; $script:up = @(EyesNow).Count -ge 1
+          $env:WKAPPBOT_SKILL_REMOTE = '0'
+          $r = Edit 'beta step about bananas'
+          Write-Host "$(if ($script:up -and $r.Code -eq 0 -and $r.Committed -and -not $r.Sent) { 'PASS' } else { 'FAIL' }) through the launcher with the Eye up, variable set: exit=$($r.Code) local commit=$($r.Committed) sent=$($r.Sent) says so=$($r.Out -match 'nothing sent to any remote')"
+          Remove-Item env:WKAPPBOT_SKILL_REMOTE; git push -q origin HEAD:main
+          $r = Edit 'gamma step about cherries'
+          Write-Host "-- control without the variable: exit=$($r.Code) local commit=$($r.Committed) sent=$($r.Sent) (auto-push needs a gh login, which the runner does not have)"
+          ($r.Out -split "`n") | Where-Object { $_ -match 'AUTO-PUSH' } | Select-Object -First 3 | ForEach-Object { Write-Host "-- said: $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" }
+          Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          exit 0
