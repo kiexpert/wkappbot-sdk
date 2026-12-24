@@ -54,7 +54,7 @@ jobs:
   # both from one artifact. Only the finished binary leaves this job.
   fetch-cloudflared:
     name: Fetch + verify cloudflared (official release) and build the exec shell
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # fixed: the shell's pinned digest is this builder's
     timeout-minutes: 30
     outputs:
       tag: ${{ steps.release.outputs.tag }}
@@ -63,8 +63,9 @@ jobs:
       wksh_x86_64: ${{ steps.wksh.outputs.x86_64 }}
     env:
       GH_TOKEN: ${{ github.token }}
-      WKSH_COMMIT: 6a653c4a619a97e45547c6e4eafa528cee12c752
-      WKSH_FIX_COMMIT: a9932c4276dafb921568807abd7a6f38755137fd..d74c85e8fe833d2cc65f551bdf93f0fdc463ae3a
+      WKSH_COMMIT: 2cc35b4c724188afd53eecfce4bd778ba8a829eb
+      WKSH_SHA256_ARM64_V8A: ""
+      WKSH_SHA256_X86_64: ""
     steps:
       - uses: actions/checkout@v4
 
@@ -144,14 +145,14 @@ jobs:
       - uses: actions/setup-dotnet@v4
         if: steps.core.outputs.has == 'true'
         with:
-          dotnet-version: "8.0.x"
+          dotnet-version: "8.0.428"
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/dotnet8
 
       - name: Build the exec shell for both ABIs
         if: steps.core.outputs.has == 'true'
         id: wksh
-        run: bash .github/workflows/scripts/android-appbot-wksh-build.sh "$RUNNER_TEMP/jniLibs" "$WKSH_FIX_COMMIT"
+        run: bash .github/workflows/scripts/android-appbot-wksh-build.sh "$RUNNER_TEMP/jniLibs"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -1317,7 +1318,7 @@ jobs:
     name: Exec shell on arm64 (qemu)
     needs: fetch-cloudflared
     if: needs.fetch-cloudflared.outputs.wksh == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # ubuntu-latest has no qemu-user-static package
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
