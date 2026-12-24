@@ -39,4 +39,4 @@ result=dict(schema="spelling_frequency_prior_v1",source=dict(repo="google/fleurs
    hangul_tokens=total,observed_syllables=len(observed),possible_modern_syllables=11172,
    conditions=["normal","fast","whisper"],conditions_note="shared written-spelling frequency prior only; no acoustic observations, confirmed samples or mistakes",
    acoustic_evidence=[],error_evidence=[],stage_counts=dict(Counter(r["course_stage"] for r in course)),course=course)
-print(json.dumps(result,ensure_ascii=False,separators=(',',':')))
+sys.stdout.buffer.write((json.dumps(result,ensure_ascii=False,separators=(',',':'))+'\n').encode('utf-8'))

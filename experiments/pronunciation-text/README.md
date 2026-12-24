@@ -13,4 +13,6 @@ python3 experiments/pronunciation-text/run_mode.py --mode whisper
 python3 experiments/pronunciation-text/run_mode.py --mode fast1.5_pitch_preserved
 python3 experiments/pronunciation-text/run_frequency.py
 
+No-argument run_mode.py checks all three modes; no-argument starter/build.py verifies an ephemeral seed and does not write into the source tree. Rank output is canonical UTF-8 LF bytes, independent of console encoding/newline translation, and all SQLite handles close before temp cleanup.
+
 Mode test checks full inventory, schema/FK, idempotent builder, same-session replay and synthetic separation, explicit review/correction policy, homophone ties, progressive practice, challenge holdout and selected-mode zero observations. Frequency job actually fetches only fixed public training text (<=2MB, timeout30s; workflow timeout 5 min). No actual audio input or user data. CI path filter isolates experiment edits only; contents read, pinned checkout without persisting credentials, no artifact upload, no schedule, no deployment.
