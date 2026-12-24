@@ -1,0 +1,92 @@
+name: eye-mcp-across-swap
+# An MCP session opened through the launcher, the core replaced by rename: prints only ok / FAIL / -- lines.
+on:
+  push:
+    branches: ['claude/eye-aa29-mcp-1224']
+    paths:
+      - '.github/workflows/eye-mcp-across-swap.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        sha: ['aa29ffcb6e3cfbcf659e0931530735f91f1c3814']
+        case: ['idle', 'open-request']
+    runs-on: windows-latest
+    timeout-minutes: 45
+    name: mcp ${{ matrix.case }} ${{ matrix.sha }}
+    steps:
+      - name: Build the head twice (the second one counts as newer)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          HEAD_SHA: ${{ matrix.sha }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git src && break; rm -rf src; sleep $((i*5)); done
+          git -C src cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null || git -C src fetch -q origin "$HEAD_SHA"
+          git -C src -c advice.detachedHead=false checkout -q --detach "$HEAD_SHA" || { echo "CHECKOUT failed"; exit 1; }
+          b() { dotnet publish "src/csharp/src/$1/$1.csproj" -c Release "${@:3}" -p:SkipDeployLauncher=true -p:UseSharedCompilation=false --disable-build-servers -o "$2" -v q -nologo > build.log 2>&1 || { grep -oE 'error [A-Z]+[0-9]+' build.log | sort -u | head; echo "BUILD $1 failed"; exit 1; }; }
+          b WKAppBot.CLI new -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipLauncherPublish=true
+          b WKAppBot.Launcher newl; cp newl/wkappbot.exe new/
+          WKAPPBOT_PATCH=999 b WKAppBot.CLI newer -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipLauncherPublish=true
+          echo "BUILD ok"
+      - name: MCP session across the swap
+        shell: pwsh
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Hide([string]$s) { $s -replace '[A-Za-z]:[\\/][^\s''"\\]*(\\\\?[^\s''"\\]+)*', 'PATH' }
+          $dir = Join-Path $env:RUNNER_TEMP 'app'; New-Item -ItemType Directory -Force $dir, "$dir\hq" | Out-Null
+          Copy-Item new\wkappbot.exe, new\wkappbot-core.exe $dir
+          $env:WKAPPBOT_HQ_DIR = "$dir\hq"
+          $old = ((Get-Item "$dir\wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0]
+          $new = ((Get-Item newer\wkappbot-core.exe).VersionInfo.ProductVersion -split '\+')[0]
+          Write-Host "-- core $old, the newer one $new"
+          $psi = [Diagnostics.ProcessStartInfo]::new("$dir\wkappbot.exe", 'mcp'); $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+          $mcp = [Diagnostics.Process]::Start($psi)
+          $lines = [Collections.Concurrent.ConcurrentQueue[string]]::new()
+          $null = Register-ObjectEvent $mcp OutputDataReceived -Action { if ($EventArgs.Data) { $Event.MessageData.Enqueue($EventArgs.Data) } } -MessageData $lines
+          $err = [Collections.Concurrent.ConcurrentQueue[string]]::new()
+          $null = Register-ObjectEvent $mcp ErrorDataReceived -Action { if ($EventArgs.Data) { $Event.MessageData.Enqueue($EventArgs.Data) } } -MessageData $err
+          $mcp.BeginOutputReadLine(); $mcp.BeginErrorReadLine()
+          $seen = [Collections.Generic.List[string]]::new()
+          function Pump { $x = $null; while ($lines.TryDequeue([ref]$x)) { $seen.Add($x) } }
+          function Got([int]$id) { Pump; @($seen | Where-Object { $_ -match "`"id`"\s*:\s*$id\b" -and $_ -match '"(result|error)"' }) }
+          function Wait-Id([int]$id, [int]$sec) { $t = [Diagnostics.Stopwatch]::StartNew(); while ($t.Elapsed.TotalSeconds -lt $sec) { $g = @(Got $id); if ($g.Count) { return $g[0] }; Start-Sleep -Milliseconds 300 }; return $null }
+          function Rpc([string]$j) { $mcp.StandardInput.WriteLine($j); $mcp.StandardInput.Flush() }
+          function Call([int]$id, [string[]]$argv) { Rpc (@{ jsonrpc = '2.0'; id = $id; method = 'tools/call'; params = @{ name = 'wkappbot_cli'; arguments = @{ argv = $argv } } } | ConvertTo-Json -Depth 6 -Compress) }
+          function Swap { Move-Item "$dir\wkappbot-core.exe" "$dir\wkappbot-core.exe.old.$PID" -Force; Copy-Item newer\wkappbot-core.exe "$dir\wkappbot-core.exe"; (Get-Item "$dir\wkappbot-core.exe").LastWriteTimeUtc = [DateTime]::UtcNow; Write-Host "-- core renamed away and the newer one put in (UTC $([DateTime]::UtcNow.ToString('HH:mm:ss')))" }
+          function Check([string]$n, [bool]$ok, [string]$why) { Write-Host $(if ($ok) { "ok   $n" } else { "FAIL $n  $why" }) }
+          Rpc '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"qa","version":"1"}}}'
+          Check 'the session opens' ([bool](Wait-Id 1 60)) 'no answer to initialize'
+          Call 2 @('version'); $a = Wait-Id 2 60
+          Check "answers from core $old before the swap" ([bool]($a -and $a.Contains($old))) "$(if ($a) { 'other version' } else { 'no answer' })"
+          if ($env:CASE -eq 'open-request') {
+            $mark = "$dir\ran.txt"
+            Set-Content "$dir\long.cmd" "@echo off`r`necho run>>`"$mark`"`r`nping -n 71 127.0.0.1 >nul`r`necho long-done"
+            Call 3 @('exec', 'cmd', '/c', "$dir\long.cmd")
+            Start-Sleep -Seconds 5
+            Write-Host "-- 70 s request open; answered already: $([bool](Got 3).Count)"
+            $sw = [Diagnostics.Stopwatch]::StartNew(); Swap
+            $r = Wait-Id 3 150
+            Start-Sleep -Seconds 15
+            $all = @(Got 3)
+            Check 'the open request answers exactly once' ($all.Count -eq 1) "answers: $($all.Count) after $([int]$sw.Elapsed.TotalSeconds) s"
+            Check 'and it finished' ([bool]($r -and $r -match 'long-done')) 'no finished line in the answer'
+            $runs = @(Get-Content $mark -ErrorAction SilentlyContinue).Count
+            Check 'and it ran once' ($runs -eq 1) "ran $runs times"
+            if ($all.Count -ne 1 -or -not ($r -match 'long-done')) { if ($r) { Write-Host "-- answer: $(Hide $r.Substring(0, [Math]::Min(300, $r.Length)))" } }
+          } else { Swap }
+          Start-Sleep -Seconds 20
+          Call 4 @('version'); $b = Wait-Id 4 60
+          Check 'the same session answers after the swap' ([bool]$b) "no answer (launcher process alive: $(-not $mcp.HasExited))"
+          Check "from the new core $new" ([bool]($b -and $b.Contains($new))) "$(if (-not $b) { 'no answer' } elseif ($b.Contains($old)) { 'still the old version' } else { 'other text' })"
+          if (-not $b) { $e = $null; $tail = @(); while ($err.TryDequeue([ref]$e)) { $tail += $e }; $tail | Select-Object -Last 6 | ForEach-Object { Write-Host "-- said: $(Hide $_)" } }
+          try { $mcp.Kill($true) } catch { }
+          exit 0
