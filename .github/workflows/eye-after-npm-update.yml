@@ -1,0 +1,86 @@
+name: eye-after-npm-update
+# Public releases only. An older Eye runs, then released wkappbot-code 1.1.24 is installed over it:
+# which Eye process serves afterwards, and on which core. Prints versions, pids and status lines, no paths.
+on:
+  push:
+    branches: ['claude/eye-update-qa-1224']
+    paths:
+      - '.github/workflows/eye-after-npm-update.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ['7.14.107', '7.14.120']
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: eye ${{ matrix.old }} then npm 1.1.24
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Old Eye, npm update, hotswap
+        shell: pwsh
+        env:
+          OLD: ${{ matrix.old }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type @'
+          using System; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+          public static class Pipe { [DllImport("kernel32.dll")] public static extern bool GetNamedPipeServerProcessId(SafePipeHandle h, out uint pid); }
+          '@
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'
+          $exe = Join-Path $dir 'wkappbot.exe'
+          function Hide([string]$s) { $s -replace '[A-Za-z]:[\\/][^\s''"]*', 'PATH' }
+          function Server {
+            $names = @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'WKAppBotCmdPipe' } | ForEach-Object { Split-Path $_ -Leaf })
+            foreach ($n in $names) {
+              try { $c = [IO.Pipes.NamedPipeClientStream]::new('.', $n, 'InOut'); $c.Connect(3000); $id = [uint32]0; $ok = [Pipe]::GetNamedPipeServerProcessId($c.SafePipeHandle, [ref]$id); $c.Dispose(); if ($ok) { return [int]$id } } catch { }
+            }
+            return 0
+          }
+          function Procs {
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'wkappbot*' } | ForEach-Object {
+              $v = if ($_.ExecutablePath -and (Test-Path $_.ExecutablePath)) { ((Get-Item $_.ExecutablePath).VersionInfo.ProductVersion -split '\+')[0] } else { '?' }
+              [pscustomobject]@{ Id = [int]$_.ProcessId; Name = $_.Name; Eye = [bool]($_.CommandLine -match '\beye\b'); File = (Split-Path $_.ExecutablePath -Leaf); Ver = $v; Start = $_.CreationDate.ToUniversalTime().ToString('HH:mm:ss') }
+            }
+          }
+          function Snap([string]$when) {
+            Start-Sleep -Seconds 30
+            $s = Server
+            Write-Host "== $when (UTC $([DateTime]::UtcNow.ToString('HH:mm:ss')))"
+            Write-Host "-- core file on disk: $(((Get-Item "$dir\wkappbot-core.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion -split '\+')[0])"
+            Write-Host "-- pipe server pid: $s$(if ($s -and $s -eq $script:oldPid) { ' = THE OLD EYE, still on ' + $env:OLD })"
+            Write-Host "-- old Eye process alive: $([bool](Get-Process -Id $script:oldPid -ErrorAction SilentlyContinue))"
+            Procs | ForEach-Object { Write-Host "-- process $($_.Id) $($_.Name) eye=$($_.Eye) file=$($_.File) file-version=$($_.Ver) started=$($_.Start)" }
+            $st = & $exe eye status 2>&1 | Out-String
+            Write-Host "-- eye status: $(Hide (($st -split "`n" | Where-Object { $_ -match 'eye status' } | Select-Object -First 1)))"
+            Write-Host "-- consoles alive: $(@($script:consoles | Where-Object { -not $_.HasExited }).Count) of 2"
+          }
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $base = "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:OLD)-sdk"
+          Invoke-WebRequest "$base/wkappbot.exe" -OutFile $exe
+          Invoke-WebRequest "$base/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+          & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$USERPROFILE")/.local/share/wkappbot/wkappbot-core.exe.xz"'
+          if (-not (Test-Path "$dir\wkappbot-core.exe")) { Write-Host 'FAIL old core not unpacked'; exit 1 }
+          $script:consoles = 1..2 | ForEach-Object { Start-Process cmd.exe -ArgumentList '/k' -PassThru }
+          & $exe eye tick *> tick.log
+          Start-Sleep -Seconds 10
+          $script:oldPid = Server
+          if (-not $script:oldPid) { Write-Host "FAIL no old Eye came up"; Get-Content tick.log -Tail 8 | ForEach-Object { Write-Host (Hide $_) }; exit 1 }
+          Snap "1 old Eye $($env:OLD) running"
+          npm i -g wkappbot-code@1.1.24 *> npm.log
+          Write-Host "npm i -g wkappbot-code@1.1.24 rc=$LASTEXITCODE"
+          Get-Content npm.log | Where-Object { $_ -match '^(\[wkappbot-code\]|\[eye|eye:|core:)' } | Select-Object -Last 15 | ForEach-Object { Write-Host "   $(Hide $_)" }
+          Snap '2 after npm i -g'
+          wkappbot-code install *> inst.log
+          Write-Host "wkappbot-code install rc=$LASTEXITCODE"
+          Get-Content inst.log | Where-Object { $_ -match 'core|eye|Eye|WARN|FAIL' } | Select-Object -Last 15 | ForEach-Object { Write-Host "   $(Hide $_)" }
+          Snap '3 after wkappbot-code install'
+          & $exe eye hotswap *> hs.log
+          Write-Host "wkappbot eye hotswap rc=$LASTEXITCODE"
+          Get-Content hs.log | Select-Object -Last 12 | ForEach-Object { Write-Host "   $(Hide $_)" }
+          Snap '4 after wkappbot eye hotswap'
+          foreach ($p in $script:consoles) { try { $p.Kill($true) } catch { } }
+          exit 0
