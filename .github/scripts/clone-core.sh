@@ -9,6 +9,11 @@
 #            GIVEN the patch number: every dotnet publish of such a job MUST pass WKAppBotPatch.
 #   history  all commits and trees, no files but the version props: what core-patch.sh reads.
 set -euo pipefail
+# The script self-test workflows run every changed script with no inputs: syntax only there, nothing is cloned.
+# Keyed on the workflow name, so a build that lost its CORE_REPO secret still fails below.
+case "${GITHUB_WORKFLOW:-}" in
+  'Script Self-Test'*) if [ -z "${CORE_REPO:-}" ]; then bash -n "$0"; echo "self-test OK: syntax only (nothing cloned)"; exit 0; fi ;;
+esac
 : "${GH_TOKEN:?WKAPPBOT_CORE_PAT secret is not set}"
 : "${CORE_REPO:?CORE_REPO not set}"
 ref="${CORE_REF:-main}"
