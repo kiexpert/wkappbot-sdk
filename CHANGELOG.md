@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: in-app browser
+
+- A click or type that matches nothing, and JavaScript that throws, now answer `ok:false` with the reason instead of `ok:true`.
+
 ### Android AppBot: background jobs
 
 - A `setsid` or `nohup` job started as the last thing of an `exec` call is no longer killed by the end-of-call cleanup when it is still starting.
