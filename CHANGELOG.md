@@ -30,6 +30,21 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.171-sdk] - 2026-12-24
+
+### Fixed
+
+- The Windows shell that runs `bash` no longer changes text that is not UTF-8 when it reads, counts, matches or passes it on, and converts Unix-style paths for Windows programs as Git Bash does. Traps run on `kill` of the shell itself.
+- A failed tool call through the Eye's MCP server says why instead of answering with an empty error.
+- On Linux and macOS, `--help` and `-h` after `skill`, `file`, `suggest` or `eye` only print help; before, `skill install --help` ran the install there. Windows already printed help.
+
+### Known limits
+
+- Bytes that are not UTF-8 arrive already changed when another Git Bash starts the shell, and file names that are not UTF-8 are refused by name.
+- Where the Windows shell cannot behave as Git Bash does, it now stops with an error naming the feature, for example listing jobs that have finished.
+
+---
+
 ## [7.14.170-sdk] - 2026-12-24
 
 ### Fixed
