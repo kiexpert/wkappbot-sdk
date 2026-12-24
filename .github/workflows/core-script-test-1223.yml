@@ -1,0 +1,42 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-wksh']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  wksh:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new 2cc35b4c724188afd53eecfce4bd778ba8a829eb
+          add src-main a9932c4276dafb921568807abd7a6f38755137fd
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build wksh.exe as the release does, then the three shell test sets
+        shell: bash
+        run: |
+          set +e +o pipefail
+          dotnet publish src-new/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:PublishReadyToRun=true -o stage -v q --nologo > b.log 2>&1 || { grep -oE 'error [A-Z]+[0-9]+' b.log | sort -u | head; echo "BUILD failed"; exit 1; }
+          cp stage/wkappbot.exe stage/wksh.exe; W="$PWD/stage/wksh.exe"; echo "BUILD ok: $("$W" -c 'echo shell-answers')"
+          rc=0
+          shown() { grep -E '^ *(FAIL|RED|LOUD)|RESULT|PASS [0-9]|[0-9]+ (pass|passed|fail)|pass=|fail=' t.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/(tmp|c|d)/[^ ]*#PATH#g' | cut -c1-220 | head -40; tail -n 1 t.log | cut -c1-200; }
+          for loc in C.UTF-8 C; do
+            (cd src-new && WKSH="$W" LOC=$loc timeout 900 bash csharp/tests/wksh-bytes/run.sh) > t.log 2>&1; c=$?; shown; echo "TEST wksh-bytes LOC=$loc exit $c"; [ $c = 0 ] || rc=1
+          done
+          (cd src-new && WKSH="$W" timeout 900 bash csharp/tests/wksh-compat/run.sh) > t.log 2>&1; c=$?; shown; echo "TEST wksh-compat exit $c"; [ $c = 0 ] || rc=1
+          (cd src-new && timeout 900 node csharp/tests/wksh-kill/run.mjs "$(cygpath -w "$W")" "$(cygpath -w "$(command -v bash)")") > t.log 2>&1; c=$?; grep -E '^(FAIL|RESULT|-- )' t.log | cut -c1-220 | head -30; echo "TEST wksh-kill exit $c"; [ $c = 0 ] || rc=1
+          exit $rc
