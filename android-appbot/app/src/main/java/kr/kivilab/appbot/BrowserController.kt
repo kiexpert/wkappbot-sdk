@@ -8,6 +8,7 @@ import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
+import android.util.Log
 import android.view.View
 import android.webkit.ConsoleMessage
 import android.webkit.JsPromptResult
@@ -56,6 +57,7 @@ object BrowserController {
     internal val sdkGeneration: Int get() = _sdkGeneration.intValue
     /** Set by the full-screen browser while it shows slot 1. Main thread only. */
     internal var onSdkPageGone: (() -> Unit)? = null
+    private const val TAG = "AppBotBrowser"
     private const val PAGE_DIED = "the page process died; open the page again"
     val humanReason: String? get() = ownership.ownerReason
 
@@ -129,15 +131,19 @@ object BrowserController {
     }
 
     /**
-     * evaluateJavascript answers "null" for a script that threw, so the error is read from the page's console: an
-     * injected script has no source name there, which tells it apart from the page's own scripts. Dialogs stay
-     * suppressed, as they are on a WebView without this client.
+     * evaluateJavascript answers "null" for a script that threw, so the error is read from the page's console, where an
+     * injected script goes under no name or the page's own address. It counts only for a call that answered "null".
+     * Dialogs stay suppressed, as they are on a WebView without this client.
      */
     private fun watchErrors(w: WebView) {
         w.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && m.sourceId().isNullOrEmpty() &&
-                    m.message().startsWith("Uncaught")) thrown[w] = m.message().take(500)
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && m.message().startsWith("Uncaught")) {
+                    val from = m.sourceId().orEmpty()
+                    val ours = from.isEmpty() || from == w.url
+                    Log.i(TAG, "uncaught error, counted=$ours, source=${from.take(40)}")
+                    if (ours) thrown[w] = m.message().take(500)
+                }
                 return false
             }
             override fun onJsAlert(v: WebView, url: String, message: String, r: JsResult) = true.also { r.cancel() }
@@ -192,6 +198,7 @@ object BrowserController {
             val (v, o) = target(ctx, slot, dataOnly)
             val epoch = o.epoch
             page = v
+            if (!pending.waiting(v)) thrown.remove(v) // left from before this call
             pending.add(v, done)
             v.evaluateJavascript(js) { value ->
                 val error = thrown.remove(v)

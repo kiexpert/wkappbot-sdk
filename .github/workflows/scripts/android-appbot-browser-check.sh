@@ -54,4 +54,4 @@ says "a null result is still a success" "$(b_eval 'null')" '"ok":true'
 says "typing Korean arrives whole" "$(b_type '#i' '한글 입력 ✓' >/dev/null; b_eval 'document.getElementById("i").value')" '한글 입력 ✓'
 says "cdp click on nothing is refused" "$(cdp click '#nope' --tab 2 || true)" '"ok":false,.*no element matches'
 says "cdp eval reports a thrown error" "$(cdp eval "throw new Error('boom')" --tab 2 || true)" '"ok":false,.*boom'
-[ "$WRONG" = 0 ] || exit 1
+[ "$WRONG" = 0 ] || { adb logcat -d | grep -E 'AppBotBrowser|CONSOLE' | tail -20; exit 1; }

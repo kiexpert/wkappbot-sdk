@@ -10,6 +10,8 @@ internal class PageWaiters<K : Any> {
     private val waiting = mutableMapOf<K, MutableSet<CountDownLatch>>()
     val pages: Int get() = waiting.size
 
+    fun waiting(page: K): Boolean = page in waiting
+
     fun add(page: K, latch: CountDownLatch) {
         waiting.getOrPut(page) { mutableSetOf() }.add(latch)
     }
