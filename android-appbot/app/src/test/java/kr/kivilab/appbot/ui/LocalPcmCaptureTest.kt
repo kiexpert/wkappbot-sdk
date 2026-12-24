@@ -117,4 +117,39 @@ class LocalPcmCaptureTest {
         assertEquals(640_000, DictationRecordBuffer.open(1024) { it })
         assertNull(DictationRecordBuffer.open<Int>(1024) { null })
     }
+
+    @Test fun fallbackRevokesSameDeviceBeforeReopenAndCreatesNewRoute() {
+        var pending=false; var fail=false; var restarts=0; var accepted=0
+        val mic=object:LocalPcmCapture.Source {
+            override val needsRestart get()=pending
+            override fun activeDeviceId()=1
+            override fun read(buffer:ShortArray):Int {
+                if(fail){pending=true;fail=false;return 0}
+                buffer.fill(42);return buffer.size
+            }
+            override fun restartAfterDiscontinuity():Boolean {
+                assertEquals(DictationCaptureLifecycle.State.INTERRUPTED,lifecycle.state)
+                assertFalse(routes.single().isAuthorized())
+                pending=false;restarts++;return true
+            }
+            override fun frameAccepted(){accepted++}
+            override fun close(){}
+        }
+        LocalPcmCapture(lifecycle,owner,mic,{allowed}) { route,_,_ -> routes.add(route) }.use { pump ->
+            assertEquals(LocalPcmCapture.Tick.FRAME,pump.tick())
+            fail=true
+            assertEquals(LocalPcmCapture.Tick.WAIT,pump.tick())
+            assertFalse(routes.single().isAuthorized())
+            assertEquals(0,restarts)
+            assertEquals(LocalPcmCapture.Tick.WAIT,pump.tick())
+            assertEquals(1,restarts)
+            assertEquals(LocalPcmCapture.Tick.FRAME,pump.tick())
+            assertNotSame(routes[0],routes[1])
+            assertEquals(2,accepted)
+            // Route discontinuity is definite; discarded platform audio is only
+            // an estimate. Do not invent loss if the old buffer was empty.
+            assertEquals(if (pump.estimatedLostSamples > 0) DictationBacklogMonitor.Level.LOST
+                else DictationBacklogMonitor.Level.KEEPING_UP, pump.backlogLevel)
+        }
+    }
 }

@@ -108,6 +108,8 @@ internal fun PrivateDictationTimeline(
     // Do not place current/old acoustic evidence behind browsed history, external text
     // previews or an actual text row (which retains display priority).
     val visual = acousticEvidence.takeIf { (compact || followTranscript) && latest && preview == null && liveProgress != null }
+    val orientationEnabled = (compact || followTranscript) && latest && preview == null && workerLive != null
+    val orientation = rememberDictationOrientation(enabled = orientationEnabled)
     val visualColor = MaterialTheme.colorScheme.onSurfaceVariant
     var archiveUnavailable by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<PrivateDictationArchive.Entry?>(null) }
@@ -268,8 +270,11 @@ internal fun PrivateDictationTimeline(
         DictationLiveProgressRow(progress, memoStyle, visual)
     }
     if (compact) {
-        Column(modifier.dictationAcousticBackdrop(visual, visualColor).testTag("home_dictation_feed")) {
+        Column(modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
+            .dictationAcousticBackdrop(visual, visualColor).testTag("home_dictation_feed")) {
             header()
+            if (orientationEnabled) Text(stringResource(R.string.dictation_orientation_reference),
+                style = memoStyle, color = visualColor)
             liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
             liveProgress?.let { renderProgress(it) }
             noiseSummary?.let { renderNoiseSummary(it) }
@@ -326,7 +331,10 @@ internal fun PrivateDictationTimeline(
         // Paging must stay reachable while reading either end of a long page.
         Column(modifier) {
             pageControls()
-            Box(Modifier.weight(1f).fillMaxWidth().dictationAcousticBackdrop(visual, visualColor)) {
+            if (orientationEnabled) Text(stringResource(R.string.dictation_orientation_reference),
+                style = memoStyle, color = visualColor)
+            Box(Modifier.weight(1f).fillMaxWidth().dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
+                .dictationAcousticBackdrop(visual, visualColor)) {
                 LazyColumn(Modifier.fillMaxSize().testTag("local_dictation_timeline"),
                     state = state) {
                     item(key = "header") { header() }

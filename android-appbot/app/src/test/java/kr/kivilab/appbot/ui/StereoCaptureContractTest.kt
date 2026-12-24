@@ -1,0 +1,200 @@
+package kr.kivilab.appbot.ui
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class StereoCaptureContractTest {
+    private fun mic(id: Int, channel: Int, direct: Boolean = true) =
+        StereoCaptureContract.Mic(id, "fixture$id", listOf(StereoCaptureContract.Channel(channel, direct)))
+    private val expected = StereoCaptureContract.DirectRoute(11, 12, 13, "fixture12", "fixture13")
+    private fun verify(mics: List<StereoCaptureContract.Mic>, channels: Int = 2,
+        pcm: Boolean = true, rate: Int = 16000, silent: Boolean = false) =
+        StereoCaptureContract.verify(rate, pcm, channels, 11, silent, mics)
+
+    @Test fun distinctDirectMappingsRequireExactFormatAndRoute() {
+        val good = listOf(mic(13, 1), mic(12, 0))
+        assertEquals(expected, verify(good))
+        assertNull(verify(listOf(mic(12,0),mic(12,1))))
+        assertNull(verify(listOf(mic(12,0),mic(13,0))))
+        assertNull(verify(listOf(mic(12,0),mic(13,1,false))))
+        assertNull(verify(listOf(mic(12,0),mic(13,2))))
+        assertNull(verify(listOf(mic(12,0),mic(13,1).copy(description="fixture12"))))
+        assertNull(verify(listOf(mic(12,0).copy(mapping=emptyList()),mic(13,1))))
+        assertNull(verify(listOf(mic(12,0).copy(mapping=listOf(
+            StereoCaptureContract.Channel(0,true), StereoCaptureContract.Channel(1,true))),mic(13,1))))
+        assertNull(verify(good,channels=1))
+        assertNull(verify(good,pcm=false))
+        assertNull(verify(good,rate=48000))
+        assertNull(verify(good,silent=true))
+        assertNull(StereoCaptureContract.verify(16000,true,2,null,false,good))
+    }
+
+    @Test fun deviceStereo48kCanResampleButClientFormatAndMapStayStrict() {
+        val client = StereoCaptureContract.Format(16000, true, 2)
+        val hardware = StereoCaptureContract.Format(48000, true, 2)
+        assertTrue(StereoCaptureContract.validFormats(client, client, client))
+        assertTrue(StereoCaptureContract.validFormats(client, client, hardware))
+        assertFalse(StereoCaptureContract.validFormats(hardware, client, hardware))
+        assertFalse(StereoCaptureContract.validFormats(client, hardware, hardware))
+        assertFalse(StereoCaptureContract.validFormats(client, client.copy(pcm16=false), hardware))
+        assertFalse(StereoCaptureContract.validFormats(client, client, hardware.copy(channels=1)))
+        assertFalse(StereoCaptureContract.validFormats(client, client, hardware.copy(pcm16=false)))
+        assertFalse(StereoCaptureContract.validFormats(client, client, hardware.copy(rate=44100)))
+        val good = listOf(mic(12,0),mic(13,1))
+        assertEquals(expected.copy(deviceRate=48000),
+            StereoCaptureContract.verify(16000,true,2,11,false,good,48000))
+        assertNull(StereoCaptureContract.verify(16000,true,2,11,false,good,44100))
+        assertNull(StereoCaptureContract.verify(16000,true,2,11,false,listOf(mic(12,0),mic(13,0)),48000))
+        val out=ShortArray(320){9}; var checks=0
+        assertNull(StereoCaptureContract.Reader().read(out,expected,
+            {if(checks++==0)expected else expected.copy(deviceRate=48000)},{true}) { a,_ -> a[0]=9;2 })
+        assertTrue(out.all{it==0.toShort()})
+    }
+
+    @Test fun startupWaitsOnlyForMissingMetadataAndUsesSameRecorder() {
+        val unavailable=StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
+        val calls=mutableListOf<String>()
+        var probes=0
+        val selected=StereoCaptureContract.open(true,{calls+="stereo";"recorder"},
+            { recorder ->
+                check(recorder=="recorder")
+                val outcome=StereoCaptureContract.awaitStartup({true},{
+                    calls+="probe:$recorder"; if(++probes < 3) unavailable else StereoCaptureContract.Probe.Ready(expected)
+                },{calls+="pause"})
+                (outcome as? StereoCaptureContract.Probe.Ready)?.route
+            },{calls+="close:$it"},{calls+="mono";"mono"})
+        assertEquals("recorder" to expected, selected)
+        assertEquals(listOf("stereo","probe:recorder","pause","probe:recorder","pause","probe:recorder"),calls)
+    }
+
+    @Test fun startupUnavailableMaxFiveThenCloseBeforeMonoAndInvalidNeverWaits() {
+        val calls=mutableListOf<String>()
+        val unavailable=StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
+        val selected=StereoCaptureContract.open(true,{calls+="stereo";"s"},
+            { StereoCaptureContract.awaitStartup({true},{calls+="probe";unavailable},{calls+="pause"})
+                .let{(it as? StereoCaptureContract.Probe.Ready)?.route} },
+            {calls+="close:$it"},{calls+="mono";"m"})
+        assertEquals("m" to null,selected)
+        assertEquals(5,calls.count{it=="probe"});assertEquals(4,calls.count{it=="pause"})
+        assertEquals(listOf("close:s","mono"),calls.takeLast(2))
+        for(reason in listOf(StereoCaptureContract.Failure.FORMAT,StereoCaptureContract.Failure.MAPPING,
+            StereoCaptureContract.Failure.SILENCED)) {
+            val rejected=StereoCaptureContract.Probe.Rejected(reason)
+            assertEquals(rejected,StereoCaptureContract.awaitStartup({true},{rejected},{error("must not wait")}))
+        }
+    }
+
+    @Test fun revokeDuringWaitClosesRecorderWithoutMonoOrFurtherProbe() {
+        val calls=mutableListOf<String>();var allowed=true
+        val denied=StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
+        assertNull(StereoCaptureContract.open(true,{calls+="stereo";"s"},
+            { val result=StereoCaptureContract.awaitStartup({allowed},{calls+="probe";denied},{calls+="pause";allowed=false})
+                assertEquals(StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.REVOKED),result)
+                null },
+            {calls+="close:$it"},{calls+="mono";"m"},{allowed}))
+        assertEquals(listOf("stereo","probe","pause","close:s"),calls)
+    }
+
+    @Test fun interruptedStartupClosesRecorderAndNeverStartsMono() {
+        val calls=mutableListOf<String>()
+        try {
+            StereoCaptureContract.open(true,{calls+="stereo";"s"},
+                { StereoCaptureContract.awaitStartup({true},{StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)},
+                    {throw InterruptedException("fixture")}); null },
+                {calls+="close:$it"},{calls+="mono";"m"})
+            fail("Interrupted startup must propagate")
+        } catch (_: InterruptedException) {}
+        assertEquals(listOf("stereo","close:s"),calls)
+    }
+
+    @Test fun noTrialNeverOpensStereoAndFallbackClosesBeforeMono() {
+        val calls = mutableListOf<String>()
+        fun choose(trial:Boolean, route:StereoCaptureContract.DirectRoute?) =
+            StereoCaptureContract.open(trial,{calls += "stereo";"s"},
+                {calls += "verify";route},{calls += "close:$it"},{calls += "mono";"m"})
+        assertEquals("m" to null, choose(false,expected))
+        assertEquals(listOf("mono"),calls)
+        calls.clear()
+        assertEquals("m" to null,choose(true,null))
+        assertEquals(listOf("stereo","verify","close:s","mono"),calls)
+        calls.clear()
+        assertEquals("s" to expected,choose(true,expected))
+        assertEquals(listOf("stereo","verify"),calls)
+    }
+
+    @Test fun exactChannelZeroAndScratchWipeIncludingExtremeAntiphase() {
+        val output=ShortArray(320)
+        var borrowed:ShortArray?=null
+        val reader=StereoCaptureContract.Reader()
+        val n=reader.read(output,expected,{expected},{true}) { pcm,limit ->
+            assertEquals(640,limit); borrowed=pcm
+            pcm[0]=123;pcm[1]=-123;pcm[2]=-32768;pcm[3]=32767;4
+        }
+        assertEquals(2,n)
+        assertEquals(123,output[0].toInt())
+        assertEquals(-32768,output[1].toInt())
+        assertTrue(borrowed!!.all { it==0.toShort() })
+    }
+
+    @Test fun routeChangeOddCountRevokeAndReadFailureNeverAdmitPcm() {
+        val output=ShortArray(320){9}; val reader=StereoCaptureContract.Reader()
+        var checks=0
+        assertNull(reader.read(output,expected,{if(checks++==0)expected else expected.copy(channel1=14)},{true}) { pcm,_ ->
+            pcm[0]=123;pcm[1]=234;2
+        })
+        assertTrue(output.all { it==0.toShort() })
+        assertNull(reader.read(output,expected,{expected},{true}) { pcm,_ -> pcm[0]=123;3 })
+        var allowed=true
+        assertNull(reader.read(output,expected,{expected},{allowed}) { _,_ -> allowed=false;2 })
+        assertNull(reader.read(output,expected,{expected},{true}) { _,_ -> -1 })
+        assertTrue(output.all { it==0.toShort() })
+        assertEquals(0,reader.read(output,expected,{expected},{true}) { _,_ -> 0 })
+    }
+
+    @Test fun oneShotChoiceOnlyChangesPendingState() {
+        val trial=DictationStereoTrial()
+        assertFalse(trial.take())
+        trial.setPending(true); assertTrue(trial.pending())
+        trial.setPending(false); assertFalse(trial.take())
+        trial.setPending(true); assertTrue(trial.take()); assertFalse(trial.take())
+    }
+
+    @Test fun stereoBuffersPreserveFullFrameDurationAndMonoSizes() {
+        assertEquals(listOf(640000,1280),DictationRecordBuffer.sizes(1024))
+        assertEquals(listOf(1280000,2560),DictationRecordBuffer.sizes(1024,2))
+    }
+
+    @Test fun retirementWithoutMeasuredLossDoesNotInventLostAudio() {
+        var time = 0L
+        val monitor = DictationBacklogMonitor(320000) { time }
+        monitor.sourceRetired()
+        assertEquals(DictationBacklogMonitor.Level.KEEPING_UP, monitor.level)
+        assertEquals(0L, monitor.estimatedLostSamples)
+        monitor.onRead(320)
+        // First captured frame exactly accounts for the estimated elapsed audio.
+        monitor.sourceRetired()
+        assertEquals(DictationBacklogMonitor.Level.KEEPING_UP, monitor.level)
+        assertEquals(0L, monitor.estimatedLostSamples)
+        time += 2_000_000_000L
+        assertEquals(DictationBacklogMonitor.Level.KEEPING_UP, monitor.onRead(320))
+        assertEquals(0L, monitor.estimatedLostSamples)
+    }
+
+    @Test fun capacityResetCountsOldEpochOnlyOnceAndKeepsHistoricalLoss() {
+        var time=0L
+        val monitor=DictationBacklogMonitor(320000){time}
+        monitor.onRead(320)
+        time+=25_000_000_000L
+        monitor.onRead(320)
+        val lost=monitor.estimatedLostSamples
+        assertTrue(lost>0)
+        monitor.sourceRetired()
+        val retired=monitor.estimatedLostSamples
+        assertTrue(retired>lost)
+        monitor.updateCapacity(16000)
+        time+=2_000_000_000L
+        assertEquals(DictationBacklogMonitor.Level.LOST,monitor.onRead(320))
+        assertEquals(DictationBacklogMonitor.Level.KEEPING_UP,monitor.currentPressureLevel)
+        assertEquals(retired,monitor.estimatedLostSamples)
+    }
+}

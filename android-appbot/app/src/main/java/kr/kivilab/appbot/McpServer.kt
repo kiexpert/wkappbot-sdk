@@ -26,6 +26,7 @@ import kr.kivilab.appbot.ui.DictationAutoStartup
 import kr.kivilab.appbot.ui.DictationCanaryModels
 import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.DictationStatus
+import kr.kivilab.appbot.ui.DictationStereoTrial
 import kr.kivilab.appbot.ui.DictationStatusTimeline
 import kr.kivilab.appbot.ui.OwnerOfflineDictation
 import java.util.concurrent.Executors
@@ -204,6 +205,19 @@ class McpServer : Service() {
     @Volatile private var dictationNoticeVisible = false
     @Volatile private var dictationStopNoticeId: String? = null
     internal val dictationCanaryPhase get() = dictationGate.phase
+    @Volatile private var dictationDisplayEpoch = 0L
+
+    // Local UI revision only, neither a capture token nor a transport identifier.
+    // Recheck existing authorization around this read; no additional authority.
+    internal fun dictationActiveDisplayEpoch(): Long? {
+        val token = dictationToken ?: return null
+        val worker = dictationWorker ?: return null
+        return dictationGate.captureRead(token, { dictationNoticeVisible },
+            { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            { instance === this && dictationToken === token && dictationWorker === worker &&
+                dictationGate.phase == DictationForegroundGate.Phase.ACTIVE },
+            { dictationDisplayEpoch })
+    }
 
     /** Visible owner UI reads only the current audio-backed tentative preview and capture phase. */
     internal fun dictationLiveSnapshot(): kr.kivilab.appbot.ui.DictationLiveRows.Snapshot? {
@@ -211,6 +225,15 @@ class McpServer : Service() {
         if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
             checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
         return dictationWorker?.liveSnapshot()
+    }
+
+    internal fun dictationStereoMode(): DictationStereoTrial.Mode? {
+        val token = dictationToken ?: return null
+        val worker = dictationWorker ?: return null
+        return dictationGate.captureRead(token, { dictationNoticeVisible },
+            { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            { instance === this && dictationToken === token && dictationWorker === worker },
+            { worker.currentStereoMode() })
     }
 
     private fun dictationQueueSnapshot(): kr.kivilab.appbot.ui.DictationQueueSnapshot? {
@@ -232,6 +255,7 @@ class McpServer : Service() {
         val permitted = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         val token = dictationGate.start(visible = true, permission = permitted) { setDictationMicType(true) }
             ?: return false
+        dictationDisplayEpoch++
         dictationToken = token
         dictationNoticeVisible = true
         val executor = Executors.newSingleThreadExecutor { Thread(it, "appbot-offline-dictation") }
@@ -239,6 +263,7 @@ class McpServer : Service() {
             context = this, ownerRequested = true, visibleAtRequest = true,
             microphoneFgsCurrent = { instance === this && dictationNoticeVisible && dictationGate.authorized(token) },
             model = DictationCanaryModels.asr, vadModel = DictationCanaryModels.vad, worker = executor,
+            stereoTrial = DictationStereoTrial.current.take(),
             onListening = { notifyHandler.post { dictationGate.ready(token) } },
             afterClose = {
                 executor.shutdown()

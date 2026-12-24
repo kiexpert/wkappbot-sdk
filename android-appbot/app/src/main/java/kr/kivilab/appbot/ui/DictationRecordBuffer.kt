@@ -9,11 +9,12 @@ internal object DictationRecordBuffer {
     const val BACKLOG_BYTES = 20 * 16_000 * 2
     private const val MINIMUM_BYTES = 1280
 
-    fun sizes(platformMinimum: Int): List<Int> {
-        val small = maxOf(platformMinimum, MINIMUM_BYTES)
-        return listOf(maxOf(platformMinimum, BACKLOG_BYTES), small).distinct()
+    fun sizes(platformMinimum: Int, channels: Int = 1): List<Int> {
+        require(channels in 1..2)
+        val small = maxOf(platformMinimum, MINIMUM_BYTES * channels)
+        return listOf(maxOf(platformMinimum, BACKLOG_BYTES * channels), small).distinct()
     }
 
-    fun <T : Any> open(platformMinimum: Int, build: (Int) -> T?): T? =
-        sizes(platformMinimum).firstNotNullOfOrNull(build)
+    fun <T : Any> open(platformMinimum: Int, channels: Int = 1, build: (Int) -> T?): T? =
+        sizes(platformMinimum, channels).firstNotNullOfOrNull(build)
 }
