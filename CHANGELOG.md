@@ -22,20 +22,23 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
-## [7.14.153-sdk] - 2026-12-24
+## [7.14.N-sdk] - 2026-12-24
 
 ### Fixed
 
-- After an install or update the running Eye is replaced by the installed one, together with its helper processes; a command that is still running finishes.
+- An update now really ends on the new Eye. Commands that are still running finish first.
+- Consoles and chats stay open across the update.
 
 ### Changed
 
-- The Eye goes beside a window only when a command comes from it. Clicking or focusing another window moves nothing; when the window cannot be seen, the Eye goes to the top right.
-- While the Eye lies over another window it is faint and lets clicks through.
+- The Eye goes to the top right corner when its window is gone, follows a window that moves, and is half transparent while it lies over another window.
+- `wkappbot eye stop` stops the Eye.
 
-### Known issue
+### Known issues
 
-- After an update, two idle helper processes from before it can stay running.
+- Two waiting helper processes can stay after an update.
+- A command or MCP session that is running during this one update from an older release can be interrupted.
+- One Eye exit seen on an earlier test build is unexplained. The Eye now writes the reason to `%TEMP%\wkappbot-eye-exit.log`.
 
 ---
 
