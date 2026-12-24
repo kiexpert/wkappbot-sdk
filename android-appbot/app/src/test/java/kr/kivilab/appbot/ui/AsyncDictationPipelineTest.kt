@@ -100,6 +100,56 @@ class AsyncDictationPipelineTest {
         check(f.writes.zipWithNext().all { (a,b) -> a <= b })
         check(!f.loss.get())
     }
+    @Test fun captureAcousticPreviewAdvancesWhileDecoderBlockedWithoutTextSideEffects() = Fixture(capacity = 12).use { f ->
+        val entered = CountDownLatch(1); val release = CountDownLatch(1)
+        val failure = AtomicReference<Throwable?>()
+        f.add(1400); f.awaitBuffered()
+        val helper = thread {
+            try {
+                await(entered)
+                repeat(4) { f.add(1400) }
+                until { f.graph.captureLiveProgress()?.shorthand == "▃" }
+                check(f.graph.captureLiveProgress()?.stage == DictationLiveProgress.Stage.UNCLASSIFIED)
+                check(f.graph.currentPreview() == null)
+                repeat(5) { f.add(0) }
+                until { f.source.reads.get() == 10 }
+                until { f.graph.captureLiveProgress() == null }
+            } catch (t: Throwable) { failure.set(t) } finally { release.countDown() }
+        }
+        f.runDecode = { entered.countDown(); await(release) }
+        check(f.graph.advance() == OfflineDictationPipeline.Outcome.ARCHIVED)
+        helper.join(); failure.get()?.let { throw it }
+        f.runDecode = {}
+        repeat(9) { f.awaitBuffered(); check(f.graph.advance() == OfflineDictationPipeline.Outcome.ARCHIVED) }
+        check(f.rows == List(5) { "text-1400" } + List(5) { "text-0" })
+        check(f.graph.queueSnapshot()?.droppedSamples == 0L)
+        f.graph.requestStop()
+        check(f.graph.captureLiveProgress() == null)
+    }
+
+    @Test fun captureAcousticPreviewNeverCrossesRouteOrStop() = Fixture(capacity = 12).use { f ->
+        repeat(5) { f.add(1400) }
+        until { f.graph.captureLiveProgress()?.shorthand == "▃" }
+        f.source.device.set(null)
+        until { f.lifecycle.state == DictationCaptureLifecycle.State.INTERRUPTED }
+        check(f.graph.captureLiveProgress() == null)
+        f.source.device.set(2)
+        repeat(5) { f.add(80) }
+        until { f.graph.captureLiveProgress()?.shorthand == "▁" }
+        check(f.graph.currentPreview() == null && f.rows.isEmpty())
+        f.graph.requestStop()
+        check(f.graph.captureLiveProgress() == null)
+    }
+
+    @Test fun captureAcousticPreviewClearsOnFifoLoss() = Fixture(capacity = 5).use { f ->
+        repeat(5) { f.add(1400) }
+        until { f.graph.captureLiveProgress()?.shorthand == "▃" }
+        f.add(1400)
+        until { (f.graph.queueSnapshot()?.droppedFrames ?: 0) > 0 }
+        until { f.graph.captureLiveProgress() == null }
+        check(f.graph.currentPreview() == null && f.rows.isEmpty())
+    }
+
     @Test fun overflowIsReportedAndResetBeforeNextAdmittedFrame() = Fixture(capacity = 2).use { f ->
         listOf(1,2,3,4).forEach(f::add)
         until { f.source.reads.get() == 4 && f.loss.get() }

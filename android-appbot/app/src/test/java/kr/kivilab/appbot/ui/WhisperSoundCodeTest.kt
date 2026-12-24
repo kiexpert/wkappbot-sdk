@@ -54,6 +54,32 @@ class WhisperSoundCodeTest {
         assertEquals(d(a),WhisperSoundCode.describe(appended,a.size))
         assertNull(WhisperSoundCode.describe(ShortArray(288001),288001))
     }
+    @Test fun hintOnlyMatchesDescriptorWithoutChangingBorrowedPcm() {
+        val rng=Random(111)
+        for (n in listOf(512, 673, 4000, 16000, 288000)) {
+            val cases=listOf(ShortArray(n), tone(125.0,200.0,n), tone(7750.0,1000.0,n),
+                vowelLike(n), ShortArray(n){rng.nextInt(-3000,3001).toShort()},
+                ShortArray(n){if(it in n/3 until minOf(n/3+500,n)) rng.nextInt(-2200,2201).toShort() else 0})
+            for(a in cases) {
+                val original=a.copyOf()
+                assertEquals(WhisperSoundCode.describe(a,n)?.hint,WhisperSoundCode.hint(a,n))
+                assertArrayEquals(original,a)
+            }
+        }
+        val a=vowelLike(512)
+        assertEquals(WhisperSoundCode.hint(a,512),WhisperSoundCode.hint(a+ShortArray(1024){32767},512))
+        for(n in listOf(-1,0,511,513,Int.MAX_VALUE)) assertNull(WhisperSoundCode.hint(a,n))
+        assertNull(WhisperSoundCode.hint(ShortArray(288001),288001))
+    }
+    @Test fun hintOnlyCancellationMatchesBorrowedDescriptor() {
+        val a=vowelLike(288000)
+        for (limit in listOf(1,10,1802,3000,3596)) {
+            var full=0; var fast=0
+            assertEquals(WhisperSoundCode.describe(a,a.size){++full<limit}?.hint,
+                WhisperSoundCode.hint(a,a.size){++fast<limit})
+            assertEquals(full,fast)
+        }
+    }
     @Test fun boundedAndCancelable() {
         val a=vowelLike(288000); val start=System.nanoTime(); val max=invariant(a)
         assertEquals(1797,max.frames); assertEquals(48,max.interior.size)

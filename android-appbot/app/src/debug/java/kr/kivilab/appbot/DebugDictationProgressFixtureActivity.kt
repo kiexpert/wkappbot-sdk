@@ -6,6 +6,7 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +21,8 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import kr.kivilab.appbot.ui.DictationAcousticEvidence
+import kr.kivilab.appbot.ui.dictationAcousticBackdrop
 import kr.kivilab.appbot.ui.DictationLiveProgress
 import kr.kivilab.appbot.ui.DictationLiveProgressRow
 
@@ -33,10 +36,16 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 var progress by remember { mutableStateOf<DictationLiveProgress?>(DictationLiveProgress.unclassified("▁")) }
+                var showVisual by remember { mutableStateOf(false) }
+                val visual = if (showVisual) DictationAcousticEvidence.project(progress) else null
                 Column(Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }) {
-                    progress?.let { DictationLiveProgressRow(it, MaterialTheme.typography.bodyMedium) }
+                    Box(Modifier.fillMaxWidth().dictationAcousticBackdrop(visual, MaterialTheme.colorScheme.onSurfaceVariant)) {
+                        progress?.let { DictationLiveProgressRow(it, MaterialTheme.typography.bodyMedium, visual) }
+                    }
                     TextButton(onClick = { progress = DictationLiveProgress.collecting(5, "▃") },
                         modifier = Modifier.testTag("fixture_confirm_vad")) { Text("fixture VAD transition") }
+                    TextButton(onClick = { showVisual = true; progress = DictationLiveProgress.unclassified("▁") },
+                        modifier = Modifier.testTag("fixture_show_mono_evidence")) { Text("fixture show mono evidence") }
                     TextButton(onClick = { progress = null }, modifier = Modifier.testTag("fixture_clear_progress")) {
                         Text("fixture clear progress")
                     }
