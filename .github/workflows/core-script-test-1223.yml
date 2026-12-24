@@ -13,7 +13,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'answer-first/kill', sha: 'db833213cf4c5024fd3b2bc77800ab88bafce78f' }
+          - { test: 'answer-first', sha: '075d9a55a2e3d86593069ec033f9d8b0db8b94d5' }
+          - { test: 'answer-first/kill', sha: '075d9a55a2e3d86593069ec033f9d8b0db8b94d5' }
+          - { test: 'eye-pipe-slow', sha: '075d9a55a2e3d86593069ec033f9d8b0db8b94d5' }
+          - { test: 'pipe-rules', sha: '075d9a55a2e3d86593069ec033f9d8b0db8b94d5' }
+          - { test: 'spare-guard', sha: '075d9a55a2e3d86593069ec033f9d8b0db8b94d5' }
+          - { test: 'wksh-win', sha: '075d9a55a2e3d86593069ec033f9d8b0db8b94d5' }
+          - { test: 'dead-card', sha: '075d9a55a2e3d86593069ec033f9d8b0db8b94d5' }
+          - { test: 'eye-pipe-slow', sha: '5adcb581dfbb410fcabbafa5700b1c14a75a9224' }
+          - { test: 'pipe-rules', sha: '5adcb581dfbb410fcabbafa5700b1c14a75a9224' }
+          - { test: 'wksh-win', sha: '5adcb581dfbb410fcabbafa5700b1c14a75a9224' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -39,7 +48,7 @@ jobs:
         env:
           T: ${{ matrix.test }}
         run: |
-          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" }) *> t.log
+          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" }) *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
           $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
