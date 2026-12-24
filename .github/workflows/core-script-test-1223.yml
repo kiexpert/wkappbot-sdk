@@ -13,14 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-kill-road', sha: '597e2649c8' }
-          - { test: 'wksh-win', sha: '597e2649c8' }
-          - { test: 'wksh-proc', sha: '597e2649c8' }
-          - { test: 'kill-protect', sha: '597e2649c8' }
-          - { test: 'eye-pipe-slow', sha: 'd59d821eb0' }
-          - { test: 'pipe-rules', sha: 'd59d821eb0' }
-          - { test: 'wksh-win', sha: 'd59d821eb0' }
-          - { test: 'eye-scan', sha: 'd59d821eb0' }
+          - { test: 'wksh-kill-road', sha: '597e2649c8f24f77809315e1cdd80d7158d64776' }
+          - { test: 'wksh-win', sha: '597e2649c8f24f77809315e1cdd80d7158d64776' }
+          - { test: 'wksh-proc', sha: '597e2649c8f24f77809315e1cdd80d7158d64776' }
+          - { test: 'kill-protect', sha: '597e2649c8f24f77809315e1cdd80d7158d64776' }
+          - { test: 'eye-pipe-slow', sha: 'd59d821eb0d5d87697f3298d1899de30e163b3ff' }
+          - { test: 'pipe-rules', sha: 'd59d821eb0d5d87697f3298d1899de30e163b3ff' }
+          - { test: 'wksh-win', sha: 'd59d821eb0d5d87697f3298d1899de30e163b3ff' }
+          - { test: 'eye-scan', sha: 'd59d821eb0d5d87697f3298d1899de30e163b3ff' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
