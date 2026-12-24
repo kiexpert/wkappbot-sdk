@@ -160,7 +160,10 @@ class StereoCaptureContractTest {
         fun inspect(config:()->Unit?={Unit}, routed:()->Int?={11},
             muted:(Unit)->Boolean={false}, record:()->StereoCaptureContract.Format={good},
             microphones:()->List<StereoCaptureContract.Mic> = {goodMics}) =
-            StereoCaptureContract.inspectMetadata(config,routed,muted,record,{good},{good},microphones)
+            StereoCaptureContract.inspectMetadata(config,{
+                routed()?.let { StereoCaptureContract.DeviceProbe.Ready(it) }
+                    ?: StereoCaptureContract.DeviceProbe.Rejected(StereoCaptureContract.Failure.ROUTED_DEVICE_NULL)
+            },muted,record,{good},{good},microphones)
         fun fail(reason:StereoCaptureContract.Failure)=StereoCaptureContract.Probe.Rejected(reason)
         assertEquals(fail(StereoCaptureContract.Failure.CONFIGURATION_NULL),
             inspect(config={null},routed={error("must not access next getter")}))
@@ -178,6 +181,92 @@ class StereoCaptureContractTest {
         assertEquals(fail(StereoCaptureContract.Failure.MAPPING),
             inspect(microphones={listOf(mic(12,0),mic(13,0))}))
         assertEquals(StereoCaptureContract.Probe.Ready(expected),inspect())
+    }
+
+    private data class Recording(val session: Int = 7, val patch: Int = 3, val muted: Boolean = false)
+    private val config=Recording()
+    private val input=StereoCaptureContract.InputDevice(11,true)
+    private fun deviceProbe(config:Recording=this.config, session:()->Int={7}, active:()->Boolean={true},
+        routed:()->StereoCaptureContract.InputDevice?={null},
+        configured:(Recording)->StereoCaptureContract.InputDevice?={input},
+        current:()->Recording?={config.copy()}):StereoCaptureContract.DeviceProbe =
+        StereoCaptureContract.corroborateDevice(config,session,active,{it.session},{it.muted},routed,configured,current)
+    private fun routeFailure(reason:StereoCaptureContract.Failure)=StereoCaptureContract.DeviceProbe.Rejected(reason)
+
+    @Test fun currentSameRecorderPatchIsValidOnlyAsAlternativeToAbsentPrimary() {
+        assertEquals(StereoCaptureContract.DeviceProbe.Ready(11),
+            deviceProbe(routed={input},configured={error("no patch query on primary")},current={error("no extra config query")}))
+        assertEquals(StereoCaptureContract.DeviceProbe.Ready(11),deviceProbe())
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTED_DEVICE_NULL),deviceProbe(configured={null}))
+        var queries=0
+        assertEquals(StereoCaptureContract.DeviceProbe.Ready(11),deviceProbe(routed={if(queries++==0)null else input}))
+        assertEquals(2,queries)
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_DEVICE_INVALID),
+            deviceProbe(configured={input.copy(isInput=false)}))
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_DEVICE_INVALID),
+            deviceProbe(configured={input.copy(id=0)}))
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_DEVICE_INVALID),
+            deviceProbe(routed={input.copy(isInput=false)},configured={error("invalid primary is not absence")}))
+    }
+
+    @Test fun absentStaleMismatchedMutedAndConflictingRouteCannotPass() {
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_SESSION_MISMATCH),
+            deviceProbe(config=config.copy(session=8),configured={error("no patch for other session")}))
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_SESSION_MISMATCH),
+            deviceProbe(session={0}))
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_CONFIGURATION_CHANGED),
+            deviceProbe(active={false},configured={error("not recording")}))
+        assertEquals(routeFailure(StereoCaptureContract.Failure.SILENCED),
+            deviceProbe(config=config.copy(muted=true),configured={error("silenced input")}))
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_CONFIGURATION_CHANGED),
+            deviceProbe(current={null}))
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_CONFIGURATION_CHANGED),
+            deviceProbe(current={config.copy(patch=4)}))
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_SESSION_MISMATCH),
+            deviceProbe(current={config.copy(session=8)}))
+        assertEquals(routeFailure(StereoCaptureContract.Failure.SILENCED),
+            deviceProbe(current={config.copy(muted=true)}))
+        var reads=0
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_SESSION_MISMATCH),
+            deviceProbe(session={if(reads++==0)7 else 8}))
+        reads=0
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_CONFIGURATION_CHANGED),
+            deviceProbe(active={reads++==0}))
+        reads=0
+        assertEquals(routeFailure(StereoCaptureContract.Failure.ROUTE_DEVICE_CONFLICT),
+            deviceProbe(routed={if(reads++==0)null else input.copy(id=12)}))
+    }
+
+    @Test fun routeAlternateStillRequiresStrictDirectMappingsBeforeAndAfterRead() {
+        val format=StereoCaptureContract.Format(16000,true,2)
+        fun verify(current:()->Recording?, mics:List<StereoCaptureContract.Mic>):
+            StereoCaptureContract.Probe = StereoCaptureContract.inspectMetadata(
+                {config},{deviceProbe(current=current)},{false},{format},{format},{format},{mics})
+        val goodMics=listOf(mic(12,0),mic(13,1))
+        assertEquals(StereoCaptureContract.Probe.Ready(expected),verify({config},goodMics))
+        assertEquals(StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.MAPPING),
+            verify({config},listOf(mic(12,0),mic(13,0))))
+        assertEquals(StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.MAPPING),
+            verify({config},listOf(StereoCaptureContract.Mic(12,"fixture12",listOf(
+                StereoCaptureContract.Channel(0,true),StereoCaptureContract.Channel(1,true))))))
+        val output=ShortArray(320){9};var checks=0
+        fun route()=(verify({if(checks++==0)config else config.copy(patch=4)},goodMics) as? StereoCaptureContract.Probe.Ready)?.route
+        assertNull(StereoCaptureContract.Reader().read(output,expected,::route,{true}) { a, _ -> a[0]=123;2 })
+        assertTrue(output.all{it==0.toShort()})
+    }
+
+    @Test fun contradictoryRouteFailuresAreFixedAndNotRetried() {
+        val pairs=mapOf(
+            StereoCaptureContract.Failure.ROUTE_SESSION_MISMATCH to DictationStereoTrial.Mode.FALLBACK_ROUTE_SESSION_MISMATCH,
+            StereoCaptureContract.Failure.ROUTE_CONFIGURATION_CHANGED to DictationStereoTrial.Mode.FALLBACK_ROUTE_CONFIGURATION_CHANGED,
+            StereoCaptureContract.Failure.ROUTE_DEVICE_INVALID to DictationStereoTrial.Mode.FALLBACK_ROUTE_DEVICE_INVALID,
+            StereoCaptureContract.Failure.ROUTE_DEVICE_CONFLICT to DictationStereoTrial.Mode.FALLBACK_ROUTE_DEVICE_CONFLICT)
+        for((failure,mode) in pairs) {
+            assertFalse(failure.startupUnavailable)
+            assertEquals(mode,DictationStereoTrial.fallbackFor(failure))
+            val rejected=StereoCaptureContract.Probe.Rejected(failure)
+            assertEquals(rejected,StereoCaptureContract.awaitStartup({true},{rejected},{error("no speculative retry")}))
+        }
     }
 
     @Test fun startupPreservesFiveProbeBudgetAndLastUnavailableReason() {
