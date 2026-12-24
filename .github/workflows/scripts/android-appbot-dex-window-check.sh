@@ -232,9 +232,24 @@ echo "captured screenshots/dex-window.png"
 focus_line() {
   adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep 'mCurrentFocus' | grep "$NS.MainActivity" || true
 }
-FOCUS_BEFORE="$(focus_line)"
-echo "focus line mentioning MainActivity, before tunnel/update: $FOCUS_BEFORE"
-[ -n "$FOCUS_BEFORE" ] || { echo "FAIL: MainActivity isn't the focused window right after launch -- cannot prove anything stays unchanged"; exit 1; }
+# The window can be up before it has the input focus: wait for that fact, up to 30 s, instead of looking once. If it never
+# comes, say which window holds the focus instead (run 51623087409 failed here and recorded nothing about that).
+FOCUS_BEFORE=""
+for i in $(seq 1 30); do
+  FOCUS_BEFORE="$(focus_line)"
+  [ -n "$FOCUS_BEFORE" ] && break
+  sleep 1
+done
+echo "focus line mentioning MainActivity, before tunnel/update (after ${i} look(s)): $FOCUS_BEFORE"
+if [ -z "$FOCUS_BEFORE" ]; then
+  echo "--- what has the focus instead ---"
+  adb shell dumpsys window 2>/dev/null | tr -d '\r' | grep -E 'mCurrentFocus|mFocusedApp|mFocusedWindow|mTopFocusedDisplayId|Display: mDisplayId' || true
+  adb shell dumpsys activity activities 2>/dev/null | tr -d '\r' | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity:' || true
+  adb logcat -d -t 2000 2>/dev/null | tr -d '\r' | grep -E 'ANR in|FATAL EXCEPTION|Displayed |am_anr' | tail -20 || true
+  echo "--- end ---"
+  echo "FAIL: MainActivity isn't the focused window 30 s after launch -- cannot prove anything stays unchanged"
+  exit 1
+fi
 
 # McpServer isn't exported, so drive the tunnel switch the way a user does; tunnel start and the
 # daily update check are exactly the two background triggers the owner's "doesn't come to the
