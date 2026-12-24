@@ -14,6 +14,21 @@ internal object RuntimePolicy {
     fun mayWait(installed: Boolean, enabled: Boolean, serviceUp: Boolean, powerSave: Boolean, lowMemory: Boolean): Boolean =
         installed && enabled && serviceUp && !powerSave && !lowMemory
 
+    /** The next look at the waiting processes after one that found some missing: growing, at most five minutes. */
+    fun nextCheckDelay(previousMs: Long): Long = (previousMs * 2).coerceAtMost(300_000L)
+
+    /** Why nothing (or not everything) waits, in words for core_status; null when the reason is not known. */
+    fun waitingReason(installed: Boolean, enabled: Boolean, serviceUp: Boolean, powerSave: Boolean, lowMemory: Boolean,
+                      starting: Boolean, lastError: String?): String? = when {
+        !installed -> "not installed in this build"
+        !enabled -> "switched off"
+        !serviceUp -> "service stopped"
+        powerSave -> "battery saver"
+        lowMemory -> "low memory"
+        starting -> "starting"
+        else -> lastError
+    }
+
     /** ComponentCallbacks2 levels that mean "give memory back"; 20 (UI hidden) is not memory pressure. */
     fun isMemoryPressure(trimLevel: Int): Boolean = trimLevel == 10 || trimLevel == 15 || trimLevel >= 40
 }

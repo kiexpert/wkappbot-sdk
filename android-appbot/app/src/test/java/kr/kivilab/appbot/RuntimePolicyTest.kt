@@ -67,6 +67,24 @@ class RuntimePolicyTest {
         assertFalse(RuntimePolicy.mayWait(installed = true, enabled = true, serviceUp = true, powerSave = false, lowMemory = true))
     }
 
+    @Test fun aMissingWaitingProcessIsLookedForAgainLessAndLessOften() {
+        assertEquals(10_000L, RuntimePolicy.nextCheckDelay(5_000L))
+        assertEquals(300_000L, RuntimePolicy.nextCheckDelay(200_000L))
+        assertEquals(300_000L, RuntimePolicy.nextCheckDelay(300_000L))
+    }
+
+    @Test fun theStatusSaysWhyNothingWaits() {
+        fun why(installed: Boolean = true, enabled: Boolean = true, up: Boolean = true, save: Boolean = false,
+                low: Boolean = false, starting: Boolean = false, error: String? = null) =
+            RuntimePolicy.waitingReason(installed, enabled, up, save, low, starting, error)
+        assertEquals("switched off", why(enabled = false))
+        assertEquals("battery saver", why(save = true))
+        assertEquals("low memory", why(low = true))
+        assertEquals("starting", why(starting = true, error = "old"))
+        assertEquals("python3 exited 70", why(error = "python3 exited 70"))
+        assertNull(why())
+    }
+
     @Test fun hidingTheUiIsNotMemoryPressure() {
         assertFalse(RuntimePolicy.isMemoryPressure(5))
         assertFalse(RuntimePolicy.isMemoryPressure(20))

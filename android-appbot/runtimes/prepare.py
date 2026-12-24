@@ -30,6 +30,7 @@ import zipfile
 HERE = pathlib.Path(__file__).resolve().parent
 TERMUX = "data/data/com.termux/files/usr/"
 LIMIT = 80 * 1024 * 1024
+mirror_missing = False  # one missing file means no mirror: do not ask it for the other thirteen
 
 # Left out on purpose: each of these starts processes, reads other processes or calls arbitrary native code, which
 # would go round the command gate (see RuntimePolicy.kt). The rest is test code.
@@ -146,15 +147,20 @@ def asset_name(pin):
 
 def download(pin, mirror):
     """Termux keeps only its newest packages, so those are also mirrored; the digest decides what is accepted."""
+    global mirror_missing
     sources = [pin["url"]]
-    if mirror and pin["url"].endswith(".deb"):
+    if mirror and pin["url"].endswith(".deb") and not mirror_missing:
         sources.insert(0, mirror + asset_name(pin))
     for url in sources:
         try:
             with urllib.request.urlopen(url, timeout=180) as response:
                 return response.read(LIMIT + 1)
         except OSError as error:
-            print(f"runtime download failed: {url}: {error}")
+            if url != pin["url"]:
+                mirror_missing = True
+                print(f"runtime mirror not available ({error}): using the original addresses")
+            else:
+                print(f"runtime download failed: {url}: {error}")
     raise SystemExit(f"no source left for {pin['name']} {pin['version']}")
 
 

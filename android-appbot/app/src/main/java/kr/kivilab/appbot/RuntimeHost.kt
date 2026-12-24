@@ -12,6 +12,7 @@ import android.util.Log
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
@@ -25,6 +26,7 @@ object RuntimeHost {
     private const val TAG = "AppBotRuntime"
     const val KEY_KEEP_WARM = "warm_runtimes"
     private const val FILL_DELAY_MS = 5_000L
+    private const val PRESSURE_DELAY_MS = 60_000L
 
     private val worker = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "appbot-runtimes").apply { isDaemon = true } }
     @Volatile private var app: Context? = null
@@ -32,9 +34,31 @@ object RuntimeHost {
     private var receiver: BroadcastReceiver? = null
     private val unpack = Any() // its own lock: nothing on the main thread may wait for the unpack
 
+    @Volatile private var starting = false
+    @Volatile private var lastError: String? = null
+    @Volatile private var unpackMs: Long? = null
+    private var check: ScheduledFuture<*>? = null // worker thread only, as is checkDelay
+    private var checkDelay = FILL_DELAY_MS
+
     private val slots: Map<Runtime, WarmSlot<Process>> = Runtime.values().associateWith { runtime ->
-        WarmSlot(start = { app?.let { ctx -> runCatching { spawn(ctx, runtime) }.getOrNull() } },
-            alive = { it.isAlive }, kill = { it.destroyForcibly() })
+        WarmSlot(start = { app?.let { ctx -> runCatching { spawn(ctx, runtime) }.onFailure { failed(runtime, it) }.getOrNull() } },
+            alive = { it.isAlive }, kill = { discard(runtime, it) })
+    }
+
+    private fun failed(runtime: Runtime, error: Throwable) {
+        lastError = "${runtime.command} could not start: ${error.message}"
+        Log.w(TAG, lastError, error)
+    }
+
+    /** A waiting process we are done with. One that had already ended on its own says why on stderr. */
+    private fun discard(runtime: Runtime, process: Process) {
+        if (process.isAlive) {
+            process.destroyForcibly()
+            return
+        }
+        val said = runCatching { process.errorStream.bufferedReader().readText().takeLast(300).trim() }.getOrDefault("")
+        lastError = "${runtime.command} exited ${process.exitValue()} while waiting: $said"
+        Log.w(TAG, lastError!!)
     }
 
     private fun nativeDir(ctx: Context) = File(ctx.applicationInfo.nativeLibraryDir)
@@ -54,6 +78,7 @@ object RuntimeHost {
         val stamp = index.getString("stamp") + " " + nativeDir(ctx).path
         val ready = File(root, ".ready")
         if (ready.isFile && ready.readText() == stamp) return@synchronized root
+        val began = SystemClock.elapsedRealtime()
         root.deleteRecursively()
         val python = File(root, "python").apply { mkdirs() }
         ZipInputStream(ctx.assets.open("runtimes/python-stdlib.zip")).use { zip ->
@@ -75,6 +100,8 @@ object RuntimeHost {
         link(File(root, "bin/python"), Runtime.PYTHON.launcher)
         link(File(root, "bin/node"), Runtime.NODE.launcher)
         ready.writeText(stamp)
+        unpackMs = SystemClock.elapsedRealtime() - began
+        Log.i(TAG, "unpacked the runtimes in $unpackMs ms")
         root
     }
 
@@ -129,23 +156,54 @@ object RuntimeHost {
         worker.execute { if (on) fill() else drop() }
     }
 
-    private fun allowed(ctx: Context): Boolean {
-        val memory = ActivityManager.MemoryInfo().also { ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
-        return RuntimePolicy.mayWait(installed(ctx), keepWarm(ctx), serviceUp,
-            ctx.getSystemService(PowerManager::class.java).isPowerSaveMode, memory.lowMemory)
-    }
+    private fun lowMemory(ctx: Context): Boolean =
+        ActivityManager.MemoryInfo().also { ctx.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }.lowMemory
 
+    private fun powerSave(ctx: Context): Boolean = ctx.getSystemService(PowerManager::class.java).isPowerSaveMode
+
+    private fun allowed(ctx: Context): Boolean =
+        RuntimePolicy.mayWait(installed(ctx), keepWarm(ctx), serviceUp, powerSave(ctx), lowMemory(ctx))
+
+    /** Worker thread only. Starts what is missing and comes back later to see that it is still there. */
     private fun fill() {
         val ctx = app ?: return
-        runCatching { val ok = allowed(ctx); slots.values.forEach { it.fill(ok) } }
-            .onFailure { Log.w(TAG, "could not start a waiting runtime: ${it.message}") }
+        runCatching {
+            val ok = allowed(ctx)
+            starting = ok
+            slots.values.forEach { it.fill(ok) }
+        }.onFailure { lastError = it.message; Log.w(TAG, "could not start a waiting runtime", it) }
+        starting = false
+        checkLater()
+    }
+
+    /** A failed start, a process that died and one dropped under pressure are all tried again, less and less often. */
+    private fun checkLater() {
+        check?.cancel(false)
+        if (!serviceUp) return
+        check = worker.schedule({
+            val ctx = app ?: return@schedule
+            if (slots.values.all { it.peek() != null }) {
+                lastError = null
+                checkDelay = FILL_DELAY_MS
+            } else if (keepWarm(ctx) && installed(ctx)) {
+                checkDelay = RuntimePolicy.nextCheckDelay(checkDelay)
+                fill()
+            }
+        }, checkDelay, TimeUnit.MILLISECONDS)
     }
 
     private fun drop() = slots.values.forEach { it.drop() }
 
     /** Callers may be on the main thread: nothing here waits. */
-    private fun dropSoon() {
-        worker.execute { drop() }
+    private fun dropSoon(thenCheckAgain: Boolean) {
+        worker.execute {
+            drop()
+            check?.cancel(false)
+            if (thenCheckAgain) {
+                checkDelay = PRESSURE_DELAY_MS
+                checkLater()
+            }
+        }
     }
 
     /** The service is up: start the waiting processes once the start-up work is over. */
@@ -167,10 +225,10 @@ object RuntimeHost {
         serviceUp = false
         receiver?.let { r -> runCatching { app?.unregisterReceiver(r) } }
         receiver = null
-        dropSoon()
+        dropSoon(thenCheckAgain = false)
     }
 
-    fun memoryPressure() = dropSoon()
+    fun memoryPressure() = dropSoon(thenCheckAgain = true)
 
     fun status(ctx: Context): JSONObject {
         val index = index(ctx)
@@ -180,5 +238,9 @@ object RuntimeHost {
             .put("node", index?.optString("node") ?: JSONObject.NULL)
             .put("keepWaiting", keepWarm(ctx))
             .put("waiting", JSONObject().also { o -> slots.forEach { (r, s) -> o.put(r.command, s.peek() != null) } })
+            .put("waitingReason", if (slots.values.all { it.peek() != null }) JSONObject.NULL else
+                RuntimePolicy.waitingReason(installed(ctx), keepWarm(ctx), serviceUp, powerSave(ctx), lowMemory(ctx),
+                    starting, lastError) ?: JSONObject.NULL)
+            .put("unpackMs", unpackMs ?: JSONObject.NULL)
     }
 }

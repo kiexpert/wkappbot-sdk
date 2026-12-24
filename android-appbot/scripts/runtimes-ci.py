@@ -45,7 +45,11 @@ def run(*args):
         raise SystemExit(f"FAIL: exec {args} did not answer with a result: {text}")
 
 
+CHECKS = []
+
+
 def check(condition, label, detail=""):
+    CHECKS.append(label)
     if not condition:
         raise SystemExit(f"FAIL: {label}: {detail}")
     print(f"PASS: {label}", flush=True)
@@ -62,7 +66,8 @@ def wait_until(want, label, seconds=30):
         if all(now[name] == want for name in ("python3", "node")):
             return
         time.sleep(0.5)
-    raise SystemExit(f"FAIL: {label}: waiting processes stayed {waiting()}")
+    status = json.loads(tool("core_status", {}))["runtimes"]
+    raise SystemExit(f"FAIL: {label}: waiting processes stayed {status}")
 
 
 def limits(run):
@@ -200,7 +205,10 @@ def main():
     else:
         raise SystemExit("FAIL: the MCP server never answered")
     check(status["installed"] and status["keepWaiting"], "status: runtimes installed, keeping them ready is on by default", status)
-    wait_until(True, "waiting processes after the service came up", 60)
+    began = time.time()
+    wait_until(True, "waiting processes after the service came up", 90)
+    unpack = json.loads(tool("core_status", {}))["runtimes"]["unpackMs"]
+    print(f"MEASURE unpack on first start {unpack} ms; both processes waiting {time.time() - began:.0f} s after the first status")
     check(True, "one python3 and one node wait while the service is up")
 
     py = run("python3", "-c", "print(1)")
@@ -305,8 +313,9 @@ def main():
     wait_until(False, "no refill in battery saver")
     adb("shell", "cmd", "power", "set-mode", "0")
     adb("shell", "dumpsys", "battery", "reset")
-    wait_until(True, "they wait again after battery saver")
+    wait_until(True, "they wait again after battery saver", 90)
     check(True, "given back under memory pressure and battery saver, started again afterwards")
+    print(f"MEASURE checks run: {len(CHECKS)}, all passed")
 
 
 def diagnostics():
