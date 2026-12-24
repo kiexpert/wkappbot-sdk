@@ -15,6 +15,26 @@ class SessionLogTest {
     private lateinit var root: File
     private var t = 1_800_000_000_000L
     @Before fun setUp() { root = Files.createTempDirectory("sessions").toFile() }
+
+    @Test fun theListIsNewestFirstAndPaged() {
+        val folder = java.io.File(root, "client").apply { mkdirs() }
+        for (i in 1..120) {
+            val f = java.io.File(folder, "s$i.jsonl").apply { writeText("{}\n"); setLastModified(1_000_000L + i * 2000L) }
+            SessionTools.ownerFileFor(f).writeText("me")
+        }
+        fun names(o: org.json.JSONObject) = o.getJSONArray("sessions").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("file") } }
+        val first = SessionTools.list(root, "me")
+        assertEquals(50, names(first).size)
+        assertEquals("s120.jsonl", names(first).first())
+        assertEquals(120, first.getInt("total"))
+        assertEquals(50, first.getInt("nextOffset"))
+        val last = SessionTools.list(root, "me", 50, 100)
+        assertEquals((20 downTo 1).map { "s$it.jsonl" }, names(last))
+        assertFalse(last.has("nextOffset"))
+        assertEquals(1, names(SessionTools.list(root, "me", 0, 0)).size)
+        assertEquals(120, names(SessionTools.list(root, "me", 100_000, 0)).size)
+        assertEquals(0, names(SessionTools.list(root, "me", 50, 500)).size)
+    }
     private fun log(max: Long = 5L * 1024 * 1024) = SessionLog(root, "0.1.0", max, clock = { t += 1000; t })
     private val claudeA = Caller("claude-ai", "1.2.3", "com.anthropic.claude", 10234, null, KEY_A)
     private val gpt = Caller("openai-mcp", "9.0", "com.openai.chatgpt", 10567, null, KEY_G)

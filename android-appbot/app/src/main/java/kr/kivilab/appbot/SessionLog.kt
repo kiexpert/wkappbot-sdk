@@ -201,10 +201,14 @@ object Redact {
 
 /** session_list / session_read: own app only (files/sessions), paged, no path can leave that folder. */
 object SessionTools {
+    const val LIST_DEFAULT = 50
+    const val LIST_MAX = 500
     val NAMES = setOf("session_list", "session_read", "session_pull", "session_export")
     private val SAFE = Regex("^[A-Za-z0-9._-]{1,128}$")
     val TOOLS: List<Triple<String, String, JSONObject>> = listOf(
-        Triple("session_list", "List the recorded caller sessions of this app (files under files/sessions, one folder per calling app).", JSONObject()),
+        Triple("session_list", "List the recorded caller sessions of this app (files under files/sessions, one folder per calling app), newest first, " +
+            "$LIST_DEFAULT at a time (limit up to $LIST_MAX). When more are left the answer has nextOffset: pass it as offset.",
+            JSONObject().put("limit", JSONObject().put("type", "integer")).put("offset", JSONObject().put("type", "integer"))),
         Triple("session_read", "Read one session file in pages of complete JSONL lines (the export path): client, file, offset (bytes), maxBytes (at most 262144).",
             JSONObject().put("client", JSONObject().put("type", "string")).put("file", JSONObject().put("type", "string"))
                 .put("offset", JSONObject().put("type", "integer")).put("maxBytes", JSONObject().put("type", "integer"))),
@@ -213,7 +217,7 @@ object SessionTools {
             JSONObject().put("baseUrl", JSONObject().put("type", "string")).put("token", JSONObject().put("type", "string")).put("gate", JSONObject().put("type", "boolean"))),
     )
     fun call(root: File, name: String, args: JSONObject, callerKey: String?): JSONObject? = when (name) {
-        "session_list" -> list(root, callerKey)
+        "session_list" -> list(root, callerKey, args.optInt("limit", LIST_DEFAULT), args.optInt("offset", 0))
         "session_read" -> read(root, args, callerKey)
         "session_export" -> SessionExport.manifest(root, callerKey)
         "session_pull" -> SessionPull.pull(root, args.optString("baseUrl"), args.optString("token"), callerKey)
@@ -224,14 +228,21 @@ object SessionTools {
     /** True only when the file has an owner sidecar naming this caller; no caller key or no sidecar means no. */
     fun ownedBy(f: File, callerKey: String?): Boolean =
         callerKey != null && ownerFileFor(f).let { o -> o.isFile && o.readText().trim() == callerKey }
-    fun list(root: File, callerKey: String?): JSONObject {
+    fun list(root: File, callerKey: String?, limit: Int = LIST_DEFAULT, offset: Int = 0): JSONObject {
+        // the time is read once per file: a file being written must not move while the list is sorted
+        val mine = root.listFiles()?.filter { it.isDirectory }?.flatMap { d ->
+            d.listFiles()?.filter { it.isFile && it.name.endsWith(".jsonl") && ownedBy(it, callerKey) }
+                ?.map { Triple(d.name, it, it.lastModified()) }.orEmpty()
+        }.orEmpty().sortedWith(compareByDescending<Triple<String, File, Long>> { it.third }.thenBy { it.first }.thenBy { it.second.name })
+        val from = offset.coerceIn(0, mine.size)
+        val page = mine.subList(from, from + minOf(limit.coerceIn(1, LIST_MAX), mine.size - from))
         val out = JSONArray()
-        root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name }?.forEach { d ->
-            d.listFiles()?.filter { it.isFile && it.name.endsWith(".jsonl") && ownedBy(it, callerKey) }?.sortedBy { it.name }?.forEach { f ->
-                out.put(JSONObject().put("client", d.name).put("file", f.name).put("bytes", f.length()).put("modifiedAt", f.lastModified()))
-            }
+        page.forEach { (client, f, modified) ->
+            out.put(JSONObject().put("client", client).put("file", f.name).put("bytes", f.length()).put("modifiedAt", modified))
         }
-        return JSONObject().put("ok", true).put("sessions", out)
+        val result = JSONObject().put("ok", true).put("sessions", out).put("total", mine.size)
+        if (from + page.size < mine.size) result.put("nextOffset", from + page.size)
+        return result
     }
     fun read(root: File, args: JSONObject, callerKey: String?): JSONObject {
         val client = args.optString("client"); val file = args.optString("file")
