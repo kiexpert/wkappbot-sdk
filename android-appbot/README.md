@@ -447,6 +447,7 @@ The answer is the same JSON as `exec bash -c`, plus `started` (`waiting` or `fre
 - Code uses the network as `curl` can. It cannot read the app's private data. It writes and deletes only in the work
   folder (Documents, else `files/work`) and the app's temp folder, leaves `.git` and the harness's own files alone, and starts no program (use `exec bash`
   for shell commands). The limits are inside the binaries, not in a launcher that can be skipped.
+- Python's `shutil.rmtree` is refused, so also the clean-up of `tempfile.TemporaryDirectory`.
 - No native code is loaded from outside the app's library folder and the system.
 - **This is a guard rail for code a model writes, not a sandbox.** The harness reads the command text; it does not
   understand Python or JavaScript. The limits are enforced inside the same process that runs the code, under the same

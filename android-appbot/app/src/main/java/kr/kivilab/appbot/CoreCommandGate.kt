@@ -22,7 +22,7 @@ internal object CoreCommandGate {
      */
     internal fun namesPrivateData(line: String, packageName: String): Boolean {
         val pkg = Regex.escape(packageName)
-        val dataDir = Regex("/data/(?:data|user(?:_de)?/[0-9]+)/$pkg(?![A-Za-z0-9_.])(?!/files/(?:work|runtimes)(?![A-Za-z0-9_-]))")
+        val dataDir = Regex("/data/(?:data|user(?:_de)?/[0-9]+)/$pkg(?![A-Za-z0-9_.])(?!/(?:files/(?:work|runtimes)|cache/wkrt-tmp)(?![A-Za-z0-9_-]))")
         val preferences = Regex("(?<![A-Za-z0-9_.-])shared_prefs(?![A-Za-z0-9_.-])")
         val databases = Regex("\\.\\./databases(?![A-Za-z0-9_.-])")
         return dataDir.containsMatchIn(line) || preferences.containsMatchIn(line) || databases.containsMatchIn(line)

@@ -18,6 +18,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <pthread.h>
 #include <spawn.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -169,17 +170,34 @@ static int deny(void) {
     errno = EACCES;
     return -1;
 }
-#define NEED(dirfd, path, follow) if (!allowed(dirfd, path, follow)) return deny()
+
+/* One lock over every change of the file system made by this process (recursive: some calls use others). */
+static pthread_mutex_t fs_lock = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+static void fs_unlock(pthread_mutex_t **held_lock) { pthread_mutex_unlock(*held_lock); }
+#define LOCKED pthread_mutex_t *fs_held __attribute__((cleanup(fs_unlock))) = &fs_lock; pthread_mutex_lock(fs_held)
+
+/* 1 and `target` = the path to act on, when the change is allowed; else 0 with errno set. */
+static int writable(int dirfd, const char *path, int follow, char target[PATH_MAX]) {
+    const wk_places *p = wk_places_get();
+    if (path && device(path)) {
+        snprintf(target, PATH_MAX, "%s", path);
+        return 1;
+    }
+    int found = p ? resolve(dirfd, path, follow, target) : UNKNOWN;
+    if (found == JUDGED && may_write(p, target)) return 1;
+    /* a missing folder is said as such: a recursive mkdir depends on it */
+    errno = found == ABSENT ? ENOENT : EACCES;
+    return 0;
+}
 
 static int writes(int flags) {
     return (flags & O_ACCMODE) != O_RDONLY || (flags & (O_CREAT | O_TRUNC | O_APPEND));
 }
 
-/* Every open is judged: writes against the writable folders, reads against the app's private data. */
+/* A read open is judged against the app's private data (a write open: writable(), in openat). */
 static int may_open(int dirfd, const char *path, int flags) {
     /* a path-only handle reads and writes nothing; bionic's realpath() opens one, so judging it would recurse */
     if (flags & O_PATH) return 1;
-    if (writes(flags)) return allowed(dirfd, path, !(flags & (O_NOFOLLOW | O_EXCL)));
     return readable(dirfd, path, !(flags & O_NOFOLLOW));
 }
 
@@ -189,9 +207,19 @@ static int may_open(int dirfd, const char *path, int flags) {
 EXPORT int openat(int dirfd, const char *path, int flags, ...) {
     REAL(openat);
     MODE_OF(flags)
-    if (!may_open(dirfd, path, flags)) return deny();
-    int fd = real(dirfd, path, flags, mode);
-    if (fd >= 0 && !(flags & O_PATH) && !opened_ok(fd, path, writes(flags))) {
+    char target[PATH_MAX];
+    int fd;
+    if (flags & O_PATH) return real(dirfd, path, flags, mode); /* see may_open */
+    if (writes(flags)) {
+        LOCKED;
+        /* the file is opened by the very path that was judged: no folder handle, current folder or link is followed again */
+        if (!writable(dirfd, path, !(flags & (O_NOFOLLOW | O_EXCL)), target)) return -1;
+        fd = real(AT_FDCWD, target, flags, mode);
+    } else {
+        if (!may_open(dirfd, path, flags)) return deny();
+        fd = real(dirfd, path, flags, mode);
+    }
+    if (fd >= 0 && !opened_ok(fd, path, writes(flags))) {
         close(fd);
         return deny();
     }
@@ -213,124 +241,152 @@ EXPORT int __open_2(const char *path, int flags) { return openat(AT_FDCWD, path,
 EXPORT int __openat_2(int dirfd, const char *path, int flags) { return openat(dirfd, path, flags, 0); }
 EXPORT int creat(const char *path, mode_t mode) { return openat(AT_FDCWD, path, O_CREAT | O_WRONLY | O_TRUNC, mode); }
 
-static int may_fopen(const char *path, const char *how) {
-    if (how && (strchr(how, 'w') || strchr(how, 'a') || strchr(how, '+'))) return allowed(AT_FDCWD, path, 1);
-    return readable(AT_FDCWD, path, 1);
-}
-static FILE *checked(FILE *stream, const char *path, const char *how) {
-    if (stream && !opened_ok(fileno(stream), path, strchr(how, 'w') || strchr(how, 'a') || strchr(how, '+'))) {
+static FILE *checked(FILE *stream, const char *path, int writing) {
+    if (stream && !opened_ok(fileno(stream), path, writing)) {
         fclose(stream);
         errno = EACCES;
         return NULL;
     }
     return stream;
 }
-#define FOPEN(name) EXPORT FILE *name(const char *path, const char *how) { REAL(name); \
-    if (!may_fopen(path, how)) { errno = EACCES; return NULL; } return checked(real(path, how), path, how); }
+static int writing_mode(const char *how) {
+    return how && (strchr(how, 'w') || strchr(how, 'a') || strchr(how, '+'));
+}
+#define FOPEN(name) EXPORT FILE *name(const char *path, const char *how) { REAL(name); char target[PATH_MAX]; \
+    if (writing_mode(how)) { LOCKED; if (!writable(AT_FDCWD, path, 1, target)) return NULL; \
+        return checked(real(target, how), path, 1); } \
+    if (!readable(AT_FDCWD, path, 1)) { errno = EACCES; return NULL; } return checked(real(path, how), path, 0); }
 FOPEN(fopen)
 FOPEN(fopen64)
 EXPORT FILE *freopen(const char *path, const char *how, FILE *stream) {
     REAL(freopen);
-    if (path && !may_fopen(path, how)) {
+    char target[PATH_MAX];
+    if (!path) return real(path, how, stream);
+    if (writing_mode(how)) {
+        LOCKED;
+        if (!writable(AT_FDCWD, path, 1, target)) return NULL;
+        return checked(real(target, how, stream), path, 1);
+    }
+    if (!readable(AT_FDCWD, path, 1)) {
         errno = EACCES;
         return NULL;
     }
-    FILE *out = real(path, how, stream);
-    return path ? checked(out, path, how) : out;
+    return checked(real(path, how, stream), path, 0);
 }
 
-EXPORT int unlinkat(int d, const char *p, int f) { REAL(unlinkat); NEED(d, p, 0); return real(d, p, f); }
-EXPORT int unlink(const char *p) { REAL(unlink); NEED(AT_FDCWD, p, 0); return real(p); }
-EXPORT int rmdir(const char *p) { REAL(rmdir); NEED(AT_FDCWD, p, 0); return real(p); }
-EXPORT int remove(const char *p) { REAL(remove); NEED(AT_FDCWD, p, 0); return real(p); }
-EXPORT int rename(const char *a, const char *b) { REAL(rename); NEED(AT_FDCWD, a, 0); NEED(AT_FDCWD, b, 0); return real(a, b); }
+/*
+ * Everything below changes the file system. Each call holds the one lock from the judgement to the system call, so no
+ * other thread can swap a link or a folder in between, and then acts on the judged path, not on the given name.
+ */
+#define JUDGE(var, dirfd, path, follow) char var[PATH_MAX]; if (!writable(dirfd, path, follow, var)) return -1
+
+EXPORT int unlinkat(int d, const char *p, int f) { REAL(unlinkat); LOCKED; JUDGE(t, d, p, 0); return real(AT_FDCWD, t, f); }
+EXPORT int unlink(const char *p) { REAL(unlink); LOCKED; JUDGE(t, AT_FDCWD, p, 0); return real(t); }
+EXPORT int rmdir(const char *p) { REAL(rmdir); LOCKED; JUDGE(t, AT_FDCWD, p, 0); return real(t); }
+EXPORT int remove(const char *p) { REAL(remove); LOCKED; JUDGE(t, AT_FDCWD, p, 0); return real(t); }
+EXPORT int rename(const char *a, const char *b) {
+    REAL(rename); LOCKED; JUDGE(x, AT_FDCWD, a, 0); JUDGE(y, AT_FDCWD, b, 0); return real(x, y);
+}
 EXPORT int renameat(int ad, const char *a, int bd, const char *b) {
-    REAL(renameat); NEED(ad, a, 0); NEED(bd, b, 0); return real(ad, a, bd, b);
+    REAL(renameat); LOCKED; JUDGE(x, ad, a, 0); JUDGE(y, bd, b, 0); return real(AT_FDCWD, x, AT_FDCWD, y);
 }
 EXPORT int renameat2(int ad, const char *a, int bd, const char *b, unsigned f) {
     static int (*real)(int, const char *, int, const char *, unsigned);
     if (!real) real = (int (*)(int, const char *, int, const char *, unsigned))dlsym(RTLD_NEXT, "renameat2");
-    NEED(ad, a, 0); NEED(bd, b, 0);
+    LOCKED; JUDGE(x, ad, a, 0); JUDGE(y, bd, b, 0);
     if (!real) { errno = ENOSYS; return -1; }
-    return real(ad, a, bd, b, f);
+    return real(AT_FDCWD, x, AT_FDCWD, y, f);
 }
-EXPORT int mkdir(const char *p, mode_t m) { REAL(mkdir); NEED(AT_FDCWD, p, 0); return real(p, m); }
-EXPORT int mkdirat(int d, const char *p, mode_t m) { REAL(mkdirat); NEED(d, p, 0); return real(d, p, m); }
-EXPORT int mkfifo(const char *p, mode_t m) { REAL(mkfifo); NEED(AT_FDCWD, p, 0); return real(p, m); }
-EXPORT int mknod(const char *p, mode_t m, dev_t dev) { REAL(mknod); NEED(AT_FDCWD, p, 0); return real(p, m, dev); }
-EXPORT int mknodat(int d, const char *p, mode_t m, dev_t dev) { REAL(mknodat); NEED(d, p, 0); return real(d, p, m, dev); }
+EXPORT int mkdir(const char *p, mode_t m) { REAL(mkdir); LOCKED; JUDGE(t, AT_FDCWD, p, 0); return real(t, m); }
+EXPORT int mkdirat(int d, const char *p, mode_t m) { REAL(mkdirat); LOCKED; JUDGE(t, d, p, 0); return real(AT_FDCWD, t, m); }
+/* No named pipes: a write open of one would wait for its reader while holding the lock. */
+EXPORT int mkfifo(const char *p, mode_t m) { (void)p; (void)m; return deny(); }
+EXPORT int mknod(const char *p, mode_t m, dev_t dev) { (void)p; (void)m; (void)dev; return deny(); }
+EXPORT int mknodat(int d, const char *p, mode_t m, dev_t dev) { (void)d; (void)p; (void)m; (void)dev; return deny(); }
 /* A hard link to a file outside would let a later write change that file. */
 EXPORT int linkat(int ad, const char *a, int bd, const char *b, int f) {
-    REAL(linkat); NEED(ad, a, 1); NEED(bd, b, 0); return real(ad, a, bd, b, f);
+    REAL(linkat); LOCKED; JUDGE(x, ad, a, !!(f & AT_SYMLINK_FOLLOW)); JUDGE(y, bd, b, 0);
+    return real(AT_FDCWD, x, AT_FDCWD, y, f);
 }
-EXPORT int link(const char *a, const char *b) { REAL(link); NEED(AT_FDCWD, a, 1); NEED(AT_FDCWD, b, 0); return real(a, b); }
-/* A new link must itself be inside, and so must what it points at. */
-static int link_target_allowed(const char *target, int d, const char *at) {
-    char place[PATH_MAX], full[PATH_MAX];
-    if (!target || !allowed(d, at, 0) || resolve(d, at, 0, place) != JUDGED) return 0;
+EXPORT int link(const char *a, const char *b) {
+    REAL(link); LOCKED; JUDGE(x, AT_FDCWD, a, 0); JUDGE(y, AT_FDCWD, b, 0); return real(x, y);
+}
+/* A new link must itself be inside, and so must what it points at. `place` receives where it is made. */
+static int link_target_allowed(const char *target, int d, const char *at, char place[PATH_MAX]) {
+    char folder[PATH_MAX], full[PATH_MAX];
+    if (!target || !writable(d, at, 0, place)) return 0;
     if (target[0] == '/') return allowed(AT_FDCWD, target, 1) || allowed(AT_FDCWD, target, 0);
-    char *slash = strrchr(place, '/');
+    snprintf(folder, sizeof folder, "%s", place);
+    char *slash = strrchr(folder, '/');
     if (!slash) return 0;
     *slash = '\0';
-    if (snprintf(full, sizeof full, "%s/%s", place, target) >= (int)sizeof full) return 0;
+    if (snprintf(full, sizeof full, "%s/%s", folder, target) >= (int)sizeof full) return 0;
     return allowed(AT_FDCWD, full, 1) || allowed(AT_FDCWD, full, 0);
 }
 EXPORT int symlinkat(const char *target, int d, const char *at) {
-    REAL(symlinkat);
-    if (!link_target_allowed(target, d, at)) return deny();
-    return real(target, d, at);
+    REAL(symlinkat); LOCKED;
+    char place[PATH_MAX];
+    if (!link_target_allowed(target, d, at, place)) return deny();
+    return real(target, AT_FDCWD, place);
 }
 EXPORT int symlink(const char *target, const char *at) {
-    REAL(symlink);
-    if (!link_target_allowed(target, AT_FDCWD, at)) return deny();
-    return real(target, at);
+    REAL(symlink); LOCKED;
+    char place[PATH_MAX];
+    if (!link_target_allowed(target, AT_FDCWD, at, place)) return deny();
+    return real(target, place);
 }
-EXPORT int truncate(const char *p, off_t n) { REAL(truncate); NEED(AT_FDCWD, p, 1); return real(p, n); }
-EXPORT int truncate64(const char *p, off64_t n) { REAL(truncate64); NEED(AT_FDCWD, p, 1); return real(p, n); }
+EXPORT int truncate(const char *p, off_t n) { REAL(truncate); LOCKED; JUDGE(t, AT_FDCWD, p, 1); return real(t, n); }
+EXPORT int truncate64(const char *p, off64_t n) { REAL(truncate64); LOCKED; JUDGE(t, AT_FDCWD, p, 1); return real(t, n); }
 
-static int fd_allowed(int fd) {
+/* A private copy of the handle, so that another thread cannot put a different file behind the number judged. */
+static int held(int fd) {
     char link[64], path[PATH_MAX];
     ssize_t n;
-    snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
+    int own = fcntl(fd, F_DUPFD_CLOEXEC, 512);
+    if (own < 0) return -1;
+    snprintf(link, sizeof link, "/proc/self/fd/%d", own);
     n = readlink(link, path, sizeof path - 1);
-    if (n <= 0) return 0;
-    path[n] = '\0';
-    if (path[0] != '/') return 1; /* a pipe or a socket */
-    return allowed(AT_FDCWD, path, 0);
+    if (n > 0) {
+        path[n] = '\0';
+        if (path[0] != '/' || allowed(AT_FDCWD, path, 0)) return own; /* a pipe, a socket or a file inside */
+    }
+    close(own);
+    errno = EACCES;
+    return -1;
 }
-EXPORT int chmod(const char *p, mode_t m) { REAL(chmod); NEED(AT_FDCWD, p, 1); return real(p, m); }
-EXPORT int fchmod(int fd, mode_t m) { REAL(fchmod); if (!fd_allowed(fd)) return deny(); return real(fd, m); }
+#define ON_HANDLE(fd, call) do { LOCKED; int own = held(fd); if (own < 0) return -1; int r = (call); close(own); return r; } while (0)
+
+EXPORT int chmod(const char *p, mode_t m) { REAL(chmod); LOCKED; JUDGE(t, AT_FDCWD, p, 1); return real(t, m); }
+EXPORT int fchmod(int fd, mode_t m) { REAL(fchmod); ON_HANDLE(fd, real(own, m)); }
 EXPORT int fchmodat(int d, const char *p, mode_t m, int f) {
-    REAL(fchmodat); NEED(d, p, !(f & AT_SYMLINK_NOFOLLOW)); return real(d, p, m, f);
+    REAL(fchmodat); LOCKED; JUDGE(t, d, p, !(f & AT_SYMLINK_NOFOLLOW)); return real(AT_FDCWD, t, m, f);
 }
-EXPORT int chown(const char *p, uid_t u, gid_t g) { REAL(chown); NEED(AT_FDCWD, p, 1); return real(p, u, g); }
-EXPORT int lchown(const char *p, uid_t u, gid_t g) { REAL(lchown); NEED(AT_FDCWD, p, 0); return real(p, u, g); }
-EXPORT int fchown(int fd, uid_t u, gid_t g) { REAL(fchown); if (!fd_allowed(fd)) return deny(); return real(fd, u, g); }
+EXPORT int chown(const char *p, uid_t u, gid_t g) { REAL(chown); LOCKED; JUDGE(t, AT_FDCWD, p, 1); return real(t, u, g); }
+EXPORT int lchown(const char *p, uid_t u, gid_t g) { REAL(lchown); LOCKED; JUDGE(t, AT_FDCWD, p, 0); return real(t, u, g); }
+EXPORT int fchown(int fd, uid_t u, gid_t g) { REAL(fchown); ON_HANDLE(fd, real(own, u, g)); }
 EXPORT int fchownat(int d, const char *p, uid_t u, gid_t g, int f) {
-    REAL(fchownat); NEED(d, p, !(f & AT_SYMLINK_NOFOLLOW)); return real(d, p, u, g, f);
+    REAL(fchownat); LOCKED; JUDGE(t, d, p, !(f & AT_SYMLINK_NOFOLLOW)); return real(AT_FDCWD, t, u, g, f);
 }
-EXPORT int utime(const char *p, const struct utimbuf *t) { REAL(utime); NEED(AT_FDCWD, p, 1); return real(p, t); }
-EXPORT int utimes(const char *p, const struct timeval t[2]) { REAL(utimes); NEED(AT_FDCWD, p, 1); return real(p, t); }
-EXPORT int lutimes(const char *p, const struct timeval t[2]) { REAL(lutimes); NEED(AT_FDCWD, p, 0); return real(p, t); }
-EXPORT int utimensat(int d, const char *p, const struct timespec t[2], int f) {
+EXPORT int utime(const char *p, const struct utimbuf *v) { REAL(utime); LOCKED; JUDGE(t, AT_FDCWD, p, 1); return real(t, v); }
+EXPORT int utimes(const char *p, const struct timeval v[2]) { REAL(utimes); LOCKED; JUDGE(t, AT_FDCWD, p, 1); return real(t, v); }
+EXPORT int lutimes(const char *p, const struct timeval v[2]) { REAL(lutimes); LOCKED; JUDGE(t, AT_FDCWD, p, 0); return real(t, v); }
+EXPORT int utimensat(int d, const char *p, const struct timespec v[2], int f) {
     REAL(utimensat);
     const char *volatile given = p; /* futimens reaches here with NULL, which the headers claim cannot happen */
-    if (given) {
-        NEED(d, p, !(f & AT_SYMLINK_NOFOLLOW));
-    } else if (!fd_allowed(d)) {
-        return deny();
-    }
-    return real(d, p, t, f);
+    if (!given) ON_HANDLE(d, real(own, NULL, v, f));
+    LOCKED;
+    JUDGE(t, d, p, !(f & AT_SYMLINK_NOFOLLOW));
+    return real(AT_FDCWD, t, v, f);
 }
-EXPORT int futimens(int fd, const struct timespec t[2]) { REAL(futimens); if (!fd_allowed(fd)) return deny(); return real(fd, t); }
+EXPORT int futimens(int fd, const struct timespec v[2]) { REAL(futimens); ON_HANDLE(fd, real(own, v)); }
 EXPORT int setxattr(const char *p, const char *n, const void *v, size_t s, int f) {
-    REAL(setxattr); NEED(AT_FDCWD, p, 1); return real(p, n, v, s, f);
+    REAL(setxattr); LOCKED; JUDGE(t, AT_FDCWD, p, 1); return real(t, n, v, s, f);
 }
 EXPORT int lsetxattr(const char *p, const char *n, const void *v, size_t s, int f) {
-    REAL(lsetxattr); NEED(AT_FDCWD, p, 0); return real(p, n, v, s, f);
+    REAL(lsetxattr); LOCKED; JUDGE(t, AT_FDCWD, p, 0); return real(t, n, v, s, f);
 }
-EXPORT int removexattr(const char *p, const char *n) { REAL(removexattr); NEED(AT_FDCWD, p, 1); return real(p, n); }
-EXPORT int lremovexattr(const char *p, const char *n) { REAL(lremovexattr); NEED(AT_FDCWD, p, 0); return real(p, n); }
+EXPORT int removexattr(const char *p, const char *n) { REAL(removexattr); LOCKED; JUDGE(t, AT_FDCWD, p, 1); return real(t, n); }
+EXPORT int lremovexattr(const char *p, const char *n) { REAL(lremovexattr); LOCKED; JUDGE(t, AT_FDCWD, p, 0); return real(t, n); }
 
 /* No programs. */
 EXPORT int execve(const char *p, char *const a[], char *const e[]) { (void)p; (void)a; (void)e; return deny(); }
