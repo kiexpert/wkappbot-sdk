@@ -2,7 +2,7 @@ name: core-script-test-1223
 # Runs one Windows test script of the private core at given commits; prints only its case lines.
 on:
   push:
-    branches: ['claude/core-test-1224-nowindow']
+    branches: ['claude/core-test-1224-nowindow2']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -13,12 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-no-kill', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957', stage: true }
-          - { test: 'no-console-kill', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957', stage: true }
-          - { test: 'eye-swap', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
-          - { test: 'wksh-win', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
-          - { test: 'wksh-stdin', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
-          - { test: 'wksh-tools', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
+          - { test: 'eye-no-kill', sha: 'fce805f6b9c79db9571eb231d09eec4f0a93199a', stage: true }
+          - { test: 'no-console-kill', sha: 'fce805f6b9c79db9571eb231d09eec4f0a93199a', stage: true }
+          - { test: 'eye-swap', sha: 'fce805f6b9c79db9571eb231d09eec4f0a93199a' }
+          - { test: 'wksh-win', sha: 'fce805f6b9c79db9571eb231d09eec4f0a93199a' }
+          - { test: 'wksh-stdin', sha: 'fce805f6b9c79db9571eb231d09eec4f0a93199a' }
+          - { test: 'wksh-tools', sha: 'fce805f6b9c79db9571eb231d09eec4f0a93199a' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -86,7 +86,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
-          for pair in "head:17742bafa8a2443d6e3f2f3f15bedc7d5420d957" "main:9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca"; do
+          for pair in "head:fce805f6b9c79db9571eb231d09eec4f0a93199a" "main:9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca"; do
             d=${pair%%:*}; sha=${pair#*:}
             git init -q "$d" && git -C "$d" remote add origin https://github.com/kiexpert/WKAppBot.git
             git -C "$d" fetch -q --depth 1 origin "$sha" || { echo "CLONE $d: fetch failed"; exit 1; }
@@ -120,6 +120,26 @@ jobs:
           $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|-- )' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
           Write-Host "TEST wksh-no-window exit $rc"
           exit $rc
+      - name: git through the launcher, started with no console, still prints
+        if: always()
+        shell: pwsh
+        run: |
+          $src = Get-Content head/csharp/tests/wksh-no-window/run.ps1 -Raw
+          $type = [regex]::Match($src, "(?s)Add-Type @'\r?\n(using System.*?public sealed class NwRun.*?)\r?\n'@").Groups[1].Value
+          if (-not $type) { Write-Host 'FAIL helper not found in run.ps1'; exit 1 }
+          Add-Type $type
+          $bad = 0
+          foreach ($n in 'head', 'main') {
+            $exe = (Resolve-Path "$n-core/wkappbot.exe").Path; $repo = (Resolve-Path head).Path
+            foreach ($c in @(@('git --version', '^git version '), @('git log -1 --format=%H', '^[0-9a-f]{40}'))) {
+              $r = [NwRun]::new("`"$exe`" $($c[0])", $repo, [uint32]0x8, $false)
+              try { $r.CloseInput(); $done = $r.Wait(20000); Start-Sleep -Milliseconds 500; $out = $r.Out; $w = $r.VisibleWindows() } finally { $r.Dispose() }
+              $ok = $done -and ($out -match "(?m)$($c[1])")
+              if ($ok) { Write-Host "ok   $n launcher, no console: $($c[0]) prints ($($out.Length) chars)" }
+              else { Write-Host "FAIL $n launcher, no console: $($c[0])  ended=$done chars=$($out.Length) err=$($r.Err.Length)"; $bad = 1 }
+            }
+          }
+          exit $bad
 
   linux:
     name: linux ${{ matrix.which }}
@@ -127,7 +147,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { which: head, sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
+          - { which: head, sha: 'fce805f6b9c79db9571eb231d09eec4f0a93199a' }
           - { which: main, sha: '9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca' }
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -154,7 +174,7 @@ jobs:
         run: |
           dotnet publish head/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$RUNNER_TEMP/pub" -v q -nologo > build.log 2>&1 || { grep -oE 'error [A-Z]+[0-9]+' build.log | sort -u | head; echo "BUILD failed"; exit 1; }
           mkdir -p "$RUNNER_TEMP/bin" && cp -r "$RUNNER_TEMP/pub/." "$RUNNER_TEMP/bin/" && cp "$RUNNER_TEMP/bin/wkappbot" "$RUNNER_TEMP/bin/wksh"
-          red=0
+          set +e; red=0
           for t in wksh-stdin wksh-tools wksh-files; do
             timeout 900 node "head/csharp/tests/$t/run.mjs" "$RUNNER_TEMP/bin/wksh" > t.log 2>&1; rc=$?
             grep -E '^(FAIL|RESULT)' t.log | cut -c1-200 | head -20
