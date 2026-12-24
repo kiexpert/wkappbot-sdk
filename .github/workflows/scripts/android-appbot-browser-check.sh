@@ -1,0 +1,35 @@
+# In-app browser rows. Sourced by android-appbot-mcp-check.sh: needs its $PKG, mcp_tool and cdp.
+echo "--- in-app browser: a page process that dies ---"
+b_eval() { mcp_tool browser_eval "$(python3 -c 'import json,sys; print(json.dumps({"js":sys.argv[1]}))' "$1")"; }
+b_open() { mcp_tool browser_open "$(python3 -c 'import json,sys; print(json.dumps({"url":sys.argv[1]}))' "$1")"; }
+app_pid() { adb shell pidof "$PKG" | tr -d '\r'; }
+renderer_pids() { adb shell ps -A -o PID,NAME | tr -d '\r' | awk '$2 ~ /webview.*sandboxed_process/ {print $1}'; }
+CRASH_PAGE='data:text/html,%3Ctitle%3Ealive%3C/title%3E'
+b_open "$CRASH_PAGE" >/dev/null
+cdp open "$CRASH_PAGE" --tab 2 >/dev/null
+for i in $(seq 1 15); do [ "$(cdp eval document.title --tab 2 | cdp_field result)" = "alive" ] && break; sleep 1; done
+[ "$(cdp eval document.title --tab 2 | cdp_field result)" = "alive" ] || { echo "FAIL: the page on slot 2 did not load"; exit 1; }
+APP_BEFORE="$(app_pid)"
+# Only root may kill a renderer (it runs as an isolated user); adbd restarts, so the port forward is made again.
+adb root >/dev/null; adb wait-for-device; adb forward tcp:8765 tcp:8765 >/dev/null
+RENDERERS="$(renderer_pids)"
+[ -n "$RENDERERS" ] || { echo "FAIL: no WebView renderer process found"; adb shell ps -A -o PID,NAME; exit 1; }
+# One eval is still running when the renderer dies.
+b_eval 'while(true){}' > browser-crash-inflight.txt 2>&1 &
+INFLIGHT=$!
+sleep 2
+for p in $RENDERERS; do adb shell kill -9 "$p"; done
+wait "$INFLIGHT" || true
+adb unroot >/dev/null 2>&1 || true; adb wait-for-device; adb forward tcp:8765 tcp:8765 >/dev/null
+[ "$(app_pid)" = "$APP_BEFORE" ] || { echo "FAIL: the app died with the page process (pid '$APP_BEFORE' -> '$(app_pid)')"; adb logcat -d -t 200 | grep -iE 'chromium|render|AndroidRuntime|am_proc_died' | tail -20; exit 1; }
+grep -q 'page process died' browser-crash-inflight.txt || { echo "FAIL: the eval that was running does not say the page died: $(cat browser-crash-inflight.txt)"; exit 1; }
+GONE_TAB="$(cdp eval document.title --tab 2 || true)"
+printf '%s' "$GONE_TAB" | grep -q 'page process died' || { echo "FAIL: slot 2 does not say its page died: $GONE_TAB"; exit 1; }
+GONE_SDK="$(b_eval document.title || true)"
+printf '%s' "$GONE_SDK" | grep -q 'page process died' || { echo "FAIL: the SDK tab does not say its page died: $GONE_SDK"; exit 1; }
+b_open "$CRASH_PAGE" | grep -q 'alive' || { echo "FAIL: the SDK tab did not open again after the crash"; exit 1; }
+cdp open "$CRASH_PAGE" --tab 2 >/dev/null
+for i in $(seq 1 15); do [ "$(cdp eval document.title --tab 2 | cdp_field result)" = "alive" ] && break; sleep 1; done
+[ "$(cdp eval document.title --tab 2 | cdp_field result)" = "alive" ] || { echo "FAIL: slot 2 did not open again after the crash"; exit 1; }
+[ "$(b_eval document.title)" != "" ] && [ "$(app_pid)" = "$APP_BEFORE" ] || { echo "FAIL: the app did not stay up"; exit 1; }
+echo "PASS: a dead page process leaves the app running, running and later calls say so, and both tabs open again"
