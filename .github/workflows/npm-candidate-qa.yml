@@ -32,6 +32,7 @@ jobs:
       core: ${{ steps.pack.outputs.core }}
       release_tag: ${{ steps.pack.outputs.release_tag }}
       prev_tag: ${{ steps.pack.outputs.prev_tag }}
+      kih_core: ${{ steps.pack.outputs.kih_core }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -195,3 +196,50 @@ jobs:
       - name: Company-install checks (Windows)
         if: always()
         run: node scripts/qa/company-install-table.js tables fresh over-older-eye-running slow-releases-proxy limited-user
+
+  # The legs of the LIVE publish gate, on this packed candidate (the same call npm-publish-wkappbot-code makes).
+  gate-legs:
+    needs: pack
+    uses: ./.github/workflows/wkappbot-code-os-qa.yml
+    permissions:
+      contents: read
+      actions: write   # a leg on a dead network respawns itself
+    with:
+      tgz_artifact: npm-candidate
+      version: ${{ needs.pack.outputs.ver }}
+
+  # The live gate script on those results. Publishes nothing. "approved" stays refused until a person lists the version.
+  gate:
+    needs: [pack, gate-legs]
+    if: ${{ always() && needs.pack.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    name: release gate (dry)
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          pattern: qa-result-*
+          path: qa
+          merge-multiple: true
+        continue-on-error: true
+      - name: A respawned leg is judged by its newest finished respawn
+        env:
+          GH_TOKEN: ${{ github.token }}
+          QA_DIR: qa
+        run: bash scripts/npm-gate-resolve-respawn.sh
+      - name: releases/latest core version
+        run: |
+          curl -fsSL -o core "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/wkappbot-linux-x64" && chmod +x core
+          echo "RELEASE_CORE=$(./core --version 2>&1 | tr -d '\r' | grep -m1 -E '^wkappbot v' || echo unknown)" >> "$GITHUB_ENV"
+      - name: Release gate
+        env:
+          VER: ${{ needs.pack.outputs.ver }}
+          KIH_CORE: ${{ needs.pack.outputs.kih_core }}
+          QA_DIR: qa
+          APPROVED_FILE: .github/npm-release-approved.txt
+          LEGS: linux-x64 osx-arm64 osx-x64 win-x64 win-x64-nopy
+        run: bash scripts/npm-release-gate.sh

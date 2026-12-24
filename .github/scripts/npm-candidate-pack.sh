@@ -81,4 +81,12 @@ tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_na
 tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
 prev="$(printf '%s\n' "$tags" | grep -x -B1 "$tag" | head -1)"
 echo "release $tag (previous $prev)"
-{ echo "ver=$VER"; echo "core=$CV"; echo "release_tag=$tag"; echo "prev_tag=$prev"; } >> "$GITHUB_OUTPUT"
+# the newest core kih's own bin/ holds, as the publish gate reads it (G2)
+kc=""
+for k in "$W"/src/bin/linux-x64/*; do
+  [ -f "$k" ] || continue; chmod +x "$k"
+  v="$("$k" --version 2>&1 | tr -d '\r' | grep -m1 -oE '^wkappbot v[0-9]+\.[0-9]+\.[0-9]+' | sed 's/^wkappbot v//')"; [ -n "$v" ] || continue
+  if [ -z "$kc" ] || [ "$(printf '%s\n%s\n' "$kc" "$v" | sort -V | tail -1)" = "$v" ]; then kc="$v"; fi
+done
+echo "kih bin core: ${kc:-unknown}"
+{ echo "kih_core=$kc"; echo "ver=$VER"; echo "core=$CV"; echo "release_tag=$tag"; echo "prev_tag=$prev"; } >> "$GITHUB_OUTPUT"
