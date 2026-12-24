@@ -23,6 +23,10 @@ A persistent externally stationary fan/other environmental source can be a **can
 
 Copy only the script to a fresh scratch directory outside the Git checkout; run `python anchor_bias.py --run` with NumPy already installed. `anchor_bias_aggregate.json` is the deterministic synthetic result. No args is a no-op; real Git checkouts reject `--run`.
 
+## CLI dependency contract
+
+All seven Python entry scripts print usage and exit successfully with no arguments, `--help`, or `-h`, using only the Python standard library. This is the no-argument script smoke entry point; it does not run numerical tests. Explicit `--test` (where supported) still requires the documented NumPy/SciPy dependencies and executes the actual tests. Explicit `--run` is refused before optional imports if either the script or the working directory is inside a Git checkout. Run numerical experiments only in an isolated scratch directory, with the documented dependencies and trusted local native build/assets when required. Missing dependencies during explicit tests or experiments remain real errors.
+
 ## Verification
 
 ```sh

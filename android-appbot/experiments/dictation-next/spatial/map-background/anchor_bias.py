@@ -1,9 +1,25 @@
 """Independent synthetic geometry only: a known device-relative sound can estimate delay bias.
 No audio, sensor, device access, or production filtering. Known geometry is an assumption.
 """
+
+from pathlib import Path
+import sys
+
+# Bare-Python CI invokes scripts without arguments. Do not load optional
+# scientific/native dependencies for usage or a forbidden checkout run.
+if __name__ == '__main__':
+    _argv = sys.argv[1:]
+    if not _argv or _argv in (['--help'], ['-h']):
+        print('Usage: python anchor_bias.py --run (scratch only; synthetic geometry)')
+        raise SystemExit(0)
+    if '--run' in _argv and any(
+        (p / '.git').is_file() or (p / '.git' / 'HEAD').is_file()
+        for p in (*Path(__file__).resolve().parents, Path.cwd(), *Path.cwd().parents)
+    ):
+        raise SystemExit('Refusing --run inside Git checkout; copy to scratch first.')
+
 import numpy as np, json
 import argparse
-from pathlib import Path
 FS=16000; C=343.; B=.15
 def delay(p):
     p=np.asarray(p)
@@ -38,8 +54,4 @@ if __name__=='__main__':
     parser.add_argument('--run', action='store_true')
     args=parser.parse_args()
     if args.run:
-        # Match neighboring review-only experiments: refuse a real Git worktree.
-        if any((parent/'.git'/'HEAD').is_file() or (parent/'.git').is_file()
-               for parent in (Path.cwd(), *Path.cwd().parents, *Path(__file__).resolve().parents)):
-            parser.error('Run only in a scratch copy outside a Git checkout')
         print(json.dumps(run(),indent=2))

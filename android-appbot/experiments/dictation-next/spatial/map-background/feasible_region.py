@@ -1,7 +1,22 @@
 #!/usr/bin/env python3
 """Bounded sampled feasible region from known synthetic 2-mic poses, review only."""
+
 from pathlib import Path
 import sys
+
+# Bare-Python CI invokes scripts without arguments. Do not load optional
+# scientific/native dependencies for usage or a forbidden checkout run.
+if __name__ == '__main__':
+    _argv = sys.argv[1:]
+    if not _argv or _argv in (['--help'], ['-h']):
+        print('Usage: python feasible_region.py --test | --run (scratch only)')
+        raise SystemExit(0)
+    if '--run' in _argv and any(
+        (p / '.git').is_file() or (p / '.git' / 'HEAD').is_file()
+        for p in (*Path(__file__).resolve().parents, Path.cwd(), *Path.cwd().parents)
+    ):
+        raise SystemExit('Refusing --run inside Git checkout; copy to scratch first.')
+
 import json
 import unittest
 import numpy as np
@@ -301,11 +316,7 @@ if __name__=='__main__':
     if sys.argv[1:]==['--test']:
         unittest.main(argv=[sys.argv[0]])
     elif sys.argv[1:]==['--run']:
-        if any((p/'.git').is_file() or (p/'.git'/'HEAD').is_file() for p in Path(__file__).resolve().parents):
-            raise SystemExit('Refusing --run inside Git checkout; copy to scratch first.')
         out=summary();Path('feasible_region_aggregate.json').write_text(json.dumps(out,indent=2)+'\n')
         Path('feasible_region_example.svg').write_text(svg_example()+'\n')
         print(json.dumps(out,indent=2))
-    elif len(sys.argv)==1 or sys.argv[1:] in (['--help'],['-h']):
-        print('Usage: python feasible_region.py --test | --run (scratch only; synthetic geometry)')
     else: raise SystemExit(2)

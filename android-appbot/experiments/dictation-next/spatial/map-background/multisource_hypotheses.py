@@ -1,8 +1,24 @@
 #!/usr/bin/env python3
 """Synthetic abstract observations only; not microphone/audio or real speaker identification."""
-from dataclasses import dataclass
+
 from pathlib import Path
-import json, sys, unittest
+import sys
+
+# Bare-Python CI invokes scripts without arguments. Do not load optional
+# scientific/native dependencies for usage or a forbidden checkout run.
+if __name__ == '__main__':
+    _argv = sys.argv[1:]
+    if not _argv or _argv in (['--help'], ['-h']):
+        print('Usage: python multisource_hypotheses.py --test | --run (scratch only)')
+        raise SystemExit(0)
+    if '--run' in _argv and any(
+        (p / '.git').is_file() or (p / '.git' / 'HEAD').is_file()
+        for p in (*Path(__file__).resolve().parents, Path.cwd(), *Path.cwd().parents)
+    ):
+        raise SystemExit('Refusing --run inside Git checkout; copy to scratch first.')
+
+from dataclasses import dataclass
+import json, unittest
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 from collections import Counter
@@ -200,9 +216,6 @@ class Tests(unittest.TestCase):
 if __name__=='__main__':
     if sys.argv[1:]==['--test']: unittest.main(argv=[sys.argv[0]])
     elif sys.argv[1:]==['--run']:
-        if any((x/'.git'/'HEAD').is_file() or (x/'.git').is_file() for x in (*Path(__file__).resolve().parents,Path.cwd(),*Path.cwd().parents)):
-            raise SystemExit('Run only in isolated scratch copy')
         d=run()
         print(json.dumps(d,indent=2))
-    elif not sys.argv[1:]: print('Use --test or --run (scratch only).')
     else: raise SystemExit(2)

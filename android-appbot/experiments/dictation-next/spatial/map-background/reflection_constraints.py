@@ -1,8 +1,24 @@
 #!/usr/bin/env python3
 """Synthetic civilian-room image-source constraints; no audio, sensors or actual room geometry."""
+
 from pathlib import Path
+import sys
+
+# Bare-Python CI invokes scripts without arguments. Do not load optional
+# scientific/native dependencies for usage or a forbidden checkout run.
+if __name__ == '__main__':
+    _argv = sys.argv[1:]
+    if not _argv or _argv in (['--help'], ['-h']):
+        print('Usage: python reflection_constraints.py --test | --run (scratch only)')
+        raise SystemExit(0)
+    if '--run' in _argv and any(
+        (p / '.git').is_file() or (p / '.git' / 'HEAD').is_file()
+        for p in (*Path(__file__).resolve().parents, Path.cwd(), *Path.cwd().parents)
+    ):
+        raise SystemExit('Refusing --run inside Git checkout; copy to scratch first.')
+
 from dataclasses import dataclass, replace
-import json, sys, unittest
+import json, unittest
 import numpy as np
 from scipy.optimize import least_squares
 
@@ -199,8 +215,5 @@ class Tests(unittest.TestCase):
 if __name__=='__main__':
     if sys.argv[1:]==['--test']:unittest.main(argv=[sys.argv[0]])
     elif sys.argv[1:]==['--run']:
-        if any((p/'.git').is_file() or (p/'.git'/'HEAD').is_file() for p in Path(__file__).resolve().parents):
-            raise SystemExit('Refusing --run inside Git checkout; copy to scratch first.')
         data=summary();Path('reflection_constraints_aggregate.json').write_text(json.dumps(data,indent=2)+'\n');print(json.dumps(data,indent=2))
-    elif len(sys.argv)==1 or sys.argv[1:] in (['--help'],['-h']):print('Usage: python reflection_constraints.py --test | --run (scratch only; synthetic room)')
     else:raise SystemExit(2)
