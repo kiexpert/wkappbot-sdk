@@ -2,7 +2,7 @@ name: core-script-test-1223
 # Runs one Windows test script of the private core at given commits; prints only its case lines.
 on:
   push:
-    branches: ['claude/core-test-1224-grep']
+    branches: ['claude/core-test-1224-grep2']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -13,9 +13,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-files', sha: '5a56bec6191e1c476ac96402089fd3957445d753' }
-          - { test: 'wksh-tools', sha: '5a56bec6191e1c476ac96402089fd3957445d753' }
-          - { test: 'wksh-win', sha: '5a56bec6191e1c476ac96402089fd3957445d753' }
+          - { test: 'grep-builtin', sha: '2402e6f0a9aa6257886183c85472235ac91d1e90' }
+          - { test: 'wksh-files', sha: '2402e6f0a9aa6257886183c85472235ac91d1e90' }
+          - { test: 'wksh-tools', sha: '2402e6f0a9aa6257886183c85472235ac91d1e90' }
+          - { test: 'wksh-win', sha: '2402e6f0a9aa6257886183c85472235ac91d1e90' }
+          - { test: 'wksh-stdin', sha: '2402e6f0a9aa6257886183c85472235ac91d1e90' }
+          - { test: 'grep-builtin', sha: '701ceef5af3072f1ebf17720f9b4c6124bc210aa' }
+          - { test: 'wksh-files', sha: '701ceef5af3072f1ebf17720f9b4c6124bc210aa' }
+          - { test: 'wksh-tools', sha: '701ceef5af3072f1ebf17720f9b4c6124bc210aa' }
+          - { test: 'wksh-win', sha: '701ceef5af3072f1ebf17720f9b4c6124bc210aa' }
+          - { test: 'wksh-stdin', sha: '701ceef5af3072f1ebf17720f9b4c6124bc210aa' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
