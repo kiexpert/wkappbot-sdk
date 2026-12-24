@@ -173,22 +173,56 @@ export function toArgv(args) {
   return [];
 }
 
-// Takes `--keep VALUE` pairs out of argv: [rest, keepValues].
-function takeKeep(argv) {
+// Takes `--keep VALUE` (or another flag's) pairs out of argv: [rest, values].
+function takeKeep(argv, flag = "--keep") {
   const rest = [], keep = [];
   for (let i = 0; i < argv.length; i++) {
-    if (argv[i].toLowerCase() === "--keep" && i + 1 < argv.length) keep.push(argv[++i]);
+    if (argv[i].toLowerCase() === flag && i + 1 < argv.length) keep.push(argv[++i]);
     else rest.push(argv[i]);
   }
   return [rest, keep];
 }
 
+// The caller's `budget` (bytes, the tool argument or `--budget N`), clamped like the phone's own; null when none was asked for.
+// Without one the answer is whole: a required skill read must stay complete.
+export function skillBudget(argument, argv) {
+  const flag = takeKeep(argv, "--budget")[1].at(-1);
+  const n = Number(argument ?? flag);
+  return (argument ?? flag) != null && Number.isFinite(n) ? Math.min(4000000, Math.max(200, Math.floor(n))) : null;
+}
+
+// Cuts text to `budget` UTF-8 bytes, the cut marker included: whole lines while they fit, never inside a character.
+export function budgetText(text, budget) {
+  const enc = new TextEncoder();
+  const total = enc.encode(text).length;
+  if (budget === null || total <= budget) return { text, truncated: false };
+  const marker = `\n[budget: cut at ${budget} of ${total} bytes; pass budget=<bytes> for more]`;
+  const room = budget - enc.encode(marker).length;
+  let kept = "", used = 0;
+  for (const ch of text) {
+    const size = enc.encode(ch).length;
+    if (used + size > room) break;
+    kept += ch; used += size;
+  }
+  const line = kept.lastIndexOf("\n");
+  return { text: (line > kept.length / 2 ? kept.slice(0, line) : kept) + marker, truncated: true };
+}
+
 // Gateway verbs of wkappbot_cli: `skill search|read|list` and `reflex <words>`.
 export const isGatewayVerb = (argv) => argv.length > 0 && ["skill", "reflex"].includes(argv[0].toLowerCase());
 
-// Returns {text,isError} when argv is a `skill ...` or `reflex ...` command, else null.
-export async function runSkillCommand(env, argvIn, onFullRead) {
+// Returns {text,isError} when argv is a `skill ...` or `reflex ...` command, else null; a cut answer also says truncated.
+export async function runSkillCommand(env, argvIn, onFullRead, budgetArg) {
   if (!isGatewayVerb(argvIn)) return null;
+  const budget = skillBudget(budgetArg, argvIn);
+  let full; // a full read counts only when the whole body is returned
+  const answer = await answerSkill(env, takeKeep(argvIn, "--budget")[0], sk => { full = sk; });
+  const cut = answer.isError ? { text: answer.text, truncated: false } : budgetText(answer.text, budget);
+  if (full && !cut.truncated) onFullRead?.(full);
+  return { text: cut.text, isError: answer.isError, ...(cut.truncated ? { truncated: true } : {}) };
+}
+
+async function answerSkill(env, argvIn, onFullRead) {
   const [argv, keep] = takeKeep(argvIn);
   if (argv[0].toLowerCase() === "reflex") {
     try {
@@ -212,7 +246,8 @@ export async function runSkillCommand(env, argvIn, onFullRead) {
 
 const CLI_TOOL = { name: "wkappbot_cli",
   description: "Run a wkappbot command line (everything after `wkappbot`), e.g. `a11y tree`, `a11y click \"Settings\"`, `skill search android a11y mcp`, `skill read wkedit`, `reflex push branch`. Accepts a string or an argv array.",
-  inputSchema: { type: "object", properties: { args: { oneOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] } }, required: ["args"] },
+  inputSchema: { type: "object", properties: { args: { oneOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+    budget: { type: "integer", description: "Most bytes of the answer (200 or more); whole when absent" } }, required: ["args"] },
   annotations: { readOnlyHint: false, openWorldHint: true } };
 export const SKILLS_TOOLS = [CLI_TOOL];
 
@@ -237,9 +272,10 @@ export async function handleSkillsRpc(env, msg, onFullRead) {
       const p = msg.params || {};
       if (p.name !== "wkappbot_cli") return bad(-32602, "unknown tool: " + p.name);
       const argv = toArgv(p.arguments?.args ?? p.arguments?.command);
-      const r = await runSkillCommand(env, argv, onFullRead);
+      const r = await runSkillCommand(env, argv, onFullRead, p.arguments?.budget);
       if (!r) return ok({ content: [{ type: "text", text: "Phone offline endpoint: only `skill search|read|list` and `reflex <words>` are available here. Connect via /mcp for a11y commands." }], isError: true });
-      return ok({ content: [{ type: "text", text: r.text }], isError: r.isError });
+      return ok({ content: [{ type: "text", text: r.text }], isError: r.isError,
+        ...(r.truncated ? { _meta: { "appbot/truncated": true } } : {}) });
     }
     default: return msg?.id === undefined ? null : bad(-32601, "method not found: " + msg?.method);
   }

@@ -179,7 +179,8 @@ export async function bridgeRequest(request, env, url) {
       const target = skillReceiptTarget(body);
       if (target && local.ok) {
         const answered = await local.clone().json().catch(() => null);
-        if (answered?.result && !answered.result.isError) {
+        // A read cut by the caller's budget is not the skill: the phone is told nothing about it.
+        if (answered?.result && !answered.result.isError && !(target.kind === "read" && answered.result._meta?.["appbot/truncated"])) {
           let status = session ? "session_header_invalid" : "session_header_missing";
           let reason, delivered;
           if (/^[0-9a-f]{32}$/.test(session)) {

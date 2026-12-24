@@ -143,6 +143,7 @@ class McpServer : Service() {
     override fun onCreate() {
         super.onCreate()
         ClientSessions.ensureAtLeastOne(this)
+        thread(name = "appbot-shell-check", isDaemon = true) { ShellTool.shell(applicationContext) } // self-check only, no shell kept running
         AiLifecycleHost.started(this) // one "back online" notice to the pairings the last graceful stop saved
         startTimeMs = System.currentTimeMillis()
         instance = this
@@ -831,7 +832,7 @@ class McpServer : Service() {
 
     private fun callTool(name: String, a: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?): JSONObject {
         // Version is host-owned: never let an old or hot-swapped core shadow its own identity.
-        if (name == "core_status") return textResult(CoreHost.status(applicationContext).toString(), false)
+        if (name == "core_status") return textResult(CoreHost.status(applicationContext).put("shell", ShellTool.status(applicationContext)).toString(), false)
         // Core-first: an accessibility verb the core exports is answered by the core, not by the app's temporary copy (CoreRoute).
         if (CoreRoute.routable(name)) {
             val listed = CoreHost.toolsListJson(applicationContext)

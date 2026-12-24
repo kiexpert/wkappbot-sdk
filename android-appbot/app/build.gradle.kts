@@ -141,14 +141,16 @@ android {
         buildConfig = true
     }
 
-    // The bundled cloudflared binary (jniLibs/<abi>/libcloudflared.so, see
-    // .github/workflows/android-appbot-build.yml job fetch-cloudflared) must be a real file on
-    // disk so it can be exec'd as a child process, not an uncompressed-in-APK mmap target.
+    // The bundled cloudflared binary and the exec shell (jniLibs/<abi>/libcloudflared.so and libwksh.so, see
+    // .github/workflows/android-appbot-build.yml job fetch-cloudflared) must be real files on
+    // disk (extractNativeLibs) so they can be exec'd as child processes, not uncompressed-in-APK mmap targets.
     packaging {
         jniLibs {
             useLegacyPackaging = true
             // Package the same dictation engine bytes that the release audit hashes.
             keepDebugSymbols += "**/libwk_dictation_whisper.so"
+            // The shell ships exactly as built (already stripped), so CI can compare its digest.
+            keepDebugSymbols += "**/libwksh.so"
         }
     }
 }

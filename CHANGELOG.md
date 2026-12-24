@@ -5,6 +5,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot
+
+- `exec bash -c` / `exec sh -c` run on the APK's own shell (`wksh`) on Android 14 and later, after a short self-check at app start; older phones keep `/system/bin/sh`. Every answer names the shell (`shell`, `shellReason`), and `core_status` reports it. The time limit and the end of a call now end every process the call started.
+- A command still running after 12 seconds answers with a `task_id` to read with `task_status`, instead of failing with a gateway 502.
+- `a11y_inspect` stays within its `budget` and keeps named and actionable nodes instead of empty panes.
+- `skill read`, `skill search`, `skill list` and `reflex` answer within a `budget` when one is given.
+
 ### wkappbot-code (npm) 0.3.56 and 0.3.57
 
 The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers the `wkappbot-code` npm package published from this repository's `npm-publish-wkappbot-code` workflow.

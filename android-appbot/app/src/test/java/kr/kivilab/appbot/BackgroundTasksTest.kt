@@ -45,4 +45,27 @@ class BackgroundTasksTest {
         assertNull(tasks.status("owner-b", t.id)); assertFalse(tasks.cancel("owner-b", t.id))
         assertNotNull(tasks.status("owner-a", t.id))
     }
+
+    @Test fun aCallThatEndsInTimeAnswersDirectlyAndLeavesNoTask() {
+        var notified = false
+        val (result, task) = tasks.runOrDetach("o", "wkappbot_cli", 5_000, { ok("quick") }) { notified = true }
+        assertTrue(result.toString().contains("quick"))
+        assertNull(tasks.status("o", task.id)); assertFalse(notified)
+    }
+
+    @Test fun aLongCallDetachesAndItsResultIsReadLater() {
+        val release = CountDownLatch(1); val finished = CountDownLatch(1)
+        val (result, task) = tasks.runOrDetach("o", "wkappbot_cli", 50, { release.await(5, TimeUnit.SECONDS); ok("slow") }) { finished.countDown() }
+        assertNull(result)
+        assertEquals("running", tasks.status("o", task.id)!!.getString("status"))
+        release.countDown(); assertTrue(finished.await(5, TimeUnit.SECONDS))
+        assertTrue(tasks.status("o", task.id)!!.getJSONObject("result").toString().contains("slow"))
+    }
+
+    @Test fun aForegroundFailureStaysAnException() {
+        try {
+            tasks.runOrDetach("o", "wkappbot_cli", 5_000, { throw IllegalStateException("boom") }) {}
+            fail("expected the exception")
+        } catch (e: IllegalStateException) { assertEquals("boom", e.message) }
+    }
 }

@@ -1,68 +1,60 @@
 package kr.kivilab.appbot
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import org.json.JSONObject
-import java.io.InputStream
-import java.util.concurrent.TimeUnit
+import java.io.File
 
 /**
- * wkappbot_cli "sh <cmd>" (owner 2026-12-08 parity item 2): runs one command through the device's
- * own /system/bin/sh (toybox-backed on current Android), as the app's own uid -- the app sandbox
- * already bounds what that uid can touch; this adds no new privilege, only a shell-shaped way to
- * use what a11y_* already implicitly has. 10s timeout, 64 KiB cap per stream, every call logged
- * (the command text, never its output).
+ * wkappbot_cli "sh <cmd>" (owner 2026-12-08 parity item 2) and the shell under "exec bash -c": one command in one process tree, as the app's
+ * own uid -- the app sandbox already bounds what that uid can touch; this adds no new privilege, only a shell-shaped way to use what a11y_*
+ * already implicitly has. "sh" runs on the device's /system/bin/sh with a 10s limit; "exec" runs on the shell [shell] chose. 64 KiB cap per
+ * stream, every call logged (the command text, never its output).
  */
 object ShellTool {
     private const val TIMEOUT_SEC = 10L
-    private const val CAP_BYTES = 64 * 1024
 
-    private fun readCapped(stream: InputStream, cap: Int): Pair<String, Boolean> {
-        val buf = ByteArray(cap)
-        var total = 0
-        while (total < cap) {
-            val n = stream.read(buf, total, cap - total)
-            if (n < 0) break
-            total += n
+    @Volatile private var chosen: PhoneShell.Choice? = null
+
+    private fun kill(pid: Int) = android.os.Process.killProcess(pid)
+
+    private fun binary(ctx: Context) = File(ctx.applicationInfo.nativeLibraryDir, "libwksh.so")
+
+    private fun environment(ctx: Context, shellPath: String) =
+        PhoneShell.environment(ctx.filesDir, ctx.cacheDir, ctx.applicationInfo.nativeLibraryDir, shellPath, System.getenv("PATH"))
+
+    /** The exec shell of this app start; the first caller runs the self-check (McpServer does so when it starts). */
+    fun shell(ctx: Context): PhoneShell.Choice = chosen ?: synchronized(this) {
+        chosen ?: PhoneShell.choose(Build.VERSION.SDK_INT, binary(ctx)) { file ->
+            PhoneShell.selfCheck(file, ctx.cacheDir, environment(ctx, file.path), ::kill)
+        }.also {
+            chosen = it
+            Log.i("AppBotShell", "exec shell: ${it.name}${it.reason?.let { r -> " ($r)" }.orEmpty()}")
         }
-        // Anything still unread beyond the cap is drained and discarded so the child process never
-        // blocks on a full pipe while we have already stopped reading into our buffer.
-        val truncated = stream.read() != -1
-        if (truncated) { val drain = ByteArray(8192); while (stream.read(drain) >= 0) {} }
-        return String(buf, 0, total, Charsets.UTF_8) to truncated
     }
 
+    /** What core_status reports. */
+    fun status(ctx: Context): JSONObject = shell(ctx).let { JSONObject().put("name", it.name).put("reason", it.reason ?: JSONObject.NULL) }
+
     /** [prefix] is fixed host text run before [cmd] (the exec bash shim); only [cmd] is logged and was seen by the harness. */
-    fun run(ctx: Context, cmd: String, dir: java.io.File = ctx.filesDir, prefix: String = "", timeoutSec: Long = TIMEOUT_SEC): String {
+    fun run(ctx: Context, cmd: String, dir: File = ctx.filesDir, prefix: String = "", timeoutSec: Long = TIMEOUT_SEC,
+            shell: PhoneShell.Choice? = null): String {
         if (cmd.isBlank()) return JSONObject().put("ok", false).put("error", "usage: sh <command>").toString()
         Log.i("AppBotShell", "wkappbot_cli sh: $cmd")
-        val process = try {
-            ProcessBuilder("/system/bin/sh", "-c", prefix + cmd)
-                .directory(dir)
-                .redirectErrorStream(false)
-                .start()
-        } catch (e: Exception) {
+        val path = shell?.path ?: PhoneShell.SYSTEM_PATH
+        val env = if (shell?.isWksh == true) environment(ctx, path) else emptyMap()
+        val r = try {
+            ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill)
+        } catch (e: java.io.IOException) {
             return JSONObject().put("ok", false).put("error", "could not start shell: ${e.message}").toString()
         }
-        process.outputStream.close() // no stdin for this tool
-        val stdoutHolder = arrayOf("" to false)
-        val stderrHolder = arrayOf("" to false)
-        val outThread = Thread { stdoutHolder[0] = readCapped(process.inputStream, CAP_BYTES) }
-        val errThread = Thread { stderrHolder[0] = readCapped(process.errorStream, CAP_BYTES) }
-        outThread.start(); errThread.start()
-        val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
-        if (!finished) process.destroyForcibly()
-        outThread.join(2000); errThread.join(2000)
-        val (stdout, outTrunc) = stdoutHolder[0]
-        val (stderr, errTrunc) = stderrHolder[0]
-        val exit = if (finished) process.exitValue() else -1
-        val timedOut = !finished
         return JSONObject()
-            .put("ok", finished && exit == 0)
-            .put("exitCode", exit)
-            .put("timedOut", timedOut)
-            .put("stdout", stdout).put("stdoutTruncated", outTrunc)
-            .put("stderr", stderr).put("stderrTruncated", errTrunc)
+            .put("ok", !r.timedOut && r.exitCode == 0)
+            .put("exitCode", r.exitCode)
+            .put("timedOut", r.timedOut)
+            .put("stdout", r.stdout).put("stdoutTruncated", r.stdoutTruncated)
+            .put("stderr", r.stderr).put("stderrTruncated", r.stderrTruncated)
             .toString()
     }
 }
