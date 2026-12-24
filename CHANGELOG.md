@@ -22,6 +22,19 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.N-sdk] - 2026-12-24
+
+### Fixed
+
+- After an install or update the running Eye is replaced by the installed one, together with its helper processes; a command that is still running finishes.
+
+### Changed
+
+- The Eye goes beside a window only when a command comes from it. Clicking or focusing another window moves nothing; when the window cannot be seen, the Eye goes to the top right.
+- While the Eye lies over another window it is faint and lets clicks through.
+
+---
+
 ## [7.14.126-sdk] - 2026-12-24
 
 ### Fixed
