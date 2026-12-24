@@ -146,6 +146,14 @@ tap_scroll_resid() {
     done
     [ "$pass" -eq 1 ] && scroll_home_top
   done
+  # Those swipes fling: on a list made shorter by the chat panel they can jump right over a row. Last, walk it
+  # from the top in short slow drags that stop where the finger stops.
+  scroll_home_top
+  for _ in $(seq 1 30); do
+    tap_by_resid "$1" && return 0
+    adb shell input swipe 540 1400 540 1000 900
+    sleep 1
+  done
   return 1
 }
 tap_scroll_required() {
