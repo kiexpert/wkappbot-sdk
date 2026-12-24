@@ -1,0 +1,461 @@
+name: core-script-test-1223
+'on':
+  push:
+    branches:
+    - claude/q124-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        registry-url: https://registry.npmjs.org
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 540304aea30a2fcd7fceb63a46f776f8d48331f9
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+    - name: Build the package from its files list and run the scrub gate
+      run: "set -eu\ncd \"$PKGDIR\"\n# Public package: drop \"private\", point repository and homepage at this public repo.\nnode -e '\n  const fs=require(\"fs\"); const p=JSON.parse(fs.readFileSync(\"package.json\",\"utf8\"));\n  delete p.private;\n  p.repository={type:\"git\",url:\"git+https://github.com/\"+process.env.GITHUB_REPOSITORY+\".git\"};\n  p.homepage=\"https://github.com/\"+process.env.GITHUB_REPOSITORY;\n  p.publishConfig={access:\"public\"};\n  fs.writeFileSync(\"package.json\",JSON.stringify(p,null,2)+\"\\n\");'\nrm -f ./*.tgz\nnpm pack -s >/dev/null\nmkdir -p \"$RUNNER_TEMP/pkg\" && tar -xzf ./*.tgz -C \"$RUNNER_TEMP/pkg\"\nSCRUB=$(sed -n \"s/^SCRUB='\\\\(.*\\\\)'$/\\\\1/p\" ../tools/wk-harness-min-copy.sh)\n[ -n \"$SCRUB\" ] || { echo \"scrub pattern not found: nothing shipped\"; exit 1; }\nhits=$(grep -r -i -E -l -- \"$SCRUB\" \"$RUNNER_TEMP/pkg\" | wc -l)\necho \"SCRUB GATE hits=$hits\"\n[ \"$hits\" = 0 ] || { grep -r -i -E -l -- \"$SCRUB\" \"$RUNNER_TEMP/pkg\"; echo \"scrub gate failed: nothing shipped\"; exit 1; }\nfind \"$RUNNER_TEMP/pkg\" -type f | sort\n# The package must carry its baked harness (install works with no reach to the harness web page).\nfor f in wk-harness-min.tar.gz wk-harness-min.tar.gz.sha256 version.json install.sh; do\n  [ -s \"$RUNNER_TEMP/pkg/package/harness/$f\" ] || { echo \"harness/$f not baked: nothing shipped\"; exit 1; }\ndone\necho \"HARNESS BAKED $(cat \"$RUNNER_TEMP/pkg/package/harness/version.json\")\"\necho \"VER=$(node -p 'require(\"./package.json\").version')\" >> \"$GITHUB_ENV\"\necho \"PKG=$(node -p 'require(\"./package.json\").name')\" >> \"$GITHUB_ENV\"\necho \"TGZ=$PWD/$(ls ./*.tgz | head -1 | xargs basename)\" >> \"$GITHUB_ENV\"\n# The final executable: wkappbot-code when the package ships it, else the old name.\necho \"CLI=$(node -p 'const b=require(\"./package.json\").bin||{}; typeof b===\"string\"?require(\"./package.json\").name:(b[\"wkappbot-code\"]?\"wkappbot-code\":Object.keys(b)[0])')\" >> \"$GITHUB_ENV\"\n"
+    - name: Public-safety mask and gate on the packed files
+      run: 'set -eu
+
+        python3 -I scripts/public-safety-mask.py "$RUNNER_TEMP/pkg"
+
+        bash scripts/public-safety-scan.sh "$RUNNER_TEMP/pkg"
+
+        # Repack from the masked tree, so what ships is exactly what was scanned.
+
+        rm -f "$TGZ"
+
+        (cd "$RUNNER_TEMP/pkg/package" && npm pack -s --pack-destination "$(dirname "$TGZ")")
+
+        ls -la "$TGZ"
+
+        '
+    - name: Keep the packed bytes
+      run: mkdir -p "$RUNNER_TEMP/tgzout" && cp "$TGZ" "$RUNNER_TEMP/tgzout/"
+    - name: Build the four core packages (when the packed package declares them)
+      run: "set -eu\ncd \"$PKGDIR\"\nCV=\"$(node -e '\n  const o=require(\"./package.json\").optionalDependencies||{};\n  const v=[...new Set(Object.entries(o).filter(([k])=>k.startsWith(\"wkappbot-core-\")).map(([,x])=>x))];\n  if(v.length>1){console.error(\"core optionalDependencies disagree: \"+v.join(\",\"));process.exit(3)}\n  process.stdout.write(v[0]||\"\")')\"\nif [ -z \"$CV\" ]; then echo \"package declares no wkappbot-core-* optionalDependencies: no core packages to build\"; exit 0; fi\nCV=\"${CV#[^0-9]}\"; echo \"core version $CV\"\n[ -f scripts/make-core-pkgs.mjs ] || { echo \"package declares core packages but scripts/make-core-pkgs.mjs is missing: nothing shipped\"; exit 1; }\ncommand -v xz >/dev/null || sudo apt-get install -y xz-utils >/dev/null\nout=\"$RUNNER_TEMP/core-src\"; rm -rf \"$out\"; mkdir -p \"$out\"\n# make-core-pkgs reads SHA256SUMS and the core assets from releases/latest; a new SDK release landing between those reads\n# gives \"sha256 mismatch\" (run 48814038710, v7.13.20-sdk published mid-run). Retry the whole build up to 3 times.\nfor i in 1 2 3; do\n  rm -rf \"$out\"; mkdir -p \"$out\"\n  if node scripts/make-core-pkgs.mjs \"$out\" --core-version \"$CV\"; then break; fi\n  [ \"$i\" = 3 ] && { echo \"make-core-pkgs failed 3 times\"; exit 1; }\n  echo \"make-core-pkgs failed (try $i): retrying in 60 s\"; sleep 60\ndone\nmkdir -p \"$RUNNER_TEMP/tgzout/core\" \"$RUNNER_TEMP/core-scan\"\nfor plat in linux-x64 darwin-arm64 darwin-x64 win32-x64; do\n  d=\"$out/wkappbot-core-$plat\"\n  [ -f \"$d/package.json\" ] || { echo \"missing core package dir $d: nothing shipped\"; exit 1; }\n  ( cd \"$d\"\n    node -e '\n      const fs=require(\"fs\"); const p=JSON.parse(fs.readFileSync(\"package.json\",\"utf8\"));\n      const want=\"wkappbot-core-\"+process.argv[1];\n      if(p.name!==want||p.version!==process.argv[2]){console.error(\"core package \"+p.name+\"@\"+p.version+\" != \"+want+\"@\"+process.argv[2]);process.exit(1)}\n      delete p.private;\n      p.repository={type:\"git\",url:\"git+https://github.com/\"+process.env.GITHUB_REPOSITORY+\".git\"};\n      p.homepage=\"https://github.com/\"+process.env.GITHUB_REPOSITORY;\n      p.publishConfig={access:\"public\"};\n      fs.writeFileSync(\"package.json\",JSON.stringify(p,null,2)+\"\\n\");' \"$plat\" \"$CV\"\n    rm -f ./*.tgz; npm pack -s --pack-destination \"$RUNNER_TEMP/tgzout/core\" >/dev/null )\ndone\nls -la \"$RUNNER_TEMP/tgzout/core\"\n[ \"$(ls \"$RUNNER_TEMP\"/tgzout/core/*.tgz | wc -l)\" = 4 ] || { echo \"expected exactly four core tgz: nothing shipped\"; exit 1; }\n# Public-safety scan on the TEXT files of each core package (the binaries are the public release core).\nfor t in \"$RUNNER_TEMP\"/tgzout/core/*.tgz; do\n  x=\"$RUNNER_TEMP/core-x/$(basename \"$t\" .tgz)\"; mkdir -p \"$x\"; tar -xzf \"$t\" -C \"$x\"\n  ( cd \"$x\" && find . -type f \\( -name '*.json' -o -name '*.md' -o -name '*.txt' -o -name 'LICENSE*' -o -name '*.js' -o -name '*.mjs' -o -name '*.cmd' -o -name '*.sh' \\) -print0 | xargs -0 -r cp --parents -t \"$RUNNER_TEMP/core-scan\" ) || true\ndone\nbash \"$GITHUB_WORKSPACE/scripts/public-safety-scan.sh\" \"$RUNNER_TEMP/core-scan\"\necho \"CORE_VER=$CV\" >> \"$GITHUB_ENV\"\n"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: wkappbot-code-tgz
+        path: ${{ runner.temp }}/tgzout/
+        retention-days: 14
+  qa:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - os: windows-latest
+          mode: full
+          leg: win-x64
+        - os: windows-latest
+          mode: nopy
+          leg: win-x64-nopy
+    runs-on: windows-latest
+    name: ${{ matrix.leg }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      FAKE_NET_FAIL: '0'
+    steps:
+    - uses: actions/checkout@v4
+      with: &id002
+        sparse-checkout: 'scripts/qa
+
+          scripts/win-python-store-stub.ps1
+
+          '
+        sparse-checkout-cone-mode: false
+    - &id001
+      uses: actions/setup-node@v4
+      with: &id003
+        node-version: '20'
+    - name: Network probe (the hosts this leg needs; a dead network respawns the leg, it is not a product FAIL)
+      run: "set +e\ndown=\"\"\nfor h in github.com objects.githubusercontent.com kiexpert.github.io registry.npmjs.org; do\n  c=\"$(curl -sS -o /dev/null -w '%{http_code}' --retry 6 --retry-delay 5 --max-time 30 \"https://$h/\" 2>/dev/null)\"\n  echo \"probe $h -> ${c:-none}\"\n  case \"$c\" in 000|''|5??) down=\"$down $h\";; esac\ndone\nif [ \"$FAKE_NET_FAIL\" = 1 ]; then echo \"probe: fake_net_fail=1 -> treating the network as down (proof hook)\"; down=\"$down (fake)\"; fi\nif [ -n \"$down\" ]; then echo \"NET_DOWN=1\" >> \"$GITHUB_ENV\"; echo \"NET_WHY=probe:$down\" >> \"$GITHUB_ENV\"; echo \"::warning::network down at leg start:$down\"; fi\n"
+    - name: Fresh HOME and npm prefix
+      if: env.NET_DOWN != '1'
+      run: 'set -eu
+
+        H="$RUNNER_TEMP/home"; P="$RUNNER_TEMP/prefix"; mkdir -p "$H" "$P"
+
+        { echo "HOME=$H"; echo "USERPROFILE=$H"; echo "XDG_CONFIG_HOME=$H/.config"; echo "npm_config_prefix=$P"; } >> "$GITHUB_ENV"
+
+        if [ "$RUNNER_OS" = Windows ]; then echo "$P" >> "$GITHUB_PATH"; else echo "$P/bin" >> "$GITHUB_PATH"; fi
+
+        echo "$H/.local/bin" >> "$GITHUB_PATH"
+
+        git config --global user.email qa@example.invalid; git config --global user.name qa
+
+        '
+    - name: Remove PowerShell (lite mode, as on a stock Linux box)
+      if: matrix.mode == 'lite' && env.NET_DOWN != '1'
+      run: 'while p=$(command -v pwsh); do sudo rm -f "$p" "$(readlink -f "$p")"; done
+
+        echo "pwsh on PATH: $(command -v pwsh || echo none)"
+
+        '
+    - name: Store python stub first on PATH, real python hidden (win-x64-nopy, as on a fresh Windows 11)
+      if: matrix.mode == 'nopy' && env.NET_DOWN != '1'
+      shell: powershell
+      run: '& scripts/win-python-store-stub.ps1'
+    - name: A user's own settings, then the pre-install snapshot (uninstall must restore it)
+      if: env.NET_DOWN != '1'
+      run: 'set -eu
+
+        mkdir -p "$HOME/.claude"
+
+        printf ''%s\n'' ''{"permissions":{"allow":["Bash(ls)"]},"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"/usr/local/bin/my-own-linter.sh"}]}]}}'' > "$HOME/.claude/settings.json"
+
+        node scripts/qa/wkappbot-code-e2e.mjs --snapshot "$RUNNER_TEMP/before.txt"
+
+        '
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: wkappbot-code-tgz
+        path: ${{ runner.temp }}/tgz
+    - name: npm i -g wkappbot-code (packed tgz before publish, else the registry)
+      id: npmi
+      if: env.NET_DOWN != '1' && true
+      run: "set -eu\nsrc=wkappbot-code; core=\"\"; plat=\"\"\nif [ -n \"wkappbot-code-tgz\" ]; then\n  src=\"$(ls \"$RUNNER_TEMP\"/tgz/*.tgz | head -1)\"; echo \"installing the PACKED tgz: $(basename \"$src\")\"\n  # A packed CLI that declares wkappbot-core-* optionalDependencies is installed together with the PACKED core\n  # of this leg (the registry does not carry it yet), so the install, doctor and e2e judge the real bytes.\n  case \"${{ matrix.leg }}\" in\n    linux-x64*) plat=linux-x64 ;; osx-arm64) plat=darwin-arm64 ;; osx-x64) plat=darwin-x64 ;; win-x64*) plat=win32-x64 ;;\n  esac\n  core=\"$(ls \"$RUNNER_TEMP\"/tgz/core/wkappbot-core-\"$plat\"-*.tgz 2>/dev/null | head -1 || true)\"\n  if [ -n \"$core\" ]; then echo \"installing the PACKED core too: $(basename \"$core\")\"; fi\nfi\nnpm i -g \"$src\" $core 2>&1 | tee \"$RUNNER_TEMP/npm-install.log\"; rc=${PIPESTATUS[0]}\necho \"npm install rc=$rc\"; [ \"$rc\" = 0 ] || exit \"$rc\"\nif [ -n \"$core\" ]; then npm ls -g --depth=0 2>&1 | grep -F \"wkappbot-core-$plat@\" || { echo \"packed core wkappbot-core-$plat is not installed\"; exit 1; }; fi\n# the first wkappbot-code run after install: 0.3.11+ prints a first-run banner\nwkappbot-code --version 2>&1 | tee \"$RUNNER_TEMP/first-run.log\"\nnpm view wkappbot-code version\n"
+    - name: wkappbot-code install
+      id: inst
+      timeout-minutes: 15
+      if: env.NET_DOWN != '1' && true
+      run: "set -u\n# Windows: wkappbot-code >= 0.3.13 takes wkappbot.exe + wkappbot-core.exe.xz from the SDK release itself\n# (sha-verified), so install WITH the core and let doctor judge it; older versions had no win-x64 core road.\nEXTRA=\"\"\nif [ \"$RUNNER_OS\" = Windows ]; then\n  v=\"$(wkappbot-code --version 2>/dev/null | grep -oE '[0-9]+\\.[0-9]+\\.[0-9]+' | head -1)\"\n  if [ \"$(printf '%s\\n0.3.13\\n' \"$v\" | sort -V | head -1)\" != 0.3.13 ]; then EXTRA=\"--no-bin\"; fi\n  echo \"windows install of $v: ${EXTRA:-with the core (win-x64 acquire from the SDK release)}\"\nfi\nwkappbot-code install $EXTRA 2>&1 | tee \"$RUNNER_TEMP/install.log\"; rc=${PIPESTATUS[0]}\necho \"install rc=$rc\"; exit $rc\n"
+    - name: Diagnose the lite hook when install fails (trace of one allow call)
+      if: failure() && env.NET_DOWN != '1'
+      run: 'set +e
+
+        L="$HOME/.wk-harness/tools/wkharness-lite.sh"
+
+        ls -la "$L" 2>&1; head -c 300 "$L" | od -c | head -5
+
+        printf ''%s'' ''{"session_id":"diag1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls /"}}'' | bash -x "$L" pre 2>&1 | tail -60
+
+        echo "allow rc=${PIPESTATUS[1]}"
+
+        bash "$L" --verify 2>&1 | tail -5
+
+        # The same allow call and verify, started the way the installer starts them: node -> sh, Windows env.
+
+        cat > "$RUNNER_TEMP/diag.cjs" <<''JS''
+
+        const { spawnSync } = require("child_process"), os = require("os");
+
+        const sp = (p) => (process.platform === "win32" && /^[A-Za-z]:[\\/]/.test(p) ? "/" + p[0].toLowerCase() + p.slice(2).replace(/\\/g, "/") : p);
+
+        const L = sp(os.homedir() + "/.wk-harness/tools/wkharness-lite.sh"), env = { ...process.env, HOME: sp(os.homedir()) };
+
+        console.log("node PATH head: " + String(process.env.PATH).split(require("path").delimiter).slice(0, 8).join(" | "));
+
+        for (const c of ["awk", "head", "cat", "mkdir", "printf"]) console.log("which " + c + ": " + (spawnSync("sh", ["-c", "command -v " + c], { env, encoding: "utf8" }).stdout || "").trim());
+
+        const a = spawnSync("sh", ["-x", L, "pre"], { env, encoding: "utf8", input: ''{"session_id":"diag2","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"ls /"}}'' });
+
+        console.log("node->sh allow rc=" + a.status + "\n" + String(a.stderr).split("\n").slice(-25).join("\n"));
+
+        const v = spawnSync("sh", [L, "--verify"], { env, encoding: "utf8" });
+
+        console.log("node->sh verify rc=" + v.status + ": " + String(v.stdout + v.stderr).trim().split("\n").slice(-3).join(" / "));
+
+        JS
+
+        node "$RUNNER_TEMP/diag.cjs"
+
+        '
+    - name: Well-known AI CLIs installed (claude, codex, gemini, qwen required; agy INFO)
+      id: aiclis
+      if: always() && env.NET_DOWN != '1'
+      shell: bash
+      run: bash scripts/qa/ai-cli-cases.sh 2>&1 | tee "$RUNNER_TEMP/ai-cli-cases.log"; exit "${PIPESTATUS[0]}"
+    - name: wkappbot-code doctor
+      if: env.NET_DOWN != '1'
+      run: 'set -u
+
+        wkappbot-code doctor 2>&1 | tee "$RUNNER_TEMP/doctor.log"; rc=${PIPESTATUS[0]}
+
+        echo "doctor rc=$rc"; exit $rc
+
+        '
+    - name: AppBot eye comes up from the eye tick command line
+      id: eyetick
+      if: always() && env.NET_DOWN != '1' && steps.inst.outcome == 'success'
+      timeout-minutes: 5
+      run: "set +e\nwin=0; [ \"$RUNNER_OS\" = Windows ] && win=1\nup() { if [ $win = 1 ]; then pwsh -NoProfile -Command \"if ([IO.Directory]::GetFiles('\\\\\\\\.\\\\pipe\\\\') -match 'WKAppBotCmdPipe') { exit 0 } else { exit 1 }\"; else wkappbot eye status 2>/dev/null | grep -q '^eye: running'; fi; }\nstop() { if [ $win = 1 ]; then taskkill //F //IM wkappbot-core.exe >/dev/null 2>&1; taskkill //F //IM wkappbot-core.new.exe >/dev/null 2>&1; else wkappbot eye stop >/dev/null 2>&1; fi; for i in $(seq 1 20); do up || return 0; sleep 0.5; done; }\necho \"wkappbot: $(command -v wkappbot || echo MISSING)\"; wkappbot --version 2>&1 | tr -d '\\r' | grep -m1 -E '^wkappbot v'\ntick() {  # tick LABEL -> sets ok=yes|no|unknown\n  stop\n  if up; then echo \"$1: an Eye is still up after stopping every core -- cannot judge\"; ok=unknown; return; fi\n  # node, not GNU timeout (stock macOS has none): run the tick with a 60 s limit and print its own exit code and output.\n  # Output goes to a file, not a pipe, so an Eye that keeps the tick's handles cannot hold the step open.\n  node -e 'const fs=require(\"fs\"),f=process.argv[1],fd=fs.openSync(f,\"w\");const r=require(\"child_process\").spawnSync(\"wkappbot\",[\"eye\",\"tick\"],{stdio:[\"ignore\",fd,fd],timeout:60000,shell:process.platform===\"win32\"});fs.closeSync(fd);if(r.error)fs.appendFileSync(f,\"spawn error: \"+r.error.message+\"\\n\");process.exit(r.status===null?124:r.status)' \"$RUNNER_TEMP/eye-tick.log\"; rc=$?\n  echo \"--- $1: wkappbot eye tick rc=$rc\"; tr -d '\\r' < \"$RUNNER_TEMP/eye-tick.log\" 2>/dev/null | head -12\n  ok=no; for i in $(seq 1 30); do if up; then ok=yes; echo \"$1: Eye up ${i} s after eye tick\"; break; fi; sleep 1; done\n  if [ $win = 1 ]; then tasklist //FI \"IMAGENAME eq wkappbot-core.exe\" 2>&1 | tail -n +3; else wkappbot eye status 2>&1 | head -3; fi\n}\ntick fresh-install; first=$ok\nresult=$first; fail=\"\"\n[ \"$first\" = yes ] || fail=\"the AppBot eye did not come up within 30 s of wkappbot eye tick\"\nif [ $win = 1 ]; then\n  # Only the staged exe on disk (owner 2026-12-15, from the work PC: \"with only the new exe the eye does not come up --\n  # fill it, even by a copy\"): wkappbot-core.exe moved to wkappbot-core.new.exe, then the same tick must bring the Eye\n  # up and leave wkappbot-core.exe filled again.\n  core=\"$HOME/.local/share/wkappbot/wkappbot-core.exe\"\n  stop\n  if [ -f \"$core\" ] && mv -f \"$core\" \"${core%.exe}.new.exe\"; then\n    tick newonly; filled=no; [ -f \"$core\" ] && filled=yes\n    echo \"newonly: wkappbot-core.exe filled=$filled\"; ls -la \"$(dirname \"$core\")\" | grep -i 'wkappbot-core'\n    [ -f \"$core\" ] || mv -f \"${core%.exe}.new.exe\" \"$core\"   # put the install back for the later steps either way\n    if [ \"$ok\" != yes ] || [ $filled != yes ]; then result=\"$result,newonly-$ok-filled-$filled\"; fail=\"${fail:+$fail; }with only wkappbot-core.new.exe on disk eye tick did not fill wkappbot-core.exe and bring the Eye up (eye=$ok filled=$filled)\"; fi\n  else\n    result=\"$result,newonly-nocore\"; fail=\"${fail:+$fail; }the installed core $core is missing, so the new-exe-only case could not be set up\"\n  fi\nfi\necho \"$result\" > \"$RUNNER_TEMP/eye.txt\"\nstop   # later steps (e2e, uninstall) must not meet a running core holding the install files\n[ -z \"$fail\" ] || { echo \"::error::FAIL $fail (${{ matrix.leg }})\"; echo \"CASE eye-tick-starts-eye FAIL\"; exit 1; }\necho \"CASE eye-tick-starts-eye PASS\"\n"
+    - name: agy may be absent only with the doctor remedy line (hard on a packed tgz, INFO on the registry package)
+      id: agyrem
+      if: always() && env.NET_DOWN != '1' && true
+      shell: bash
+      run: 'set -u
+
+        line="$(grep -E ''^(PASS|WARN) +ai-cli agy'' "$RUNNER_TEMP/doctor.log" 2>/dev/null | head -1)"
+
+        if [ -n "$line" ] && printf ''%s'' "$line" | grep -qi ''antigravity''; then echo "CASE ai-cli-agy-remedy PASS ($line)"; exit 0; fi
+
+        if [ -n "wkappbot-code-tgz" ]; then echo "CASE ai-cli-agy-remedy FAIL doctor prints no agy remedy line (packed tgz): ${line:-no ai-cli agy row}"; exit 1; fi
+
+        echo "CASE ai-cli-agy-remedy INFO registry package prints no agy remedy line yet: ${line:-no ai-cli agy row}"
+
+        '
+    - name: Windows npm core license marker (real installed binary)
+      if: matrix.leg == 'win-x64'
+      shell: pwsh
+      run: '$core = Join-Path $env:HOME ''.local/share/wkappbot/wkappbot-core.exe''
+
+        $marker = Join-Path (Split-Path $core) ''.wkappbot-code-install''
+
+        if (!(Test-Path $core)) { throw "Windows Core missing: $core" }
+
+        if (!(Test-Path $marker)) { throw "npm license marker missing: $marker" }
+
+        if ((Get-Content -Raw $marker).Trim() -ne ''wkappbot-code npm install'') { throw "npm marker ownership invalid" }
+
+        Write-Host "PASS npm license marker beside actual Windows core: $marker"
+
+        '
+    - name: Release report (postinstall marker, core version, banner, tool rows)
+      if: always()
+      run: "set +e\n{\n  echo \"REPORT os=${{ matrix.os }} mode=${{ matrix.mode }}\"\n  echo \"REPORT package: $(npm view wkappbot-code version 2>/dev/null) installed: $(wkappbot-code --version 2>/dev/null | tail -1)\"\n  echo \"REPORT $(grep -h 'npm install rc=' \"$RUNNER_TEMP/npm-install.log\" 2>/dev/null || echo 'npm install rc=see step')\"\n  m=\"$HOME/.wkappbot-code/postinstall.done\"\n  if [ -f \"$m\" ]; then echo \"REPORT postinstall.done:\"; head -c 1500 \"$m\" | sed 's/^/REPORT   /'; echo\n  else echo \"REPORT postinstall.done: MISSING ($m)\"; fi\n  echo \"REPORT first-run banner: $(head -3 \"$RUNNER_TEMP/first-run.log\" 2>/dev/null | tr '\\n' ' ' | cut -c1-300)\"\n  core=\"\"\n  for c in \"$HOME/.wkappbot-code/bin/wkappbot\" \"$HOME/.wkappbot-code/bin/wkappbot-core.exe\" \"$HOME/.local/bin/wkappbot\" \"$(command -v wkappbot 2>/dev/null)\"; do\n    [ -n \"$c\" ] && [ -x \"$c\" ] && { core=\"$c\"; break; }\n  done\n  if [ -n \"$core\" ]; then echo \"REPORT core --version: $(\"$core\" --version 2>&1 | tr -d '\\r' | grep -m1 -E '^wkappbot v' || echo '?') ($core)\"\n  else echo \"REPORT core --version: no core binary found\"; fi\n  echo \"REPORT tool rows:\"\n  grep -iE 'launcher|wkhippo|pwsh|python|core' \"$RUNNER_TEMP/doctor.log\" 2>/dev/null | sed 's/^/REPORT   /' | head -20\n} | tee \"$RUNNER_TEMP/report.txt\"\n{ echo \"### release report ${{ matrix.os }} (${{ matrix.mode }})\"; echo '```'; sed 's/^REPORT //' \"$RUNNER_TEMP/report.txt\"; echo '```'; } >> \"$GITHUB_STEP_SUMMARY\"\n"
+    - name: Emergency-edit door opens on a user install (lite hook refusal, then an edit of the granted path)
+      id: door
+      if: always() && steps.inst.outcome == 'success' && env.NET_DOWN != '1'
+      run: "# Owner spec 2026-11-09: the emergency-edit door opens even with no harness repo and wherever\n# the guard files sit. A risky call is refused (rc 2, [risk-guard]) and grants the installed\n# lite path; after the next prompt an Edit of that path passes the intent lock (rc 0).\n# Recorded as door= in the leg result; runs before the e2e step because that step uninstalls.\nset +e\nL=\"$HOME/.wk-harness/tools/wkharness-lite.sh\"\nF=\"$L\"; [ \"$RUNNER_OS\" = Windows ] && F=\"$(cygpath -w \"$L\")\"\nhook() { node -e 'process.stdout.write(JSON.stringify(JSON.parse(process.argv[1])))' \"$2\" | bash \"$L\" \"$1\" 2>&1; }\nout=\"$(hook pre '{\"session_id\":\"door1\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git commit --no-verify -m x\"}}')\"\nrc=$?\nprintf '%s\\n' \"$out\" | tail -20 | sed 's/^/DOOR   /'\nrg=no; printf '%s' \"$out\" | grep -qF '[risk-guard]' && rg=yes\ngr=no; printf '%s' \"$out\" | grep -qF '[emergency-edit] GRANTED' && gr=yes\npout=\"$(hook prompt '{\"session_id\":\"door1\",\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"fix the harness lite file\"}')\"\nprc=$?\nein=\"$(node -e 'console.log(JSON.stringify({session_id:\"door1\",hook_event_name:\"PreToolUse\",tool_name:\"Edit\",tool_input:{file_path:process.argv[1],old_string:\"a\",new_string:\"a\"}}))' \"$F\")\"\neout=\"$(hook pre \"$ein\")\"\nerc=$?\nif printf '%s' \"$eout\" | grep -q 'study-locked'; then\n  for sid in $(printf '%s\\n' \"$eout\" | grep -oE 'wkappbot skill read [A-Za-z0-9._-]+' | awk '{print $4}' | sort -u); do\n    rd=\"$(node -e 'console.log(JSON.stringify({session_id:\"door1\",hook_event_name:\"PreToolUse\",tool_name:\"Bash\",tool_input:{command:\"wkappbot skill read \"+process.argv[1]}}))' \"$sid\")\"\n    hook pre \"$rd\" >/dev/null 2>&1\n    echo \"DOOR   study read paid: $sid\"\n  done\n  eout=\"$(hook pre \"$ein\")\"; erc=$?\nfi\nprintf '%s\\n' \"$pout\" \"$eout\" | tail -12 | sed 's/^/DOOR   /'\nres=FAIL; [ \"$rc\" = 2 ] && [ \"$rg\" = yes ] && [ \"$gr\" = yes ] && [ \"$erc\" = 0 ] && res=PASS\necho \"DOOR (1) user install ${{ matrix.leg }}: refusal rc=$rc risk-guard=$rg granted=$gr; prompt rc=$prc; edit $F rc=$erc -> $res\"\necho \"$res\" > \"$RUNNER_TEMP/door.txt\"\n[ \"$res\" = PASS ] || echo \"::error::emergency-edit door check failed on ${{ matrix.leg }} (rc=$rc risk-guard=$rg granted=$gr edit rc=$erc)\"\n"
+    - name: Python contract on Windows (Store stub -> python installed and working; real python -> install skipped)
+      id: pyc
+      if: always() && runner.os == 'Windows' && env.NET_DOWN != '1' && steps.inst.outcome != 'skipped'
+      shell: powershell
+      run: "$v = ((& wkappbot-code --version 2>$null) | Select-String -Pattern '\\d+\\.\\d+\\.\\d+' | Select-Object -First 1).Matches.Value\n$out = Join-Path $env:RUNNER_TEMP 'python.txt'\n$log = Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'install.log') -ErrorAction SilentlyContinue\nif (-not $v -or ([version]$v -lt [version]'0.3.20')) { Set-Content -Encoding ascii $out 'na'; Write-Host \"python=na (wkappbot-code $v predates the python contract)\"; exit 0 }\n$why = @()\nif ($log -notmatch '(?m)OK +python') { $why += 'no \"OK python\" line in the install log' }\nif ('${{ matrix.mode }}' -eq 'nopy') {\n  $fresh = [Environment]::GetEnvironmentVariable('PATH', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('PATH', 'User')\n  $env:PATH = $fresh\n  $o = try { (& python3 -c \"print(3)\" 2>&1 | Out-String).Trim() } catch { $_.Exception.Message }; $rc = $LASTEXITCODE\n  $where = (Get-Command python3 -ErrorAction SilentlyContinue).Source\n  Write-Host \"fresh PATH: python3 -> $where, rc=$rc '$o'\"\n  if ($o -ne '3') { $why += \"python3 -c print(3) on a fresh PATH gave rc=$rc '$o' ($where)\" }\n} else {\n  if ($log -match '(?i)winget[^\\r\\n]*python|embeddable|installing python') { $why += 'python was present but the install installed one anyway' }\n}\nif ($why.Count) { Set-Content -Encoding ascii $out ('fail: ' + ($why -join '; ')); Write-Host ('python=FAIL: ' + ($why -join '; ')); exit 1 }\nSet-Content -Encoding ascii $out 'ok'; Write-Host 'python=ok'\n"
+    - name: settings rows after install; fleet installer must refuse; shell and doctor lines
+      if: always() && env.NET_DOWN != '1'
+      shell: bash
+      run: "cat > \"$RUNNER_TEMP/check.js\" <<'JS'\nconst fs=require(\"fs\"),path=require(\"path\");const H=process.env.HOME||process.env.USERPROFILE,T=process.env.RUNNER_TEMP;\nconst files=[\".claude/settings.json\",\".gemini/settings.json\",\".qwen/settings.json\",\".codex/hooks.json\",\".codex/config.toml\"];\nfunction rows(f){let s;try{s=fs.readFileSync(path.join(H,f),\"utf8\")}catch{return null}\n if(!f.endsWith(\".json\"))return s.split(/\\r?\\n/).filter(x=>x.trim());\n const o=[];(function w(v,p){if(Array.isArray(v))for(const e of v)o.push(p+\"[] \"+JSON.stringify(e));else if(v&&typeof v===\"object\")for(const k of Object.keys(v))w(v[k],p+\".\"+k);else o.push(p+\" = \"+JSON.stringify(v))})(JSON.parse(s),\"\");return o}\nif(process.argv[2]===\"save\"){const m={};for(const f of files){m[f]=rows(f);console.log(\"CHECK saved \"+f+\" rows=\"+(m[f]?m[f].length:\"absent\"))}fs.writeFileSync(path.join(T,\"rows.json\"),JSON.stringify(m));}\nelse{const m=JSON.parse(fs.readFileSync(path.join(T,\"rows.json\"),\"utf8\"));for(const f of files){const now=rows(f),was=new Set(m[f]||[]);const x=(now||[]).filter(r=>!was.has(r));\n console.log(\"CHECK \"+process.argv[2]+\" \"+(x.length?\"FAIL \":\"ok   \")+f+\" rows=\"+(now?now.length:\"absent\")+\" not-from-user-or-install=\"+x.length);for(const r of x.slice(0,40))console.log(\"EXTRA \"+f+\" \"+r.slice(0,200));}}\nJS\nnode \"$RUNNER_TEMP/check.js\" save\nw=\"$(cygpath -w \"$HOME/.wk-harness/tools/wkharness-claude-install.ps1\")\"; b=$(sha256sum \"$HOME/.claude/settings.json\" | cut -c1-16)\nif [ -f \"$HOME/.wk-harness/tools/wkharness-claude-install.ps1\" ]; then echo \"CHECK fleet installer file: present\"; powershell -NoProfile -ExecutionPolicy Bypass -File \"$w\" > fleet.log 2>&1; else echo \"CHECK fleet installer file: absent\"; : > fleet.log; fi; echo \"CHECK fleet installer rc=$? settings-unchanged=$([ \"$b\" = \"$(sha256sum \"$HOME/.claude/settings.json\" | cut -c1-16)\" ] && echo yes || echo NO)\"\nsed 's/^/FLEET /' fleet.log | head -5\ngrep -a -i -E 'shell: (WARN|on|off)' \"$RUNNER_TEMP/install.log\" | sed 's/^/INSTALLSHELL /' | cut -c1-200\ngrep -a -i -E '^(PASS|WARN|FAIL|SKIP) +(wk-?)?shell|^(WARN|FAIL) ' \"$RUNNER_TEMP/doctor.log\" | sed 's/^/DOCTOR /' | cut -c1-240\nnode \"$RUNNER_TEMP/check.js\" before-opencode\nsed -i 's/const u = spawnSync(IS_WIN/spawnSync(\"node\", [path.join(process.env.RUNNER_TEMP, \"check.js\"), \"after-opencode\"], { stdio: \"inherit\" }); const u = spawnSync(IS_WIN/' scripts/qa/wkappbot-code-e2e.mjs\necho \"STEP patched-lines=$(grep -c 'after-opencode' scripts/qa/wkappbot-code-e2e.mjs)\"\n"
+    - name: a polluted settings.json comes back clean after update
+      if: always() && env.NET_DOWN != '1'
+      shell: bash
+      run: 'S="$HOME/.claude/settings.json"; cp "$S" "$RUNNER_TEMP/after-install.json"
+
+        node -e ''const fs=require("fs"),f=process.argv[1],o=JSON.parse(fs.readFileSync(f,"utf8"));o.permissions=o.permissions||{};o.permissions.defaultMode="acceptEdits";o.permissions.allow=[...new Set([...(o.permissions.allow||[]),"Bash(git *)","PowerShell(git *)","Bash(wkappbot *)","PowerShell(wkappbot *)","Command(*)","Unsandboxed(*)","Mcp(*)","Bash(Agent.cmd *)","PowerShell(Agent.cmd *)","Command(git)","Command(powershell)","Command(pwsh)","Command(bash)","Command(cmd)","Command(sh)","Command(wkappbot)"])];o.env=Object.assign(o.env||{},{BASH_DEFAULT_TIMEOUT_MS:"300000",BASH_MAX_TIMEOUT_MS:"300000"});o.remoteControlAtStartup=true;fs.writeFileSync(f,JSON.stringify(o,null,2))'' "$S"
+
+        node "$RUNNER_TEMP/check.js" seeded
+
+        wkappbot-code update > update.log 2>&1; echo "CHECK update rc=$? version=$(wkappbot-code --version 2>/dev/null | tail -1)"
+
+        grep -a -i -E ''fleet|settings|rule|update'' update.log | sed ''s/^/UPDATE /'' | head -8 | cut -c1-220
+
+        node "$RUNNER_TEMP/check.js" after-update
+
+        cp "$RUNNER_TEMP/after-install.json" "$S"
+
+        '
+    - name: Hooks end-to-end in real OpenCode
+      id: e2e
+      if: env.NET_DOWN != '1'
+      run: 'set -u
+
+        echo "mode ${{ matrix.mode }}, pwsh on PATH: $(command -v pwsh || echo none)"
+
+        node scripts/qa/wkappbot-code-e2e.mjs --uninstall "$RUNNER_TEMP/before.txt"
+
+        '
+    - name: after uninstall
+      if: always()
+      shell: bash
+      run: 'S="$HOME/.claude/settings.json"; echo "STEP after-uninstall settings=$(wc -c < "$S")"; node "$RUNNER_TEMP/check.js" after-uninstall; ls "$HOME/.claude" | sed ''s/^/AFTER-FILE /''
+
+        '
+  upgrade:
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - *id001
+    - name: Fresh HOME and npm prefix
+      run: 'set -eu
+
+        H="$RUNNER_TEMP/home"; P="$RUNNER_TEMP/prefix"; mkdir -p "$H" "$P"
+
+        { echo "HOME=$H"; echo "USERPROFILE=$H"; echo "XDG_CONFIG_HOME=$H/.config"; echo "npm_config_prefix=$P"; } >> "$GITHUB_ENV"
+
+        if [ "$RUNNER_OS" = Windows ]; then echo "$P" >> "$GITHUB_PATH"; else echo "$P/bin" >> "$GITHUB_PATH"; fi
+
+        echo "$H/.local/bin" >> "$GITHUB_PATH"
+
+        git config --global user.email qa@example.invalid; git config --global user.name qa
+
+        '
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: wkappbot-code-tgz
+        path: ${{ runner.temp }}/tgz
+    - name: '1.2.3, update to this head, uninstall: codex trust rows'
+      run: 'set +e
+
+        mkdir -p "$HOME/.codex"; H="$(cygpath -m "$HOME")"
+
+        printf ''%s\n'' ''{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"my-own-hook"}]}]}}'' > "$HOME/.codex/hooks.json"
+
+        printf ''%s\n'' ''[projects."C:/mine"]'' ''trust_level = "trusted"'' '''' "[hooks.state.\"$H/.codex/hooks.json:pre_tool_use:0:0\"]" ''trusted_hash = "sha256:user-own-row"'' '''' ''[hooks.state."C:/mine/.codex/hooks.json:stop:0:0"]'' ''trusted_hash = "sha256:user-other-row"'' > "$HOME/.codex/config.toml"
+
+        cp "$HOME/.codex/config.toml" before.toml; cp "$HOME/.codex/hooks.json" before.json
+
+        rows() { echo "CHECK $1: hooks.state rows=$(grep -c ''^\[hooks\.state\.'' "$HOME/.codex/config.toml") hooks.json-commands=$(grep -o ''"command"'' "$HOME/.codex/hooks.json" 2>/dev/null | wc -l)"; grep -A1 ''^\[hooks\.state\.'' "$HOME/.codex/config.toml" | grep -v ''^--'' | paste - - | sed -E "s#$H#HOME#g; s#^#ROW $1 #" | cut -c1-200; }
+
+        rows seeded
+
+        npm i -g wkappbot-code@1.2.3 > npm1.log 2>&1; echo "STEP npm 1.2.3 rc=$?"
+
+        wkappbot-code install > i1.log 2>&1; echo "STEP install 1.2.3 rc=$? version=$(wkappbot-code --version | tail -1)"
+
+        rows after-123-install
+
+        src="$(ls "$RUNNER_TEMP"/tgz/*.tgz | head -1)"; core="$(ls "$RUNNER_TEMP"/tgz/core/wkappbot-core-win32-x64-*.tgz 2>/dev/null | head -1)"
+
+        npm i -g "$src" $core > npm2.log 2>&1; echo "STEP npm head rc=$?"
+
+        wkappbot-code update > up.log 2>&1; echo "STEP update rc=$? version=$(wkappbot-code --version | tail -1)"
+
+        grep -a -i -E ''codex|trust|update'' up.log | head -6 | sed ''s/^/UPDATE /'' | cut -c1-200
+
+        rows after-update
+
+        wkappbot-code uninstall > un.log 2>&1; echo "STEP uninstall rc=$?"
+
+        grep -a -i -E ''codex'' un.log | head -6 | sed ''s/^/UN /'' | cut -c1-200
+
+        rows after-uninstall
+
+        echo "CHECK user rows kept: $(grep -c -E ''sha256:user-(own|other)-row'' "$HOME/.codex/config.toml")/2 ; other rows left: $(grep -E ''^trusted_hash'' "$HOME/.codex/config.toml" | grep -v -c ''user-'')"
+
+        echo "CHECK config.toml same as before: $(cmp -s before.toml "$HOME/.codex/config.toml" && echo yes || echo no); hooks.json same: $(cmp -s before.json "$HOME/.codex/hooks.json" && echo yes || echo no)"
+
+        diff before.toml "$HOME/.codex/config.toml" | sed -E "s#$H#HOME#g; s/^/DIFF /" | head -20
+
+        cat "$HOME/.codex/hooks.json" | head -c 600 | sed ''s/^/HOOKS /''; echo
+
+        exit 0
+
+        '
+  families:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - leg: families-nopy
+        - leg: families-python
+    name: ${{ matrix.leg }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@v4
+      with: *id002
+    - uses: actions/setup-node@v4
+      with: *id003
+    - name: Fresh HOME and npm prefix
+      run: 'set -eu
+
+        H="$RUNNER_TEMP/home"; P="$RUNNER_TEMP/prefix"; mkdir -p "$H" "$P"
+
+        { echo "HOME=$H"; echo "USERPROFILE=$H"; echo "XDG_CONFIG_HOME=$H/.config"; echo "npm_config_prefix=$P"; } >> "$GITHUB_ENV"
+
+        if [ "$RUNNER_OS" = Windows ]; then echo "$P" >> "$GITHUB_PATH"; else echo "$P/bin" >> "$GITHUB_PATH"; fi
+
+        echo "$H/.local/bin" >> "$GITHUB_PATH"
+
+        git config --global user.email qa@example.invalid; git config --global user.name qa
+
+        '
+    - name: Store python stub first on PATH, real python hidden (win-x64-nopy, as on a fresh Windows 11)
+      shell: powershell
+      run: '& scripts/win-python-store-stub.ps1'
+      if: matrix.leg == 'families-nopy'
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: wkappbot-code-tgz
+        path: ${{ runner.temp }}/tgz
+    - name: family files before and after
+      run: 'set +e
+
+        cd "$HOME"
+
+        mkdir -p .claude .codex .gemini/config .qwen .config/opencode
+
+        H="$(cygpath -m "$HOME")"
+
+        printf ''%s\n'' ''{"permissions":{"allow":["Bash(ls)"]}}'' > .claude/settings.json
+
+        printf ''%s\n'' ''[projects."C:/mine"]'' ''trust_level = "trusted"'' '''' "[hooks.state.\"$H/.codex/hooks.json:pre_tool_use:0:0\"]" ''trusted_hash = "sha256:user-own-row"'' > .codex/config.toml
+
+        printf ''%s\n'' ''{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"my-own-hook"}]}]}}'' > .codex/hooks.json
+
+        printf ''# my rules\r\nkeep this line\r\n'' > .codex/AGENTS.md
+
+        printf ''{\n    "theme": "mine"\n}\n'' > .gemini/settings.json
+
+        printf ''{"theme":"mine-qwen"}'' > .qwen/settings.json
+
+        printf ''%s\n'' ''{"mine":{"Stop":[{"type":"command","command":"my-own-agy-hook"}]}}'' > .gemini/config/hooks.json
+
+        printf ''%s\n'' ''{"$schema":"https://opencode.ai/config.json","theme":"mine-oc"}'' > .config/opencode/opencode.json
+
+        FILES=".claude/settings.json .codex/config.toml .codex/hooks.json .codex/AGENTS.md .gemini/settings.json .qwen/settings.json .gemini/config/hooks.json .config/opencode/opencode.json .gitconfig"
+
+        keepdir="$RUNNER_TEMP/keep"; for f in $FILES; do mkdir -p "$keepdir/$(dirname $f)"; cp "$f" "$keepdir/$f"; done
+
+        src="$(ls "$RUNNER_TEMP"/tgz/*.tgz | head -1)"; core="$(ls "$RUNNER_TEMP"/tgz/core/wkappbot-core-win32-x64-*.tgz 2>/dev/null | head -1)"
+
+        npm i -g "$src" $core > "$RUNNER_TEMP/n.log" 2>&1; echo "STEP npm rc=$?"
+
+        wkappbot-code install > "$RUNNER_TEMP/i.log" 2>&1; echo "STEP install rc=$? version=$(wkappbot-code --version | tail -1)"
+
+        changed=0; for f in $FILES; do cmp -s "$f" "$keepdir/$f" || changed=$((changed+1)); done; echo "CHECK install changed $changed of 9 family files"
+
+        rec=$(find "$HOME" -name family-pre.json 2>/dev/null | head -1); echo "CHECK record file after install: $([ -n "$rec" ] && echo present || echo ABSENT) $(echo "$rec" | sed "s#$HOME#HOME#")"
+
+        echo "CHECK wkharness-claude-install*.ps1 in .wk-harness/tools: $(ls .wk-harness/tools/wkharness-claude-install*.ps1 2>/dev/null | wc -l)"
+
+        wkappbot-code --help 2>&1 | grep -a -i ''shell'' | head -6 | sed ''s/^/HELP /'' | cut -c1-220
+
+        wkappbot-code doctor 2>&1 | grep -a -i -E ''^(PASS|WARN|FAIL|SKIP) +shell'' | sed ''s/^/DOCTOR /'' | cut -c1-220
+
+        wkappbot-code uninstall > "$RUNNER_TEMP/u.log" 2>&1; echo "STEP uninstall rc=$?"
+
+        grep -a -i -E ''restor|given back|kept|left as|codex|gemini|qwen|agy'' "$RUNNER_TEMP/u.log" | head -20 | sed ''s/^/UN /'' | cut -c1-220
+
+        for f in $FILES; do if cmp -s "$f" "$keepdir/$f"; then echo "CHECK ok   $f same bytes"; else echo "CHECK FAIL $f differs"; diff "$keepdir/$f" "$f" 2>&1 | head -6 | sed "s#$H#HOME#g; s#^#DIFF $f #" | cut -c1-200; fi; done
+
+        echo "CHECK record file after uninstall: $([ -n "$(find "$HOME" -name family-pre.json 2>/dev/null)" ] && echo PRESENT || echo gone)"
+
+        exit 0
+
+        '
