@@ -3,14 +3,14 @@ name: core-script-test-1223
 # PREPARED, NOT STARTED: it runs only from the branch in the trigger below, which gets a commit when the run is wanted.
 on:
   push:
-    branches: ['claude/core-test-1224-incident-go']
+    branches: ['claude/core-test-1224-incident2-go']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
   contents: read
 jobs:
   win:
-    name: ${{ matrix.test }}
+    name: ${{ matrix.test }}${{ matrix.main == 'none' && ' (stage e00ceb17, one row must fail)' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -19,10 +19,12 @@ jobs:
           - { test: 'screensaver-verb', main: 'prev' }
           - { test: 'eye-no-kill',      main: 'old' }
           - { test: 'no-console-kill',  main: 'old' }
+          - { test: 'eye-no-kill',      main: 'none' }   # head's test on the e00ceb17 build, no red half
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      SHA_HEAD: 'e00ceb1795fa993366a7d8b4f8e34119df6ca968'
+      SHA_HEAD: '15b09d6632f49a46894ac3c50a90c6e99c826b22'
+      SHA_EXTRA: 'e00ceb1795fa993366a7d8b4f8e34119df6ca968'
       SHA_OLD: '5a56bec6191e1c476ac96402089fd3957445d753'
       SHA_PREV: '0a3fa224e60cb0b5adb275063179314d0fbbd3df'
     steps:
@@ -36,7 +38,8 @@ jobs:
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           other="$SHA_OLD"; [ "$MAIN" = prev ] && other="$SHA_PREV"
-          for pair in "head $SHA_HEAD" "main $other"; do
+          [ "$MAIN" = none ] && second="extra $SHA_EXTRA" || second="main $other"
+          for pair in "head $SHA_HEAD" "$second"; do
             set -- $pair
             git init -q "$1" && git -C "$1" remote add origin https://github.com/kiexpert/WKAppBot.git
             git -C "$1" fetch -q --depth 1 origin "$2" || { echo "CLONE $1: fetch failed"; exit 1; }
@@ -60,8 +63,8 @@ jobs:
           }
           $core = 'csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj'; $launcher = 'csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj'
           $flags = '-p:PublishSingleFile=false', '-p:SkipDeployCore=true', '-p:SkipLauncherPublish=true'
-          foreach ($tree in 'head', 'main') {
-            $which = $tree -eq 'head' ? 'head' : $env:MAIN
+          foreach ($tree in ($env:MAIN -eq 'none' ? @('extra') : @('head', 'main'))) {
+            $which = $tree -eq 'main' ? $env:MAIN : $tree
             Publish "$which core" "$tree/$core" "stage-$tree" $flags
             if ($which -ne 'prev') {
               Publish "$which launcher" "$tree/$launcher" "launcher-$tree" @()
@@ -72,9 +75,11 @@ jobs:
         shell: pwsh
         env:
           T: ${{ matrix.test }}
+          MAIN: ${{ matrix.main }}
         run: |
-          $stage = (Resolve-Path stage-head).Path; $main = (Resolve-Path stage-main).Path
-          & pwsh -NoProfile -File "head/csharp/tests/$env:T/run.ps1" -Stage $stage -MainStage $main -DisposableRunner *> t.log
+          $stage = (Resolve-Path ($env:MAIN -eq 'none' ? 'stage-extra' : 'stage-head')).Path
+          $red = $env:MAIN -eq 'none' ? @() : @('-MainStage', (Resolve-Path stage-main).Path)
+          & pwsh -NoProfile -File "head/csharp/tests/$env:T/run.ps1" -Stage $stage @red -DisposableRunner *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
           $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|PASS|--)' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
@@ -82,4 +87,3 @@ jobs:
           $lines | Select-Object -Last 12 | Where-Object { $_ -match '^\s*(\d+ )?\| ' -or $_ -match 'Exception|cannot|failed' } | ForEach-Object { $s = $_ -replace '[A-Za-z]:\\[^\s''"]*\\', ''; Write-Host "-- end: $($s.Substring(0, [Math]::Min(200, $s.Length)))" }
           Write-Host "TEST $env:T exit $rc"
           exit $rc
-# started 2026-12-24 after v7.14.72-sdk was out (spokesman 1224)
