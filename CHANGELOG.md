@@ -22,6 +22,21 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.162-sdk] - 2026-12-24
+
+### Fixed
+
+- The Eye stays on screen: it starts in the top right corner of the screen and comes back when it was pushed off it, also at 125 % and 150 % scaling.
+- A command that runs inside the Eye can no longer close the Eye; if the Eye does go away, the reason is written to `%TEMP%\wkappbot-eye-exit.log`.
+- An update no longer leaves waiting helper processes of the previous Eye behind.
+
+### Known issues (fixes are planned for the next release)
+
+- A command that is still running for more than 60 seconds when an update arrives can lose its result.
+- `grap` or `grap --help` run through the Eye does not end.
+
+---
+
 ## [7.14.160-sdk] - 2026-12-24
 
 ### Fixed

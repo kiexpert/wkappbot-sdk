@@ -170,6 +170,11 @@ and the chain grows from one life to the next.
 
 Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
 
+### v7.14.162-sdk: the Eye stays where you can see it (core v7.14)
+
+- The Eye starts on screen and comes back when pushed off it, also with display scaling.
+- A command run inside the Eye no longer closes it, and updates leave no waiting helpers behind.
+
 ### v7.14.160-sdk: updates reach the running Eye (core v7.14)
 
 - An update ends on the new Eye; running commands finish first, and consoles and chats stay open.
