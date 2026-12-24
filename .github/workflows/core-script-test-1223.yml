@@ -1,0 +1,58 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-help3']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  wksh:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        ref: [new, main]
+    name: help ${{ matrix.ref }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          REF: ${{ matrix.ref }}
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          if [ "$REF" = new ]; then add src 10ffeeca0c9ca2eb1ac1b427cf8e61de332ca974; else add src 440346c1e4aa68d62a8af3f3f9581c2da593bb03; add t 10ffeeca0c9ca2eb1ac1b427cf8e61de332ca974; fi
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Build the core and run help-guard
+        shell: bash
+        run: |
+          set +e +o pipefail
+          T=src; [ -d t ] && T=t
+          if [ "$RUNNER_OS" = Windows ]; then
+            dotnet publish src/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -p:UseSharedCompilation=false --disable-build-servers -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -o stage -v q --nologo > b.log 2>&1
+            CORE="$PWD/stage/wkappbot-core.exe"
+          else
+            dotnet publish src/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o stage -v q --nologo > b.log 2>&1
+            CORE="$PWD/stage/wkappbot"
+          fi
+          [ -f "$CORE" ] || { grep -oE 'error [A-Z]+[0-9]+' b.log | sort -u | head; echo "BUILD failed"; exit 1; }
+          echo "BUILD ok"
+          # diagnostics only: name the files that changed for the first changed-state rows
+          sed -i 's|^state() {|changed() { diff <(printf "%s\\n" "$before") <(state) \| grep "^[<>]" \| sed "s#$T##g" \| awk "{print \\$1, \\$NF}" \| head -4 \| tr "\\n" " "; }\n&|; s|else no "$row $flag (rc=$rc, state|else [ $((dn=${dn:-0}+1)) -le 3 ] \&\& echo "CHANGED [$row $flag]: $(changed)"; no "$row $flag (rc=$rc, state|' $T/csharp/tests/help-guard/run.sh
+          (cd $T && CORE="$CORE" timeout 900 bash csharp/tests/help-guard/run.sh) > t.log 2>&1; c=$?
+          echo "failing rows: $(grep -c '^FAIL' t.log)"; grep -a -E '^(CHANGED|RESULT)' t.log | cut -c1-260; grep -a '^FAIL' t.log | grep -v 'state CHANGED' | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/tmp/[^ ]*#PATH#g' | cut -c1-200 | head -15
+          echo "TEST help-guard exit $c"
+          tail -n 6 t.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/tmp/[^ ]*#PATH#g' | cut -c1-200 | sed 's/^/TAIL /'
+          bash -n $T/csharp/tests/help-guard/run.sh && echo "TAIL script parses"
+          exit $c
