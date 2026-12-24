@@ -204,14 +204,10 @@ val preparePublicGuard by tasks.registering(Exec::class) {
 val runtimeSources = rootProject.projectDir.resolve("runtimes")
 val stagedRuntimes = layout.buildDirectory.dir("generated/runtimes")
 val preparePhoneRuntimes by tasks.registering(Exec::class) {
-    val sdk = android.sdkDirectory
-    val ndk = System.getenv("ANDROID_NDK_HOME")?.takeIf { it.isNotBlank() }?.let(::file)
-        ?: sdk.resolve("ndk").listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
-        ?: error("The Android NDK is needed to build the python3 and node launchers")
+    val sdk = android.sdkDirectory // prepare.py takes the NDK version pinned in runtimes/pins.json from here
     inputs.dir(runtimeSources)
-    inputs.property("ndk", ndk.path)
     outputs.dir(stagedRuntimes)
-    commandLine("python3", runtimeSources.resolve("prepare.py").path, stagedRuntimes.get().asFile.path, ndk.path,
+    commandLine("python3", runtimeSources.resolve("prepare.py").path, stagedRuntimes.get().asFile.path, sdk.path,
         "--cache", gradle.gradleUserHomeDir.resolve("caches/wk-runtime-downloads").path)
 }
 android.sourceSets.getByName("main").jniLibs.srcDir(stagedRuntimes.map { it.dir("arm64/jniLibs") })

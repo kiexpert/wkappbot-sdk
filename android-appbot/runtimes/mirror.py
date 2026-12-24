@@ -25,7 +25,8 @@ SOURCES = {
 
 def main():
     if len(sys.argv) == 1:
-        print("SKIP: mirror.py needs OUT_DIR")
+        import selftest
+        selftest.run()
         return
     out = pathlib.Path(sys.argv[1]).resolve()
     cache = pathlib.Path(sys.argv[3]).resolve() if sys.argv[2:3] == ["--cache"] else out.parent / "runtime-downloads"

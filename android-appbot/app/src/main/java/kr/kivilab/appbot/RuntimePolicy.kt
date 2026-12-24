@@ -21,33 +21,54 @@ internal object RuntimePolicy {
 /**
  * At most one idle, already initialised process. [take] hands it out and empties the slot, so a process is never used
  * twice; a dead one is thrown away and the caller starts normally.
+ *
+ * [start] runs outside the lock (it may unpack the runtimes first), so [drop] and [take] never wait for it: a drop
+ * during a start marks that start as stale and its process is killed as soon as it exists.
  */
 internal class WarmSlot<P : Any>(
     private val start: () -> P?,
     private val alive: (P) -> Boolean,
     private val kill: (P) -> Unit,
 ) {
-    private var idle: P? = null
+    private val lock = Any()
+    @Volatile private var idle: P? = null
+    private var starting = false
+    private var drops = 0
 
-    @Synchronized fun take(): P? {
+    fun take(): P? = synchronized(lock) {
         val p = idle ?: return null
         idle = null
         if (alive(p)) return p
         kill(p)
-        return null
+        null
     }
 
-    @Synchronized fun fill(allowed: Boolean) {
+    fun fill(allowed: Boolean) {
         if (!allowed) return drop()
-        idle?.let { if (alive(it)) return }
-        drop()
-        idle = start()
+        val before = synchronized(lock) {
+            if (starting || idle?.let(alive) == true) return
+            idle?.let(kill)
+            idle = null
+            starting = true
+            drops
+        }
+        var made: P? = null
+        try {
+            made = start()
+        } finally {
+            synchronized(lock) {
+                starting = false
+                val p = made
+                if (p != null) if (drops == before) idle = p else kill(p)
+            }
+        }
     }
 
-    @Synchronized fun drop() {
+    fun drop(): Unit = synchronized(lock) {
+        drops++
         idle?.let(kill)
         idle = null
     }
 
-    @Synchronized fun peek(): P? = idle?.takeIf(alive)
+    fun peek(): P? = idle?.takeIf(alive)
 }

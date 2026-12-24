@@ -930,7 +930,8 @@ class McpServer : Service() {
             // exec bash -c "<cmd>": the harness judges the command text itself, exactly like `sh <cmd>`
             // python3 / node: the harness judges the code text; a script file is read here once and only that text runs
             exec = if (shell != null) null else when (val parsed = ExecTool.parse(argv)) {
-                is ExecTool.Parsed.Script -> ExecTool.load(parsed, ExecTool.workDir(applicationContext))
+                is ExecTool.Parsed.Script ->
+                    ExecTool.load(parsed, ExecTool.workDir(applicationContext), applicationContext.dataDir)
                 else -> parsed
             }
             val execRun = exec as? ExecTool.Parsed.Run

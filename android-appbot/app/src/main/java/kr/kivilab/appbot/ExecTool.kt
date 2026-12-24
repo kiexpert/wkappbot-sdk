@@ -11,8 +11,8 @@ import java.io.File
  *
  * - bash / sh run on the device's own toybox-backed /system/bin/sh; `bash` is a shell function defined for the call (the app cannot execve a
  *   file it writes into its own data dir on current Android, so a PATH shim file would not run) that hands its arguments to that sh.
- * - The work folder is Documents when this build can write it (the direct build with all-files access), else the app's own files folder; the
- *   answer always says which one it used (`workDir`).
+ * - The work folder is Documents when this build can write it (the direct build with all-files access), else `work` in the app's own
+ *   files folder; the answer always says which one it used (`workDir`).
  * - EVERY command line passes the harness first (CoreCommandGate on the exact command text, in McpServer.runCli); a refused command never starts.
  * - Only `-c <command text>` is accepted. A script FILE would hide its content from the harness, so it is refused rather than run unseen.
  * - `python3 -c <code>` and `node -e <code>` run in the runtimes packaged in the APK (RuntimeHost), directly or inside
@@ -69,9 +69,12 @@ object ExecTool {
      * Reads a script file ONCE; the returned text is both what the harness judges and what runs, so a file changed in
      * between changes nothing. Too long, unreadable or not UTF-8 text is refused.
      */
-    fun load(script: Parsed.Script, workDir: File): Parsed {
+    fun load(script: Parsed.Script, workDir: File, appData: File? = null): Parsed {
         fun refuse(why: String) = Parsed.Refuse("exec ${script.runtime.command}: $why; nothing was run")
         val file = File(script.path).let { if (it.isAbsolute) it else File(workDir, script.path) }
+        // the app's own data (tokens live there) is not a script: its text would come back in the answer
+        fun inside(folder: File) = file.canonicalPath.startsWith(folder.canonicalPath + File.separator)
+        if (appData != null && inside(appData) && !inside(workDir)) return refuse("the app's private files are not scripts")
         if (!file.isFile) return refuse("no such script file")
         val buffer = ByteArray(MAX_SCRIPT_BYTES + 1)
         var size = 0
@@ -99,11 +102,15 @@ object ExecTool {
     /** The argv the harness judges for runtime code: the full code text, whether it came from -c / -e or a file. */
     fun guardedArgv(code: Parsed.Code): List<String> = listOf("exec", code.runtime.command, flags(code.runtime).first(), code.code)
 
-    /** Documents when this build can write it, else the app's own files folder. */
+    /** Documents when this build can write it, else `work` under the app's files folder (the same rule as runtimes/wkplaces.c). */
     fun workDir(ctx: Context): File {
         val docs = runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS) }.getOrNull()
-        return if (docs != null && docs.isDirectory && docs.canWrite()) docs else ctx.filesDir
+        return pickWorkDir(docs, ctx.filesDir)
     }
+
+    fun pickWorkDir(documents: File?, files: File): File =
+        if (documents != null && documents.isDirectory && documents.canWrite()) documents
+        else File(files, "work").apply { mkdirs() }
 
     /** Runs an already harness-approved command; the answer is ShellTool's JSON plus `workDir`. */
     fun run(ctx: Context, command: String): String {

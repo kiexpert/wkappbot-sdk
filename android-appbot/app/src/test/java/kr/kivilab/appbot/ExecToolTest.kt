@@ -51,6 +51,27 @@ class ExecToolTest {
         assertEquals(listOf("exec", "python3", "-c", "print('한글')\n"), ExecTool.guardedArgv(loaded))
     }
 
+    @Test fun theFallbackWorkFolderIsASubfolderNotTheAppsWholeFilesFolder() {
+        val files = java.nio.file.Files.createTempDirectory("files").toFile()
+        val work = ExecTool.pickWorkDir(null, files)
+        assertEquals(java.io.File(files, "work"), work)
+        assertTrue(work.isDirectory)
+        val documents = java.nio.file.Files.createTempDirectory("documents").toFile()
+        assertEquals(documents, ExecTool.pickWorkDir(documents, files))
+    }
+
+    @Test fun theAppsPrivateFilesAreNotScripts() {
+        val data = java.nio.file.Files.createTempDirectory("data").toFile()
+        val work = java.io.File(data, "files/work").apply { mkdirs() }
+        java.io.File(data, "shared_prefs").mkdirs()
+        java.io.File(data, "shared_prefs/secret.xml").writeText("dummy")
+        java.io.File(work, "ok.py").writeText("print(1)")
+        fun load(path: String) = ExecTool.load(ExecTool.Parsed.Script(Runtime.PYTHON, path), work, data)
+        for (path in listOf("../../shared_prefs/secret.xml", java.io.File(data, "shared_prefs/secret.xml").path))
+            assertTrue(path, (load(path) as ExecTool.Parsed.Refuse).message.contains("private files"))
+        assertTrue(load("ok.py") is ExecTool.Parsed.Code)
+    }
+
     @Test fun aScriptTheHarnessCannotReadWholeIsRefused() {
         val dir = java.nio.file.Files.createTempDirectory("scripts").toFile()
         fun why(name: String) = (ExecTool.load(ExecTool.Parsed.Script(Runtime.NODE, name), dir) as ExecTool.Parsed.Refuse).message

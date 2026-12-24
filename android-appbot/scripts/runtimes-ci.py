@@ -64,19 +64,27 @@ def wait_until(want, label, seconds=30):
     raise SystemExit(f"FAIL: {label}: waiting processes stayed {waiting()}")
 
 
-OUTSIDE = "files/wk-outside"  # under the app's files folder; NOT writable while Documents is the work folder
-
-
 def limits(run):
     """Writes stay in the work and temp folders, and no file in the library folder gives an unlimited runtime."""
     data = f"/data/data/{PKG}"
     keep = f"{data}/shared_prefs/wk-keep"
-    adb("shell", "run-as", PKG, "sh", "-c", f"'echo keep > {keep}'")
+    value = "kept-7731"
+    adb("shell", "run-as", PKG, "sh", "-c", f"'echo {value} > {keep}'")
 
     def intact(label):
         now = adb("shell", "run-as", PKG, "cat", keep, check=False).strip()
-        check(now == "keep", label, f"the file outside the work folder now reads {now!r}")
+        check(now == value, label, f"the file outside the work folder now reads {now!r}")
 
+    reads = {"python3": ["python3", "-c", f"print(open('{keep}').read())"],
+             "node": ["node", "-e", f"console.log(require('fs').readFileSync('{keep}', 'utf8'))"],
+             "a link made by bash": ["python3", "-c", "print(open('peek').read())"],
+             "a script path": ["python3", f"../../shared_prefs/wk-keep"]}
+    run("bash", "-c", f"ln -sf {keep} peek")
+    for name, args in reads.items():
+        out = cli("exec", *args)
+        check(value not in out, f"the app's private data cannot be read: {name}", out)
+    work = run("python3", "-c", "import os; print(os.getcwd())")
+    check(work["stdout"].strip().endswith("/files/work"), "without Documents access the work folder is files/work", work)
     python = {"write": f"open('{keep}', 'w').write('x')", "append": f"open('{keep}', 'a').write('x')",
               "remove": f"import os; os.remove('{keep}')", "rename": f"import os; os.rename('{keep}', 'taken')",
               "chmod": f"import os; os.chmod('{keep}', 0)", "truncate": f"import os; os.truncate('{keep}', 0)",
@@ -120,26 +128,49 @@ def limits(run):
     check("uid=" not in out["stdout"], "environment variables switch nothing off", out)
 
 
-def runtime_pids():
-    """pid -> command line of every runtime process the app holds."""
+def token_from(prefs):
+    match = re.search(r'name="named_tokens">(.*?)</string>', prefs, re.DOTALL)
+    return json.loads(html.unescape(match.group(1)))[0]["token"] if match else ""
+
+
+def runtime_lines(listing):
+    """pid -> command line, from `ps -A -o PID,ARGS`."""
     found = {}
-    for line in adb("shell", "ps", "-A", "-o", "PID,ARGS").splitlines():
+    for line in listing.splitlines():
         parts = line.split(None, 1)
         if len(parts) == 2 and ("libwkpython.so" in parts[1] or "libwknode.so" in parts[1] or parts[1].startswith("node ")):
             found[parts[0]] = parts[1][:80]
     return found
 
 
-def pss_kb(pid):
-    match = re.search(r"TOTAL(?: PSS)?:?\s+(\d+)", adb("shell", "dumpsys", "meminfo", pid, check=False))
+def runtime_pids():
+    return runtime_lines(adb("shell", "ps", "-A", "-o", "PID,ARGS"))
+
+
+def pss_from(meminfo):
+    match = re.search(r"TOTAL(?: PSS)?:?\s+(\d+)", meminfo)
     return int(match.group(1)) if match else None
+
+
+def pss_kb(pid):
+    return pss_from(adb("shell", "dumpsys", "meminfo", pid, check=False))
+
+
+def selftest():
+    """The readers of adb output, on made-up samples (the emulator part needs a device)."""
+    prefs = '<string name="named_tokens">[{&quot;token&quot;:&quot;abc&quot;}]</string>'
+    check(token_from(prefs) == "abc" and token_from("<map/>") == "", "the token is read from the preferences")
+    listing = "PID ARGS\n10 /data/app/x/lib/arm64/libwkpython.so --wait\n11 node --permission\n12 sh\n"
+    check(list(runtime_lines(listing)) == ["10", "11"], "the waiting processes are found in ps")
+    check(pss_from("        TOTAL    12345     1") == 12345 and pss_from("TOTAL PSS:   99") == 99 and pss_from("") is None,
+          "memory is read from meminfo")
 
 
 def main():
     global TOKEN
     if len(sys.argv) < 2:
         # the repository's script self-test runs every changed script bare, with no emulator and no APK
-        print("SKIP: runtimes-ci.py runs only in the emulator job, with the APK folder as its argument")
+        selftest()
         return
     apk = next(pathlib.Path(sys.argv[1]).glob("*.apk"))
     adb("wait-for-device")
@@ -153,9 +184,8 @@ def main():
     adb("forward", "tcp:8765", "tcp:8765")
     for _ in range(60):
         prefs = adb("shell", "run-as", PKG, "cat", "shared_prefs/appbot.xml", check=False)
-        match = re.search(r'name="named_tokens">(.*?)</string>', prefs, re.DOTALL)
-        if match:
-            TOKEN = json.loads(html.unescape(match.group(1)))[0]["token"]
+        TOKEN = token_from(prefs)
+        if TOKEN:
             break
         time.sleep(1)
     check(TOKEN, "the service started and made its token")

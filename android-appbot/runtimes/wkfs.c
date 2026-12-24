@@ -5,9 +5,10 @@
  * These definitions come before libc in symbol lookup, so libpython, Node, SQLite, OpenSSL and every extension go
  * through them:
  *   - writes, deletes, renames and permission changes only inside the work folder and the app's temp folder;
+ *   - the app's own data (tokens, preferences, databases) cannot be opened for reading either;
  *   - .git, .claude, .githooks and the harness's own files stay untouched there;
  *   - no program is ever started (shell commands belong to `exec bash -c`, which the command gate judges).
- * Reading is as wide as the app's own uid, like bash. The roots are worked out from this binary's own install path,
+ * Other reading is as wide as the app's own uid, like bash. The roots are worked out from this binary's own install path,
  * never from the environment. It is a strong guard rail for the code a model writes, not a kernel sandbox.
  */
 #define _GNU_SOURCE
@@ -92,6 +93,26 @@ static int resolve(int dirfd, const char *path, int follow, char out[PATH_MAX]) 
     return snprintf(out, PATH_MAX, "%s/%s", real, name) < PATH_MAX;
 }
 
+/* The app's data under any of the paths Android gives it (/data/data, /data/user, /data/user_de, mirrors). */
+static int private_data(const wk_places *p, const char *path) {
+    if (has_prefix_folder(path, p->app_data)) return 1;
+    if (strncmp(path, "/data", 5) || !p->package_name[0]) return 0;
+    size_t n = strlen(p->package_name);
+    for (const char *at = strstr(path, p->package_name); at; at = strstr(at + 1, p->package_name))
+        if (at[-1] == '/' && (at[n] == '/' || at[n] == '\0')) return 1;
+    return 0;
+}
+
+static int readable(int dirfd, const char *path, int follow) {
+    char target[PATH_MAX];
+    const wk_places *p = wk_places_get();
+    if (!p) return 0;
+    if (!resolve(dirfd, path, follow, target)) return 1; /* nothing there to open: let the real call say so */
+    if (!private_data(p, target)) return 1;
+    return has_prefix_folder(target, p->app_runtimes) || has_prefix_folder(target, p->work) ||
+           has_prefix_folder(target, p->temp);
+}
+
 static int allowed(int dirfd, const char *path, int follow) {
     char target[PATH_MAX];
     const wk_places *p = wk_places_get();
@@ -99,7 +120,6 @@ static int allowed(int dirfd, const char *path, int follow) {
                  !strcmp(path, "/dev/stderr")))
         return 1;
     if (!p || !resolve(dirfd, path, follow, target)) return 0;
-    if (has_prefix_folder(target, p->app_runtimes) || has_prefix_folder(target, p->app_core)) return 0;
     if (protected_name(target)) return 0;
     /* inside a writable folder, never the folder itself */
     return (has_prefix_folder(target, p->work) && strcmp(target, p->work)) ||
@@ -116,10 +136,10 @@ static int writes(int flags) {
     return (flags & O_ACCMODE) != O_RDONLY || (flags & (O_CREAT | O_TRUNC | O_APPEND));
 }
 
-/* A directory handle outside the writable folders would let a later relative path start outside them. */
+/* Every open is judged: writes against the writable folders, reads against the app's private data. */
 static int may_open(int dirfd, const char *path, int flags) {
     if (writes(flags)) return allowed(dirfd, path, !(flags & (O_NOFOLLOW | O_EXCL)));
-    return 1;
+    return readable(dirfd, path, !(flags & O_NOFOLLOW));
 }
 
 #define MODE_OF(flags) mode_t mode = 0; if ((flags) & (O_CREAT | O_TMPFILE)) { va_list ap; va_start(ap, flags); \
@@ -147,14 +167,17 @@ EXPORT int __open_2(const char *path, int flags) { return openat(AT_FDCWD, path,
 EXPORT int __openat_2(int dirfd, const char *path, int flags) { return openat(dirfd, path, flags, 0); }
 EXPORT int creat(const char *path, mode_t mode) { return openat(AT_FDCWD, path, O_CREAT | O_WRONLY | O_TRUNC, mode); }
 
+static int may_fopen(const char *path, const char *how) {
+    if (how && (strchr(how, 'w') || strchr(how, 'a') || strchr(how, '+'))) return allowed(AT_FDCWD, path, 1);
+    return readable(AT_FDCWD, path, 1);
+}
 #define FOPEN(name) EXPORT FILE *name(const char *path, const char *how) { REAL(name); \
-    if (how && (strchr(how, 'w') || strchr(how, 'a') || strchr(how, '+')) && !allowed(AT_FDCWD, path, 1)) { \
-        errno = EACCES; return NULL; } return real(path, how); }
+    if (!may_fopen(path, how)) { errno = EACCES; return NULL; } return real(path, how); }
 FOPEN(fopen)
 FOPEN(fopen64)
 EXPORT FILE *freopen(const char *path, const char *how, FILE *stream) {
     REAL(freopen);
-    if (path && how && (strchr(how, 'w') || strchr(how, 'a') || strchr(how, '+')) && !allowed(AT_FDCWD, path, 1)) {
+    if (path && !may_fopen(path, how)) {
         errno = EACCES;
         return NULL;
     }

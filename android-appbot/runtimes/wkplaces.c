@@ -19,13 +19,14 @@ static void syscall_mkdir(const char *path) { syscall(SYS_mkdirat, AT_FDCWD, pat
 static wk_places places;
 static int state; /* 0 not yet, 1 ready, -1 not an installed app */
 
-static int roots(char *files, char *temp, char *documents) {
+static int roots(char *files, char *temp, char *documents, char *package_name) {
 #ifdef WKRT_HOST_TEST
     const char *f = getenv("WKRT_TEST_FILES"), *t = getenv("WKRT_TEST_TEMP");
     if (!f || !t) return 0;
     snprintf(files, PATH_MAX, "%s", f);
     snprintf(temp, PATH_MAX, "%s", t);
     documents[0] = '\0';
+    package_name[0] = '\0';
     return 1;
 #else
     char exe[PATH_MAX];
@@ -42,6 +43,7 @@ static int roots(char *files, char *temp, char *documents) {
     if (!package) return 0;
     package++;
     package[strcspn(package, "-")] = '\0';
+    snprintf(package_name, sizeof places.package_name, "%s", package);
     unsigned user = (unsigned)getuid() / 100000u;
     snprintf(files, PATH_MAX, "/data/user/%u/%s/files", user, package);
     snprintf(temp, PATH_MAX, "/data/user/%u/%s/cache/wkrt-tmp", user, package);
@@ -51,24 +53,29 @@ static int roots(char *files, char *temp, char *documents) {
 }
 
 const wk_places *wk_places_get(void) {
-    char files[PATH_MAX], temp[PATH_MAX], documents[PATH_MAX], extra[PATH_MAX + 16];
+    char files[PATH_MAX], temp[PATH_MAX], documents[PATH_MAX], own[PATH_MAX + 16], extra[PATH_MAX + 16];
     struct stat st;
     if (state) return state > 0 ? &places : NULL;
     state = -1;
-    if (!roots(files, temp, documents)) return NULL;
+    if (!roots(files, temp, documents, places.package_name)) return NULL;
     /* mkdir(2) directly: our own mkdir asks this function first */
     syscall_mkdir(temp);
-    const char *work = (documents[0] && stat(documents, &st) == 0 && S_ISDIR(st.st_mode) && access(documents, W_OK) == 0)
-                           ? documents : files;
-    snprintf(places.work_given, PATH_MAX, "%s", work);
+    /* the same rule as ExecTool.pickWorkDir: Documents when writable, else a folder of its own under files */
+    snprintf(own, sizeof own, "%s/work", files);
+    int shared = documents[0] && stat(documents, &st) == 0 && S_ISDIR(st.st_mode) && access(documents, W_OK) == 0;
+    if (!shared) syscall_mkdir(own);
+    const char *work = shared ? documents : own;
+    snprintf(places.work_given, PATH_MAX, "%.*s", PATH_MAX - 1, work);
     snprintf(places.temp_given, PATH_MAX, "%s", temp);
     if (!realpath(work, places.work) || !realpath(temp, places.temp)) return NULL;
     char app[PATH_MAX];
     if (!realpath(files, app)) return NULL;
     snprintf(extra, sizeof extra, "%s/runtimes", app);
     snprintf(places.app_runtimes, PATH_MAX, "%.*s", PATH_MAX - 1, extra);
-    snprintf(extra, sizeof extra, "%s/core", app);
-    snprintf(places.app_core, PATH_MAX, "%.*s", PATH_MAX - 1, extra);
+    char *slash = strrchr(app, '/');
+    if (!slash || slash == app) return NULL;
+    *slash = '\0'; /* <data>/files -> <data> */
+    snprintf(places.app_data, PATH_MAX, "%s", app);
     state = 1;
     return &places;
 }

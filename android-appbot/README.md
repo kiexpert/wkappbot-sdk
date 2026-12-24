@@ -444,8 +444,8 @@ wkappbot_cli ["exec", "bash", "-c", "node -e 'console.log(1)' | python3 -c 'prin
 The answer is the same JSON as `exec bash -c`, plus `started` (`waiting` or `fresh`) and `runtimeMs`.
 
 - Every command line passes the harness first. A script longer than 8192 bytes cannot be judged and is refused.
-- Code can read what the app can read and use the network as `curl` can. It writes and deletes only in the work folder
-  and the app's temp folder, leaves `.git` and the harness's own files alone, and starts no program (use `exec bash`
+- Code uses the network as `curl` can. It cannot read the app's private data. It writes and deletes only in the work
+  folder (Documents, else `files/work`) and the app's temp folder, leaves `.git` and the harness's own files alone, and starts no program (use `exec bash`
   for shell commands). The limits are inside the binaries, not in a launcher that can be skipped.
 - This is a guard rail for code a model writes, not a sandbox: it does not defend against code built to break out.
 - While the service runs, one idle `python3` and one idle `node` wait, each used once. They are closed under memory

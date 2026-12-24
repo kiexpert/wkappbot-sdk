@@ -1,6 +1,6 @@
 """Stage the on-phone Python and Node runtimes for the APK: pinned downloads only, every file checked by sha256.
 
-usage: prepare.py OUT_DIR NDK_DIR [--cache DIR]
+usage: prepare.py OUT_DIR SDK_DIR [--cache DIR]     (no arguments: the self-test, selftest.py)
 
 Writes
   OUT/arm64/jniLibs/arm64-v8a/lib*.so    executables and libraries (every build type)
@@ -8,8 +8,10 @@ Writes
   OUT/assets/runtimes/                   the Python stdlib, the link table and the licence texts
 
 Android only lets an app execute code from its native library folder, and only extracts files named lib*.so there, so
-every binary is renamed to that shape and `index.json` lists the names the runtimes really ask for (the app makes
-those as symlinks into the native library folder). Nothing is patched.
+every binary is renamed to that shape. For Python, `index.json` lists the module names it asks for (the app makes those
+as symlinks into the native library folder); the CPython files themselves are unchanged. The Termux files ARE changed:
+the library names and run path recorded inside them are rewritten, Node's c-ares entry points at our guard library,
+and ICU's locale data is reduced (rename_dynamic, trim_icu).
 """
 import argparse
 import hashlib
@@ -194,14 +196,26 @@ def write_zip(path, entries):
             z.writestr(info, entries[name])
 
 
+def pinned_ndk(sdk, version):
+    """The pinned NDK under SDK/ndk, installed with the SDK's own sdkmanager when it is not there yet."""
+    ndk = pathlib.Path(sdk) / "ndk" / version
+    if not (ndk / "toolchains/llvm/prebuilt").is_dir():
+        managers = sorted(pathlib.Path(sdk).glob("cmdline-tools/*/bin/sdkmanager*"))
+        if not managers:
+            raise SystemExit(f"NDK {version} is missing and there is no sdkmanager: install 'ndk;{version}'")
+        subprocess.run([str(managers[-1]), f"--sdk_root={sdk}", "--install", f"ndk;{version}"], input=b"y\n" * 20, check=True)
+    return ndk
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
-    ap.add_argument("ndk")
+    ap.add_argument("sdk")
     ap.add_argument("--cache")
     if len(sys.argv) == 1:
         # the repository's script self-test runs every changed script bare
-        print("SKIP: prepare.py needs OUT_DIR and NDK_DIR (gradle passes them)")
+        import selftest
+        selftest.run()
         return
     args = ap.parse_args()
     out = pathlib.Path(args.out).resolve()
@@ -211,6 +225,7 @@ def main():
     assets = out / "assets/runtimes"
     (assets / "licenses").mkdir(parents=True)
     pins = json.loads((HERE / "pins.json").read_text())
+    ndk = pinned_ndk(args.sdk, pins["ndk"])
     stdlib, licences, index = {}, {}, {"python": pins["pythonVersion"], "node": pins["nodeVersion"], "abis": {}}
 
     for abi, abi_pins in pins["abis"].items():
@@ -273,7 +288,7 @@ def main():
                 if path.startswith(TERMUX + "share/doc/") and path.endswith(("copyright", "LICENSE")) and len(data) > 200:
                     licences[f"{pin['name']}-{path.rsplit('/', 1)[1]}.txt"] = data
 
-        cc = [str(clang(args.ndk, abi_pins["triple"])), "-O2", "-Wall", "-Werror", "-Wl,-z,max-page-size=16384",
+        cc = [str(clang(ndk, abi_pins["triple"])), "-O2", "-Wall", "-Werror", "-Wl,-z,max-page-size=16384",
               f"-I{build}", f"-I{HERE}"]
         (build / "icu.dat").write_bytes(notes["icu"])
         (build / "icu.S").write_text('.section .rodata\n.balign 16\n.globl icudt79_dat\n.type icudt79_dat,%object\n'

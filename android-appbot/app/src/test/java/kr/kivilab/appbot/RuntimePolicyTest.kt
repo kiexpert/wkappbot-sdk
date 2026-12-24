@@ -41,6 +41,23 @@ class RuntimePolicyTest {
         assertEquals(1, started.size)
     }
 
+    @Test(timeout = 10_000) fun aDropDuringASlowStartReturnsAtOnceAndTheProcessStillEndsUpKilled() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val made = Proc()
+        val slot = WarmSlot(start = { entered.countDown(); release.await(); made }, alive = { it.alive },
+            kill = { it.killed = true; it.alive = false })
+        val filling = Thread { slot.fill(true) }.also { it.start() }
+        entered.await()
+        slot.drop() // would hang here until the timeout if the start held the lock
+        assertNull(slot.take())
+        assertFalse(made.killed)
+        release.countDown()
+        filling.join()
+        assertTrue(made.killed)
+        assertNull(slot.peek())
+    }
+
     @Test fun waitingNeedsTheSwitchTheServiceAndNoPressure() {
         assertTrue(RuntimePolicy.mayWait(installed = true, enabled = true, serviceUp = true, powerSave = false, lowMemory = false))
         assertFalse(RuntimePolicy.mayWait(installed = false, enabled = true, serviceUp = true, powerSave = false, lowMemory = false))

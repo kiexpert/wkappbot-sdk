@@ -30,6 +30,7 @@ object RuntimeHost {
     @Volatile private var app: Context? = null
     @Volatile private var serviceUp = false
     private var receiver: BroadcastReceiver? = null
+    private val unpack = Any() // its own lock: nothing on the main thread may wait for the unpack
 
     private val slots: Map<Runtime, WarmSlot<Process>> = Runtime.values().associateWith { runtime ->
         WarmSlot(start = { app?.let { ctx -> runCatching { spawn(ctx, runtime) }.getOrNull() } },
@@ -47,13 +48,12 @@ object RuntimeHost {
     private fun abi(ctx: Context) = when (nativeDir(ctx).name) { "arm64" -> "arm64-v8a"; else -> nativeDir(ctx).name }
 
     /** Unpacks the stdlib and makes the links; redone when the runtimes or the APK's install folder change. */
-    @Synchronized
-    private fun prepare(ctx: Context): File {
+    private fun prepare(ctx: Context): File = synchronized(unpack) {
         val index = index(ctx) ?: error("the runtimes are not packaged in this build")
         val root = File(ctx.filesDir, "runtimes")
         val stamp = index.getString("stamp") + " " + nativeDir(ctx).path
         val ready = File(root, ".ready")
-        if (ready.isFile && ready.readText() == stamp) return root
+        if (ready.isFile && ready.readText() == stamp) return@synchronized root
         root.deleteRecursively()
         val python = File(root, "python").apply { mkdirs() }
         ZipInputStream(ctx.assets.open("runtimes/python-stdlib.zip")).use { zip ->
@@ -75,7 +75,7 @@ object RuntimeHost {
         link(File(root, "bin/python"), Runtime.PYTHON.launcher)
         link(File(root, "bin/node"), Runtime.NODE.launcher)
         ready.writeText(stamp)
-        return root
+        root
     }
 
     /** The variables the launchers need, with `python3` and `node` first on PATH. Empty when not packaged. */
@@ -143,6 +143,11 @@ object RuntimeHost {
 
     private fun drop() = slots.values.forEach { it.drop() }
 
+    /** Callers may be on the main thread: nothing here waits. */
+    private fun dropSoon() {
+        worker.execute { drop() }
+    }
+
     /** The service is up: start the waiting processes once the start-up work is over. */
     @Synchronized
     fun serviceStarted(ctx: Context) {
@@ -162,10 +167,10 @@ object RuntimeHost {
         serviceUp = false
         receiver?.let { r -> runCatching { app?.unregisterReceiver(r) } }
         receiver = null
-        drop()
+        dropSoon()
     }
 
-    fun memoryPressure() = drop()
+    fun memoryPressure() = dropSoon()
 
     fun status(ctx: Context): JSONObject {
         val index = index(ctx)
