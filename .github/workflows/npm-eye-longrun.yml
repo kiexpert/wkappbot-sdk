@@ -12,7 +12,7 @@ jobs:
   w6:
     runs-on: windows-latest
     timeout-minutes: 30
-    name: W6 long command across npm update
+    name: W6 long command across npm update   # artifact is there now
     steps:
       - uses: actions/setup-node@v4
         with: { node-version: '20' }
