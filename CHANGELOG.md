@@ -22,6 +22,14 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.N-sdk] - 2026-12-24
+
+### Fixed
+
+- `a11y` commands no longer minimize or hide a large window just because it looks uniformly black, consoles included.
+
+---
+
 ## [7.14.120-sdk] - 2026-12-24
 
 ### Fixed
