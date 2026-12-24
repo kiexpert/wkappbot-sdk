@@ -170,6 +170,14 @@ and the chain grows from one life to the next.
 
 Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
 
+### v7.14.126-sdk: your windows stay yours (core v7.14)
+
+- `a11y` commands no longer minimize or hide large windows that look uniformly black, consoles included.
+- `close --force` and `kill` by pattern leave other windows and shells alone.
+- A core update no longer ends a running `wkappbot chat`.
+- `wkappbot chat` starts its chat again instead of answering `Unknown command`.
+- After an update, an older Eye still running from another folder is asked to leave. If it cannot be asked, one line tells you to restart the PC.
+
 ### v7.14.120-sdk: leaves other work alone (core v7.14)
 
 - `exec` no longer closes or ends a program it did not start itself.
