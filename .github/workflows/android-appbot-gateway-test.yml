@@ -5,8 +5,6 @@ on:
   pull_request:
     paths: ['android-appbot/cloudflare-gateway/**', '.github/workflows/android-appbot-gateway-test.yml']
   workflow_dispatch:
-  push:
-    branches: [claude/phone-wksh-default-1224]
 permissions:
   contents: read
 jobs:
