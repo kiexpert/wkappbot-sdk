@@ -21,6 +21,7 @@ on:
       - ".github/workflows/scripts/android-appbot-wksh-*"
       - ".github/workflows/scripts/android_appbot_wksh_*"
       - ".github/workflows/scripts/android-appbot-arm64-sysroot.sh"
+      - ".github/workflows/scripts/android-appbot-python-arm64.py"
       - ".github/workflows/scripts/android-appbot-lp-extract.py"
       - ".github/scripts/clone-core.sh"
   push:
@@ -40,6 +41,7 @@ on:
       - ".github/workflows/scripts/android-appbot-wksh-*"
       - ".github/workflows/scripts/android_appbot_wksh_*"
       - ".github/workflows/scripts/android-appbot-arm64-sysroot.sh"
+      - ".github/workflows/scripts/android-appbot-python-arm64.py"
       - ".github/workflows/scripts/android-appbot-lp-extract.py"
       - ".github/scripts/clone-core.sh"
 
@@ -1340,6 +1342,29 @@ jobs:
       - name: Self-check and data rows
         run: python3 .github/workflows/scripts/android-appbot-wksh-arm64.py jniLibs/arm64-v8a/libwksh.so
 
+  # The arm64 python3 (phones are arm64 only) really run, from the debug APK, the same way as the shell above.
+  python-arm64:
+    name: python3 on arm64 (qemu)
+    needs: build-apk
+    runs-on: ubuntu-24.04 # ubuntu-latest has no qemu-user-static package
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-appbot-debug-apk
+          path: apk
+      - name: Lay the APK's files out as installed, then bionic for them
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq qemu-user-static binfmt-support >/dev/null
+          python3 .github/workflows/scripts/android-appbot-python-arm64.py unpack "$(ls apk/*.apk | head -1)"
+          lib="$(echo /data/app/*/lib/arm64)"
+          bash .github/workflows/scripts/android-appbot-arm64-sysroot.sh --install "$lib"/libwkpython.so "$lib"/libpython3.14.so "$lib"/libwkpyd_*.so "$lib"/*_python.so
+      - name: python3 rows
+        run: python3 .github/workflows/scripts/android-appbot-python-arm64.py rows
+
   # `exec bash -c` / `exec sh -c` on the emulator: on the APK's shell from API 34, on /system/bin/sh below it.
   # The rows take a client token from the debug build's receiver, as the other emulator scripts do.
   wksh-rows:
@@ -1414,7 +1439,7 @@ jobs:
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
-    needs: [build-apk, emulator-mcp, emulator-runtimes, wksh-rows, wksh-arm64, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
+    needs: [build-apk, emulator-mcp, emulator-runtimes, python-arm64, wksh-rows, wksh-arm64, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
