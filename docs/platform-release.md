@@ -101,3 +101,8 @@ and the log says which of these happened:
 One job at a time writes a tag (`concurrency` on the `release` job, one group per tag): a second run waits and
 then skips. `publish-to-kih` runs after it and commits only the bytes the release's `SHA256SUMS` lists; where
 this run's build differs (a later run of a released tag), it takes the released file.
+
+## Cancelling and skipping
+- A newer push to main cancels only the build jobs of an older run. A run that reached `publish GitHub release` finishes.
+- A push to main whose version is already released in full stops after `resolve core sha`. To build it again (for example
+  to re-run the company-install test and mark it latest), start the workflow by hand.

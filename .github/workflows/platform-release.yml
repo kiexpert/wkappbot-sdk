@@ -50,6 +50,7 @@ on:
       - '.github/scripts/kih-harness-qa.sh'
       - '.github/scripts/kih-install.sh'
       - '.github/scripts/publish-to-kih.sh'
+      - '.github/scripts/version-guard.sh'
       - '.github/scripts/kih-match-release.sh'
       - '.github/scripts/release-upload.sh'
       - '.github/scripts/win-gui-qa.ps1'
@@ -59,10 +60,8 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  # one run per core ref: two core pushes queue instead of racing; only branch pushes cancel
-  group: platform-release-${{ github.event.client_payload.ref || inputs.core_ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') }}
+# No run-level concurrency: a newer push may cancel only jobs that are still BUILDING (the build-* jobs below, one
+# group per job and core ref). A run that reached its release job finishes: that job and publish-to-kih are never cancelled.
 
 env:
   CORE_REPO: kiexpert/WKAppBot
@@ -79,7 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.r.outputs.sha }}
-      build: ${{ steps.r.outputs.build }}
+      build: ${{ steps.done.outputs.complete == 'true' && 'false' || steps.r.outputs.build }}
       patch: ${{ steps.p.outputs.patch }}
       version: ${{ steps.p.outputs.version }}
     steps:
@@ -102,11 +101,27 @@ jobs:
         id: p
         if: steps.r.outputs.build == 'true'
         run: bash .github/scripts/core-patch.sh
+      # A push to main that only touched workflow or script files resolves to a version that may be released already:
+      # stop here then. Cron (kih behind), dispatch and tag runs are not asked; a manual run always builds.
+      - name: Stop when this version's release already holds its files (push to main only)
+        id: done
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.p.outputs.version }}-sdk
+        run: |
+          if bash .github/scripts/release-upload.sh --complete "$TAG" wkappbot.exe wkappbot-core.exe wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$TAG already holds its files: nothing is built (run the workflow by hand to build it again)"
+          fi
 
   build-portable:
     name: build ${{ matrix.rid }}
     needs: resolve
     if: needs.resolve.outputs.build == 'true'
+    concurrency:
+      group: platform-build-portable-${{ matrix.rid }}-${{ github.event.client_payload.ref || inputs.core_ref || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -146,6 +161,9 @@ jobs:
     name: build win-x64 (core + launcher)
     needs: resolve
     if: needs.resolve.outputs.build == 'true'
+    concurrency:
+      group: platform-build-windows-${{ github.event.client_payload.ref || inputs.core_ref || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
@@ -234,6 +252,9 @@ jobs:
     name: build + smoke browser-wasm (advisory)
     needs: resolve
     if: needs.resolve.outputs.build == 'true'
+    concurrency:
+      group: platform-build-wasm-${{ github.event.client_payload.ref || inputs.core_ref || github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'push' && !startsWith(github.ref, 'refs/tags/') }}
     runs-on: ubuntu-latest
     # owner: wasm can go up slowly -- advisory, never blocks the native binaries
     # (not in the needs of checksums / publish-to-kih / release; a red smoke stays visible)
@@ -578,6 +599,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -585,7 +607,9 @@ jobs:
         run: |
           # a newer release may have appeared while the installs ran
           top=$(gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-sdk$' | sort -V | tail -1)
-          if [ -n "$top" ] && [ "$(printf '%s\n%s\n' "$top" "$TAG" | sort -V | tail -1)" != "$TAG" ]; then
+          # the newest release that exists is at least as high as the one marked latest, so latest never goes down
+          say="$(bash .github/scripts/version-guard.sh "$TAG" "$top")"
+          if [ "$say" != go ]; then
             echo "::notice::$TAG is older than $top: not marked latest"
           else
             gh release edit "$TAG" --latest
@@ -596,6 +620,9 @@ jobs:
     if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     needs: [resolve, release]   # after the release: kih gets the released bytes (kih-match-release.sh)
     runs-on: ubuntu-latest
+    concurrency:              # one kih push at a time; a running one is never cancelled
+      group: publish-to-kih
+      cancel-in-progress: false
     env:
       KIH_PUSH_PAT_SET: ${{ (secrets.KIH_PUSH_PAT || secrets.GH_LICENSE_TOKEN || secrets.WKAPPBOT_PAT || secrets.WKAPPBOT_CORE_PAT) != '' }}
     steps:
