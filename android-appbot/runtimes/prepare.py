@@ -32,10 +32,11 @@ TERMUX = "data/data/com.termux/files/usr/"
 LIMIT = 80 * 1024 * 1024
 mirror_missing = False  # one missing file means no mirror: do not ask it for the other thirteen
 
-# Left out on purpose: each of these starts processes, reads other processes or calls arbitrary native code, which
-# would go round the command gate (see RuntimePolicy.kt). The rest is test code.
-DROPPED_EXTENSIONS = ("_ctypes", "_sqlite3", "_ctypes_test", "_posixsubprocess", "_remote_debugging", "_test", "_xx", "xx")
-DROPPED_STDLIB = ("test", "sqlite3", "idlelib", "tkinter", "turtledemo", "ensurepip", "pydoc_data", "lib-dynload", "__phello__",
+# Left out on purpose: each of these reads other processes or calls arbitrary native code, which would go round the
+# command gate (see RuntimePolicy.kt). The rest is test code. _posixsubprocess is in although python3 starts no program:
+# subprocess and asyncio import it, and the launcher refuses the start itself (wkpython.c, wkfs.c).
+DROPPED_EXTENSIONS = ("_ctypes", "_ctypes_test", "_remote_debugging", "_test", "_xx", "xx")
+DROPPED_STDLIB = ("test", "idlelib", "tkinter", "turtledemo", "ensurepip", "pydoc_data", "lib-dynload", "__phello__",
                   "site-packages")
 
 # Termux file -> the name it gets in jniLibs.
@@ -271,7 +272,7 @@ def main():
                     # libpython and its own private libssl/libcrypto/libsqlite (already named lib*.so). The other
                     # copies are aliases of the *_python ones that the extensions do not load.
                     file = rel.rsplit("/", 1)[1]
-                    if file in ("libpython3.14.so", "libcrypto_python.so", "libssl_python.so"):
+                    if file in ("libpython3.14.so", "libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so"):
                         (libs / file).write_bytes(tar.extractfile(m).read())
         boot = json.dumps((HERE / "node-boot.js").read_text(), ensure_ascii=True)
         (build / "wkboot.h").write_text(f"#define WK_NODE_BOOT {boot}\n")

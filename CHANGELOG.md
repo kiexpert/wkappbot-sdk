@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: python3 modules
+
+- `import subprocess`, `asyncio`, `venv` and `sqlite3` work on the phone. Starting a program from `python3` is still refused.
+
 ### Android AppBot: in-app browser
 
 - A click or type that matches nothing, and JavaScript that throws, now answer `ok:false` with the reason instead of `ok:true`.
