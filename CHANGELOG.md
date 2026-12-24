@@ -30,6 +30,17 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.170-sdk] - 2026-12-24
+
+### Fixed
+
+- `eye shutdown` returns when the Eye is gone; a running command finishes and keeps its exit code. If the Eye is still there the output says `STILL THERE` and the exit code is 3.
+- Administrator Eye: the new Eye takes over at once and a running command is not cut.
+- A command still running after 60 seconds is no longer lost on an update or hand-over. The launcher sets no time limit of its own on a command the Eye has; when your own `--timeout` ends the wait, the command goes on and the message names the file that receives the rest of its output and its exit code.
+- `grap` run through the Eye ends.
+
+---
+
 ## [7.14.162-sdk] - 2026-12-24
 
 ### Fixed
