@@ -2,7 +2,7 @@ name: core-script-test-1223
 # Runs one Windows test script of the private core at given commits; prints only its case lines.
 on:
   push:
-    branches: ['claude/core-test-1224-rc']
+    branches: ['claude/core-test-1224-nowindow']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -13,19 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-no-kill', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
-          - { test: 'no-console-kill', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
-          - { test: 'eye-leftovers', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
-          - { test: 'screensaver-verb', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
-          - { test: 'eye-swap', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'kill-protect', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'pipe-rules', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'eye-pipe-slow', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'grep-builtin', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'wksh-files', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'wksh-stdin', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'wksh-tools', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'wksh-win', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'eye-no-kill', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957', stage: true }
+          - { test: 'no-console-kill', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957', stage: true }
+          - { test: 'eye-swap', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
+          - { test: 'wksh-win', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
+          - { test: 'wksh-stdin', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
+          - { test: 'wksh-tools', sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -79,3 +72,92 @@ jobs:
           $lines | Select-Object -Last 12 | Where-Object { $_ -match '^\s*(\d+ )?\| ' -or $_ -match 'Exception|cannot|failed' } | ForEach-Object { Write-Host "-- end: $(($_ -replace '[A-Za-z]:\\[^\s''"]*\\', '').Substring(0, [Math]::Min(200, ($_ -replace '[A-Za-z]:\\[^\s''"]*\\', '').Length)))" }
           Write-Host "TEST $env:T exit $rc"
           exit $rc
+
+  no-window:
+    name: wksh-no-window (red on main, green on head)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (head and main)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for pair in "head:17742bafa8a2443d6e3f2f3f15bedc7d5420d957" "main:9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca"; do
+            d=${pair%%:*}; sha=${pair#*:}
+            git init -q "$d" && git -C "$d" remote add origin https://github.com/kiexpert/WKAppBot.git
+            git -C "$d" fetch -q --depth 1 origin "$sha" || { echo "CLONE $d: fetch failed"; exit 1; }
+            git -C "$d" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+            echo "CLONE $d: $(git -C "$d" rev-parse HEAD)"
+          done
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the stages
+        shell: pwsh
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release -r win-x64 @more -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in 'head', 'main') {
+            Publish "$n wksh" "$n/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj" "$n-wksh" @('--self-contained', 'true', '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:PublishReadyToRun=true')
+            Publish "$n core" "$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "$n-core" @('-p:SkipLauncherPublish=true', '-p:SkipDeployCore=true')
+            Publish "$n launcher" "$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "$n-core" @('-p:SkipDeployLauncher=true')
+          }
+      - name: Test
+        shell: pwsh
+        run: |
+          & pwsh -NoProfile -File head/csharp/tests/wksh-no-window/run.ps1 -Stage head-wksh -MainStage main-wksh -CoreStage head-core -MainCoreStage main-core *> t.log
+          $rc = $LASTEXITCODE
+          $lines = @(Get-Content t.log -Encoding utf8)
+          $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|-- )' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          Write-Host "TEST wksh-no-window exit $rc"
+          exit $rc
+
+  linux:
+    name: linux ${{ matrix.which }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { which: head, sha: '17742bafa8a2443d6e3f2f3f15bedc7d5420d957' }
+          - { which: main, sha: '9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca' }
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (head and main)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for pair in "head:${{ matrix.sha }}"; do
+            d=${pair%%:*}; sha=${pair#*:}
+            git init -q "$d" && git -C "$d" remote add origin https://github.com/kiexpert/WKAppBot.git
+            git -C "$d" fetch -q --depth 1 origin "$sha" || { echo "CLONE $d: fetch failed"; exit 1; }
+            git -C "$d" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+            echo "CLONE $d: $(git -C "$d" rev-parse HEAD)"
+          done
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the shell and run the Linux suites
+        shell: bash
+        run: |
+          dotnet publish head/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$RUNNER_TEMP/pub" -v q -nologo > build.log 2>&1 || { grep -oE 'error [A-Z]+[0-9]+' build.log | sort -u | head; echo "BUILD failed"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/bin" && cp -r "$RUNNER_TEMP/pub/." "$RUNNER_TEMP/bin/" && cp "$RUNNER_TEMP/bin/wkappbot" "$RUNNER_TEMP/bin/wksh"
+          red=0
+          for t in wksh-stdin wksh-tools wksh-files; do
+            timeout 900 node "head/csharp/tests/$t/run.mjs" "$RUNNER_TEMP/bin/wksh" > t.log 2>&1; rc=$?
+            grep -E '^(FAIL|RESULT)' t.log | cut -c1-200 | head -20
+            echo "TEST $t exit $rc"; [ $rc = 0 ] || red=1
+          done
+          exit $red
