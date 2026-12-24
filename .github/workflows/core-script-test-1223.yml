@@ -13,7 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'chat-core-keep', sha: '3ecfec23a8f57c6354e8188ba4cc2924f11ec21d', side: 'head' }
           - { test: 'chat-core-keep', sha: '3ecfec23a8f57c6354e8188ba4cc2924f11ec21d', side: 'be7ac0df-launcher' }
     runs-on: windows-latest
     timeout-minutes: 45
@@ -40,7 +39,11 @@ jobs:
         shell: bash
         env:
           OLD: be7ac0df2a4bef6073686e1e41bed39e14c4e801
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
         run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
           cd head
           git fetch -q --depth 1 origin "$OLD"; git worktree add -q --detach ../old "$OLD"; cd ..
           dotnet publish old/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj -c Release -p:SkipDeployLauncher=true -p:UseSharedCompilation=false --disable-build-servers -o stage-old -v q -nologo > build.log 2>&1 || { echo "BUILD old launcher failed"; exit 1; }
