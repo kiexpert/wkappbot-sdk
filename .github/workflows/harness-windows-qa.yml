@@ -116,7 +116,8 @@ jobs:
         if: matrix.py != 'live' && env.LEG_OFF != '1'
         run: |
           set -u
-          W="$RUNNER_TEMP/pkg"; rm -rf "$W"; mkdir -p "$W/serve" "$W/harness"
+          W="$RUNNER_TEMP/pkg"; [ "$RUNNER_OS" != Windows ] || W="$(cygpath -u "$RUNNER_TEMP")/pkg"   # GNU tar reads "D:" as a remote host
+          rm -rf "$W"; mkdir -p "$W/serve" "$W/harness"
           if [ "$RUNNER_OS" = Windows ]; then git -C kih config core.autocrlf false; git -C kih config core.eol lf; git -C kih rm -rq --cached . && git -C kih reset -q --hard; fi
           GIT_CONFIG_GLOBAL=/dev/null bash kih/tools/wk-harness-min-copy.sh "$PWD/kih" "$W/harness" "$PWD/kih/tools/wk-harness-min-manifest.txt" > "$W/pack.log" 2>&1 || { rc=$?; grep -E 'FAIL|ERROR|[Ee]rror|refus|gate|not found|cannot|denied' "$W/pack.log" | sed -E 's#[A-Za-z]:[^ ]*#PATH#g; s#/[^ ]{2,}#PATH#g' | cut -c1-160 | tail -8; echo "-- pack log: $(wc -l < "$W/pack.log") lines; last 6, names masked:"; tail -n 6 "$W/pack.log" | sed -E 's#[^ ]*[/\\][^ ]*#<path>#g; s#[A-Za-z0-9_.-]+\.(ps1|sh|js|mjs|py|json|md|txt|cmd)#<file>#g' | cut -c1-160; echo "FAIL pack rc $rc"; exit 1; }
           tar --exclude=.git -czf "$W/serve/wk-harness-min.tar.gz" -C "$W/harness" . || { echo "FAIL tar"; exit 1; }
@@ -127,7 +128,7 @@ jobs:
           cp kih/webvm/x64-build/install.ps1 kih/webvm/x64-build/wk-harness-update.sh "$W/serve/"
           rm -rf kih
           PY=$(command -v python3 || command -v python)
-          nohup "$PY" -m http.server 18765 --bind 127.0.0.1 --directory "$W/serve" > "$W/srv.log" 2>&1 &
+          nohup "$PY" -m http.server 18765 --bind 127.0.0.1 --directory "$([ "$RUNNER_OS" = Windows ] && cygpath -m "$W/serve" || echo "$W/serve")" > "$W/srv.log" 2>&1 &
           for i in $(seq 1 40); do curl -fsS -o /dev/null http://127.0.0.1:18765/version.json 2>/dev/null && break; sleep 0.5; done
           curl -fsS -o /dev/null http://127.0.0.1:18765/version.json || { echo "FAIL the local package server does not answer"; exit 1; }
           echo "package served: sha256 ${SHA:0:12}"
