@@ -1,6 +1,7 @@
 package kr.kivilab.appbot.ui
 
 import android.database.sqlite.SQLiteException
+import android.os.SystemClock
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -76,11 +77,15 @@ internal fun PrivateDictationTimeline(
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var workerLive by remember { mutableStateOf<DictationLiveRows.Snapshot?>(null) }
+    var acousticEvidence by remember { mutableStateOf<DictationAcousticEvidence.View?>(null) }
     var reviewRows by remember { mutableStateOf(emptyList<WhisperReviewStore.View>()) }
     var statusRows by remember { mutableStateOf(emptyList<DictationStatusEvents.Event>()) }
     LaunchedEffect(Unit) {
+        val acoustic = DictationAcousticEvidence.Observer()
         while (true) {
-            workerLive = McpServer.instance?.dictationLiveSnapshot()
+            val current = McpServer.instance?.dictationLiveSnapshot()
+            workerLive = current
+            acousticEvidence = acoustic.observe(current?.displayProgress(), SystemClock.elapsedRealtime())
             reviewRows = WhisperReviewStore.current.snapshot()
             if (kr.kivilab.appbot.BuildConfig.OFFLINE_DICTATION) {
                 DictationStatusTimeline.events.weakCandidates(WhisperReviewStore.current.candidateCount())
@@ -100,6 +105,10 @@ internal fun PrivateDictationTimeline(
     val latest = compact || request.latest
     val liveRows = if (latest) allLiveRows else emptyList()
     val liveProgress = allLiveProgress.takeIf { latest }
+    // Do not place current/old acoustic evidence behind browsed history, external text
+    // previews or an actual text row (which retains display priority).
+    val visual = acousticEvidence.takeIf { (compact || followTranscript) && latest && preview == null && liveProgress != null }
+    val visualColor = MaterialTheme.colorScheme.onSurfaceVariant
     var archiveUnavailable by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<PrivateDictationArchive.Entry?>(null) }
     var refreshEpoch by remember { mutableStateOf(0L) }
@@ -256,10 +265,10 @@ internal fun PrivateDictationTimeline(
         }
     }
     val renderProgress: @Composable (DictationLiveProgress) -> Unit = { progress ->
-        DictationLiveProgressRow(progress, memoStyle)
+        DictationLiveProgressRow(progress, memoStyle, visual)
     }
     if (compact) {
-        Column(modifier.testTag("home_dictation_feed")) {
+        Column(modifier.dictationAcousticBackdrop(visual, visualColor).testTag("home_dictation_feed")) {
             header()
             liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
             liveProgress?.let { renderProgress(it) }
@@ -317,7 +326,7 @@ internal fun PrivateDictationTimeline(
         // Paging must stay reachable while reading either end of a long page.
         Column(modifier) {
             pageControls()
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(1f).fillMaxWidth().dictationAcousticBackdrop(visual, visualColor)) {
                 LazyColumn(Modifier.fillMaxSize().testTag("local_dictation_timeline"),
                     state = state) {
                     item(key = "header") { header() }
@@ -391,7 +400,11 @@ internal fun PrivateDictationTimeline(
 }
 
 @Composable
-internal fun DictationLiveProgressRow(progress: DictationLiveProgress, memoStyle: androidx.compose.ui.text.TextStyle) {
+internal fun DictationLiveProgressRow(
+    progress: DictationLiveProgress,
+    memoStyle: androidx.compose.ui.text.TextStyle,
+    acousticEvidence: DictationAcousticEvidence.View? = null,
+) {
     val line = DictationChatPresentation.pending(progress)
     val label = when (line.state) {
         DictationChatPresentation.State.UNCLASSIFIED -> stringResource(R.string.dictation_unclassified_live)
@@ -401,13 +414,23 @@ internal fun DictationLiveProgressRow(progress: DictationLiveProgress, memoStyle
     }
     // Base64 is an explicitly labeled acoustic signal only, never phonemes or
     // speculative words. A missing/unknown signal becomes an ellipsis.
+    val spatialLabel = acousticEvidence?.let { stringResource(R.string.dictation_acoustic_space_unresolved) }
     val scroll = rememberScrollState()
-    LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    LaunchedEffect(line, spatialLabel, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(Modifier.fillMaxWidth().testTag("local_dictation_live_progress")
-        .semantics { stateDescription = if (line.acoustic) "$label · 음향 속기 코드" else label }, verticalAlignment = Alignment.CenterVertically) {
+        .semantics {
+            stateDescription = listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic }, spatialLabel).joinToString(" · ")
+        }, verticalAlignment = Alignment.CenterVertically) {
         Text(line.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = memoStyle, maxLines = 1, softWrap = false)
-        Text(line.text, modifier = Modifier.weight(1f).horizontalScroll(scroll),
+        val signalText = buildAnnotatedString {
+            append(line.text)
+            spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
+        }
+        // Keep the optional label in the existing scrolling signal text, so it never
+        // steals a fixed-width column from the transcript at large font scales.
+        val tag = if (spatialLabel == null) Modifier else Modifier.testTag("dictation_acoustic_space_unresolved")
+        Text(signalText, modifier = Modifier.weight(1f).horizontalScroll(scroll).then(tag),
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle,
             maxLines = 1, softWrap = false)
     }

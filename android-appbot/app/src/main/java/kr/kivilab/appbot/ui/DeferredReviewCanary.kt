@@ -16,7 +16,7 @@ internal class DeferredReviewCanary(
     private val ttlMs: Long = 30_000,
     private val review: WhisperReviewStore.Capture? = null,
     private val retainRetryPcm: Boolean = true,
-    private val measureAcoustic: (Int, () -> WhisperSoundCode.Descriptor?) -> WhisperSoundCode.Descriptor? =
+    private val measureAcoustic: (Int, () -> WhisperSoundCode.Hint?) -> WhisperSoundCode.Hint? =
         { _, work -> work() },
 ) : AutoCloseable {
     private val worker = Thread.currentThread()
@@ -29,7 +29,9 @@ internal class DeferredReviewCanary(
     fun mayProbe(): Boolean { workerOnly(); return allowed() }
 
     fun admit(key: DeferredRecognitionQueue.Key, pcm: ShortArray, count: Int,
-        probe: OfflineWhisperSession.LexicalProbe, allowAcousticHint: Boolean = true): Boolean {
+        probe: OfflineWhisperSession.LexicalProbe, allowAcousticHint: Boolean = true,
+        optionalCurrent: () -> Boolean = { true },
+    ): Boolean {
         workerOnly()
         if (!allowed()) { close(); return false }
         if (session != null && session != key.session) return false
@@ -40,8 +42,18 @@ internal class DeferredReviewCanary(
         // bounded acoustic pass. No extra ASR or hard gate.
         if (allowAcousticHint && newReview && evidence != null && evidence.geometricMean < retryThreshold &&
             count in 512..minOf(maxSamples,pcm.size) && allowed()) {
-            val hint = measureAcoustic(count) { WhisperSoundCode.describe(pcm,count,::allowed) }?.hint
-            if (hint != null && allowed()) review?.showNoiseHint(key,hint)
+            // A newly busy producer or replaced route can invalidate optional
+            // work after admission. Stop the borrowed analysis promptly, leave
+            // the measured archive row untouched, and never retain PCM to retry.
+            // Latch a refusal: transient recovery cannot resurrect this pass.
+            var cancelled = false
+            val mayAnalyze = {
+                if (!cancelled && (!allowed() || !runCatching(optionalCurrent).getOrDefault(false)))
+                    cancelled = true
+                !cancelled
+            }
+            val hint = if (mayAnalyze()) measureAcoustic(count) { WhisperSoundCode.hint(pcm,count,mayAnalyze) } else null
+            if (hint != null && mayAnalyze()) review?.showNoiseHint(key,hint)
         }
         if (!allowed()) { close(); return false }
         // The live owner review path opts into measured metadata ONLY, not deferred PCM.

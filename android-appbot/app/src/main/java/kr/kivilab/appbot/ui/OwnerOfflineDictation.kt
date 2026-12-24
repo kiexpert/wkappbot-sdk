@@ -31,8 +31,12 @@ internal class OwnerOfflineDictation private constructor() {
         if (stopping.get()) return null
         val rows = listOfNotNull(currentPreview()?.let { DictationLiveRows.Row(null, it) })
         val progress = liveProgress.get()?.takeIf { it.first.isAuthorized() }?.second
+        val graph = activeGraph.get()
+        val display = DictationLiveRows.selectProgress(progress, graph?.backlogged == true) {
+            graph?.captureLiveProgress()
+        }
         if (stopping.get()) return null
-        return DictationLiveRows.Snapshot(rows, progress)
+        return DictationLiveRows.Snapshot(rows, display)
     }
 
     fun captureQueueSnapshot(): DictationQueueSnapshot? {

@@ -68,6 +68,40 @@ class WhisperNoiseHintIntegrationTest {
         }
     }
 
+    @Test fun optionalPressureDuringPassKeepsMeasuredReviewAndStopsEarly() {
+        val store=WhisperReviewStore(); val c=store.beginAuthorizedDefault { true }!!
+        val pcm=tone(125.0); val original=pcm.copyOf()
+        var checks=0
+        DeferredReviewCanary(true,{true},.55,review=c,retainRetryPcm=false).use { canary ->
+            assertFalse(canary.admit(key(0),pcm,pcm.size,probe(low),
+                optionalCurrent={++checks < 8}))
+            val row=store.snapshot().single()
+            assertTrue(row.uncertain); assertNotNull(row.meanTokenP); assertNull(row.noiseHint)
+            assertEquals(8,checks); assertArrayEquals(original,pcm); assertTrue(canary.descriptors().isEmpty())
+            // A new endpoint may proceed once pressure recovers; do not revive
+            // the aborted hint or replay the first observation.
+            canary.admit(key(1),pcm,pcm.size,probe(low),optionalCurrent={true})
+            assertNull(store.snapshot().first().noiseHint)
+            assertEquals(WhisperSoundCode.Hint.LOW_TONE,store.snapshot().last().noiseHint)
+        }
+    }
+
+    @Test fun optionalRouteRevocationAfterComputationPreventsLateHint() {
+        val store=WhisperReviewStore(); val c=store.beginAuthorizedDefault { true }!!
+        var routeCurrent=true
+        val pcm=tone(125.0); val original=pcm.copyOf()
+        DeferredReviewCanary(true,{true},.55,review=c,retainRetryPcm=false,
+            measureAcoustic={_, work ->
+                work().also { routeCurrent=false }
+            }).use { canary ->
+            canary.admit(key(0),pcm,pcm.size,probe(low),optionalCurrent={routeCurrent})
+            val row=store.snapshot().single()
+            assertTrue(row.uncertain); assertNull(row.noiseHint); assertNotNull(row.meanTokenP)
+            assertArrayEquals(original,pcm)
+            canary.clearRoute(); assertTrue(store.snapshot().isEmpty())
+        }
+    }
+
     @Test fun cancellationDuringSpectralPassDoesNotPublishOrMutatePcm() {
         val store=WhisperReviewStore();store.armNext()
         val c=store.begin{true}!!

@@ -1,6 +1,7 @@
 package kr.kivilab.appbot.ui
 
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 /** Volatile, bounded producer/consumer handoff. Route authority stays in OfflineDictationResults. */
 internal class DictationPcmRing(private val capacity: Int) {
@@ -179,6 +180,18 @@ internal class AsyncDictationPump(
 ) : AutoCloseable {
     private val ring = DictationPcmRing(capacityFrames)
     private val stopping = AtomicBoolean(false)
+    // Presentation-only snapshot, independent of decoder latency. No PCM retained.
+    private data class CapturePreview(val route: OfflineDictationResults.Route,
+        val progress: DictationLiveProgress, val observedAtNanos: Long)
+    private val capturePreview = AtomicReference<CapturePreview?>()
+    fun captureLiveProgress(): DictationLiveProgress? {
+        if (stopping.get()) return null
+        val value = capturePreview.get() ?: return null
+        val age = System.nanoTime() - value.observedAtNanos
+        return value.progress.takeIf { age in 0L..250_000_000L &&
+            value.route.isAuthorized() && isCurrentRoute(value.route) &&
+            capturePreview.get() === value && !stopping.get() }
+    }
     private val destination = ShortArray(DictationPcmRing.FRAME_SAMPLES)
     @Volatile private var ended = false
     @Volatile var backlogLevel = DictationBacklogMonitor.Level.KEEPING_UP
@@ -197,12 +210,39 @@ internal class AsyncDictationPump(
         var capture: LocalPcmCapture? = null
         var platformLoss = 0L
         val pressureTracker = DictationQueuePressure()
+        var previewRoute: OfflineDictationResults.Route? = null
+        val previewWindow = UnclassifiedAcousticWindow { progress ->
+            val route = previewRoute
+            capturePreview.set(if (route != null && progress != null &&
+                authorized() && route.isAuthorized() && ring.isCurrent(route)) {
+                CapturePreview(route, progress, System.nanoTime())
+            } else null)
+        }
+        fun clearCapturePreview() {
+            previewWindow.clear()
+            previewRoute = null
+            capturePreview.set(null)
+        }
         try {
             val actual = LocalPcmCapture(lifecycle, owner, source, ::authorized) { route, pcm, count ->
                 if (authorized()) {
                     val observedLoss = capture?.estimatedLostSamples ?: platformLoss
-                    ring.offer(route, pcm, count, System.currentTimeMillis(), observedLoss > platformLoss)
+                    val gap = observedLoss > platformLoss
+                    if (previewRoute !== route || gap || count != DictationPcmRing.FRAME_SAMPLES ||
+                        pcm.size != count) clearCapturePreview()
+                    val offered = ring.offer(route, pcm, count, System.currentTimeMillis(), gap)
                     platformLoss = observedLoss
+                    // Observe only whole, accepted frames from the original synchronous
+                    // borrowed buffer. Optional presentation cannot change capture admission.
+                    if (offered != DictationPcmRing.Offer.ACCEPTED) clearCapturePreview()
+                    else if (count == DictationPcmRing.FRAME_SAMPLES && pcm.size == count) {
+                        try {
+                            previewRoute = route
+                            previewWindow.offer(pcm)
+                        } catch (_: RuntimeException) {
+                            clearCapturePreview()
+                        }
+                    }
                 }
             }
             capture = actual
@@ -210,7 +250,10 @@ internal class AsyncDictationPump(
                 val tick = actual.tick()
                 platformEstimatedLostSamples = actual.estimatedLostSamples
                 if (tick == LocalPcmCapture.Tick.CLOSED) break
-                if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING) ring.invalidate()
+                if (lifecycle.state != DictationCaptureLifecycle.State.LISTENING) {
+                    ring.invalidate()
+                    clearCapturePreview()
+                }
                 val queue = ring.metrics()
                 val pressure = pressureTracker.observe(queue.pendingSamples,
                     actual.currentPressureLevel == DictationBacklogMonitor.Level.BEHIND, System.nanoTime())
@@ -240,6 +283,7 @@ internal class AsyncDictationPump(
                 backlogLevel = DictationBacklogMonitor.Level.LOST
                 try { onBacklog(backlogLevel) } catch (_: RuntimeException) {}
             }
+            clearCapturePreview()
             owner.revoke()
             ring.close()
             try { capture?.close() ?: source.close() } finally {
@@ -270,6 +314,7 @@ internal class AsyncDictationPump(
     /** Callable by Stop without a queue lock, PCM wipe, or thread join on UI. */
     fun requestStop() {
         stopping.set(true)
+        capturePreview.set(null)
         owner.revoke()
         producer.interrupt()
     }

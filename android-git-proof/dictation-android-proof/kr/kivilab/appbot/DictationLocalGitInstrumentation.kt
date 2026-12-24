@@ -355,6 +355,8 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             assertRow("미확정 음향 : =", "AQ")
             click("fixture VAD transition")
             assertRow("익명 : =", "Aw")
+            click("fixture show mono evidence")
+            assertRow("미확정 음향 : =", "AQ · 세기 · 공간 미확정")
             click("fixture clear progress")
             val clearUntil = SystemClock.uptimeMillis() + 15_000
             while (SystemClock.uptimeMillis() < clearUntil) {

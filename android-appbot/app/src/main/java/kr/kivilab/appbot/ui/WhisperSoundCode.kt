@@ -21,6 +21,51 @@ internal object WhisperSoundCode {
         if (hz < 1021 || hz >= 7000) -1 else
             (((mel(hz) - mel(1021.0)) / (mel(7000.0) - mel(1021.0))) * BANDS).toInt().coerceIn(0, BANDS - 1)
     }
+    /** Production advisory path needs only this enum, not interior bands,
+     * pooled vectors or aggregate fractions. Keep the same frame boundaries,
+     * RMS eligibility, FFT, per-bin loop order and hint threshold arithmetic
+     * as describe(). No PCM copy; the caller still owns the borrowed array. */
+    fun hint(pcm: ShortArray, count: Int, allowed: () -> Boolean = { true }): Hint? {
+        if (count !in N..minOf(MAX, pcm.size) || !allowed()) return null
+        val frames = 1 + (count - N) / HOP
+        val rms = DoubleArray(frames)
+        var maxRms = 0.0
+        for (f in 0 until frames) {
+            if (!allowed()) return null
+            var power = 0.0
+            for (i in 0 until N) { val x = pcm[f * HOP + i].toDouble(); power += x*x }
+            rms[f] = sqrt(power/N)
+            maxRms = max(maxRms, rms[f])
+        }
+        if (maxRms == 0.0) return if (allowed()) Hint.SILENT else null
+        val re = DoubleArray(N); val im = DoubleArray(N)
+        var active = 0; var lowT = 0; var highT = 0; var flatN = 0
+        for (f in 0 until frames) {
+            if (!allowed()) return null
+            if (rms[f] < .1 * maxRms || rms[f] == 0.0) continue
+            for (i in 0 until N) re[i] = pcm[f * HOP + i] * window[i]
+            im.fill(0.0); fft(re, im)
+            var total = 0.0; var narrow = 0.0; var high = 0.0; var peak = 0.0
+            for (k in 0..N/2) {
+                val e = re[k]*re[k] + im[k]*im[k]
+                val hz = k * 16000.0 / N
+                total += e; peak = max(peak,e)
+                if (hz < 180) narrow += e
+                if (hz >= 7507) high += e
+            }
+            if (total <= 0.0) continue
+            active++
+            if (peak/total >= .45 && narrow/total > .9) lowT++
+            if (peak/total >= .45 && high/total > .9) highT++
+            var logSum = 0.0
+            for (k in 0..N/2) logSum += ln(max((re[k]*re[k] + im[k]*im[k])/total,1e-12))
+            if (exp(logSum/(N/2+1)) * (N/2+1) >= .4) flatN++
+        }
+        if (!allowed() || active == 0) return null
+        val result = classify(active, frames, lowT, highT, flatN)
+        return if (allowed()) result else null
+    }
+
     fun describe(pcm: ShortArray, count: Int, allowed: () -> Boolean = { true }): Descriptor? {
         if (count !in N..minOf(MAX, pcm.size) || !allowed()) return null
         val frames = 1 + (count - N) / HOP
@@ -68,16 +113,17 @@ internal object WhisperSoundCode {
             }
         }
         if (!allowed() || active == 0) return null
-        val hint = when {
-            lowT.toDouble()/active >= .9 -> Hint.LOW_TONE
-            highT.toDouble()/active >= .9 -> Hint.HIGH_TONE
-            flatN.toDouble()/active >= .9 -> Hint.DIFFUSE
-            active.toDouble()/frames < .25 && flatN.toDouble()/active >= .6 -> Hint.TRANSIENT
-            else -> Hint.NONE
-        }
+        val hint = classify(active, frames, lowT, highT, flatN)
         for (p in 0 until POOLS) if (poolN[p] > 0) for (b in 0 until BANDS) pooled[p*BANDS+b] /= poolN[p]
         // Empty pools carry zeros, not a classifier result. Outer bands never enter interior.
         return if (allowed()) Descriptor(hint,(lowSum/active).coerceIn(0.0,1.0),(highSum/active).coerceIn(0.0,1.0),pooled.toList(),frames,active) else null
+    }
+    private fun classify(active: Int, frames: Int, lowT: Int, highT: Int, flatN: Int): Hint = when {
+        lowT.toDouble()/active >= .9 -> Hint.LOW_TONE
+        highT.toDouble()/active >= .9 -> Hint.HIGH_TONE
+        flatN.toDouble()/active >= .9 -> Hint.DIFFUSE
+        active.toDouble()/frames < .25 && flatN.toDouble()/active >= .6 -> Hint.TRANSIENT
+        else -> Hint.NONE
     }
     private fun fft(re: DoubleArray, im: DoubleArray) {
         var j = 0
