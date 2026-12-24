@@ -15,6 +15,16 @@ internal fun Modifier.dictationAcousticBackdrop(
     evidence: DictationAcousticEvidence.View?, color: Color,
 ): Modifier = if (evidence == null) this else drawBehind {
     if (size.width <= 0f || size.height <= 0f) return@drawBehind
+    // Mono uncertainty indicator: a horizontal, fixed UI haze, never a source
+    // marker. No estimated angle/range exists; no mapping to a physical point.
+    if (evidence.levels.any { it > 0 }) {
+        val h = minOf(size.height, 28.dp.toPx())
+        drawOval(
+            color = color.copy(alpha = color.alpha * .025f),
+            topLeft = Offset(0f, size.height - h),
+            size = Size(size.width, h),
+        )
+    }
     val slot = size.width / DictationAcousticEvidence.MAX_CELLS
     val gap = minOf(slot * .25f, 4.dp.toPx())
     val height = minOf(size.height, 38.dp.toPx())
