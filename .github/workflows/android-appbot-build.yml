@@ -24,7 +24,7 @@ on:
       - ".github/workflows/scripts/android-appbot-lp-extract.py"
       - ".github/scripts/clone-core.sh"
   push:
-    branches: [main]
+    branches: [main, claude/phone-setsid-race-1224]
     paths:
       - "android-appbot/**"
       # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
@@ -219,6 +219,18 @@ jobs:
           assert len(cases) == 16, len(cases)
           assert all(c.find("failure") is None and c.find("error") is None and c.find("skipped") is None for c in cases)
           print("PASS: 16 YouTube rotation policy cases, including confirmed ad-end transitions")
+          PY
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          paths = glob.glob("app/build/test-results/testDebugUnitTest/TEST-*ShellCleanupTest.xml")
+          assert len(paths) == 1, paths
+          cases = ET.parse(paths[0]).getroot().findall("testcase")
+          bad = [c.get("name") for c in cases if any(c.find(t) is not None for t in ("failure", "error", "skipped"))]
+          for c in cases:
+              print("ran:", c.get("name"))
+          assert len(cases) == 5 and not bad, (len(cases), bad)
+          print("PASS: ShellCleanupTest 5 of 5 ran, 0 failed, 0 skipped")
           PY
 
       - name: Test the JS core's wkappbot_cli verbs (help, file, suggest) against a mock host
