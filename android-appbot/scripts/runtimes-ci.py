@@ -360,15 +360,41 @@ def main():
               "db = sqlite3.connect(':memory:'); db.enable_load_extension(True); db.load_extension('./wk-ext.so')")
     check(not out["ok"] and "symbol" not in out["stderr"], "python3: sqlite3 loads no extension from the work folder", out)
 
+    py = lambda code: run("python3", "-c", "import subprocess, sys, asyncio\n" + code)
+    out = py("r = subprocess.run(['echo', 'hi there'], capture_output=True, text=True); print(r.returncode, r.stdout, end='')")
+    check(out["stdout"] == "0 hi there\n", "subprocess.run of echo, with its output", out)
+    out = py("print(subprocess.check_output(['sh', '-c', 'echo a; echo b'], text=True), end=''); print(subprocess.run(['sh', '-c', 'exit 7']).returncode)")
+    check(out["stdout"] == "a\nb\n7\n", "check_output and the exit code", out)
+    out = py("p = subprocess.Popen(['cat'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); print(p.communicate(\"it's in\")[0])")
+    check(out["stdout"] == "it's in\n", "Popen with communicate and input", out)
+    out = py("async def f():\n    p = await asyncio.create_subprocess_exec('echo', 'async', stdout=subprocess.PIPE)\n"
+             "    o, _ = await p.communicate(); print(p.returncode, o.decode(), end='')\nasyncio.run(f())")
+    check(out["stdout"] == "0 async\n", "asyncio.create_subprocess_exec", out)
+    out = py("try:\n    subprocess.run(['sleep', '20'], timeout=1)\nexcept subprocess.TimeoutExpired:\n    print('timed out')")
+    check(out["stdout"] == "timed out\n", "a timeout is passed on", out)
+    out = py("subprocess.run(['git', 'commit', '--no-verify', '-m', 'x'])")
+    check(not out["ok"] and "PermissionError" in out["stderr"] and "harness refused" in out["stderr"],
+          "a command the gate refuses reaches the script as PermissionError", out)
+    for how, call in {"the folder": "subprocess.run(['cat', 'wk-keep'], cwd=sys.argv[0] or '/data/da' 'ta/%s/shared' '_prefs')",
+                      "the environment": "subprocess.run(['sh', '-c', 'cat \"$F\"'], env={'F': '/data/da' 'ta/%s/shared' '_prefs/wk-keep'})",
+                      "the arguments": "subprocess.run(['cat', '/data/da' 'ta/%s/shared' '_prefs/wk-keep'])"}.items():
+        out = py(call % PKG)
+        check(not out["ok"] and "names the app's private data" in out["stderr"] and "kept" not in out["stdout"],
+              f"private data named in {how} is refused", out)
+    out = py("p = subprocess.Popen(['echo', 'x'], stdout=subprocess.PIPE); p.stdout.readline()")
+    check(not out["ok"] and "live pipes" in out["stderr"], "a live pipe says what the limit is", out)
+    inner = "import subprocess; subprocess.run(['git', 'commit', '--no-verify', '-m', 'x'])"
+    out = py("r = subprocess.run(['sh', '-c', 'python3 -c \"$C\"'], env={'C': %r}, capture_output=True, text=True); "
+             "print(r.returncode != 0, 'PermissionError' in r.stderr)" % inner)
+    check(out["stdout"] == "True True\n", "python -> sh -> python cannot start a refused command either", out)
+
     blocked = {
         "os.system": "import os; os.system('id')",
-        "subprocess": "import subprocess; subprocess.run(['id'])",
         "os.fork": "import os; os.fork()",
         "ctypes": "import ctypes",
         "_posixsubprocess": "import os, _posixsubprocess as p; r, w = os.pipe(); "
                             "p.fork_exec([b'id'], [b'/system/bin/id'], True, (w,), None, None, -1, -1, -1, -1, -1, -1, r, w, "
                             "False, False, -1, None, None, None, -1, None)",
-        "asyncio": "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('/system/bin/id'))",
     }
     for name, code in blocked.items():
         out = run("python3", "-c", code)
