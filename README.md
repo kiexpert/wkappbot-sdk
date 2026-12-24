@@ -170,9 +170,12 @@ and the chain grows from one life to the next.
 
 Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
 
-### v7.14.N-sdk: no stray console windows (core v7.14)
+### v7.14.N-sdk: leaves other work alone (core v7.14)
 
-- Windows: no more stray console windows when the built-in shell, run without a console, starts a program such as Python.
+- `exec` no longer closes or ends a program it did not start.
+- Windows: no more stray console windows.
+- Built-in shell: `kill` and jobs leave terminals, editors and AI sessions alone.
+- A hot swap ends the old Eye only after checking it is that Eye.
 
 ### v7.14.107-sdk: your windows stay yours (core v7.14)
 

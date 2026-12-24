@@ -26,7 +26,10 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ### Fixed
 
-- Windows: no more stray console windows. The built-in shell, run without a console of its own, no longer flashes one when it starts a program such as Python.
+- `exec` no longer closes or ends a program it did not start.
+- Windows: no more stray console windows. Programs started by WKAppBot or its built-in shell without a console no longer get a visible one.
+- Built-in shell: `kill` and background jobs leave alone what hosts other work, such as terminals, console hosts, editors and AI sessions.
+- Hot swap: the old Eye is ended only after checking that the process number still belongs to that Eye.
 
 ---
 
