@@ -1,0 +1,57 @@
+name: eye-shutdown-diag-1223d
+# Public released binaries only: what still answers after `eye shutdown`.
+on:
+  push:
+    branches: ['claude/core-test-1223d']
+    paths:
+      - '.github/workflows/eye-shutdown-diag-1223d.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download the published core
+        shell: bash
+        run: |
+          set -eu
+          base=https://github.com/${{ github.repository }}/releases/latest/download
+          curl -fsSL "$base/wkappbot.exe" -o wkappbot.exe
+          curl -fsSL "$base/wkappbot-core.exe.xz" -o wkappbot-core.exe.xz
+          python3 -c "import lzma,shutil; shutil.copyfileobj(lzma.open('wkappbot-core.exe.xz'), open('wkappbot-core.exe','wb'))"
+      - name: Trace
+        shell: pwsh
+        run: |
+          $env:WKAPPBOT_PIPE_TRACE = '1'
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          function Procs($label) {
+            Write-Host "-- processes $label t=$($clock.ElapsedMilliseconds)ms"
+            Get-CimInstance Win32_Process -Filter "Name like 'wkappbot%' or Name='wscript.exe'" | Sort-Object CreationDate | ForEach-Object {
+              $c = ($_.CommandLine -replace '"?[A-Za-z]:\\[^\s"]*\\', '')
+              Write-Host ("  pid={0} parent={1} born={2:HH:mm:ss.fff} {3}" -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate, $c.Substring(0, [Math]::Min(150, $c.Length)))
+            }
+            Get-ChildItem $env:TEMP -Filter 'wkappbot-eye*' | ForEach-Object { Write-Host "  mark $($_.Name) $($_.LastWriteTime.ToString('HH:mm:ss.fff'))" }
+          }
+          function Run($label, $cmd) {
+            $s = $clock.ElapsedMilliseconds
+            $out = & ./wkappbot.exe @cmd 2>&1 | Out-String
+            Write-Host "== $label rc=$LASTEXITCODE t=$s..$($clock.ElapsedMilliseconds)ms"
+            $out -split "`n" | Where-Object { $_ -match 'PIPE|SHUTDOWN|EYE|LAUNCHER' } | Select-Object -First 6 | ForEach-Object { Write-Host "  $($_.Trim())" }
+          }
+          Run 'tick1' @('eye','tick'); Start-Sleep 3
+          Run 'tick2' @('eye','tick')
+          Run 'probe' @('skill','list'); Procs 'before shutdown'
+          Run 'shutdown' @('eye','shutdown'); Procs 'right after shutdown'
+          Start-Sleep 2; Procs '2s after'
+          foreach ($i in 1..7) { Run "down$i" @('skill','list') }
+          Procs 'after the down runs'
+          Start-Sleep 15; Procs '15s later'
+          $log = "$env:TEMP\wkappbot-eye-exit.log"
+          Write-Host '-- eye exit log'
+          if (Test-Path $log) { Get-Content $log | Select-Object -Last 30 | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:\\[^\s"'']*', 'PATH') } } else { Write-Host '  none' }
+          Get-Process wkappbot* -ErrorAction SilentlyContinue | Stop-Process -Force
