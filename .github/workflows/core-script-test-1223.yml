@@ -2,7 +2,7 @@ name: core-script-test-1223
 # Runs one Windows test script of the private core at given commits; prints only its case lines.
 on:
   push:
-    branches: ['claude/core-test-1224-emergency']
+    branches: ['claude/core-test-1224-final']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -13,15 +13,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-no-kill', sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24', stage: true }
-          - { test: 'no-console-kill', sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24', stage: true }
-          - { test: 'eye-swap', sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24' }
-          - { test: 'wksh-kill', sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24' }
-          - { test: 'wksh-win', sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24' }
-          - { test: 'wksh-stdin', sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24' }
-          - { test: 'wksh-tools', sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24' }
-          - { test: 'eye-leftovers', sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24', stage: true }
-          - { test: 'screensaver-verb', sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24', stage: true }
+          - { test: 'eye-no-kill', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094', stage: true }
+          - { test: 'no-console-kill', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094', stage: true }
+          - { test: 'eye-swap', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094' }
+          - { test: 'wksh-kill', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094' }
+          - { test: 'wksh-win', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -89,7 +85,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
-          for pair in "head:116b2166d017b8e6ad16aebe6a0814e5eeb3bf24" "main:9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca"; do
+          for pair in "head:5cf4875c0177a06b016efeef5cd3e6cb36cfe094" "main:9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca"; do
             d=${pair%%:*}; sha=${pair#*:}
             git init -q "$d" && git -C "$d" remote add origin https://github.com/kiexpert/WKAppBot.git
             git -C "$d" fetch -q --depth 1 origin "$sha" || { echo "CLONE $d: fetch failed"; exit 1; }
@@ -144,15 +140,10 @@ jobs:
           }
           exit $bad
 
-  linux:
-    name: linux ${{ matrix.which }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { which: head, sha: '116b2166d017b8e6ad16aebe6a0814e5eeb3bf24' }
-          - { which: main, sha: '9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca' }
-    runs-on: ubuntu-latest
+
+  exec-adopt:
+    name: exec-adopt (green on head, red on main)
+    runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - name: Check out the private core (head and main)
@@ -163,24 +154,24 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
-          for pair in "head:${{ matrix.sha }}"; do
-            d=${pair%%:*}; sha=${pair#*:}
-            git init -q "$d" && git -C "$d" remote add origin https://github.com/kiexpert/WKAppBot.git
-            git -C "$d" fetch -q --depth 1 origin "$sha" || { echo "CLONE $d: fetch failed"; exit 1; }
-            git -C "$d" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
-            echo "CLONE $d: $(git -C "$d" rev-parse HEAD)"
+          for pair in "head 5cf4875c0177a06b016efeef5cd3e6cb36cfe094" "main 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca"; do
+            set -- $pair
+            git init -q "$1" && git -C "$1" remote add origin https://github.com/kiexpert/WKAppBot.git
+            git -C "$1" fetch -q --depth 1 origin "$2" || { echo "CLONE $1: fetch failed"; exit 1; }
+            git -C "$1" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+            echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"
           done
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
-      - name: Build the shell and run the Linux suites
-        shell: bash
+      - name: Head half, then red half on main
+        shell: pwsh
         run: |
-          dotnet publish head/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$RUNNER_TEMP/pub" -v q -nologo > build.log 2>&1 || { grep -oE 'error [A-Z]+[0-9]+' build.log | sort -u | head; echo "BUILD failed"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/bin" && cp -r "$RUNNER_TEMP/pub/." "$RUNNER_TEMP/bin/" && cp "$RUNNER_TEMP/bin/wkappbot" "$RUNNER_TEMP/bin/wksh"
-          set +e; red=0
-          for t in wksh-stdin wksh-tools wksh-files; do
-            timeout 900 node "head/csharp/tests/$t/run.mjs" "$RUNNER_TEMP/bin/wksh" > t.log 2>&1; rc=$?
-            grep -E '^(FAIL|RESULT)' t.log | cut -c1-200 | head -20
-            echo "TEST $t exit $rc"; [ $rc = 0 ] || red=1
-          done
-          exit $red
+          function Rows($file) { Get-Content $file -Encoding utf8 | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|--)' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) } }
+          & pwsh -NoProfile -File head/csharp/tests/exec-adopt/run.ps1 *> head.log; $h = $LASTEXITCODE
+          Write-Host '-- head half'; Rows head.log
+          & dotnet publish main/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -p:UseSharedCompilation=false --disable-build-servers -o stage-main -v q -nologo *> build.log
+          if ($LASTEXITCODE) { Write-Host 'BUILD main failed'; exit 1 }
+          & pwsh -NoProfile -File head/csharp/tests/exec-adopt/run.ps1 -Stage (Resolve-Path stage-main).Path *> main.log; $m = $LASTEXITCODE
+          Write-Host '-- red half: the same rows on main, expected to FAIL'; Rows main.log
+          Write-Host "TEST exec-adopt head exit $h, main exit $m (want 0 and not 0)"
+          if ($h -ne 0 -or $m -eq 0) { exit 1 }
