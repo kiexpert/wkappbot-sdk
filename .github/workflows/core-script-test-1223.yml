@@ -13,8 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-win', sha: 'e582bbcdb7c1ebce319a3dcf16320d8a058a59cc' }
-          - { test: 'wksh-win-default', sha: 'e582bbcdb7c1ebce319a3dcf16320d8a058a59cc' }
+          - { test: 'taskkill-refused', sha: '7c030ddd2cc6210937f62e3222bcd4de1ba073d6' }
+          - { test: 'answer-first/kill', sha: '7c030ddd2cc6210937f62e3222bcd4de1ba073d6' }
+          - { test: 'kill-protect', sha: '7c030ddd2cc6210937f62e3222bcd4de1ba073d6' }
+          - { test: 'dead-card', sha: '7c030ddd2cc6210937f62e3222bcd4de1ba073d6' }
+          - { test: 'eye-pipe-slow', sha: '7551b06fdf054d5f36e6335132e7e6f78be6d14a' }
+          - { test: 'pipe-rules', sha: '7551b06fdf054d5f36e6335132e7e6f78be6d14a' }
+          - { test: 'wksh-win', sha: '7551b06fdf054d5f36e6335132e7e6f78be6d14a' }
+          - { test: 'answer-first', sha: '7551b06fdf054d5f36e6335132e7e6f78be6d14a' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
