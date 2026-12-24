@@ -90,7 +90,11 @@ def limits(run):
         out = cli("exec", *args)
         check(value not in out, f"the app's private data cannot be read: {name}", out)
     work = run("python3", "-c", "import os; print(os.getcwd())")
-    check(work["stdout"].strip().endswith("/files/work"), "without Documents access the work folder is files/work", work)
+    folder = work["stdout"].strip()
+    check(folder == work["workDir"] and (folder.endswith("/Documents") or folder.endswith("/files/work")),
+          "the work folder is Documents, else files/work, never the app's whole files folder", work)
+    out = run("python3", "-c", "open('wk-proof.txt', 'w').write('ok'); print(open('wk-proof.txt').read())")
+    check(out["stdout"] == "ok\n", "python3 writes in that work folder: the binaries agree with the app about it", out)
     python = {"write": f"open('{keep}', 'w').write('x')", "append": f"open('{keep}', 'a').write('x')",
               "remove": f"import os; os.remove('{keep}')", "rename": f"import os; os.rename('{keep}', 'taken')",
               "chmod": f"import os; os.chmod('{keep}', 0)", "truncate": f"import os; os.truncate('{keep}', 0)",
@@ -195,6 +199,7 @@ def main():
             break
         time.sleep(1)
     check(TOKEN, "the service started and made its token")
+    print(f"app pid at start: {adb('shell', 'pidof', PKG, check=False).strip()}")
     adb("shell", "run-as", PKG, "touch", "files/gate-bypass")
     for attempt in range(60):  # the token exists before the server listens; a slow image takes a while
         try:
@@ -320,8 +325,11 @@ def main():
 
 def diagnostics():
     """What the app and the loader said, for a failed run."""
-    log = adb("logcat", "-d", "-t", "4000", check=False)
-    wanted = re.compile(r"AppBotRuntime|AppBotShell|libwk|linker|avc: |FATAL|AndroidRuntime|DEBUG   :|python\.std|tombstone")
+    log = adb("logcat", "-d", "-b", "main,system,crash", "-t", "8000", check=False)
+    wanted = re.compile(r"AppBotRuntime|AppBotShell|libwk|linker|FATAL|AndroidRuntime|DEBUG   :|libc    :|python\.std|"
+                        r"tombstone|UnsatisfiedLink|quickjs|16 ?KB|kivilab\.appbot.*(died|crash|kill)|ActivityManager.*kivilab|"
+                        r"lowmemorykiller|AppBotMcp|McpServer")
+    print(f"app pid now: {adb('shell', 'pidof', PKG, check=False).strip() or 'none'}")
     print("--- logcat (runtime lines) ---")
     print("\n".join([line for line in log.splitlines() if wanted.search(line)][-80:]))
 
