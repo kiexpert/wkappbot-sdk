@@ -12,7 +12,8 @@ internal object StereoCaptureContract {
     enum class Failure(val startupUnavailable: Boolean) {
         UNAVAILABLE(true), CONFIGURATION_NULL(true), ROUTED_DEVICE_NULL(true), MICROPHONES_EMPTY(true),
         METADATA_IO(true), METADATA_RUNTIME(true),
-        FORMAT(false), MAPPING(false), SILENCED(false), REVOKED(false)
+        FORMAT(false), MAPPING(false), SILENCED(false), REVOKED(false),
+        ROUTE_SESSION_MISMATCH(false), ROUTE_CONFIGURATION_CHANGED(false), ROUTE_DEVICE_INVALID(false), ROUTE_DEVICE_CONFLICT(false)
     }
     sealed interface Probe {
         data class Ready(val route: DirectRoute) : Probe
@@ -27,17 +28,69 @@ internal object StereoCaptureContract {
             client.rate == RATE && client.pcm16 && client.channels == 2 &&
             device.pcm16 && device.channels == 2 && (device.rate == RATE || device.rate == 48_000)
 
+    data class InputDevice(val id: Int, val isInput: Boolean)
+    sealed interface DeviceProbe {
+        data class Ready(val id: Int) : DeviceProbe
+        data class Rejected(val reason: Failure) : DeviceProbe
+    }
+
+    /** AudioRecord.getActiveRecordingConfiguration() belongs to this recorder.
+     * The patch-backed AudioRecordingConfiguration.audioDevice is a second public
+     * route source only when the primary routedDevice is absent. No cached or
+     * preferred-device guess; verify the same session and current configuration
+     * around the patch lookup, and reject an inconsistent newly available primary.
+     * The primary-present path does not enumerate audio patches. */
+    inline fun <C : Any> corroborateDevice(
+        config: C, recorderSession: () -> Int, recording: () -> Boolean,
+        configSession: (C) -> Int, silenced: (C) -> Boolean,
+        routed: () -> InputDevice?, configured: (C) -> InputDevice?, currentConfiguration: () -> C?,
+    ): DeviceProbe {
+        return try {
+            val session = recorderSession()
+            if (session <= 0 || configSession(config) != session)
+                return DeviceProbe.Rejected(Failure.ROUTE_SESSION_MISMATCH)
+            if (!recording()) return DeviceProbe.Rejected(Failure.ROUTE_CONFIGURATION_CHANGED)
+            if (silenced(config)) return DeviceProbe.Rejected(Failure.SILENCED)
+            val primary = routed()
+            if (primary != null) {
+                if (!primary.isInput || primary.id <= 0)
+                    return DeviceProbe.Rejected(Failure.ROUTE_DEVICE_INVALID)
+                return DeviceProbe.Ready(primary.id)
+            }
+            val patch = configured(config) ?: return DeviceProbe.Rejected(Failure.ROUTED_DEVICE_NULL)
+            if (!patch.isInput || patch.id <= 0)
+                return DeviceProbe.Rejected(Failure.ROUTE_DEVICE_INVALID)
+            // Public equals on Android's immutable configuration includes patch handle,
+            // client port/session, formats and silenced state in AOSP API34.
+            val current = currentConfiguration()
+                ?: return DeviceProbe.Rejected(Failure.ROUTE_CONFIGURATION_CHANGED)
+            if (recorderSession() != session || configSession(current) != session)
+                return DeviceProbe.Rejected(Failure.ROUTE_SESSION_MISMATCH)
+            if (!recording()) return DeviceProbe.Rejected(Failure.ROUTE_CONFIGURATION_CHANGED)
+            if (silenced(current)) return DeviceProbe.Rejected(Failure.SILENCED)
+            if (current != config) return DeviceProbe.Rejected(Failure.ROUTE_CONFIGURATION_CHANGED)
+            val primaryAfter = routed()
+            if (primaryAfter != null && (!primaryAfter.isInput || primaryAfter.id <= 0 || primaryAfter.id != patch.id))
+                return DeviceProbe.Rejected(Failure.ROUTE_DEVICE_CONFLICT)
+            DeviceProbe.Ready(patch.id)
+        } catch (_: java.io.IOException) { DeviceProbe.Rejected(Failure.METADATA_IO) }
+        catch (_: RuntimeException) { DeviceProbe.Rejected(Failure.METADATA_RUNTIME) }
+    }
+
     /** Exact existing metadata checks, in their existing order. Inline accessors
      * permit deterministic host fixtures without extra hot-path allocations or
      * AudioRecord getter calls. Never disclose the mic values or exception text. */
     inline fun <C : Any> inspectMetadata(
-        configuration: () -> C?, routedDevice: () -> Int?, silenced: (C) -> Boolean,
+        configuration: () -> C?, routedDevice: (C) -> DeviceProbe, silenced: (C) -> Boolean,
         record: () -> Format, client: (C) -> Format, device: (C) -> Format,
         microphones: () -> List<Mic>,
     ): Probe {
         return try {
             val config = configuration() ?: return Probe.Rejected(Failure.CONFIGURATION_NULL)
-            val routed = routedDevice() ?: return Probe.Rejected(Failure.ROUTED_DEVICE_NULL)
+            val routed = when (val device = routedDevice(config)) {
+                is DeviceProbe.Ready -> device.id
+                is DeviceProbe.Rejected -> return Probe.Rejected(device.reason)
+            }
             if (silenced(config)) return Probe.Rejected(Failure.SILENCED)
             val recordFormat = record()
             val clientFormat = client(config)
