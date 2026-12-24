@@ -28,6 +28,7 @@ on:
       - .github/workflows/wkappbot-code-os-qa.yml
       - .github/scripts/npm-find-target.sh
       - scripts/npm-release-gate.sh
+      - scripts/npm-core-publish-tolerant.sh
       - .github/npm-release-approved.txt
       - scripts/public-safety-mask.py
       - scripts/public-safety-scan.sh
@@ -292,7 +293,7 @@ jobs:
     needs: [pack, gate]
     if: always() && (needs.gate.result == 'success' || needs.pack.outputs.pages_only == 'true')
     runs-on: ubuntu-latest
-    timeout-minutes: 80  # run 51053066261: npm accepted but served later; wait up to 60 min for registry availability
+    timeout-minutes: 120  # npm can accept and serve much later: up to 45 min for the cores, then up to 60 min for the CLI
     env:
       TARGET_HASH: 23ade98d428c8527
       T1: ${{ secrets.GH_LICENSE_TOKEN }}

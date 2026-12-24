@@ -12,7 +12,8 @@
 set -u
 
 publish_core_tgz() {
-  # $1 = tgz path. Returns 0 unless the failure is NOT a recognized spam-detection 403.
+  # $1 = tgz path. Publishes and does NOT wait: a package npm accepted goes on PENDING.
+  # Returns 0 unless the failure is NOT a recognized spam-detection 403.
   local c="$1" cn out rc
   cn="$(tar -xzOf "$c" package/package.json | node -p 'const j=JSON.parse(require("fs").readFileSync(0,"utf8")); j.name+"@"+j.version')"
   if npm view "$cn" version >/dev/null 2>&1; then
@@ -22,9 +23,8 @@ publish_core_tgz() {
   out="$(npm publish "$c" --access public --provenance 2>&1)"; rc=$?
   echo "$out"
   if [ "$rc" = 0 ]; then
-    for i in $(seq 1 "${NPM_VIEW_RETRIES:-30}"); do npm view "$cn" version --prefer-online >/dev/null 2>&1 && break; sleep "${NPM_VIEW_SLEEP:-20}"; done
-    npm view "$cn" version --prefer-online >/dev/null || { echo "ERROR: $cn is not on the registry after a reported-success publish"; return 1; }
-    echo "published $cn"
+    echo "accepted $cn"
+    PENDING+=("$cn")
     return 0
   fi
   if printf '%s' "$out" | grep -qi 'spam detection'; then
@@ -35,12 +35,32 @@ publish_core_tgz() {
   return 1
 }
 
+wait_for_pending() {
+  # npm can accept a version and serve it many minutes later (run 51663762781: 13 min), so all accepted
+  # packages are waited for together, one line a minute, up to 45 min. Still not served: an error.
+  local tries="${NPM_VIEW_RETRIES:-45}" i cn left rc=0
+  for i in $(seq 1 "$tries"); do
+    left=()
+    for cn in ${PENDING[@]+"${PENDING[@]}"}; do
+      if npm view "$cn" version --prefer-online >/dev/null 2>&1; then echo "published $cn"; else left+=("$cn"); fi
+    done
+    PENDING=(${left[@]+"${left[@]}"})
+    [ "${#PENDING[@]}" = 0 ] && return 0
+    echo "waiting for the registry, check $i of $tries: ${PENDING[*]}"
+    [ "$i" = "$tries" ] || sleep "${NPM_VIEW_SLEEP:-60}"
+  done
+  for cn in "${PENDING[@]}"; do echo "ERROR: $cn is not on the registry after a reported-success publish"; rc=1; done
+  return $rc
+}
+
 main() {
   local dir="$1" rc=0
+  PENDING=()
   for c in "$dir"/*.tgz; do
     [ -f "$c" ] || continue
     publish_core_tgz "$c" || rc=1
   done
+  wait_for_pending || rc=1
   return $rc
 }
 
@@ -100,6 +120,43 @@ NPMSTUB
   rc2=$?
   echo "selftest(npm-core-publish): CLI publish 403 still fails (rc!=0) -> $([ "$rc2" != 0 ] && echo PASS || echo FAIL)"
   [ "$rc2" != 0 ] || ok=0
+
+  # Cases 3-5: a registry that serves late, never, or already. The stub logs every call; a package is served
+  # by the post-publish check from its SERVE_AFTER-th call on.
+  mkdir -p "$tmp/two" "$tmp/bin2"
+  for n in a b; do
+    mkdir -p "$tmp/pkg-$n/package"
+    printf '{"name":"wkappbot-core-%s","version":"1.0.1"}' "$n" > "$tmp/pkg-$n/package/package.json"
+    ( cd "$tmp/pkg-$n" && tar -czf "$tmp/two/wkappbot-core-$n-1.0.1.tgz" package )
+  done
+  cat > "$tmp/bin2/npm" <<'NPMSTUB'
+#!/usr/bin/env bash
+echo "$*" >> "$STUB_LOG"
+if [ "$1" = view ]; then
+  case "$*" in
+    *--prefer-online*) [ "$(grep -c -- "view $2 .*--prefer-online" "$STUB_LOG")" -ge "$SERVE_AFTER" ] ;;
+    *) [ "${ALREADY:-0}" = 1 ] ;;
+  esac
+  exit
+fi
+[ "$1" = publish ]
+NPMSTUB
+  chmod +x "$tmp/bin2/npm"
+  export PATH="$tmp/bin2:$PATH" STUB_LOG="$tmp/calls"
+  row() { echo "selftest(npm-core-publish): $1 -> $([ "$2" = 1 ] && echo PASS || echo FAIL)"; [ "$2" = 1 ] || ok=0; }
+  has() { printf '%s' "$out" | grep -q -- "$1" && echo 1 || echo 0; }
+
+  : > "$STUB_LOG"; out="$(SERVE_AFTER=35 NPM_VIEW_SLEEP=0 main "$tmp/two" 2>&1)"; rc1=$?
+  row "served after 35 checks (more than the old 30): rc=0" "$([ "$rc1" = 0 ] && echo 1 || echo 0)"
+  row "both published before any waiting" "$(awk '/^publish /{p=NR} /--prefer-online/{if(!v)v=NR} END{print (p && v && p<v) ? 1 : 0}' "$STUB_LOG")"
+  row "one line per check while waiting" "$([ "$(printf '%s\n' "$out" | grep -c '^waiting for the registry')" = 34 ] && echo 1 || echo 0)"
+
+  : > "$STUB_LOG"; out="$(SERVE_AFTER=9999 NPM_VIEW_SLEEP=0 main "$tmp/two" 2>&1)"; rc1=$?
+  row "accepted but never served: rc!=0" "$([ "$rc1" != 0 ] && echo 1 || echo 0)"
+  row "accepted but never served: each package named" "$([ "$(has 'ERROR: wkappbot-core-a@1.0.1 is not on')$(has 'ERROR: wkappbot-core-b@1.0.1 is not on')" = 11 ] && echo 1 || echo 0)"
+
+  : > "$STUB_LOG"; out="$(ALREADY=1 SERVE_AFTER=1 NPM_VIEW_SLEEP=0 main "$tmp/two" 2>&1)"; rc1=$?
+  row "already on the registry: skipped, rc=0, no publish" "$([ "$rc1" = 0 ] && [ "$(has 'skipped wkappbot-core-a@1.0.1')" = 1 ] && ! grep -q '^publish ' "$STUB_LOG" && echo 1 || echo 0)"
 
   if [ "$ok" = 1 ]; then echo "selftest(npm-core-publish): ALL PASS"; return 0; fi
   echo "selftest(npm-core-publish): FAIL"; return 1
