@@ -1,0 +1,61 @@
+name: ZZ one writer per tag dry run (temporary, never merged)
+on:
+  push:
+    branches: [claude/one-writer-dry-1224]
+permissions:
+  contents: write
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: zz-dry-one-writer-1224   # a DRAFT release of this run's own with made-up files; deleted at the end
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - id: v
+        run: echo "version=one-writer-1224" >> "$GITHUB_OUTPUT"
+      - run: |
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "::error::$TAG exists: not mine"; exit 1; fi
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --draft --title "temporary dry run" --notes "made-up files" --target "$GITHUB_SHA"
+  writer:
+    needs: setup
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
+    concurrency:
+      group: publish-release-${{ github.ref_type == 'tag' && github.ref_name || format('v{0}-sdk', needs.setup.outputs.version) }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - name: Upload this run's own build, slowly
+        run: |
+          mkdir d && for n in wkappbot.exe wkappbot-core.exe.xz wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64; do echo "writer ${{ matrix.n }} $n" > d/$n; done
+          (cd d && sha256sum wk* > SHA256SUMS)
+          date -u +"writer ${{ matrix.n }} starts %T"
+          bash .github/scripts/release-upload.sh "$TAG" d wkappbot.exe wkappbot-core.exe wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64
+          sleep 20
+          date -u +"writer ${{ matrix.n }} ends %T"
+  match:
+    needs: [setup, writer]
+    if: always() && needs.setup.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - name: publish-to-kih's check against the real release, with a rebuilt set
+        run: |
+          mkdir d && for n in wkappbot.exe wkappbot-core.exe wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64; do echo "rebuild $n" > d/$n; done
+          rm d/wkappbot-core.exe
+          # the core asset of this draft is made-up text, so give it a real .xz first
+          mkdir r && gh release download "$TAG" -R "$GITHUB_REPOSITORY" -D r
+          echo "released core" > r/wkappbot-core.exe && xz -c r/wkappbot-core.exe > r/wkappbot-core.exe.xz && rm r/wkappbot-core.exe r/SHA256SUMS
+          (cd r && sha256sum wk* > SHA256SUMS)
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" r/wkappbot-core.exe.xz r/SHA256SUMS --clobber
+          echo "rebuild wkappbot-core.exe" > d/wkappbot-core.exe
+          bash .github/scripts/kih-match-release.sh d "$TAG"
+          grep . d/*
+      - name: Delete the draft this dry run made
+        if: always()
+        run: '[ "$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ] && gh release delete "$TAG" -R "$GITHUB_REPOSITORY" --yes && echo "draft $TAG deleted"'
