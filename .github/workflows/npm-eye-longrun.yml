@@ -39,7 +39,7 @@ jobs:
           & $exe eye tick *> tick.log; for ($i = 0; $i -lt 8; $i++) { $null = Ver; Start-Sleep -Seconds 4 }
           function Long([string]$n) {
             Set-Content "$PWD\$n.cmd" "@echo off`r`necho start>>`"$PWD\$n.starts`"`r`nping -n 121 127.0.0.1 >nul`r`nexit /b 7"
-            $p = Start-Process $exe -ArgumentList "--only-eye exec --timeout 300 cmd /c $PWD\$n.cmd" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\$n.out" -RedirectStandardError "$PWD\$n.err"; $null = $p.Handle; return $p
+            $p = Start-Process $exe -ArgumentList "--only-eye --timeout 300 exec cmd /c $PWD\$n.cmd" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\$n.out" -RedirectStandardError "$PWD\$n.err"; $null = $p.Handle; return $p
           }
           function In-Eye([string]$n, $eyes) {
             $c = Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'cmd.exe' -and $_.CommandLine -match "$n\.cmd" } | Select-Object -First 1
