@@ -2,6 +2,7 @@
 
 usage: runtimes-ci.py APK_DIR   (a booted google_apis emulator on adb; debug APK)
 """
+import http.client
 import json
 import re
 import statistics
@@ -190,9 +191,14 @@ def main():
         time.sleep(1)
     check(TOKEN, "the service started and made its token")
     adb("shell", "run-as", PKG, "touch", "files/gate-bypass")
-    time.sleep(3)
-
-    status = json.loads(tool("core_status", {}))["runtimes"]
+    for attempt in range(60):  # the token exists before the server listens; a slow image takes a while
+        try:
+            status = json.loads(tool("core_status", {}))["runtimes"]
+            break
+        except (OSError, http.client.HTTPException):
+            time.sleep(1)
+    else:
+        raise SystemExit("FAIL: the MCP server never answered")
     check(status["installed"] and status["keepWaiting"], "status: runtimes installed, keeping them ready is on by default", status)
     wait_until(True, "waiting processes after the service came up", 60)
     check(True, "one python3 and one node wait while the service is up")
@@ -303,5 +309,18 @@ def main():
     check(True, "given back under memory pressure and battery saver, started again afterwards")
 
 
+def diagnostics():
+    """What the app and the loader said, for a failed run."""
+    log = adb("logcat", "-d", "-t", "4000", check=False)
+    wanted = re.compile(r"AppBotRuntime|AppBotShell|libwk|linker|avc: |FATAL|AndroidRuntime|DEBUG   :|python\.std|tombstone")
+    print("--- logcat (runtime lines) ---")
+    print("\n".join([line for line in log.splitlines() if wanted.search(line)][-80:]))
+
+
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BaseException:
+        if len(sys.argv) > 1:
+            diagnostics()
+        raise

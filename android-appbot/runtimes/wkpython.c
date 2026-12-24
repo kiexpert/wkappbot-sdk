@@ -98,6 +98,10 @@ static int start(const char *home, int argc, char **argv) {
     config.remote_debug = 0;
 #endif
     status = PyConfig_SetBytesArgv(&config, argc, argv);
+    /* without an executable path CPython takes itself for an embedded app and sends print() to logcat */
+    char self[PATH_MAX];
+    snprintf(self, sizeof self, "%.*s/libwkpython.so", PATH_MAX - 20, libdir);
+    if (!PyStatus_Exception(status)) status = PyConfig_SetBytesString(&config, &config.executable, self);
     if (!PyStatus_Exception(status) && home) status = PyConfig_SetBytesString(&config, &config.home, home);
     if (!PyStatus_Exception(status)) status = Py_InitializeFromConfig(&config);
     PyConfig_Clear(&config);

@@ -138,6 +138,8 @@ static int writes(int flags) {
 
 /* Every open is judged: writes against the writable folders, reads against the app's private data. */
 static int may_open(int dirfd, const char *path, int flags) {
+    /* a path-only handle reads and writes nothing; bionic's realpath() opens one, so judging it would recurse */
+    if (flags & O_PATH) return 1;
     if (writes(flags)) return allowed(dirfd, path, !(flags & (O_NOFOLLOW | O_EXCL)));
     return readable(dirfd, path, !(flags & O_NOFOLLOW));
 }
