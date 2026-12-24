@@ -245,7 +245,9 @@ s.listen(8898, "127.0.0.1");`);
     const coreDir = join(u.home, ".local", "share", "wkappbot"), linkDir = join(u.home, ".local", "bin");
     const ls = (d) => { try { return readdirSync(d); } catch { return []; } };
     const partial = ls(coreDir).filter((f) => /^wkappbot.*(\.exe|\.xz|\.tmp|\.part)$|\.(part|tmp|download)$/i.test(f));
-    const dangling = ls(linkDir).filter((f) => { const p = join(linkDir, f); try { if (lstatSync(p).isSymbolicLink()) statSync(p); else if (/^wkappbot.*\.cmd$/i.test(f) && !existsSync(join(coreDir, WIN ? "wkappbot.exe" : "wkappbot"))) return true; return false; } catch { return true; } });
+    // a command left on PATH is dangling when it is a broken link, or a wkappbot*.cmd that does not answer
+    const dangling = ls(linkDir).map((f) => { const p = join(linkDir, f); try { if (lstatSync(p).isSymbolicLink()) statSync(p); } catch { return f + " (broken link)"; }
+      if (!WIN || !/^wkappbot.*\.cmd$/i.test(f)) return ""; const r = exec(`"${p}"`, ["--version"], u.env, { shell: true, timeout: 60000 }); return r.rc === 0 ? "" : `${f} (--version rc=${r.rc})`; }).filter(Boolean);
     judge("blocked: no core files and no dangling commands left", !partial.length && !dangling.length, `core folder: ${partial.join(",") || "no core files"}; dangling: ${dangling.join(",") || "none"}; commands present: ${ls(linkDir).join(",") || "none"}`);
     sleep(10000);
     const running = fromFolder(processes(), join(ROOT, "e"));
