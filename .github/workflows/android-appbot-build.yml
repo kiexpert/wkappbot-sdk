@@ -18,7 +18,7 @@ on:
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
   push:
-    branches: [main]
+    branches: [main, claude/phone-github-parity-1224]
     paths:
       - "android-appbot/**"
       # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
