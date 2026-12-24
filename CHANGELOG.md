@@ -29,6 +29,7 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 - `a11y` commands no longer minimize or hide a large window just because it looks uniformly black, consoles included.
 - `a11y close --force` and `kill` by pattern no longer take other windows or a shell with them; `kill` says, for each name it left alone, the command that ends it.
 - A core update no longer ends a running `wkappbot chat`; the newer core applies at the next chat start.
+- `wkappbot chat` starts its chat again instead of answering `Unknown command`.
 
 ### Changed
 

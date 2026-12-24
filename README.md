@@ -175,6 +175,7 @@ Current binary: `wkappbot --version` reports the installed build number; the pub
 - `a11y` commands no longer minimize or hide large windows that look uniformly black, consoles included.
 - `close --force` and `kill` by pattern leave other windows and shells alone.
 - A core update no longer ends a running `wkappbot chat`.
+- `wkappbot chat` starts its chat again instead of answering `Unknown command`.
 - After an update, an older Eye still running from another folder is asked to leave. If it cannot be asked, one line tells you to restart the PC.
 
 ### v7.14.120-sdk: leaves other work alone (core v7.14)
