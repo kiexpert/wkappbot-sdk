@@ -1,0 +1,90 @@
+name: eye-scale
+# One screen at 125 % and 150 %: is the Eye on screen after start (no command), and after one command from a visible console.
+on:
+  push:
+    branches: ['claude/eye-scale-1224']
+    paths:
+      - '.github/workflows/eye-scale.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        step: [1, 2]
+        eye: ['7.14.126', '7.14.160', 'head']
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: scale step ${{ matrix.step }} eye ${{ matrix.eye }}
+    steps:
+      - name: Build the head
+        if: matrix.eye == 'head'
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          HEAD_SHA: e04b00f0bcd729dcb369a45967af1686474d8fc5
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git src && break; rm -rf src; sleep $((i*5)); done
+          git -C src -c advice.detachedHead=false checkout -q --detach "$HEAD_SHA" || { echo "CHECKOUT failed"; exit 1; }
+          b() { dotnet publish "src/csharp/src/$1/$1.csproj" -c Release "${@:3}" -p:SkipDeployLauncher=true -p:UseSharedCompilation=false --disable-build-servers -o "$2" -v q -nologo > build.log 2>&1 || { grep -oE 'error [A-Z]+[0-9]+' build.log | sort -u | head; echo "BUILD $1 failed"; exit 1; }; }
+          b WKAppBot.CLI new -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipLauncherPublish=true
+          b WKAppBot.Launcher newl; cp newl/wkappbot.exe new/
+          echo "BUILD ok"
+      - name: Scale and look for the Eye
+        shell: pwsh
+        env:
+          STEP: ${{ matrix.step }}
+          EYE: ${{ matrix.eye }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force | Out-Null
+          Add-Type @'
+          using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+          public static class S {
+            [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, int p, IntPtr v, uint f);
+            [DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr c);
+            [DllImport("user32.dll")] public static extern IntPtr MonitorFromPoint(long pt, uint f);
+            [DllImport("shcore.dll")] public static extern int GetDpiForMonitor(IntPtr m, int t, out uint x, out uint y);
+            public struct R { public int l, t, r, b; }
+            [StructLayout(LayoutKind.Sequential)] public struct MI { public int cb; public R mon, work; public uint flags; }
+            [DllImport("user32.dll")] public static extern bool GetMonitorInfo(IntPtr m, ref MI mi);
+            delegate bool Each(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] static extern bool EnumWindows(Each cb, IntPtr l);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+            public static string Eye() { string got = ""; EnumWindows((h, l) => { var s = new StringBuilder(100); GetWindowTextW(h, s, 100); if (s.ToString() == "WK AppBot Eye" && IsWindowVisible(h)) { R r; GetWindowRect(h, out r); got = r.l + "," + r.t + "," + r.r + "," + r.b; return false; } return true; }, IntPtr.Zero); return got; }
+          }
+          '@
+          [void][S]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
+          [void][S]::SystemParametersInfo(0x009F, [int]$env:STEP, [IntPtr]::Zero, 1)
+          Start-Sleep -Seconds 5
+          $m = [S]::MonitorFromPoint(0, 1); $x = [uint32]0; $y = [uint32]0; [void][S]::GetDpiForMonitor($m, 0, [ref]$x, [ref]$y)
+          $mi = New-Object 'S+MI'; $mi.cb = [Runtime.InteropServices.Marshal]::SizeOf($mi); [void][S]::GetMonitorInfo($m, [ref]$mi)
+          Write-Host "-- screen $($mi.mon.r)x$($mi.mon.b), work $($mi.work.r)x$($mi.work.b), scale $([int]($x*100/96)) %"
+          if ($x -le 96) { Write-Host 'FAIL the runner did not take the scale: nothing measured'; exit 0 }
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; $exe = Join-Path $dir 'wkappbot.exe'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          if ($env:EYE -eq 'head') { Copy-Item new\wkappbot.exe, new\wkappbot-core.exe $dir } else {
+            Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:EYE)-sdk/wkappbot.exe" -OutFile $exe
+            Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:EYE)-sdk/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+            $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"' }
+          function Where1([string]$when) {
+            $r = [S]::Eye()
+            if (-not $r) { Write-Host "FAIL $when  no visible Eye window"; return }
+            $v = $r.Split(',') | ForEach-Object { [int]$_ }
+            $in = $v[0] -ge $mi.work.l -and $v[1] -ge $mi.work.t -and $v[2] -le $mi.work.r -and $v[3] -le $mi.work.b
+            $any = $v[2] -gt $mi.work.l -and $v[0] -lt $mi.work.r -and $v[3] -gt $mi.work.t -and $v[1] -lt $mi.work.b
+            Write-Host $(if ($in) { "ok   $when  wholly on screen: $r" } elseif ($any) { "FAIL $when  partly off screen: $r" } else { "FAIL $when  off screen: $r" })
+          }
+          & $exe eye tick *> tick.log; Start-Sleep -Seconds 20
+          Where1 "after start, no command:"
+          Start-Process cmd.exe -ArgumentList "/c `"`"$exe`" version & ping -n 8 127.0.0.1 >nul`"" -Wait
+          Start-Sleep -Seconds 8
+          Where1 "after one command from a visible console:"
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'wkappbot*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          exit 0
