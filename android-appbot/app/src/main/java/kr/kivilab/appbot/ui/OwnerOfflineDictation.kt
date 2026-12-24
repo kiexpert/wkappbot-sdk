@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class OwnerOfflineDictation private constructor() {
     private val stopping = AtomicBoolean(false)
-    private val stereoMode = AtomicReference(DictationStereoTrial.Mode.MONO)
+    private val stereoMode = AtomicReference(DictationStereoTrial.Mode.TRYING)
     fun currentStereoMode(): DictationStereoTrial.Mode? = stereoMode.get().takeUnless { stopping.get() }
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
     private val activeCapture = AtomicReference<DictationCaptureLifecycle.Capture?>()
@@ -68,11 +68,9 @@ internal class OwnerOfflineDictation private constructor() {
             worker: Executor,
             onListening: () -> Unit,
             afterClose: () -> Unit,
-            stereoTrial: Boolean = false,
         ): OwnerOfflineDictation? {
             val app = context.applicationContext
             val run = OwnerOfflineDictation()
-            if (stereoTrial) run.stereoMode.set(DictationStereoTrial.Mode.TRYING)
             val permitted = {
                 !run.stopping.get() && microphoneFgsCurrent() &&
                     app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
@@ -107,7 +105,7 @@ internal class OwnerOfflineDictation private constructor() {
                         capture = owner
                         run.activeCapture.set(owner)
                         if (!permitted()) { owner.revoke(); return@execute }
-                        val recorder = AndroidDictationPcmSource.open(app, permitted, stereoTrial) { run.stereoMode.set(it) } ?: return@execute
+                        val recorder = AndroidDictationPcmSource.open(app, permitted) { run.stereoMode.set(it) } ?: return@execute
                         source = recorder
                         if (!permitted()) return@execute
                         val review = WhisperReviewStore.current.beginAuthorizedDefault(permitted)

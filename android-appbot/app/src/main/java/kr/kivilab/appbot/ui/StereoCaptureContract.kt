@@ -50,22 +50,22 @@ internal object StereoCaptureContract {
         return DirectRoute(device, ordered[0].id, ordered[1].id, ordered[0].description, ordered[1].description, deviceRate)
     }
 
-    fun <T : Any> open(trial: Boolean, stereo: () -> T?, verify: (T) -> DirectRoute?,
+    /** Always negotiate at fresh authorized session startup. No separate mode
+     * toggle and never two active recorders: close the invalid candidate first. */
+    fun <T : Any> open(stereo: () -> T?, verify: (T) -> DirectRoute?,
         close: (T) -> Unit, mono: () -> T?, authorized: () -> Boolean = { true }): Pair<T, DirectRoute?>? {
         if (!authorized()) return null
-        if (trial) {
-            val candidate = stereo()
-            if (candidate != null) {
-                var handedOff = false
-                try {
-                    val route = try { verify(candidate) } catch (_: RuntimeException) { null }
-                    if (route != null && authorized()) {
-                        handedOff = true
-                        return candidate to route
-                    }
-                } finally {
-                    if (!handedOff) close(candidate)
+        val candidate = stereo()
+        if (candidate != null) {
+            var handedOff = false
+            try {
+                val route = try { verify(candidate) } catch (_: RuntimeException) { null }
+                if (route != null && authorized()) {
+                    handedOff = true
+                    return candidate to route
                 }
+            } finally {
+                if (!handedOff) close(candidate)
             }
         }
         if (!authorized()) return null

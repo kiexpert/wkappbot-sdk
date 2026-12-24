@@ -1,14 +1,7 @@
 package kr.kivilab.appbot.ui
 
-import java.util.concurrent.atomic.AtomicBoolean
-
-/** A visible owner's one-shot choice for a future authorized capture, never a start command.
- * The current recorder is not touched; a process restart drops this experimental choice. */
-internal class DictationStereoTrial {
-    private val armed = AtomicBoolean(false)
-    fun pending() = armed.get()
-    fun setPending(enabled: Boolean) { armed.set(enabled) }
-    fun take() = armed.getAndSet(false)
+/** Read-only capture negotiation state. The existing owner-authorized microphone
+ * session automatically checks verified stereo; there is no separate setting. */
+internal object DictationStereoTrial {
     enum class Mode { MONO, TRYING, VERIFIED_STEREO, FALLBACK_MONO, FALLBACK_UNAVAILABLE, FALLBACK_FORMAT, FALLBACK_MAPPING, FALLBACK_SILENCED, FALLBACK_CHANGED }
-    companion object { val current = DictationStereoTrial() }
 }

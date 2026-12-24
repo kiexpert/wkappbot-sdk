@@ -153,7 +153,7 @@ internal class AndroidDictationPcmSource private constructor(
 
         /** Caller holds existing permission and microphone foreground service. */
         @SuppressLint("MissingPermission")
-        fun open(context: Context, currentForegroundSession: () -> Boolean, stereoTrial: Boolean = false,
+        fun open(context: Context, currentForegroundSession: () -> Boolean,
             onMode: (DictationStereoTrial.Mode) -> Unit = {}): AndroidDictationPcmSource? {
             val authorized = {
                 context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED &&
@@ -161,7 +161,7 @@ internal class AndroidDictationPcmSource private constructor(
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !authorized()) return null
             var fallback = DictationStereoTrial.Mode.FALLBACK_MONO
-            val selection = StereoCaptureContract.open(stereoTrial,
+            val selection = StereoCaptureContract.open(
                 { openStarted(AudioFormat.CHANNEL_IN_STEREO, authorized) },
                 { candidate ->
                     // Only during initial startup; reuse the same recorder and give the
@@ -185,11 +185,7 @@ internal class AndroidDictationPcmSource private constructor(
             val (recorder, route) = selection
             if (!authorized()) { release(recorder); return null }
             return AndroidDictationPcmSource(recorder, authorized, route, onMode).also {
-                it.report(when {
-                    route != null -> DictationStereoTrial.Mode.TRYING
-                    stereoTrial -> fallback
-                    else -> DictationStereoTrial.Mode.MONO
-                })
+                it.report(if (route != null) DictationStereoTrial.Mode.TRYING else fallback)
             }
         }
     }

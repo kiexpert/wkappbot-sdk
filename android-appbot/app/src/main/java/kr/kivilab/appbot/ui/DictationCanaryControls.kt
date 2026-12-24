@@ -41,7 +41,6 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
     var status by remember { mutableStateOf("") }
     var backlog by remember { mutableStateOf(DictationBacklogMonitor.Level.KEEPING_UP) }
     var acousticCandidates by remember { mutableStateOf(0) }
-    var stereoPending by remember { mutableStateOf(DictationStereoTrial.current.pending()) }
     var stereoMode by remember { mutableStateOf<DictationStereoTrial.Mode?>(null) }
     var pendingPermissionRevision by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(owner) {
@@ -53,7 +52,6 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             }
             backlog = DictationBacklog.level
             acousticCandidates = WhisperReviewStore.current.candidateCount()
-            stereoPending = DictationStereoTrial.current.pending()
             stereoMode = McpServer.instance?.dictationStereoMode()
             delay(250)
         }
@@ -102,7 +100,7 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
             stereoMode?.let { mode -> Text(when (mode) {
                 DictationStereoTrial.Mode.MONO -> "현재 입력: 모노"
                 DictationStereoTrial.Mode.TRYING -> "현재 입력: 스테레오 확인 중"
-                DictationStereoTrial.Mode.VERIFIED_STEREO -> "현재 입력: DIRECT 스테레오 시험 · 인식은 채널 0"
+                DictationStereoTrial.Mode.VERIFIED_STEREO -> "현재 입력: DIRECT 스테레오 · 인식은 채널 0"
                 DictationStereoTrial.Mode.FALLBACK_MONO -> "현재 입력: 스테레오 미지원 · 모노 복귀"
                 DictationStereoTrial.Mode.FALLBACK_UNAVAILABLE -> "현재 입력: 스테레오 경로 확인 불가 · 모노 복귀"
                 DictationStereoTrial.Mode.FALLBACK_FORMAT -> "현재 입력: 스테레오 형식 불일치 · 모노 복귀"
@@ -110,12 +108,6 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
                 DictationStereoTrial.Mode.FALLBACK_SILENCED -> "현재 입력: 스테레오 입력 비활성 · 모노 복귀"
                 DictationStereoTrial.Mode.FALLBACK_CHANGED -> "현재 입력: 스테레오 경로 변경/읽기 오류 · 모노 복귀"
             }, style = MaterialTheme.typography.labelMedium) }
-            TextButton(onClick = {
-                DictationStereoTrial.current.setPending(!DictationStereoTrial.current.pending())
-                stereoPending = DictationStereoTrial.current.pending()
-            }) { Text(if (stereoPending) "다음 세션 스테레오 시험 예약 취소" else "다음 세션 스테레오 시험 예약") }
-            Text("현재 입력은 바꾸지 않아요. 다음 승인된 세션에서만 시험하며 독립 DIRECT 입력 확인에 실패하면 모노로 돌아갑니다. 화자 분리·인식률 향상은 검증 전입니다.",
-                style = MaterialTheme.typography.bodySmall)
         }
         if (showStop && (enabled || phase != DictationForegroundGate.Phase.OFF)) {
             TextButton(
