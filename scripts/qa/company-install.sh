@@ -109,10 +109,12 @@ plain "doctor" wkappbot-code.cmd doctor
 echo "=================== doctor rows that are not PASS"; grep -E '^(FAIL|WARN)' "$T/last" | tr -d '\r' > "$T/bad"; node "$T/clean.js" "$T/bad"
 
 # the installed files are the bytes of the named release, not of releases/latest
-curl -fsSL -o "$T/SHA256SUMS" "$WK_BIN_BASE/SHA256SUMS"
+# The reference copy is this check's own download, not the product's: it goes past a leg's slow proxy and is retried.
+ref_get() { curl -fsSL --noproxy '*' --retry 4 --retry-all-errors --retry-delay 5 -o "$1" "$2"; }
+ref_get "$T/SHA256SUMS" "$WK_BIN_BASE/SHA256SUMS"
 same_bytes() {  # same_bytes ASSET INSTALLED
   local a="$1" f="$2" sum
-  curl -fsSL -o "$T/$a" "$WK_BIN_BASE/$a" || return 1
+  ref_get "$T/$a" "$WK_BIN_BASE/$a" || return 1
   sum=$(awk -v n="$a" '$2==n || $2=="*"n {print $1}' "$T/SHA256SUMS"); [ "$(sha256sum "$T/$a" | cut -d' ' -f1)" = "$sum" ] || return 1
   case "$a" in *.xz) sum=$(xz -dc "$T/$a" | sha256sum | cut -d' ' -f1);; esac
   [ "$(sha256sum "$f" 2>/dev/null | cut -d' ' -f1)" = "$sum" ]
