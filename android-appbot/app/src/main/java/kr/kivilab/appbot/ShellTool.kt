@@ -50,6 +50,21 @@ object ShellTool {
         return collect(process, timeoutSec).toString()
     }
 
+    /**
+     * Process.waitFor(time, unit) looks only every 100 ms on Android, which would hide what a waiting python3 saves;
+     * this looks after 1 ms and then less often, up to every 10 ms.
+     */
+    fun waitForExit(process: Process, timeoutSec: Long): Boolean {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSec)
+        var pause = 1L
+        while (process.isAlive) {
+            if (System.nanoTime() >= deadline) return false
+            Thread.sleep(pause)
+            pause = minOf(pause * 2, 10L)
+        }
+        return true
+    }
+
     /** Waits for a started process (its stdin already closed) and gives the capped result. */
     fun collect(process: Process, timeoutSec: Long): JSONObject {
         val stdoutHolder = arrayOf("" to false)
@@ -57,7 +72,7 @@ object ShellTool {
         val outThread = Thread { stdoutHolder[0] = readCapped(process.inputStream, CAP_BYTES) }
         val errThread = Thread { stderrHolder[0] = readCapped(process.errorStream, CAP_BYTES) }
         outThread.start(); errThread.start()
-        val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
+        val finished = waitForExit(process, timeoutSec)
         if (!finished) process.destroyForcibly()
         outThread.join(2000); errThread.join(2000)
         val (stdout, outTrunc) = stdoutHolder[0]
