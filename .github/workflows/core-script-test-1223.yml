@@ -2,7 +2,7 @@ name: core-script-test-1223
 # Runs one Windows test script of the private core at given commits; prints only its case lines.
 on:
   push:
-    branches: ['claude/core-test-1224-rc']
+    branches: ['claude/core-test-1224-winread']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -13,19 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-no-kill', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
-          - { test: 'no-console-kill', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
-          - { test: 'eye-leftovers', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
-          - { test: 'screensaver-verb', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', stage: true }
-          - { test: 'eye-swap', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'kill-protect', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'pipe-rules', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'eye-pipe-slow', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'grep-builtin', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'wksh-files', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'wksh-stdin', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'wksh-tools', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
-          - { test: 'wksh-win', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52' }
+          - { test: 'wksh-win', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', pass: 1 }
+          - { test: 'wksh-win', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', pass: 2 }
+          - { test: 'wksh-win', sha: 'a74c15f5b280c028227ba55a3e0f3518a4e89e52', pass: 3 }
+          - { test: 'wksh-win', sha: '701ceef5af3072f1ebf17720f9b4c6124bc210aa', pass: 1 }
+          - { test: 'wksh-win', sha: '701ceef5af3072f1ebf17720f9b4c6124bc210aa', pass: 2 }
+          - { test: 'wksh-win', sha: '701ceef5af3072f1ebf17720f9b4c6124bc210aa', pass: 3 }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
