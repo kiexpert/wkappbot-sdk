@@ -84,6 +84,7 @@ jobs:
             else { Write-Host "$(if ($n -eq 0) { 'ok  ' } else { 'FAIL' }) $name : console windows $n ; $($f[2])" }
             if ($n -gt 0 -and $name -notlike 'control*') { [Watch]::Seen.GetEnumerator() | Where-Object { $_.Value -ge $starts[$name] -and $_.Value -le $t } | ForEach-Object { "-- window of: $([Watch]::Who[$_.Key])" -replace '[A-Za-z]:\\[^\s]*\\', '' } | Sort-Object -Unique | Select-Object -First 4 | Write-Host }
           }
+          $ErrorActionPreference = 'Continue'; $Error.Clear()
           # who started what in the arms that still open windows: the process tree from the audit log
           $all = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688 } -ErrorAction SilentlyContinue | ForEach-Object {
             $x = [xml]$_.ToXml(); $d = @{}; foreach ($n in $x.Event.EventData.Data) { $d[$n.Name] = $n.'#text' }
@@ -97,4 +98,5 @@ jobs:
             foreach ($p in $in) { $depth = 0; $q = $p; while ($byId.ContainsKey($q.Parent) -and $depth -lt 12) { $q = $byId[$q.Parent]; $depth++ }
               Write-Host "-- proc $('  ' * $depth)$($p.Name) $($p.Id) <- $($p.Parent)$(if ($byId.ContainsKey($p.Parent)) { ' ' + $byId[$p.Parent].Name }) : $(Tidy $p.Cmd)" }
           }
+          if ($Error.Count) { Write-Host "-- reader error: $($Error[$Error.Count-1].Exception.Message)" }
           exit 0
