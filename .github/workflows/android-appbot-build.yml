@@ -1284,10 +1284,11 @@ jobs:
 
   release-apk:
     name: Publish debug (+ release, once signed) APK asset
-    needs: [build-apk, emulator-mcp, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
+    needs: [build-apk, emulator-mcp, emulator-runtimes, build-release-apk, upgrade-proof, ui-screenshots, guarded-core-proof, signed-core-smoke, sign-core]
     if: >-
       always() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' &&
       needs.build-apk.result == 'success' && needs.emulator-mcp.result == 'success' &&
+      needs.emulator-runtimes.result == 'success' &&
       needs.build-release-apk.result == 'success' &&
       needs.upgrade-proof.result == 'success' && needs.guarded-core-proof.result == 'success' &&
       needs.signed-core-smoke.result == 'success'
