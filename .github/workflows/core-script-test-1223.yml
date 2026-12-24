@@ -1,0 +1,37 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/q129-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  bake-head:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: b1e932893c580441431945c3c3149014037ea997
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+    - name: bake exit code
+      run: "set +e\ncd \"$PKGDIR/..\"\nfor form in as-before; do\n  if [ $form = as-before ]; then T=\"$RUNNER_TEMP/bake-a\"; else T=\"$(cygpath -u \"$RUNNER_TEMP\")/bake-u\"; fi\n  bash tools/wk-harness-min-copy.sh . \"$T\" tools/wk-harness-min-manifest.txt >/dev/null 2>&1; rc=$?\n  echo \"BAKE $form rc=$rc rule-table=$([ -s \"$T/tools/wkharness-lite-rules.tsv\" ] && echo built || echo MISSING)\"\ndone\n"
