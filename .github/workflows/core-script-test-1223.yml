@@ -13,14 +13,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-scan', sha: '4e5b25a28e51a6994f3e2aa509ee01b6e5a6457f' }
-          - { test: 'eye-swap', sha: '4e5b25a28e51a6994f3e2aa509ee01b6e5a6457f' }
-          - { test: 'eye-pipe-slow', sha: '4e5b25a28e51a6994f3e2aa509ee01b6e5a6457f' }
-          - { test: 'pipe-rules', sha: '4e5b25a28e51a6994f3e2aa509ee01b6e5a6457f' }
-          - { test: 'answer-first', sha: '4e5b25a28e51a6994f3e2aa509ee01b6e5a6457f' }
-          - { test: 'wksh-win', sha: '4e5b25a28e51a6994f3e2aa509ee01b6e5a6457f' }
-          - { test: 'dead-card', sha: '4e5b25a28e51a6994f3e2aa509ee01b6e5a6457f' }
-          - { test: 'kill-protect', sha: '4e5b25a28e51a6994f3e2aa509ee01b6e5a6457f' }
+          - { test: 'wksh-kill-road', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
+          - { test: 'wksh-proc', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
+          - { test: 'kill-protect', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
+          - { test: 'taskkill-refused', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
+          - { test: 'answer-first/kill', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
+          - { test: 'wksh-win', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
+          - { test: 'pipe-rules', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
+          - { test: 'eye-pipe-slow', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -46,7 +46,7 @@ jobs:
         env:
           T: ${{ matrix.test }}
         run: |
-          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" } elseif ($env:T -eq "wksh-kill-road") { & pwsh -NoProfile -File "head/csharp/tests/wksh-win/run.ps1" -Stage "$PWD/stage" *> stage.log; "-Stage"; "$PWD/stage" }) *> t.log
+          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" }) *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
           $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
