@@ -136,6 +136,7 @@ jobs:
       matrix:
         include:
           - { os: windows-latest, leg: windows }
+          - { os: windows-latest, leg: windows-blocked, scenario: blocked }   # release downloads refused, no npm core
           - { os: macos-latest, leg: macos }
           - { os: ubuntu-latest, leg: linux }
     runs-on: ${{ matrix.os }}
@@ -157,9 +158,10 @@ jobs:
         env:
           PKG_VER: ${{ needs.pack.outputs.ver }}
           CORE_VER: ${{ needs.pack.outputs.core }}
+          SCENARIO: ${{ matrix.scenario }}
         run: |
           t="$RUNNER_TEMP"; [ "$RUNNER_OS" = Windows ] && t="$(cygpath -m "$RUNNER_TEMP")"
-          case "${{ matrix.leg }}" in windows) plat=win32-x64 ;; macos) plat=darwin-arm64 ;; *) plat=linux-x64 ;; esac
+          case "${{ matrix.leg }}" in windows*) plat=win32-x64 ;; macos) plat=darwin-arm64 ;; *) plat=linux-x64 ;; esac
           export PKG_TGZ="$(ls "$t"/cand/*.tgz | head -1)"
           export PKG_CORE="$(ls "$t"/cand/core/wkappbot-core-$plat-*.tgz 2>/dev/null | head -1)"
           export QA_DIR="$t/rows"
@@ -189,7 +191,7 @@ jobs:
           pattern: company-table-*
           path: tables
       - name: New rows, per OS
-        run: node scripts/qa/company-install-table.js tables windows macos linux
+        run: node scripts/qa/company-install-table.js tables windows windows-blocked macos linux
       - name: Company-install checks (Windows)
         if: always()
         run: node scripts/qa/company-install-table.js tables fresh over-older-eye-running slow-releases-proxy limited-user

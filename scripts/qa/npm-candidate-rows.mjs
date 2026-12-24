@@ -7,7 +7,7 @@
 // Env: PKG_TGZ, PKG_CORE (optional), PKG_VER, CORE_VER, OLD_VER, QA_DIR. Writes QA_DIR/table.txt (name|rc|s|state|detail).
 // The log is public and the candidate is not: only the CLI's own status lines are printed, paths removed; hook output never.
 import { spawnSync, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, closeSync, readFileSync, readdirSync, readlinkSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -78,13 +78,13 @@ function user(name, extra = {}) {
   u.json = () => { try { return JSON.parse(readFileSync(settings, "utf8")); } catch { return {}; } };
   u.shell = () => {
     const value = ((u.json().env || {})[KEY]) || "";
-    const status = (u.cli("shell", "status").out.match(/^shell: (on|off)/m) || [])[1] || "unknown";
+    const status = (u.cli("shell", "status").out.match(/shell: (on|off) --/) || [])[1] || "unknown";
     let runs = false;
     if (value && existsSync(value)) runs = exec(value, ["-c", "echo wk-shell-ok"], u.env, { timeout: 60000 }).out.includes("wk-shell-ok");
     return { value, status, runs, text: `status=${status}, ${KEY} ${value ? "set to " + value.split(/[\\/]/).pop() + (runs ? " (runs)" : " (does NOT run)") : "unset"}` };
   };
   u.eyeUp = () => {
-    if (WIN) { try { return readdirSync("\\\\.\\pipe\\").some((p) => p.includes("WKAppBotCmdPipe")); } catch { return false; } }
+    if (WIN) return spawnSync("powershell.exe", ["-NoProfile", "-Command", "if ([IO.Directory]::GetFiles('\\\\.\\pipe\\') -match 'WKAppBotCmdPipe') { exit 0 } else { exit 1 }"], { timeout: 60000 }).status === 0;
     return /^eye: running/m.test(exec(u.core(), ["eye", "status"], u.env, { timeout: 30000 }).out);
   };
   u.tick = () => {
@@ -101,12 +101,25 @@ const isOff = (s) => !s.value && s.status !== "on";
 function processes() {
   if (WIN) {
     const r = spawnSync("powershell.exe", ["-NoProfile", "-Command",
-      "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$($_.CommandLine -replace '[\\r\\n\\t]',' ')\" }"],
+      "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId)`t$($_.ParentProcessId)`t$($_.Name)`t$($_.ExecutablePath)`t$($_.CommandLine -replace '[\\r\\n\\t]',' ')\" }"],
       { encoding: "utf8", maxBuffer: 1 << 26, timeout: 120000 });
-    return String(r.stdout || "").split("\n").filter(Boolean).map((l) => { const [pid, ppid, name, cmd] = l.replace(/\r$/, "").split("\t"); return { pid: +pid, ppid: +ppid, name, cmd: cmd || "", self: +pid === r.pid }; });
+    return String(r.stdout || "").split("\n").filter(Boolean).map((l) => { const [pid, ppid, name, exe, cmd] = l.replace(/\r$/, "").split("\t"); return { pid: +pid, ppid: +ppid, name, exe: exe || "", cmd: cmd || "", self: +pid === r.pid }; });
   }
-  const r = spawnSync("ps", ["-A", "-ww", "-o", "pid=,ppid=,command="], { encoding: "utf8", maxBuffer: 1 << 26 });
-  return String(r.stdout || "").split("\n").filter(Boolean).map((l) => { const m = l.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/); return m && { pid: +m[1], ppid: +m[2], cmd: m[3], name: m[3].split(" ")[0].split("/").pop(), self: +m[1] === r.pid }; }).filter(Boolean);
+  const ps = (cols) => spawnSync("ps", ["-A", "-ww", "-o", cols], { encoding: "utf8", maxBuffer: 1 << 26 });
+  const r = ps("pid=,ppid=,command=");
+  // macOS has no /proc: comm= is the executable's path there
+  const comm = new Map(process.platform === "darwin" ? String(ps("pid=,comm=").stdout || "").split("\n").map((l) => { const m = l.match(/^\s*(\d+)\s+(.*)$/); return m ? [+m[1], m[2]] : [0, ""]; }) : []);
+  return String(r.stdout || "").split("\n").filter(Boolean).map((l) => {
+    const m = l.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/); if (!m) return null;
+    let exe = comm.get(+m[1]) || ""; if (process.platform === "linux") { try { exe = readlinkSync(`/proc/${m[1]}/exe`); } catch {} }
+    return { pid: +m[1], ppid: +m[2], cmd: m[3], exe, name: (exe || m[3].split(" ")[0]).split("/").pop(), self: +m[1] === r.pid };
+  }).filter(Boolean);
+}
+// "from this install's folder": the executable or a command-line argument is inside it (Git Bash spells D:\x as /d/x)
+const slash = (x) => String(x).replace(/\\/g, "/").toLowerCase();
+function fromFolder(list, dir) {
+  const d = slash(dir), msys = d.replace(/^([a-z]):/, "/$1");
+  return list.filter((p) => !p.self && p.pid !== process.pid && [p.exe, p.cmd].some((v) => slash(v).includes(d + "/") || slash(v).includes(msys + "/")));
 }
 const OURS = /wkappbot|wk-appbot|wk-harness|wkharness|wksh|wkhippo|wisdom/i;
 // processes of the product that did not exist before `before` was taken (never this script)
@@ -115,43 +128,75 @@ function started(before) {
   return processes().filter((p) => !old.has(p.pid) && !p.self && p.pid !== process.pid
     && OURS.test((p.name + " " + p.cmd).split(ws).join("")));
 }
-const names = (ps) => Object.entries(ps.reduce((a, p) => { const k = p.name + (/harness/i.test(p.cmd) ? " (harness script)" : /\beye\b/i.test(p.cmd) ? " (eye)" : ""); a[k] = (a[k] || 0) + 1; return a; }, {})).map(([k, n]) => `${n}x ${k}`).join(", ");
+const names = (ps) => Object.entries(ps.reduce((a, p) => { const k = p.name + ((p.cmd.match(/(postinstall|wkappbot-code|deferred-fetch)\.js/) || [])[0] ? " (" + p.cmd.match(/(postinstall|wkappbot-code|deferred-fetch)\.js/)[0] + ")" : /harness/i.test(p.cmd) ? " (harness script)" : /\beye\b/i.test(p.cmd) ? " (eye)" : ""); a[k] = (a[k] || 0) + 1; return a; }, {})).map(([k, n]) => `${n}x ${k}`).join(", ");
 function sweep(before) {   // ends only what this test started
   for (const p of started(before)) { try { process.kill(p.pid, "SIGKILL"); } catch {} }
   sleep(2000);
 }
 
-// ---- hooks, as Claude Code calls them: the wired command through the configured shell, JSON on stdin ----
+// ---- hooks, as Claude Code calls them: exec form (command + args) directly, else through the shell; JSON on stdin ----
 function hooksFor(u, event, tool) {
   const all = ((u.json().hooks || {})[event] || []).filter((g) => !tool || !g.matcher || g.matcher === "*" || new RegExp(`^(${g.matcher})$`).test(tool));
   return all.flatMap((g) => g.hooks || []).filter((h) => h.type === "command" && h.command !== "my-own-linter");
 }
+// the first [tag] or JSON key of what a hook answered: proof of what kind of answer it was, without its text
+const tag = (o) => (o.match(/^\s*(\[[A-Za-z][A-Za-z -]{2,40}\])/m) || o.match(/^\{"([A-Za-z]+)"/) || [, o.trim() ? "other text" : "no output"])[1];
 function measure(u, label, shell) {
-  const transcript = join(u.proj, "transcript.jsonl"); writeFileSync(transcript, '{"type":"user","message":{"role":"user","content":"list the files"}}\n');
+  const transcript = join(u.proj, "transcript.jsonl");
+  writeFileSync(transcript, [{ type: "user", message: { role: "user", content: "list the files" } }, { type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "The folder is empty." }] } }].map((x) => JSON.stringify(x) + "\n").join(""));
   const env = { ...u.env, ...(u.json().env || {}), CLAUDE_PROJECT_DIR: u.proj };
   const base = { session_id: "qa-hook-timing", transcript_path: transcript, cwd: u.proj };
-  const events = [
-    ["prompt", "UserPromptSubmit", null, { prompt: "list the files in this folder" }, [0]],
-    ["pre-tool", "PreToolUse", "Bash", { tool_name: "Bash", tool_input: { command: "ls" } }, [0]],
-    ["stop", "Stop", null, { stop_hook_active: false }, [0, 2]],
-  ];
-  for (const [short, event, tool, extra, okRc] of events) {
-    const hooks = hooksFor(u, event, tool), times = [], rcs = {};
-    if (!hooks.length) { row(`hook ${short}, ${label}`, 1, 0, "RED", `no ${event} hook is wired after install`); continue; }
-    for (let i = 0; i < 20; i++) {
-      const t0 = process.hrtime.bigint();
-      for (const h of hooks) {
-        const r = spawnSync(shell, ["-c", h.command], { env, cwd: u.proj, input: JSON.stringify({ ...base, hook_event_name: event, ...extra }), timeout: 60000, windowsHide: true, maxBuffer: 1 << 24 });
-        const rc = r.status ?? "timeout"; rcs[rc] = (rcs[rc] || 0) + 1;
+  // every hook of the event, as wired: exec form (command + args) directly, else through the shell
+  const call = (hooks, event, extra) => {
+    const t0 = process.hrtime.bigint(), res = hooks.map((h) => {
+      const [cmd, args] = Array.isArray(h.args) ? [h.command, h.args] : [shell, ["-c", h.command]];
+      const r = spawnSync(cmd, args, { env, cwd: u.proj, input: JSON.stringify({ ...base, hook_event_name: event, ...extra }), encoding: "utf8", timeout: 60000, windowsHide: true, maxBuffer: 1 << 24 });
+      return { rc: r.status ?? (r.error ? r.error.code : "killed"), out: String(r.stdout || "") + String(r.stderr || "") };
+    });
+    return { ms: Number(process.hrtime.bigint() - t0) / 1e6, rc: res.map((x) => x.rc).join("+"), out: res.map((x) => x.out).join("\n") };
+  };
+  const bash = (command) => ({ tool_name: "Bash", tool_input: { command } });
+  const pre = hooksFor(u, "PreToolUse", "Bash");
+  // a new session is refused until it has read what the hook names; pay that once, so the timed `ls` is an ALLOWED call
+  if (pre.length) {
+    let r = call(pre, "PreToolUse", bash("ls"));
+    for (let k = 0; k < 5 && r.rc !== "0"; k++) {
+      const ids = [...new Set([...r.out.matchAll(/wkappbot skill read ([A-Za-z0-9][A-Za-z0-9._-]+)/g)].map((m) => m[1]))];
+      call(pre, "PreToolUse", bash("wkappbot skill search list project files"));
+      // the hook looks for the reads in the session transcript, as Claude Code writes it
+      for (const id of ids.length ? ids : ["on-load"]) {
+        call(pre, "PreToolUse", bash("wkappbot skill read " + id));
+        appendFileSync(transcript, JSON.stringify({ type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "r" + k + id, name: "Bash", input: { command: "wkappbot skill read " + id } }] } }) + "\n"
+          + JSON.stringify({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "r" + k + id, content: "read" }] } }) + "\n");
       }
-      times.push(Number(process.hrtime.bigint() - t0) / 1e6);
+      r = call(pre, "PreToolUse", bash("ls"));
+    }
+  }
+  const events = [
+    // [row, event, tool, stdin, rc wanted]
+    ["prompt", "UserPromptSubmit", null, { prompt: "list the files in this folder" }, "0"],
+    ["pre-tool (allowed ls)", "PreToolUse", "Bash", bash("ls"), "0"],
+    ["stop (turn may end)", "Stop", null, { stop_hook_active: false }, "0"],
+  ];
+  // a session's first turn end may be sent back once by design; make that call here, so the timed ones let the turn end
+  const stop = hooksFor(u, "Stop", null);
+  if (stop.length) { const r = call(stop, "Stop", { stop_hook_active: false }); row(`hook stop, first call of the session, ${label}`, 0, (r.ms / 1000).toFixed(2), "INFO", `rc=${r.rc}, answered: ${tag(r.out)}, ${Math.round(r.ms)} ms`); }
+  for (const [short, event, tool, extra, wantRc] of events) {
+    const hooks = hooksFor(u, event, tool), times = [], rcs = {}, tags = new Set();
+    // no hook for an event = no call and no wait; a user install may wire none for the prompt
+    if (!hooks.length) { row(`hook ${short}, ${label}`, 0, 0, event === "UserPromptSubmit" ? "INFO" : "RED", `no ${event} hook is wired after install: nothing to time`); continue; }
+    for (let i = 0; i < 20; i++) {
+      const r = call(hooks, event, extra);
+      times.push(r.ms); rcs[r.rc] = (rcs[r.rc] || 0) + 1; tags.add(tag(r.out));
     }
     const s = [...times].sort((a, b) => a - b), med = Math.round((s[9] + s[10]) / 2), max = Math.round(s[19]);
     const limit = Math.min(...hooks.map((h) => h.timeout || 600)) * 1000;
-    const bad = Object.keys(rcs).some((k) => !okRc.includes(Number(k))) || max >= limit;
+    const bad = rcs[wantRc] !== 20 || [...tags].some((t) => /risk-guard|forced-study|intent-lock/.test(t)) || max >= limit;
     row(`hook ${short}, ${label}`, bad ? 1 : 0, (med / 1000).toFixed(2), bad ? "RED" : "INFO",
-      `median ${med} ms, slowest ${max} ms, first ${Math.round(times[0])} ms, of 20; ${hooks.length} hook(s), rc ${JSON.stringify(rcs)}, wired timeout ${limit / 1000}s`);
+      `median ${med} ms, slowest ${max} ms, first ${Math.round(times[0])} ms, of 20; rc ${JSON.stringify(rcs)} (want ${wantRc}), answered: ${[...tags].join(" / ")}; ${hooks.length} hook(s), ${hooks.every((h) => Array.isArray(h.args)) ? "exec form" : "through the shell"}, timeout ${limit / 1000}s`);
   }
+  // control: the same hook must refuse a forbidden command, or the timed calls prove nothing
+  if (pre.length) { const r = call(pre, "PreToolUse", bash("git commit --no-verify -m x")); judge(`hook control: forbidden command is refused, ${label}`, r.rc === "2" && /\[risk-guard\]/.test(r.out), `rc=${r.rc} ${tag(r.out)}`); }
 }
 
 // ---- scenarios --------------------------------------------------------------------------------------
@@ -163,6 +208,54 @@ function scenario(name, fn) {
 }
 const installed = (label, r) => judge(label, r.rc === 0, (r.out.match(/unknown option.*|.*FAILED.*/) || [""])[0], r.rc, r.secs);
 
+function blocked(before) {
+  const proxyJs = join(ROOT, "refusing-proxy.cjs"), hits = join(ROOT, "refused.txt");
+  writeFileSync(hits, "");
+  writeFileSync(proxyJs, `// CONNECT proxy on this runner only: GitHub release downloads are refused, everything else passes
+const net = require("net"), http = require("http"), fs = require("fs");
+const s = http.createServer((q, r) => { r.writeHead(403); r.end(); });
+s.on("connect", (req, c, head) => {
+  const [host, port] = req.url.split(":");
+  c.on("error", () => {});
+  if (/(^|\\.)github\\.com$|githubusercontent\\.com$/i.test(host)) { fs.appendFileSync(process.argv[2], host + "\\n"); return c.end("HTTP/1.1 403 Forbidden\\r\\n\\r\\n"); }
+  const up = net.connect(+port || 443, host, () => { c.write("HTTP/1.1 200 Connection Established\\r\\n\\r\\n"); if (head.length) up.write(head); c.pipe(up); up.pipe(c); });
+  up.on("error", () => c.destroy());
+});
+s.listen(8898, "127.0.0.1");`);
+  const proxy = spawn(process.execPath, [proxyJs, hits], { stdio: "ignore" });
+  try {
+    sleep(2000);
+    const P = "http://127.0.0.1:8898";
+    const u = user("e", { HTTPS_PROXY: P, HTTP_PROXY: P, https_proxy: P, http_proxy: P, npm_config_proxy: P, npm_config_https_proxy: P, NO_PROXY: "localhost,127.0.0.1", NODE_USE_ENV_PROXY: "1" });
+    const rel = "https://github.com/kiexpert/wkappbot-sdk/releases/latest/download/SHA256SUMS";
+    const probe = exec("curl", ["-fsSL", "-o", join(ROOT, "probe"), rel], u.env, { timeout: 60000 });
+    judge("blocked: release download is refused (precondition)", probe.rc !== 0, `curl rc=${probe.rc}`, probe.rc === 0 ? 1 : 0);
+    judge("blocked: npm has no core package for Windows (precondition)", exec("npm", ["view", `wkappbot-core-win32-x64@${CORE_VER}`, "version"], u.env, { shell: WIN, timeout: 120000 }).rc !== 0, `wkappbot-core-win32-x64@${CORE_VER}`);
+    const n = u.npm("candidate, no core package", "--omit=optional", WIN ? `"${PKG_TGZ}"` : PKG_TGZ);
+    row("blocked: npm i candidate", n.rc, n.secs, "INFO", "");
+    const i = u.cli("install");
+    const lines = i.out.split("\n").map((l) => l.trim()).filter(Boolean);
+    const failed = lines.filter((l) => /FAILED/.test(l)), trace = lines.filter((l) => /^at .+:\d+:\d+\)?$/.test(l));
+    row("blocked: install exit code", i.rc, i.secs, i.rc === 0 ? "RED" : "INFO", i.rc === 0 ? "exit 0 although there is no core" : "non-zero");
+    judge("blocked: one clear line says what failed", failed.length === 1 && !trace.length, `${failed.length} FAILED line(s), ${trace.length} stack-trace line(s): ${failed.join(" // ") || "none"}`);
+    const s = u.shell(); judge("blocked: built-in shell stays off", isOff(s), s.text);
+    const hooks = Object.keys(u.json().hooks || {}).filter((e) => hooksFor(u, e, e === "PreToolUse" ? "Bash" : null).length);
+    const sameAsBefore = readFileSync(u.settings, "utf8") === SEED;
+    judge("blocked: settings.json not wired (no half state)", sameAsBefore, sameAsBefore ? "byte-identical" : `changed; hook events wired: ${hooks.join(",") || "none"}; env keys: ${Object.keys(u.json().env || {}).join(",")}`);
+    const coreDir = join(u.home, ".local", "share", "wkappbot"), linkDir = join(u.home, ".local", "bin");
+    const ls = (d) => { try { return readdirSync(d); } catch { return []; } };
+    const partial = ls(coreDir).filter((f) => /^wkappbot.*(\.exe|\.xz|\.tmp|\.part)$|\.(part|tmp|download)$/i.test(f));
+    const dangling = ls(linkDir).filter((f) => { const p = join(linkDir, f); try { if (lstatSync(p).isSymbolicLink()) statSync(p); else if (/^wkappbot.*\.cmd$/i.test(f) && !existsSync(join(coreDir, WIN ? "wkappbot.exe" : "wkappbot"))) return true; return false; } catch { return true; } });
+    judge("blocked: no core files and no dangling commands left", !partial.length && !dangling.length, `core folder: ${partial.join(",") || "no core files"}; dangling: ${dangling.join(",") || "none"}; commands present: ${ls(linkDir).join(",") || "none"}`);
+    sleep(10000);
+    const running = fromFolder(processes(), join(ROOT, "e"));
+    judge("blocked: nothing left running from the install", !running.length, names(running) || "none", running.length ? 1 : 0);
+    row("blocked: release hosts the proxy refused", 0, 0, "INFO", [...new Set(readFileSync(hits, "utf8").split("\n").filter(Boolean))].join(",") || "none");
+  } finally { proxy.kill("SIGKILL"); }
+}
+
+if (process.env.SCENARIO === "blocked") scenario("E releases refused, no npm core", blocked);
+else {
 scenario("A fresh install", (before) => {
   const u = user("a");
   const pre = u.json();
@@ -195,10 +288,26 @@ scenario("A fresh install", (before) => {
   sleep(3000);
 
   const t = u.tick(); judge("uninstall: an Eye is up before it", t.up, `eye tick rc=${t.rc}`, t.up ? 0 : 1);
+  // foreign look-alikes from another folder: same program name as the core, and a node process that only mentions the name
+  const fdir = join(ROOT, "foreign"); mkdirSync(fdir, { recursive: true });
+  const fexe = join(fdir, WIN ? "wkappbot-core.exe" : "wkappbot-core"); copyFileSync(process.execPath, fexe); if (!WIN) chmodSync(fexe, 0o755);
+  const idle = ["-e", "setTimeout(()=>{},900000)"];
+  const decoys = [["same program name, other folder", spawn(fexe, idle, { stdio: "ignore", windowsHide: true })], ["node with wkappbot in its arguments", spawn(process.execPath, [...idle, "wkappbot-eye-foreign"], { stdio: "ignore", windowsHide: true })]];
+  for (const [, c] of decoys) c.on("error", () => {});
+  sleep(3000);
+  const isAlive = (c) => processes().some((p) => p.pid === c.pid);
+  const up = decoys.filter(([, c]) => isAlive(c));
+  const home = join(ROOT, u.name), mine = fromFolder(processes(), home);
+  judge("uninstall: the install has processes running before it", mine.length > 0, names(mine) || "none", mine.length ? 0 : 1);
   const un = u.cli("uninstall"); judge("uninstall: exit code", un.rc === 0, "", un.rc, un.secs);
   let left = [];
-  for (let k = 0; k < 20; k++) { left = started(before); if (!left.length) break; sleep(1000); }
-  judge("uninstall: nothing left running", !left.length, left.length ? names(left) : "none after uninstall", left.length ? 1 : 0);
+  for (let k = 0; k < 20; k++) { left = fromFolder(processes(), home); if (!left.length) break; sleep(1000); }
+  judge("uninstall: processes from the install's folder are gone", !left.length, left.length ? `${left.length} of ${mine.length} before: ${names(left)}` : `0 left, ${mine.length} before`, left.length ? 1 : 0);
+  const now = new Set(processes().map((p) => p.pid)), gone = up.filter(([, c]) => !now.has(c.pid)).map(([n]) => n);
+  judge("uninstall: foreign processes untouched", up.length === decoys.length && !gone.length, gone.length ? "ended: " + gone.join("; ") : `${up.length} of ${decoys.length} decoys up before and after`, gone.length ? 1 : 0);
+  const stray = started(before).filter((p) => !left.some((q) => q.pid === p.pid) && !decoys.some(([, c]) => c.pid === p.pid));
+  row("uninstall: other product-named processes, not from the folder", 0, 0, "INFO", names(stray) || "none");
+  for (const [, c] of decoys) c.kill("SIGKILL");
   const norm = (v) => JSON.stringify(v, (_, x) => x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x);
   const post = u.json(), same = norm(pre) === norm(post);
   const diff = [...new Set([...Object.keys(pre), ...Object.keys(post)])].filter((k) => norm(pre[k]) !== norm(post[k]));
@@ -250,6 +359,7 @@ scenario("D update with an Eye running", (before) => {
   row(`update: shell of a ${OLD_VER} user who never chose`, 0, 0, "INFO", u.shell().text);
   u.cli("uninstall");
 });
+}
 
 console.log(`\n${reds} red row(s)`);
 process.exit(reds ? 1 : 0);

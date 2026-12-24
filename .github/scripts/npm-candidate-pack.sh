@@ -76,9 +76,9 @@ if [ "$missing" != 0 ] && [ -f scripts/make-core-pkgs.mjs ]; then
   fi
 fi
 
-# the SDK release that carries the declared core, else the newest one
-tags="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName --jq '.[].tagName' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-sdk$' | sort -V)"
-tag="v$CV-sdk"; printf '%s\n' "$tags" | grep -qx "$tag" || tag="$(printf '%s\n' "$tags" | tail -1)"
+# what a user gets on the day: releases/latest (the declared core's own release may lack the shell), and the one before it
+tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-sdk$' | sort -V)"
+tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
 prev="$(printf '%s\n' "$tags" | grep -x -B1 "$tag" | head -1)"
 echo "release $tag (previous $prev)"
 { echo "ver=$VER"; echo "core=$CV"; echo "release_tag=$tag"; echo "prev_tag=$prev"; } >> "$GITHUB_OUTPUT"
