@@ -1336,6 +1336,7 @@ jobs:
         run: python3 .github/workflows/scripts/android-appbot-wksh-arm64.py jniLibs/arm64-v8a/libwksh.so
 
   # `exec bash -c` / `exec sh -c` on the emulator: on the APK's shell from API 34, on /system/bin/sh below it.
+  # The rows take a client token from the debug build's receiver, as the other emulator scripts do.
   wksh-rows:
     name: Exec shell rows (API ${{ matrix.api }})
     needs: [fetch-cloudflared, build-apk]
