@@ -13,7 +13,15 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'no-console-kill', sha: 'dfc586c44a8fe9b90393ee3d8b32c9495836e40d' }
+          - { test: 'no-console-kill', sha: 'b39374e5921112dd854d3358c6dd80bce8c91f71' }
+          - { test: 'eye-no-kill', sha: 'b39374e5921112dd854d3358c6dd80bce8c91f71' }
+          - { test: 'eye-swap', sha: 'b39374e5921112dd854d3358c6dd80bce8c91f71' }
+          - { test: 'dead-card', sha: 'b39374e5921112dd854d3358c6dd80bce8c91f71' }
+          - { test: 'kill-protect', sha: 'b39374e5921112dd854d3358c6dd80bce8c91f71' }
+          - { test: 'pipe-rules', sha: 'b39374e5921112dd854d3358c6dd80bce8c91f71' }
+          - { test: 'eye-pipe-slow', sha: 'b39374e5921112dd854d3358c6dd80bce8c91f71' }
+          - { test: 'wksh-win', sha: 'b39374e5921112dd854d3358c6dd80bce8c91f71' }
+          - { test: 'taskkill-refused', sha: 'b39374e5921112dd854d3358c6dd80bce8c91f71' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -40,14 +48,19 @@ jobs:
           T: ${{ matrix.test }}
         run: |
           $more = @()
-          if ($env:T -eq "no-console-kill") {
+          if ($env:T -in "no-console-kill", "eye-no-kill") {
             git -C head worktree add -q ../mainsrc refs/remotes/origin/main; $o = "$env:RUNNER_TEMP\mainstage"
-            $f = @('-c','Release','-p:SkipDeployCore=true','-p:SkipDeployLauncher=true','-p:SkipLauncherPublish=true','-p:UseSharedCompilation=false','--disable-build-servers','-v','q','-nologo')
+            $f = @('-c','Release','-p:PublishSingleFile=false','-p:SkipDeployCore=true','-p:SkipDeployLauncher=true','-p:SkipLauncherPublish=true','-p:UseSharedCompilation=false','--disable-build-servers','-v','q','-nologo')
             dotnet publish mainsrc/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj @f -o $o *> m1.log; $r1 = $LASTEXITCODE
             dotnet publish mainsrc/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj @f -o "$env:RUNNER_TEMP\mainlauncher" *> m2.log; $r2 = $LASTEXITCODE
             Copy-Item "$env:RUNNER_TEMP\mainlauncher\wkappbot.exe" $o -Force
             Write-Host "BUILD main core $r1 launcher $r2"
-            $more = @('-MainStage', $o, '-DisposableRunner')
+            $h = "$env:RUNNER_TEMP\headstage"
+            dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj @f -o $h *> h1.log; $r3 = $LASTEXITCODE
+            dotnet publish head/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj @f -o "$env:RUNNER_TEMP\headlauncher" *> h2.log; $r4 = $LASTEXITCODE
+            Copy-Item "$env:RUNNER_TEMP\headlauncher\wkappbot.exe" $h -Force
+            Write-Host "BUILD head core $r3 launcher $r4"
+            $more = @('-Stage', $h, '-MainStage', $o, '-DisposableRunner')
           }
           $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" } else { $more }) *> t.log
           $rc = $LASTEXITCODE
