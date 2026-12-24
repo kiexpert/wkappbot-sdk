@@ -1,0 +1,125 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-shut4']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: ['e1fabcf2e9f82a794bbcedccf267813fbf0e9872']
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          STAGES: new
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new ${{ matrix.ref }}
+          case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+          case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the stages
+        shell: pwsh
+        env:
+          STAGES: new
+          SINGLE: true
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in ($env:STAGES -split ' ')) {
+            Publish "$n core" "src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "stage-$n" @("-p:PublishSingleFile=$env:SINGLE", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')
+            Publish "$n launcher" "src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "launcher-$n" @('-p:SkipDeployLauncher=true')
+            Copy-Item "launcher-$n/wkappbot.exe" "stage-$n" -Force
+            Write-Host "-- stage $n core version $(((Get-Item "stage-$n/wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0])"
+          }
+      - name: Eye shutdown rows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = (Resolve-Path stage-new).Path; $exe = "$dir\wkappbot.exe"; $env:WKAPPBOT_HQ_DIR = "$dir\hq"
+          function Mine { @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) }) }
+          function Kind($p) { if ($p.CommandLine -match '\beye\s+guardian') { 'guardian' } elseif ($p.CommandLine -match '\sscreensaver\b') { 'screensaver' } elseif ($p.CommandLine -match '\smcp\b') { 'mcp' } elseif ($p.CommandLine -match '__warm') { 'warm' } elseif ($p.CommandLine -match '\seye(\s|"|$)') { 'eye' } else { 'other' } }
+          function List($ps) { if ($ps) { ($ps | ForEach-Object { "$(Kind $_)($($_.ProcessId))" }) -join ' ' } else { 'none' } }
+          function Pipe { @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'WKAppBotCmdPipe' }).Count }
+          function Go([string]$line, [int]$s = 60) {
+            $p = Start-Process $exe -ArgumentList $line -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\o.txt" -RedirectStandardError "$PWD\e.txt"; $null = $p.Handle
+            $clock = [Diagnostics.Stopwatch]::StartNew(); $done = $p.WaitForExit($s * 1000); if (-not $done) { try { $p.Kill($true) } catch { } }
+            [pscustomobject]@{ Done = $done; Code = $(if ($done) { $p.ExitCode } else { '' }); Secs = [Math]::Round($clock.Elapsed.TotalSeconds, 1); Text = "$(Get-Content o.txt -Raw -ErrorAction SilentlyContinue)`n$(Get-Content e.txt -Raw -ErrorAction SilentlyContinue)" }
+          }
+          function Row([string]$n, [bool]$ok, [string]$d) { Write-Host "$(if ($ok) { 'ok  ' } else { 'FAIL' }) $n  $d" }
+          function StartEye([int]$settle) {
+            $p = Start-Process "$dir\wkappbot-core.exe" -ArgumentList eye -PassThru -WindowStyle Hidden -WorkingDirectory $PWD -RedirectStandardOutput "$PWD\eye.out" -RedirectStandardError "$PWD\eye.err"
+            for ($i = 0; $i -lt 120 -and -not (Pipe); $i++) { Start-Sleep -Milliseconds 500 }
+            Start-Sleep $settle; $p
+          }
+          function StopAll { Mine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 3 }
+          foreach ($case in @(@{ N = 'settled Eye (25 s old)'; S = 25 }, @{ N = 'young Eye (just opened its pipe)'; S = 0 })) {
+            StopAll
+            $eye = StartEye $case.S
+            Write-Host "-- $($case.N): before shutdown: $(List (Mine))"
+            $r = Go 'eye shutdown'
+            $left = @(Mine); $pipes = Pipe; $alive = -not $eye.HasExited
+            Row "$($case.N): the reply arrives" ($r.Done -and $r.Code -eq 0 -and $r.Text.Trim().Length -gt 0) "exit=$($r.Code) after $($r.Secs) s"
+            Row "$($case.N): the launcher returns only when the Eye and its pipe are gone" (-not $alive -and $pipes -eq 0) "eye alive=$alive pipes=$pipes at return"
+            Start-Sleep 15
+            $late = @(Mine | Where-Object { (Kind $_) -in 'mcp','screensaver','guardian','eye' })
+            Row "$($case.N): nothing of the leaving Eye 15 s later" (-not $late) "at return: $(List $left); 15 s later: $(List $late)"
+          }
+          Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public static class Wn { delegate bool E(IntPtr h, IntPtr l); [DllImport("user32.dll")] static extern bool EnumWindows(E f, IntPtr l); [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p); [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h); [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n); public static string Titles(int pid) { var r = ""; EnumWindows((h, l) => { uint id; GetWindowThreadProcessId(h, out id); if (id == pid && IsWindowVisible(h)) { var t = new StringBuilder(64); GetWindowTextW(h, t, 64); if (t.ToString() == "WK AppBot Eye" || t.ToString() == "Eye finishing") r += "[" + t + "]"; } return true; }, IntPtr.Zero); return r; } [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); }'
+          function Overlays { @(Mine | Where-Object { (Kind $_) -eq 'eye' } | ForEach-Object { [Wn]::Titles($_.ProcessId) } | Where-Object { $_ }) -join ' ' }
+          function Long { $p = Start-Process $exe -ArgumentList '--only-eye exec cmd /c "ping -n 91 127.0.0.1 >nul & echo long-done & exit /b 7"' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\l.out" -RedirectStandardError "$PWD\l.err"; $null = $p.Handle; Start-Sleep 5; $p }
+          function LongRow([string]$n, $p) {
+            $done = $p.WaitForExit(120000); $text = "$(Get-Content l.out -Raw)$(Get-Content l.err -Raw)"
+            Row $n ($done -and ($text -match '(?<!echo )long-done') -and ($p.ExitCode -eq 7)) "ended=$done exit=$(if ($done) { $p.ExitCode })"
+          }
+          # busy leaving Eye
+          StopAll; $eye = StartEye 20; $long = Long
+          $r = Go 'eye shutdown' 100
+          Write-Host "-- busy Eye: eye shutdown exit=$($r.Code) after $($r.Secs) s; old alive=$(-not $eye.HasExited); overlays now: $(Overlays)"
+          $r.Text -split "`n" | Where-Object { $_ -match 'STILL THERE|eye shutdown' } | Select-Object -First 2 | ForEach-Object { Write-Host "-- said: $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" }
+          $n = Go 'skill list' 60
+          Write-Host "-- next command while the old one is busy: exit=$($n.Code) after $($n.Secs) s; eye processes $(@(Mine | Where-Object { (Kind $_) -eq 'eye' }).Count); overlays: $(Overlays)"
+          Row 'busy leaving Eye: at most one overlay' ((@(Overlays) -join '').Split('[').Count -le 2) "overlays: $(Overlays)"
+          LongRow 'busy leaving Eye: its command ends with its own output and code 7' $long
+          for ($i = 0; $i -lt 80 -and -not $eye.HasExited; $i++) { Start-Sleep -Milliseconds 500 }
+          Row 'busy leaving Eye: gone after its command' $eye.HasExited "alive=$(-not $eye.HasExited)"
+          # hand-over: the core replaced while a session is open through the old Eye
+          StopAll; $eye = StartEye 20; $long = Long
+          Copy-Item "$dir\wkappbot-core.exe" "$dir\next.bin"; $f = [IO.File]::Open("$dir\next.bin", 'Append'); $f.Write([byte[]]::new(64), 0, 64); $f.Close()
+          Move-Item "$dir\next.bin" "$dir\wkappbot-core.new.exe" -Force
+          $sw = [Diagnostics.Stopwatch]::StartNew(); $new = $null
+          while ($sw.Elapsed.TotalSeconds -lt 60 -and -not $new) { $new = @(Mine | Where-Object { (Kind $_) -eq 'eye' -and $_.ProcessId -ne $eye.Id }) | Select-Object -First 1; Start-Sleep -Milliseconds 500 }
+          Start-Sleep 5
+          Row 'hand-over: a fresh Eye took over while the session was open' ([bool]$new -and -not $long.HasExited) "new=$([bool]$new) after $([int]$sw.Elapsed.TotalSeconds) s; session still open=$(-not $long.HasExited); overlays: $(Overlays)"
+          $n = Go 'skill list' 60; Row 'hand-over: the next command is answered' ($n.Done -and $n.Code -eq 0) "exit=$($n.Code) after $($n.Secs) s"
+          LongRow 'hand-over: the open session is not cut (own output, code 7)' $long
+          # stuck idle Eye (suspended)
+          StopAll; Remove-Item "$dir\wkappbot-core.old*" -ErrorAction SilentlyContinue; $eye = StartEye 25
+          $null = [Wn]::NtSuspendProcess($eye.Handle)
+          $r = Go 'eye shutdown' 100
+          $r.Text -split "`n" | Where-Object { $_ -match 'STILL THERE' } | Select-Object -First 1 | ForEach-Object { Write-Host "-- said: $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" }
+          Row 'suspended Eye: shutdown exits 3 and says STILL THERE' ($r.Done -and $r.Code -eq 3 -and $r.Text -match 'STILL THERE') "exit=$($r.Code) after $($r.Secs) s"
+          for ($i = 0; $i -lt 90 -and -not $eye.HasExited; $i++) { Start-Sleep 1 }
+          Row 'suspended Eye: its guardian ends it in about a minute' $eye.HasExited "gone=$($eye.HasExited) after $i s more"
+          StopAll
+          exit 0
