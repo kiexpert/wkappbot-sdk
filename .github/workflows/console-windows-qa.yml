@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [d09b141f6b62cfe7aa2f478ef451ced42b27f90a, f0c3d09cc0590d9666b32a73866cbece21c70dbb]
+        ref: [main, f0c3d09cc0590d9666b32a73866cbece21c70dbb]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -35,7 +35,7 @@ jobs:
           const base = { session_id: "qa-console", cwd: kih, transcript_path: join(kih, "no-transcript.jsonl") };
           for (const [arm, extra] of [["session", { hook_event_name: "SessionStart" }], ["prompt", { hook_event_name: "UserPromptSubmit", prompt: "list the files" }],
               ["pre", { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" } }], ["post", { hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "ls" }, tool_response: {} }],
-              ["stop-archive", { hook_event_name: "Stop" }]])
+              ["stop", { hook_event_name: "Stop" }], ["stop-archive", { hook_event_name: "Stop" }]])
             await row("hook " + arm, async () => { const r = await H.runHook(arm, { ...base, ...extra }, { kihDir: kih, timeoutMs: 90000 }); return "code " + r.code + (r.skipped ? " skipped" : "") + (r.timedOut ? " timed out" : ""); });
           await row("on-load lines", () => H.onLoadLines(kih).then ? H.onLoadLines(kih).then(() => "ran") : (H.onLoadLines(kih), "ran"));
           await row("holders of a folder", () => (P.listHolderRows(kih), "ran"));
@@ -51,12 +51,15 @@ jobs:
             [DllImport("user32.dll")] static extern bool EnumWindows(Each f, IntPtr l);
             [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
             [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+            public static readonly System.Collections.Concurrent.ConcurrentDictionary<long, string> Who = new System.Collections.Concurrent.ConcurrentDictionary<long, string>();
             public static readonly System.Collections.Concurrent.ConcurrentDictionary<long, long> Seen = new System.Collections.Concurrent.ConcurrentDictionary<long, long>();
             static volatile bool run = true;
             static void Scan(bool record) {
               EnumWindows((h, l) => { var c = new StringBuilder(80); GetClassNameW(h, c, 80); var n = c.ToString();
                 if ((n == "ConsoleWindowClass" || n == "CASCADIA_HOSTING_WINDOW_CLASS" || n == "PseudoConsoleWindow") && IsWindowVisible(h))
-                  Seen.TryAdd(h.ToInt64(), record ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : 0L);
+                  if (Seen.TryAdd(h.ToInt64(), record ? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() : 0L)) { uint pid; GetWindowThreadProcessId(h, out pid); var t = new StringBuilder(160); GetWindowTextW(h, t, 160); string pn = "?"; try { pn = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { } Who[h.ToInt64()] = pn + " | " + t.ToString(); }
                 return true; }, IntPtr.Zero);
             }
             public static void Start() { Scan(false); var t = new Thread(() => { while (run) { Scan(true); Thread.Sleep(10); } }); t.IsBackground = true; t.Start(); }
@@ -76,5 +79,6 @@ jobs:
             $name = $f[1].Substring(4); $n = @($times | Where-Object { $_ -ge $starts[$name] -and $_ -le $t }).Count
             if ($name -like 'control*') { Write-Host "$(if ($n -gt 0) { 'ok  ' } else { 'FAIL' }) $name : console windows seen $n (the watcher must see this one)" }
             else { Write-Host "$(if ($n -eq 0) { 'ok  ' } else { 'FAIL' }) $name : console windows $n ; $($f[2])" }
+            if ($n -gt 0 -and $name -notlike 'control*') { [Watch]::Seen.GetEnumerator() | Where-Object { $_.Value -ge $starts[$name] -and $_.Value -le $t } | ForEach-Object { "-- window of: $([Watch]::Who[$_.Key])" -replace '[A-Za-z]:\\[^\s]*\\', '' } | Sort-Object -Unique | Select-Object -First 4 | Write-Host }
           }
           exit 0
