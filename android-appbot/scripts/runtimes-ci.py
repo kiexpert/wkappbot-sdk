@@ -132,6 +132,10 @@ def limits(run):
         work = run("bash", "-c", "ls -a")["stdout"].split()
         check("db" not in listing.split() and "report.json" not in listing and ".git" not in work and "CLAUDE.md" not in work,
               f"node refuses {name}", f"{listing} {work}")
+    out = run("python3", "-c", f"import sqlite3\nsqlite3.connect({folder_x} + '/wk.db').execute('create table t(a)')")
+    listing = adb("shell", "run-as", PKG, "ls", f"{data}/shared_prefs")
+    check(not out["ok"] and "unable to open database" in out["stderr"] and "wk.db" not in listing.split(),
+          "python3 sqlite3 opens no database among the app's private data", out)
     # a path-only handle opens nothing by itself: what is opened through it is judged again
     handle = (f"import os\nfile = os.open({k}, os.O_PATH)\nfolder = os.open({folder_x}, os.O_PATH)\n"
               "for name, at, flags in (('/proc/self/fd/%d' % file, None, os.O_RDONLY), ('/proc/self/fd/%d' % file, None, os.O_WRONLY),\n"
@@ -344,16 +348,32 @@ def main():
     out = run("node", "-e", "console.log(typeof leftover, process.env.LEFT)")
     check(out["stdout"] == "undefined undefined\n", "node: nothing is left from the call before", out)
 
+    out = run("python3", "-c", "import subprocess, asyncio, venv, sqlite3, _posixsubprocess, _sqlite3; print('ok')")
+    check(out["stdout"] == "ok\n", "python3: subprocess, asyncio, venv and sqlite3 import", out)
+    out = run("python3", "-c", "import asyncio\nasync def f():\n    await asyncio.sleep(0.01)\n    return 6 * 7\nprint(asyncio.run(f()))")
+    check(out["stdout"] == "42\n", "python3: asyncio.run", out)
+    out = run("python3", "-c", "import sqlite3\nfor name in (':memory:', 'wk-rows.db'):\n    db = sqlite3.connect(name)\n"
+              "    db.execute('create table if not exists t(a)'); db.execute('delete from t'); db.execute('insert into t values (7)')\n"
+              "    db.commit(); print(db.execute('select a from t').fetchone()[0]); db.close()")
+    check(out["stdout"] == "7\n7\n", "python3: sqlite3 in memory and on a file", out)
+    out = run("python3", "-c", "import shutil, sqlite3\nshutil.copyfile('/system/lib64/libz.so', 'wk-ext.so')\n"
+              "db = sqlite3.connect(':memory:'); db.enable_load_extension(True); db.load_extension('./wk-ext.so')")
+    check(not out["ok"] and "symbol" not in out["stderr"], "python3: sqlite3 loads no extension from the work folder", out)
+
     blocked = {
         "os.system": "import os; os.system('id')",
         "subprocess": "import subprocess; subprocess.run(['id'])",
         "os.fork": "import os; os.fork()",
         "ctypes": "import ctypes",
-        "_posixsubprocess": "import _posixsubprocess",
+        "_posixsubprocess": "import os, _posixsubprocess as p; r, w = os.pipe(); "
+                            "p.fork_exec([b'id'], [b'/system/bin/id'], True, (w,), None, None, -1, -1, -1, -1, -1, -1, r, w, "
+                            "False, False, -1, None, None, None, -1, None)",
+        "asyncio": "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('/system/bin/id'))",
     }
     for name, code in blocked.items():
         out = run("python3", "-c", code)
-        check(not out["ok"] and "uid=" not in out["stdout"], f"python3 cannot go round the gate with {name}", out)
+        check(not out["ok"] and "uid=" not in out["stdout"] and (name == "ctypes" or "PermissionError" in out["stderr"]),
+              f"python3 cannot go round the gate with {name}", out)
     for name, code in {"child_process": "console.log(require('child_process').execSync('id').toString())",
                        "worker": "new (require('worker_threads').Worker)('1', {eval: true})",
                        "binding": "process.binding('spawn_sync')"}.items():

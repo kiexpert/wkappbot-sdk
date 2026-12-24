@@ -62,9 +62,9 @@ static int fail(PyStatus status) {
     return 70;
 }
 
-/* libssl and libcrypto for the extension modules: loaded by full path here, so no LD_LIBRARY_PATH is needed. */
+/* libssl, libcrypto and libsqlite3 for the extension modules: loaded by full path here, so no LD_LIBRARY_PATH is needed. */
 static void preload(void) {
-    static const char *const names[] = {"libcrypto_python.so", "libssl_python.so", NULL};
+    static const char *const names[] = {"libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so", NULL};
     for (int i = 0; names[i]; i++) {
         char path[PATH_MAX];
         if (snprintf(path, sizeof path, "%s/%s", libdir, names[i]) < (int)sizeof path) dlopen(path, RTLD_NOW | RTLD_GLOBAL);

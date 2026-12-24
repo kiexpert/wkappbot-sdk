@@ -459,7 +459,8 @@ The answer is the same JSON as `exec bash -c`, plus `started` (`waiting` or `fre
 - Client tokens are stored as digests only and shown once, when made.
 - While the service runs, one idle `python3` and one idle `node` wait, each used once. They are closed under memory
   pressure or battery saver. Settings has a switch (on by default); `core_status` shows `runtimes`.
-- Not included: `npm`, `pip`, `ctypes`, `sqlite3` for Python, native add-ons; Node's locale data is English and Korean.
+- `python3` imports `subprocess`, `asyncio` and `sqlite3`, but starts no program: run shell commands with `exec bash -c`.
+- Not included: `npm`, `pip`, `ctypes`, `readline`, `curses`, native add-ons; Node's locale data is English and Korean.
 
 ## LLM-shaped accessibility tools
 
