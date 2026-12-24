@@ -1,0 +1,46 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/kih906g-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  rows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+        - windows-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        repository: ${{ github.repository_owner }}/wkappbot-kih
+        ref: 69637c75a88d903395be7ea2a259f6d4738cafe9
+        fetch-depth: 1
+        token: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        path: kih
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: floor selftest
+      shell: bash
+      run: 'set +e +o pipefail
+
+        export MSYS=winsymlinks:nativestrict
+
+        git -C kih fetch -q --depth 1 origin +refs/heads/main:refs/remotes/origin/main
+
+        echo "head $(git -C kih rev-parse --short HEAD)"
+
+        t=$SECONDS; (cd kih && bash tools/wk-crash-floor-selftest.sh) > o.txt 2>&1; echo "SUITE exit=$? secs=$((SECONDS-t)) $(grep -a -E ''^RESULT'' o.txt)"
+
+        grep -a -E ''^CASE .*FAIL'' o.txt | cut -c1-260 | head -20
+
+        sed -n ''/^DIFF ROWS/,$p'' o.txt | sed -E ''s#/tmp/[^ "]*#TMP#g; s#[A-Za-z]:[\\/][^ "]*#PATH#g'' | cut -c1-300 | head -30
+
+        '
