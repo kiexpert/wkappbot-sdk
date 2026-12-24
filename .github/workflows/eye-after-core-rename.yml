@@ -1,0 +1,92 @@
+name: eye-after-core-rename
+# Public releases only. An older Eye runs, then released wkappbot-code 1.1.24 is installed over it:
+# which Eye process serves afterwards, and on which core. Prints versions, pids and status lines, no paths.
+on:
+  push:
+    branches: ['claude/eye-rename-qa-1224']
+    paths:
+      - '.github/workflows/eye-after-core-rename.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ['7.14.107', '7.14.120']
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: eye ${{ matrix.old }} core renamed to latest
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Old Eye, npm update, hotswap
+        shell: pwsh
+        env:
+          OLD: ${{ matrix.old }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          Add-Type @'
+          using System; using System.Runtime.InteropServices; using Microsoft.Win32.SafeHandles;
+          public static class Pipe { [DllImport("kernel32.dll")] public static extern bool GetNamedPipeServerProcessId(SafePipeHandle h, out uint pid); }
+          '@
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'
+          $exe = Join-Path $dir 'wkappbot.exe'
+          function Hide([string]$s) { $s -replace '[A-Za-z]:[\\/][^\s''"]*', 'PATH' }
+          function Server {
+            $names = @([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'WKAppBotCmdPipe' } | ForEach-Object { Split-Path $_ -Leaf })
+            foreach ($n in $names) {
+              try { $c = [IO.Pipes.NamedPipeClientStream]::new('.', $n, 'InOut'); $c.Connect(3000); $id = [uint32]0; $ok = [Pipe]::GetNamedPipeServerProcessId($c.SafePipeHandle, [ref]$id); $c.Dispose(); if ($ok) { return [int]$id } } catch { }
+            }
+            return 0
+          }
+          function Procs {
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'wkappbot*' } | ForEach-Object {
+              $v = if ($_.ExecutablePath -and (Test-Path $_.ExecutablePath)) { ((Get-Item $_.ExecutablePath).VersionInfo.ProductVersion -split '\+')[0] } else { '?' }
+              [pscustomobject]@{ Id = [int]$_.ProcessId; Name = $_.Name; Eye = [bool]($_.CommandLine -match '\beye\b'); File = (Split-Path $_.ExecutablePath -Leaf); Ver = $v; Start = $_.CreationDate.ToUniversalTime().ToString('HH:mm:ss') }
+            }
+          }
+          function Read1([string]$when) {
+            $out = & $exe --only-eye version 2>&1 | Out-String; $rc = $LASTEXITCODE
+            $s = Server
+            Write-Host "== $when (UTC $([DateTime]::UtcNow.ToString('HH:mm:ss')))"
+            Write-Host "-- --only-eye version: exit $rc"
+            ($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 6) | ForEach-Object { Write-Host "   $(Hide $_)" }
+            Write-Host "-- pipe server pid: $s; old Eye pid $($script:oldPid) alive: $([bool](Get-Process -Id $script:oldPid -ErrorAction SilentlyContinue))"
+            Write-Host "-- core file on disk: $(((Get-Item "$dir\wkappbot-core.exe" -ErrorAction SilentlyContinue).VersionInfo.ProductVersion -split '\+')[0])"
+            Write-Host "-- consoles alive: $(@($script:consoles | Where-Object { -not $_.HasExited }).Count) of 2; chat shell alive: $(-not $script:chat.HasExited); provider alive: $([bool](Get-Process claude -ErrorAction SilentlyContinue))"
+          }
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $base = "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:OLD)-sdk"
+          Invoke-WebRequest "$base/wkappbot.exe" -OutFile $exe
+          Invoke-WebRequest "$base/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+          & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$USERPROFILE")/.local/share/wkappbot/wkappbot-core.exe.xz"'
+          if (-not (Test-Path "$dir\wkappbot-core.exe")) { Write-Host 'FAIL old core not unpacked'; exit 1 }
+          Set-Content provider.cs 'class P { static void Main() { System.Console.WriteLine("stand-in provider"); System.Threading.Thread.Sleep(900000); } }'
+          powershell.exe -NoProfile -Command "Add-Type -TypeDefinition (Get-Content provider.cs -Raw) -OutputAssembly '$dir\claude.exe' -OutputType ConsoleApplication"
+          curl.exe -s -o pkg.tgz https://registry.npmjs.org/wkappbot-code/-/wkappbot-code-1.1.24.tgz
+          tar -xzf pkg.tgz
+          if (-not (Test-Path package\lib\wk-bin-acquire.sh)) { Write-Host 'FAIL package not unpacked'; exit 1 }
+          $script:consoles = 1..2 | ForEach-Object { Start-Process cmd.exe -ArgumentList '/k' -PassThru }
+          & $exe eye tick *> tick.log
+          Start-Sleep -Seconds 10
+          $script:oldPid = Server
+          if (-not $script:oldPid) { Write-Host "FAIL no old Eye came up"; exit 1 }
+          $script:chat = Start-Process cmd.exe -ArgumentList "/d /c `"`"$exe`" chat 2> `"$PWD\chat.err`"`"" -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 10
+          Read1 "0 before the update: old Eye $($env:OLD)"
+          $env:WK_BIN_NO_REPO = '1'; $env:WK_BIN_TIMEOUT = '60'; $env:DEST = $dir
+          & 'C:\Program Files\Git\bin\bash.exe' -c 'bash package/lib/wk-bin-acquire.sh acquire --dest "$(cygpath -u "$DEST")"' *> acq.log
+          Write-Host "wk-bin-acquire (npm 1.1.24) rc=$LASTEXITCODE"
+          Get-Content acq.log | Where-Object { $_ -match '^(installed|up to date|UNREACHABLE|WARN|shell)' } | ForEach-Object { Write-Host "   $(Hide ($_ -replace 'sha256=.*', ''))" }
+          Read1 'A right after the rename'
+          Start-Sleep -Seconds 60
+          Read1 'B after 60 s'
+          & $exe eye hotswap *> hs.log
+          Write-Host "wkappbot eye hotswap rc=$LASTEXITCODE"
+          Get-Content hs.log | Select-Object -Last 8 | ForEach-Object { Write-Host "   $(Hide $_)" }
+          Start-Sleep -Seconds 30
+          Read1 'C 30 s after eye hotswap'
+          if ($script:chat.HasExited) { Get-Content chat.err -Tail 5 | ForEach-Object { Write-Host "-- chat said: $(Hide $_)" } }
+          foreach ($p in $script:consoles + $script:chat) { try { $p.Kill($true) } catch { } }
+          exit 0
