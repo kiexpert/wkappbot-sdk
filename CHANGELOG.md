@@ -5,6 +5,15 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: in-app browser
+
+- A click or type that matches nothing, and JavaScript that throws, now answer `ok:false` with the reason instead of `ok:true`.
+
+### Android AppBot: background jobs
+
+- A `setsid` or `nohup` job started as the last thing of an `exec` call is no longer killed by the end-of-call cleanup when it is still starting.
+- Below Android 14, a background job that was still starting when its call ended could keep running; it now ends with the call.
+
 ### Android AppBot
 
 - `exec bash -c` / `exec sh -c` run on the APK's own shell (`wksh`) on Android 14 and later, after a short self-check at app start; older phones keep `/system/bin/sh`. Every answer names the shell (`shell`, `shellReason`), and `core_status` reports it. The time limit and the end of a call now end the processes the call started; `nohup` and `setsid` jobs keep running.

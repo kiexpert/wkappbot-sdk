@@ -38,6 +38,9 @@ on:
       - ".github/workflows/scripts/android-appbot-screenshot-check.sh"
       - ".github/workflows/scripts/android-appbot-upgrade-proof-check.sh"
       - ".github/workflows/scripts/android-appbot-wksh-*"
+      - ".github/workflows/scripts/android_appbot_wksh_*"
+      - ".github/workflows/scripts/android-appbot-arm64-sysroot.sh"
+      - ".github/workflows/scripts/android-appbot-lp-extract.py"
       - ".github/scripts/clone-core.sh"
 
 permissions:

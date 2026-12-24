@@ -18,6 +18,20 @@ object ShellProcess {
     const val KEEP = "WKSH_KEEP=1"
     const val CAP_BYTES = 64 * 1024
     private const val DRAIN_MS = 2000L
+    /** How long a process still on its way (mid-exec, or a forked shell that has not exec'd) is looked at again before the cleanup ends. */
+    private const val SETTLE_MS = 500L
+    private const val KILL_MS = 1000L
+
+    /** The parts of /proc the cleanup reads; the tests give their own. */
+    internal interface Proc {
+        fun pids(): List<Int>
+        fun read(pid: Int, file: String): String?
+    }
+
+    private object SystemProc : Proc {
+        override fun pids() = (File("/proc").list() ?: emptyArray()).mapNotNull { it.toIntOrNull() }
+        override fun read(pid: Int, file: String) = runCatching { File("/proc/$pid/$file").readText() }.getOrNull()
+    }
 
     private class Capture(private val stream: InputStream) : Thread("shell-drain") {
         private val kept = ByteArrayOutputStream()
@@ -117,50 +131,72 @@ object ShellProcess {
         builder.environment()[MARKER] = marker
         val process = builder.start()
         // setsid makes the program the leader of a new session, numbered like the program; else the call stays in this app's session
-        val session = if (wrapper != null) pidOf(process) else stat("self")?.session
+        val own = stat(runCatching { File("/proc/self/stat").readText() }.getOrNull())
+        val child = pidOf(process)
+        val born = child?.let { stat(runCatching { File("/proc/$it/stat").readText() }.getOrNull())?.started } ?: 0L
+        val call = Call(marker, if (wrapper != null) child else own?.session, wrapper != null && child != null, own?.group, child,
+            argv.joinToString("") { it + "\u0000" }, born)
         runCatching { process.outputStream.close() } // no stdin for this tool
-        return collect(process, timeoutMs) { killTree(marker, session, kill) }
+        return collect(process, timeoutMs) { killTree(call, kill) }
     }
 
-    private class Stat(val state: String, val group: Int, val session: Int)
+    /**
+     * One call as the cleanup knows it: [ownSession] says [session] holds this call alone, [child] is the shell's pid, [shellLine]
+     * its command line as /proc shows it, [born] its start time.
+     */
+    internal class Call(val marker: String, val session: Int?, val ownSession: Boolean, val appGroup: Int?, val child: Int?,
+                        val shellLine: String, val born: Long)
 
-    private fun stat(pid: String): Stat? = runCatching {
-        val text = File("/proc/$pid/stat").readText()
-        // "pid (comm) state ppid pgrp session ...": comm may hold spaces and parentheses, so read after the last one.
-        val fields = text.substring(text.lastIndexOf(')') + 1).trim().split(' ')
-        Stat(fields[0], fields[2].toInt(), fields[3].toInt())
+    private class Stat(val state: String, val parent: Int, val group: Int, val session: Int, val started: Long)
+
+    private fun stat(text: String?): Stat? = runCatching {
+        // "pid (comm) state ppid pgrp session ... starttime ...": comm may hold spaces and parentheses, so read after the last one.
+        val fields = text!!.substring(text.lastIndexOf(')') + 1).trim().split(' ')
+        Stat(fields[0], fields[1].toInt(), fields[2].toInt(), fields[3].toInt(), fields.getOrNull(19)?.toLong() ?: Long.MAX_VALUE)
     }.getOrNull()
 
-    private class Seen(val pid: Int, val group: Int, val marked: Boolean, val detached: Boolean)
+    private class Seen(val pid: Int, val parent: Int, val group: Int, val session: Int, val started: Long, val marked: Boolean,
+                       val detached: Boolean, val blank: Boolean, val shellCopy: Boolean)
 
-    /** Still on its way to detaching: `nohup` or `setsid` itself, seen before it has done so. */
-    private fun detaching(pid: Int): Boolean = runCatching {
-        File("/proc/$pid/cmdline").readText().split('\u0000').take(2).any { it.substringAfterLast('/') in setOf("nohup", "setsid") }
-    }.getOrDefault(false)
-
-    /** Every process whose state this uid may read. */
-    private fun processes(marker: String, session: Int?): List<Seen> {
-        val wanted = "$MARKER=$marker"
-        return (File("/proc").list() ?: emptyArray()).mapNotNull { name ->
-            val pid = name.toIntOrNull() ?: return@mapNotNull null
-            val s = stat(name) ?: return@mapNotNull null
-            if (s.state == "Z") return@mapNotNull null
-            val env = runCatching { File("/proc/$pid/environ").readText().split('\u0000') }.getOrDefault(emptyList())
-            Seen(pid, s.group, wanted in env, (session != null && s.session != session) || KEEP in env || detaching(pid))
-        }
+    /**
+     * One process, or null when it is gone. The order of the reads matters: a job may detach between them. The command line comes
+     * first: while it still names `nohup` or `setsid` the job is on its way; once it shows the job's own program, the marker and the
+     * session read after it are already the new ones. A process in the middle of `exec` reads as empty: that says nothing about it.
+     */
+    private fun look(proc: Proc, pid: Int, call: Call): Seen? {
+        val rawLine = proc.read(pid, "cmdline")
+        val rawEnv = proc.read(pid, "environ")
+        val s = stat(proc.read(pid, "stat")) ?: return null
+        if (s.state == "Z") return null
+        val line = rawLine.orEmpty()
+        val env = rawEnv.orEmpty().split('\u0000')
+        val detaching = line.split('\u0000').take(2).any { it.substringAfterLast('/') in setOf("nohup", "setsid") }
+        val detached = detaching || KEEP in env || (call.session != null && s.session != call.session)
+        return Seen(pid, s.parent, s.group, s.session, s.started, "$MARKER=${call.marker}" in env, detached,
+            rawLine == "" || rawEnv == "", pid != call.child && line == call.shellLine)
     }
 
-    /** Kills the call's processes until none is left (a fork may race the first pass); detached ones stay. */
-    private fun killTree(marker: String, session: Int?, kill: (Int) -> Unit) {
-        val mine = stat("self")?.group
+    /** Kills the call's processes until two looks in a row find none (a fork or an exec may race one); detached ones stay. */
+    internal fun killTree(call: Call, kill: (Int) -> Unit, proc: Proc = SystemProc) {
         val groups = HashSet<Int>()
-        repeat(20) {
-            val all = processes(marker, session)
-            all.filter { it.marked && !it.detached && it.group != mine }.forEach { groups.add(it.group) }
-            val doomed = all.filter { !it.detached && (it.marked || it.group in groups) }
-            if (doomed.isEmpty()) return
+        val start = System.nanoTime()
+        fun since() = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        var clean = 0
+        do {
+            val all = proc.pids().mapNotNull { look(proc, it, call) }
+            val parents = all.mapTo(HashSet()) { it.parent }
+            fun member(p: Seen) = p.marked || (call.ownSession && p.session == call.session)
+            all.filter { member(it) && !it.detached && it.group != call.appGroup }.forEach { groups.add(it.group) }
+            // still on their way, so not to be judged yet: anything born in this call that reads empty, and a forked shell
+            // without children, which may be about to exec `setsid` or `nohup`
+            val settling = if (since() >= SETTLE_MS) emptyList() else all.filter {
+                !it.detached && it.started >= call.born && (it.blank || (it.shellCopy && it.pid !in parents))
+            }
+            val doomed = all.filter { !it.detached && (member(it) || it.group in groups) && it !in settling }
+            clean = if (doomed.isEmpty() && settling.isEmpty()) clean + 1 else 0
+            if (clean == 2) return
             doomed.forEach { runCatching { kill(it.pid) } }
             Thread.sleep(10)
-        }
+        } while (since() < KILL_MS)
     }
 }
