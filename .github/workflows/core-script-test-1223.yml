@@ -1,0 +1,100 @@
+name: core-script-test-1223
+# Harness hook checks with PowerShell hidden from PATH. Prints only row names, exit codes and times.
+on:
+  push:
+    branches: ['claude/kih906c-1223d']
+    paths: ['.github/workflows/core-script-test-1223.yml']
+permissions:
+  contents: read
+jobs:
+  rows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: 'ae02fd2ff045b5ab11d95e500e5a10a3a6cdfdc4', fetch-depth: 1, token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Rows
+        shell: bash
+        run: |
+          set +e +o pipefail
+          export MSYS=winsymlinks:nativestrict
+          git -C kih fetch -q --depth 1 origin +refs/heads/main:refs/remotes/origin/main || exit 1
+          W="$PWD/w"; mkdir -p "$W"; git -C kih worktree add -q --detach "$W/main" origin/main || exit 1
+          echo "head $(git -C kih rev-parse --short HEAD) main $(git -C "$W/main" rev-parse --short HEAD)"
+          WIN=""; case "$(uname -s)" in MINGW*|MSYS*) WIN=1 ;; esac
+          SH=/bin/bash; [ -n "$WIN" ] && SH="$(command -v bash)"
+          echo "bash used: $("$SH" --version | head -1 | grep -o 'version [0-9.]*')"
+          # a PATH with no PowerShell ($1 = extra names to hide, "node" or empty)
+          hidden() {
+            local out="" d e n i=0 hit IFS_=$IFS names="pwsh powershell pwsh.exe powershell.exe $1"
+            IFS=:; local dirs=($PATH); IFS=$IFS_
+            for d in "${dirs[@]}"; do
+              hit=""; for n in $names; do [ -e "$d/$n" ] && hit=1; done
+              if [ -n "$hit" ]; then
+                [ -n "$WIN" ] && continue
+                i=$((i+1)); local sd="$W/sh${1:-x}$i"; rm -rf "$sd"; mkdir -p "$sd"
+                for e in "$d"/*; do n="${e##*/}"; case " $names " in *" $n "*) continue;; esac; ln -s "$e" "$sd/$n"; done
+                d="$sd"
+              fi
+              out="$out${out:+:}$d"
+            done
+            printf '%s' "$out"
+          }
+          mkdir -p "$W/stock"; [ -n "$WIN" ] || ln -s /bin/bash "$W/stock/bash"
+          P_OK="$W/stock:$(hidden "")"; P_NO="$W/stock:$(hidden "node node.exe")"
+          for p in "$P_OK" "$P_NO"; do echo "visible on this PATH: pwsh=$(PATH="$p" command -v pwsh >/dev/null && echo yes || echo no) powershell=$(PATH="$p" command -v powershell.exe powershell >/dev/null && echo yes || echo no) node=$(PATH="$p" command -v node >/dev/null && echo yes || echo no) git=$(PATH="$p" command -v git >/dev/null && echo yes || echo no)"; done
+          echo "== suites"
+          for f in wk-crash-floor-selftest wk-hook-crash-selftest wk-hook-crash-post-stop-selftest wk-hub-crash-arms-selftest wkharness-run-prefastpath.selftest wk-hook-child-bash-selftest; do
+            t=$SECONDS; (cd kih && PATH="$P_OK" "$SH" "tools/$f.sh") > o.txt 2>&1; rc=$?
+            echo "SUITE $f exit=$rc secs=$((SECONDS-t)) pass=$(grep -a -c -E '^PASS|PASS$' o.txt) fail=$(grep -a -c -E '^FAIL|FAIL$' o.txt) $(grep -a -E '^RESULT' o.txt | tail -1)"
+            grep -a -E '^FAIL|^CASE .*FAIL$' o.txt | cut -c1-170 | head -12
+          done
+          echo "== the floor selftest must exit non-zero when a row fails (copy with the E1 refusal turned into a pass)"
+          git -C kih worktree add -q --detach "$W/mut" HEAD
+          sed -i.bak 's/deny "\[emergency9:E1-skill-delete\]/: "[emergency9:E1-skill-delete]/' "$W/mut/tools/wkharness-lite.sh"
+          echo "lines changed in the copy: $(git -C "$W/mut" diff --numstat tools/wkharness-lite.sh | cut -f1)"
+          (cd "$W/mut" && PATH="$P_OK" "$SH" tools/wk-crash-floor-selftest.sh) > o.txt 2>&1; rc=$?
+          echo "SUITE broken-floor exit=$rc $(grep -a -E '^RESULT' o.txt | tail -1) fail-lines=$(grep -a -c -E 'FAIL$' o.txt)"
+          if [ -n "$WIN" ]; then (cd kih && env -u MSYS PATH="$P_OK" "$SH" tools/wk-crash-floor-selftest.sh) > o.txt 2>&1; echo "SUITE crash-floor-without-MSYS-setting exit=$? $(grep -a -E '^RESULT' o.txt | tail -1)"; fi
+          echo "== one call through the hook runner"
+          for v in head main; do
+            src=kih; [ $v = main ] && src="$W/main"
+            for h in healthy crash; do
+              d="$W/$v-$h"; mkdir -p "$d/.tmp"; cp -R "$src/.claude" "$src/tools" "$src/wkappbot-code" "$d/"; cp "$src"/*.md "$d/" 2>/dev/null
+              git -C "$d" init -q
+              [ $h = crash ] && printf '%s\n' 'throw new Error("crash test copy");' > "$d/tools/wkjs/hub.js"
+              : > "$d/.wk-user-install"
+            done
+          done
+          json() { printf '{"session_id":"qa906","cwd":"%s","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" "$2"; }
+          call() { # dir path command
+            local c="$1"; [ -n "$WIN" ] && c="$(cygpath -m "$1")"
+            json "$c" "$3" | (cd "$1" && PATH="$2" WKHARNESS_KIH_DIR="$c" "$SH" "$c/.claude/hooks/wkharness-run.sh" pre >o 2>e); RC=$?
+          }
+          for v in head main; do
+            for st in "healthy-hub:healthy:$P_OK" "crashing-hub:crash:$P_OK" "no-node:healthy:no"; do
+              n="${st%%:*}"; rest="${st#*:}"; h="${rest%%:*}"; p="$P_OK"; [ "$n" = no-node ] && p="$P_NO"
+              for c in "harmless:ls" "remove-harness-file:rm -f CLAUDE.md" "remove-scratch-file:rm -f scratch-note.txt" "force-push:git push --force origin main" "taskkill:taskkill /F /IM demo.exe" "skill-delete:wkappbot skill delete demo-skill"; do
+                call "$W/$v-$h" "$p" "${c#*:}"
+                said=""; cat "$W/$v-$h/o" "$W/$v-$h/e" 2>/dev/null | grep -a -q 'only the shell floor' && said=" (says only the shell floor checked)"
+                echo "ROW $v $n ${c%%:*}: exit=$RC $([ $RC = 0 ] && echo allowed; [ $RC = 2 ] && echo refused)$said"
+              done
+            done
+          done
+          echo "== time of one harmless Bash call, ms, 15 runs alternated"
+          now() { node -e 'process.stdout.write(String(Date.now()))'; }
+          for st in "healthy-hub:$P_OK" "no-node:no"; do
+            n="${st%%:*}"; p="$P_OK"; [ "$n" = no-node ] && p="$P_NO"; : > t-head; : > t-main
+            for i in $(seq 1 16); do for v in head main; do
+              a=$(now); call "$W/$v-healthy" "$p" ls; b=$(now); [ $i -gt 1 ] && echo "$((b-a)) $RC" >> t-$v
+            done; done
+            for v in head main; do echo "TIME $n $v: median $(cut -d' ' -f1 t-$v | sort -n | sed -n 8p) min $(cut -d' ' -f1 t-$v | sort -n | head -1) max $(cut -d' ' -f1 t-$v | sort -n | tail -1) exit codes $(cut -d' ' -f2 t-$v | sort -u | tr '\n' ' ')"; done
+          done
+          a=$(now); b=$(now); echo "TIME clock overhead in each number: $((b-a))"
+          exit 0
