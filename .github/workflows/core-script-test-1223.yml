@@ -2,7 +2,7 @@ name: core-script-test-1223
 # Runs one Windows test script of the private core at given commits; prints only its case lines.
 on:
   push:
-    branches: ['claude/core-test-1224-final']
+    branches: ['claude/core-test-1224-next']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -13,11 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'eye-no-kill', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094', stage: true }
-          - { test: 'no-console-kill', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094', stage: true }
-          - { test: 'eye-swap', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094' }
-          - { test: 'wksh-kill', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094' }
-          - { test: 'wksh-win', sha: '5cf4875c0177a06b016efeef5cd3e6cb36cfe094' }
+          - { test: 'eye-no-kill', sha: '7466f0551f4a632380abca2a61f6195cda635db6', stage: true }
+          - { test: 'no-console-kill', sha: '7466f0551f4a632380abca2a61f6195cda635db6', stage: true }
+          - { test: 'eye-swap', sha: '7466f0551f4a632380abca2a61f6195cda635db6' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -72,75 +70,6 @@ jobs:
           Write-Host "TEST $env:T exit $rc"
           exit $rc
 
-  no-window:
-    name: wksh-no-window (red on main, green on head)
-    runs-on: windows-latest
-    timeout-minutes: 45
-    steps:
-      - name: Check out the private core (head and main)
-        shell: bash
-        env:
-          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
-        run: |
-          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
-          echo "::add-mask::$b64"
-          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
-          for pair in "head:5cf4875c0177a06b016efeef5cd3e6cb36cfe094" "main:9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca"; do
-            d=${pair%%:*}; sha=${pair#*:}
-            git init -q "$d" && git -C "$d" remote add origin https://github.com/kiexpert/WKAppBot.git
-            git -C "$d" fetch -q --depth 1 origin "$sha" || { echo "CLONE $d: fetch failed"; exit 1; }
-            git -C "$d" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
-            echo "CLONE $d: $(git -C "$d" rev-parse HEAD)"
-          done
-      - uses: actions/setup-dotnet@v4
-        with: { dotnet-version: '8.0.x' }
-      - name: Build the stages
-        shell: pwsh
-        run: |
-          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
-            & dotnet publish $project -c Release -r win-x64 @more -o $out -v q -nologo *> build.log
-            if ($LASTEXITCODE) {
-              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
-              Write-Host "BUILD $label failed"; exit 1
-            }
-            Write-Host "BUILD $label ok"
-          }
-          foreach ($n in 'head', 'main') {
-            Publish "$n wksh" "$n/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj" "$n-wksh" @('--self-contained', 'true', '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:PublishReadyToRun=true')
-            Publish "$n core" "$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "$n-core" @('-p:SkipLauncherPublish=true', '-p:SkipDeployCore=true')
-            Publish "$n launcher" "$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "$n-core" @('-p:SkipDeployLauncher=true')
-          }
-      - name: Test
-        shell: pwsh
-        run: |
-          & pwsh -NoProfile -File head/csharp/tests/wksh-no-window/run.ps1 -Stage head-wksh -MainStage main-wksh -CoreStage head-core -MainCoreStage main-core *> t.log
-          $rc = $LASTEXITCODE
-          $lines = @(Get-Content t.log -Encoding utf8)
-          $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|-- )' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
-          Write-Host "TEST wksh-no-window exit $rc"
-          exit $rc
-      - name: git through the launcher, started with no console, still prints
-        if: always()
-        shell: pwsh
-        run: |
-          $src = Get-Content head/csharp/tests/wksh-no-window/run.ps1 -Raw
-          $type = [regex]::Match($src, "(?s)Add-Type @'\r?\n(using System.*?public sealed class NwRun.*?)\r?\n'@").Groups[1].Value
-          if (-not $type) { Write-Host 'FAIL helper not found in run.ps1'; exit 1 }
-          Add-Type $type
-          $bad = 0
-          foreach ($n in 'head', 'main') {
-            $exe = (Resolve-Path "$n-core/wkappbot.exe").Path; $repo = (Resolve-Path head).Path
-            foreach ($c in @(@('git --version', '^git version '), @('git log -1 --format=%H', '^[0-9a-f]{40}'))) {
-              $r = [NwRun]::new("`"$exe`" $($c[0])", $repo, [uint32]0x8, $false)
-              try { $r.CloseInput(); $done = $r.Wait(20000); Start-Sleep -Milliseconds 500; $out = $r.Out; $w = $r.VisibleWindows() } finally { $r.Dispose() }
-              $ok = $done -and ($out -match "(?m)$($c[1])")
-              if ($ok) { Write-Host "ok   $n launcher, no console: $($c[0]) prints ($($out.Length) chars)" }
-              else { Write-Host "FAIL $n launcher, no console: $($c[0])  ended=$done chars=$($out.Length) err=$($r.Err.Length)"; $bad = 1 }
-            }
-          }
-          exit $bad
-
-
   exec-adopt:
     name: exec-adopt (green on head, red on main)
     runs-on: windows-latest
@@ -154,7 +83,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
           echo "::add-mask::$b64"
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
-          for pair in "head 5cf4875c0177a06b016efeef5cd3e6cb36cfe094" "main 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca"; do
+          for pair in "head 7466f0551f4a632380abca2a61f6195cda635db6" "main 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca"; do
             set -- $pair
             git init -q "$1" && git -C "$1" remote add origin https://github.com/kiexpert/WKAppBot.git
             git -C "$1" fetch -q --depth 1 origin "$2" || { echo "CLONE $1: fetch failed"; exit 1; }
@@ -175,3 +104,52 @@ jobs:
           Write-Host '-- red half: the same rows on main, expected to FAIL'; Rows main.log
           Write-Host "TEST exec-adopt head exit $h, main exit $m (want 0 and not 0)"
           if ($h -ne 0 -or $m -eq 0) { exit 1 }
+
+  retire-old-eye:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history; old, red and new)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo || { echo "CLONE failed"; exit 1; }
+          for pair in "src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475" "src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca" "src-new 7466f0551f4a632380abca2a61f6195cda635db6"; do
+            set -- $pair
+            git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"
+            git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }
+            echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"
+          done
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the three stages
+        shell: pwsh
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in 'old', 'red', 'new') {
+            Publish "$n core" "src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "stage-$n" @('-p:PublishSingleFile=true', '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')
+            Publish "$n launcher" "src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "launcher-$n" @('-p:SkipDeployLauncher=true')
+            Copy-Item "launcher-$n/wkappbot.exe" "stage-$n" -Force
+            Write-Host "-- stage $n core version $(((Get-Item "stage-$n/wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0])"
+          }
+      - name: Test
+        shell: pwsh
+        run: |
+          & pwsh -NoProfile -File src-new/csharp/tests/retire-old-eye/run.ps1 -OldStage (Resolve-Path stage-old).Path -RedStage (Resolve-Path stage-red).Path -Stage (Resolve-Path stage-new).Path -DisposableRunner *> t.log
+          $rc = $LASTEXITCODE
+          $lines = @(Get-Content t.log -Encoding utf8)
+          $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|--)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Substring(0, [Math]::Min(300, ($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Length)) }
+          $lines | Select-String -Pattern '(\w+\.ps1):(\d+)' | ForEach-Object { "-- thrown at $($_.Matches[0].Value)" } | Select-Object -Unique -First 5 | ForEach-Object { Write-Host $_ }
+          Write-Host "TEST retire-old-eye exit $rc"
+          exit $rc
