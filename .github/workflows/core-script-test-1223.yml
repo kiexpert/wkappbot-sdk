@@ -13,14 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-kill-road', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
-          - { test: 'wksh-proc', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
-          - { test: 'kill-protect', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
-          - { test: 'taskkill-refused', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
-          - { test: 'answer-first/kill', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
-          - { test: 'wksh-win', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
-          - { test: 'pipe-rules', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
-          - { test: 'eye-pipe-slow', sha: '440f283d2b6541607ca5109bdbcfc898e77f6204' }
+          - { test: 'wksh-git', sha: 'f06059ae67ee9c9ad57d72529c611558dae66191' }
+          - { test: 'git-builtin', sha: 'f06059ae67ee9c9ad57d72529c611558dae66191' }
+          - { test: 'wksh-win', sha: 'f06059ae67ee9c9ad57d72529c611558dae66191' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
