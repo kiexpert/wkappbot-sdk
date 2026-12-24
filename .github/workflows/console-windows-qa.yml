@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [main, f0c3d09cc0590d9666b32a73866cbece21c70dbb]
+        ref: [main]
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -66,6 +66,9 @@ jobs:
             public static void Stop() { run = false; }
           }
           '@
+          auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:enable | Out-Null
+          reg add HKLM\Software\Microsoft\Windows\CurrentVersion\Policies\System\Audit /v ProcessCreationIncludeCmdLine_Enabled /t REG_DWORD /d 1 /f | Out-Null
+          wevtutil sl Security /ms:209715200
           [Watch]::Start()
           node launch.mjs
           for ($i = 0; $i -lt 600 -and -not (Test-Path done.txt); $i++) { Start-Sleep -Milliseconds 500 }
@@ -80,5 +83,18 @@ jobs:
             if ($name -like 'control*') { Write-Host "$(if ($n -gt 0) { 'ok  ' } else { 'FAIL' }) $name : console windows seen $n (the watcher must see this one)" }
             else { Write-Host "$(if ($n -eq 0) { 'ok  ' } else { 'FAIL' }) $name : console windows $n ; $($f[2])" }
             if ($n -gt 0 -and $name -notlike 'control*') { [Watch]::Seen.GetEnumerator() | Where-Object { $_.Value -ge $starts[$name] -and $_.Value -le $t } | ForEach-Object { "-- window of: $([Watch]::Who[$_.Key])" -replace '[A-Za-z]:\\[^\s]*\\', '' } | Sort-Object -Unique | Select-Object -First 4 | Write-Host }
+          }
+          # who started what in the arms that still open windows: the process tree from the audit log
+          $all = @(Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688 } -ErrorAction SilentlyContinue | ForEach-Object {
+            $x = [xml]$_.ToXml(); $d = @{}; foreach ($n in $x.Event.EventData.Data) { $d[$n.Name] = $n.'#text' }
+            [pscustomobject]@{ T = [DateTimeOffset]::new($_.TimeCreated.ToUniversalTime(), [TimeSpan]::Zero).ToUnixTimeMilliseconds(); Id = [Convert]::ToInt64($d.NewProcessId, 16); Parent = [Convert]::ToInt64($d.ProcessId, 16); Name = Split-Path $d.NewProcessName -Leaf; Cmd = $d.CommandLine } })
+          function Tidy([string]$c) { $t = $c -replace '(?i)-e(ncodedcommand|nc)?\s+[A-Za-z0-9+/=]{40,}', '-EncodedCommand ...' -replace '([A-Za-z]:|/[a-z])?([\\/][^\\/\s"'']+)+[\\/]', ''; $t.Substring(0, [Math]::Min(130, $t.Length)) }
+          $byId = @{}; foreach ($p in ($all | Sort-Object T)) { $byId[$p.Id] = $p }
+          foreach ($arm in 'hook pre', 'hook post') {
+            $from = $starts[$arm]; $to = [long](($marks | Where-Object { $_ -match "end $arm`t" }) -split "`t")[0]
+            $in = @($all | Where-Object { $_.T -ge $from - 50 -and $_.T -le $to } | Sort-Object T)
+            Write-Host "-- $arm : $($in.Count) processes started (name pid <- parent : command)"
+            foreach ($p in $in) { $depth = 0; $q = $p; while ($byId.ContainsKey($q.Parent) -and $depth -lt 12) { $q = $byId[$q.Parent]; $depth++ }
+              Write-Host "-- proc $('  ' * $depth)$($p.Name) $($p.Id) <- $($p.Parent)$(if ($byId.ContainsKey($p.Parent)) { ' ' + $byId[$p.Parent].Name }) : $(Tidy $p.Cmd)" }
           }
           exit 0
