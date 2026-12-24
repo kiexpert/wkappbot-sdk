@@ -9,9 +9,11 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Base64
 import android.view.View
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -42,6 +44,14 @@ object BrowserController {
     internal val extraTabs: List<ExtraTab> get() = _extraTabs
     private var tabClock = 0L
     private var visibleExtra: Int? = null
+    private val gone = mutableSetOf<Int>() // slots whose page process died and were not opened again. Main thread only.
+    private val pending = mutableMapOf<WebView, MutableSet<CountDownLatch>>() // evals still waiting on a page. Main thread only.
+    private val _sdkGeneration = mutableIntStateOf(0)
+    /** Changes when slot 1's WebView was thrown away, so a screen showing it mounts the new one. */
+    internal val sdkGeneration: Int get() = _sdkGeneration.intValue
+    /** Set by the full-screen browser while it shows slot 1. Main thread only. */
+    internal var onSdkPageGone: (() -> Unit)? = null
+    private const val PAGE_DIED = "the page process died; open the page again"
     val humanReason: String? get() = ownership.ownerReason
 
     private const val SDK_HOME = "https://kiexpert.github.io/wkappbot-sdk/"
@@ -68,6 +78,7 @@ object BrowserController {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         w.webViewClient = object : WebViewClient() {
+            override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
             override fun onPageFinished(v: WebView, url: String) {
                 CookieManager.getInstance().flush()
                 loadLatch?.countDown()
@@ -82,6 +93,34 @@ object BrowserController {
         return w
     }
 
+    /**
+     * The renderer of [v] died (crash, or the system took its memory back). Unhandled, Android ends the whole app, so the
+     * dead view is thrown away, whoever was waiting on it is told, and the next open makes a new one.
+     */
+    private fun pageGone(v: WebView): Boolean {
+        val tabId = extra.values.firstOrNull { it.view === v }?.tab?.id
+        pending.remove(v)?.forEach { it.countDown() }
+        if (tabId != null) {
+            gone.add(tabId)
+            closeExtraTab(tabId)
+            return true
+        }
+        if (web !== v) return true // already thrown away
+        gone.add(1)
+        web = null
+        hasRequestedNavigation = false
+        loadError = PAGE_DIED
+        loadLatch?.countDown()
+        ownership.resumeAgent()
+        _sdkGeneration.intValue++
+        updateDebugging()
+        onSdkPageGone?.invoke()
+        (v.parent as? android.view.ViewGroup)?.removeView(v)
+        v.setOnTouchListener(null)
+        v.destroy()
+        return true
+    }
+
     /** The activity takes the live WebView out of / back into the controller. */
     internal fun webView(ctx: Context): WebView = onMain { view(ctx) }
     internal fun sdkTabView(ctx: Context): WebView = onMain {
@@ -94,6 +133,7 @@ object BrowserController {
         if (!hasRequestedNavigation) {
             view(ctx).loadUrl(SDK_HOME)
             hasRequestedNavigation = true
+            gone.remove(1)
         }
     }
 
@@ -109,6 +149,7 @@ object BrowserController {
 
     /** The page and input owner behind a slot: 1 = the SDK tab, 2..9 = the numbered tabs of `cdp open --tab N`. Main thread only. */
     private fun target(ctx: Context, slot: Int, dataOnly: Boolean): Pair<WebView, BrowserOwnership> {
+        check(slot !in gone) { PAGE_DIED }
         val (v, o) = if (slot == 1) view(ctx) to ownership
             else extra[slot]?.let { it.view to it.owner } ?: error("no browser tab in slot $slot")
         check(o.ownerReason == null) { "사용자가 브라우저를 조작 중이에요." }
@@ -119,15 +160,21 @@ object BrowserController {
 
     private fun evalRaw(ctx: Context, js: String, timeoutMs: Long = 15_000, slot: Int = 1, dataOnly: Boolean = false): String {
         val res = AtomicReference<String>(); val done = CountDownLatch(1)
+        var page: WebView? = null
         onMain {
             val (v, o) = target(ctx, slot, dataOnly)
             val epoch = o.epoch
+            page = v
+            pending.getOrPut(v) { mutableSetOf() }.add(done)
             v.evaluateJavascript(js) { value ->
                 if (o.accepts(epoch)) res.set(value)
                 done.countDown()
             }
         }
-        if (!done.await(timeoutMs, TimeUnit.MILLISECONDS)) throw IllegalStateException("eval timed out")
+        val answered = done.await(timeoutMs, TimeUnit.MILLISECONDS)
+        onMain { pending[page]?.remove(done) }
+        if (!answered) throw IllegalStateException("eval timed out")
+        if (res.get() == null) check(!onMain { slot in gone }) { PAGE_DIED }
         return res.get() ?: throw IllegalStateException("브라우저 조작이 중단됐어요.")
     }
 
@@ -143,6 +190,7 @@ object BrowserController {
                 BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
             }) ?: error("덮어쓸 수 있는 브라우저 탭이 없어요.")
             val tab = ExtraTab(id, if (CdpAdapter.isDataPage(route.url)) "data page" else java.net.URI(route.url).host.take(45))
+            gone.remove(id)
             val current = extra[id]
             if (current != null) {
                 current.view.loadUrl(route.url)
@@ -158,7 +206,9 @@ object BrowserController {
             page.settings.domStorageEnabled = true
             page.settings.allowFileAccess = false
             page.settings.allowContentAccess = false
-            page.webViewClient = WebViewClient() // Keep valid web navigation in this detached tab.
+            page.webViewClient = object : WebViewClient() { // Keeps valid web navigation in this detached tab.
+                override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
+            }
             try {
                 page.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
@@ -216,6 +266,7 @@ object BrowserController {
         val latch = CountDownLatch(1)
         onMain {
             requireAgentControl()
+            gone.remove(1)
             loadError = null
             loadLatch = latch
             view(ctx).loadUrl(url)
