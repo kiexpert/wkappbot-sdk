@@ -19,7 +19,16 @@ jobs:
           npm i -g wkappbot-code *> i0.log; Write-Host "ROW npm rc $LASTEXITCODE"
           wkappbot-code install *> i1.log; Write-Host "ROW install rc $LASTEXITCODE"
           Remove-Item env:WK_CORE_NEWEST_OFF
-          Write-Host "ROW before: $((wkappbot --version 2>$null | Select-Object -First 1))"
+          $ErrorActionPreference = 'Continue'
+          $seen = [bool](Get-Command wkappbot -ErrorAction SilentlyContinue)
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User') + ';' + (npm prefix -g)
+          $c = Get-Command wkappbot -ErrorAction SilentlyContinue
+          Write-Host "ROW wkappbot found: same shell $seen, new console $([bool]$c)"
+          if (-not $c) {
+            $e = Get-ChildItem $env:USERPROFILE -Recurse -Filter wkappbot.exe -Force -ErrorAction SilentlyContinue | Select-Object -First 1
+            Write-Host "ROW exe at $("$($e.FullName)".Replace($env:USERPROFILE,'HOME'))"; $env:Path += ';' + $e.DirectoryName
+          }
+          Write-Host "ROW before:$((wkappbot --version 2>$null | Select-Object -First 1))"
           wkappbot eye stop *> s.log; Write-Host "ROW eye stop rc $LASTEXITCODE"
           wkappbot-code update *> u0.log; Write-Host "ROW update rc $LASTEXITCODE : $((Select-String -Path u0.log -Pattern 'update:' | Select-Object -Last 1).Line)"
           Write-Host "ROW after update: $((wkappbot --version 2>$null | Select-Object -First 1))"
