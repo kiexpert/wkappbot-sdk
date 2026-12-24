@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'dead-card', sha: '25eeb1b947f87df3186b51120eb8e4a36d1e1d1b' }
+          - { test: 'answer-first/kill', sha: 'db833213cf4c5024fd3b2bc77800ab88bafce78f' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -30,7 +30,7 @@ jobs:
           git remote add origin https://github.com/kiexpert/WKAppBot.git
           git fetch -q --depth 1 origin "$CLONE_REF" || { echo "CLONE head: fetch failed"; exit 1; }
           git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
-          git fetch -q --depth 1 origin +refs/heads/main:refs/remotes/origin/main 8fc3a7a65e1a85efe5e1d517b9f1f6e34bd1a86c || echo "CLONE base refs missing"
+          git fetch -q --depth 1 origin +refs/heads/main:refs/remotes/origin/main 8fc3a7a65e1a85efe5e1d517b9f1f6e34bd1a86c fbc20a46b2f5ee2be9a9e1d0a6dc595417c6ef42 || echo "CLONE base refs missing"
           echo "CLONE head: $(git rev-parse --short=12 HEAD)"
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '8.0.x' }
