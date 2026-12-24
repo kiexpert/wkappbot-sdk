@@ -6,6 +6,7 @@
 # Usage: publish-to-kih.sh DIST   (DIST holds the raw wkappbot-<rid> files, wkappbot.exe, wkappbot-core.exe)
 set -euo pipefail
 dist="$(cd "${1:?usage: publish-to-kih.sh DIST}" && pwd)"
+guard="$(cd "$(dirname "$0")" && pwd)/version-guard.sh"
 cd kih
 acq=tools/wk-bin-acquire.sh
 [ -f "$acq" ] || { echo "::error::kih $acq missing"; exit 1; }
@@ -23,16 +24,23 @@ manifest_sha() {  # manifest_sha REL -> sha256 column of the bin/MANIFEST.md row
 vnum() { grep -m1 -oE 'v[0-9]+\.[0-9]+\.[0-9]+' | tr -d v; }
 chmod +x "$dist/wkappbot-linux-x64" 2>/dev/null || true
 newv="$("$dist/wkappbot-linux-x64" --version 2>&1 | tr -d '\r' | vnum || true)"
-kihv=""
-for k in bin/linux-x64/*; do
-  [ -f "$k" ] || continue; chmod +x "$k" 2>/dev/null || true
-  v="$("$k" --version 2>&1 | tr -d '\r' | vnum || true)"; [ -n "$v" ] || continue
-  if [ -z "$kihv" ] || [ "$(printf '%s\n%s\n' "$kihv" "$v" | sort -V | tail -1)" = "$v" ]; then kihv="$v"; fi
-done
-if [ -n "$newv" ] && [ -n "$kihv" ] && [ "$newv" != "$kihv" ] && [ "$(printf '%s\n%s\n' "$kihv" "$newv" | sort -V | tail -1)" = "$kihv" ]; then
+held_version() {  # highest version any kih bin/linux-x64 binary prints -> $kihv
+  local k v; kihv=""
+  for k in bin/linux-x64/*; do
+    [ -f "$k" ] || continue; chmod +x "$k" 2>/dev/null || true
+    v="$("$k" --version 2>&1 | tr -d '\r' | vnum || true)"; [ -n "$v" ] || continue
+    if [ -z "$kihv" ] || [ "$(bash "$guard" "$v" "$kihv")" = go ]; then kihv="$v"; fi
+  done
+}
+no_downgrade() {  # ends the script with a notice (rc 0) when kih holds a newer core than this build
+  local say
+  held_version
+  say="$(bash "$guard" "$newv" "$kihv")"   # no version from this build = red
+  [ "$say" = go ] && return 0
   echo "::notice::this build is core $newv, kih bin/ already holds core $kihv: not publishing (no downgrade)"
   exit 0
-fi
+}
+no_downgrade
 echo "publish guard: build core ${newv:-unknown}, kih bin/ core ${kihv:-none}"
 
 published=0
@@ -97,6 +105,8 @@ for i in 1 2 3 4 5; do
   fi
   echo "push rejected (attempt $i) -- rebasing on kih main"
   git fetch --quiet origin main
+  # someone else pushed: ask again, against what kih main holds NOW (not against our own rebased files)
+  mine="$(git rev-parse HEAD)"; git checkout --quiet --detach origin/main; no_downgrade; git checkout --quiet -B publish "$mine"
   git rebase origin/main || { git rebase --abort; echo "::error::rebase conflict on kih main"; exit 1; }
   sleep $((i * 3))
 done
