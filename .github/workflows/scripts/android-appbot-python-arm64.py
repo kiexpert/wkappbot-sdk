@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The APK's arm64 python3, really run (qemu-user, bionic from android-appbot-arm64-sysroot.sh), laid out as an installed
+"""The APK's arm64 python3, really run (on an arm64 machine, bionic from android-appbot-arm64-sysroot.sh), laid out as an installed
 app: phones are arm64 only and the emulator rows are x86_64. No app answers here, so no program can be started at all.
 
 usage: android-appbot-python-arm64.py unpack APK     puts the files where the phone would (needs sudo)
