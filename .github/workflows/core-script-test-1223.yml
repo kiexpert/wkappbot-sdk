@@ -3,7 +3,7 @@ name: core-script-test-1223
 # PREPARED, NOT STARTED: it runs only from the branch in the trigger below, which gets a commit when the run is wanted.
 on:
   push:
-    branches: ['claude/core-test-1224-incident2-go']
+    branches: ['claude/core-test-1224-incident3-go']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -16,14 +16,10 @@ jobs:
       matrix:
         include:
           - { test: 'eye-leftovers',    main: 'prev' }
-          - { test: 'screensaver-verb', main: 'prev' }
-          - { test: 'eye-no-kill',      main: 'old' }
-          - { test: 'no-console-kill',  main: 'old' }
-          - { test: 'eye-no-kill',      main: 'none' }   # head's test on the e00ceb17 build, no red half
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      SHA_HEAD: '15b09d6632f49a46894ac3c50a90c6e99c826b22'
+      SHA_HEAD: 'b0b1ac40ff7bab18c4faebaeef1e9d182f1dc7ef'
       SHA_EXTRA: 'e00ceb1795fa993366a7d8b4f8e34119df6ca968'
       SHA_OLD: '5a56bec6191e1c476ac96402089fd3957445d753'
       SHA_PREV: '0a3fa224e60cb0b5adb275063179314d0fbbd3df'
