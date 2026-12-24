@@ -1,0 +1,36 @@
+name: eye-long-baseline
+# Public releases only. An older Eye runs, then released wkappbot-code 1.1.24 is installed over it:
+# which Eye process serves afterwards, and on which core. Prints versions, pids and status lines, no paths.
+on:
+  push:
+    branches: ['claude/eye-longbase-qa-1224']
+    paths:
+      - '.github/workflows/eye-long-baseline.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: 30 s command with no swap
+    steps:
+      - name: The same 30 s command, no swap
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; $exe = Join-Path $dir 'wkappbot.exe'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          foreach ($v in '7.14.126', '7.14.107') {
+            Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'wkappbot*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Start-Sleep -Seconds 5
+            Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$v-sdk/wkappbot.exe" -OutFile $exe
+            Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$v-sdk/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+            $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+            for ($i = 0; $i -lt 6; $i++) { $null = & $exe --only-eye version 2>&1; Start-Sleep -Seconds 4 }
+            foreach ($n in 1, 2) {
+              $long = Start-Process $exe -ArgumentList '--only-eye exec cmd /c "ping -n 31 127.0.0.1 >nul & echo long-done"' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\long.out" -RedirectStandardError "$PWD\long.err"
+              $null = $long.Handle
+              $fin = $long.WaitForExit(90000)
+              Write-Host "-- released $v, run ${n}: ended=$fin exit=$(if ($fin) { $long.ExitCode }) finished-line=$([bool]((Get-Content long.out -Raw) -match 'long-done'))"
+            }
+          }
+          exit 0
