@@ -1289,10 +1289,24 @@ focus_add_field() {
   return 1
 }
 FOUND_ADD_FIELD=""
-for i in $(seq 1 7); do
-  if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; break; fi
-  adb shell input swipe 540 1650 540 500 300
-  sleep 1
+# The list keeps whatever position an earlier step left it at ("open" only says the pinned toggle shows), and a swipe can
+# fling past a row: search downward from here, then once more from the top. Each miss prints the rows on screen.
+for from in here top; do
+  [ "$from" = here ] || { echo "add field not below the start; searching again from the top"; scroll_home_top; }
+  for i in $(seq 1 12); do
+    if tap_by_resid "settings_add_token_field"; then FOUND_ADD_FIELD=1; echo "add field found: from $from, look $i"; break 2; fi
+    python3 - "$from $i" <<'PY_ROWS'
+import re, sys, xml.etree.ElementTree as ET
+try:
+    ids = [(n.get("resource-id"), re.findall(r"\d+", n.get("bounds") or "")) for n in ET.parse("ui.xml").iter("node")]
+    print("add field look %s: %s" % (sys.argv[1], " ".join("%s@%s-%s" % (i, b[1], b[3]) for i, b in ids
+          if i and len(b) == 4 and re.match(r"(settings_|home_|core_|device_|runtime)", i))))
+except Exception as e:
+    print("add field look %s: no dump (%s)" % (sys.argv[1], e))
+PY_ROWS
+    adb shell input swipe 540 1650 540 500 300
+    sleep 1
+  done
 done
 [ -n "$FOUND_ADD_FIELD" ] || { echo "FAIL: settings_add_token_field not found after scrolling"; exit 1; }
 focus_add_field || echo "warn: the add field never reported focus; typing anyway (the read-back below decides)"
