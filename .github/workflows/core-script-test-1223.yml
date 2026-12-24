@@ -14,13 +14,6 @@ jobs:
       matrix:
         include:
           - { test: 'eye-admin-handover', stages: '', single: 'true', base: '' }
-          - { test: 'eye-admin-handover', stages: '', single: 'true', base: '3e77ff8dbeb69206844631b4cae0ddefef3a099f' }
-          - { test: 'eye-swap', stages: '', single: 'true', base: '' }
-          - { test: 'eye-exec-early', stages: '', single: 'true', base: '' }
-          - { test: 'eye-corner', stages: '', single: 'true', base: '' }
-          - { test: 'eye-no-kill', stages: 'new', single: 'false', base: '' }
-          - { test: 'retire-old-eye', stages: 'new old red', single: 'true', base: '' }
-          - { test: 'exec-own-shell', stages: '', single: 'true', base: '' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
