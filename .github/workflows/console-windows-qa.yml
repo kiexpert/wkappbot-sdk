@@ -1,0 +1,36 @@
+name: console-windows-qa
+# The harness copy step in a loop on macOS: how often does it fail, and does a broken archive still fail? Counts only.
+on:
+  push:
+    branches: ['claude/tar-loop-1223d']
+    paths: ['.github/workflows/console-windows-qa.yml']
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [e147080a2d5a2921d7fa8212a792104b5c4bba47, main]
+    name: copy loop ${{ matrix.ref }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with: { repository: '${{ github.repository_owner }}/wkappbot-kih', ref: '${{ matrix.ref }}', token: '${{ secrets.WKAPPBOT_CORE_PAT }}', path: kih }
+      - name: Loop
+        shell: bash
+        run: |
+          set +e
+          m="$PWD/kih/tools/wk-harness-min-manifest.txt"; fails=0; runs=0; start=$SECONDS
+          while [ $runs -lt 200 ] && [ $((SECONDS - start)) -lt 1500 ]; do
+            d=$(mktemp -d); GIT_CONFIG_GLOBAL=/dev/null bash kih/tools/wk-harness-min-copy.sh "$PWD/kih" "$d" "$m" > log 2>&1; rc=$?
+            runs=$((runs+1)); if [ $rc != 0 ]; then fails=$((fails+1)); grep -E 'tar|Write error' log | sed -E 's#/[^ :]+#PATH#g' | head -2 | cut -c1-120; fi
+            rm -rf "$d"
+          done
+          echo "RESULT copy loop: $fails failed of $runs runs"
+          # a truly broken archive: the writing tar's output is cut short
+          mkdir shim; real=$(command -v tar)
+          printf '#!/bin/sh\ncase "$1" in -chf) "%s" "$@" | head -c 700000; exit 0;; esac\nexec "%s" "$@"\n' "$real" "$real" > shim/tar; chmod +x shim/tar
+          bad=0; for i in 1 2 3 4 5; do d=$(mktemp -d); PATH="$PWD/shim:$PATH" GIT_CONFIG_GLOBAL=/dev/null bash kih/tools/wk-harness-min-copy.sh "$PWD/kih" "$d" "$m" > log 2>&1; [ $? != 0 ] && bad=$((bad+1)); rm -rf "$d"; done
+          echo "RESULT broken archive: refused $bad of 5"
