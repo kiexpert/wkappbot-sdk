@@ -13,7 +13,7 @@ on:
       kih_ref: { description: "branch, tag or full commit of the target repo", type: string, default: main }
 
 env:
-  KIH_REF: ${{ inputs.kih_ref || '0c993a1c99330768ea03ae3e36f12a37e26137d5' }}   # <- the ref under test (the 1.2.0 line: claude/release-1.2.0-1223f)
+  KIH_REF: ${{ inputs.kih_ref || '9387cd7989fbcee7b96c5cd5239ad67dd339eace' }}   # <- the ref under test (the 1.2.0 line: claude/release-1.2.0-1223f)
   OLD_VER: '1.1.24'                          # the published version the upgrade rows start from
 
 permissions:
