@@ -79,9 +79,15 @@ private class HostBackend(private val sessionsRoot: File, private val briefs: Fi
 }
 
 private class Host(mainToken: String, sessionsRoot: File, briefs: File) {
-    val registry = ClientRegistry(MemStore()).also { it.addWithToken(mainToken, "기본") }
-    val sessions = McpSessionIds()
     private lateinit var notifyCore: AiNotificationCore
+    // Match the Android ClientSessions adapter: revoke removes all mailbox seats and
+    // pending notes, rotate clears receive leases, and authenticated activity observes
+    // the existing pairing. Callbacks run on requests after notifyCore is initialized.
+    val registry = ClientRegistry(MemStore(),
+        onSeen = { notifyCore.observe(it) },
+        onRevoke = { notifyCore.mailbox.revoke(it) },
+        onRotate = { notifyCore.mailbox.disconnect(it) }).also { it.addWithToken(mainToken, "기본") }
+    val sessions = McpSessionIds()
     private val backend = HostBackend(sessionsRoot, briefs) { notifyCore }
     private val dispatcher: McpDispatcher
 
