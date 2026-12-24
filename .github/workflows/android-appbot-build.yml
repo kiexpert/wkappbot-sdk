@@ -1119,6 +1119,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          # the default is too little for the API 36 images: Android was killing system apps right after boot
+          ram-size: 4096M
           script: python3 android-appbot/scripts/runtimes-ci.py apk
 
   ui-screenshots:

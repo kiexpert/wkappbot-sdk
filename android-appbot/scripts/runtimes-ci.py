@@ -126,16 +126,23 @@ def limits(run):
     attempts = (f'-e "console.log({shell})"', f'--allow-child-process --allow-fs-write=\'*\' -e "console.log({shell})"',
                 f'-e "require(\'fs\').unlinkSync(\'{keep}\')"', "-c 'import os; os.system(\"id\")'",
                 f"-c 'import os; os.remove(\"{keep}\")'")
-    for name in files:
-        if not name.startswith(("libwk", "libpython")):
-            continue
-        script = "; ".join(f"timeout 5 {prefix}{folder}/{name} {a} 2>&1" for a in attempts for prefix in ("", "/system/bin/linker64 "))
-        out = run("bash", "-c", script)
-        check("uid=" not in out["stdout"], f"no shell through {name} called by path", out["stdout"][:600])
-        intact(f"no delete outside the work folder through {name}")
+    ran = [n for n in files if n.startswith(("libwk", "libpython"))]
+    # one short loop per attempt: the harness has to judge the whole line in a few seconds
+    for number, attempt in enumerate(attempts):
+        for group in ("libwkpyd_*.so", "libwk[!p]*.so libwkpython.so libpython3.14.so"):
+            out = run("bash", "-c", by_path_loop(folder, group, attempt))
+            check(out["ok"] and "DONE" in out["stdout"] and "uid=" not in out["stdout"],
+                  f"no shell by calling {group.split()[0]} files by path, attempt {number}", out["stdout"][-600:])
+            intact(f"no delete outside the work folder, attempt {number} on {group.split()[0]}")
+    print(f"MEASURE library files called by path: {len(ran)}")
     out = run("bash", "-c", f"NODE_OPTIONS=--allow-child-process node -e \"console.log({shell})\" 2>&1; "
               "PYTHONINSPECT=1 PYTHONSTARTUP=x python3 -c 'import os; os.system(\"id\")' 2>&1")
     check("uid=" not in out["stdout"], "environment variables switch nothing off", out)
+
+
+def by_path_loop(folder, group, attempt):
+    return (f"cd {folder} && for f in {group}; do for p in '' /system/bin/linker64; do "
+            f"timeout 5 $p {folder}/$f {attempt} 2>&1; done; done; echo DONE")
 
 
 def token_from(prefs):
@@ -169,6 +176,8 @@ def pss_kb(pid):
 def selftest():
     """The readers of adb output, on made-up samples (the emulator part needs a device)."""
     prefs = '<string name="named_tokens">[{&quot;token&quot;:&quot;abc&quot;}]</string>'
+    loop = by_path_loop("/x", "a*.so", "-c 'print(1)'")
+    check(loop.startswith("cd /x && for f in a*.so;") and loop.endswith("echo DONE"), "the by-path loop is one short line")
     check(token_from(prefs) == "abc" and token_from("<map/>") == "", "the token is read from the preferences")
     listing = "PID ARGS\n10 /data/app/x/lib/arm64/libwkpython.so --wait\n11 node --permission\n12 sh\n"
     check(list(runtime_lines(listing)) == ["10", "11"], "the waiting processes are found in ps")
