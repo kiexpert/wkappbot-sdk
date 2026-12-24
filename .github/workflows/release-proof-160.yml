@@ -1,0 +1,30 @@
+name: release-proof-160
+# Public release only: what releases/latest is, the asset hashes against SHA256SUMS, and the version the Windows file prints.
+on:
+  push:
+    branches: ['claude/release-proof-1224']
+    paths:
+      - '.github/workflows/release-proof-160.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Download from releases/latest and check
+        shell: bash
+        run: |
+          set -u
+          tag=$(curl -sI https://github.com/kiexpert/wkappbot-sdk/releases/latest | tr -d '\r' | sed -n 's#^location:.*/tag/##Ip')
+          echo "-- releases/latest = $tag"
+          base=https://github.com/kiexpert/wkappbot-sdk/releases/latest/download
+          mkdir a && cd a
+          curl -fsSLO $base/SHA256SUMS
+          for f in $(awk '{print $2}' SHA256SUMS | tr -d '*'); do curl -fsSLO "$base/$f" || echo "FAIL download $f"; done
+          sha256sum -c SHA256SUMS | sed 's/^/-- /'
+          sha256sum * | sed 's/^/-- sha256 /'
+          xz -dk wkappbot-core.exe.xz
+          out=$(./wkappbot.exe --version 2>&1 | grep -oE 'wkappbot v[0-9.]+' | head -1)
+          echo "-- wkappbot.exe --version: $out"
+          [ "$tag" = v7.14.160-sdk ] && [ "$out" = "wkappbot v7.14.160" ] && sha256sum -c --quiet SHA256SUMS && echo "ok   release proof" || { echo "FAIL release proof"; exit 1; }
