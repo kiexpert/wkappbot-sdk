@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: [the-commit]
+        leg: [the-commit, plus-empty-commit]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
       - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
@@ -23,7 +23,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: ddea6bd18e686b8a4296058dcced1ee169f227d6
+          CORE_REF: 27eaec7c692742fd021c9c2096933a2323d7c7d0
         run: bash .github/scripts/clone-core.sh
       - name: Build the launcher with a fixed stamp (only the hash is printed)
         shell: pwsh
