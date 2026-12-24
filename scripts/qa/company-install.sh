@@ -191,5 +191,6 @@ shell_checks second
 
 echo "=================== table ($LEG)"; cat "$TABLE"
 "$core/wkappbot.exe" eye stop > /dev/null 2>&1; taskkill //F //IM wkappbot-core.exe > /dev/null 2>&1
+taskkill //F //IM wkappbot-core.new.exe > /dev/null 2>&1   # a staged core left running would hold the step open
 [ -z "${PROXY_PID:-}" ] || kill "$PROXY_PID" 2>/dev/null
 ! grep -q '|RED|' "$TABLE"
