@@ -15,7 +15,7 @@ fail() {
   grep -oE 'error [A-Z]+[0-9]+' "$work/log" 2>/dev/null | sort | uniq -c || true
   exit 1
 }
-quiet git -C core cherry-pick --no-commit "$fix" || fail "the byte-copy fix does not apply"
+quiet git -C core cherry-pick --no-commit "$fix" || fail "the byte fixes do not apply"
 src=core/csharp/src/WKAppBot.Wksh
 # .NET 8 (this job installs only that SDK).
 printf '{ "sdk": { "version": "8.0.100", "rollForward": "latestMinor" } }\n' > "$src/global.json"

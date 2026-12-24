@@ -20,7 +20,7 @@ on:
       - ".github/workflows/scripts/android-appbot-wksh-*"
       - ".github/scripts/clone-core.sh"
   push:
-    branches: [main]
+    branches: [main, claude/phone-wksh-default-1224]
     paths:
       - "android-appbot/**"
       # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.
@@ -61,7 +61,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       WKSH_COMMIT: 6a653c4a619a97e45547c6e4eafa528cee12c752
-      WKSH_FIX_COMMIT: 9fc99caa8727fb3564adef6a478de42ec5bf5022
+      WKSH_FIX_COMMIT: a9932c4276dafb921568807abd7a6f38755137fd..d74c85e8fe833d2cc65f551bdf93f0fdc463ae3a
     steps:
       - uses: actions/checkout@v4
 
