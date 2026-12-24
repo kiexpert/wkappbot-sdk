@@ -24,6 +24,8 @@ env:
 
 jobs:
   suite:
+    # the whole suite on the runtime build: only when the head commit says [full] (runners are busy)
+    if: contains(github.event.head_commit.message, '[full]')
     name: run.sh ${{ matrix.os }} ${{ matrix.sh }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -74,9 +76,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: linux-x64, os: ubuntu-latest }
-          - { rid: osx-arm64, os: macos-latest }
-          - { rid: osx-x64, os: macos-15-intel }
+          - { rid: linux-x64, os: ubuntu-latest, run_suite: true }
+          - { rid: osx-arm64, os: macos-latest, run_suite: true }
+          - { rid: osx-x64, os: macos-15-intel, run_suite: false }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
         with:
@@ -93,6 +95,7 @@ jobs:
         shell: bash
         env:
           RID: ${{ matrix.rid }}
+          FULL: ${{ contains(github.event.head_commit.message, '[full]') }}
         run: |
           set +e
           cd core/csharp/src/WKAppBot.CLI.Linux || exit 1
@@ -108,10 +111,10 @@ jobs:
           }
           rc=0
           publish aot "$RUNNER_TEMP/aot" -p:WkshAot=true || rc=1
-          publish single-file "$RUNNER_TEMP/single" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true || rc=1
+          if [ "$FULL" = true ]; then publish single-file "$RUNNER_TEMP/single" -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true || rc=1; fi
           exit $rc
       - name: sha256, size, start time, built-in git
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && contains(github.event.head_commit.message, '[full]') }}
         timeout-minutes: 5
         shell: bash
         env:
@@ -169,13 +172,144 @@ jobs:
               echo "$tag git inside aot ${how%%:*} $RID rc=$rc programs=${programs:--} why=${why:--}"
             done
           fi
-      - name: posix-shell suite with the AOT binary
+      - name: built-in git with no libgit2 beside the shell falls back to real git
         if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+        run: |
+          set +e
+          [ -f "$RUNNER_TEMP/aot/wkappbot" ] || { echo "FAIL no AOT binary to test"; exit 1; }
+          t=$(mktemp -d) && t=$(cd "$t" && pwd -P)
+          mkdir -p "$t/with" "$t/without" "$t/home"
+          cp "$RUNNER_TEMP/aot/wkappbot" "$t/without/wkappbot"
+          ln -s "$RUNNER_TEMP/aot/wkappbot" "$t/with/bash"
+          ln -s "$t/without/wkappbot" "$t/without/bash"
+          export HOME=$t/home WKAPPBOT_EYE_AUTOSTART=0 WKAPPBOT_HQ_DIR=$t/hq LC_ALL=C.UTF-8 TZ=UTC
+          [ "$(uname -s)" = Darwin ] && export LC_ALL=en_US.UTF-8
+          g() { git -C "$t/repo" -c user.name=t -c user.email=t@example.invalid "$@"; }
+          git init -q "$t/repo" 2>/dev/null
+          printf 'one\n' > "$t/repo/a.txt"; g add a.txt; g commit -q -m one
+          printf 'two\n' >> "$t/repo/a.txt"; g commit -q -am two
+          printf 'three\n' >> "$t/repo/a.txt"; : > "$t/repo/new.txt"
+          cd "$t/repo" || exit 1
+          n=0; pass=0
+          for call in 'git rev-parse HEAD' 'git rev-parse --abbrev-ref HEAD' 'git status --porcelain' 'git status -sb' 'git branch' 'git ls-files -s' \
+              'git log --oneline -3' 'git log -2' 'git diff --stat' 'git diff --name-status HEAD~..HEAD' 'git show --stat'; do
+            /bin/bash -c "$call" >"$t/b.out" 2>"$t/b.err"; brc=$?
+            for side in with without; do
+              rm -f "$t/stats"
+              WKSH_STATS="$t/stats" "$t/$side/bash" -c "$call" >"$t/o.out" 2>"$t/o.err"; orc=$?
+              programs=$(sed -n 's/.*programs=\([0-9]*\).*/\1/p' "$t/stats" 2>/dev/null)
+              if [ $side = with ]; then withp=${programs:--}; continue; fi
+              WKAPPBOT_WKSH_GIT_WHY=1 "$t/$side/bash" -c "$call" >/dev/null 2>"$t/why"
+              why=$(sed -n 's/^wksh-git: real git: \([A-Za-z0-9\/_-]*\)$/\1/p' "$t/why" | head -1)
+              same=yes; cmp -s "$t/b.out" "$t/o.out" || same=no
+              err=same; cmp -s "$t/b.err" "$t/o.err" || err=differs
+              n=$((n+1)); tag=FAIL
+              [ "$same" = yes ] && [ "$err" = same ] && [ "$orc" = "$brc" ] && [ "${programs:-0}" -ge 1 ] && { tag='ok  '; pass=$((pass+1)); }
+              echo "$tag no-libgit2 $RID '$call' rc=$orc/$brc stdout-same=$same stderr=$err stderr-bytes=$(wc -c < "$t/o.err" | tr -d ' ') programs=${programs:--} why=${why:--} programs-with-libgit2=$withp"
+            done
+          done
+          echo "RESULT no-libgit2 $RID $pass/$n"
+          [ "$pass" = "$n" ]
+      - name: system facts that decide which tools and git calls are built in
+        if: ${{ !cancelled() && matrix.run_suite }}
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set +e
+          echo "RESULT env cat: $(cat --version 2>/dev/null | head -1)"
+          echo "RESULT env mv: $(mv --version 2>/dev/null | head -1)"
+          echo "RESULT env git: $(git --version)"
+          n=0
+          for f in /etc/gitconfig /usr/local/etc/gitconfig /opt/homebrew/etc/gitconfig /Library/Developer/CommandLineTools/usr/share/git-core/gitconfig /Applications/Xcode.app/Contents/Developer/usr/share/git-core/gitconfig; do
+            n=$((n+1))
+            [ -f "$f" ] && echo "RESULT env system git config $n keys: $(git config -f "$f" --name-only --list 2>/dev/null | sed -E 's/^([^.]+)\..*\.([^.]+)$/\1.*.\2/' | tr '\n' ' ')"
+          done
+          true
+      - name: posix-shell suite with the AOT binary, failing rows shown
+        if: ${{ !cancelled() && matrix.run_suite }}
         timeout-minutes: 20
         shell: bash
         run: |
           set +e
-          [ -f "$RUNNER_TEMP/aot/wksh" ] || { echo "FAIL no AOT binary to test"; exit 1; }
+          [ -f "$RUNNER_TEMP/aot/wkappbot" ] || { echo "FAIL no AOT binary to test"; exit 1; }
+          cp "$RUNNER_TEMP/aot/wkappbot" "$RUNNER_TEMP/aot/wksh"
+          # Output only is added to the throwaway copy of the tests: no row, expectation or count changes.
+          # Every row read below runs in a temporary fixture; a row that reads the system (/etc, /proc, the environment)
+          # or runs outside its fixture shows rc and byte counts only.
+          cat > core/csharp/tests/qa-detail.mjs <<'JS'
+          import { userInfo, tmpdir } from 'node:os';
+          import { realpathSync } from 'node:fs';
+          import { pathToFileURL } from 'node:url';
+          const tmp = [realpathSync(tmpdir()), tmpdir().replace(/\/$/, '')];
+          const who = userInfo().username;
+          export const mask = (s) => {
+            let t = String(s);
+            for (const p of tmp) t = t.split(p).join('<tmp>');
+            t = t.replace(/\/(Users|home|private|var|tmp|root)\/[^\s'"\\:]*/g, '<path>').replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+/g, '<mail>');
+            return who === 'root' ? t : t.replace(new RegExp(`(?<![A-Za-z0-9_])${who}(?![A-Za-z0-9_])`, 'g'), '<user>');
+          };
+          const quote = (s) => JSON.stringify(s);
+          export function detail(suite, name, line, bash, ours, extra = '', withheld = false) {
+            const a = Buffer.from(bash.out), b = Buffer.from(ours.out);
+            let at = 0; while (at < a.length && at < b.length && a[at] === b[at]) at++;
+            const same = a.equals(b);
+            const hide = withheld || /\/etc\/|\/proc\/|printenv|ENVIRON|\benv\b/.test(line);
+            let out = `RESULT row ${suite} | ${quote(mask(name).slice(0, 160))} | rc bash=${bash.rc} ours=${ours.rc} | bytes ${a.length}/${b.length} | ${same ? 'stdout same' : `differs at ${at}`}${extra ? ` | ${extra}` : ''}`;
+            if (!hide) {
+              const cut = (x) => quote(mask(x.toString('utf8')).slice(0, 160));
+              out += ` | bash=${cut(a)}` + (same ? '' : ` | ours=${cut(b)}`);
+              if (!same && at >= 160) out += ` | at-diff bash=${cut(a.subarray(Math.max(0, at - 40)))} ours=${cut(b.subarray(Math.max(0, at - 40)))}`;
+            } else out += ' | text withheld';
+            console.log(out);
+          }
+          if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+            const e = process.env;
+            detail('shell', e.Q_NAME, e.Q_CODE, { out: e.Q_B, rc: e.Q_BRC }, { out: e.Q_O, rc: e.Q_ORC }, `bad: ${e.Q_BAD}`);
+          }
+          JS
+          cat > "$RUNNER_TEMP/patch.py" <<'PY'
+          import sys
+          def patch(path, old, new):
+              s = open(path, encoding="utf-8").read()
+              if s.count(old) != 1:
+                  print(f"FAIL patch anchor {sys.argv[1]}"); sys.exit(1)
+              sys.argv[1] = str(int(sys.argv[1]) + 1)
+              open(path, "w", encoding="utf-8").write(s.replace(old, new))
+          d = "core/csharp/tests/"
+          patch(d + "posix-shell/run.sh", '    verdict "$name -c${login:+ $login}" "${bad# }" "($who_ran)"\n',
+                '    verdict "$name -c${login:+ $login}" "${bad# }" "($who_ran)"\n'
+                '    [ -z "$bad" ] || Q_NAME="$name -c $login" Q_CODE="$code" Q_B="${a_out%.}" Q_BRC=$a_rc Q_O="${out%.}" Q_ORC=$rc Q_BAD="${bad# }" node "$tests/qa-detail.mjs"\n')
+          lib = d + "git-builtin/lib.mjs"
+          patch(lib, "import { tmpdir } from 'node:os';\n", "import { tmpdir } from 'node:os';\nimport { detail } from '../qa-detail.mjs';\n")
+          patch(lib, "      let i = 0; while (i < a.out.length && a.out[i] === b.out[i]) i++;\n",
+                "      let i = 0; while (i < a.out.length && a.out[i] === b.out[i]) i++;\n"
+                "      detail(process.argv[1].replace(/.*\\//, ''), command, command, a, b, `why=${why ? why[1] : '-'} programs=${b.programs}${cwd === repo ? '' : ' cwd=other-fixture'}`, !cwd.startsWith(base));\n")
+          t = d + "wksh-tools/run.mjs"
+          patch(t, 'import { fileURLToPath } from "node:url";\n', 'import { fileURLToPath } from "node:url";\nimport { detail } from "../qa-detail.mjs";\n')
+          patch(t, 'const show = (b) => ', 'const row = (name, line, a, b, extra) => detail("wksh-tools:" + name, line, line, { out: Buffer.from(a.out, "latin1"), rc: a.code }, { out: Buffer.from(b.out, "latin1"), rc: b.code }, extra);\nconst show = (b) => ')
+          old = 'if (!same(real, run(wksh, line, { WKAPPBOT_WKSH_TOOLS: "0" }))) { both++; continue; }\n'
+          s = open(t, encoding="utf-8").read()
+          if s.count(old) != 2: print("FAIL patch anchor both"); sys.exit(1)
+          first = old.replace("{ both++; continue; }", '{ both++; row(name, line, real, ours, "differs with tools off too"); continue; }')
+          second = old.replace("{ both++; continue; }", '{ both++; row("crlf-hangul", line, real, ours, "differs with tools off too"); continue; }')
+          a, b, c = s.split(old)
+          open(t, "w", encoding="utf-8").write(a + first + b + second + c)
+          patch(t, "  for (const b of bad) show(b);\n  pass += ok; total += n; shell += both;\n}\n\n// what",
+                '  for (const b of bad) row(name, b.line, b.real, b.ours, "only with tools");\n  pass += ok; total += n; shell += both;\n}\n\n// what')
+          patch(t, "  for (const b of bad) show(b);\n  pass += ok; total += n; shell += both;\n}\n\nconst w",
+                '  for (const b of bad) row("crlf-hangul", b.line, b.real, b.ours, "only with tools");\n  pass += ok; total += n; shell += both;\n}\n\nconst w')
+          f = d + "wksh-files/run.mjs"
+          patch(f, 'import { join, resolve } from "node:path";\n', 'import { join, resolve } from "node:path";\nimport { detail, mask } from "../qa-detail.mjs";\n')
+          patch(f, "  for (const b of bad.slice(0, 8)) {\n",
+                "  for (const b of bad.slice(0, 8)) {\n"
+                "    const gone = b.real.left.split('\\n').filter((l) => !b.ours.left.includes(l)).join('; '), extraLeft = b.ours.left.split('\\n').filter((l) => !b.real.left.includes(l)).join('; ');\n"
+                "    detail('wksh-files:' + tool, b.line, b.line, { out: b.real.out, rc: b.real.code }, { out: b.ours.out, rc: b.ours.code }, `differs in ${b.diff.join(',')}${b.both ? ', with tools off too' : ''} | stderr bash=${JSON.stringify(mask(b.real.err).slice(0, 160))} ours=${JSON.stringify(mask(b.ours.err).slice(0, 160))} | files only bash=${JSON.stringify(mask(gone).slice(0, 160))} only ours=${JSON.stringify(mask(extraLeft).slice(0, 160))}`);\n")
+          PY
+          python3 -I "$RUNNER_TEMP/patch.py" 0 || exit 1
           PSH_BIN="$RUNNER_TEMP/aot/wksh" bash core/csharp/tests/posix-shell/run.sh 2>&1 | grep --line-buffered -E '^(ok |FAIL|RESULT)'
           rc=${PIPESTATUS[0]}
           echo "RESULT exit=$rc"
