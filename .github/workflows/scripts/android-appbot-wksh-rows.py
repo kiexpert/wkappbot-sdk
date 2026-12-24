@@ -3,7 +3,6 @@
 
 Usage: android-appbot-wksh-rows.py APK EXPECT_SHELL_IN_APK(true|false). With no arguments it does nothing.
 """
-import html
 import json
 import os
 import re
@@ -93,11 +92,12 @@ def start_server(apk):
             time.sleep(1)
     if not healthy():
         raise SystemExit("FAIL: the MCP service did not start")
-    prefs = adb("shell", "run-as", PKG, "cat", "shared_prefs/appbot.xml").decode(errors="replace")
-    match = re.search(r'name="named_tokens">(.*?)</string>', prefs, re.DOTALL)
+    # the app keeps only token digests: the debug build's receiver (adb shell only) hands out a client's token
+    reply = adb("shell", "am", "broadcast", "-n", PKG + "/" + NS + ".DebugTokenReceiver").decode(errors="replace")
+    match = re.search(r'data="([0-9a-f]+)"', reply)
     if not match:
-        raise SystemExit("FAIL: no token in the app prefs")
-    TOKEN = json.loads(html.unescape(match.group(1)))[0]["token"]
+        raise SystemExit("FAIL: the debug receiver gave no token")
+    TOKEN = match.group(1)
     adb("shell", "run-as", PKG, "touch", "files/gate-bypass")  # debug builds only: these calls carry no MCP session
 
 
