@@ -372,7 +372,7 @@ await test("hosted MCP client must retain the exact initialize session across sk
       isError: true, content: [{ type: "text", text: "REFUSED[skills-lock]: session has no read" }],
     };
     if (state.read) reached.push(session);
-    reply(200, { jsonrpc: "2.0", id: rpc.id, result }, { "content-type": "application/json" });
+    reply(200, { jsonrpc: "2.0", id: rpc.id === "named-mismatched" ? "wrong-id" : rpc.id, result }, { "content-type": "application/json" });
   }};
   const doBridge = new DeviceConnection({ getWebSockets: () => [socket] }, env);
   const fixtureEnv = { ...env, DEVICE: { idFromName: n => n, get: () => ({
@@ -420,6 +420,24 @@ await test("hosted MCP client must retain the exact initialize session across sk
   // A stable logical-conversation hint diagnoses the changed transport, but
   // does NOT unlock a new session. A forged same value has no effect either.
   assert.equal(hostMatch(different.content[0].text), hostTrace);
+  const named = (token, session, meta=hostMeta, name="a11y_windows", args={}, id=7) => post(JSON.stringify({jsonrpc:"2.0", id, method:"tools/call", params:{name,arguments:args,_meta:meta}}), token, session);
+  const namedSame = (await (await named(tokenA, first)).json()).result;
+  assert.equal(namedSame.content[0].text, "fixture status reached");
+  const namedRefused = (await (await named(tokenA, second)).json()).result;
+  assert.equal(namedRefused.isError, true);
+  assert.equal(hostMatch(namedRefused.content[0].text), hostTrace);
+  assert.ok(namedRefused.content[0].text.endsWith("trace=" + refusalTrace));
+  for (const raw of [first, second, tokenA, hostMeta["openai/session"]]) assert.ok(!namedRefused.content[0].text.includes(raw));
+  for (const response of [await named(tokenA, second, hostMeta, "a11y_tree"), await named(tokenA, second, hostMeta, "a11y_windows", {packageName:"private"}), await named(tokenA, second, hostMeta, "a11y_windows", {}, "named-mismatched")]) {
+    const result = (await response.json()).result;
+    assert.equal(result.isError, true);
+    assert.ok(!result.content[0].text.includes("[on-load refusal diagnostic]"));
+  }
+  const namedArgs = (await (await named(tokenA, second, hostMeta, "a11y_windows", {budget:40000, keep:["secret-term"]})).json()).result;
+  assert.equal(hostMatch(namedArgs.content[0].text), hostTrace);
+  assert.ok(!namedArgs.content[0].text.includes("secret-term"));
+  assert.equal((await named(tokenB, first)).status, 404);
+
   assert.match(different.content[0].text, /edge-client-cert=absent/);
   assert.ok(!different.content[0].text.includes(hostMeta["openai/session"]));
   const changed = (await (await probe(tokenA, second, { "openai/session": "other-conversation" })).json()).result;
@@ -468,6 +486,11 @@ await test("hosted MCP client must retain the exact initialize session across sk
     assert.match(r.content[0].text, /host-conversation=invalid/);
   }
   const otherOwner = await init(tokenB);
+  const namedOther = (await (await named(tokenB, otherOwner)).json()).result;
+  assert.equal(namedOther.isError, true);
+  assert.ok(hostMatch(namedOther.content[0].text));
+  assert.notEqual(hostMatch(namedOther.content[0].text), hostTrace);
+
   const otherOwnerResult = (await (await probe(tokenB, otherOwner, hostMeta)).json()).result;
   assert.equal(otherOwnerResult.isError, true);
   assert.ok(hostMatch(otherOwnerResult.content[0].text));
@@ -489,7 +512,7 @@ await test("hosted MCP client must retain the exact initialize session across sk
   const third = await init(tokenA);
   const after404 = (await (await probe(tokenA, third)).json()).result;
   assert.equal(after404.isError, true, "reinitialize does not inherit receipts");
-  assert.deepEqual(reached, [first, second]);
+  assert.deepEqual(reached, [first, first, second]);
   assert.equal(doBridge.pending.size, 0);
   assert.equal(doBridge.pendingReceipts.size, 0);
 });

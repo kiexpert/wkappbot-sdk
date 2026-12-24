@@ -57,6 +57,17 @@ function isOnLoadStatusProbe(body) {
   } catch { return false; }
 }
 
+// Diagnostic classification only: the only named tool added is the read-only
+// window list, with its existing optional arguments. No session or dispatch changes.
+function namedWindowsProbe(body) {
+  try {
+    const m = JSON.parse(body), p = m?.params, a = p?.arguments ?? {};
+    return m?.jsonrpc === "2.0" && (typeof m.id === "string" || Number.isFinite(m.id)) &&
+      m.method === "tools/call" && p?.name === "a11y_windows" && a &&
+      typeof a === "object" && !Array.isArray(a) && Object.keys(a).every(k => k === "budget" || k === "keep") ? m : null;
+  } catch { return null; }
+}
+
 export async function bridgeRequest(request, env, url) {
   const stub = getDeviceStub(env);
   const registry = relayStore(stub);
@@ -314,14 +325,16 @@ export async function bridgeRequest(request, env, url) {
                            headers, body, ...(continuation ? { _continuationGeneration: continuationGeneration } : {}) })
   });
   if (relayGrant && reply.status === 401) await revokeGrant(store, relayGrant.grantId); // phone token revoked in the app
-  if (url.pathname === "/mcp" && request.method === "POST" && auth && reply.ok && isOnLoadStatusProbe(body)) {
+  const namedProbe = url.pathname === "/mcp" && request.method === "POST" ? namedWindowsProbe(body) : null;
+  if (url.pathname === "/mcp" && request.method === "POST" && auth && reply.ok && (isOnLoadStatusProbe(body) || namedProbe)) {
     const trace = await onLoadTrace(headers["mcp-session-id"]);
     if (trace) {
       const answered = await reply.clone().json().catch(() => null);
       const first = answered?.result?.content?.[0];
       // A real skills-lock refusal is emitted only after phone authentication
       // and session verification. This does not turn any refusal into success.
-      if (answered?.result?.isError === true && typeof first?.text === "string" &&
+      if ((!namedProbe || (answered?.jsonrpc === "2.0" && answered.id === namedProbe.id && !("error" in answered))) &&
+          answered?.result?.isError === true && typeof first?.text === "string" &&
           first.text.startsWith("REFUSED[skills-lock]:")) {
         first.text += "\n[on-load refusal diagnostic] " + await hostedTrace(body, auth, env, request) + " trace=" + trace;
         const outHeaders = new Headers(reply.headers);
