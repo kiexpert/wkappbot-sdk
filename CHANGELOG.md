@@ -11,6 +11,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Android AppBot: in-app browser
 
+- `cdp open` in a numbered tab waits for the page and reports its title or why it failed; a redirect is reported; two opens on one tab no longer take each other's answers.
 - A click or type that matches nothing, and JavaScript that throws, now answer `ok:false` with the reason instead of `ok:true`.
 
 ### Android AppBot: background jobs

@@ -38,9 +38,9 @@ object BrowserController {
     @SuppressLint("StaticFieldLeak") // application-context WebView; re-parented into BrowserActivity
     private var web: WebView? = null
     private var hasRequestedNavigation = false // main thread only
-    @Volatile private var loadLatch: CountDownLatch? = null
-    @Volatile private var loadError: String? = null
+    private val loads = mutableMapOf<WebView, PageLoad>() // the open each page is still working on. Main thread only.
     private val ownership = BrowserOwnership()
+    private data class Opened(val id: Int, val created: Boolean, val view: WebView, val load: PageLoad)
     internal data class ExtraTab(val id: Int, val label: String)
     private data class ExtraPage(var tab: ExtraTab, val view: WebView, val owner: BrowserOwnership, var lastUsed: Long)
     private val extra = linkedMapOf<Int, ExtraPage>()
@@ -84,16 +84,7 @@ object BrowserController {
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
         watchErrors(w)
-        w.webViewClient = object : WebViewClient() {
-            override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
-            override fun onPageFinished(v: WebView, url: String) {
-                CookieManager.getInstance().flush()
-                loadLatch?.countDown()
-            }
-            override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
-                if (req.isForMainFrame) { loadError = "${e.errorCode} ${e.description}"; loadLatch?.countDown() }
-            }
-        }
+        w.webViewClient = client()
         w.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
         w.layout(0, 0, W, H)
         web = w
@@ -113,12 +104,11 @@ object BrowserController {
             closeExtraTab(tabId)
             return true
         }
+        loads.remove(v)?.drop(PAGE_DIED)
         if (web !== v) return true // already thrown away
         gone.add(1)
         web = null
         hasRequestedNavigation = false
-        loadError = PAGE_DIED
-        loadLatch?.countDown()
         ownership.resumeAgent()
         _sdkGeneration.intValue++
         updateDebugging()
@@ -127,6 +117,30 @@ object BrowserController {
         v.setOnTouchListener(null)
         v.destroy()
         return true
+    }
+
+    private fun client() = object : WebViewClient() { // Also keeps web navigation inside a detached tab.
+        override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
+        override fun onPageStarted(v: WebView, url: String, favicon: Bitmap?) { loads[v]?.started = true }
+        override fun onPageFinished(v: WebView, url: String) {
+            CookieManager.getInstance().flush()
+            loads[v]?.let { if (it.started || it.jump) it.done.countDown() }
+        }
+        override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest, e: android.webkit.WebResourceError) {
+            if (req.isForMainFrame) loads[v]?.let { it.error = "${e.errorCode} ${e.description}"; it.done.countDown() }
+        }
+        override fun onReceivedHttpError(v: WebView, req: android.webkit.WebResourceRequest, r: android.webkit.WebResourceResponse) {
+            if (req.isForMainFrame) loads[v]?.httpStatus = r.statusCode
+        }
+    }
+
+    /** Main thread only. An open still waiting on this page is told that it will not get its answer. */
+    private fun begin(v: WebView, url: String): PageLoad {
+        loads.remove(v)?.drop("another call opened a different page in this tab")
+        val load = PageLoad(PageLoad.isJump(v.url, url))
+        loads[v] = load
+        v.loadUrl(url)
+        return load
     }
 
     /**
@@ -221,7 +235,7 @@ object BrowserController {
 
     internal fun openCdp(ctx: Context, route: BrowserOpenRoute, controlReturn: ((Int) -> Unit)? = null): JSONObject {
         if (route.slot == 1) return open(ctx, route.url, controlReturn).put("tabId", "sdk").put("slot", 1).put("created", false)
-        return onMain {
+        val (id, created, view, load) = onMain {
             val id = BrowserTabSlots.select(route.slot, extra.values.map {
                 BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
             }) ?: error("덮어쓸 수 있는 브라우저 탭이 없어요.")
@@ -229,13 +243,12 @@ object BrowserController {
             gone.remove(id)
             val current = extra[id]
             if (current != null) {
-                current.view.loadUrl(route.url)
+                val load = begin(current.view, route.url)
                 current.owner.bindControlReturn(controlReturn?.let { callback -> { callback(id) } })
                 current.lastUsed = ++tabClock
                 current.tab = tab
                 _extraTabs[_extraTabs.indexOfFirst { it.id == id }] = tab
-                return@onMain JSONObject().put("tabId", "web-$id").put("slot", id)
-                    .put("created", false).put("finished", false)
+                return@onMain Opened(id, false, current.view, load)
             }
             val page = WebView(ctx.applicationContext)
             page.settings.javaScriptEnabled = true
@@ -243,14 +256,12 @@ object BrowserController {
             page.settings.allowFileAccess = false
             page.settings.allowContentAccess = false
             watchErrors(page)
-            page.webViewClient = object : WebViewClient() { // Keeps valid web navigation in this detached tab.
-                override fun onRenderProcessGone(v: WebView, d: RenderProcessGoneDetail) = pageGone(v)
-            }
-            try {
+            page.webViewClient = client()
+            val load = try {
                 page.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
                 page.layout(0, 0, W, H)
-                page.loadUrl(route.url)
+                begin(page, route.url)
             } catch (e: Exception) {
                 page.destroy()
                 throw e
@@ -259,7 +270,21 @@ object BrowserController {
             extra[id] = ExtraPage(tab, page, tabOwnership, ++tabClock)
             val insertion = _extraTabs.indexOfFirst { it.id > id }
             if (insertion < 0) _extraTabs.add(tab) else _extraTabs.add(insertion, tab)
-            JSONObject().put("tabId", "web-$id").put("slot", id).put("created", true).put("finished", false)
+            Opened(id, true, page, load)
+        }
+        val finished = load.done.await(45, TimeUnit.SECONDS)
+        return onMain {
+            loads.remove(view, load)
+            val r = JSONObject().put("tabId", "web-$id").put("slot", id).put("created", created)
+                .put("finished", finished && !load.dropped)
+            val failed = load.error
+            if (failed != null) r.put("error", failed)
+            else {
+                if (load.httpStatus > 0) r.put("status", load.httpStatus)
+                PageLoad.redirectedTo(route.url, view.url)?.let { r.put("redirectedTo", it) }
+                r.put("title", view.title.orEmpty())
+            }
+            r
         }
     }
 
@@ -290,6 +315,7 @@ object BrowserController {
         val page = extra.remove(id)
         if (page != null) {
             pending.release(page.view)
+            loads.remove(page.view)?.drop("the tab was closed")
             thrown.remove(page.view)
             (page.view.parent as? android.view.ViewGroup)?.removeView(page.view)
             page.view.setOnTouchListener(null)
@@ -302,19 +328,20 @@ object BrowserController {
     /** Load [url], wait for the main-frame load, and report status / title / chat textarea. */
     fun open(ctx: Context, url: String, controlReturn: ((Int) -> Unit)? = null): JSONObject {
         require(url.startsWith("https://") || url.startsWith("http://") || url.startsWith("data:text/html")) { "url must be http(s) or data:text/html" }
-        val latch = CountDownLatch(1)
-        onMain {
+        val (page, load) = onMain {
             requireAgentControl()
             gone.remove(1)
-            loadError = null
-            loadLatch = latch
-            view(ctx).loadUrl(url)
+            val v = view(ctx)
+            val load = begin(v, url)
             ownership.bindControlReturn(controlReturn?.let { callback -> { callback(1) } })
             hasRequestedNavigation = true
+            v to load
         }
-        val finished = latch.await(45, TimeUnit.SECONDS)
-        val r = JSONObject().put("url", url).put("finished", finished)
-        loadError?.let { return r.put("error", it) }
+        val finished = load.done.await(45, TimeUnit.SECONDS)
+        val landed = onMain { loads.remove(page, load); if (load.dropped) null else page.url }
+        val r = JSONObject().put("url", url).put("finished", finished && !load.dropped)
+        load.error?.let { return r.put("error", it) }
+        PageLoad.redirectedTo(url, landed)?.let { r.put("redirectedTo", it) }
         // Navigation Timing L2 carries the main document's HTTP status (Chromium 109+).
         r.put("status", evalRaw(ctx, "(performance.getEntriesByType('navigation')[0]||{}).responseStatus||0").toIntOrNull() ?: 0)
         r.put("title", JSONObject("{\"t\":${evalRaw(ctx, "document.title")}}").optString("t"))
