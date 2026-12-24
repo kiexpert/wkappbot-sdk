@@ -11,6 +11,47 @@ class StereoCaptureContractTest {
         pcm: Boolean = true, rate: Int = 16000, silent: Boolean = false) =
         StereoCaptureContract.verify(rate, pcm, channels, 11, silent, mics)
 
+    @Test fun routeNullDiagnosticsAreCategoricalAndNeverAuthorizeStereo() {
+        val format = StereoCaptureContract.Format(16000,true,2)
+        val mics = listOf(mic(12,0),mic(13,1))
+        val snapshot = StereoCaptureContract.diagnoseRouteNull({true},{"same"},{true},
+            {"true"}, {format},{format},{format.copy(rate=48000)},{mics})!!
+        assertEquals(StereoCaptureContract.RawSourceSupport.SUPPORTED,snapshot.rawSource)
+        assertEquals(StereoCaptureContract.FormatKind.PCM16_STEREO_16K,snapshot.record)
+        assertEquals(StereoCaptureContract.FormatKind.PCM16_STEREO_48K,snapshot.device)
+        assertEquals(StereoCaptureContract.MappingKind.INDEPENDENT_DIRECT,snapshot.mapping)
+        assertFalse(snapshot.toString().contains("fixture"))
+        assertNull(StereoCaptureContract.verify(16000,true,2,null,false,mics))
+    }
+
+    @Test fun diagnosticDiscardsChangedRouteConfigOrAuthorization() {
+        val f = StereoCaptureContract.Format(16000,true,2)
+        var config = "same"; var allowed = true; var nullRoute = true
+        fun diagnostic(change: () -> Unit) = StereoCaptureContract.diagnoseRouteNull(
+            {allowed}, {config}, {nullRoute}, {"false"}, {f},{f},{f},
+            {change(); listOf(mic(12,0),mic(13,1))})
+        assertNull(diagnostic { config = "changed" })
+        assertNull(diagnostic { nullRoute = false })
+        nullRoute = true
+        assertNull(diagnostic { allowed = false })
+        assertNull(StereoCaptureContract.diagnoseRouteNull<String>({false}, {error("configuration read")},
+            {error("route read")}, {error("property read")},{f},{f},{f},{error("mic read")}))
+    }
+
+    @Test fun unknownAndUnsupportedPropertyAndUnavailableMicMapStayCategorical() {
+        val f = StereoCaptureContract.Format(16000,true,2)
+        val result = StereoCaptureContract.diagnoseRouteNull({true},{1},{true},
+            {throw SecurityException("private")},{f},{f},{f.copy(channels=1)},
+            {throw java.io.IOException("private")})!!
+        assertEquals(StereoCaptureContract.RawSourceSupport.UNKNOWN,result.rawSource)
+        assertEquals(StereoCaptureContract.FormatKind.OTHER,result.device)
+        assertEquals(StereoCaptureContract.MappingKind.UNAVAILABLE,result.mapping)
+        assertEquals(StereoCaptureContract.RawSourceSupport.UNSUPPORTED,StereoCaptureContract.rawSupport("false"))
+        assertEquals(StereoCaptureContract.RawSourceSupport.UNKNOWN,StereoCaptureContract.rawSupport("not_a_boolean"))
+        assertEquals(StereoCaptureContract.MappingKind.EMPTY,StereoCaptureContract.mappingKind(emptyList()))
+        assertEquals(StereoCaptureContract.MappingKind.NON_INDEPENDENT,StereoCaptureContract.mappingKind(listOf(mic(12,0),mic(13,0))))
+    }
+
     @Test fun distinctDirectMappingsRequireExactFormatAndRoute() {
         val good = listOf(mic(13, 1), mic(12, 0))
         assertEquals(expected, verify(good))

@@ -27,6 +27,7 @@ import kr.kivilab.appbot.ui.DictationCanaryModels
 import kr.kivilab.appbot.ui.DictationForegroundGate
 import kr.kivilab.appbot.ui.DictationStatus
 import kr.kivilab.appbot.ui.DictationStereoTrial
+import kr.kivilab.appbot.ui.StereoCaptureContract
 import kr.kivilab.appbot.ui.DictationStatusTimeline
 import kr.kivilab.appbot.ui.OwnerOfflineDictation
 import java.util.concurrent.Executors
@@ -246,6 +247,15 @@ class McpServer : Service() {
             { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
             { instance === this && dictationToken === token && dictationWorker === worker },
             { worker.currentStereoMode() })
+    }
+
+    private fun dictationStereoStartupDiagnostic(): StereoCaptureContract.StartupDiagnostic? {
+        val token = dictationToken ?: return null
+        val worker = dictationWorker ?: return null
+        return dictationGate.captureRead(token, { dictationNoticeVisible },
+            { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            { instance === this && dictationToken === token && dictationWorker === worker },
+            { worker.currentStereoStartupDiagnostic() })
     }
 
     private fun dictationQueueSnapshot(): kr.kivilab.appbot.ui.DictationQueueSnapshot? {
@@ -923,7 +933,8 @@ class McpServer : Service() {
                     ?: return textResult(DictationStatus.Route.USAGE, true)
                 val status = DictationStatus.read(applicationContext, scope, offlineDictationEngineAvailable(), dictationCanaryPhase,
                     if (scope == DictationStatus.Route.ALL) dictationQueueSnapshot() else null,
-                    stereoMode = { dictationStereoMode() })
+                    stereoMode = { dictationStereoMode() },
+                    stereoDiagnostic = { dictationStereoStartupDiagnostic() })
                 return textResult(status.toString(), false)
             }
             // Reuse the host's APK tools when a client has not refreshed its named MCP tools.

@@ -17,6 +17,9 @@ internal class OwnerOfflineDictation private constructor() {
     private val stopping = AtomicBoolean(false)
     private val stereoMode = AtomicReference(DictationStereoTrial.Mode.TRYING)
     fun currentStereoMode(): DictationStereoTrial.Mode? = stereoMode.get().takeUnless { stopping.get() }
+    private val startupDiagnostic = AtomicReference<StereoCaptureContract.StartupDiagnostic?>()
+    fun currentStereoStartupDiagnostic(): StereoCaptureContract.StartupDiagnostic? =
+        startupDiagnostic.get().takeUnless { stopping.get() }
     private val activeDecoder = AtomicReference<OfflineWhisperSession?>()
     private val activeCapture = AtomicReference<DictationCaptureLifecycle.Capture?>()
     private val activeGraph = AtomicReference<OfflineDictationPipeline?>()
@@ -105,7 +108,8 @@ internal class OwnerOfflineDictation private constructor() {
                         capture = owner
                         run.activeCapture.set(owner)
                         if (!permitted()) { owner.revoke(); return@execute }
-                        val recorder = AndroidDictationPcmSource.open(app, permitted) { run.stereoMode.set(it) } ?: return@execute
+                        val recorder = AndroidDictationPcmSource.open(app, permitted,
+                            onDiagnostic = { run.startupDiagnostic.set(it) }) { run.stereoMode.set(it) } ?: return@execute
                         source = recorder
                         if (!permitted()) return@execute
                         val review = WhisperReviewStore.current.beginAuthorizedDefault(permitted)

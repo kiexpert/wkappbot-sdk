@@ -46,7 +46,8 @@ internal object DictationStatus {
                         model: () -> String, review: () -> WhisperReviewStore.Mode,
                         archive: () -> PrivateDictationArchive.StatusCounts?,
                         queue: DictationQueueSnapshot? = null,
-                        stereoMode: () -> DictationStereoTrial.Mode? = { null }): JSONObject {
+                        stereoMode: () -> DictationStereoTrial.Mode? = { null },
+                        stereoDiagnostic: () -> StereoCaptureContract.StartupDiagnostic? = { null }): JSONObject {
         val out = JSONObject().put("ok", true).put("schema", 1)
         if (route == Route.ALL || route == Route.MODEL) {
             out.put("engine_available", available)
@@ -77,13 +78,21 @@ internal object DictationStatus {
             } ?: JSONObject.NULL)
             // Only the authorized current capture may supply this enum; never the next preference.
             out.put("stereo_mode", stereoMode()?.name?.lowercase(Locale.ROOT) ?: JSONObject.NULL)
+            out.put("stereo_startup_diagnostic", stereoDiagnostic()?.let { diagnostic ->
+                JSONObject().put("unprocessed_support", diagnostic.rawSource.name.lowercase(Locale.ROOT))
+                    .put("record_format", diagnostic.record.name.lowercase(Locale.ROOT))
+                    .put("client_format", diagnostic.client.name.lowercase(Locale.ROOT))
+                    .put("device_format", diagnostic.device.name.lowercase(Locale.ROOT))
+                    .put("mapping", diagnostic.mapping.name.lowercase(Locale.ROOT))
+            } ?: JSONObject.NULL)
         }
         return out
     }
 
     fun read(context: Context, route: Route, available: Boolean, phase: DictationForegroundGate.Phase,
              queue: DictationQueueSnapshot? = null,
-             stereoMode: () -> DictationStereoTrial.Mode? = { null }): JSONObject =
+             stereoMode: () -> DictationStereoTrial.Mode? = { null },
+                        stereoDiagnostic: () -> StereoCaptureContract.StartupDiagnostic? = { null }): JSONObject =
         result(route, available, phase, {
             modelState(available, phase) {
                 val root = context.noBackupFilesDir.toPath().resolve("offline-models")
@@ -92,5 +101,5 @@ internal object DictationStatus {
                     Files.isRegularFile(path, NOFOLLOW_LINKS) && Files.size(path) == model.size
                 }
             }
-        }, { WhisperReviewStore.current.mode() }, { PrivateDictationArchive.statusCounts(context) }, queue, stereoMode)
+        }, { WhisperReviewStore.current.mode() }, { PrivateDictationArchive.statusCounts(context) }, queue, stereoMode, stereoDiagnostic)
 }
