@@ -1332,9 +1332,6 @@ jobs:
   # pwsh; Agent.cmd --help runs through sh on Linux/macOS and through cmd on Windows. A run that leaves a new
   # *.tmp file in the checkout fails the leg (".tmp-free").
 
-  # Spokesman 2026-11-07: Agent.cmd routing and the polyglot launcher on every OS. The routing selftest runs under
-  # pwsh; Agent.cmd --help runs through sh on Linux/macOS and through cmd on Windows. A run that leaves a new
-  # *.tmp file in the checkout fails the leg (".tmp-free").
   agent-cmd-check:
     strategy:
       fail-fast: false
