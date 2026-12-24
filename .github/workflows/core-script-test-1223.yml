@@ -1,0 +1,84 @@
+name: core-script-test-1223
+# Runs Windows test scripts of the private core at given commits; prints only suite names, rows and results.
+# PREPARED, NOT STARTED: it runs only from the branch in the trigger below, which gets a commit when the run is wanted.
+on:
+  push:
+    branches: ['claude/core-test-1224-incident-go']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    name: ${{ matrix.test }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: 'eye-leftovers',    main: 'prev' }
+          - { test: 'screensaver-verb', main: 'prev' }
+          - { test: 'eye-no-kill',      main: 'old' }
+          - { test: 'no-console-kill',  main: 'old' }
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      SHA_HEAD: 'e00ceb1795fa993366a7d8b4f8e34119df6ca968'
+      SHA_OLD: '5a56bec6191e1c476ac96402089fd3957445d753'
+      SHA_PREV: '0a3fa224e60cb0b5adb275063179314d0fbbd3df'
+    steps:
+      - name: Check out the private core (head and the older build)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          MAIN: ${{ matrix.main }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          other="$SHA_OLD"; [ "$MAIN" = prev ] && other="$SHA_PREV"
+          for pair in "head $SHA_HEAD" "main $other"; do
+            set -- $pair
+            git init -q "$1" && git -C "$1" remote add origin https://github.com/kiexpert/WKAppBot.git
+            git -C "$1" fetch -q --depth 1 origin "$2" || { echo "CLONE $1: fetch failed"; exit 1; }
+            git -C "$1" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
+            echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"
+          done
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the two stages
+        shell: pwsh
+        env:
+          MAIN: ${{ matrix.main }}
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:SkipDeployLauncher=true -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '([\w.]+\.(?:cs|csproj))\((\d+),\d+\): error (\w+)' | ForEach-Object { $g = $_.Matches[0].Groups; "BUILD ERROR $($g[3].Value) $($g[1].Value):$($g[2].Value)" } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          $core = 'csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj'; $launcher = 'csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj'
+          $flags = '-p:PublishSingleFile=false', '-p:SkipDeployCore=true', '-p:SkipLauncherPublish=true'
+          foreach ($tree in 'head', 'main') {
+            $which = $tree -eq 'head' ? 'head' : $env:MAIN
+            Publish "$which core" "$tree/$core" "stage-$tree" $flags
+            if ($which -ne 'prev') {
+              Publish "$which launcher" "$tree/$launcher" "launcher-$tree" @()
+              Copy-Item "launcher-$tree/wkappbot.exe" "stage-$tree" -Force
+            }
+          }
+      - name: Test
+        shell: pwsh
+        env:
+          T: ${{ matrix.test }}
+        run: |
+          $stage = (Resolve-Path stage-head).Path; $main = (Resolve-Path stage-main).Path
+          & pwsh -NoProfile -File "head/csharp/tests/$env:T/run.ps1" -Stage $stage -MainStage $main -DisposableRunner *> t.log
+          $rc = $LASTEXITCODE
+          $lines = @(Get-Content t.log -Encoding utf8)
+          $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|PASS|--)' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          $lines | Select-String -Pattern '(\w+\.ps1):(\d+)' | ForEach-Object { "-- thrown at $($_.Matches[0].Value)" } | Select-Object -Unique -First 5 | ForEach-Object { Write-Host $_ }
+          $lines | Select-Object -Last 12 | Where-Object { $_ -match '^\s*(\d+ )?\| ' -or $_ -match 'Exception|cannot|failed' } | ForEach-Object { $s = $_ -replace '[A-Za-z]:\\[^\s''"]*\\', ''; Write-Host "-- end: $($s.Substring(0, [Math]::Min(200, $s.Length)))" }
+          Write-Host "TEST $env:T exit $rc"
+          exit $rc
