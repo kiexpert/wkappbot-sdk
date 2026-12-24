@@ -1,0 +1,34 @@
+name: Pronunciation text experiment
+on:
+  pull_request:
+    paths:
+      - 'experiments/pronunciation-text/**'
+      - '.github/workflows/pronunciation-text-experiment.yml'
+permissions:
+  contents: read
+jobs:
+  text-mode-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        mode: [normal, whisper, fast1.5_pitch_preserved]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check unverified text-mode slots
+        env:
+          TEST_MODE: ${{ matrix.mode }}
+        run: python3 experiments/pronunciation-text/run_mode.py --mode "$TEST_MODE"
+  spelling-prior:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Reproduce fixed public spelling-frequency prior
+        run: python3 experiments/pronunciation-text/run_frequency.py
