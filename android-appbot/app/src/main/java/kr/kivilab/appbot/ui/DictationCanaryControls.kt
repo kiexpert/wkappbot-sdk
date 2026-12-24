@@ -103,7 +103,12 @@ internal fun DictationCanaryControls(compact: Boolean = false, timelineStatus: B
                 DictationStereoTrial.Mode.MONO -> "현재 입력: 모노"
                 DictationStereoTrial.Mode.TRYING -> "현재 입력: 스테레오 확인 중"
                 DictationStereoTrial.Mode.VERIFIED_STEREO -> "현재 입력: DIRECT 스테레오 시험 · 인식은 채널 0"
-                DictationStereoTrial.Mode.FALLBACK_MONO -> "현재 입력: 스테레오 미지원/변경 · 모노 복귀"
+                DictationStereoTrial.Mode.FALLBACK_MONO -> "현재 입력: 스테레오 미지원 · 모노 복귀"
+                DictationStereoTrial.Mode.FALLBACK_UNAVAILABLE -> "현재 입력: 스테레오 경로 확인 불가 · 모노 복귀"
+                DictationStereoTrial.Mode.FALLBACK_FORMAT -> "현재 입력: 스테레오 형식 불일치 · 모노 복귀"
+                DictationStereoTrial.Mode.FALLBACK_MAPPING -> "현재 입력: 독립 채널 확인 불가 · 모노 복귀"
+                DictationStereoTrial.Mode.FALLBACK_SILENCED -> "현재 입력: 스테레오 입력 비활성 · 모노 복귀"
+                DictationStereoTrial.Mode.FALLBACK_CHANGED -> "현재 입력: 스테레오 경로 변경/읽기 오류 · 모노 복귀"
             }, style = MaterialTheme.typography.labelMedium) }
             TextButton(onClick = {
                 DictationStereoTrial.current.setPending(!DictationStereoTrial.current.pending())

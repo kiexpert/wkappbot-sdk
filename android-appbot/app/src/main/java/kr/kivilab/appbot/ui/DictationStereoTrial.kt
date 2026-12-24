@@ -9,6 +9,6 @@ internal class DictationStereoTrial {
     fun pending() = armed.get()
     fun setPending(enabled: Boolean) { armed.set(enabled) }
     fun take() = armed.getAndSet(false)
-    enum class Mode { MONO, TRYING, VERIFIED_STEREO, FALLBACK_MONO }
+    enum class Mode { MONO, TRYING, VERIFIED_STEREO, FALLBACK_MONO, FALLBACK_UNAVAILABLE, FALLBACK_FORMAT, FALLBACK_MAPPING, FALLBACK_SILENCED, FALLBACK_CHANGED }
     companion object { val current = DictationStereoTrial() }
 }

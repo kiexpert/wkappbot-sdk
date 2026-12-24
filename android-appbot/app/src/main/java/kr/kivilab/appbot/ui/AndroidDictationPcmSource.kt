@@ -34,7 +34,7 @@ internal class AndroidDictationPcmSource private constructor(
         val chosen = recorder ?: return AudioRecord.ERROR_INVALID_OPERATION
         if (!authorized() || closed || needsRestart) return AudioRecord.ERROR_INVALID_OPERATION
         val expected = direct ?: return chosen.read(buffer, 0, buffer.size, AudioRecord.READ_NON_BLOCKING)
-        val frames = reader?.read(buffer, expected, { directRoute(chosen) }, authorized) { pcm, count ->
+        val frames = reader?.read(buffer, expected, { (probeDirectRoute(chosen) as? StereoCaptureContract.Probe.Ready)?.route }, authorized) { pcm, count ->
             chosen.read(pcm, 0, count, AudioRecord.READ_NON_BLOCKING)
         }
         if (frames != null) return frames
@@ -62,7 +62,7 @@ internal class AndroidDictationPcmSource private constructor(
         recorder = openStarted(AudioFormat.CHANNEL_IN_MONO, authorized)
         needsRestart = false
         if (recorder == null || !authorized()) return false
-        report(DictationStereoTrial.Mode.FALLBACK_MONO)
+        report(DictationStereoTrial.Mode.FALLBACK_CHANGED)
         return true
     }
 
@@ -92,24 +92,33 @@ internal class AndroidDictationPcmSource private constructor(
             } finally { recorder.release() }
         }
 
-        private fun directRoute(record: AudioRecord): StereoCaptureContract.DirectRoute? {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        private fun probeDirectRoute(record: AudioRecord): StereoCaptureContract.Probe {
+            val unavailable = StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
+            fun rejected(reason: StereoCaptureContract.Failure) = StereoCaptureContract.Probe.Rejected(reason)
+            fun format(value: AudioFormat) = StereoCaptureContract.Format(value.sampleRate,
+                value.encoding == AudioFormat.ENCODING_PCM_16BIT, value.channelCount)
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return unavailable
             return try {
-                val configuration = record.activeRecordingConfiguration ?: return null
-                val format = record.format
-                val device = record.routedDevice?.id
-                if (listOf(configuration.clientFormat, configuration.format).any {
-                        it.channelCount != 2 || it.sampleRate != StereoCaptureContract.RATE ||
-                        it.encoding != AudioFormat.ENCODING_PCM_16BIT }) return null
+                val configuration = record.activeRecordingConfiguration ?: return unavailable
+                val routedDevice = record.routedDevice?.id ?: return unavailable
+                if (configuration.isClientSilenced) return rejected(StereoCaptureContract.Failure.SILENCED)
+                val recordFormat = format(record.format)
+                val clientFormat = format(configuration.clientFormat)
+                val deviceFormat = format(configuration.format)
+                if (!StereoCaptureContract.validFormats(recordFormat, clientFormat, deviceFormat))
+                    return rejected(StereoCaptureContract.Failure.FORMAT)
                 val mics = record.activeMicrophones.map { mic ->
                     StereoCaptureContract.Mic(mic.id, mic.description, mic.channelMapping.map {
                         StereoCaptureContract.Channel(it.first, it.second == MicrophoneInfo.CHANNEL_MAPPING_DIRECT)
                     })
                 }
-                StereoCaptureContract.verify(format.sampleRate, format.encoding == AudioFormat.ENCODING_PCM_16BIT,
-                    format.channelCount, device, configuration.isClientSilenced, mics)
-            } catch (_: java.io.IOException) { null }
-            catch (_: RuntimeException) { null }
+                if (mics.isEmpty()) return unavailable
+                val route = StereoCaptureContract.verify(recordFormat.rate, recordFormat.pcm16,
+                    recordFormat.channels, routedDevice, false, mics, deviceFormat.rate)
+                route?.let { StereoCaptureContract.Probe.Ready(it) }
+                    ?: rejected(StereoCaptureContract.Failure.MAPPING)
+            } catch (_: java.io.IOException) { unavailable }
+            catch (_: RuntimeException) { unavailable }
         }
 
         @SuppressLint("MissingPermission")
@@ -151,16 +160,34 @@ internal class AndroidDictationPcmSource private constructor(
                     currentForegroundSession()
             }
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !authorized()) return null
+            var fallback = DictationStereoTrial.Mode.FALLBACK_MONO
             val selection = StereoCaptureContract.open(stereoTrial,
                 { openStarted(AudioFormat.CHANNEL_IN_STEREO, authorized) },
-                { directRoute(it).takeIf { authorized() } }, ::release,
-                { openStarted(AudioFormat.CHANNEL_IN_MONO, authorized) }) ?: return null
+                { candidate ->
+                    // Only during initial startup; reuse the same recorder and give the
+                    // Android recording configuration at most 4 x 20ms to appear.
+                    when (val probe = StereoCaptureContract.awaitStartup(authorized,
+                        { probeDirectRoute(candidate) }, { Thread.sleep(20) })) {
+                        is StereoCaptureContract.Probe.Ready -> probe.route
+                        is StereoCaptureContract.Probe.Rejected -> {
+                            fallback = when (probe.reason) {
+                                StereoCaptureContract.Failure.UNAVAILABLE -> DictationStereoTrial.Mode.FALLBACK_UNAVAILABLE
+                                StereoCaptureContract.Failure.FORMAT -> DictationStereoTrial.Mode.FALLBACK_FORMAT
+                                StereoCaptureContract.Failure.MAPPING -> DictationStereoTrial.Mode.FALLBACK_MAPPING
+                                StereoCaptureContract.Failure.SILENCED -> DictationStereoTrial.Mode.FALLBACK_SILENCED
+                                StereoCaptureContract.Failure.REVOKED -> DictationStereoTrial.Mode.FALLBACK_MONO
+                            }
+                            null
+                        }
+                    }
+                }, ::release, { openStarted(AudioFormat.CHANNEL_IN_MONO, authorized) },
+                authorized) ?: return null
             val (recorder, route) = selection
             if (!authorized()) { release(recorder); return null }
             return AndroidDictationPcmSource(recorder, authorized, route, onMode).also {
                 it.report(when {
                     route != null -> DictationStereoTrial.Mode.TRYING
-                    stereoTrial -> DictationStereoTrial.Mode.FALLBACK_MONO
+                    stereoTrial -> fallback
                     else -> DictationStereoTrial.Mode.MONO
                 })
             }

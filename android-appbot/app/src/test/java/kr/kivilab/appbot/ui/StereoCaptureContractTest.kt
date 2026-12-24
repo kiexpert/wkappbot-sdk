@@ -29,6 +29,84 @@ class StereoCaptureContractTest {
         assertNull(StereoCaptureContract.verify(16000,true,2,null,false,good))
     }
 
+    @Test fun deviceStereo48kCanResampleButClientFormatAndMapStayStrict() {
+        val client = StereoCaptureContract.Format(16000, true, 2)
+        val hardware = StereoCaptureContract.Format(48000, true, 2)
+        assertTrue(StereoCaptureContract.validFormats(client, client, client))
+        assertTrue(StereoCaptureContract.validFormats(client, client, hardware))
+        assertFalse(StereoCaptureContract.validFormats(hardware, client, hardware))
+        assertFalse(StereoCaptureContract.validFormats(client, hardware, hardware))
+        assertFalse(StereoCaptureContract.validFormats(client, client.copy(pcm16=false), hardware))
+        assertFalse(StereoCaptureContract.validFormats(client, client, hardware.copy(channels=1)))
+        assertFalse(StereoCaptureContract.validFormats(client, client, hardware.copy(pcm16=false)))
+        assertFalse(StereoCaptureContract.validFormats(client, client, hardware.copy(rate=44100)))
+        val good = listOf(mic(12,0),mic(13,1))
+        assertEquals(expected.copy(deviceRate=48000),
+            StereoCaptureContract.verify(16000,true,2,11,false,good,48000))
+        assertNull(StereoCaptureContract.verify(16000,true,2,11,false,good,44100))
+        assertNull(StereoCaptureContract.verify(16000,true,2,11,false,listOf(mic(12,0),mic(13,0)),48000))
+        val out=ShortArray(320){9}; var checks=0
+        assertNull(StereoCaptureContract.Reader().read(out,expected,
+            {if(checks++==0)expected else expected.copy(deviceRate=48000)},{true}) { a,_ -> a[0]=9;2 })
+        assertTrue(out.all{it==0.toShort()})
+    }
+
+    @Test fun startupWaitsOnlyForMissingMetadataAndUsesSameRecorder() {
+        val unavailable=StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
+        val calls=mutableListOf<String>()
+        var probes=0
+        val selected=StereoCaptureContract.open(true,{calls+="stereo";"recorder"},
+            { recorder ->
+                check(recorder=="recorder")
+                val outcome=StereoCaptureContract.awaitStartup({true},{
+                    calls+="probe:$recorder"; if(++probes < 3) unavailable else StereoCaptureContract.Probe.Ready(expected)
+                },{calls+="pause"})
+                (outcome as? StereoCaptureContract.Probe.Ready)?.route
+            },{calls+="close:$it"},{calls+="mono";"mono"})
+        assertEquals("recorder" to expected, selected)
+        assertEquals(listOf("stereo","probe:recorder","pause","probe:recorder","pause","probe:recorder"),calls)
+    }
+
+    @Test fun startupUnavailableMaxFiveThenCloseBeforeMonoAndInvalidNeverWaits() {
+        val calls=mutableListOf<String>()
+        val unavailable=StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
+        val selected=StereoCaptureContract.open(true,{calls+="stereo";"s"},
+            { StereoCaptureContract.awaitStartup({true},{calls+="probe";unavailable},{calls+="pause"})
+                .let{(it as? StereoCaptureContract.Probe.Ready)?.route} },
+            {calls+="close:$it"},{calls+="mono";"m"})
+        assertEquals("m" to null,selected)
+        assertEquals(5,calls.count{it=="probe"});assertEquals(4,calls.count{it=="pause"})
+        assertEquals(listOf("close:s","mono"),calls.takeLast(2))
+        for(reason in listOf(StereoCaptureContract.Failure.FORMAT,StereoCaptureContract.Failure.MAPPING,
+            StereoCaptureContract.Failure.SILENCED)) {
+            val rejected=StereoCaptureContract.Probe.Rejected(reason)
+            assertEquals(rejected,StereoCaptureContract.awaitStartup({true},{rejected},{error("must not wait")}))
+        }
+    }
+
+    @Test fun revokeDuringWaitClosesRecorderWithoutMonoOrFurtherProbe() {
+        val calls=mutableListOf<String>();var allowed=true
+        val denied=StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
+        assertNull(StereoCaptureContract.open(true,{calls+="stereo";"s"},
+            { val result=StereoCaptureContract.awaitStartup({allowed},{calls+="probe";denied},{calls+="pause";allowed=false})
+                assertEquals(StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.REVOKED),result)
+                null },
+            {calls+="close:$it"},{calls+="mono";"m"},{allowed}))
+        assertEquals(listOf("stereo","probe","pause","close:s"),calls)
+    }
+
+    @Test fun interruptedStartupClosesRecorderAndNeverStartsMono() {
+        val calls=mutableListOf<String>()
+        try {
+            StereoCaptureContract.open(true,{calls+="stereo";"s"},
+                { StereoCaptureContract.awaitStartup({true},{StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)},
+                    {throw InterruptedException("fixture")}); null },
+                {calls+="close:$it"},{calls+="mono";"m"})
+            fail("Interrupted startup must propagate")
+        } catch (_: InterruptedException) {}
+        assertEquals(listOf("stereo","close:s"),calls)
+    }
+
     @Test fun noTrialNeverOpensStereoAndFallbackClosesBeforeMono() {
         val calls = mutableListOf<String>()
         fun choose(trial:Boolean, route:StereoCaptureContract.DirectRoute?) =

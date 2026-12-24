@@ -179,7 +179,8 @@ class AsyncDictationPipelineTest {
 
     @Test fun overflowIsReportedAndResetBeforeNextAdmittedFrame() = Fixture(capacity = 2).use { f ->
         listOf(1,2,3,4).forEach(f::add)
-        until { f.source.reads.get() == 4 && f.loss.get() }
+        // Read count advances before the producer offers to the ring. Wait for actual drops.
+        until { f.graph.queueSnapshot()?.droppedFrames == 2L && f.loss.get() }
         repeat(2) { f.awaitBuffered(); f.graph.advance() }
         f.add(5); f.awaitBuffered(); f.graph.advance()
         check(f.rows == listOf("text-1", "text-2", "text-5"))
@@ -318,7 +319,8 @@ class AsyncDictationPipelineTest {
     }
     @Test fun lexicalProbeAfterOverflowResetUsesOnlyNewContiguousFrame() = Fixture(capacity = 2, probe = true).use { f ->
         listOf(1,2,3,4).forEach(f::add)
-        until { f.source.reads.get() == 4 && f.loss.get() }
+        // Read count advances before the producer offers to the ring. Wait for actual drops.
+        until { f.graph.queueSnapshot()?.droppedFrames == 2L && f.loss.get() }
         repeat(2) { f.awaitBuffered(); check(f.graph.advance() == OfflineDictationPipeline.Outcome.ARCHIVED) }
         f.add(5); f.awaitBuffered(); check(f.graph.advance() == OfflineDictationPipeline.Outcome.ARCHIVED)
         check(f.rows == listOf("probe-1", "probe-2", "probe-5") && f.resets == 1)
