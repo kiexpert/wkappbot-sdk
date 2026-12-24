@@ -1,0 +1,93 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1223d']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    name: ${{ matrix.job }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { job: 'skills', head: '9349d7433589689a8a9e5e904b917e98f316b651', base: '59c48f490' }
+          - { job: 'newtests', head: 'd9b0d00c397e9a0ac69853efd6be544bcfeda6e1', base: '59c48f490' }
+          - { job: 'saver-be7ac0df', head: '59c48f490', base: 'be7ac0df2a4bef6073686e1e41bed39e14c4e801' }
+          - { job: 'saver-5a56bec6', head: '59c48f490', base: '5a56bec6191e1c476ac96402089fd3957445d753' }
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add head ${{ matrix.head }}
+          add base ${{ matrix.base }}
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Skill rows
+        if: matrix.job == 'skills'
+        shell: bash
+        run: |
+          set +e +o pipefail
+          export MSYS_NO_PATHCONV=0 PYTHONUTF8=1
+          dotnet publish head/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -o stage -v q --nologo > b.log 2>&1 || { echo "BUILD failed"; exit 1; }
+          B="$(pwd -W)/stage/wkappbot-core.exe"; echo "BUILD ok"
+          rows() { grep -E '^ *(RED|FAIL|RESULT)' t.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/(tmp|c|d)/[^ ]*#PATH#g' | cut -c1-200 | tail -40; }
+          rc=0
+          for t in home noise rehome-read; do
+            (cd head && timeout 900 bash csharp/src/WKAppBot.CLI.Linux/selftest-skill-$t.sh "$B") > t.log 2>&1; c=$?; rows
+            echo "TEST selftest-skill-$t exit $c"; [ $c = 0 ] || rc=1
+          done
+          echo "-- diagnostic only, test files untouched: the same noise rows with python's CRLF output turned into LF"
+          python3() ( set -o pipefail; command python3 "$@" | tr -d '\r' )
+          export -f python3
+          (cd head && timeout 900 bash csharp/src/WKAppBot.CLI.Linux/selftest-skill-noise.sh "$B") > t.log 2>&1; c=$?; rows
+          echo "DIAG selftest-skill-noise with LF python exit $c"
+          exit $rc
+      - name: Run value and alpha guard, red on base then green on head
+        if: matrix.job == 'newtests'
+        shell: pwsh
+        run: |
+          foreach ($n in 'head', 'base') {
+            & dotnet publish "$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -r win-x64 --self-contained false -p:PublishSingleFile=false -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -o "stage-$n" -v q -nologo *> build.log
+            if ($LASTEXITCODE) { Write-Host "BUILD $n failed"; exit 1 }
+            Write-Host "BUILD $n ok"
+          }
+          $bad = 0
+          foreach ($t in 'run-key', 'alpha-guard') {
+            foreach ($n in 'base', 'head') {
+              Write-Host "== $t on $n"
+              & pwsh -NoProfile -File "head/csharp/tests/$t/run.ps1" -Stage (Resolve-Path "stage-$n").Path -DisposableRunner *> t.log
+              $c = $LASTEXITCODE
+              Get-Content t.log | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|--)' } | ForEach-Object { Write-Host ($_ -replace '[A-Za-z]:\\[^\s"'']*', 'PATH') }
+              Write-Host "TEST $t $n exit $c"
+              if ($n -eq 'head' -and $c -ne 0) { $bad = 1 }
+              if ($n -eq 'base' -and $c -eq 0) { $bad = 1 }
+            }
+          }
+          exit $bad
+      - name: saver-exit
+        if: startsWith(matrix.job, 'saver')
+        shell: pwsh
+        run: |
+          foreach ($n in 'head', 'base') {
+            & dotnet publish "$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -p:PublishSingleFile=false -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -p:UseSharedCompilation=false --disable-build-servers -o "stage-$n" -v q -nologo *> build.log
+            if ($LASTEXITCODE) { Write-Host "BUILD $n failed"; exit 1 }
+            Write-Host "BUILD $n ok"
+          }
+          & pwsh -NoProfile -File head/csharp/tests/saver-exit/run.ps1 -Stage (Resolve-Path stage-head).Path -MainStage (Resolve-Path stage-base).Path -DisposableRunner *> t.log
+          $rc = $LASTEXITCODE
+          Get-Content t.log -Encoding utf8 | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|--)' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
+          Write-Host "TEST saver-exit exit $rc"
+          exit $rc
