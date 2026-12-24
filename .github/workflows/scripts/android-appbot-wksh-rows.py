@@ -186,7 +186,7 @@ def main():
     def environment():
         a = exec_('echo "$HOME"; echo "$TMPDIR"; echo "$PATH"')
         lines = a.get("stdout", "").split("\n")
-        if (len(lines) < 3 or not lines[0].endswith("/files") or not lines[1].endswith("/cache")
+        if (len(lines) < 3 or not lines[0].endswith("/files/work/home") or not lines[1].endswith("/cache")
                 or "/system/bin" not in lines[2].split(":") or not more_rows.work_folder(a.get("workDir", ""))):
             return a
     row("HOME, TMPDIR, PATH", environment)
@@ -230,14 +230,14 @@ def main():
             source.write(data)
             source.flush()
             adb("push", source.name, "/data/local/tmp/all.bin", check=True)
-        adb("shell", "cat /data/local/tmp/all.bin | run-as %s sh -c 'cat > files/all.bin'" % PKG, check=True)
-        if adb("exec-out", "run-as", PKG, "cat", "files/all.bin") != data:
+        adb("shell", "cat /data/local/tmp/all.bin | run-as %s sh -c 'cat > files/work/home/all.bin'" % PKG, check=True)
+        if adb("exec-out", "run-as", PKG, "cat", "files/work/home/all.bin") != data:
             return "the test file did not reach the app"
         a = exec_('cd "$HOME" && cp all.bin copied.bin && cat all.bin | cat > piped.bin && cat < all.bin > redirected.bin')
         if a.get("exitCode") != 0:
             return a
         for name in ("copied.bin", "piped.bin", "redirected.bin"):
-            got = adb("exec-out", "run-as", PKG, "cat", "files/" + name)
+            got = adb("exec-out", "run-as", PKG, "cat", "files/work/home/" + name)
             if got != data:
                 return "%s: %d bytes, not the %d written" % (name, len(got), len(data))
     row("binary copy of all 256 byte values", binary_copy)

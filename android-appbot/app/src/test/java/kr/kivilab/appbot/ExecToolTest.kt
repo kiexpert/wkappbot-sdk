@@ -60,6 +60,20 @@ class ExecToolTest {
         assertEquals(documents, ExecTool.pickWorkDir(documents, files))
     }
 
+    @Test fun homeIsAFolderOfTheUsersOwnUnderFilesWorkAndItsScriptsRun() {
+        val data = java.nio.file.Files.createTempDirectory("data").toFile()
+        val files = java.io.File(data, "files").apply { mkdirs() }
+        val home = ExecTool.home(files)
+        assertEquals(java.io.File(files, "work/home"), home)
+        assertTrue(home.isDirectory)
+        java.io.File(home, "mine.py").writeText("print(1)")
+        java.io.File(files, "other.py").writeText("print(2)")
+        val documents = java.nio.file.Files.createTempDirectory("documents").toFile()
+        fun load(path: java.io.File) = ExecTool.load(ExecTool.Parsed.Script(Runtime.PYTHON, path.path), documents, data, home)
+        assertTrue(load(java.io.File(home, "mine.py")) is ExecTool.Parsed.Code)
+        assertTrue((load(java.io.File(files, "other.py")) as ExecTool.Parsed.Refuse).message.contains("private files"))
+    }
+
     @Test fun theAppsPrivateFilesAreNotScripts() {
         val data = java.nio.file.Files.createTempDirectory("data").toFile()
         val work = java.io.File(data, "files/work").apply { mkdirs() }

@@ -69,7 +69,7 @@ object PhoneShell {
     fun path(bin: File, inherited: String?, shipped: String): String =
         (listOf(bin.path) + inherited.orEmpty().split(':') + "/system/bin" + shipped).filter { it.isNotEmpty() }.distinct().joinToString(":")
 
-    /** cwd and HOME are the app's files folder, TMPDIR its cache; PATH keeps /system/bin and what the app ships; no profile is read. */
+    /** HOME is [home] (ExecTool.home), TMPDIR the app's cache; PATH keeps /system/bin and what the app ships; no profile is read. */
     fun environment(home: File, tmp: File, path: String, shell: String): Map<String, String?> {
         return mapOf("HOME" to home.path, "TMPDIR" to tmp.path, "PATH" to path, "SHELL" to shell,
             "ENV" to null, "BASH_ENV" to null)

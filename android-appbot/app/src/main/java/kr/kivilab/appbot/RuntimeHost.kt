@@ -115,7 +115,7 @@ object RuntimeHost {
             "PATH" to File(root, "bin").path + ":" + (System.getenv("PATH") ?: "/system/bin"),
             "WKRT_HOME" to File(root, "python").path,
             "SSL_CERT_DIR" to certs,
-            "HOME" to workDir.path,
+            "HOME" to ExecTool.home(ctx.filesDir).path,
         )
     }
 

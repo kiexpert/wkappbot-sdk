@@ -906,7 +906,7 @@ class McpServer : Service() {
             // python3 / node: the harness judges the code text; a script file is read here once and only that text runs
             exec = if (shell != null) null else when (val parsed = ExecTool.parse(argv)) {
                 is ExecTool.Parsed.Script ->
-                    ExecTool.load(parsed, ExecTool.workDir(applicationContext), applicationContext.dataDir)
+                    ExecTool.load(parsed, ExecTool.workDir(applicationContext), applicationContext.dataDir, ExecTool.home(applicationContext.filesDir))
                 else -> parsed
             }
             val execRun = exec as? ExecTool.Parsed.Run

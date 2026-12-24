@@ -45,7 +45,7 @@ def end(app, *texts):
 
 
 class AppShell:
-    """The backend of the data rows: files in the app's files folder (the shell's HOME), commands through exec."""
+    """The backend of the data rows: files in the shell's HOME, commands through exec."""
 
     def __init__(self, app):
         self.app = app
@@ -55,14 +55,14 @@ class AppShell:
             source.write(content)
             source.flush()
             self.app.adb("push", source.name, "/data/local/tmp/put.bin", check=True)
-        self.app.adb("shell", "cat /data/local/tmp/put.bin | run-as %s sh -c 'cat > files/%s'" % (self.app.PKG, name), check=True)
+        self.app.adb("shell", "cat /data/local/tmp/put.bin | run-as %s sh -c 'cat > files/work/home/%s'" % (self.app.PKG, name), check=True)
         if self.get(name) != content:
             raise SystemExit("FAIL: the test file %s did not reach the app" % name)
 
     def get(self, name):
-        if self.app.adb("shell", "run-as %s sh -c '[ -f files/%s ] && echo yes'" % (self.app.PKG, name)).strip() != b"yes":
+        if self.app.adb("shell", "run-as %s sh -c '[ -f files/work/home/%s ] && echo yes'" % (self.app.PKG, name)).strip() != b"yes":
             return None
-        return self.app.adb("exec-out", "run-as", self.app.PKG, "cat", "files/" + name)
+        return self.app.adb("exec-out", "run-as", self.app.PKG, "cat", "files/work/home/" + name)
 
     def run(self, source):
         return self.app.exec_(source)
@@ -142,7 +142,48 @@ def runtime_rows(app):
     app.row("the waiting python3 and node survive another call's cleanup", waiting_survives)
 
 
+def home_rows(app):
+    def listing():
+        a = app.exec_("bash -c 'cd \"$HOME\" && pwd && ls -A ..'")
+        lines = a.get("stdout", "").split("\n")
+        work = app.adb("exec-out", "run-as", app.PKG, "ls", "-A", "files/work").decode(errors="replace").split("\n")
+        shown = sorted(x for x in lines[1:] if x)
+        if not lines[0].endswith("/files/work/home") or shown != sorted(x for x in work if x) or "home" not in shown:
+            return a
+        print("     ls .. from HOME: %s" % " ".join(shown)[:120])
+    app.row('from bash -c, cd "$HOME" && ls .. shows only the work folder', listing)
+
+    def refused():
+        a = app.exec_("cd ~; cat ../../shared_prefs/x")
+        if "private data" not in a.get("refused", ""):
+            return a
+    app.row("cd ~; cat ../../shared_prefs/x is refused", refused)
+
+    def one_home():
+        shell = app.exec_('echo "$HOME"').get("stdout", "").strip()
+        got = {"shell": shell}
+        for name, argv in (("python3", ["exec", "python3", "-c", "import os; print(os.environ['HOME'])"]),
+                           ("node", ["exec", "node", "-e", "console.log(process.env.HOME)"])):
+            got[name] = json.loads(app.call("wkappbot_cli", {"args": argv})).get("stdout", "").strip()
+        got["python3 from the shell"] = app.exec_("python3 -c 'import os; print(os.environ[\"HOME\"])'").get("stdout", "").strip()
+        if not shell.endswith("/files/work/home") or set(got.values()) != {shell}:
+            return got
+    app.row("shell, python3 and node have the same HOME", one_home)
+
+    def writable():
+        for argv in (["exec", "python3", "-c", "import os; open(os.path.expanduser('~/home-py.txt'), 'w').write('p')"],
+                     ["exec", "node", "-e", "require('fs').writeFileSync(process.env.HOME + '/home-js.txt', 'n')"]):
+            a = json.loads(app.call("wkappbot_cli", {"args": argv}))
+            if not a.get("ok"):
+                return a
+        a = app.exec_('cat "$HOME/home-py.txt" "$HOME/home-js.txt"')
+        if a.get("stdout") != "pn":
+            return a
+    app.row("python3 and node write under HOME, the shell reads it", writable)
+
+
 def run(app):
+    home_rows(app)
     data_rows.run_rows(AppShell(app), app.row)
     detached_rows(app)
     runtime_rows(app)

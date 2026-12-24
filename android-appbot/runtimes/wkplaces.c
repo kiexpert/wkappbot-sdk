@@ -63,7 +63,7 @@ const wk_places *wk_places_get(void) {
     /* the same rule as ExecTool.pickWorkDir: Documents when writable, else a folder of its own under files */
     snprintf(own, sizeof own, "%s/work", files);
     int shared = documents[0] && stat(documents, &st) == 0 && S_ISDIR(st.st_mode) && access(documents, W_OK) == 0;
-    if (!shared) syscall_mkdir(own);
+    syscall_mkdir(own); /* also holds HOME, so it is made whichever the work folder is */
     const char *work = shared ? documents : own;
     snprintf(places.work_given, PATH_MAX, "%.*s", PATH_MAX - 1, work);
     snprintf(places.temp_given, PATH_MAX, "%s", temp);
@@ -76,20 +76,34 @@ const wk_places *wk_places_get(void) {
     if (!slash || slash == app) return NULL;
     *slash = '\0'; /* <data>/files -> <data> */
     snprintf(places.app_data, PATH_MAX, "%s", app);
+    /* the same folder as ExecTool.home, taken only when it is that very folder; else the temp folder stands in */
+    char home[PATH_MAX + 8], wanted[PATH_MAX + 32];
+    snprintf(home, sizeof home, "%.*s/home", PATH_MAX - 1, own);
+    snprintf(wanted, sizeof wanted, "%s/files/work/home", places.app_data);
+    syscall_mkdir(home);
+    if (realpath(home, places.home) && !strcmp(places.home, wanted)) {
+        snprintf(places.home_given, PATH_MAX, "%.*s", PATH_MAX - 1, home);
+    } else {
+        snprintf(places.home, PATH_MAX, "%s", places.temp);
+        snprintf(places.home_given, PATH_MAX, "%s", places.temp_given);
+    }
     state = 1;
     return &places;
 }
 
 int wk_node_args(const char *out[WK_NODE_ARGS]) {
-    static char write[5][PATH_MAX + 32];
+    static char write[6][PATH_MAX + 32];
     const wk_places *p = wk_places_get();
     if (!p) return 0;
-    const char *folders[] = {p->work, p->work_given, p->temp, p->temp_given};
+    const char *folders[] = {p->work, p->work_given, p->temp, p->temp_given, p->home, p->home_given};
     int k = 0;
     out[k++] = "--permission";
     out[k++] = "--allow-fs-read=*";
-    for (int i = 0; i < 4; i++) {
+    size_t inside = strlen(p->work);
+    for (int i = 0; i < 6; i++) {
         if (i % 2 && !strcmp(folders[i], folders[i - 1])) continue;
+        /* a HOME inside the work folder is already covered by it */
+        if (i >= 4 && !strncmp(p->home, p->work, inside) && p->home[inside] == '/') continue;
         snprintf(write[i], sizeof write[i], "--allow-fs-write=%s/*", folders[i]);
         out[k++] = write[i];
     }
