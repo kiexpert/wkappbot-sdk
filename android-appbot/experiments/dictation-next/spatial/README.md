@@ -10,6 +10,8 @@ No app wiring, Gradle dependency, runtime model, audio, decoded transcript, voic
 
 * `enrollment/README.md`: dual-window voiced enrollment, 9 genuine host native Small decodes on fresh Korean speech with synthetic stereo and public bus noise, raw edits111/130→54/130. Moving superiority not established; alternate only, no automatic switching. Standalone 6 synthetic gate tests require no downloads.
 
+* [commute/README.md](commute/README.md): public fan/road/commute stress, moving-noise trajectories and hypothetical acoustic map. Strong waveform gains do not establish general ASR gains; not app defaults.
+
 ## Reproduction
 
 Use fresh isolated scratch. Python 3.12, NumPy2.3.5, SciPy1.17.0, pywhispercpp1.5.1 for the Korean model benchmark (see documented exact binary hashes); do not auto-install. Inputs under per-experiment ignored cache, outputs aggregate only. Public corpus identifiers in pins are corpus-scoped anonymous sample labels, not personal names or voiceprints. Do not download or store user recordings or transmit microphone data.

@@ -1,0 +1,30 @@
+{
+  "model_sha256": "2aa269b785eeb53a82983a20501ddf7c1d9c48e33ab63a41391ac6c9f7fb6987",
+  "rows": [
+    {"fan":0,"whisper":93,"snr":-10,"raw":{"endpoints":2,"coverage_pct":11.56,"voiced_frames":43,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":3,"outside_ms":0}},
+    {"fan":0,"whisper":93,"snr":-5,"raw":{"endpoints":4,"coverage_pct":41.02,"voiced_frames":125,"outside_ms":0},"filtered":{"endpoints":1,"coverage_pct":4.01,"voiced_frames":11,"outside_ms":0}},
+    {"fan":0,"whisper":93,"snr":0,"raw":{"endpoints":4,"coverage_pct":46.57,"voiced_frames":199,"outside_ms":0},"filtered":{"endpoints":3,"coverage_pct":13.11,"voiced_frames":36,"outside_ms":0}},
+    {"fan":0,"whisper":93,"snr":5,"raw":{"endpoints":4,"coverage_pct":73.55,"voiced_frames":313,"outside_ms":0},"filtered":{"endpoints":4,"coverage_pct":49.19,"voiced_frames":133,"outside_ms":0}},
+    {"fan":0,"whisper":95,"snr":-10,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":3,"outside_ms":0}},
+    {"fan":0,"whisper":95,"snr":-5,"raw":{"endpoints":1,"coverage_pct":9.79,"voiced_frames":10,"outside_ms":0},"filtered":{"endpoints":2,"coverage_pct":13.29,"voiced_frames":30,"outside_ms":0}},
+    {"fan":0,"whisper":95,"snr":0,"raw":{"endpoints":3,"coverage_pct":24.89,"voiced_frames":127,"outside_ms":0},"filtered":{"endpoints":1,"coverage_pct":92.66,"voiced_frames":636,"outside_ms":0}},
+    {"fan":0,"whisper":95,"snr":5,"raw":{"endpoints":1,"coverage_pct":92.9,"voiced_frames":573,"outside_ms":0},"filtered":{"endpoints":1,"coverage_pct":92.66,"voiced_frames":663,"outside_ms":0}},
+    {"fan":1,"whisper":93,"snr":-10,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0}},
+    {"fan":1,"whisper":93,"snr":-5,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0}},
+    {"fan":1,"whisper":93,"snr":0,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":1,"coverage_pct":3.08,"voiced_frames":5,"outside_ms":0}},
+    {"fan":1,"whisper":93,"snr":5,"raw":{"endpoints":3,"coverage_pct":14.96,"voiced_frames":45,"outside_ms":0},"filtered":{"endpoints":1,"coverage_pct":5.55,"voiced_frames":22,"outside_ms":0}},
+    {"fan":1,"whisper":95,"snr":-10,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0}},
+    {"fan":1,"whisper":95,"snr":-5,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0}},
+    {"fan":1,"whisper":95,"snr":0,"raw":{"endpoints":1,"coverage_pct":4.11,"voiced_frames":19,"outside_ms":0},"filtered":{"endpoints":1,"coverage_pct":3.14,"voiced_frames":6,"outside_ms":0}},
+    {"fan":1,"whisper":95,"snr":5,"raw":{"endpoints":1,"coverage_pct":7.97,"voiced_frames":29,"outside_ms":0},"filtered":{"endpoints":1,"coverage_pct":7.73,"voiced_frames":13,"outside_ms":0}}
+  ],
+  "controls": [
+    {"kind":"clean","whisper":93,"raw":{"endpoints":5,"coverage_pct":68.62,"voiced_frames":259,"outside_ms":0}},
+    {"kind":"fan-only","fan":0,"whisper_length":93,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0}},
+    {"kind":"clean","whisper":95,"raw":{"endpoints":1,"coverage_pct":94.35,"voiced_frames":685,"outside_ms":0}},
+    {"kind":"fan-only","fan":0,"whisper_length":95,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0}},
+    {"kind":"fan-only","fan":1,"whisper_length":93,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0}},
+    {"kind":"fan-only","fan":1,"whisper_length":95,"raw":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0},"filtered":{"endpoints":0,"coverage_pct":0.0,"voiced_frames":0,"outside_ms":0}}
+  ],
+  "note": "Coverage of broad clip interval, not transcript accuracy. Known two-second fan-only prefix, public English whispers; no actual Fold5 audio."
+}
