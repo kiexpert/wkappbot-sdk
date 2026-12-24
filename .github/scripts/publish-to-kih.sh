@@ -5,6 +5,23 @@
 # unchanged build makes no commit.
 # Usage: publish-to-kih.sh DIST   (DIST holds the raw wkappbot-<rid> files, wkappbot.exe, wkappbot-core.exe)
 set -euo pipefail
+# No arguments = self-test (the script self-test runs every changed script this way): this script against a
+# stand-in kih checkout in a temp folder, a build lower than, equal to and higher than what kih holds. Nothing is pushed.
+if [ $# -eq 0 ]; then
+  self="$(cd "$(dirname "$0")" && pwd)/${0##*/}"; t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+  mkdir -p "$t/kih/tools" "$t/kih/bin/linux-x64" "$t/dist"
+  echo 'exit 0' > "$t/kih/tools/wk-bin-acquire.sh"
+  printf '#!/bin/sh\necho "wkappbot v7.14.61"\n' > "$t/kih/bin/linux-x64/wkappbot"
+  git init -q "$t/kih"; git -C "$t/kih" add -A; git -C "$t/kih" -c user.name=t -c user.email=t@example.invalid commit -qm i
+  for n in wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot.exe wkappbot-core.exe; do echo "$n" > "$t/dist/$n"; done
+  for row in "7.14.60 not.publishing" "7.14.61 nothing.to.push" "7.14.62 nothing.to.push"; do
+    set -- $row
+    printf '#!/bin/sh\necho "wkappbot v%s"\n' "$1" > "$t/dist/wkappbot-linux-x64"
+    out="$(cd "$t" && bash "$self" dist 2>&1)" && grep -q "$2" <<<"$out" || { echo "FAIL build $1"; echo "$out"; exit 1; }
+    echo "ok build $1 over kih 7.14.61: ${2//./ }"
+  done
+  exit 0
+fi
 dist="$(cd "${1:?usage: publish-to-kih.sh DIST}" && pwd)"
 guard="$(cd "$(dirname "$0")" && pwd)/version-guard.sh"
 cd kih
