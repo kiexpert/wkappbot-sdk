@@ -1,0 +1,176 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/q124oc3-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        registry-url: https://registry.npmjs.org
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 96df38da8d15072ac7c079492673f44cde3ead1e
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+    - name: Build the package from its files list and run the scrub gate
+      run: "set -eu\ncd \"$PKGDIR\"\n# Public package: drop \"private\", point repository and homepage at this public repo.\nnode -e '\n  const fs=require(\"fs\"); const p=JSON.parse(fs.readFileSync(\"package.json\",\"utf8\"));\n  delete p.private;\n  p.repository={type:\"git\",url:\"git+https://github.com/\"+process.env.GITHUB_REPOSITORY+\".git\"};\n  p.homepage=\"https://github.com/\"+process.env.GITHUB_REPOSITORY;\n  p.publishConfig={access:\"public\"};\n  fs.writeFileSync(\"package.json\",JSON.stringify(p,null,2)+\"\\n\");'\nrm -f ./*.tgz\nnpm pack -s >/dev/null\nmkdir -p \"$RUNNER_TEMP/pkg\" && tar -xzf ./*.tgz -C \"$RUNNER_TEMP/pkg\"\nSCRUB=$(sed -n \"s/^SCRUB='\\\\(.*\\\\)'$/\\\\1/p\" ../tools/wk-harness-min-copy.sh)\n[ -n \"$SCRUB\" ] || { echo \"scrub pattern not found: nothing shipped\"; exit 1; }\nhits=$(grep -r -i -E -l -- \"$SCRUB\" \"$RUNNER_TEMP/pkg\" | wc -l)\necho \"SCRUB GATE hits=$hits\"\n[ \"$hits\" = 0 ] || { grep -r -i -E -l -- \"$SCRUB\" \"$RUNNER_TEMP/pkg\"; echo \"scrub gate failed: nothing shipped\"; exit 1; }\nfind \"$RUNNER_TEMP/pkg\" -type f | sort\n# The package must carry its baked harness (install works with no reach to the harness web page).\nfor f in wk-harness-min.tar.gz wk-harness-min.tar.gz.sha256 version.json install.sh; do\n  [ -s \"$RUNNER_TEMP/pkg/package/harness/$f\" ] || { echo \"harness/$f not baked: nothing shipped\"; exit 1; }\ndone\necho \"HARNESS BAKED $(cat \"$RUNNER_TEMP/pkg/package/harness/version.json\")\"\necho \"VER=$(node -p 'require(\"./package.json\").version')\" >> \"$GITHUB_ENV\"\necho \"PKG=$(node -p 'require(\"./package.json\").name')\" >> \"$GITHUB_ENV\"\necho \"TGZ=$PWD/$(ls ./*.tgz | head -1 | xargs basename)\" >> \"$GITHUB_ENV\"\n# The final executable: wkappbot-code when the package ships it, else the old name.\necho \"CLI=$(node -p 'const b=require(\"./package.json\").bin||{}; typeof b===\"string\"?require(\"./package.json\").name:(b[\"wkappbot-code\"]?\"wkappbot-code\":Object.keys(b)[0])')\" >> \"$GITHUB_ENV\"\n"
+    - name: Public-safety mask and gate on the packed files
+      run: 'set -eu
+
+        python3 -I scripts/public-safety-mask.py "$RUNNER_TEMP/pkg"
+
+        bash scripts/public-safety-scan.sh "$RUNNER_TEMP/pkg"
+
+        # Repack from the masked tree, so what ships is exactly what was scanned.
+
+        rm -f "$TGZ"
+
+        (cd "$RUNNER_TEMP/pkg/package" && npm pack -s --pack-destination "$(dirname "$TGZ")")
+
+        ls -la "$TGZ"
+
+        '
+    - name: Keep the packed bytes
+      run: mkdir -p "$RUNNER_TEMP/tgzout" && cp "$TGZ" "$RUNNER_TEMP/tgzout/"
+    - name: Build the four core packages (when the packed package declares them)
+      run: "set -eu\ncd \"$PKGDIR\"\nCV=\"$(node -e '\n  const o=require(\"./package.json\").optionalDependencies||{};\n  const v=[...new Set(Object.entries(o).filter(([k])=>k.startsWith(\"wkappbot-core-\")).map(([,x])=>x))];\n  if(v.length>1){console.error(\"core optionalDependencies disagree: \"+v.join(\",\"));process.exit(3)}\n  process.stdout.write(v[0]||\"\")')\"\nif [ -z \"$CV\" ]; then echo \"package declares no wkappbot-core-* optionalDependencies: no core packages to build\"; exit 0; fi\nCV=\"${CV#[^0-9]}\"; echo \"core version $CV\"\n[ -f scripts/make-core-pkgs.mjs ] || { echo \"package declares core packages but scripts/make-core-pkgs.mjs is missing: nothing shipped\"; exit 1; }\ncommand -v xz >/dev/null || sudo apt-get install -y xz-utils >/dev/null\nout=\"$RUNNER_TEMP/core-src\"; rm -rf \"$out\"; mkdir -p \"$out\"\n# make-core-pkgs reads SHA256SUMS and the core assets from releases/latest; a new SDK release landing between those reads\n# gives \"sha256 mismatch\" (run 48814038710, v7.13.20-sdk published mid-run). Retry the whole build up to 3 times.\nfor i in 1 2 3; do\n  rm -rf \"$out\"; mkdir -p \"$out\"\n  if node scripts/make-core-pkgs.mjs \"$out\" --core-version \"$CV\"; then break; fi\n  [ \"$i\" = 3 ] && { echo \"make-core-pkgs failed 3 times\"; exit 1; }\n  echo \"make-core-pkgs failed (try $i): retrying in 60 s\"; sleep 60\ndone\nmkdir -p \"$RUNNER_TEMP/tgzout/core\" \"$RUNNER_TEMP/core-scan\"\nfor plat in linux-x64 darwin-arm64 darwin-x64 win32-x64; do\n  d=\"$out/wkappbot-core-$plat\"\n  [ -f \"$d/package.json\" ] || { echo \"missing core package dir $d: nothing shipped\"; exit 1; }\n  ( cd \"$d\"\n    node -e '\n      const fs=require(\"fs\"); const p=JSON.parse(fs.readFileSync(\"package.json\",\"utf8\"));\n      const want=\"wkappbot-core-\"+process.argv[1];\n      if(p.name!==want||p.version!==process.argv[2]){console.error(\"core package \"+p.name+\"@\"+p.version+\" != \"+want+\"@\"+process.argv[2]);process.exit(1)}\n      delete p.private;\n      p.repository={type:\"git\",url:\"git+https://github.com/\"+process.env.GITHUB_REPOSITORY+\".git\"};\n      p.homepage=\"https://github.com/\"+process.env.GITHUB_REPOSITORY;\n      p.publishConfig={access:\"public\"};\n      fs.writeFileSync(\"package.json\",JSON.stringify(p,null,2)+\"\\n\");' \"$plat\" \"$CV\"\n    rm -f ./*.tgz; npm pack -s --pack-destination \"$RUNNER_TEMP/tgzout/core\" >/dev/null )\ndone\nls -la \"$RUNNER_TEMP/tgzout/core\"\n[ \"$(ls \"$RUNNER_TEMP\"/tgzout/core/*.tgz | wc -l)\" = 4 ] || { echo \"expected exactly four core tgz: nothing shipped\"; exit 1; }\n# Public-safety scan on the TEXT files of each core package (the binaries are the public release core).\nfor t in \"$RUNNER_TEMP\"/tgzout/core/*.tgz; do\n  x=\"$RUNNER_TEMP/core-x/$(basename \"$t\" .tgz)\"; mkdir -p \"$x\"; tar -xzf \"$t\" -C \"$x\"\n  ( cd \"$x\" && find . -type f \\( -name '*.json' -o -name '*.md' -o -name '*.txt' -o -name 'LICENSE*' -o -name '*.js' -o -name '*.mjs' -o -name '*.cmd' -o -name '*.sh' \\) -print0 | xargs -0 -r cp --parents -t \"$RUNNER_TEMP/core-scan\" ) || true\ndone\nbash \"$GITHUB_WORKSPACE/scripts/public-safety-scan.sh\" \"$RUNNER_TEMP/core-scan\"\necho \"CORE_VER=$CV\" >> \"$GITHUB_ENV\"\n"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: wkappbot-code-tgz
+        path: ${{ runner.temp }}/tgzout/
+        retention-days: 14
+  families:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - leg: families-nopy
+    name: ${{ matrix.leg }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        sparse-checkout: 'scripts/qa
+
+          scripts/win-python-store-stub.ps1
+
+          '
+        sparse-checkout-cone-mode: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - name: Fresh HOME and npm prefix
+      run: 'set -eu
+
+        H="$RUNNER_TEMP/home"; P="$RUNNER_TEMP/prefix"; mkdir -p "$H" "$P"
+
+        { echo "HOME=$H"; echo "USERPROFILE=$H"; echo "XDG_CONFIG_HOME=$H/.config"; echo "npm_config_prefix=$P"; } >> "$GITHUB_ENV"
+
+        if [ "$RUNNER_OS" = Windows ]; then echo "$P" >> "$GITHUB_PATH"; else echo "$P/bin" >> "$GITHUB_PATH"; fi
+
+        echo "$H/.local/bin" >> "$GITHUB_PATH"
+
+        git config --global user.email qa@example.invalid; git config --global user.name qa
+
+        '
+    - name: Store python stub first on PATH, real python hidden (win-x64-nopy, as on a fresh Windows 11)
+      shell: powershell
+      run: '& scripts/win-python-store-stub.ps1'
+      if: matrix.leg == 'families-nopy'
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: wkappbot-code-tgz
+        path: ${{ runner.temp }}/tgz
+    - name: family files before and after
+      run: 'set +e
+
+        cd "$HOME"
+
+        mkdir -p .claude .codex .gemini/config .qwen .config/opencode
+
+        H="$(cygpath -m "$HOME")"
+
+        printf ''%s\n'' ''{"permissions":{"allow":["Bash(ls)"]}}'' > .claude/settings.json
+
+        printf ''%s\n'' ''[projects."C:/mine"]'' ''trust_level = "trusted"'' '''' "[hooks.state.\"$H/.codex/hooks.json:pre_tool_use:0:0\"]" ''trusted_hash = "sha256:user-own-row"'' > .codex/config.toml
+
+        printf ''%s\n'' ''{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"my-own-hook"}]}]}}'' > .codex/hooks.json
+
+        printf ''# my rules\r\nkeep this line\r\n'' > .codex/AGENTS.md
+
+        printf ''{\n    "theme": "mine"\n}\n'' > .gemini/settings.json
+
+        printf ''{"theme":"mine-qwen"}'' > .qwen/settings.json
+
+        printf ''%s\n'' ''{"mine":{"Stop":[{"type":"command","command":"my-own-agy-hook"}]}}'' > .gemini/config/hooks.json
+
+        printf ''%s\n'' ''{"$schema":"https://opencode.ai/config.json","theme":"mine-oc"}'' > .config/opencode/opencode.json
+
+        FILES=".claude/settings.json .codex/config.toml .codex/hooks.json .codex/AGENTS.md .gemini/settings.json .qwen/settings.json .gemini/config/hooks.json .config/opencode/opencode.json .gitconfig"
+
+        keepdir="$RUNNER_TEMP/keep"; for f in $FILES; do mkdir -p "$keepdir/$(dirname $f)"; cp "$f" "$keepdir/$f"; done
+
+        echo ''OC seed (od -c):''; od -c .config/opencode/opencode.json | sed ''s/^/OC /''
+
+        src="$(ls "$RUNNER_TEMP"/tgz/*.tgz | head -1)"; core="$(ls "$RUNNER_TEMP"/tgz/core/wkappbot-core-win32-x64-*.tgz 2>/dev/null | head -1)"
+
+        npm i -g "$src" $core > "$RUNNER_TEMP/n.log" 2>&1; echo "STEP npm rc=$?"
+
+        wkappbot-code install > "$RUNNER_TEMP/i.log" 2>&1; echo "STEP install rc=$? version=$(wkappbot-code --version | tail -1)"
+
+        echo "OC install command: wkappbot-code install (no flags)"; grep -a -E ''\[wkappbot-code\] diff|opencode\.json|model|provider'' "$RUNNER_TEMP/i.log" | sed ''s/^/OCI /'' | head -20 | cut -c1-300
+
+        echo "OC after install:"; cat .config/opencode/opencode.json | head -40 | sed ''s/^/OCA /''
+
+        changed=0; for f in $FILES; do cmp -s "$f" "$keepdir/$f" || changed=$((changed+1)); done; echo "CHECK install changed $changed of 9 family files"
+
+        rec=$(find "$HOME" -name family-pre.json 2>/dev/null | head -1); echo "CHECK record file after install: $([ -n "$rec" ] && echo present || echo ABSENT) $(echo "$rec" | sed "s#$HOME#HOME#")"
+
+        echo "CHECK wkharness-claude-install*.ps1 in .wk-harness/tools: $(ls .wk-harness/tools/wkharness-claude-install*.ps1 2>/dev/null | wc -l)"
+
+        wkappbot-code --help 2>&1 | grep -a -i ''shell'' | head -6 | sed ''s/^/HELP /'' | cut -c1-220
+
+        wkappbot-code doctor 2>&1 | grep -a -i -E ''^(PASS|WARN|FAIL|SKIP) +shell'' | sed ''s/^/DOCTOR /'' | cut -c1-220
+
+        wkappbot-code uninstall > "$RUNNER_TEMP/u.log" 2>&1; echo "STEP uninstall rc=$?"
+
+        grep -a -i -E ''restor|given back|kept|left as|codex|gemini|qwen|agy'' "$RUNNER_TEMP/u.log" | head -20 | sed ''s/^/UN /'' | cut -c1-220
+
+        grep -a -i ''opencode'' "$RUNNER_TEMP/u.log" | head -8 | sed ''s/^/UNOC /'' | cut -c1-300
+
+        echo ''OC after uninstall (od -c):''; od -c .config/opencode/opencode.json | sed ''s/^/OC /''; sed ''s/^/OCU /'' .config/opencode/opencode.json; echo
+
+        for f in $FILES; do [ -e "$f" ] || [ -e "$keepdir/$f" ] || continue; if cmp -s "$f" "$keepdir/$f"; then echo "CHECK ok   $f same bytes"; else echo "CHECK FAIL $f differs"; diff "$keepdir/$f" "$f" 2>&1 | head -6 | sed "s#$H#HOME#g; s#^#DIFF $f #" | cut -c1-200; fi; done
+
+        echo "CHECK record file after uninstall: $([ -n "$(find "$HOME" -name family-pre.json 2>/dev/null)" ] && echo PRESENT || echo gone)"
+
+        exit 0
+
+        '
