@@ -22,6 +22,17 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.120-sdk] - 2026-12-24
+
+### Fixed
+
+- `exec` no longer closes or ends a program it did not start itself.
+- Windows: no more stray console windows. Programs started by WKAppBot or its built-in shell without a console no longer get a visible one.
+- Built-in shell: `kill` and background jobs leave alone what hosts other work, such as terminals, console hosts, editors and AI sessions.
+- Hot swap: the old Eye is ended only after checking that the process number still belongs to that Eye.
+
+---
+
 ## [7.14.107-sdk] - 2026-12-24
 
 ### Fixed
