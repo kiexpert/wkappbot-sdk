@@ -1,0 +1,82 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-gitctl']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: 'git-builtin', stages: '' }
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          STAGES: ${{ matrix.stages }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new 0723016e92680ec25c7f2014d498bb057ac02f87
+          case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+          case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the stages
+        if: matrix.stages != ''
+        shell: pwsh
+        env:
+          STAGES: ${{ matrix.stages }}
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in ($env:STAGES -split ' ')) {
+            Publish "$n core" "src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "stage-$n" @('-p:PublishSingleFile=true', '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')
+            Publish "$n launcher" "src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "launcher-$n" @('-p:SkipDeployLauncher=true')
+            Copy-Item "launcher-$n/wkappbot.exe" "stage-$n" -Force
+            Write-Host "-- stage $n core version $(((Get-Item "stage-$n/wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0])"
+          }
+      - name: Test
+        shell: pwsh
+        env:
+          T: ${{ matrix.test }}
+        run: |
+          $script:rc = 0
+          function P([string]$n) { (Resolve-Path "stage-$n").Path }
+          function Run([string]$label, [string[]]$a) {
+            Write-Host "-- side $label"
+            & pwsh -NoProfile -File "src-new/csharp/tests/$env:T/run.ps1" @a *> t.log
+            $code = $LASTEXITCODE
+            $lines = @(Get-Content t.log -Encoding utf8)
+            $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|PASS|--)' } | ForEach-Object { $x = $_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH'; Write-Host $x.Substring(0, [Math]::Min(300, $x.Length)) }
+            $lines | Select-String -Pattern '(\w+\.ps1):(\d+)' | ForEach-Object { "-- thrown at $($_.Matches[0].Value)" } | Select-Object -Unique -First 5 | ForEach-Object { Write-Host $_ }
+            Write-Host "TEST $env:T $label exit $code"
+            if ($label -eq 'head' -and $code) { $script:rc = 1 }
+          }
+          switch ($env:T) {
+            'eye-core-watch' { Run head @('-Stage', (P new)); Run red-be7 @('-Stage', (P be7), '-Red') }
+            'eye-corner' { Run head @('-Stage', (P new)); Run red-be7 @('-Stage', (P be7)) }
+            'exec-args' { Run head @('-Stage', (P new), '-BaseStage', (P be7)) }
+            'chat-real-core' { Run head @('-Stage', (P new)) }
+            'retire-old-eye' { Run head @('-OldStage', (P old), '-RedStage', (P red), '-Stage', (P new), '-DisposableRunner') }
+            'eye-swap' { Run head @() }
+            'git-builtin' { Run head @() }
+          }
+          exit $script:rc
