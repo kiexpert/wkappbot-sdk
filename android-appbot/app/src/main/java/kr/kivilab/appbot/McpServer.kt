@@ -909,6 +909,10 @@ class McpServer : Service() {
             }
             val execRun = exec as? ExecTool.Parsed.Run
             val judged = (exec as? ExecTool.Parsed.Code)?.let(ExecTool::guardedArgv) ?: argv
+            val shellText = shell ?: execRun?.command ?: (exec as? ExecTool.Parsed.Code)?.code
+            if (shellText != null && CoreCommandGate.namesPrivateData(shellText, packageName)) {
+                return textResult("WKAppBot harness refused the command: it names the app's private data.", true)
+            }
             if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command)) != null) {
                 return textResult("WKAppBot harness refused the command or could not verify it.", true)
             }

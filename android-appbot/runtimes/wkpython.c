@@ -126,6 +126,10 @@ int main(int argc, char **argv) {
         fputs("python3: the runtime is not set up\n", stderr);
         return 70;
     }
+    if (wk_switched_off()) {
+        fputs(WK_OFF_MESSAGE, stderr);
+        return 126;
+    }
     setenv("TMPDIR", places->temp_given, 1);
     /* OpenSSL loads whatever its configuration names; wkfs.c refuses foreign libraries, this keeps it from trying */
     setenv("OPENSSL_CONF", "/dev/null", 1);

@@ -44,5 +44,10 @@
             android:name=".DebugNodeWriteFixtureActivity"
             android:exported="true" />
         <activity android:name=".DebugDictationProgressFixtureActivity" android:exported="false" />
+        <!-- CI-only: hands the emulator scripts a client token; only adb shell holds DUMP. -->
+        <receiver
+            android:name=".DebugTokenReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
     </application>
 </manifest>

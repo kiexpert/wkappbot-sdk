@@ -11,6 +11,10 @@ typedef struct {
     char temp_given[PATH_MAX];
 } wk_places;
 
+/* The owner switched python3 and node off in Settings: <data>/files/runtimes-off exists. */
+int wk_switched_off(void);
+#define WK_OFF_MESSAGE "python3 and node are switched off in the app's settings\n"
+
 /* NULL when this binary does not live in an installed app's library folder. */
 const wk_places *wk_places_get(void);
 

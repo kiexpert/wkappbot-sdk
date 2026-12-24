@@ -110,16 +110,9 @@ adb shell am start -n $PKG/$NS.MainActivity --ez debug_skip_first_setup true
 sleep 5
 wake_and_unlock
 dismiss_anr_and_relaunch
-PREFS_XML="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
-TOKEN="$(printf '%s' "$PREFS_XML" | python3 -c "
-import sys, re, json, html
-xml = sys.stdin.read()
-m = re.search(r'name=\"named_tokens\">(.*?)</string>', xml, re.DOTALL)
-if not m:
-    sys.exit(0)
-tokens = json.loads(html.unescape(m.group(1)))
-print(tokens[0]['token'] if tokens else '', end='')
-")"
+# The app keeps only token digests; the debug build's receiver (adb shell only) hands out a client's token.
+debug_token() { adb shell am broadcast -n "$PKG/$NS.DebugTokenReceiver" ${1:+--es name "$1"} | tr -d '\r' | sed -n 's/.*data="\([0-9a-f]*\)".*/\1/p'; }
+TOKEN="$(debug_token)"
 [ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; echo "$PREFS_XML"; exit 1; }
 dismiss_anr_and_relaunch
 

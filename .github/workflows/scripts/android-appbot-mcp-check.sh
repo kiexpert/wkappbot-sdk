@@ -265,17 +265,13 @@ adb shell am start -n $PKG/$NS.MainActivity
 sleep 5
 wake_and_unlock
 dismiss_anr_and_relaunch
+# The app keeps only token digests; the debug build's receiver (adb shell only) hands out a client's token.
+debug_token() { adb shell am broadcast -n "$PKG/$NS.DebugTokenReceiver" ${1:+--es name "$1"} | tr -d '\r' | sed -n 's/.*data="\([0-9a-f]*\)".*/\1/p'; }
+TOKEN="$(debug_token)"
+[ -n "$TOKEN" ] || { echo "FAIL: the debug build gave no client token"; exit 1; }
 PREFS_XML="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
-TOKEN="$(printf '%s' "$PREFS_XML" | python3 -c "
-import sys, re, json, html
-xml = sys.stdin.read()
-m = re.search(r'name=\"named_tokens\">(.*?)</string>', xml, re.DOTALL)
-if not m:
-    sys.exit(0)
-tokens = json.loads(html.unescape(m.group(1)))
-print(tokens[0]['token'] if tokens else '', end='')
-")"
-[ -n "$TOKEN" ] || { echo "FAIL: no token found in app prefs"; echo "$PREFS_XML"; exit 1; }
+printf '%s' "$PREFS_XML" | grep -q "$TOKEN" && { echo "FAIL: the client token is stored in plain text"; exit 1; }
+echo "PASS: the preferences hold no client token in plain text"
 
 # Accessibility wizard (owner's own real-device report): dismiss the first-run consent screen
 # now, before enabling accessibility via adb below, so Home is reached while the service is
@@ -1330,15 +1326,7 @@ for attempt in 1 2 3; do
   done
   [ -n "$ADD_BTN" ] || tap_by_resid_required "settings_add_token_button"
   for i in $(seq 1 6); do
-    PREFS_XML2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | tr -d '\r')"
-    TOKEN2="$(printf '%s' "$PREFS_XML2" | python3 -c "
-import sys, re, json, html
-xml = sys.stdin.read()
-m = re.search(r'name=\"named_tokens\">(.*?)</string>', xml, re.DOTALL)
-tokens = json.loads(html.unescape(m.group(1))) if m else []
-matches = [t['token'] for t in tokens if t['name'] == 'proof-second']
-print(matches[0] if matches else '', end='')
-")"
+    TOKEN2="$(debug_token proof-second)"
     [ -n "$TOKEN2" ] && break
     sleep 1
   done
@@ -1464,11 +1452,7 @@ for i in $(seq 1 8); do
   sleep 1
 done
 [ "$ROTATED_CODE" = "401" ] || { echo "FAIL: old token was still accepted after rotation"; exit 1; }
-TOKEN2="$(adb shell run-as $PKG cat shared_prefs/appbot.xml | python3 -c '
-import json,sys,xml.etree.ElementTree as ET
-tokens=next(e for e in ET.fromstring(sys.stdin.read()).iter("string") if e.get("name") == "named_tokens")
-print(next(t["token"] for t in json.loads(tokens.text) if t["name"] == "proof-second"))
-')"
+TOKEN2="$(debug_token proof-second)"
 [ "$(notify_smoke pairing-id)" = "$PAIRING_BEFORE" ] || { echo "FAIL: rotation changed AI recipient address"; exit 1; }
 echo "PASS: rotating a named credential rejects the old token and preserves the AI pairing address"
 

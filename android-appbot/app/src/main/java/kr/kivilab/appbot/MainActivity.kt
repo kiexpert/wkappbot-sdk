@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity() {
                                     onCopyDeviceBridgeKey = ::copyDeviceBridgeKey,
                                     endpoint = "http://127.0.0.1:${McpServer.PORT}/mcp",
                                     eventsEndpoint = "http://127.0.0.1:${McpServer.PORT}/mcp/events",
-                                    tokens = tokens.map { TokenUi(it.token, it.name) },
+                                    tokens = tokens.map { TokenUi(it.id, it.name, ClientSessions.freshSecret(it.id)) },
                                     onCopyToken = ::copyToken,
                                     onAddToken = ::addToken,
                                     onRevokeToken = ::revokeToken,
@@ -463,7 +463,7 @@ class MainActivity : ComponentActivity() {
 
     private fun copyToken(entry: TokenUi) {
         val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("appbot-token-${entry.name}", entry.token))
+        cm.setPrimaryClip(ClipData.newPlainText("appbot-token-${entry.name}", entry.secret ?: return))
         Toast.makeText(this, R.string.home_token_copied_toast, Toast.LENGTH_SHORT).show()
     }
 
@@ -473,12 +473,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun rotateToken(entry: TokenUi) {
-        ClientSessions.rotate(this, entry.token)
+        ClientSessions.rotate(this, entry.id)
         refreshAll()
     }
 
     private fun revokeToken(entry: TokenUi) {
-        ClientSessions.revoke(this, entry.token)
+        ClientSessions.revoke(this, entry.id)
         refreshAll()
     }
 

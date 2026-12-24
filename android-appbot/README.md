@@ -452,7 +452,10 @@ The answer is the same JSON as `exec bash -c`, plus `started` (`waiting` or `fre
   understand Python or JavaScript. The limits are enforced inside the same process that runs the code, under the same
   Android uid as the app, so they do not defend against code built to break out. `exec bash` runs under that uid too and
   is judged by its text only. Do not give a connection to a client you would not trust with the app's own data.
-- There is no switch that turns `python3` / `node` off; the Settings switch only stops the waiting processes.
+- Settings has a switch that turns `python3` / `node` off (on by default), also inside `exec bash -c`; a second one
+  only stops the waiting processes. A shell running under the app's uid can undo the app's settings.
+- `exec` text that names the app's private data is refused. That reads text only; it is not a boundary.
+- Client tokens are stored as digests only and shown once, when made.
 - While the service runs, one idle `python3` and one idle `node` wait, each used once. They are closed under memory
   pressure or battery saver. Settings has a switch (on by default); `core_status` shows `runtimes`.
 - Not included: `npm`, `pip`, `ctypes`, `sqlite3` for Python, native add-ons; Node's locale data is English and Korean.
