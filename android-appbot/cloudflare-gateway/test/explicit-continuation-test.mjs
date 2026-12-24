@@ -14,7 +14,7 @@ const sessions=new Map([[S1,own],[S2,own],[S3,own],[OTHER,foreign]]);
 const state=new Map();
 let now=10000, activeSocket, socket;
 const ctx={getWebSockets:()=>[activeSocket]};
-const doInstance=new DeviceConnection(ctx,{}); doInstance.continuations=new ContinuationVault(()=>now);
+let doInstance=new DeviceConnection(ctx,{}); doInstance.continuations=new ContinuationVault(()=>now);
 let forwards=[], receipts=[], receiptMode='recorded', grantPaths=[], searchRecorded=true, isolatedSupported=true, revoked=false, race=null;
 function makeSocket(){
   const ws={readyState:1};
@@ -58,9 +58,11 @@ const env={DEVICE_KEY:'a'.repeat(64),DEVICE:{idFromName:n=>n,get:()=>stub}};
 const path='skills/wkappbot-workflow/on-load.skill.json';
 globalThis.fetch=async u=>String(u).startsWith('https://api.github.com/') ? Response.json({tree:[{path,type:'blob'}]}) : String(u).endsWith(path)?Response.json({id:'on-load',title:'on-load',desc:'fixture',steps:['one','two']}):new Response('not found',{status:404});
 const cli=(args, meta)=>JSON.stringify({jsonrpc:'2.0',id:5,method:'tools/call',params:{name:'wkappbot_cli',arguments:{args,...(Array.isArray(args)&&args[0]==='--gate-continuation'&&args[1]==='begin'?{budget:40000}:{})},...(meta?{_meta:meta}:{})}});
-const call=async (args,sid=S1,auth=own,meta)=>{
+const call=async (args,sid=S1,auth=own,meta,budget)=>{
+  const msg=JSON.parse(cli(args,meta));
+  if(budget!==undefined)msg.params.arguments.budget=budget;
   const headers={'content-type':'application/json',...(auth?{authorization:auth}:{}),...(sid?{'mcp-session-id':sid}:{})};
-  const res=await gateway.fetch(new Request(BASE+'/mcp',{method:'POST',headers,body:cli(args,meta)}),env);
+  const res=await gateway.fetch(new Request(BASE+'/mcp',{method:'POST',headers,body:JSON.stringify(msg)}),env);
   return {http:res.status,...await res.json()};
 };
 const result=r=>r.result?.content?.[0]?.text??'';
@@ -88,6 +90,21 @@ await test('explicit complete read, search, then read-only diagnostics reuse ori
   assert.ok(!JSON.stringify({forwards,receipts}).includes(t1));assert.ok(!JSON.stringify({forwards,receipts}).includes(t2));
   assert.match(result(await status(t2)),/unavailable/);
 });
+await test('low explicit budget gives static syntax guidance without probing or consuming proof; corrected budget works',async()=>{
+  const t=ticket(await begin()); assert.ok(t);
+  const args=['--gate-continuation',t,'skill','search','check','dictation','status'];
+  const before=[forwards.length,receipts.length,grantPaths.length];
+  const rejected=await call(args,S2,own,undefined,12000);
+  assert.match(result(rejected),/invalid budget/);
+  assert.doesNotMatch(result(rejected),/sc1_/);
+  const guessed=await call(['--gate-continuation','sc1_'+'0'.repeat(64),...args.slice(2)],S2,own,undefined,12000);
+  assert.equal(result(rejected),result(guessed));
+  assert.deepEqual([forwards.length,receipts.length,grantPaths.length],before);
+  const t2=ticket(await call(args,S2,own,undefined,40000)); assert.ok(t2);
+  const statusArgs=['--gate-continuation',t2,'dictation','status'];
+  assert.match(result(await call(statusArgs,S3,own,undefined,12000)),/invalid budget/);
+  assert.equal(result(await call(statusArgs,S3,own,undefined,40000)),'fixture status');
+});
 await test('wrong bearer, unknown or absent live session cannot consume a proof',async()=>{
   const t=ticket(await begin());assert.ok(t);
   assert.match(result(await search(t,OTHER,foreign)),/unavailable/);
@@ -110,6 +127,18 @@ await test('pending or rejected read produces no capability',async()=>{
 await test('expired ticket and device socket replacement fail closed',async()=>{
   let t=ticket(await begin());now+=5*60_000;assert.match(result(await search(t)),/unavailable/);
   t=ticket(await begin());activeSocket=makeSocket();assert.match(result(await search(t)),/unavailable/);activeSocket=socket;
+});
+await test('re-instantiation with same socket models loss of in-memory vault and safely refuses',async()=>{
+  const t=ticket(await begin()); assert.ok(t);
+  // Model only the observable reset boundary, not actual Cloudflare timing.
+  // A fresh object may retain the live socket but not any previous capability.
+  const ws=activeSocket, n=receipts.length;
+  doInstance=new DeviceConnection(ctx,{}); doInstance.continuations=new ContinuationVault(()=>now);
+  assert.equal(activeSocket,ws);
+  assert.match(result(await search(t)),/unavailable/);
+  assert.equal(receipts.length,n);
+  // A fresh authenticated read still works; there is no recovery from stale proof.
+  assert.ok(ticket(await begin()));
 });
 await test('source session invalidation is not replaced by new session',async()=>{
   const a=await begin(),b=await search(ticket(a));sessions.delete(S1);

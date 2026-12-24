@@ -41,15 +41,17 @@ export function parseContinuation(body) {
   if (!Array.isArray(argv) || argv[0] !== PREFIX) return null;
   if (msg.jsonrpc !== '2.0' || (typeof msg.id !== 'string' && !Number.isFinite(msg.id)) ||
       !argv.every(x => typeof x === 'string') || argv.length > 68 ||
-      Object.keys(a).some(k => !['args', 'budget'].includes(k)) ||
-      (a.budget !== undefined && (!Number.isInteger(a.budget) || a.budget < 20000 || a.budget > 4000000))) return invalid;
+      Object.keys(a).some(k => !['args', 'budget'].includes(k))) return invalid;
+  if (a.budget !== undefined && (!Number.isInteger(a.budget) || a.budget < 20000 || a.budget > 4000000)) return { ...invalid, budgetInvalid: true };
   const token = argv[1];
   const command = argv.slice(2);
   const plain = JSON.stringify({ ...msg, params: { ...p, arguments: { ...a, args: command } } });
   if (hasContinuationMaterial(plain) || p._meta?.[ISOLATED_DIAGNOSTIC_META] !== undefined) return invalid;
   const target = skillReceiptTarget(plain);
-  if (token === 'begin' && command.length === 3 && command[0] === 'skill' && command[1] === 'read' && target?.id === 'on-load' && a.budget >= 40000)
+  if (token === 'begin' && command.length === 3 && command[0] === 'skill' && command[1] === 'read' && target?.id === 'on-load') {
+    if (!(a.budget >= 40000)) return { ...invalid, budgetInvalid: true };
     return { stage: 'read', body: plain, id: msg.id, budget: a.budget };
+  }
   if (!TICKET.test(token || '')) return invalid;
   if (target?.kind === 'search' && command[0] === 'skill' && command[1] === 'search' && !command.slice(2).some(w => w.startsWith('--')))
     return { stage: 'search', ticket: token, body: plain, id: msg.id };
@@ -96,6 +98,9 @@ export function refusalId(body) {
   return (typeof id === 'string' || Number.isFinite(id)) && !/--gate-continuation|sc1_[0-9a-f]{64}/.test(String(id)) ? id : null;
 }
 
-export function continuationRefusal(id = null) {
-  return Response.json({ jsonrpc:'2.0', id, result:{ isError:true, content:[{type:'text',text:'Explicit session continuation unavailable. No action ran; restart with a current verified full on-load read.'}] } }, { headers:{'Cache-Control':'no-store'} });
+export function continuationRefusal(id = null, budgetInvalid = false) {
+  const text = budgetInvalid
+    ? 'Explicit session continuation unavailable: invalid budget. No action ran. Supply integer budget:40000 for each continuation call (begin requires 40000..4000000; search/status accept omitted budget or 20000..4000000). This syntax check does not validate the proof.'
+    : 'Explicit session continuation unavailable. No action ran; restart with a current verified full on-load read.';
+  return Response.json({ jsonrpc:'2.0', id, result:{ isError:true, content:[{type:'text',text}] } }, { headers:{'Cache-Control':'no-store'} });
 }
