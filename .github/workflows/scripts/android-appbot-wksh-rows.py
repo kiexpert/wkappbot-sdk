@@ -180,8 +180,9 @@ def main():
     row("a script file is still refused", script_file)
 
     def environment():
-        # -ef: the files folder has two names (/data/user/0 is a link), and a shell may print either
-        a = exec_('[ "$HOME" -ef . ] && echo home-is-cwd; echo "$HOME"; echo "$TMPDIR"; echo "$PATH"')
+        # a marker file, not a path comparison: the files folder has two names (/data/user/0 is a link)
+        a = exec_(': > here.marker; [ -f "$HOME/here.marker" ] && echo home-is-cwd; rm here.marker; '
+                  'echo "$HOME"; echo "$TMPDIR"; echo "$PATH"')
         lines = a.get("stdout", "").split("\n")
         if (len(lines) < 4 or lines[0] != "home-is-cwd" or not lines[1].endswith("/files")
                 or not lines[2].endswith("/cache") or "/system/bin" not in lines[3].split(":")):
