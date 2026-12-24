@@ -1,0 +1,146 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/core-test-1224-die2
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  die:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+    - name: Check out the private core (full history)
+      shell: bash
+      env:
+        WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        STAGES: new
+      run: 'b64=$(printf ''x-access-token:%s'' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+
+        echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+
+        add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+
+        add src-new 4169b1152f82ff8e642d7d3f81f69217cc4d5a57
+
+        case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+
+        case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+
+        '
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+    - name: Build the stages
+      shell: pwsh
+      env:
+        STAGES: new
+        SINGLE: 'true'
+      run: "function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {\n  & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log\n  if ($LASTEXITCODE) {\n    Get-Content build.log | Select-String -Pattern '\\b(error [A-Z]+\\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host\n    Write-Host \"BUILD $label failed\"; exit 1\n  }\n  Write-Host \"BUILD $label ok\"\n}\nforeach ($n in ($env:STAGES -split ' ')) {\n  Publish \"$n core\" \"src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj\" \"stage-$n\" @(\"-p:PublishSingleFile=$env:SINGLE\", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')\n  Publish \"$n launcher\" \"src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj\" \"launcher-$n\" @('-p:SkipDeployLauncher=true')\n  Copy-Item \"launcher-$n/wkappbot.exe\" \"stage-$n\" -Force\n  Write-Host \"\
+        -- stage $n core version $(((Get-Item \"stage-$n/wkappbot-core.exe\").VersionInfo.ProductVersion -split '\\+')[0])\"\n}\n"
+    - name: dying Eye
+      shell: pwsh
+      run: "$ErrorActionPreference = 'Continue'\n$dir = (Resolve-Path stage-new).Path; $exe = \"$dir\\wkappbot.exe\"\n$base = Join-Path $PWD 'd2'; New-Item -ItemType Directory -Force $base | Out-Null; Set-Location $base\nfunction Mine { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(\"$dir\\\", [StringComparison]::OrdinalIgnoreCase) }) }\nfunction StopMine { Mine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 5 }\nfunction Pipe { @([IO.Directory]::GetFiles('\\\\.\\pipe\\') -match 'WKAppBotCmdPipe').Count }\nfunction StartEye { $e = Start-Process \"$dir\\wkappbot-core.exe\" -ArgumentList eye -PassThru -WindowStyle Hidden; for ($i = 0; $i -lt 120 -and -not (Pipe); $i++) { Start-Sleep -Milliseconds 500 }; Start-Sleep 20; $e }\nfunction Launch([string]$line) { $p = Start-Process $exe -ArgumentList $line -PassThru -WindowStyle Hidden -RedirectStandardOutput \"$base\\o.txt\" -RedirectStandardError\
+        \ \"$base\\e.txt\"; $null = $p.Handle; $p }\nfunction Finish($p, [int]$s = 90) { if ($p.WaitForExit($s * 1000)) { $p.ExitCode } else { $p.Kill($true); 'timeout' } }\nfunction Out { @((Get-Content \"$base\\o.txt\" -Encoding utf8) + (Get-Content \"$base\\e.txt\" -Encoding utf8)) | ForEach-Object { ($_ -replace '\\x1b\\[[0-9;]*m','' -replace '[A-Za-z]:\\\\[^\\s'']*','PATH').Trim() } }\nfunction Said($re) { Out | Where-Object { $_ -match $re } | Select-Object -First 6 | ForEach-Object { Write-Host \"-- $($_.Substring(0,[Math]::Min(180,$_.Length)))\" } }\n$env:WKAPPBOT_HQ_DIR = \"$base\\hq1\"\n$eye = StartEye\n$p = Launch \"--only-eye exec cmd /c `\"echo x>>$base\\mark.txt & ping -n 20 127.0.0.1`\"\"\nfor ($i = 0; $i -lt 60 -and -not (Test-Path \"$base\\mark.txt\"); $i++) { Start-Sleep -Milliseconds 500 }\nStop-Process -Id $eye.Id -Force; $code = Finish $p; Start-Sleep 30\n$n = @(Get-Content \"$base\\mark.txt\" -ErrorAction SilentlyContinue).Count; $may = [bool](Out | Where-Object { $_\
+        \ -match '(?i)may have (already )?run' })\nWrite-Host \"$(if ($code -eq 76 -and $n -eq 1 -and $may) { 'ok  ' } else { 'FAIL' }) exec whose Eye dies: exit=$code runs=$n may-have-run-line=$may\"\nif (-not $may) { Said '(?i)\\[PIPE\\]|LAUNCHER|76' }\nStopMine\n$k = 0\nforeach ($ms in 150, 400, 1000) {\n  $k++; $env:WKAPPBOT_HQ_DIR = \"$base\\hqf$k\"; $eye = StartEye\n  $p = Launch 'a11y find \"*no-such-window-zz*\"'; Start-Sleep -Milliseconds $ms\n  $early = $p.HasExited; Stop-Process -Id $eye.Id -Force; $code = Finish $p\n  Write-Host \"$(if ($code -eq 76) { 'ok  ' } else { 'FAIL' }) a11y find, fresh Eye killed after $ms ms: exit=$code ended-before-the-kill=$early\"\n  Said '(?i)\\[PIPE\\]|may have|refusing'\n  StopMine\n}\nexit 0\n"
+  files:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+    - name: Check out the private core (full history)
+      shell: bash
+      env:
+        WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        STAGES: new
+      run: 'b64=$(printf ''x-access-token:%s'' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+
+        echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+
+        add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+
+        add src-new 4169b1152f82ff8e642d7d3f81f69217cc4d5a57
+
+        case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+
+        case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+
+        '
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+    - name: Build the stages
+      shell: pwsh
+      env:
+        STAGES: new
+        SINGLE: 'true'
+      run: "function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {\n  & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log\n  if ($LASTEXITCODE) {\n    Get-Content build.log | Select-String -Pattern '\\b(error [A-Z]+\\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host\n    Write-Host \"BUILD $label failed\"; exit 1\n  }\n  Write-Host \"BUILD $label ok\"\n}\nforeach ($n in ($env:STAGES -split ' ')) {\n  Publish \"$n core\" \"src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj\" \"stage-$n\" @(\"-p:PublishSingleFile=$env:SINGLE\", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')\n  Publish \"$n launcher\" \"src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj\" \"launcher-$n\" @('-p:SkipDeployLauncher=true')\n  Copy-Item \"launcher-$n/wkappbot.exe\" \"stage-$n\" -Force\n  Write-Host \"\
+        -- stage $n core version $(((Get-Item \"stage-$n/wkappbot-core.exe\").VersionInfo.ProductVersion -split '\\+')[0])\"\n}\n"
+    - name: leading flag writes once
+      shell: pwsh
+      run: "$ErrorActionPreference = 'Continue'\n$dir = (Resolve-Path stage-new).Path; $exe = \"$dir\\wkappbot.exe\"\n$base = Join-Path $PWD 'f2'; New-Item -ItemType Directory -Force $base | Out-Null; Set-Location $base\nfunction Mine { @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith(\"$dir\\\", [StringComparison]::OrdinalIgnoreCase) }) }\nfunction StopMine { Mine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; Start-Sleep 5 }\nfunction Pipe { @([IO.Directory]::GetFiles('\\\\.\\pipe\\') -match 'WKAppBotCmdPipe').Count }\nfunction StartEye { $e = Start-Process \"$dir\\wkappbot-core.exe\" -ArgumentList eye -PassThru -WindowStyle Hidden; for ($i = 0; $i -lt 120 -and -not (Pipe); $i++) { Start-Sleep -Milliseconds 500 }; Start-Sleep 20; $e }\nfunction Launch([string]$line) { $p = Start-Process $exe -ArgumentList $line -PassThru -WindowStyle Hidden -RedirectStandardOutput \"$base\\o.txt\" -RedirectStandardError\
+        \ \"$base\\e.txt\"; $null = $p.Handle; $p }\nfunction Finish($p, [int]$s = 90) { if ($p.WaitForExit($s * 1000)) { $p.ExitCode } else { $p.Kill($true); 'timeout' } }\nfunction Out { @((Get-Content \"$base\\o.txt\" -Encoding utf8) + (Get-Content \"$base\\e.txt\" -Encoding utf8)) | ForEach-Object { ($_ -replace '\\x1b\\[[0-9;]*m','' -replace '[A-Za-z]:\\\\[^\\s'']*','PATH').Trim() } }\nfunction Said($re) { Out | Where-Object { $_ -match $re } | Select-Object -First 6 | ForEach-Object { Write-Host \"-- $($_.Substring(0,[Math]::Min(180,$_.Length)))\" } }\n$env:WKAPPBOT_HQ_DIR = \"$base\\hq\"\nfunction Seed($name, $text) { [IO.File]::WriteAllText(\"$base\\$name\", $text) }\nfunction Read($name) { if (Test-Path \"$base\\$name\") { [IO.File]::ReadAllText(\"$base\\$name\") } else { '<none>' } }\nSeed 'old.txt' 'mark'; Seed 'new.txt' 'mark+1'\n$null = StartEye\nWrite-Host \"-- seeded old=$((Get-Item \"$base\\old.txt\").Length) new=$((Get-Item \"$base\\new.txt\").Length)\"\nforeach ($n in 1..3)\
+        \ {\n  foreach ($c in @(@('plain', 'file', \"p$n.txt\"), @('--timeout 60', '--timeout 60 file', \"t$n.txt\"), @('file --stderr', 'file --stderr', \"s$n.txt\"))) {\n    Seed $c[2] 'a mark b'; $p = Launch \"$($c[1]) edit $base\\$($c[2]) --old-file $base\\old.txt --new-file $base\\new.txt\"; $code = Finish $p; Start-Sleep 8; $got = Read $c[2]\n    Write-Host \"$(if ($code -eq 0 -and $got -ceq 'a mark+1 b') { 'ok  ' } else { 'FAIL' }) $($c[0]) edit #$n : exit=$code read back=[$got]\"\n    if ($got -cne 'a mark+1 b') { Said '(?i)file edit|\\[PIPE\\]' }\n  }\n  $p = Launch \"--timeout 60 file write $base\\w$n.txt --content hello$n\"; $code = Finish $p; Start-Sleep 8; $got = (Read \"w$n.txt\").TrimEnd()\n  Write-Host \"$(if ($code -eq 0 -and $got -ceq \"hello$n\") { 'ok  ' } else { 'FAIL' }) --timeout 60 write #$n : exit=$code read back=[$got]\"\n}\nStopMine\nexit 0\n"
+  nokill:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+    - name: Check out the private core (full history)
+      shell: bash
+      env:
+        WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        STAGES: new
+      run: 'b64=$(printf ''x-access-token:%s'' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+
+        echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+
+        add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+
+        add src-new 4169b1152f82ff8e642d7d3f81f69217cc4d5a57
+
+        case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+
+        case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+
+        '
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+    - name: Build the stages
+      shell: pwsh
+      env:
+        STAGES: new
+        SINGLE: 'false'
+      run: "function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {\n  & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log\n  if ($LASTEXITCODE) {\n    Get-Content build.log | Select-String -Pattern '\\b(error [A-Z]+\\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host\n    Write-Host \"BUILD $label failed\"; exit 1\n  }\n  Write-Host \"BUILD $label ok\"\n}\nforeach ($n in ($env:STAGES -split ' ')) {\n  Publish \"$n core\" \"src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj\" \"stage-$n\" @(\"-p:PublishSingleFile=$env:SINGLE\", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')\n  Publish \"$n launcher\" \"src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj\" \"launcher-$n\" @('-p:SkipDeployLauncher=true')\n  Copy-Item \"launcher-$n/wkappbot.exe\" \"stage-$n\" -Force\n  Write-Host \"\
+        -- stage $n core version $(((Get-Item \"stage-$n/wkappbot-core.exe\").VersionInfo.ProductVersion -split '\\+')[0])\"\n}\n"
+    - name: eye-no-kill/run
+      if: ${{ !cancelled() }}
+      shell: pwsh
+      run: '$ErrorActionPreference = ''Continue''
+
+        $stage = (Resolve-Path stage-new).Path
+
+        & pwsh -NoProfile -File src-new/csharp/tests/eye-no-kill/run.ps1 -Stage $stage -DisposableRunner *> t.log
+
+        $c = $LASTEXITCODE
+
+        Get-Content t.log | Where-Object { $_ -cmatch ''^(FAIL|RESULT)'' } | ForEach-Object { $x = $_ -replace ''[A-Za-z]:\\[^\s''''"]*'', ''PATH''; Write-Host $x.Substring(0, [Math]::Min(160, $x.Length)) }
+
+        Write-Host "TEST eye-no-kill/run exit $c ok=$(@(Get-Content t.log | Where-Object { $_ -cmatch ''^ok '' }).Count)"
+
+        exit 0
+
+        '
