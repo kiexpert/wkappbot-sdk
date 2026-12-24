@@ -13,7 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'pwsh-spare', sha: 'ca514bddf33a3b0941ed44f2edcb51b1036021cf' }
+          - { test: 'answer-first', sha: '33b1bc66e7ef1e2446f47ae21af27a5a96023017' }
+          - { test: 'eye-pipe-slow', sha: '33b1bc66e7ef1e2446f47ae21af27a5a96023017' }
+          - { test: 'pipe-rules', sha: '33b1bc66e7ef1e2446f47ae21af27a5a96023017' }
+          - { test: 'wksh-win', sha: '33b1bc66e7ef1e2446f47ae21af27a5a96023017' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
