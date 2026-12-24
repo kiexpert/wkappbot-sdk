@@ -1475,6 +1475,9 @@ MISSING="$(as_token2 session_read '{"client":"unknown","file":"no-such-session.j
 [ "$FOREIGN" = "$MISSING" ] && printf '%s' "$FOREIGN" | grep -q '"error":"not_found"' || { echo "FAIL: a foreign session file did not answer like a missing one: $FOREIGN"; exit 1; }
 mcp_tool session_read "$OWN_FIRST" | grep -q '"ok":true' || { echo "FAIL: the owner can no longer read its own session file"; exit 1; }
 echo "PASS: session_list and session_read are scoped to the authenticated caller (a foreign file reads as not_found)"
+PAGE="$(mcp_tool session_list '{"limit":1}')"
+printf '%s' "$PAGE" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert len(d["sessions"])==1 and d["total"]>=1 and (d["total"]==1 or d["nextOffset"]==1), d' || { echo "FAIL: session_list does not honour limit: $PAGE"; exit 1; }
+echo "PASS: session_list answers a page and the total"
 
 # MCP session ids are issued by the phone's server only (Dot spec wksig#76 7652807976, same rules as the Worker gateway).
 msess() { # msess <token> <session-id-or-empty> <json body> -> "<http code> <body>"; id header omitted when empty
@@ -2413,6 +2416,9 @@ cdp() { mcp_tool wkappbot_cli "$(python3 -c 'import json,sys; print(json.dumps({
 cdp_field() { python3 -c 'import json,sys; d=json.loads(sys.stdin.read()); print(d.get(sys.argv[1]))' "$1"; }
 CDP_OPEN="$(cdp open "$CDP_URL" --tab 2)"
 echo "cdp open data page -> $CDP_OPEN"
+CDP_NO="$(cdp open 'file:///sdcard/x.html' || true)"
+printf '%s' "$CDP_NO" | grep -q 'cdp open 거절: http, https' || { echo "FAIL: a refused cdp open does not say why: $CDP_NO"; exit 1; }
+echo "PASS: a refused cdp open says why"
 CDP_TITLE=""
 for i in $(seq 1 15); do
   CDP_TITLE="$(cdp eval document.title --tab 2 | cdp_field result)"
