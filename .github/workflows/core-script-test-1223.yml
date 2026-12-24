@@ -39,14 +39,14 @@ jobs:
           B="$(pwd -W)/stage/wkappbot-core.exe"; echo "BUILD ok"
           for t in home noise rehome-read; do
             (cd src-new && timeout 900 bash csharp/src/WKAppBot.CLI.Linux/selftest-skill-$t.sh "$B") > t.log 2>&1; c=$?
-            grep -E '^ *(FAIL|NG|not ok|fail|RESULT)' t.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/(tmp|c|d)/[^ ]*#PATH#g' | cut -c1-200 | tail -60
+            grep -E '^ *(RED|FAIL|RESULT)' t.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/(tmp|c|d)/[^ ]*#PATH#g' | cut -c1-200 | tail -60
             echo "TEST selftest-skill-$t exit $c"; [ $c = 0 ] || rc=1
           done
           dotnet publish src-main/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj -c Release -r win-x64 -p:PublishSingleFile=true -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -o stage-main -v q --nologo > b.log 2>&1 || { echo "BUILD main failed"; exit 1; }
           M="$(pwd -W)/stage-main/wkappbot-core.exe"; echo "BUILD main ok; the same rows on main:"
           for t in home noise; do
             (cd src-new && timeout 900 bash csharp/src/WKAppBot.CLI.Linux/selftest-skill-$t.sh "$M") > t.log 2>&1; c=$?
-            grep -E '^ *(FAIL|NG|not ok|fail|RESULT)' t.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g' | cut -c1-200 | head -40
+            grep -E '^ *(RED|FAIL|RESULT)' t.log | sed -E 's#[A-Za-z]:[\\/][^ ]*#PATH#g' | cut -c1-200 | head -40
             echo "TEST main selftest-skill-$t exit $c"
           done
           exit $rc
