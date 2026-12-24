@@ -1,0 +1,78 @@
+name: npm-eye-longrun
+# A command longer than 60 s runs through an old 126 Eye while the npm candidate is installed. Control first, without an update.
+on:
+  push:
+    branches: ['claude/npm-span3-1224']
+    paths:
+      - '.github/workflows/npm-eye-longrun.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  w6:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: W6 long command across npm update
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: npm-candidate
+          path: ${{ runner.temp }}/cand
+          run-id: 51545800604
+          github-token: ${{ github.token }}
+      - name: Long command across the update
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Hide([string]$s) { $s -replace '[A-Za-z]:[\\/][^\s''"]*', 'PATH' }
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; $exe = Join-Path $dir 'wkappbot.exe'
+          $tgz = (Get-ChildItem "$env:RUNNER_TEMP\cand\*.tgz" | Select-Object -First 1).FullName
+          $core = (Get-ChildItem "$env:RUNNER_TEMP\cand\core\wkappbot-core-win32-x64-*.tgz" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          function Eyes { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'wkappbot-core.exe' -and $_.CommandLine -match '(^|["\s])eye(\s+--|\s*$)' }) }
+          function Ver { $o = & $exe --only-eye version 2>&1 | Out-String; ([regex]::Match($o, 'wkappbot v([\d.]+)')).Groups[1].Value }
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.126-sdk/wkappbot.exe" -OutFile $exe
+          Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.126-sdk/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+          $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+          & $exe eye tick *> tick.log; for ($i = 0; $i -lt 8; $i++) { $null = Ver; Start-Sleep -Seconds 4 }
+          function Long([string]$n) {
+            Set-Content "$PWD\$n.cmd" "@echo off`r`necho start>>`"$PWD\$n.starts`"`r`nping -n 46 127.0.0.1 >nul`r`nexit /b 7"
+            $p = Start-Process $exe -ArgumentList "--only-eye exec cmd /c $PWD\$n.cmd" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\$n.out" -RedirectStandardError "$PWD\$n.err"; $null = $p.Handle
+            return [pscustomobject]@{ n = $n; p = $p; start = Get-Date; end = $null }
+          }
+          $script:bad = 0
+          function Row([bool]$ok, [string]$yes, [string]$no) { if ($ok) { Write-Host "ok   $yes" } else { $script:bad++; Write-Host "FAIL $no" } }
+          function Own($r) { [bool](Select-String -Path "$($r.n).out", "$($r.n).err" -Pattern 'exec-pty exited code=7|Child exited code=7' -ErrorAction SilentlyContinue) }
+          $c = Long 'control'; $fin = $c.p.WaitForExit(120000); $secs = [int]((Get-Date) - $c.start).TotalSeconds
+          Row ($fin -and (Own $c) -and $secs -ge 40) "control, no update: 45 s command reported its own code 7 after $secs s (caller exit $($c.p.ExitCode))" "control, no update: ended=$fin exit=$(if ($fin) { $c.p.ExitCode }) after $secs s"
+          $before = @(Eyes).ProcessId; Write-Host "-- Eye before the update pid $($before -join ',') version $(Ver)"
+          $files = @($tgz, $core) | Where-Object { $_ }
+          $quoted = ($files | ForEach-Object { '"' + $_ + '"' }) -join ' '
+          Set-Content inst.cmd @('@echo off', "call npm i -g $quoted > `"$PWD\npm.log`" 2>&1", "call wkappbot-code install > `"$PWD\inst.log`" 2>&1")
+          $inst = Start-Process cmd.exe -ArgumentList "/c `"$PWD\inst.cmd`"" -PassThru -WindowStyle Hidden
+          $runs = [Collections.Generic.List[object]]::new(); $swap = $null; $i = 0; $last = (Get-Date).AddSeconds(-60); $doneAt = $null
+          while ($true) {
+            $now = Get-Date
+            if (-not $swap) { $new = @((Eyes).ProcessId | Where-Object { $before -notcontains $_ }); if ($new) { $swap = $now; Write-Host "-- a new Eye appeared at $($now.ToUniversalTime().ToString('HH:mm:ss')), pid $($new -join ',')" } }
+            if (-not $swap -and -not $doneAt -and ($runs.Count -eq 0 -or $runs[$runs.Count - 1].p.HasExited)) { $i++; $runs.Add((Long "c$i")); $last = $now }
+            foreach ($r in $runs) { if (-not $r.end -and $r.p.HasExited) { $r.end = $r.p.ExitTime } }
+            if ($inst.HasExited -and -not $doneAt) { $doneAt = $now }
+            if ($doneAt -and ($now - $doneAt).TotalSeconds -gt 70) { break }
+            if (($now - $c.start).TotalSeconds -gt 900) { break }
+            Start-Sleep -Milliseconds 700
+          }
+          Get-Content inst.log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'Eye now runs|WARN.*[Ee]ye' } | Select-Object -Last 3 | ForEach-Object { Write-Host "-- install said: $(Hide $_)" }
+          $span = @($runs | Where-Object { $swap -and $_.start -lt $swap.AddSeconds(-2) -and (-not $_.end -or $_.end -gt $swap) })
+          Row ($span.Count -ge 1) "$($span.Count) command(s) were running when the new Eye appeared" "no command was running at the swap: the row did not test it"
+          foreach ($r in $runs) {
+            $code = if ($r.p.HasExited) { $r.p.ExitCode } else { 'running' }; $starts = @(Get-Content "$($r.n).starts" -ErrorAction SilentlyContinue).Count
+            $at = if ($span -contains $r) { 'AT THE SWAP' } else { 'other' }
+            if (-not (Own $r) -or $starts -ne 1) { Row $false '' "$($r.n) ($at): exit $code, started $starts times"; Get-Content "$($r.n).out", "$($r.n).err" -ErrorAction SilentlyContinue | Where-Object { $_ -match '\[PIPE\]|Timeout|FAIL|FALLBACK' } | Select-Object -Last 2 | ForEach-Object { $x = Hide $_; Write-Host "-- $($r.n) said: $($x.Substring(0, [Math]::Min(200, $x.Length)))" } }
+            elseif ($span -contains $r) { Row $true "$($r.n) ($at): reported its own code 7 (caller exit $code), started once" '' }
+          }
+          Write-Host "-- commands started during the update: $($runs.Count); reported code 7: $(@($runs | Where-Object { Own $_ }).Count)"
+          Start-Sleep -Seconds 45
+          $after = Eyes; Write-Host "-- Eyes after pid $($after.ProcessId -join ',') version $(Ver)"
+          exit $(if ($script:bad) { 1 } else { 0 })
