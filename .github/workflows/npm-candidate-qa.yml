@@ -232,11 +232,15 @@ jobs:
           QA_DIR: qa
         run: bash scripts/npm-gate-resolve-respawn.sh
       - name: releases/latest core version
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           curl -fsSL -o core "https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/wkappbot-linux-x64" && chmod +x core
+          echo "LATEST_TAG=$(gh api "repos/${GITHUB_REPOSITORY}/releases/latest" --jq .tag_name || echo unknown)" >> "$GITHUB_ENV"
           echo "RELEASE_CORE=$(./core --version 2>&1 | tr -d '\r' | grep -m1 -E '^wkappbot v' || echo unknown)" >> "$GITHUB_ENV"
       - name: Release gate
         env:
+          PIN_CORE: ${{ needs.pack.outputs.core }}
           VER: ${{ needs.pack.outputs.ver }}
           KIH_CORE: ${{ needs.pack.outputs.kih_core }}
           QA_DIR: qa
