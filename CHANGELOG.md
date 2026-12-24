@@ -5,6 +5,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Android AppBot: background jobs
+
+- A `setsid` or `nohup` job started as the last thing of an `exec` call is no longer killed by the end-of-call cleanup when it is still starting.
+
 ### Android AppBot
 
 - `exec bash -c` / `exec sh -c` run on the APK's own shell (`wksh`) on Android 14 and later, after a short self-check at app start; older phones keep `/system/bin/sh`. Every answer names the shell (`shell`, `shellReason`), and `core_status` reports it. The time limit and the end of a call now end the processes the call started; `nohup` and `setsid` jobs keep running.
