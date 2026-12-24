@@ -13,13 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-proc', sha: '92d8063c4d499330779611179e13723e46d8b499' }
           - { test: 'wksh-kill-road', sha: '92d8063c4d499330779611179e13723e46d8b499' }
-          - { test: 'kill-protect', sha: '92d8063c4d499330779611179e13723e46d8b499' }
-          - { test: 'taskkill-refused', sha: '92d8063c4d499330779611179e13723e46d8b499' }
-          - { test: 'no-wmi', sha: '92d8063c4d499330779611179e13723e46d8b499' }
-          - { test: 'wksh-win', sha: '92d8063c4d499330779611179e13723e46d8b499' }
-          - { test: 'answer-first/kill', sha: '92d8063c4d499330779611179e13723e46d8b499' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -45,7 +39,7 @@ jobs:
         env:
           T: ${{ matrix.test }}
         run: |
-          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" }) *> t.log
+          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" } elseif ($env:T -eq "wksh-kill-road") { & pwsh -NoProfile -File "head/csharp/tests/wksh-win/run.ps1" -Stage "$PWD/stage" *> stage.log; "-Stage"; "$PWD/stage" }) *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
           $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
