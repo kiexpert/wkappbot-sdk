@@ -1,0 +1,226 @@
+name: core-script-test-1223
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1224-e5e5']
+    paths:
+      - '.github/workflows/core-script-test-1223.yml'
+permissions:
+  contents: read
+jobs:
+  wrows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          STAGES: new
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new e5e56db1f361ad9e31b0d89b58a75dd8a6b0a0aa
+          case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+          case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the stages
+        shell: pwsh
+        env:
+          STAGES: new
+          SINGLE: true
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in ($env:STAGES -split ' ')) {
+            Publish "$n core" "src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "stage-$n" @("-p:PublishSingleFile=$env:SINGLE", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')
+            Publish "$n launcher" "src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "launcher-$n" @('-p:SkipDeployLauncher=true')
+            Copy-Item "launcher-$n/wkappbot.exe" "stage-$n" -Force
+            Write-Host "-- stage $n core version $(((Get-Item "stage-$n/wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0])"
+          }
+      - name: Rows W1 to W7
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = (Resolve-Path stage-new).Path; $exe = "$dir\wkappbot.exe"; $env:WKAPPBOT_HQ_DIR = "$dir\hq"
+          Set-Content srv.py @'
+          import http.server, time, urllib.parse as u
+          class H(http.server.BaseHTTPRequestHandler):
+              def log_message(self, *a): pass
+              def do_GET(self):
+                  p = u.urlparse(self.path); q = u.parse_qs(p.query)
+                  if p.path == '/login':
+                      self.send_response(401); self.send_header('WWW-Authenticate', 'Basic realm="qa"'); self.end_headers(); return
+                  if p.path == '/stall': time.sleep(130); body = ''
+                  elif p.path == '/hit': open('hit%s.txt' % q['w'][0], 'a').write('line\n'); body = 'ok'
+                  elif p.path == '/slowdoc': time.sleep(130); body = '<title>WSLOWDOC</title><body>late page'
+                  elif p.path == '/living': body = '<title>WLIVING</title><body>slow page<img src=/stall>'
+                  else: body = '<title>%s</title><body>page' % q.get('t', ['WPAGE'])[0]
+                  self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Access-Control-Allow-Origin', '*'); self.end_headers(); self.wfile.write(body.encode())
+          http.server.ThreadingHTTPServer(('127.0.0.1', 8765), H).serve_forever()
+          '@
+          $srv = Start-Process python -ArgumentList srv.py -PassThru -WindowStyle Hidden
+          $pem = "$env:ProgramFiles\Git\usr\bin\openssl.exe"; & $pem req -x509 -newkey rsa:2048 -nodes -keyout k.pem -out c.pem -days 1 -subj /CN=127.0.0.1 2>$null
+          Set-Content tls.py @'
+          import http.server, ssl
+          class H(http.server.BaseHTTPRequestHandler):
+              def log_message(self, *a): pass
+              def do_GET(self):
+                  self.send_response(200); self.end_headers(); self.wfile.write(b'<title>WTLS</title>x')
+          s = http.server.ThreadingHTTPServer(('127.0.0.1', 8766), H)
+          c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain('c.pem', 'k.pem')
+          s.socket = c.wrap_socket(s.socket, server_side=True); s.serve_forever()
+          '@
+          $tls = Start-Process python -ArgumentList tls.py -PassThru -WindowStyle Hidden
+          function Hide([string]$x) { $t = $x -replace '[A-Za-z]:\\[^\s''"]*', 'PATH' -replace '\\\\[.?]\\[^\s''"]*', 'PIPE'; $t.Substring(0, [Math]::Min(220, $t.Length)) }
+          $script:k = 0; $script:bad = 0
+          function Go([string]$line, [string]$road = '--only-eye') {
+            $script:k++; $o = "$PWD\c$($script:k)"
+            $p = Start-Process $exe -ArgumentList "$road $line" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$o.out" -RedirectStandardError "$o.err"; $null = $p.Handle
+            [pscustomobject]@{ P = $p; O = $o; Clock = [Diagnostics.Stopwatch]::StartNew() }
+          }
+          function Out($c) { "$(Get-Content "$($c.O).out" -Raw -ErrorAction SilentlyContinue)`n$(Get-Content "$($c.O).err" -Raw -ErrorAction SilentlyContinue)" }
+          function End-In($c, [int]$s) { $done = $c.P.WaitForExit($s * 1000); $c.Clock.Stop(); if (-not $done) { try { $c.P.Kill($true) } catch { } }; $done }
+          function Said($c, [string]$re) { (Out $c) -split "`n" | Where-Object { $_ -match $re } | Select-Object -Last 4 | ForEach-Object { Write-Host "-- said: $(Hide $_.Trim())" } }
+          function Row([string]$n, [bool]$ok, [string]$d, $c, [string]$re = 'error|fail|timeout|dialog|closed|ended|answer|\[WAIT\]|\[SUDO|ELEVATION') {
+            if ($ok) { Write-Host "ok   $n  $d" } else { $script:bad++; Write-Host "FAIL $n  $d" }
+            if ($c) { Said $c $re }
+          }
+          function Hits([int]$w) { @(Get-Content "hit$w.txt" -ErrorAction SilentlyContinue).Count }
+          $eye = Start-Process "$dir\wkappbot-core.exe" -ArgumentList eye -PassThru -WindowStyle Hidden -WorkingDirectory $PWD -RedirectStandardOutput eye.out -RedirectStandardError eye.err
+          Start-Sleep 25; Write-Host "-- Eye started: $(-not $eye.HasExited)"
+          function Open([string]$t) {
+            $c = Go "cdp open http://127.0.0.1:8765/page?t=$t"; $done = End-In $c 90
+            $m = [regex]::Match((Out $c), 'cdp:\s*(\d+)'); if ($m.Success) { $script:port = [int]$m.Groups[1].Value }
+            Write-Host "-- opened $t : ended=$done exit=$($done ? $c.P.ExitCode : '') port=$($script:port)"
+            if (-not $done -or $c.P.ExitCode) { Said $c '.' }
+          }
+          function Grap([string]$t) { "`"{proc:'chrome',cdp:$($script:port),title:'*$t*'}`"" }
+          function Eval([string]$t, [string]$js, [string]$road = '--only-eye', [string]$more = '') { Go "a11y read `"{proc:'chrome',cdp:$($script:port),title:'*$t*'}#body`" --eval-js `"$js`"$more" $road }
+
+          Open WONE
+          if (-not $script:port) { $script:port = 9300 }
+          function Pages { @(Invoke-RestMethod "http://127.0.0.1:$($script:port)/json/list" -ErrorAction SilentlyContinue | ForEach-Object { $_ } | Where-Object { $_.type -eq 'page' }) }
+          function Tab([string]$t) {
+            $origin = if ($t -eq 'WNEXT') { 'localhost' } else { '127.0.0.1' }
+            $new = Invoke-RestMethod -Method Put "http://127.0.0.1:$($script:port)/json/new?http://${origin}:8765/page?t=$t"
+            $null = Invoke-RestMethod "http://127.0.0.1:$($script:port)/json/activate/$($new.id)"; Start-Sleep 3
+            Write-Host "-- pages for $t : $((Pages | ForEach-Object { $_.title }) -join ', ')"; return $new.id
+          }
+          $re = 'A11Y|Error|CDP-|dialog|closed|waiting|WSLOW|WTLS|Title:|URL:|answer|ended|certificate|login|401'
+
+          # every "open timeout" line, whole, from the first cold open and from two more opens with a tab already there
+          function Full($c) { (Out $c) -split "`n" | Where-Object { $_ -match 'still waiting|Error|FAIL|closed|FALLBACK|No window|\[CDP:NAG|did not|timeout' -and $_ -notmatch 'KNOWHOW|SKILL|expertise|\[ACT\]' } | Select-Object -Unique -First 10 | ForEach-Object { Write-Host "-- said: $(Hide $_.Trim())" } }
+          Write-Host "-- cold first open above (WONE); exit shown there"
+          $id = Tab WTHREE; Write-Host "-- pages before close: $(@(Pages).Count)"
+          $c = Eval WTHREE "var x=new XMLHttpRequest();x.open('GET','/hit?w=3',false);x.send();var t=Date.now();while(Date.now()-t<60000){};'late'"
+          for ($i = 0; $i -lt 60 -and (Hits 3) -eq 0; $i++) { Start-Sleep 1 }; Start-Sleep 2
+          $null = Invoke-RestMethod "http://127.0.0.1:$($script:port)/json/close/$id"
+          Write-Host "-- tab closed with /json/close; no --timeout passed; pages right after: $(@(Pages).Count)"
+          $t0 = $c.Clock.Elapsed.TotalSeconds; $done = End-In $c 45; $w3 = $c
+          Row 'W3 tab closed during a busy eval: ends soon with a reason' ($done -and $c.P.ExitCode -ne 0 -and (Out $c) -match 'closed') "sent=$(Hits 3) ended=$done exit=$($done ? $c.P.ExitCode : '') $([int]($c.Clock.Elapsed.TotalSeconds - $t0)) s after the close" $null
+          Full $c
+          Write-Host "-- pages now: $((Pages | ForEach-Object { $_.title }) -join ', ')"
+          (Out $w3) -split "`n" | Where-Object { $_ -match 'still waiting' } | ForEach-Object { Write-Host "-- diag: $(($_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH').Trim())" }
+          Write-Host "-- still-waiting lines: $(@((Out $w3) -split "`n" | Where-Object { $_ -match 'still waiting' }).Count)"
+          $null = Tab WNEXT
+          $c = Go "a11y read `"{proc:'chrome',cdp:$($script:port),title:'*WNEXT*'}#body`" --eval-js `"'next-'+'ok'`""
+          $done = End-In $c 60
+          Row 'the next eval through the Eye after W3' ($done -and $c.P.ExitCode -eq 0 -and (Out $c) -match 'next-ok') "ended=$done exit=$($done ? $c.P.ExitCode : '')" $null
+          if (-not ($done -and $c.P.ExitCode -eq 0)) { Full $c }
+          Write-Host "-- rows failed: $($script:bad)"
+          Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith("$dir\", [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+          Stop-Process -Id $srv.Id, $tls.Id -Force -ErrorAction SilentlyContinue
+          exit $(if ($script:bad) { 1 } else { 0 })
+
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { test: 'eye-admin-handover', stages: '', single: 'true', base: '' }
+          - { test: 'elevated-run', stages: '', single: 'true', base: '' }
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core (full history)
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          STAGES: ${{ matrix.stages }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add src-new e5e56db1f361ad9e31b0d89b58a75dd8a6b0a0aa
+          case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+          case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: Build the stages
+        if: matrix.stages != ''
+        shell: pwsh
+        env:
+          STAGES: ${{ matrix.stages }}
+          SINGLE: ${{ matrix.single }}
+        run: |
+          function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {
+            & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log
+            if ($LASTEXITCODE) {
+              Get-Content build.log | Select-String -Pattern '\b(error [A-Z]+\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host
+              Write-Host "BUILD $label failed"; exit 1
+            }
+            Write-Host "BUILD $label ok"
+          }
+          foreach ($n in ($env:STAGES -split ' ')) {
+            Publish "$n core" "src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" "stage-$n" @("-p:PublishSingleFile=$env:SINGLE", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')
+            Publish "$n launcher" "src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj" "launcher-$n" @('-p:SkipDeployLauncher=true')
+            Copy-Item "launcher-$n/wkappbot.exe" "stage-$n" -Force
+            Write-Host "-- stage $n core version $(((Get-Item "stage-$n/wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0])"
+          }
+      - name: Test
+        shell: pwsh
+        env:
+          T: ${{ matrix.test }}
+          BASE: ${{ matrix.base }}
+        run: |
+          $script:rc = 0
+          function P([string]$n) { (Resolve-Path "stage-$n").Path }
+          function Run([string]$label, [string[]]$a) {
+            Write-Host "-- side $label"
+            & pwsh -NoProfile -File "src-new/csharp/tests/$env:T/run.ps1" @a *> t.log
+            $code = $LASTEXITCODE
+            $lines = @(Get-Content t.log -Encoding utf8)
+            $fails = @($lines | Where-Object { $_ -cmatch '^FAIL' })
+            $unseen = @($fails | Where-Object { $_ -match 'red half' -and $_ -match 'did not see the defect' })
+            $lines | Where-Object { $_ -cmatch '^(ok  |FAIL|RESULT|PASS|NOT RUN|--)' } | ForEach-Object { $x = $_ -replace '[A-Za-z]:\\[^\s''"]*', 'PATH'; if ($unseen -ccontains $_) { $x = $x -creplace '^FAIL', 'NOT-REPRODUCED' }; Write-Host $x.Substring(0, [Math]::Min(600, $x.Length)) }
+            $lines | Select-String -Pattern '(\w+\.ps1):(\d+)' | ForEach-Object { "-- thrown at $($_.Matches[0].Value)" } | Select-Object -Unique -First 5 | ForEach-Object { Write-Host $_ }
+            Write-Host "TEST $env:T $label exit $code head-fails $($fails.Count - $unseen.Count) not-reproduced $($unseen.Count)"
+            if ($label -eq 'head' -and $code -and -not ($unseen.Count -and $unseen.Count -eq $fails.Count)) { $script:rc = 1 }
+          }
+          $ds = '-DisposableRunner'
+          switch ($env:T) {
+            'eye-core-watch' { Run head @('-Stage', (P new)); Run red-be7 @('-Stage', (P be7), '-Red') }
+            'eye-admin-handover' { if ($env:BASE) { Run red-3e77 @('-Commit', $env:BASE) } else { Run head @() } }
+            'eye-corner' { Run head @() }
+            'exec-args' { Run head @('-Stage', (P new), '-BaseStage', (P be7)) }
+            'saver-exit' { Run head @('-Stage', (P new), '-MainStage', (P be7), $ds) }
+            'retire-old-eye' { Run head @('-OldStage', (P old), '-RedStage', (P red), '-Stage', (P new), $ds) }
+            { $_ -in 'a11y-close-guard', 'eye-no-kill', 'no-console-kill', 'eye-leftovers' } { Run head @('-Stage', (P new), $ds) }
+            { $_ -in 'chat-real-core', 'chat-core-keep', 'exec-adopt', 'screensaver-verb', 'wksh-no-window' } { Run head @('-Stage', (P new)) }
+            'wksh-tools' { Run head @('-All') }
+            default { Run head @() }
+          }
+          exit $script:rc
