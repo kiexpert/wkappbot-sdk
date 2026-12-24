@@ -100,7 +100,7 @@ private class DictationOrientationDisplay(
             stop()
             session = active
             // Game vector is relative and avoids magnetometer heading. Standard
-            // vector is fallback, but only a session-relative quaternion leaves this class.
+            // vector is fallback; outputs are session-relative, including the level frame.
             val types = intArrayOf(Sensor.TYPE_GAME_ROTATION_VECTOR, Sensor.TYPE_ROTATION_VECTOR)
             for (type in types) {
                 val sensor = runCatching { manager.getDefaultSensor(type) }.getOrNull() ?: continue
@@ -117,7 +117,8 @@ private class DictationOrientationDisplay(
                         }
                         @Suppress("DEPRECATION") // minSdk 26, current display orientation (not natural screen)
                         val rotation = owner.windowManager.defaultDisplay.rotation
-                        val measured = observer.observe(event.values, event.timestamp, SystemClock.elapsedRealtimeNanos(), started, rotation)
+                        val measured = observer.observe(event.values, event.timestamp, SystemClock.elapsedRealtimeNanos(), started, rotation,
+                            gravityReferenced = type == Sensor.TYPE_GAME_ROTATION_VECTOR || type == Sensor.TYPE_ROTATION_VECTOR)
                         publish(measured?.takeIf { current() == active }?.let {
                             DictationOrientationObservation(active.service, active.epoch, it)
                         })
