@@ -29,6 +29,11 @@ git -C "$SEED" push -q "$BARE" HEAD:refs/heads/main
 git -C "$BARE" symbolic-ref HEAD refs/heads/main
 git clone -q "file://$BARE" "$CLONE"
 
+# npm stand-in: serves only the version named in $T/served (no network).
+printf '#!/bin/sh\n[ "$2" = "wkappbot-code@$(cat "%s/served" 2>/dev/null)" ] && cat "%s/served"\n' "$T" "$T" > "$T/npm"
+chmod +x "$T/npm"
+export WK_APPROVE_NPM="$T/npm"
+
 PASS=0
 TOTAL=0
 ok() { TOTAL=$((TOTAL + 1)); PASS=$((PASS + 1)); echo "PASS $*"; }
@@ -84,6 +89,27 @@ else
   bad "second run moved origin main"
 fi
 if [ "$(git -C "$CLONE" worktree list | wc -l)" = 1 ]; then ok "scratch worktree removed"; else bad "worktree left behind"; fi
+
+# 5. listed with another kih sha -> the comment line is rewritten, nothing is added
+LINES_A="$(git -C "$BARE" show "main:$APPROVED" | wc -l)"
+(cd "$CLONE" && sh "$SCRIPT" 9.9.9 1234567abc) >"$T/run3.txt" 2>&1
+RC=$?
+NOW="$(git -C "$BARE" show "main:$APPROVED")"
+if [ "$RC" = 0 ]; then ok "other sha exits 0"; else bad "other sha exit $RC"; cat "$T/run3.txt"; fi
+if printf '%s\n' "$NOW" | grep -q "^# 9.9.9: kih main 1234567abc " && ! printf '%s\n' "$NOW" | grep -q "abcdef1234"; then ok "comment line names the new sha only"; else bad "comment line not rewritten"; fi
+if [ "$(printf '%s\n' "$NOW" | wc -l)" = "$LINES_A" ] && [ "$(printf '%s\n' "$NOW" | tail -n 1)" = 9.9.9 ]; then ok "no line added, version line stays"; else bad "file shape changed"; fi
+
+# 6. same sha again -> no-op
+MID_SHA="$(git -C "$BARE" rev-parse refs/heads/main)"
+(cd "$CLONE" && sh "$SCRIPT" 9.9.9 1234567) >"$T/run4.txt" 2>&1
+RC=$?
+if [ "$RC" = 0 ] && grep -q "already approved" "$T/run4.txt" && [ "$(git -C "$BARE" rev-parse refs/heads/main)" = "$MID_SHA" ]; then ok "same sha (short form) is a no-op"; else bad "same sha: exit $RC"; fi
+
+# 7. npm serves the version -> refused, nothing pushed
+echo 9.9.9 > "$T/served"
+(cd "$CLONE" && sh "$SCRIPT" 9.9.9 7654321fed) >"$T/run5.txt" 2>&1
+RC=$?
+if [ "$RC" = 1 ] && grep -q "npm already serves" "$T/run5.txt" && [ "$(git -C "$BARE" rev-parse refs/heads/main)" = "$MID_SHA" ]; then ok "served version is refused"; else bad "served version: exit $RC"; fi
 
 echo "RESULT $PASS/$TOTAL"
 [ "$PASS" = "$TOTAL" ]
