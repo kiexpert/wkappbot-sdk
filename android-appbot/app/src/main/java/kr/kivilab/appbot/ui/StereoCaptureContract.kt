@@ -9,7 +9,11 @@ internal object StereoCaptureContract {
     data class DirectRoute(val device: Int, val channel0: Int, val channel1: Int,
         val description0: String, val description1: String, val deviceRate: Int = RATE)
     data class Format(val rate: Int, val pcm16: Boolean, val channels: Int)
-    enum class Failure { UNAVAILABLE, FORMAT, MAPPING, SILENCED, REVOKED }
+    enum class Failure(val startupUnavailable: Boolean) {
+        UNAVAILABLE(true), CONFIGURATION_NULL(true), ROUTED_DEVICE_NULL(true), MICROPHONES_EMPTY(true),
+        METADATA_IO(true), METADATA_RUNTIME(true),
+        FORMAT(false), MAPPING(false), SILENCED(false), REVOKED(false)
+    }
     sealed interface Probe {
         data class Ready(val route: DirectRoute) : Probe
         data class Rejected(val reason: Failure) : Probe
@@ -23,6 +27,31 @@ internal object StereoCaptureContract {
             client.rate == RATE && client.pcm16 && client.channels == 2 &&
             device.pcm16 && device.channels == 2 && (device.rate == RATE || device.rate == 48_000)
 
+    /** Exact existing metadata checks, in their existing order. Inline accessors
+     * permit deterministic host fixtures without extra hot-path allocations or
+     * AudioRecord getter calls. Never disclose the mic values or exception text. */
+    inline fun <C : Any> inspectMetadata(
+        configuration: () -> C?, routedDevice: () -> Int?, silenced: (C) -> Boolean,
+        record: () -> Format, client: (C) -> Format, device: (C) -> Format,
+        microphones: () -> List<Mic>,
+    ): Probe {
+        return try {
+            val config = configuration() ?: return Probe.Rejected(Failure.CONFIGURATION_NULL)
+            val routed = routedDevice() ?: return Probe.Rejected(Failure.ROUTED_DEVICE_NULL)
+            if (silenced(config)) return Probe.Rejected(Failure.SILENCED)
+            val recordFormat = record()
+            val clientFormat = client(config)
+            val deviceFormat = device(config)
+            if (!validFormats(recordFormat, clientFormat, deviceFormat)) return Probe.Rejected(Failure.FORMAT)
+            val mics = microphones()
+            if (mics.isEmpty()) return Probe.Rejected(Failure.MICROPHONES_EMPTY)
+            val route = verify(recordFormat.rate, recordFormat.pcm16, recordFormat.channels,
+                routed, false, mics, deviceFormat.rate)
+            if (route != null) Probe.Ready(route) else Probe.Rejected(Failure.MAPPING)
+        } catch (_: java.io.IOException) { Probe.Rejected(Failure.METADATA_IO) }
+        catch (_: RuntimeException) { Probe.Rejected(Failure.METADATA_RUNTIME) }
+    }
+
     /** No reads, no second recorder, only worker-owned metadata probes. Only
      * unavailable startup metadata may be retried; explicit format/mapping
      * failure and silenced/revoked routes are never retried. */
@@ -31,7 +60,7 @@ internal object StereoCaptureContract {
             if (!authorized()) return Probe.Rejected(Failure.REVOKED)
             val result = probe()
             if (!authorized()) return Probe.Rejected(Failure.REVOKED)
-            if (result !is Probe.Rejected || result.reason != Failure.UNAVAILABLE || attempt == 4)
+            if (result !is Probe.Rejected || !result.reason.startupUnavailable || attempt == 4)
                 return result
             pause()
         }

@@ -93,32 +93,25 @@ internal class AndroidDictationPcmSource private constructor(
         }
 
         private fun probeDirectRoute(record: AudioRecord): StereoCaptureContract.Probe {
-            val unavailable = StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
-            fun rejected(reason: StereoCaptureContract.Failure) = StereoCaptureContract.Probe.Rejected(reason)
             fun format(value: AudioFormat) = StereoCaptureContract.Format(value.sampleRate,
                 value.encoding == AudioFormat.ENCODING_PCM_16BIT, value.channelCount)
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return unavailable
-            return try {
-                val configuration = record.activeRecordingConfiguration ?: return unavailable
-                val routedDevice = record.routedDevice?.id ?: return unavailable
-                if (configuration.isClientSilenced) return rejected(StereoCaptureContract.Failure.SILENCED)
-                val recordFormat = format(record.format)
-                val clientFormat = format(configuration.clientFormat)
-                val deviceFormat = format(configuration.format)
-                if (!StereoCaptureContract.validFormats(recordFormat, clientFormat, deviceFormat))
-                    return rejected(StereoCaptureContract.Failure.FORMAT)
-                val mics = record.activeMicrophones.map { mic ->
-                    StereoCaptureContract.Mic(mic.id, mic.description, mic.channelMapping.map {
-                        StereoCaptureContract.Channel(it.first, it.second == MicrophoneInfo.CHANNEL_MAPPING_DIRECT)
-                    })
-                }
-                if (mics.isEmpty()) return unavailable
-                val route = StereoCaptureContract.verify(recordFormat.rate, recordFormat.pcm16,
-                    recordFormat.channels, routedDevice, false, mics, deviceFormat.rate)
-                route?.let { StereoCaptureContract.Probe.Ready(it) }
-                    ?: rejected(StereoCaptureContract.Failure.MAPPING)
-            } catch (_: java.io.IOException) { unavailable }
-            catch (_: RuntimeException) { unavailable }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q)
+                return StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.UNAVAILABLE)
+            return StereoCaptureContract.inspectMetadata(
+                configuration = { record.activeRecordingConfiguration },
+                routedDevice = { record.routedDevice?.id },
+                silenced = { it.isClientSilenced },
+                record = { format(record.format) },
+                client = { format(it.clientFormat) },
+                device = { format(it.format) },
+                microphones = {
+                    record.activeMicrophones.map { mic ->
+                        StereoCaptureContract.Mic(mic.id, mic.description, mic.channelMapping.map {
+                            StereoCaptureContract.Channel(it.first, it.second == MicrophoneInfo.CHANNEL_MAPPING_DIRECT)
+                        })
+                    }
+                },
+            )
         }
 
         @SuppressLint("MissingPermission")
@@ -170,13 +163,7 @@ internal class AndroidDictationPcmSource private constructor(
                         { probeDirectRoute(candidate) }, { Thread.sleep(20) })) {
                         is StereoCaptureContract.Probe.Ready -> probe.route
                         is StereoCaptureContract.Probe.Rejected -> {
-                            fallback = when (probe.reason) {
-                                StereoCaptureContract.Failure.UNAVAILABLE -> DictationStereoTrial.Mode.FALLBACK_UNAVAILABLE
-                                StereoCaptureContract.Failure.FORMAT -> DictationStereoTrial.Mode.FALLBACK_FORMAT
-                                StereoCaptureContract.Failure.MAPPING -> DictationStereoTrial.Mode.FALLBACK_MAPPING
-                                StereoCaptureContract.Failure.SILENCED -> DictationStereoTrial.Mode.FALLBACK_SILENCED
-                                StereoCaptureContract.Failure.REVOKED -> DictationStereoTrial.Mode.FALLBACK_MONO
-                            }
+                            fallback = DictationStereoTrial.fallbackFor(probe.reason)
                             null
                         }
                     }
