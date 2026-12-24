@@ -28,6 +28,11 @@ jobs:
             $e = Get-ChildItem $env:USERPROFILE -Recurse -Filter wkappbot.exe -Force -ErrorAction SilentlyContinue | Select-Object -First 1
             Write-Host "ROW exe at $("$($e.FullName)".Replace($env:USERPROFILE,'HOME'))"; $env:Path += ';' + $e.DirectoryName
           }
+          $env:WK_BIN_BASE = "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.71-sdk"
+          wkappbot-code install --update *> o.log; Write-Host "ROW put 7.14.71 rc $LASTEXITCODE"
+          $env:WK_BIN_BASE = $null
+          wkappbot eye tick *> t0.log; Start-Sleep 15
+          Write-Host "ROW eye pipes before: $(@([IO.Directory]::GetFiles("\\.\pipe\") -match "WKAppBotCmdPipe").Count)"
           Write-Host "ROW before:$((wkappbot --version 2>$null | Select-Object -First 1))"
           wkappbot eye stop *> s.log; Write-Host "ROW eye stop rc $LASTEXITCODE"
           wkappbot-code update *> u0.log; Write-Host "ROW update rc $LASTEXITCODE : $((Select-String -Path u0.log -Pattern 'update:' | Select-Object -Last 1).Line)"
