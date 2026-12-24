@@ -2401,9 +2401,11 @@ printf '%s' "$EXEC_DENY" | grep -q 'harness refused' || { echo "FAIL: the harnes
 [ "$(adb shell "[ -e /data/local/tmp/exec-should-not-run ] && echo ran || echo clean" | tr -d '\r')" = clean ] || { echo "FAIL: a refused exec command ran"; exit 1; }
 EXEC_SCRIPT="$(mcp_tool wkappbot_cli '{"args":["exec","bash","/sdcard/Documents/x.sh"]}')"
 printf '%s' "$EXEC_SCRIPT" | grep -q 'script file is refused' || { echo "FAIL: exec of a script file was not refused: $EXEC_SCRIPT"; exit 1; }
-EXEC_PY="$(mcp_tool wkappbot_cli '{"args":["exec","python","-c","print(1)"]}')"
-printf '%s' "$EXEC_PY" | grep -q 'not installed on the phone yet' || { echo "FAIL: exec python was not answered unsupported: $EXEC_PY"; exit 1; }
-echo "PASS: exec bash -c runs on the phone, a harness-refused command never starts, script files and python are refused"
+EXEC_NPM="$(mcp_tool wkappbot_cli '{"args":["exec","npm","-v"]}')"
+printf '%s' "$EXEC_NPM" | grep -q 'not installed on the phone yet' || { echo "FAIL: exec npm was not answered unsupported: $EXEC_NPM"; exit 1; }
+EXEC_PY="$(mcp_tool wkappbot_cli '{"args":["exec","python3","-c","print(6*7)"]}')"
+printf '%s' "$EXEC_PY" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["ok"] is True and d["stdout"] == "42\n", d' || { echo "FAIL: exec python3 did not run: $EXEC_PY"; exit 1; }
+echo "PASS: exec bash -c and python3 run on the phone, a harness-refused command never starts, bash script files and npm are refused"
 
 # --- CDP seam (owner-approved 2026-12-12): the core's `wkappbot cdp <verb>` resolves to the built-in WebView, data:text/html pages only ---
 CDP_URL='data:text/html,%3Ctitle%3Eseam%3C/title%3E%3Cbutton%20id=b%20onclick=%22document.title=%27clicked%27%22%3Ego%3C/button%3E%3Cinput%20id=i%3E'

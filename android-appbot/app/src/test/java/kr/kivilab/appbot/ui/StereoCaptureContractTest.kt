@@ -154,6 +154,72 @@ class StereoCaptureContractTest {
         assertEquals(0,reader.read(output,expected,{expected},{true}) { _,_ -> 0 })
     }
 
+    @Test fun metadataFailuresAreExactFixedReasonsWithoutInventingRoute() {
+        val good = StereoCaptureContract.Format(16000, true, 2)
+        val goodMics = listOf(mic(12,0),mic(13,1))
+        fun inspect(config:()->Unit?={Unit}, routed:()->Int?={11},
+            muted:(Unit)->Boolean={false}, record:()->StereoCaptureContract.Format={good},
+            microphones:()->List<StereoCaptureContract.Mic> = {goodMics}) =
+            StereoCaptureContract.inspectMetadata(config,routed,muted,record,{good},{good},microphones)
+        fun fail(reason:StereoCaptureContract.Failure)=StereoCaptureContract.Probe.Rejected(reason)
+        assertEquals(fail(StereoCaptureContract.Failure.CONFIGURATION_NULL),
+            inspect(config={null},routed={error("must not access next getter")}))
+        assertEquals(fail(StereoCaptureContract.Failure.ROUTED_DEVICE_NULL),
+            inspect(routed={null},muted={error("must not access next getter")}))
+        assertEquals(fail(StereoCaptureContract.Failure.MICROPHONES_EMPTY),inspect(microphones={emptyList()}))
+        assertEquals(fail(StereoCaptureContract.Failure.METADATA_IO),
+            inspect(microphones={throw java.io.IOException("fixture private details")}))
+        assertEquals(fail(StereoCaptureContract.Failure.METADATA_RUNTIME),
+            inspect(config={throw IllegalStateException("fixture private details")}))
+        assertEquals(fail(StereoCaptureContract.Failure.SILENCED),
+            inspect(muted={true},record={error("must not access format")}))
+        assertEquals(fail(StereoCaptureContract.Failure.FORMAT),
+            inspect(record={good.copy(channels=1)},microphones={error("must not access maps")}))
+        assertEquals(fail(StereoCaptureContract.Failure.MAPPING),
+            inspect(microphones={listOf(mic(12,0),mic(13,0))}))
+        assertEquals(StereoCaptureContract.Probe.Ready(expected),inspect())
+    }
+
+    @Test fun startupPreservesFiveProbeBudgetAndLastUnavailableReason() {
+        val reasons = listOf(StereoCaptureContract.Failure.CONFIGURATION_NULL,
+            StereoCaptureContract.Failure.ROUTED_DEVICE_NULL,StereoCaptureContract.Failure.MICROPHONES_EMPTY,
+            StereoCaptureContract.Failure.METADATA_IO,StereoCaptureContract.Failure.METADATA_RUNTIME)
+        var i=0;var pauses=0
+        val result=StereoCaptureContract.awaitStartup({true},
+            {StereoCaptureContract.Probe.Rejected(reasons[i++])},{pauses++})
+        assertEquals(StereoCaptureContract.Probe.Rejected(reasons.last()),result)
+        assertEquals(5,i);assertEquals(4,pauses)
+        i=0;pauses=0
+        assertEquals(StereoCaptureContract.Probe.Ready(expected),
+            StereoCaptureContract.awaitStartup({true},{
+                if(i++==0)StereoCaptureContract.Probe.Rejected(reasons.first()) else StereoCaptureContract.Probe.Ready(expected)
+            },{pauses++}))
+        assertEquals(2,i);assertEquals(1,pauses)
+        i=0;pauses=0
+        assertEquals(StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.FORMAT),
+            StereoCaptureContract.awaitStartup({true},{
+                if(i++==0)StereoCaptureContract.Probe.Rejected(reasons.first())
+                else StereoCaptureContract.Probe.Rejected(StereoCaptureContract.Failure.FORMAT)
+            },{pauses++}))
+        assertEquals(2,i);assertEquals(1,pauses)
+    }
+
+    @Test fun fixedFallbackModesDistinguishEveryMetadataFailureWithoutDetail() {
+        val expectedModes=mapOf(
+            StereoCaptureContract.Failure.CONFIGURATION_NULL to DictationStereoTrial.Mode.FALLBACK_CONFIGURATION_NULL,
+            StereoCaptureContract.Failure.ROUTED_DEVICE_NULL to DictationStereoTrial.Mode.FALLBACK_ROUTED_DEVICE_NULL,
+            StereoCaptureContract.Failure.MICROPHONES_EMPTY to DictationStereoTrial.Mode.FALLBACK_MICROPHONES_EMPTY,
+            StereoCaptureContract.Failure.METADATA_IO to DictationStereoTrial.Mode.FALLBACK_METADATA_IO,
+            StereoCaptureContract.Failure.METADATA_RUNTIME to DictationStereoTrial.Mode.FALLBACK_METADATA_RUNTIME)
+        for((failure,mode) in expectedModes) {
+            assertEquals(mode,DictationStereoTrial.fallbackFor(failure))
+            assertTrue(failure.startupUnavailable)
+        }
+        assertEquals(expectedModes.size,expectedModes.values.toSet().size)
+        for(failure in listOf(StereoCaptureContract.Failure.FORMAT,StereoCaptureContract.Failure.MAPPING,
+            StereoCaptureContract.Failure.SILENCED,StereoCaptureContract.Failure.REVOKED)) assertFalse(failure.startupUnavailable)
+    }
+
     @Test fun noAuthorizationNeverOpensEitherRecorder() {
         val calls=mutableListOf<String>()
         assertNull(StereoCaptureContract.open({calls+="stereo";"s"},

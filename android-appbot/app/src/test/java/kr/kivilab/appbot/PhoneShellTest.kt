@@ -54,25 +54,57 @@ class PhoneShellTest {
 
     @Test fun exitCodeOutputAndClosedStdin() {
         val r = run("cat; echo out; echo err >&2; exit 7")
-        assertEquals(7, r.exitCode); assertEquals("out\n", r.stdout); assertEquals("err\n", r.stderr); assertFalse(r.timedOut)
+        assertEquals(7, r.getInt("exitCode")); assertEquals("out\n", r.getString("stdout")); assertEquals("err\n", r.getString("stderr")); assertFalse(r.getBoolean("timedOut"))
     }
 
     @Test fun moreThanTheCapIsDrainedAndMarked() {
         val r = run("head -c 5000000 /dev/zero; echo done >&2")
-        assertEquals(0, r.exitCode); assertTrue(r.stdoutTruncated)
-        assertEquals(ShellProcess.CAP_BYTES, r.stdout.length); assertEquals("done\n", r.stderr)
+        assertEquals(0, r.getInt("exitCode")); assertTrue(r.getBoolean("stdoutTruncated"))
+        assertEquals(ShellProcess.CAP_BYTES, r.getString("stdout").length); assertEquals("done\n", r.getString("stderr"))
     }
 
     @Test fun theTimeLimitKillsEveryProcessOfTheCall() {
         val r = run("sleep 4711 | sleep 4711 & (sleep 4711; echo) ; env -i sleep 4711", 1500)
-        assertTrue(r.timedOut); assertEquals(-1, r.exitCode)
+        assertTrue(r.getBoolean("timedOut")); assertEquals(-1, r.getInt("exitCode"))
         assertEquals(0, running("sleep 4711"))
     }
 
     @Test fun aBackgroundJobDoesNotOutliveItsCallOrEatItsOutput() {
         val r = run("sleep 4712 & echo started")
-        assertFalse(r.timedOut); assertEquals("started\n", r.stdout)
+        assertFalse(r.getBoolean("timedOut")); assertEquals("started\n", r.getString("stdout"))
         assertEquals(0, running("sleep 4712"))
+    }
+
+    @Test fun setsidAndNohupJobsOutliveTheirCall() {
+        for (job in listOf("setsid sleep 4713 >/dev/null 2>&1 & echo started", "nohup sleep 4714 >/dev/null 2>&1 & echo started",
+                "nohup sh -c 'sleep 4715; :' >/dev/null 2>&1 & echo started")) {
+            assertEquals(job, "started\n", run(job).getString("stdout"))
+        }
+        Thread.sleep(300)
+        try {
+            assertEquals(1, running("sleep 4713")); assertEquals(1, running("sleep 4714")); assertEquals(1, running("sleep 4715"))
+        } finally {
+            (File("/proc").list() ?: emptyArray()).mapNotNull { it.toIntOrNull() }.forEach { pid ->
+                if (runCatching { File("/proc/$pid/cmdline").readText().contains(Regex("sleep.471[345]")) }.getOrDefault(false)) kill(pid)
+            }
+        }
+    }
+
+    @Test fun aDetachedJobSurvivesTheTimeLimitAndDoesNotHoldTheCallBack() {
+        val began = System.nanoTime()
+        val r = run("nohup sleep 4716 & sleep 4717 & echo started")
+        assertEquals("started\n", r.getString("stdout"))
+        assertTrue((System.nanoTime() - began) / 1_000_000 < 4_000)
+        assertTrue(run("setsid sleep 4718 >/dev/null 2>&1 & sleep 4719", 1000).getBoolean("timedOut"))
+        Thread.sleep(300)
+        try {
+            assertEquals(1, running("sleep 4716")); assertEquals(0, running("sleep 4717"))
+            assertEquals(1, running("sleep 4718")); assertEquals(0, running("sleep 4719"))
+        } finally {
+            (File("/proc").list() ?: emptyArray()).mapNotNull { it.toIntOrNull() }.forEach { pid ->
+                if (runCatching { File("/proc/$pid/cmdline").readText().contains(Regex("sleep.471[68]")) }.getOrDefault(false)) kill(pid)
+            }
+        }
     }
 
     @Test fun aSetsidThatLosesTheExitStatusIsNotUsed() {

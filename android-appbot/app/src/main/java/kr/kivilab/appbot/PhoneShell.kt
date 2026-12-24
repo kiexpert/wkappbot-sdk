@@ -36,14 +36,14 @@ object PhoneShell {
         if (!dir.mkdirs()) return "scratch folder"
         try {
             fun run(source: String) = ShellProcess.run(listOf(shell.path, "-c", source), dir, env, 10_000, kill)
-            fun says(source: String, expect: String) = run(source).let { !it.timedOut && it.exitCode == 0 && it.stdout == expect }
+            fun says(source: String, expect: String) = run(source).let { !it.getBoolean("timedOut") && it.getInt("exitCode") == 0 && it.getString("stdout") == expect }
             if (!says("echo ready", "ready\n")) return "echo"
             if (!says("echo piped | $catPath", "piped\n")) return "pipe"
-            if (run("exit 7").exitCode != 7) return "exit code"
+            if (run("exit 7").getInt("exitCode") != 7) return "exit code"
             if (!says("echo 한글", "한글\n")) return "korean"
             val bytes = ByteArray(1024) { it.toByte() }
             File(dir, "in").writeBytes(bytes)
-            if (run("cat in > out").exitCode != 0 || !File(dir, "out").let { it.isFile && it.readBytes().contentEquals(bytes) }) return "byte copy"
+            if (run("cat in > out").getInt("exitCode") != 0 || !File(dir, "out").let { it.isFile && it.readBytes().contentEquals(bytes) }) return "byte copy"
             return null
         } finally {
             dir.deleteRecursively()

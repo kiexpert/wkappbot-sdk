@@ -15,6 +15,10 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import android_appbot_wksh_more as more_rows  # noqa: E402
+
 PKG = "kr.kivilab.appbot.debug"
 NS = "kr.kivilab.appbot"
 URL = "http://127.0.0.1:8765/mcp"
@@ -180,14 +184,22 @@ def main():
     row("a script file is still refused", script_file)
 
     def environment():
-        # a marker file, not a path comparison: the files folder has two names (/data/user/0 is a link)
-        a = exec_(': > here.marker; [ -f "$HOME/here.marker" ] && echo home-is-cwd; rm here.marker; '
-                  'echo "$HOME"; echo "$TMPDIR"; echo "$PATH"')
+        a = exec_('echo "$HOME"; echo "$TMPDIR"; echo "$PATH"')
         lines = a.get("stdout", "").split("\n")
-        if (len(lines) < 4 or lines[0] != "home-is-cwd" or not lines[1].endswith("/files")
-                or not lines[2].endswith("/cache") or "/system/bin" not in lines[3].split(":")):
+        if (len(lines) < 3 or not lines[0].endswith("/files") or not lines[1].endswith("/cache")
+                or "/system/bin" not in lines[2].split(":") or not more_rows.work_folder(a.get("workDir", ""))):
             return a
-    row("cwd, HOME, TMPDIR, PATH", environment)
+    row("HOME, TMPDIR, PATH", environment)
+
+    def work_dir():
+        a = exec_("echo made > wksh-row.txt && echo ok")
+        folder = a.get("workDir", "")
+        seen = adb("shell", "cat", folder + "/wksh-row.txt") if folder.endswith("/Documents") else \
+            adb("exec-out", "run-as", PKG, "cat", "files/work/wksh-row.txt")
+        if not more_rows.work_folder(folder) or seen != b"made\n":
+            return a
+        print("     work folder: %s" % folder)
+    row("cwd is the work folder (Documents, else files/work)", work_dir)
 
     def parallel():
         with ThreadPoolExecutor(20) as pool:
@@ -201,7 +213,7 @@ def main():
         exec_("export WKX=1; cd /; echo set")
         a = exec_('echo "[$WKX]"; pwd')
         lines = a.get("stdout", "").split("\n")
-        if lines[0] != "[]" or not lines[1].endswith("/files"):
+        if lines[0] != "[]" or not more_rows.work_folder(lines[1]):
             return a
     row("no state left between two calls", no_state)
 
@@ -221,7 +233,7 @@ def main():
         adb("shell", "cat /data/local/tmp/all.bin | run-as %s sh -c 'cat > files/all.bin'" % PKG, check=True)
         if adb("exec-out", "run-as", PKG, "cat", "files/all.bin") != data:
             return "the test file did not reach the app"
-        a = exec_("cp all.bin copied.bin && cat all.bin | cat > piped.bin && cat < all.bin > redirected.bin")
+        a = exec_('cd "$HOME" && cp all.bin copied.bin && cat all.bin | cat > piped.bin && cat < all.bin > redirected.bin')
         if a.get("exitCode") != 0:
             return a
         for name in ("copied.bin", "piped.bin", "redirected.bin"):
@@ -254,6 +266,7 @@ def main():
         if left:
             return "the background job outlived its call"
     row("a background job does not outlive its call", background_job)
+    more_rows.run(sys.modules[__name__])
 
     print("RESULT %s: %d rows failed%s" % ("FAIL" if FAILED else "PASS", len(FAILED), " (%s)" % ", ".join(FAILED) if FAILED else ""))
     sys.exit(1 if FAILED else 0)

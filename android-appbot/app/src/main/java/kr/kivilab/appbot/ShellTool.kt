@@ -21,8 +21,8 @@ object ShellTool {
 
     private fun binary(ctx: Context) = File(ctx.applicationInfo.nativeLibraryDir, "libwksh.so")
 
-    private fun environment(ctx: Context, shellPath: String) =
-        PhoneShell.environment(ctx.filesDir, ctx.cacheDir, ctx.applicationInfo.nativeLibraryDir, shellPath, System.getenv("PATH"))
+    private fun environment(ctx: Context, shellPath: String, path: String? = null) =
+        PhoneShell.environment(ctx.filesDir, ctx.cacheDir, ctx.applicationInfo.nativeLibraryDir, shellPath, path ?: System.getenv("PATH"))
 
     /** The exec shell of this app start; the first caller runs the self-check (McpServer does so when it starts). */
     fun shell(ctx: Context): PhoneShell.Choice = chosen ?: synchronized(this) {
@@ -39,22 +39,21 @@ object ShellTool {
 
     /** [prefix] is fixed host text run before [cmd] (the exec bash shim); only [cmd] is logged and was seen by the harness. */
     fun run(ctx: Context, cmd: String, dir: File = ctx.filesDir, prefix: String = "", timeoutSec: Long = TIMEOUT_SEC,
-            shell: PhoneShell.Choice? = null): String {
+            shell: PhoneShell.Choice? = null, runtimes: Map<String, String> = emptyMap()): String {
         if (cmd.isBlank()) return JSONObject().put("ok", false).put("error", "usage: sh <command>").toString()
         Log.i("AppBotShell", "wkappbot_cli sh: $cmd")
         val path = shell?.path ?: PhoneShell.SYSTEM_PATH
-        val env = if (shell != null) environment(ctx, path) else emptyMap() // "sh" keeps the app's own environment
-        val r = try {
-            ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill)
+        // "sh" keeps the app's own environment; exec adds python3 and node ([runtimes]) under its own HOME and TMPDIR
+        val env = if (shell == null) emptyMap() else runtimes + environment(ctx, path, runtimes["PATH"])
+        return try {
+            ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill).toString()
         } catch (e: java.io.IOException) {
-            return JSONObject().put("ok", false).put("error", "could not start shell: ${e.message}").toString()
+            JSONObject().put("ok", false).put("error", "could not start shell: ${e.message}").toString()
         }
-        return JSONObject()
-            .put("ok", !r.timedOut && r.exitCode == 0)
-            .put("exitCode", r.exitCode)
-            .put("timedOut", r.timedOut)
-            .put("stdout", r.stdout).put("stdoutTruncated", r.stdoutTruncated)
-            .put("stderr", r.stderr).put("stderrTruncated", r.stderrTruncated)
-            .toString()
     }
+
+    fun waitForExit(process: Process, timeoutSec: Long): Boolean = ShellProcess.waitForExit(process, timeoutSec * 1000)
+
+    /** Waits for a started process (its stdin already closed) and gives the capped result. */
+    fun collect(process: Process, timeoutSec: Long): JSONObject = ShellProcess.collect(process, timeoutSec * 1000)
 }

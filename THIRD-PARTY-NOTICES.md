@@ -20,6 +20,11 @@ https://github.com/dotnet/runtime
 
 Run `dotnet list package --include-transitive` in `csharp/` for the full dependency list.
 
+## Android app runtimes
+
+The Android APK ships CPython (PSF) and Node.js (MIT) with their libraries. Full list and texts:
+`android-appbot/runtimes/licenses/`.
+
 ## Core binary
 
 `wkappbot-core.exe` is closed-source and distributed as a pre-built binary.

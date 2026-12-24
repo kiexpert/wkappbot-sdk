@@ -115,6 +115,7 @@ fun androidx.compose.foundation.lazy.LazyListScope.settingsItems(
                     onSkipToggle = onSkipAdToggle,
                 )
             }
+            item { RuntimeCard() }
             if (android.os.Build.VERSION.SDK_INT >= 34) item { WindowCaptureCard() }
 }
 

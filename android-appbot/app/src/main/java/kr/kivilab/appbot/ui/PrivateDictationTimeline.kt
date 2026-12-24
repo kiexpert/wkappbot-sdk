@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -110,6 +111,11 @@ internal fun PrivateDictationTimeline(
     val visual = acousticEvidence.takeIf { (compact || followTranscript) && latest && preview == null && liveProgress != null }
     val orientationEnabled = (compact || followTranscript) && latest && preview == null && workerLive != null
     val orientation = rememberDictationOrientation(enabled = orientationEnabled)
+    // Only availability changes recompose the status label; rotation geometry
+    // continues to read the live sample in the draw phase.
+    val hasLevelReference by remember(orientation) { derivedStateOf { orientation.value?.level != null } }
+    val orientationLabel = if (hasLevelReference) R.string.dictation_orientation_level
+        else R.string.dictation_orientation_reference
     val visualColor = MaterialTheme.colorScheme.onSurfaceVariant
     var archiveUnavailable by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf<PrivateDictationArchive.Entry?>(null) }
@@ -273,7 +279,7 @@ internal fun PrivateDictationTimeline(
         Column(modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
             .dictationAcousticBackdrop(visual, visualColor).testTag("home_dictation_feed")) {
             header()
-            if (orientationEnabled) Text(stringResource(R.string.dictation_orientation_reference),
+            if (orientationEnabled) Text(stringResource(orientationLabel),
                 style = memoStyle, color = visualColor)
             liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
             liveProgress?.let { renderProgress(it) }
@@ -331,7 +337,7 @@ internal fun PrivateDictationTimeline(
         // Paging must stay reachable while reading either end of a long page.
         Column(modifier) {
             pageControls()
-            if (orientationEnabled) Text(stringResource(R.string.dictation_orientation_reference),
+            if (orientationEnabled) Text(stringResource(orientationLabel),
                 style = memoStyle, color = visualColor)
             Box(Modifier.weight(1f).fillMaxWidth().dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
                 .dictationAcousticBackdrop(visual, visualColor)) {
