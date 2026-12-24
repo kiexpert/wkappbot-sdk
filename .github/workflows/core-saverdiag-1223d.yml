@@ -1,0 +1,47 @@
+name: core-saverdiag-1223d
+# Runs Windows tests of the private core; prints only their rows and results.
+on:
+  push:
+    branches: ['claude/core-test-1223d']
+    paths:
+      - '.github/workflows/core-saverdiag-1223d.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out the private core
+        shell: bash
+        env:
+          WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+          echo "::add-mask::$b64"
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+          for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+          add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+          add head 59c48f490
+          add base 5a56bec6191e1c476ac96402089fd3957445d753
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '8.0.x' }
+      - name: saver-exit red half at three slow-downs (diagnostic copy of the test)
+        shell: pwsh
+        run: |
+          foreach ($n in 'head', 'base') {
+            & dotnet publish "$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj" -c Release -p:PublishSingleFile=false -p:SkipDeployCore=true -p:SkipDeployLauncher=true -p:SkipLauncherPublish=true -p:UseSharedCompilation=false --disable-build-servers -o "stage-$n" -v q -nologo *> build.log
+            if ($LASTEXITCODE) { Write-Host "BUILD $n failed"; exit 1 }
+          }
+          $src = Get-Content head/csharp/tests/saver-exit/run.ps1 -Raw
+          $call = '[Sx]::Slow($saver.Handle, 12000)'
+          $count = "`$sw=[Diagnostics.Stopwatch]::StartNew(); `$null=`$saver.WaitForExit(30000); Say `"-- close took `$(`$sw.ElapsedMilliseconds) ms, windows sent WM_CLOSE: `$(@(Get-ChildItem `"`$base\core*.out`" | Select-String 'WM_CLOSE sent').Count)`""
+          foreach ($v in 'as-is', 'no-slow', 'slow-half') {
+            $new = switch ($v) { 'as-is' { "$call; $count" } 'no-slow' { $count } 'slow-half' { "$call; $count" } }
+            $text = $src.Replace($call, $new)
+            if ($v -eq 'slow-half') { $text = $text.Replace('Sleep(90)', 'Sleep(30)') }
+            Set-Content head/csharp/tests/saver-exit/diag.ps1 $text
+            & pwsh -NoProfile -File head/csharp/tests/saver-exit/diag.ps1 -Stage (Resolve-Path stage-head).Path -MainStage (Resolve-Path stage-base).Path -DisposableRunner *> t.log
+            Write-Host "== $v"
+            Get-Content t.log -Encoding utf8 | Where-Object { $_ -cmatch '^(ok   red|FAIL|RESULT|-- close)' } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(200, $_.Length)) }
+          }
