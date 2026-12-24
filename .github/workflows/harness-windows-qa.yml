@@ -1715,6 +1715,7 @@ jobs:
         if: env.LEG_OFF != '1'
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ inputs.harness_ref || 'main' }}   # named: without it checkout asks the API for the default branch, on the account's quota
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)
@@ -1924,6 +1925,7 @@ jobs:
         if: env.LEG_OFF != '1'
         with:
           repository: ${{ github.repository_owner }}/wkappbot-kih
+          ref: ${{ inputs.harness_ref || 'main' }}   # named: without it checkout asks the API for the default branch, on the account's quota
           token: ${{ secrets.WKAPPBOT_CORE_PAT }}
           path: kih
       - name: Harness ref from the commit message (push runs)

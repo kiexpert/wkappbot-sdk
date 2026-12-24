@@ -79,8 +79,21 @@ case "$(uname -s)" in
   *) "$BIN" eye stop >/dev/null 2>&1 || "$BIN" eye shutdown >/dev/null 2>&1 ;;
 esac
 sleep 2
+# Windows: a command starts an Eye again by itself, and a shut-down Eye takes a while to leave. Before every DOWN run,
+# shut it down and wait until no core process is left, so that the run really measures the daemon-down road.
+eye_gone() {
+  case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) ;; *) return 0 ;; esac
+  "$BIN" eye shutdown >/dev/null 2>&1
+  for w in $(seq 1 60); do
+    tasklist //FI "IMAGENAME eq wkappbot-core.exe" 2>/dev/null | grep -qi wkappbot-core || return 0
+    [ $((w % 10)) = 0 ] && "$BIN" eye shutdown >/dev/null 2>&1
+    sleep 0.5
+  done
+  echo "note: a core process is still running 30 s after eye shutdown:"
+  powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='wkappbot-core.exe'\" | ForEach-Object { '  pid ' + \$_.ProcessId + ' parent ' + \$_.ParentProcessId + ' ' + (\$_.CommandLine -replace '^.*wkappbot-core\\.exe\"?', '') }"
+}
 down_ms=(); ALL_TIMINGS=""
-for i in 1 2 3 4 5 6 7; do l="$(timed down$i)"; echo "$l"; ALL_TIMINGS="$ALL_TIMINGS
+for i in 1 2 3 4 5 6 7; do eye_gone; l="$(timed down$i)"; echo "$l"; ALL_TIMINGS="$ALL_TIMINGS
 $l"; down_ms+=("$(printf '%s\n' "$l" | sed -n 's/^TIMING [a-z0-9]* ms=\([0-9]*\).*/\1/p')"); done
 
 down_eye="$(printf '%s\n' "$ALL_TIMINGS" | grep -c '^TRACE down.*route=eye')"
