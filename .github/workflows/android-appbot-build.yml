@@ -24,7 +24,7 @@ on:
       - ".github/workflows/scripts/android-appbot-lp-extract.py"
       - ".github/scripts/clone-core.sh"
   push:
-    branches: [main]
+    branches: [main, claude/phone-setsid-race-1224]
     paths:
       - "android-appbot/**"
       # The Worker has its own deploy and test workflows; nothing in the APK reads it, so it must not publish a new APK.

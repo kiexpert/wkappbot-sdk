@@ -81,6 +81,20 @@ def detached_rows(app):
     app.row("a nohup job outlives its call", survives("nohup", 9951))
     app.row("a setsid job outlives its call", survives("setsid", 9952))
 
+    def every_time(job, first):
+        """The call ends while its job is still starting: one run proves little, so many calls, each with its own job."""
+        def check():
+            marks = range(first, first + 40)
+            said = [app.exec_("%s sleep %d >/dev/null 2>&1 & echo started" % (job, mark)).get("stdout") for mark in marks]
+            time.sleep(3)
+            lost = [mark for mark in marks if len(processes(app, "sleep %d" % mark)) != 1]
+            end(app, *["sleep %d" % mark for mark in marks])
+            if lost or said != ["started\n"] * len(said):
+                return "%d of %d jobs lost: %s" % (len(lost), len(said), lost[:8])
+        return check
+    app.row("40 setsid jobs in a row all outlive their calls", every_time("setsid", 9100))
+    app.row("40 nohup jobs in a row all outlive their calls", every_time("nohup", 9200))
+
     def nested():
         a = app.exec_("bash -c 'nohup sleep 9957 >/dev/null 2>&1 & echo started'")
         time.sleep(3)
