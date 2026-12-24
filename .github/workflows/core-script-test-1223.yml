@@ -13,14 +13,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'taskkill-refused', sha: '7c030ddd2cc6210937f62e3222bcd4de1ba073d6' }
-          - { test: 'answer-first/kill', sha: '7c030ddd2cc6210937f62e3222bcd4de1ba073d6' }
-          - { test: 'kill-protect', sha: '7c030ddd2cc6210937f62e3222bcd4de1ba073d6' }
-          - { test: 'dead-card', sha: '7c030ddd2cc6210937f62e3222bcd4de1ba073d6' }
-          - { test: 'eye-pipe-slow', sha: '7551b06fdf054d5f36e6335132e7e6f78be6d14a' }
-          - { test: 'pipe-rules', sha: '7551b06fdf054d5f36e6335132e7e6f78be6d14a' }
-          - { test: 'wksh-win', sha: '7551b06fdf054d5f36e6335132e7e6f78be6d14a' }
-          - { test: 'answer-first', sha: '7551b06fdf054d5f36e6335132e7e6f78be6d14a' }
+          - { test: 'eye-scan', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
+          - { test: 'eye-swap', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
+          - { test: 'eye-pipe-slow', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
+          - { test: 'pipe-rules', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
+          - { test: 'dead-card', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
+          - { test: 'wksh-win', sha: '12536aa5bf757f90a2f5886c231cb711b376579f' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -46,7 +44,7 @@ jobs:
         env:
           T: ${{ matrix.test }}
         run: |
-          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" }) *> t.log
+          $dir = $env:T.Replace("-default", ""); & pwsh -NoProfile -File "head/csharp/tests/$dir/run.ps1" @(if ($env:T -eq "wksh-tools") { "-All" } elseif ($env:T -eq "answer-first") { "-Limit"; "1500" } elseif ($env:T -eq "eye-scan") { "-Limit"; "1200" }) *> t.log
           $rc = $LASTEXITCODE
           $lines = @(Get-Content t.log -Encoding utf8)
           $lines | Where-Object { $_ -cmatch $(if ($env:T -eq "elevated-run") { '^RESULT' } else { '^(ok  |FAIL|RESULT|PASS|BENCH|-- )' }) } | ForEach-Object { Write-Host $_.Substring(0, [Math]::Min(300, $_.Length)) }
