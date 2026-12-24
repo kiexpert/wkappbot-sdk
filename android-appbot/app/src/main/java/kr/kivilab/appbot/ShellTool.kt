@@ -43,7 +43,7 @@ object ShellTool {
         if (cmd.isBlank()) return JSONObject().put("ok", false).put("error", "usage: sh <command>").toString()
         Log.i("AppBotShell", "wkappbot_cli sh: $cmd")
         val path = shell?.path ?: PhoneShell.SYSTEM_PATH
-        val env = if (shell?.isWksh == true) environment(ctx, path) else emptyMap()
+        val env = if (shell != null) environment(ctx, path) else emptyMap() // "sh" keeps the app's own environment
         val r = try {
             ShellProcess.run(listOf(path, "-c", prefix + cmd), dir, env, timeoutSec * 1000, ::kill)
         } catch (e: java.io.IOException) {

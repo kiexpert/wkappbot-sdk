@@ -1,9 +1,7 @@
 package kr.kivilab.appbot
 
 import android.content.Context
-import android.os.Environment
 import org.json.JSONObject
-import java.io.File
 
 /**
  * `wkappbot_cli ["exec", "bash", "-c", "<command>"]`: the owner's "run bash on the phone" order (2026-12-10).
@@ -11,8 +9,7 @@ import java.io.File
  * - bash / sh run on the APK's own shell (libwksh.so) when [ShellTool.shell] chose it, else on the device's /system/bin/sh; the answer's
  *   `shell` says which one ran (`shellReason` why not the APK's). `bash` is a shell function defined for the call (the app cannot execve a
  *   file it writes into its own data dir on current Android, so a PATH shim file would not run) that hands its arguments to the same shell.
- * - With the APK's shell the work folder is the app's own files folder. With /system/bin/sh it is Documents when this build can write it (the
- *   direct build with all-files access), else the files folder. The answer always says which one it used (`workDir`).
+ * - cwd and HOME are the app's own files folder and TMPDIR its cache, on either shell; the answer says the folder (`workDir`).
  * - EVERY command line passes the harness first (CoreCommandGate on the exact command text, in McpServer.runCli); a refused command never starts.
  * - Only `-c <command text>` is accepted. A script FILE would hide its content from the harness, so it is refused rather than run unseen.
  * - python / pwsh / npm / node are not installed on the phone: they answer unsupported, they never fall through to an app launch.
@@ -44,16 +41,10 @@ object ExecTool {
         return Parsed.Run(cmd)
     }
 
-    /** Documents when this build can write it, else the app's own files folder. */
-    fun workDir(ctx: Context): File {
-        val docs = runCatching { Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS) }.getOrNull()
-        return if (docs != null && docs.isDirectory && docs.canWrite()) docs else ctx.filesDir
-    }
-
     /** Runs an already harness-approved command; the answer is ShellTool's JSON plus `workDir`, `shell` and, on /system/bin/sh, `shellReason`. */
     fun run(ctx: Context, command: String): String {
         val shell = ShellTool.shell(ctx)
-        val dir = if (shell.isWksh) ctx.filesDir else workDir(ctx)
+        val dir = ctx.filesDir
         val out = ShellTool.run(ctx, command, dir = dir, prefix = if (shell.isWksh) PhoneShell.shim(shell.path) else SHIM, timeoutSec = TIMEOUT_SEC, shell = shell)
         return runCatching {
             val answer = JSONObject(out).put("workDir", dir.path).put("shell", shell.name)
