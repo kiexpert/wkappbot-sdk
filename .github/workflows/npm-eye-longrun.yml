@@ -1,0 +1,59 @@
+name: npm-eye-longrun
+# A command longer than 60 s runs through an old 126 Eye while the npm candidate is installed. Control first, without an update.
+on:
+  push:
+    branches: ['claude/npm-longrun-1224']
+    paths:
+      - '.github/workflows/npm-eye-longrun.yml'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  w6:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: W6 long command across npm update
+    steps:
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: npm-candidate
+          path: ${{ runner.temp }}/cand
+          run-id: 51544342675
+          github-token: ${{ github.token }}
+      - name: Long command across the update
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Hide([string]$s) { $s -replace '[A-Za-z]:[\\/][^\s''"]*', 'PATH' }
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; $exe = Join-Path $dir 'wkappbot.exe'
+          $tgz = (Get-ChildItem "$env:RUNNER_TEMP\cand\*.tgz" | Select-Object -First 1).FullName
+          $core = (Get-ChildItem "$env:RUNNER_TEMP\cand\core\wkappbot-core-win32-x64-*.tgz" -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          function Eyes { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'wkappbot-core.exe' -and $_.CommandLine -match '(^|["\s])eye(\s+--|\s*$)' }) }
+          function Ver { $o = & $exe --only-eye version 2>&1 | Out-String; ([regex]::Match($o, 'wkappbot v([\d.]+)')).Groups[1].Value }
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.126-sdk/wkappbot.exe" -OutFile $exe
+          Invoke-WebRequest "https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.126-sdk/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+          $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+          & $exe eye tick *> tick.log; for ($i = 0; $i -lt 8; $i++) { $null = Ver; Start-Sleep -Seconds 4 }
+          function Long([string]$n) {
+            $p = Start-Process $exe -ArgumentList '--only-eye exec cmd /c "ping -n 91 127.0.0.1 >nul & exit 7"' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\$n.out" -RedirectStandardError "$PWD\$n.err"; $null = $p.Handle; return $p
+          }
+          function Report([string]$label, $p, $start) {
+            $fin = $p.WaitForExit(150000); $secs = [int]((Get-Date) - $start).TotalSeconds
+            Get-Content "$($label).out", "$($label).err" -ErrorAction SilentlyContinue | Where-Object { $_ -match '\[PIPE\]|Timeout|FAIL' } | Select-Object -Last 3 | ForEach-Object { $x = Hide $_; Write-Host "-- $label said: $($x.Substring(0, [Math]::Min(200, $x.Length)))" }
+            return @($fin, $(if ($fin) { $p.ExitCode }), $secs)
+          }
+          $t = Get-Date; $c = Long control; $r = Report control $c $t
+          Write-Host $(if ($r[0] -and $r[1] -eq 7 -and $r[2] -ge 85) { "ok   control, no update: the 90 s command ran $($r[2]) s and returned its own code 7" } else { "FAIL control, no update: ended=$($r[0]) exit=$($r[1]) after $($r[2]) s" })
+          $t = Get-Date; $p = Long across; Start-Sleep -Seconds 8
+          $before = Eyes; Write-Host "-- Eye before the update pid $($before.ProcessId -join ',') version $(Ver); command running: $(-not $p.HasExited)"
+          $files = @($tgz, $core) | Where-Object { $_ }
+          npm i -g @files *> npm.log; wkappbot-code install *> inst.log; Write-Host "-- install rc=$LASTEXITCODE, command still running after it: $(-not $p.HasExited)"
+          Get-Content inst.log | Where-Object { $_ -match 'Eye now runs|eye:|\[eye|still (working|busy|runs)' } | Select-Object -Last 5 | ForEach-Object { Write-Host "-- install said: $(Hide $_)" }
+          $r = Report across $p $t
+          Write-Host $(if ($r[0] -and $r[1] -eq 7 -and $r[2] -ge 85) { "ok   across the npm update the command finished with its own code 7 ($($r[2]) s)" } else { "FAIL across the npm update: ended=$($r[0]) exit=$($r[1]) after $($r[2]) s" })
+          Start-Sleep -Seconds 45
+          $after = Eyes; Write-Host "-- Eyes after pid $($after.ProcessId -join ',') version $(Ver)"
+          exit 0
