@@ -183,7 +183,7 @@ export async function bridgeRequest(request, env, url) {
     method: "POST", body: JSON.stringify(value),
   }).then(r => r.json()).then(r => r.value).catch(() => null);
   if (continuation) {
-    if (continuation.invalid || !auth || !/^[0-9a-f]{32}$/.test(receiptSession)) return continuationRefusal(continuation.id);
+    if (continuation.invalid || !auth || !/^[0-9a-f]{32}$/.test(receiptSession)) return continuationRefusal(continuation.id, continuation.budgetInvalid === true);
     continuationKey = await continuationOwner(auth);
     if (!continuationKey) return continuationRefusal(continuation.id);
     {
