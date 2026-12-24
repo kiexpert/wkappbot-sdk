@@ -8,11 +8,16 @@ import android.content.Intent
  * Debug builds only (this source set is not part of a release build): the emulator scripts get a client token here,
  * since the app keeps only digests. The manifest requires android.permission.DUMP, which `adb shell` holds and no app does.
  *
- * `--es name N` picks the client (default: the first); `--es runtimes on|off` sets the python3 / node switch.
+ * `--es name N` picks the client (default: the first). `--es runtimes on|off` only sets the python3 / node switch:
+ * it hands out no token, because making one for a client that has one already would lock that client out.
  */
 class DebugTokenReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        intent.getStringExtra("runtimes")?.let { RuntimeHost.setEnabled(context, it == "on") }
+        intent.getStringExtra("runtimes")?.let {
+            RuntimeHost.setEnabled(context, it == "on")
+            setResult(-1, "", null)
+            return
+        }
         val entries = ClientSessions.ensureAtLeastOne(context)
         val name = intent.getStringExtra("name")
         val entry = if (name == null) entries.firstOrNull() else entries.firstOrNull { it.name == name }
