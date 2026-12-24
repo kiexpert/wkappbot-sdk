@@ -4,11 +4,15 @@ The target is the existing GitHub connector tool names, parameter and response c
 
 ## Priority
 
-Port only GitHub-specific PR, issues, reviews, Actions and repository administration. Do not rebuild existing Git branch, file, commit, or push operations. Existing native Git branch, file, commit and push support continues separately. Most list reads are first-page only; PR patch aggregation is paginated and rejects revision changes. Some reads retry with the exact repository’s existing owner enrollment when a public request returns 401, 403 or 404. GitHub Enterprise hosts are not supported by the issue-detail adapter.
+Port only GitHub-specific PR, issues, reviews, Actions and repository administration. Do not rebuild existing Git branch, file, commit, or push operations. Existing native Git branch, file, commit and push support continues separately. List reads ask for 100 rows a page and follow up to 10 pages; every list reply carries `total_count` (null when GitHub gives none) and `truncated`, with `next_page` when cut. `page` / `per_page` read one page. PR patch aggregation is paginated and rejects revision changes. Replies are trimmed to content fields (users to `login` and `id`, no App permission blocks or API URLs). `github_merge_pull_request` refuses without `expected_head_sha` and returns the current head. Both `repo_full_name` and `repository_full_name` are accepted.
+
+Tool names follow the ChatGPT GitHub connector by design, so they are not renamed.
+
+The `not_implemented` names stay in `tools/list`: the shared contract (`android-appbot/scripts/mcp-tools-contract.json`) and its emulator and OAuth checks require them. Some reads retry with the exact repository’s existing owner enrollment when a public request returns 401, 403 or 404. GitHub Enterprise hosts are not supported by the issue-detail adapter.
 
 ## Inventory (89 connector tools)
 
-31 locally implemented, 43 explicitly return `not_implemented`, 2 priority routes pending, 13 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
+38 locally implemented, 39 explicitly return `not_implemented`, 1 not yet advertised, 11 native Git overlaps excluded. This count does not imply Android build, permission, or device verification.
 
 - `github_add_comment_to_issue` — owner-scoped adapter; JVM only
 - `github_add_issue_assignees` — pending
@@ -33,9 +37,9 @@ Port only GitHub-specific PR, issues, reviews, Actions and repository administra
 - `github_enable_auto_merge` — pending
 - `github_fetch` — pending
 - `github_fetch_blob` — excluded where equivalent native Git suffices
-- `github_fetch_commit` — pending
+- `github_fetch_commit` — public read, adapter, JVM only
 - `github_fetch_commit_workflow_runs` — public read implemented locally
-- `github_fetch_file` — pending
+- `github_fetch_file` — public read (files up to 1 MB), adapter, JVM only
 - `github_fetch_issue` — GitHub.com name, ID or URL, adapter, JVM only
 - `github_fetch_issue_comments` — public read implemented locally
 - `github_fetch_pr` — public read implemented locally
@@ -53,7 +57,7 @@ Port only GitHub-specific PR, issues, reviews, Actions and repository administra
 - `github_get_pr_reactions` — pending
 - `github_get_pr_review_comment_reactions` — pending
 - `github_get_profile` — pending
-- `github_get_repo` — pending
+- `github_get_repo` — public read, adapter, JVM only
 - `github_get_repo_collaborator_permission` — pending
 - `github_get_user_login` — pending
 - `github_get_users_recent_prs_in_repo` — pending
@@ -61,9 +65,9 @@ Port only GitHub-specific PR, issues, reviews, Actions and repository administra
 - `github_list_installations` — pending
 - `github_list_installed_accounts` — pending
 - `github_list_pr_changed_filenames` — public read implemented locally
-- `github_list_pull_request_review_threads` — pending
+- `github_list_pull_request_review_threads` — public read, adapter, JVM only; resolution state not reported (GitHub answers it only over GraphQL)
 - `github_list_pull_request_reviews` — public read implemented locally
-- `github_list_recent_issues` — pending
+- `github_list_recent_issues` — one repository (argument, or the paired enrollment), adapter, JVM only
 - `github_list_repositories` — pending
 - `github_list_repositories_by_affiliation` — pending
 - `github_list_repositories_by_installation` — pending
@@ -74,7 +78,7 @@ Port only GitHub-specific PR, issues, reviews, Actions and repository administra
 - `github_merge_pull_request` — owner-scoped adapter; JVM only
 - `github_remove_issue_assignees` — pending
 - `github_remove_issue_label` — pending
-- `github_remove_pull_request_reviewers` — pending
+- `github_remove_pull_request_reviewers` — owner-scoped adapter; JVM only
 - `github_remove_reaction_from_issue_comment` — pending
 - `github_remove_reaction_from_pr` — pending
 - `github_remove_reaction_from_pr_review_comment` — pending
@@ -85,10 +89,10 @@ Port only GitHub-specific PR, issues, reviews, Actions and repository administra
 - `github_resolve_review_thread` — pending
 - `github_search` — pending
 - `github_search_branches` — excluded where equivalent native Git suffices
-- `github_search_commits` — pending
+- `github_search_commits` — public read, adapter, JVM only
 - `github_search_installed_repositories_streaming` — pending
 - `github_search_installed_repositories_v2` — pending
-- `github_search_issues` — pending
+- `github_search_issues` — public read, adapter, JVM only
 - `github_search_prs` — public exact-repository search, JVM host proof only
 - `github_search_repositories` — pending
 - `github_unlock_issue_conversation` — pending

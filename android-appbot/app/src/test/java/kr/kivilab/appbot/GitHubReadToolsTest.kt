@@ -9,7 +9,7 @@ class GitHubReadToolsTest {
         val argv = GitHubReadTools.argv("github_fetch_workflow_run_jobs", JSONObject()
             .put("repo_full_name","owner/repo").put("run_id",49746454897L))!!
         val response = GitHubReadTools.call(argv) {
-            assertEquals("/repos/owner/repo/actions/runs/49746454897/jobs?filter=latest",it)
+            assertEquals("/repos/owner/repo/actions/runs/49746454897/jobs?filter=latest&per_page=100&page=1",it)
             200 to JSONObject("""{"jobs":[{"id":91,"status":"completed"}]}""")
         }
         assertEquals(91,response.getJSONArray("jobs").getJSONObject(0).getInt("id"))

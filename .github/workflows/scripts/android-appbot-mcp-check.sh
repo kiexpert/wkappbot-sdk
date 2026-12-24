@@ -496,6 +496,13 @@ github_read = {
     "github_list_pr_changed_filenames",
     "github_list_pull_request_reviews",
     "github_search_prs",
+    "github_fetch_commit",
+    "github_fetch_file",
+    "github_get_repo",
+    "github_list_pull_request_review_threads",
+    "github_list_recent_issues",
+    "github_search_commits",
+    "github_search_issues",
 }
 github_write = {
     "github_add_comment_to_issue",
@@ -570,6 +577,15 @@ def call(name, arguments, *, expect_error):
 result = call("github_fetch_workflow_job_logs", {"repo_full_name": "owner/repo", "job_id": 0}, expect_error=True)
 assert result["content"][0]["text"] == "invalid_arguments", result
 print("PASS: invalid Actions log job ID is rejected before transport")
+
+# GitHub routing probes that reach the phone router without any GitHub request (this build has no owner Git).
+reply = json.loads(call("github_list_recent_issues", {}, expect_error=True)["content"][0]["text"])
+assert reply["error"] == "github_repository_required" and reply["owner_error"] == "github_owner_access_not_in_this_build", reply
+result = call("github_merge_pull_request", {"repo_full_name": "owner/repo", "pr_number": 1}, expect_error=True)
+assert result["content"][0]["text"] == "GitHub writes require the paired owner repository connection", result
+result = call("github_get_pr_info", {"repo_full_name": "owner/repo", "repository_full_name": "owner/other", "pr_number": 1}, expect_error=True)
+assert result["content"][0]["text"] == "invalid_arguments", result
+print("PASS: GitHub routing explains missing owner access, accepts the repository alias and refuses a conflicting one")
 
 def recipients(name, args):
     result = call(name, args, expect_error=False)

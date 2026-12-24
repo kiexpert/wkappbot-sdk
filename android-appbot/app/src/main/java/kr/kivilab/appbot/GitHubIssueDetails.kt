@@ -20,7 +20,7 @@ internal object GitHubIssueDetails {
         is Long -> v.takeIf { it > 0 }
         else -> null
     }
-    private fun repoFromUrl(input: String): String? {
+    internal fun repoFromUrl(input: String): String? {
         val u = runCatching { URI(input) }.getOrNull() ?: return null
         if (!u.scheme.equals("https", true) || u.rawUserInfo != null || u.port !in listOf(-1,443)) return null
         val parts = u.rawPath.orEmpty().removePrefix("/").split('/')
@@ -87,7 +87,7 @@ internal object GitHubIssueDetails {
             if (jsonInt(issue.opt("number")) != q.issue || !repo.equals(
                 (issue.opt("repository_url") as? String)?.let(::repoFromUrl),true)) return invalid()
             val url = (issue.opt("html_url") as? String)?.takeIf { repo.equals(repoFromUrl(it),true) }.orEmpty()
-            JSONObject().put("issue",issue).put("title",title).put("url",url)
+            JSONObject().put("issue",GitHubTrim.row(issue)).put("title",title).put("url",url)
                 .put("display_title",title).put("display_url",url)
         } catch (_: GitHubCoreReads.Oversize) { GitHubCoreReads.err("github_output_too_large") }
           catch (_: IOException) { GitHubCoreReads.err("github_network_error") }
