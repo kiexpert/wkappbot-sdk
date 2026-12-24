@@ -2,7 +2,7 @@ name: core-script-test-1223
 # Runs one Windows test script of the private core at given commits; prints only its case lines.
 on:
   push:
-    branches: ['claude/core-test-1224-kill']
+    branches: ['claude/core-test-1224-kill2']
     paths:
       - '.github/workflows/core-script-test-1223.yml'
 permissions:
@@ -13,10 +13,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { test: 'wksh-kill', sha: 'cf404cb002b3db91a1ab28f1d359a6bc9a5727ba' }
-          - { test: 'wksh-win', sha: 'cf404cb002b3db91a1ab28f1d359a6bc9a5727ba' }
-          - { test: 'wksh-tools', sha: 'cf404cb002b3db91a1ab28f1d359a6bc9a5727ba' }
-          - { test: 'wksh-stdin', sha: 'cf404cb002b3db91a1ab28f1d359a6bc9a5727ba' }
+          - { test: 'wksh-kill', sha: 'cfe6f67a65ddcbee17a11ce91f250bf520587b35' }
+          - { test: 'wksh-win', sha: 'cfe6f67a65ddcbee17a11ce91f250bf520587b35' }
+          - { test: 'wksh-tools', sha: 'cfe6f67a65ddcbee17a11ce91f250bf520587b35' }
+          - { test: 'wksh-stdin', sha: 'cfe6f67a65ddcbee17a11ce91f250bf520587b35' }
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
