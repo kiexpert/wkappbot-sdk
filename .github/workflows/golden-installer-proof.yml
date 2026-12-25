@@ -34,7 +34,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 9ef615ed7417cb4abd10aec6f6a31e3b3d138181 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 58071ceb917379a8b5511f2b1a37575142dceca2 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Run proof
@@ -100,6 +100,18 @@ jobs:
             if (bash32 && !fs.existsSync(path.join(d, 'bash'))) fs.symlinkSync('/bin/bash', path.join(d, 'bash'));
             return d;
           }
+          const BREWLOG = () => path.join(LOGS, 'brew-shim.log');
+          function brewShim(dir) {
+            const real = spawnSync('/bin/sh', ['-c', 'command -v brew'], { encoding: 'utf8' }).stdout.trim();
+            if (real) fs.writeFileSync(path.join(dir, 'brew'), `#!/bin/sh\necho "$1 $2" >> "${BREWLOG()}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+            say('brew.real_present', !!real);
+          }
+          function brewCalls(tag) {
+            const l = fs.existsSync(BREWLOG()) ? fs.readFileSync(BREWLOG(), 'utf8').split('\n').filter(Boolean) : [];
+            say(tag + '.brew_calls', l.length); say(tag + '.brew_install_ripgrep', l.some((x) => x === 'install ripgrep'));
+          }
+          const isBrew = (k) => /^Library\/(Caches|Logs)\/Homebrew(\/|$)/.test(k);
+          const noBrew = (m) => Object.fromEntries(Object.entries(m).filter(([k]) => !isBrew(k)));
           function psNow() {
             const out = new Set();
             if (WIN) {
@@ -168,6 +180,10 @@ jobs:
             return top.replace(/^\./, 'dot-') + ':' + kind;
           }
           function diff(tag, a, b) {
+            const hb = Object.keys(b).filter((k) => isBrew(k) && a[k] !== b[k]).length, py = Object.keys(b).filter((k) => /com\.apple\.python/.test(k) && a[k] !== b[k]).length;
+            if (hb) say(tag + '.homebrew_cache_files', hb);
+            if (py) say(tag + '.apple_python_cache_files', py);
+            a = noBrew(a); b = noBrew(b);
             const add = Object.keys(b).filter((k) => !(k in a)), rem = Object.keys(a).filter((k) => !(k in b)), ch = Object.keys(b).filter((k) => k in a && a[k] !== b[k]);
             say(tag, `added:${add.length},changed:${ch.length},removed:${rem.length}`);
             const c = {}; for (const [w, l] of [['A', add], ['C', ch], ['R', rem]]) for (const k of l) { const x = w + '.' + klass(k); c[x] = (c[x] || 0) + 1; }
@@ -262,8 +278,26 @@ jobs:
               say(`ROW_R2_${tag}${label}`, r.rc === want && n === 0 && rd === 0 ? 'PASS' : 'FAIL');
             }
           }
+          async function nodeGone(spec) {
+            fresh('nodegone');
+            const env = baseEnv({ noNode: spec.noNode, stock: spec.stock, prepend: WIN ? [] : [shimDir(true)] });
+            const i = await run('ng-install', spec.cmd, spec.args, env, ROOT);
+            say('nodegone.install_rc', i.rc);
+            fs.rmSync(path.join(HOME, '.wk-harness', 'node'), { recursive: true, force: true });
+            if (!WIN) fs.rmSync(path.join(HOME, '.local', 'bin', 'node'), { force: true });
+            const a = everything();
+            const u = await run('ng-uninstall', spec.cmd, spec.args.concat(['--uninstall']), env, ROOT);
+            const b = everything();
+            say('nodegone.uninstall_rc', u.rc);
+            say('nodegone.uninstall_lines', u.text.split(/\r?\n/).filter((l) => l.trim()).length);
+            say('nodegone.mentions_node', /node/i.test(u.text));
+            say('nodegone.downloaded_node', /downloading a user-local Node|\[wk-node\] installed/.test(u.text));
+            const n = diff('nodegone.home', a.home, b.home) + diff('nodegone.checkout', a.co, b.co);
+            say('ROW_nodegone_uninstall_exit1_oneline_nochange', i.rc === 0 && u.rc === 1 && u.text.split(/\r?\n/).filter((l) => l.trim() && !/^\[install\] platform:/.test(l) && !/is not recognized|operable program/.test(l)).length === 1 && n === 0 ? 'PASS' : 'FAIL');
+          }
           async function cycle(spec) {
             const prepend = WIN ? [] : [shimDir(true)];
+            if (!WIN && !spec.stock) brewShim(prepend[0]);
             const env = baseEnv({ noNode: spec.noNode, stock: spec.stock, prepend });
             if (!WIN) {
               const v = spawnSync('bash', ['--version'], { env, encoding: 'utf8' }).stdout || '';
@@ -281,6 +315,7 @@ jobs:
             try { fs.unlinkSync(PSLOG()); } catch (_) {}
             const r1 = await run('install1', spec.cmd, spec.args, env, ROOT);
             marks('install1', r1);
+            if (!WIN) brewCalls('install1');
             if (!WIN) { const rc = readJson(path.join(HOME, '.wk-harness-install-record.json')); say('record_after_install1', rc ? `files:${Object.keys(rc.files).length}` : 'absent'); }
             const shim1 = fs.existsSync(PSLOG()) ? fs.readFileSync(PSLOG(), 'utf8').split('\n').filter(Boolean).length : 0;
             const ok = await working(env, spec);
@@ -337,7 +372,7 @@ jobs:
                 say('ROW_R4_foreign_and_prior_hookspath', u.rc === 0 && foreignState() === 4 && /foreign-late-hook/.test(t) && git1[0] === git0[0] && refs.length === 0 ? 'PASS' : 'FAIL');
               } else {
                 say('ROW_R4_uninstall_wiring_removed', u.rc === 0 && refs.length === 0 && git1[0] === git0[0] ? 'PASS' : 'FAIL');
-                const same = JSON.stringify(Object.entries(pre).filter(([k]) => !k.startsWith('AppData/')).sort()) === JSON.stringify(Object.entries(post).filter(([k]) => !k.startsWith('AppData/')).sort());
+                const same = JSON.stringify(Object.entries(noBrew(pre)).filter(([k]) => !k.startsWith('AppData/')).sort()) === JSON.stringify(Object.entries(noBrew(post)).filter(([k]) => !k.startsWith('AppData/')).sort());
                 say('ROW_R4_home_restored_excluding_AppData', u.rc === 0 && same ? 'PASS' : 'FAIL');
               }
             }
@@ -364,6 +399,7 @@ jobs:
             fresh('main');
             await cycle(spec);
             if (spec.flags) await flagChecks(spec, '');
+            if (spec.noNode || spec.stock) await nodeGone(spec);
           })().catch((e) => { say('driver_error', String(e && e.code || e && e.message || 'x').replace(/[^A-Za-z_ ]/g, '').slice(0, 40)); process.exitCode = 1; });
           PROOF_EOF
           node "$RUNNER_TEMP/gi-driver/proof.js"
@@ -388,7 +424,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 9ef615ed7417cb4abd10aec6f6a31e3b3d138181 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 58071ceb917379a8b5511f2b1a37575142dceca2 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Write driver
@@ -420,6 +456,23 @@ jobs:
             return added;
           };
 
+          function detail(tag, lines) {
+            for (const l of lines) {
+              const m = /^FAIL (g\d+[a-z]?-[A-Za-z0-9-]+)\s*(.*)$/.exec(l); if (!m) continue;
+              const id = m[1], text = m[2], out = [];
+              const clean = (p) => p.replace(/\\/g, '/').replace(/^.*\/golden-root2?\/(home|work|prefix)\//, '$1/').replace(/^.*\/golden-root2?\//, '');
+              const paths = (seg) => seg.split(',').map((x) => x.replace(/\(\+\d+ more\)/, '').trim()).filter((x) => /^[A-Za-z0-9_.@+\-\/\\]+$/.test(x) && /[.\/\\]/.test(x)).map(clean);
+              const more = [...text.matchAll(/\(\+(\d+) more\)/g)].map((x) => x[1]);
+              if (/^g1[34]-|^g24-/.test(id)) {
+                for (const s of text.matchAll(/(added|changed|removed):? (.*?)(?= (?:added|changed|removed):? |$)/g)) out.push(`${s[1]}=[${paths(s[2]).join(' ')}]`);
+              } else if (/^g2[89]-|^g30-|^g15-/.test(id)) {
+                const c = /^(\d+) entr\(ies\)(?: left outside| not there before install, (\d+) of them)?/.exec(text);
+                if (c) out.push(`count=${c[1]}` + (c[2] ? ` in_kept_set=${c[2]}` : ''));
+                const at = text.lastIndexOf(': '); if (at >= 0) out.push(`listed=[${paths(text.slice(at + 2)).join(' ')}]`);
+              }
+              console.log(`GI golden ${tag} detail ${id} ` + (out.length ? out.join(' ') + (more.length ? ' more=' + more.join('+') : '') : 'no_path_list'));
+            }
+          }
           function once(tag, dir) {
             const r = spawnSync(process.execPath, ['wkappbot-code/selftest-golden.mjs', '--root', path.join(process.env.RUNNER_TEMP, dir)], { cwd: src, encoding: 'utf8', timeout: 660000, maxBuffer: 1 << 26 });
             const lines = String(r.stdout || '').split(/\r?\n/);
@@ -429,7 +482,7 @@ jobs:
             console.log(`GI golden ${tag} ` + (res ? res.replace(/\s+root\s+.*$/, '') : 'RESULT none'));
             console.log(`GI golden ${tag} failing=` + (ids('FAIL').join(',') || 'none'));
             console.log(`GI golden ${tag} rows_seen=` + (ids('PASS').length + ids('FAIL').length) + (r.error ? ' error=' + r.error.code : ''));
-            return ids('FAIL');
+            return detail(tag, lines), ids('FAIL');
           }
           if (once('asis', 'golden-root').includes('g01-pack')) {
             console.log('GI golden manifest_lines_added=' + patchManifest(src).length);
@@ -457,7 +510,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 9ef615ed7417cb4abd10aec6f6a31e3b3d138181 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 58071ceb917379a8b5511f2b1a37575142dceca2 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Run wkroot rows
@@ -490,7 +543,7 @@ jobs:
               say(`${tag}.${arg}.ps_started`, hits());
               const kw = [['notrecognized', /is not recognized/i], ['modnotfound', /Cannot find module/i], ['pathnotfound', /cannot find the (path|file)/i], ['exception', /^\s+at .*:\d+:\d+/m]].filter(([, re]) => re.test(lines.join('\n'))).map(([k]) => k);
               say(`${tag}.${arg}.keywords`, kw.join(',') || 'none');
-              if (tag === 'root_wkroot') say(`ROW_WKROOT_${arg}`, (arg === 'roots' ? r.status === 0 : r.status === 2 && nas === 1 && lines.length === 1) && hits() === 0 ? 'PASS' : 'FAIL');
+              say(`ROW_${tag.toUpperCase()}_${arg}`, (arg === 'roots' ? r.status === 0 : r.status === 2 && nas === 1 && lines.length === 1) && hits() === 0 ? 'PASS' : 'FAIL');
             }
           }
           for (const n of ['powershell', 'pwsh']) spawnSync('reg', ['delete', IFEO + n + '.exe', '/v', 'Debugger', '/f']);
