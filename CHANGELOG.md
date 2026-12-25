@@ -47,6 +47,21 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.173-sdk] - 2026-12-25
+
+### Fixed
+
+- **Nothing runs with administrator rights unless `--sudo` asks for it**, and a command typed in an elevated console keeps that console's rights. A refusal that is already certain is said before the rights question.
+- **The administrator Eye shows a gold border.**
+- **`eye start` returns** once the Eye answers, also when its output is captured.
+- **A command that reads no input leaves it alone**, so a `while read` loop that calls `wkappbot.exe` runs for every line.
+- **Piped text is added as an argument only for `ask`, `agent <ai>` and `speak` with no text.**
+- **`exec` and `run` pass waiting input to the program.** Such a call runs outside the Eye, and `--only-eye` refuses it. An empty or silent input stays with the Eye.
+  - Limit: input that first arrives more than 50 ms after the command starts is not passed on. Carrying input to the Eye is next.
+- **`skill read` shows the title** through `wkappbot.exe`, and a skill that moved into its repository no longer prints "Load failed".
+
+---
+
 ## [7.14.172-sdk] - 2026-12-24
 
 ### Fixed
