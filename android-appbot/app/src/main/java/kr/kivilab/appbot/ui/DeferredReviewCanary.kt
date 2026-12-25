@@ -37,7 +37,7 @@ internal class DeferredReviewCanary(
         if (session != null && session != key.session) return false
         session = key.session
         val evidence = probe.evidence
-        val newReview = review?.recordArchived(key, evidence, retryThreshold) == true
+        val newReview = review?.recordArchived(key, evidence, retryThreshold, count) == true
         // Only an actual low-confidence, newly archived opt-in row earns the
         // bounded acoustic pass. No extra ASR or hard gate.
         if (allowAcousticHint && newReview && evidence != null && evidence.geometricMean < retryThreshold &&

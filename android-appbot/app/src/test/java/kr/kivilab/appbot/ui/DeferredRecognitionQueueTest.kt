@@ -35,6 +35,21 @@ class DeferredRecognitionQueueTest {
         }
     }
 
+    @Test fun lexicalDistributionBoundariesAndNoBorrowedArrayRetention() {
+        val values = floatArrayOf(0f, .249f, .25f, .499f, .50f, .749f, .75f, 1f)
+        val evidence = RetryDecoderEvidence.fromDecoderTokenProbabilities(values)!!
+        values.fill(1f)
+        assertEquals(8, evidence.tokenCount)
+        assertEquals(0.0, evidence.geometricMean, 0.0)
+        assertEquals(RetryDecoderEvidence.Distribution(0.0, 2, 2, 2, 2), evidence.distribution)
+        val full = RetryDecoderEvidence.fromDecoderTokenProbabilities(FloatArray(2048) { .75f })!!
+        assertEquals(2048, full.distribution.atLeastThreeQuarters)
+        assertEquals(.75, full.distribution.minimum, 0.0)
+        assertNull(RetryDecoderEvidence.fromDecoderTokenProbabilities(FloatArray(2049) { .75f }))
+        for (bad in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, -.001f, 1.001f))
+            assertNull(RetryDecoderEvidence.fromDecoderTokenProbabilities(floatArrayOf(.9f,bad)))
+    }
+
     @Test fun capsAndDedup() {
         new(max = 3200, cap = 2).use { q ->
             val data = pcm()
