@@ -509,32 +509,40 @@ jobs:
           Write-Host "RESULT $pass/4"
           if ($pass -ne 4) { exit 1 }
 
-      - name: 5c. Agent-run ledger records a login failure (Agent.ps1 seam, owner 2026-10-28)
+      - name: 5c. Agent-run ledger records a login failure (agent.js seam, owner 2026-10-28)
         if: env.LEG_OFF != '1'
         shell: pwsh
         working-directory: kih
         run: |
           $h = Join-Path $env:RUNNER_TEMP 'ledger-home'
+          # Private kih paths and file names are sha256-masked as in the bash steps.
+          $mask = { param($t) [regex]::Replace([string]$t, '(?<![\w/\\.~:-])((?:[A-Za-z]:)?[\\/]?(?:[\w.-]+[\\/])+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b', { param($m) if ($m.Value -match '^[\d./]+$') { $m.Value } else { '<name sha256:' + [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes($m.Value))).Substring(0, 8).ToLower() + '>' } }) }
           $env:WK_AGENT_RUNS_DIR = Join-Path $h '.wkharness/agent-runs'
           $env:USERPROFILE = $h; $env:XAI_API_KEY = $null; $env:WK_GROK_CMD = $null
           $pass = 0
-          . ./tools/wkharness-common-agentrun/Write-WkAgentRunRecord.ps1
           $env:WKAGENT_LOGIN_ERROR = $null
-          'all good', 'Error: Not logged in. Please run /login', 'HTTP 401 again' | ForEach-Object { Test-WkAgentLoginLine $_ }
-          $c = $env:WKAGENT_LOGIN_ERROR -eq 'Error: Not logged in. Please run /login'
-          Write-Host ("CASE first-login-line-kept {0} ({1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $env:WKAGENT_LOGIN_ERROR)
+          $kept = [string](node -e "const a=require('./tools/agent/agentrun.js'); for (const l of ['all good','Error: Not logged in. Please run /login','HTTP 401 again']) a.testAgentLoginLine(l); process.stdout.write(process.env.WKAGENT_LOGIN_ERROR||'')")
+          $c = $LASTEXITCODE -eq 0 -and $kept -eq 'Error: Not logged in. Please run /login'
+          Write-Host ("CASE first-login-line-kept {0} ({1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $kept)
           $env:WKAGENT_LOGIN_ERROR = $null
-          pwsh -NoProfile -File ./tools/Agent.ps1 -Model grok -BackendOnly 'say hi' *> (Join-Path $env:RUNNER_TEMP 'agent.txt')
+          node tools/agent/agent.js -Model grok -BackendOnly 'say hi' *> (Join-Path $env:RUNNER_TEMP 'agent.txt')
           $rc = $LASTEXITCODE
           $files = @(Get-ChildItem -Recurse -File $env:WK_AGENT_RUNS_DIR -Filter *.jsonl -ErrorAction SilentlyContinue)
           $rec = if ($files.Count -eq 1) { Get-Content -Raw $files[0].FullName | ConvertFrom-Json } else { $null }
           $c = $rec -and $rec.family -eq 'grok' -and [string]$rec.login_error -like 'GROK NEEDS:*' -and [int]$rec.rc -eq 3 -and $rec.prompt -eq 'say hi'
-          Write-Host ("CASE grok-run-ledger-line {0} (rc=$rc files=$($files.Count) {1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $(if ($rec) { $rec | ConvertTo-Json -Compress } else { Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'agent.txt') }))
+          Write-Host ("CASE grok-run-ledger-line {0} (rc=$rc files=$($files.Count) {1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $(if ($rec) { $rec | ConvertTo-Json -Compress } else { & $mask (Get-Content -Raw (Join-Path $env:RUNNER_TEMP 'agent.txt')) }))
           $rows = if ($files.Count -eq 1) { python3 -I bin/wkhippo-reflex.py reflex $files[0].FullName --rows 2>&1 | Out-String } else { '' }
           $c = $rows -match '\|agent-login-error\|agentrun\|ok\|grok grok rc=3 login: GROK NEEDS'
           Write-Host ("CASE reflex-reads-login-error {0} ({1})" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }), $rows.Trim())
-          Write-Host "RESULT $pass/3"
-          if ($pass -ne 3) { exit 1 }
+          # The agent.js selftest (it holds the writeAgentRunRecord row): all of its rows must pass.
+          $st = @(node tools/agent/agent.selftest.js 2>&1 | ForEach-Object { [string]$_ })
+          $src = $LASTEXITCODE
+          $st | Where-Object { $_ -cmatch '^FAIL' } | Select-Object -First 60 | ForEach-Object { Write-Host (& $mask $_) }
+          $res = [string]($st | Where-Object { $_ -cmatch '^RESULT ' } | Select-Object -Last 1)
+          $c = $src -eq 0 -and $res -cmatch '^RESULT ([1-9]\d*)/\1$'
+          Write-Host ("CASE agent-selftest {0} (rc=$src $res)" -f $(if ($c) { $pass++; 'PASS' } else { 'FAIL' }))
+          Write-Host "RESULT $pass/4"
+          if ($pass -ne 4) { exit 1 }
 
       - name: 5d. Install the family CLIs (claude, codex, grok, muse, agy)
         if: env.LEG_OFF != '1' && inputs.skip_install != '1' && !contains(github.event.head_commit.message, '[skip-install]')
@@ -583,13 +591,6 @@ jobs:
           # 5d installs claude and codex itself; gemini, qwen and agy come from the wkappbot-code installer, checked by wkappbot-code-os-qa.yml.
           AI_CLI_REQUIRED: claude codex
         run: bash sdk-qa/scripts/qa/ai-cli-cases.sh
-
-      # On Windows agy answers a no-login run by opening Edge for its login; the NATIVE scan skips files Edge still holds open or removes mid-scan (run 40803302559).
-      - name: 5e. Live -- each CLI run with no login lands its login error in the agent-run ledger (NATIVE lines measure the CLI's own session file)
-        if: env.LEG_OFF != '1'
-        shell: pwsh
-        working-directory: kih
-        run: ./tools/wkharness-common-agentrun/Test-WkAgentLoginLive.ps1 -Families claude,codex,grok,muse,agy -TimeoutSec 90 -Python python3
 
       - name: 5f. One installer -- install.cmd from bash (Linux, macOS, Git Bash) and cmd
         if: env.LEG_OFF != '1'
@@ -946,13 +947,12 @@ jobs:
         shell: bash
         working-directory: kih
         run: bash tools/wkroot-summon-selftest.sh
-      - name: Root family selftest (pwsh only host)
+      - name: Root family selftest (node)
         shell: bash
         working-directory: kih
         run: |
-          if command -v powershell >/dev/null 2>&1; then echo "INFO powershell present"; else echo "INFO no powershell on PATH"; fi
           mask() { perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge'; }
-          rc=0; out=$(pwsh -NoProfile -File tools/wkroot-family-selftest.ps1 2>&1) || rc=$?
+          rc=0; out=$(node tools/wkjs/root/family.selftest.js 2>&1) || rc=$?
           grep -E '^(FAIL|SKIP|RESULT)' <<<"$out" | head -60 | cut -c1-300 | mask || true
           if [ "$rc" != 0 ] || grep -q '^FAIL' <<<"$out" || ! grep -q '^RESULT \([0-9]*\)/\1' <<<"$out"; then echo "FAIL root family selftest rc=$rc"; exit 1; fi
       - name: Core skill overcap count (no rise)
@@ -1852,18 +1852,8 @@ jobs:
             if [ "$rc" = 0 ] && [ -n "$r" ] && [ "${2%%/*}" = "${2##*/}" ]; then echo "LEG $label PASS ($r)"
             else echo "LEG $label FAIL (rc=$rc, ${r:-no RESULT line})"; printf '%s\n' "$out" | grep -v '^RESULT' | tail -8 | sed "s/^/    /"; fail=1; fi
           }
-          PS1T=tools/Get-WkRootDefaultModel-selftest.ps1
           SHT=tools/wkharness-lite-createsession-selftest.sh
-          # kih main deleted every ps1 (PR 662): the PowerShell selftest is optional now, the shell selftest stays required.
-          [ -f "$PS1T" ] || echo "NOTE $PS1T is not in the harness repo any more (ps1 files were removed upstream); PowerShell legs skipped"
           for f in "$SHT"; do [ -f "$f" ] || { echo "MISSING $f"; fail=1; }; done
-          if [ -f "$PS1T" ]; then
-            leg "pwsh $(pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()')" pwsh -NoProfile -File "$PS1T"
-            if [ "$RUNNER_OS" = Windows ]; then
-              leg "PS5.1 parse" powershell -NoProfile -Command "\$e=\$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path '$PS1T'),[ref]\$null,[ref]\$e); if(\$e){\$e|%{'FAIL parse: '+\$_.Message}; 'RESULT 0/1'; exit 1}; 'RESULT 1/1'"
-              leg "PS5.1 run" powershell -NoProfile -ExecutionPolicy Bypass -File "$PS1T"
-            fi
-          fi
           if [ -f "$SHT" ]; then
             if [ "$RUNNER_OS" = macOS ]; then
               leg "/bin/bash $(/bin/bash -c 'echo $BASH_VERSION')" /bin/bash "$SHT"
