@@ -59,25 +59,21 @@ jobs:
           f="csharp/src/WKAppBot.CLI.Linux/publish/${{ matrix.rid }}/wksh"
           for to in direct/wksh direct/wkappbot inst/wksh-shell; do cp "$f" "$st/$to"; chmod +x "$st/$to"; done
           if [ -x "$st/launch/wksh-launch-raw" ]; then cp "$st/launch/wksh-launch-raw" "$st/inst/wksh"; echo "-- launcher raw"; else cp "$st/launch/wksh-launch" "$st/inst/wksh"; echo "-- launcher c"; fi
-      - name: compat variants
+      - name: compat after each suite
         shell: bash
         run: |
           set +e
           cd core
-          st="$RUNNER_TEMP/stage"; L="$RUNNER_TEMP/log"; t=csharp/tests
-          echo "-- env LANG=${LANG:-unset} LC_ALL=${LC_ALL:-unset} LC_CTYPE=${LC_CTYPE:-unset}"
-          brew install coreutils gnu-sed > /dev/null 2>&1
-          GNU="$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin"
-          v() {  # label, then env settings and the wksh file
-            local n="$1" w="$2"; shift 2
-            env "$@" WKSH="$w" bash $t/wksh-compat/run.sh > "$L/$n.log" 2>&1; rc=$?
-            echo "-- $n rc=$rc $(grep -a -E '^RESULT' "$L/$n.log" | tr -cd 'A-Za-z0-9 ' )"
-            grep -a '^FAIL' "$L/$n.log" | head -3 | grep -a -o -E 'bash/wksh rc=[0-9]+/[0-9]+ out=[0-9]+/[0-9]+ err=[0-9]+/[0-9]+$' | sed "s/^/-- $n first /"
-          }
-          v direct-as-relay   "$st/direct/wksh"
-          v installed-launcher "$st/inst/wksh" WKSH_SHELL="$st/inst/wksh-shell"
-          v direct-gnubin     "$st/direct/wksh" PATH="$GNU:$PATH"
-          v launcher-gnubin   "$st/inst/wksh" WKSH_SHELL="$st/inst/wksh-shell" PATH="$GNU:$PATH"
-          mkdir -p "$RUNNER_TEMP/alone" && cp "$st/direct/wksh" "$RUNNER_TEMP/alone/wksh"
-          v alone-file        "$RUNNER_TEMP/alone/wksh"
+          st="$RUNNER_TEMP/stage"; L="$RUNNER_TEMP/log"; w="$st/direct/wksh"; c="$st/launch/wksh-launch"; i="$st/inst/wksh"; t=csharp/tests
+          names() { sed -E 's/ :: .*//' | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-80; }
+          compat() { WKSH="$w" bash $t/wksh-compat/run.sh > "$L/c.log" 2>&1; echo "-- compat after $1: $(grep -a -E '^RESULT' "$L/c.log" | tr -cd 'A-Za-z0-9 ')"; }
+          compat nothing
+          grep -a '^FAIL' "$L/c.log" | names | head -8 | sed 's/^/-- red /'
+          bash $t/wksh-start/gate.sh > /dev/null 2>&1; compat gate
+          bash $t/wksh-launch/abi.sh > /dev/null 2>&1; compat abi
+          bash $t/wksh-launch/run.sh "$i" "$w" "$c" > /dev/null 2>&1; compat launch
+          bash $t/wksh-launch/env-take.sh "$c" "$w" > /dev/null 2>&1; compat env-take
+          bash $t/wksh-launch/handed-fds.sh "$c" "$w" > /dev/null 2>&1; compat handed-fds
+          bash $t/wksh-launch/counts.sh "$i" "$w" "$c" > /dev/null 2>&1; compat counts
+          echo "-- left processes named wksh: $(pgrep -x wksh | wc -l | tr -d ' ') keeper: $(pgrep -f -- --keeper | wc -l | tr -d ' ') pool dirs: $(ls -d /tmp/wksh-park-* 2>/dev/null | wc -l | tr -d ' ')"
           exit 0
