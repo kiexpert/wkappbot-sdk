@@ -113,6 +113,10 @@ jobs:
           )"
             else grep -a '^FAIL' "$L/$n.log" | names | head -16 | sed "s/^/-- $n /"; fi
           }
+          run files node $t/wksh-files/run.mjs "$w"
+          grep -a -o -E 'UNREADABLE [A-Z_]+ mode [0-9?]+' "$L/files.log" | sort | uniq -c | tr -cd 'A-Za-z0-9 _?\n' | head -12 | sed 's/^/-- files cannot-read /'
+          grep -a -E '^-- .*differs in [a-z,]+$' "$L/files.log" | grep -a -o -E 'differs in [a-z,]+' | sort | uniq -c | sed 's/^/-- files rows /'
+          grep -a -E '^[A-Za-z]*Error|^ +(code|syscall):' "$L/files.log" | tr -cd 'A-Za-z0-9 _=.:,\n-' | cut -c1-90 | head -4 | sed 's/^/-- files error /'
           run gate          bash $t/wksh-start/gate.sh
           run limit         bash $t/wksh-limit/run.sh
           run abi           bash $t/wksh-launch/abi.sh
@@ -128,7 +132,7 @@ jobs:
           run bytes         env WKSH="$w" bash $t/wksh-bytes/run.sh
           run system        env WKSH="$w" bash $t/wksh-system/run.sh
           run guard         env WKSH="$w" bash $t/wksh-limit/guard.sh
-          for s in files git stdin tools kill macforms; do run $s node $t/wksh-$s/run.mjs "$w"; done
+          for s in git stdin tools kill macforms; do run $s node $t/wksh-$s/run.mjs "$w"; done
           run skill         node $t/wksh-skill/run.mjs "$st/direct/wkappbot" "$w"
           grep -a -E '^[A-Za-z]*Error|^ +(code|syscall):' "$L/files.log" | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-120 | head -4 | sed 's/^/-- files error /'
           grep -a -h -E '^(ok|FAIL) .*(300 times over|a built-in writes to a reader that left|a shell that is done with|gone when the command ends)' "$L"/*.log | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-110 | head -12 | sed 's/^/-- check /'
