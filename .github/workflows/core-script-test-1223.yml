@@ -1,0 +1,88 @@
+name: core-script-test-1223
+on:
+  push:
+    branches: ['claude/pkg-check-127-1223d']
+    paths: ['.github/workflows/core-script-test-1223.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fetch the package (the head under test)
+        env:
+          TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          REF: f1208f2fd7856d803d3f61a766e25108e2bdab3f
+        run: |
+          set -eu
+          b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
+          git init -q src
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF" >/dev/null 2>&1
+          git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+      - name: core package for this OS (built from releases/latest, as the publish does)
+        run: |
+          set +e
+          command -v xz >/dev/null || brew install xz >/dev/null 2>&1
+          out="$RUNNER_TEMP/core-src"; mkdir -p "$out" "$RUNNER_TEMP/core"
+          (cd src && node scripts/make-core-pkgs.mjs "$out" --core-version 7.14.181 > "$RUNNER_TEMP/mk.log" 2>&1); echo "make-core-pkgs rc=$?"
+          case "$RUNNER_OS" in Windows) p=win32-x64 ;; *) p=darwin-arm64 ;; esac
+          (cd "$out/wkappbot-core-$p" && npm pack -s --pack-destination "$RUNNER_TEMP/core" >/dev/null 2>&1); echo "core package files: $(ls "$RUNNER_TEMP/core" | tr '\n' ' ')"
+      - name: pack, fresh install, upgrade over 1.2.6
+        run: |
+          set +e
+          row() { if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2"; fi; }
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L"
+          ( cd src/wkappbot-code && npm pack --pack-destination "$RUNNER_TEMP" > "$L/pack.log" 2>&1 ); rc=$?
+          tgz="$(ls "$RUNNER_TEMP"/wkappbot-code-1.2.7.tgz 2>/dev/null)"
+          [ $rc = 0 ] && [ -n "$tgz" ]; row $? "npm pack rc=$rc"
+          [ -n "$tgz" ] || exit 1
+          core="$(ls "$RUNNER_TEMP"/core/*.tgz 2>/dev/null | head -1)"; [ -n "$core" ]; row $? "core 7.14.181 package built for this OS"
+          jsw() { if command -v cygpath >/dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
+          tgz="$(jsw "$tgz")"; core="$(jsw "$core")"
+          newhome() {
+            export HOME="$RUNNER_TEMP/$1"; export USERPROFILE="$HOME"; export XDG_CONFIG_HOME="$HOME/.config"; mkdir -p "$HOME/.config"
+            export npm_config_prefix="$RUNNER_TEMP/$1-npm"; mkdir -p "$npm_config_prefix"
+            if command -v cygpath >/dev/null; then export USERPROFILE="$(cygpath -w "$HOME")"; export npm_config_prefix="$(cygpath -w "$npm_config_prefix")"; export PATH="$(cygpath -u "$npm_config_prefix"):$BASEPATH"; else export PATH="$npm_config_prefix/bin:$BASEPATH"; fi
+            cd "$HOME"
+          }
+          ver() { wkcode --version 2>/dev/null | tail -1 | tr -cd '0-9.a-z -' | cut -c1-40; }
+          corever() { r="$(npm root -g 2>/dev/null)"; f="$(ls -d "$r"/wkappbot-core-*/package.json "$r"/wkappbot-code/node_modules/wkappbot-core-*/package.json 2>/dev/null | head -1)"; [ -n "$f" ] && node -p 'require(process.argv[1]).version' "$(jsw "$f")"; }
+          checks() {  # $1 = label
+            case "$(ver)" in *1.2.7*) r=0;; *) r=1;; esac; row $r "$1: version is 1.2.7"
+            [ "$(corever)" = 7.14.181 ]; row $? "$1: installed core package is 7.14.181"
+            wkcode doctor > "$L/doc.log" 2>&1; rc=$?; echo "$1: doctor rc=$rc fail-rows=$(grep -c -E '^FAIL ' "$L/doc.log") $(grep -E '^FAIL ' "$L/doc.log" | awk '{print $2}' | tr -cd 'A-Za-z0-9_.:\n-' | tr '\n' ' ' | cut -c1-120)"
+            wkcode shell status > "$L/sh.log" 2>&1; rc=$?; st=unknown; grep -q -i -E '(shell:? +on\b|\bon --)' "$L/sh.log" && st=on; grep -q -i -E '(shell:? +off\b|\boff --)' "$L/sh.log" && st=off; echo "$1: shell status rc=$rc state=$st"
+            [ "$st" = on ]; row $? "$1: the built-in shell is on"
+            if [ "$RUNNER_OS" = Windows ]; then
+              cmdfile="$(cygpath -w "$HOME/.wk-harness/wkroot.cmd")"
+              [ -f "$HOME/.wk-harness/wkroot.cmd" ] && [ -f "$HOME/.wk-harness/tools/wkroot-wait.js" ]; row $? "$1: wkroot.cmd and its waiter are installed"
+              MSYS_NO_PATHCONV=1 cmd /c "$cmdfile" wait --help > "$L/w.log" 2>&1; rc=$?; [ $rc = 0 ] && grep -q '^usage: wkroot wait' "$L/w.log"; row $? "$1: wkroot.cmd wait --help prints the usage (rc=$rc)"
+              MSYS_NO_PATHCONV=1 cmd /c "$cmdfile" wait > "$L/w2.log" 2>&1; rc=$?; [ $rc = 2 ]; row $? "$1: wkroot.cmd wait with no condition exits 2 (rc=$rc)"
+            fi
+          }
+          BASEPATH="$PATH"
+          newhome fresh
+          npm i -g "$tgz" "$core" > "$L/a.log" 2>&1; row $? "fresh: npm install of the tgz"
+          wkcode install > "$L/b.log" 2>&1; row $? "fresh: wkcode install"
+          checks fresh
+          wkcode uninstall > "$L/d.log" 2>&1; row $? "fresh: wkcode uninstall"
+          newhome over
+          npm i -g wkappbot-code@1.2.6 > "$L/e.log" 2>&1; row $? "over: npm install 1.2.6"
+          wkcode install > "$L/f.log" 2>&1; row $? "over: 1.2.6 install"
+          case "$(ver)" in *1.2.6*) r=0;; *) r=1;; esac; row $r "over: version is 1.2.6"
+          npm i -g "$tgz" "$core" > "$L/g.log" 2>&1; row $? "over: npm install of the tgz over 1.2.6"
+          wkcode update > "$L/h.log" 2>&1; row $? "over: wkcode update"
+          checks over
+          wkcode uninstall > "$L/j.log" 2>&1; row $? "over: wkcode uninstall"
+          exit 0
