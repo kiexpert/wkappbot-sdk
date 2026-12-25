@@ -224,5 +224,8 @@ class FlowTest {
         assertFalse(result.getBoolean("isError"))
         assertEquals("text", result.getJSONArray("content").getJSONObject(0).getString("type"))
         assertEquals("typed *** *** ***", result.getJSONArray("content").getJSONObject(0).getString("text"))
+        // what was in the field before is in a typing call's screen changes
+        val typed = JSONObject("""{"id":2,"result":{"content":[{"type":"text","text":"removed 4111 1111 1111 1111"}],"isError":false}}""")
+        assertFalse("4111" in FlowDispatch.Logged(JSONObject(), listOf("482913"), typing = true).reply(typed).toString())
     }
 }

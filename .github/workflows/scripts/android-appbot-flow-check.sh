@@ -94,11 +94,11 @@ absent "the web password" wk-web-secret-7731
 absent "the one-time code" otp-K7Q9
 screen
 tool a11y_type '{"target":"flow name","text":"4111 1111 1111 1111"}' >/dev/null
-tool a11y_type '{"target":"flow name","text":"482913"}' >/dev/null
+tool a11y_type '{"target":"flow name","text":"736204"}' >/dev/null
 says "key-like text is saved as blanks" "$(flow save card --last 2 || true)" '"ok":true'
 says "the card number and the code are secret blanks" "$(flow show card || true)" '@blank password2 secret'
 absent "the card number" '4111 1111 1111 1111'
-absent "the six-digit code" 482913
+absent "the six-digit code" 736204 # not the code an earlier step posts as a notification
 
 # -- a step that sends must ask, however the button is named
 screen

@@ -54,13 +54,23 @@ internal class FlowDispatch(private val backend: McpBackend) {
     }
 
     /** A request as it may be written to a log, and the values taken out of it. The request that runs is untouched. */
-    class Logged(val request: JSONObject, private val secrets: List<String>) {
+    class Logged(
+        val request: JSONObject,
+        private val secrets: List<String>,
+        /** A typing call answers with the screen's changes, which hold what was in the field before: none of it is logged. */
+        private val typing: Boolean = false,
+    ) {
         /** The answer as it may be written to a log; the caller's own answer is never touched, and this never throws. */
-        fun reply(reply: JSONObject?): JSONObject? = if (reply == null || secrets.isEmpty()) reply else
-            runCatching { hide(reply) as JSONObject }.getOrElse {
-                JSONObject().put("jsonrpc", "2.0").put("id", reply.opt("id")).put("result", JSONObject()
-                    .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "answer hidden"))))
-            }
+        fun reply(reply: JSONObject?): JSONObject? = when {
+            reply == null -> null
+            typing -> hidden(reply)
+            secrets.isEmpty() -> reply
+            else -> runCatching { hide(reply) as JSONObject }.getOrElse { hidden(reply) }
+        }
+
+        private fun hidden(reply: JSONObject) = JSONObject().put("jsonrpc", "2.0").put("id", reply.opt("id")).put("result", JSONObject()
+            .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "answer hidden")))
+            .put("isError", reply.optJSONObject("result")?.optBoolean("isError") == true))
 
         // only string values are changed: keys, numbers and the answer's own `type` marks stay as they are
         private fun hide(value: Any?): Any? = when (value) {
@@ -81,8 +91,8 @@ internal class FlowDispatch(private val backend: McpBackend) {
         val name = params.optString("name")
         val args = params.optJSONObject("arguments") ?: return kept
         val argv = if (name == "wkappbot_cli") argvOf(args) else emptyList()
-        fun with(safe: JSONObject, secrets: List<String>) =
-            Logged(JSONObject(request.toString()).also { it.getJSONObject("params").put("arguments", safe) }, secrets)
+        fun with(safe: JSONObject, secrets: List<String>, typing: Boolean = false) =
+            Logged(JSONObject(request.toString()).also { it.getJSONObject("params").put("arguments", safe) }, secrets, typing)
         if (argv.take(2) == listOf("flow", "run")) return with(JSONObject(args.toString()).put("args",
             JSONArray(argv.map { if ('=' in it) it.substringBefore('=') + "=***" else it })),
             argv.filter { '=' in it }.map { it.substringAfter('=') }.filter { it.length >= 4 })
@@ -91,6 +101,6 @@ internal class FlowDispatch(private val backend: McpBackend) {
         if (!replayed && !FlowSteps.secret(backend.flowDescribe(name, args, argv), text)) return kept
         val safe = JSONObject(args.toString())
         if (argv.isEmpty()) safe.put("text", "***") else safe.put("args", JSONArray(argv.take(3) + "***"))
-        return with(safe, listOf(text).filter { it.length >= 4 })
+        return with(safe, listOf(text).filter { it.length >= 4 }, typing = true)
     }
 }
