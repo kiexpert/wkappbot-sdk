@@ -86,6 +86,12 @@
 - #1265 exact CI 통과 후 기술 발표 연구 공식 병합 0ca8b635fe3550dbab652703a484e6462d43575d. 실제 MBC 뉴스 브라우저 페이지는 자동 더빙 표시 및 자막 미제공으로 정답 평가 부적합, 앱 엔진으로 음원 입수/전달 확인되지 않음. 해당 영상으로 인식률을 산출하거나 학습하지 않음. 사용자의 구체 원문·미디어·사적 음성·식별정보 미포함.
 - R6/R7 #1264 source Android CI 중, r1430 [51738609152](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51738609152) 서명 APK159944947274와 동일 APK 실행159947425185 성공, 업그레이드/MCP 및 공개 배포 미확인. 연구와 배포 검증 독립 유지.
 
+## R3/R5 — 2026-12-25 15:44 KST, 주방 잡음과 실제 경쟁 경험 참고
+
+- 경쟁 제품 [Pickle 공식 소개](https://www.pickle.com/help/start/what-is-pickle)와 [개인정보 안내](https://www.pickle.com/privacy-policy): 대화·음성 통화·자체 브라우저 및 전화 수행을 설명한다. 물리 공폰 직접 제어 혹은 주방 소음 인식률과 알고리즘 직접 증거는 미확인. 설거지 소음 속 대화 품질을 독립 비교의 가설로 둔다. 계정 접속/전화/사용자 음원 전송/경쟁사 측정 없음. [JoCoding 실전 업무 자동화 가이드](https://jocoding.net/macbookguyver/enjoycouple/): 지속 실행 기기, 원격 작업, 결과 검증과 스케줄·이벤트, 인간 검토 중요. 별도 실험/개발 참고로 활용하며 영상/프롬프트 복사 학습이나 외부 서비스 작업 자동 수행은 하지 않는다.
+- [주방 환경음 실제 시험](kitchen-noise-pilot/README.md): 저자 public-domain 수도물/그릇 정리 Ogg를 합성(실제 동시 설거지 녹음 아님), 새로운 FLEURS 4 일반 발화 132 문자/40 실제 모델 호출, clean CER10/132=7.58%, 디지털 -18dB 감쇠11/132=8.33%(실제 속삭임 아님). +10dB raw19→Wiener22(14.39→16.67%),0dB48→54(36.36→40.91%). 대상음성 없음 조건 출력 글자124→303,281→408 (정답 분모0, CER undefined); 양성4/4→3/4,4/4→4/4. 별도 소음-only profile 고정 Wiener는 두 조건 모두 오류 증가, 자동 적용하지 않는다. Report SHA03bef048dab533b32ccac74099bf1f806b7025499990437dc1d18d8fb9c08caf, agent local836dd309c7a5778626dc75700e3f97eab76f7509, 사전등록3ada526, 자산 없는4 tests. 실제 Pickle/Fold5 품질·속삭임 평가 또는 우위 입증 아님.
+- #1266 공개 [속삭속기 연구노트](RESEARCH_NOTEBOOK.md)와 README 공식 병합 d73b2db6b6123481205ffccf042c1d4d7fc57563 확인. #1267 교정 후보 UI PR 진행: 사용자 편집 대화창의 현재 revision에 대해서만 read-only top3, SQL31/31, Android CI 미완료. #1264 Android CI 대기 및 r1430 공식 공개 미확인(서명·정확 APK 실행·업그레이드 통과). 실제 acoustic DB 학습 증거 아님.
+
 ### 다음 순서 (동시에 진행)
 
 1. R2 독립 실제 한국어 속삭임 말뭉치 확보와 전사 정답 검수; R4 두 모델 합의의 과도한 검토 부담을 독립 출처 기반 평가로 낮추기.
