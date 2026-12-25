@@ -506,17 +506,20 @@ internal fun DictationLiveSourceRow(
     Row(modifier.fillMaxWidth().testTag(if (pending) "local_dictation_live_progress" else "local_dictation_live_preview")
         .semantics { stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic || attached != null },
             spatialLabel) + running).distinct().joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
-        val inlinePrefix = pending && running.isNotEmpty()
-        if (!inlinePrefix) Text(line.prefix, color = color, style = memoStyle.copy(shadow = tentativeShadow),
+        // The name is never part of the horizontal scroll, even while stages run.
+        // Move the acoustic marker with its entire scrollable code, not the name.
+        val fixedPrefix = if (line.acoustic) line.prefix.removeSuffix("=") else line.prefix
+        Text(fixedPrefix, modifier = Modifier.testTag("local_dictation_live_speaker_label"),
+            color = color, style = memoStyle.copy(shadow = tentativeShadow),
             maxLines = 1, softWrap = false)
         Text(buildAnnotatedString {
             if (running.isNotEmpty()) withStyle(SpanStyle(color = color)) {
                 append(running.joinToString(" · ") + " · ")
-                if (inlinePrefix) append(line.prefix)
             }
             withStyle(SpanStyle(shadow = neutralShadow)) { append(line.stable) }
             withStyle(SpanStyle(color = color, shadow = tentativeShadow)) {
-                append(if (attached == null) line.tentative else "${line.tentative} =$attached")
+                append((if (line.acoustic) "=" else "") +
+                    (if (attached == null) line.tentative else "${line.tentative} =$attached"))
             }
             spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
         }, modifier = Modifier.weight(1f).horizontalScroll(scroll).then(tag),
