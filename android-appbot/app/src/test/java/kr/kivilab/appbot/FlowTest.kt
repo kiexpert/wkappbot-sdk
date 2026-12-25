@@ -228,4 +228,28 @@ class FlowTest {
         val typed = JSONObject("""{"id":2,"result":{"content":[{"type":"text","text":"removed 4111 1111 1111 1111"}],"isError":false}}""")
         assertFalse("4111" in FlowDispatch.Logged(JSONObject(), listOf("482913"), typing = true).reply(typed).toString())
     }
+
+    /** A plain type into the field answers with the line it replaced, which may be a card number. */
+    @Test fun noTypingCallKeepsItsAnswerInTheLog() {
+        val backend = object : McpBackend {
+            override val debuggable = true
+            override fun gateBypassed() = false
+            override fun serverVersion() = "t"
+            override fun toolList() = org.json.JSONArray()
+            override fun callTool(name: String, args: JSONObject, ownerGitOAuth: Boolean, callerKey: String, controlReturn: ((Int) -> Unit)?) = JSONObject()
+            override fun observeUnpaired(token: String, publicBase: String, toolCall: Boolean) {}
+            override fun codeWait(owner: String, service: String, timeoutMs: Long) = JSONObject()
+            override fun coreBudget(request: String): String? = null
+            override fun filesDir(): File = dir
+        }
+        val flows = FlowDispatch(backend)
+        val answer = JSONObject("""{"id":3,"result":{"content":[{"type":"text","text":"removed 5500 0000 0000 0004"}],"isError":false}}""")
+        listOf("""{"name":"a11y_type","arguments":{"text":"plain again"}}""", """{"name":"a11y_type","arguments":{"text":""}}""",
+            """{"name":"wkappbot_cli","arguments":{"args":["a11y","type","phone:p#f","plain"]}}""").forEach { params ->
+            val request = JSONObject().put("method", "tools/call").put("params", JSONObject(params))
+            val logged = flows.forLog(request)
+            assertEquals(params, request.toString(), logged.request.toString())
+            assertFalse(params, "5500" in logged.reply(answer).toString())
+        }
+    }
 }

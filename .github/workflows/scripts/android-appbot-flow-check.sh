@@ -100,6 +100,12 @@ says "the card number and the code are secret blanks" "$(flow show card || true)
 absent "the card number" '4111 1111 1111 1111'
 absent "the six-digit code" 736204 # not the code an earlier step posts as a notification
 
+# a plain type into the same field answers with the line it replaced: that answer is not logged either
+screen
+tool a11y_type '{"target":"flow name","text":"5500 0000 0000 0004"}' >/dev/null
+tool a11y_type '{"target":"flow name","text":"plain again"}' >/dev/null
+absent "a card number replaced by plain text" '5500 0000 0000 0004'
+
 # -- a step that sends must ask, however the button is named
 screen
 tool a11y_click '{"query":"→","exact":true}' >/dev/null

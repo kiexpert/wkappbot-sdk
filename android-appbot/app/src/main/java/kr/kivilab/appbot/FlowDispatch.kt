@@ -57,7 +57,7 @@ internal class FlowDispatch(private val backend: McpBackend) {
     class Logged(
         val request: JSONObject,
         private val secrets: List<String>,
-        /** A typing call answers with the screen's changes, which hold what was in the field before: none of it is logged. */
+        /** A typing call, secret or not, answers with the screen's changes, which hold what was in the field before. */
         private val typing: Boolean = false,
     ) {
         /** The answer as it may be written to a log; the caller's own answer is never touched, and this never throws. */
@@ -96,9 +96,12 @@ internal class FlowDispatch(private val backend: McpBackend) {
         if (argv.take(2) == listOf("flow", "run")) return with(JSONObject(args.toString()).put("args",
             JSONArray(argv.map { if ('=' in it) it.substringBefore('=') + "=***" else it })),
             argv.filter { '=' in it }.map { it.substringAfter('=') }.filter { it.length >= 4 })
-        val text = FlowSteps.typed(name, args, argv)?.takeIf { it.isNotEmpty() } ?: return kept
+        val text = FlowSteps.typed(name, args, argv) ?: return kept
+        // whatever is typed now, the answer can show what was typed before: no typing call's answer is logged
+        val plain = Logged(request, emptyList(), typing = true)
+        if (text.isEmpty()) return plain
         val replayed = blanks.get().orEmpty().any { it in text }
-        if (!replayed && !FlowSteps.secret(backend.flowDescribe(name, args, argv), text)) return kept
+        if (!replayed && !FlowSteps.secret(backend.flowDescribe(name, args, argv), text)) return plain
         val safe = JSONObject(args.toString())
         if (argv.isEmpty()) safe.put("text", "***") else safe.put("args", JSONArray(argv.take(3) + "***"))
         return with(safe, listOf(text).filter { it.length >= 4 }, typing = true)
