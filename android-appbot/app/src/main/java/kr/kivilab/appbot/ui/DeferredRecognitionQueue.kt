@@ -88,14 +88,32 @@ internal object RetrySoundCode {
 
 /** Trusted lexical decoder input only, never VAD, SoundCode or text guesses.
  * No threshold is calibrated here. Production text-only JNI does not supply these values. */
-internal class RetryDecoderEvidence private constructor(val geometricMean: Double, val tokenCount: Int) {
+internal class RetryDecoderEvidence private constructor(val geometricMean: Double, val tokenCount: Int,
+    val distribution: Distribution) {
+    /** Four fixed diagnostic bins of the winning lexical-token scores. Not a calibrated
+     * probability, error threshold, entropy, or competing candidate distribution.
+     * No token IDs, positions, score array, or text are retained. */
+    data class Distribution(val minimum: Double, val belowQuarter: Int, val quarterToHalf: Int,
+        val halfToThreeQuarters: Int, val atLeastThreeQuarters: Int)
     companion object {
         fun fromDecoderTokenProbabilities(probabilities: FloatArray): RetryDecoderEvidence? {
             if (probabilities.isEmpty() || probabilities.size > 2048 ||
                 probabilities.any { !it.isFinite() || it < 0f || it > 1f }) return null
             val mean = if (probabilities.any { it == 0f }) 0.0
                 else exp(probabilities.sumOf { ln(it.toDouble()) } / probabilities.size)
-            return RetryDecoderEvidence(mean, probabilities.size)
+            var minimum = 1f
+            var a = 0; var b = 0; var c = 0; var d = 0
+            for (p in probabilities) {
+                minimum = minOf(minimum, p)
+                when {
+                    p < .25f -> a++
+                    p < .50f -> b++
+                    p < .75f -> c++
+                    else -> d++
+                }
+            }
+            return RetryDecoderEvidence(mean, probabilities.size,
+                Distribution(minimum.toDouble(), a, b, c, d))
         }
     }
 }

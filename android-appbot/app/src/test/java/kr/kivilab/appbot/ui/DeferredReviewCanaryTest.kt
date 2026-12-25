@@ -148,6 +148,8 @@ class DeferredReviewCanaryTest {
             assertEquals(row.key, view.key)
             assertTrue(view.uncertain)
             assertTrue(view.meanTokenP!! in 0.34..0.35)
+            assertEquals(RetryDecoderEvidence.Distribution(.3f.toDouble(), 0, 2, 0, 0), view.tokenDistribution)
+            assertEquals(200, view.decoderSpanMs)
             assertNull(view.shortlist)
             assertNull(view.retryText)
             fun forRow(key: DeferredRecognitionQueue.Key, rev: Long = 0) =
@@ -159,6 +161,8 @@ class DeferredReviewCanaryTest {
             assertNull(forRow(row.key,1))
             val noCandidates = WhisperReviewPresentation.details(view)
             assertTrue("음향 자모 후보 없음" in noCandidates && "정답 확률이나 글자별 신뢰도가 아니에요" in noCandidates)
+            assertTrue("토큰 점수 최저: 0.300" in noCandidates && ": 0/2/0/0" in noCandidates)
+            assertTrue("디코더 입력 구간: 200ms (토큰 시각 아님)" in noCandidates)
             assertNull(WhisperReviewStore.JamoShortlist.aligned(500,100,1000,listOf("ㅏ")))
             assertNull(WhisperReviewStore.JamoShortlist.aligned(0,100,1000,listOf("가")))
             val measured = WhisperReviewStore.JamoShortlist.aligned(0,100,1000,listOf("ㅏ","ㅓ"))!!
@@ -199,9 +203,12 @@ class DeferredReviewCanaryTest {
             g.utterance()
             val view=g.reviewStore.snapshot().single()
             assertNull(view.meanTokenP)
+            assertNull(view.tokenDistribution)
+            assertEquals(200,view.decoderSpanMs)
             assertFalse(view.uncertain)
             assertNull(view.shortlist)
             assertTrue("토큰 측정값 없음" in WhisperReviewPresentation.details(view))
+            assertFalse("구간별 개수" in WhisperReviewPresentation.details(view))
         }
         Graph().use { g ->
             g.next=OfflineDictationResults.Write.ALREADY_EXISTS
@@ -234,6 +241,28 @@ class DeferredReviewCanaryTest {
         fresh.close()
         assertEquals(WhisperReviewStore.Mode.OFF,s.mode())
         assertTrue(s.snapshot().isEmpty())
+    }
+
+    @Test fun metadataOnlyReviewDoesNotInventSpanAndClearsOnRouteOrStop() {
+        val s = WhisperReviewStore()
+        var authorized = true
+        val c = s.beginAuthorizedDefault { authorized }!!
+        val e = RetryDecoderEvidence.fromDecoderTokenProbabilities(floatArrayOf(.8f))!!
+        val key = DeferredRecognitionQueue.Key("session",0,0)
+        assertTrue(c.recordArchived(key,e,.55))
+        assertNull(s.snapshot().single().decoderSpanMs)
+        assertEquals(1,s.snapshot().single().tokenDistribution!!.atLeastThreeQuarters)
+        assertFalse(s.snapshot().single().uncertain)
+        assertFalse(c.recordArchived(key,e,.55,3200))
+        assertNull(s.snapshot().single().decoderSpanMs)
+        c.clearRoute()
+        assertTrue(s.snapshot().isEmpty())
+        assertTrue(c.recordArchived(key.copy(sequence=1),e,.55,288001))
+        assertNull(s.snapshot().single().decoderSpanMs)
+        authorized = false
+        assertTrue(s.snapshot().isEmpty())
+        assertFalse(c.recordArchived(key.copy(sequence=2),e,.55,1600))
+        c.close()
     }
 
     @Test fun boundedLatestNineAndNoUncertainMarkForHighEvidence() {

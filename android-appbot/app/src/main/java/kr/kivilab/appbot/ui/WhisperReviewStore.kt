@@ -28,6 +28,9 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         val retryText: String? = null,
         internal val retryDeadline: Long = 0,
         val noiseHint: WhisperSoundCode.Hint? = null,
+        val tokenDistribution: RetryDecoderEvidence.Distribution? = null,
+        // Decoder input span at 16kHz, in whole milliseconds, not wall-clock or token timestamps.
+        val decoderSpanMs: Int? = null,
     )
     private var armed = false
     private var active: Capture? = null
@@ -74,14 +77,16 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
         val c = active ?: return 0
         return if (live(c)) acousticCandidates else 0
     }
-    @Synchronized private fun record(c: Capture, key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double): Boolean {
+    @Synchronized private fun record(c: Capture, key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double, spanSamples: Int?): Boolean {
         if (!live(c) || key.session.isBlank() || key.sequence < 0 || key.spokenAt < 0 ||
             !threshold.isFinite() || threshold !in 0.0..1.0) return false
         // The capture caller publishes only after the original archive transaction succeeds.
         // Ignore repeated/stale keys; the original is never replaced.
         if (key in rows) return false
         rows[key] = View(key, evidence?.geometricMean, evidence?.tokenCount,
-            evidence != null && evidence.geometricMean < threshold)
+            evidence != null && evidence.geometricMean < threshold,
+            tokenDistribution = evidence?.distribution,
+            decoderSpanMs = spanSamples?.takeIf { it in 1..288_000 }?.let { it / 16 })
         while (rows.size > 9) rows.remove(rows.keys.first())
         return true
     }
@@ -119,8 +124,8 @@ internal class WhisperReviewStore(private val clock: () -> Long = { System.nanoT
     internal class Capture internal constructor(private val owner: WhisperReviewStore, internal val authorized: () -> Boolean) : AutoCloseable {
         fun isCurrent() = owner.live(this)
         fun noteAcousticCandidate() = owner.noteCandidate(this)
-        fun recordArchived(key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double) =
-            owner.record(this, key, evidence, threshold)
+        fun recordArchived(key: DeferredRecognitionQueue.Key, evidence: RetryDecoderEvidence?, threshold: Double,
+            spanSamples: Int? = null) = owner.record(this, key, evidence, threshold, spanSamples)
         fun showNoiseHint(key: DeferredRecognitionQueue.Key, hint: WhisperSoundCode.Hint) = owner.noise(this, key, hint)
         /** Reserved for aligned candidate provider; none in ordinary production Whisper. */
         fun showAligned(key: DeferredRecognitionQueue.Key, shortlist: JamoShortlist) = owner.jamo(this, key, shortlist)
@@ -173,8 +178,16 @@ internal object WhisperReviewPresentation {
                 append("\n전체 발화 토큰 평균(기하): ")
                 append(java.lang.String.format(java.util.Locale.ROOT, "%.3f", mean))
                 append(" · "); append(view.lexicalTokens); append("개")
+                view.tokenDistribution?.let { distribution ->
+                    append("\n디코더 원시 토큰 점수 최저: ")
+                    append(java.lang.String.format(java.util.Locale.ROOT, "%.3f", distribution.minimum))
+                    append(" · 구간별 개수(<.25/.25–<.50/.50–<.75/≥.75): ")
+                    append(distribution.belowQuarter); append('/'); append(distribution.quarterToHalf)
+                    append('/'); append(distribution.halfToThreeQuarters); append('/'); append(distribution.atLeastThreeQuarters)
+                }
                 append("\n정답 확률이나 글자별 신뢰도가 아니에요.")
             } else append("\n이 발화의 토큰 측정값 없음")
+            view.decoderSpanMs?.let { append("\n디코더 입력 구간: "); append(it); append("ms (토큰 시각 아님)") }
             val noise = when (view.noiseHint) {
                 WhisperSoundCode.Hint.LOW_TONE -> "저주파 톤"
                 WhisperSoundCode.Hint.HIGH_TONE -> "고주파 톤"
