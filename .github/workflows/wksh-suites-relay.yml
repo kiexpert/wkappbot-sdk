@@ -14,6 +14,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { rid: linux-x64, os: ubuntu-latest }
           - { rid: linux-arm64, os: ubuntu-24.04-arm }
           - { rid: osx-arm64, os: macos-latest }
     steps:
@@ -25,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: 2f05b3ad410283530eefcee9daa7f270d9d27587
+          CORE_REF: 42a44d541b6472dd705a35a6688ac76953f81e02
           CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Linker and zlib (Linux)
@@ -69,12 +70,12 @@ jobs:
           f="csharp/src/WKAppBot.CLI.Linux/publish/${{ matrix.rid }}/wksh"
           for to in direct/wksh direct/wkappbot inst/wksh-shell; do cp "$f" "$st/$to"; chmod +x "$st/$to"; done
           if [ -x "$st/launch/wksh-launch-raw" ]; then cp "$st/launch/wksh-launch-raw" "$st/inst/wksh"; echo "-- launcher raw"; else cp "$st/launch/wksh-launch" "$st/inst/wksh"; echo "-- launcher c"; fi
-      - name: bytes rows and the end of files
+      - name: Suites
         shell: bash
         run: |
           set +e
           cd core
-          st="$RUNNER_TEMP/stage"; L="$RUNNER_TEMP/log"; w="$st/direct/wksh"; t=csharp/tests
+          st="$RUNNER_TEMP/stage"; L="$RUNNER_TEMP/log"; w="$st/direct/wksh"; c="$st/launch/wksh-launch"; i="$st/inst/wksh"; t=csharp/tests
           cat > "$RUNNER_TEMP/rows.py" <<'PY'
           # prints only line numbers in the suite file, exit codes and byte counts of each failing row
           import re,sys
@@ -94,14 +95,62 @@ jobs:
               if m: out.append("L%d(%s rc=%s/%s out=%s/%s)"%(line(m[2]),re.sub(r'[^a-z0-9_-]','',m[1])[:12],m[3],m[4],m[5],m[6])); continue
               m=re.match(r'FAIL outside (.*?) \(bash rc=(\d+), wksh rc=(\d+)\)',r)
               out.append("outside-L%d(bash=%s wksh=%s)"%(line(m[1]),m[2],m[3]) if m else "other")
-          print(' '.join(out[:24]) or 'none')
+          print(' '.join(out[:12]) or 'none')
           PY
-          WKSH="$w" bash $t/wksh-bytes/run.sh > "$L/b.log" 2>&1; echo "-- suite bytes rc=$? $(grep -a -o -E 'pass [0-9]+ +fail [0-9]+' "$L/b.log" | tail -1)"
-          echo "-- bytes rows $(python3 "$RUNNER_TEMP/rows.py" "$L/b.log" $t/wksh-bytes/run.sh)"
-          if [ "$RUNNER_OS" = macOS ]; then
-            node $t/wksh-files/run.mjs "$w" > "$L/f.log" 2>&1; echo "-- suite files rc=$? lines=$(grep -c . "$L/f.log") result=$(grep -c '^RESULT' "$L/f.log")"
-            grep -a -E '^(ok|RESULT)' "$L/f.log" | tail -3 | tr -cd 'A-Za-z0-9 _=.:/,\n-' | cut -c1-80 | sed 's/^/-- files seen /'
-            grep -a -E '^[A-Za-z]*Error|^ +(code|errno|syscall):' "$L/f.log" | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-120 | head -6 | sed 's/^/-- files error /'
-            grep -a -o -E '(run\.mjs|node:[a-z_/]+):[0-9]+' "$L/f.log" | head -6 | tr '\n' ' ' | sed 's/^/-- files at /'; echo
-          fi
-          exit 0
+          failed=0
+          names() {  # row names only: nothing after the first output or command field
+            sed -E 's/ -- .*//; s/ :: .*//; s/ started .*//; s/ bash[ (\/].*//; s/ \[.*//; s/ \(.*//' | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-90
+          }
+          run() {
+            local n="$1"; shift
+            "$@" > "$L/$n.log" 2>&1; rc=$?
+            [ $rc = 0 ] || failed=$((failed + 1))
+            echo "-- suite $n rc=$rc ok=$(grep -c '^ok' "$L/$n.log") fail=$(grep -c '^FAIL' "$L/$n.log") loud=$(grep -c '^LOUD' "$L/$n.log")"
+            grep -a -E '^(RESULT|PASS)' "$L/$n.log" | names | tail -3 | sed "s/^/-- $n /"
+            if [ $n = bytes ]; then echo "-- bytes rows $(python3 "$RUNNER_TEMP/rows.py" "$L/$n.log" $t/wksh-bytes/run.sh)"
+            elif [ $n = files ]; then grep -a '^FAIL' "$L/$n.log" | names | head -16 | sed "s/^/-- $n /"; echo "-- files rows $(python3 - "$L/$n.log" $t/wksh-files/run.mjs <<'PY'
+          import json,re,sys
+          src=open(sys.argv[2],errors='replace').read().split('\n'); out=[]
+          for r in open(sys.argv[1],errors='replace').read().split('\n'):
+              m=re.match(r'-- (?:OUTSIDE FILE LOST )?(?:\(differs without tools too\) )?(".*") differs in ([a-z,]+)$',r)
+              if not m: continue
+              c=json.loads(m[1]); n=0
+              for k in (c, json.dumps(c)[1:-1], c.replace('\\','\\\\')):
+                  n=next((i for i,l in enumerate(src,1) if k in l),0)
+                  if n: break
+              out.append("L%d(%s)"%(n,m[2]))
+          print(' '.join(out[:16]) or 'none')
+          PY
+          )"
+            else grep -a '^FAIL' "$L/$n.log" | names | head -16 | sed "s/^/-- $n /"; fi
+          }
+          run gate          bash $t/wksh-start/gate.sh
+          run abi           bash $t/wksh-launch/abi.sh
+          run launch        bash $t/wksh-launch/run.sh "$i" "$w" "$c"
+          run env-take      bash $t/wksh-launch/env-take.sh "$c" "$w"
+          run handed-fds    bash $t/wksh-launch/handed-fds.sh "$c" "$w"
+          run counts        bash $t/wksh-launch/counts.sh "$i" "$w" "$c"
+          run compat        env WKSH="$w" bash $t/wksh-compat/run.sh
+          run bytes         env WKSH="$w" bash $t/wksh-bytes/run.sh
+          run system        env WKSH="$w" bash $t/wksh-system/run.sh
+          for s in files git stdin tools kill; do run $s node $t/wksh-$s/run.mjs "$w"; done
+          run skill         node $t/wksh-skill/run.mjs "$st/direct/wkappbot" "$w"
+          grep -a -E '^[A-Za-z]*Error|^ +(code|syscall):' "$L/files.log" | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-120 | head -4 | sed 's/^/-- files error /'
+          echo "-- suites failed: $failed"
+          [ "$failed" = 0 ]
+      - name: Start time with a filled pool
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          cd core
+          st="$RUNNER_TEMP/stage"; L="$RUNNER_TEMP/log"; pool="/tmp/wksh-park-$(id -u)"
+          WKSH_SHELL="$st/inst/wksh-shell" "$st/launch/wksh-launch" --keeper "$pool" 8 > "$L/keeper.log" 2>&1 &
+          keeper=$!
+          for n in $(seq 100); do [ "$(ls "$pool" 2>/dev/null | grep -c '\.sock$')" -ge 8 ] && break; sleep 0.1; done
+          rc=0
+          bash csharp/tests/wksh-start/run.sh "$st/inst/wksh" > "$L/start.log" 2>&1 || rc=1
+          echo "-- start rc=$rc"
+          grep -a -E '^(ok|FAIL|RESULT|PASS|BENCH|-- )' "$L/start.log" | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g; s/ :: .*//" | tr -cd 'A-Za-z0-9 _=.:/,<>()%\n-' | cut -c1-120 | head -20
+          kill "$keeper" || rc=1; wait "$keeper" || true
+          "$st/inst/wksh" --park-counts | sed -E 's/^(taken|fell-back) /-- \1 /' | grep -a '^-- ' | tr -cd 'A-Za-z0-9 _=.:/,()\n-' | cut -c1-110
+          exit $rc
