@@ -1,0 +1,472 @@
+{
+  "method": "399 same-label local synthetic normal reference waveforms. Clean six-tempo normalized feature median + four noisy normal templates (bus/fan +10/0 dB), all reference noise restricted first3s. Query 96 frequency-stratified labels alternate normal/fast; noise offsets>=4s, disjoint. Query SNRs +10/0/-5, no SNR oracle: minimum Hamming across all 5 templates per label, tie-inclusive shortlist32, minimum fixed weighted full feature distance across templates. Clean-only same 399 index uses identical scaling/weights and shortlist. No holdout tuning or human claim. Noise-only output review-only, not a VAD demonstration.",
+  "db_sha256": "9ef19e441db46a47d4ba22c50dc1c9b774127db38aab10c468dfb606d20bd7d8",
+  "train_rows": [
+    {
+      "source": "bus",
+      "snr": 10,
+      "count": 399
+    },
+    {
+      "source": "bus",
+      "snr": 0,
+      "count": 399
+    },
+    {
+      "source": "fan",
+      "snr": 10,
+      "count": 399
+    },
+    {
+      "source": "fan",
+      "snr": 0,
+      "count": 399
+    }
+  ],
+  "reference_feature_bytes": 3064320,
+  "token_bytes": 63840,
+  "clean_control": {
+    "summary": {
+      "clean": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 96,
+        "hamming_rank": {
+          "top1_possible": 89,
+          "top1_guaranteed": 86,
+          "top5_possible": 95,
+          "top5_guaranteed": 95
+        },
+        "rerank_rank": {
+          "top1_possible": 93,
+          "top1_guaranteed": 91,
+          "top5_possible": 95,
+          "top5_guaranteed": 95
+        },
+        "median_search_us": 202.87
+      },
+      "matched": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 96,
+        "hamming_rank": {
+          "top1_possible": 89,
+          "top1_guaranteed": 86,
+          "top5_possible": 95,
+          "top5_guaranteed": 95
+        },
+        "rerank_rank": {
+          "top1_possible": 93,
+          "top1_guaranteed": 91,
+          "top5_possible": 95,
+          "top5_guaranteed": 95
+        },
+        "median_search_us": 437.65
+      }
+    }
+  },
+  "bus_10dB": {
+    "summary": {
+      "clean": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 42,
+        "hamming_rank": {
+          "top1_possible": 1,
+          "top1_guaranteed": 1,
+          "top5_possible": 6,
+          "top5_guaranteed": 3
+        },
+        "rerank_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 9,
+          "top5_guaranteed": 9
+        },
+        "median_search_us": 220.46
+      },
+      "matched": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 89,
+        "hamming_rank": {
+          "top1_possible": 37,
+          "top1_guaranteed": 26,
+          "top5_possible": 64,
+          "top5_guaranteed": 60
+        },
+        "rerank_rank": {
+          "top1_possible": 54,
+          "top1_guaranteed": 54,
+          "top5_possible": 79,
+          "top5_guaranteed": 79
+        },
+        "median_search_us": 474.63
+      }
+    }
+  },
+  "bus_0dB": {
+    "summary": {
+      "clean": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 21,
+        "hamming_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 3,
+          "top5_guaranteed": 2
+        },
+        "rerank_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 4,
+          "top5_guaranteed": 4
+        },
+        "median_search_us": 223.42
+      },
+      "matched": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 76,
+        "hamming_rank": {
+          "top1_possible": 13,
+          "top1_guaranteed": 8,
+          "top5_possible": 34,
+          "top5_guaranteed": 29
+        },
+        "rerank_rank": {
+          "top1_possible": 35,
+          "top1_guaranteed": 35,
+          "top5_possible": 54,
+          "top5_guaranteed": 54
+        },
+        "median_search_us": 466.08
+      }
+    }
+  },
+  "bus_-5dB": {
+    "summary": {
+      "clean": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 16,
+        "hamming_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 0,
+          "top5_guaranteed": 0
+        },
+        "rerank_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 3,
+          "top5_guaranteed": 3
+        },
+        "median_search_us": 219.81
+      },
+      "matched": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 55,
+        "hamming_rank": {
+          "top1_possible": 6,
+          "top1_guaranteed": 3,
+          "top5_possible": 27,
+          "top5_guaranteed": 17
+        },
+        "rerank_rank": {
+          "top1_possible": 21,
+          "top1_guaranteed": 21,
+          "top5_possible": 42,
+          "top5_guaranteed": 42
+        },
+        "median_search_us": 461.95
+      }
+    }
+  },
+  "bus_noise_only": [
+    {
+      "offset_samples": 64000,
+      "samples": 4000,
+      "clean": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 2519.363,
+        "search_us": 185.574,
+        "shortlist_size": 32,
+        "best_hamming": 93
+      },
+      "matched": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 2519.363,
+        "search_us": 2732.253,
+        "shortlist_size": 36,
+        "best_hamming": 21
+      }
+    },
+    {
+      "offset_samples": 82000,
+      "samples": 8000,
+      "clean": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 3314.383,
+        "search_us": 191.028,
+        "shortlist_size": 34,
+        "best_hamming": 92
+      },
+      "matched": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 3314.383,
+        "search_us": 502.433,
+        "shortlist_size": 37,
+        "best_hamming": 26
+      }
+    },
+    {
+      "offset_samples": 100000,
+      "samples": 12000,
+      "clean": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 4099.539,
+        "search_us": 184.833,
+        "shortlist_size": 32,
+        "best_hamming": 85
+      },
+      "matched": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 4099.539,
+        "search_us": 464.766,
+        "shortlist_size": 45,
+        "best_hamming": 23
+      }
+    },
+    {
+      "offset_samples": 118000,
+      "samples": 16000,
+      "clean": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 6002.118,
+        "search_us": 195.303,
+        "shortlist_size": 32,
+        "best_hamming": 90
+      },
+      "matched": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 6002.118,
+        "search_us": 451.23,
+        "shortlist_size": 37,
+        "best_hamming": 28
+      }
+    }
+  ],
+  "fan_10dB": {
+    "summary": {
+      "clean": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 11,
+        "hamming_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 1,
+          "top5_guaranteed": 0
+        },
+        "rerank_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 2,
+          "top5_guaranteed": 2
+        },
+        "median_search_us": 195.33
+      },
+      "matched": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 94,
+        "hamming_rank": {
+          "top1_possible": 40,
+          "top1_guaranteed": 34,
+          "top5_possible": 75,
+          "top5_guaranteed": 71
+        },
+        "rerank_rank": {
+          "top1_possible": 68,
+          "top1_guaranteed": 68,
+          "top5_possible": 89,
+          "top5_guaranteed": 89
+        },
+        "median_search_us": 457.41
+      }
+    }
+  },
+  "fan_0dB": {
+    "summary": {
+      "clean": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 8,
+        "hamming_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 1,
+          "top5_guaranteed": 1
+        },
+        "rerank_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 1,
+          "top5_guaranteed": 1
+        },
+        "median_search_us": 200.43
+      },
+      "matched": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 70,
+        "hamming_rank": {
+          "top1_possible": 9,
+          "top1_guaranteed": 5,
+          "top5_possible": 32,
+          "top5_guaranteed": 23
+        },
+        "rerank_rank": {
+          "top1_possible": 33,
+          "top1_guaranteed": 33,
+          "top5_possible": 63,
+          "top5_guaranteed": 63
+        },
+        "median_search_us": 476.83
+      }
+    }
+  },
+  "fan_-5dB": {
+    "summary": {
+      "clean": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 7,
+        "hamming_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 1,
+          "top5_guaranteed": 1
+        },
+        "rerank_rank": {
+          "top1_possible": 0,
+          "top1_guaranteed": 0,
+          "top5_possible": 0,
+          "top5_guaranteed": 0
+        },
+        "median_search_us": 222.17
+      },
+      "matched": {
+        "n": 96,
+        "supported": 96,
+        "coverage": 36,
+        "hamming_rank": {
+          "top1_possible": 6,
+          "top1_guaranteed": 1,
+          "top5_possible": 16,
+          "top5_guaranteed": 9
+        },
+        "rerank_rank": {
+          "top1_possible": 10,
+          "top1_guaranteed": 10,
+          "top5_possible": 24,
+          "top5_guaranteed": 24
+        },
+        "median_search_us": 470.09
+      }
+    }
+  },
+  "fan_noise_only": [
+    {
+      "offset_samples": 64000,
+      "samples": 4000,
+      "clean": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 6941.32,
+        "search_us": 354.499,
+        "shortlist_size": 32,
+        "best_hamming": 74
+      },
+      "matched": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 6941.32,
+        "search_us": 2533.845,
+        "shortlist_size": 44,
+        "best_hamming": 19
+      }
+    },
+    {
+      "offset_samples": 82000,
+      "samples": 8000,
+      "clean": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 18652.139,
+        "search_us": 2610.447,
+        "shortlist_size": 34,
+        "best_hamming": 68
+      },
+      "matched": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 18652.139,
+        "search_us": 4325.937,
+        "shortlist_size": 41,
+        "best_hamming": 14
+      }
+    },
+    {
+      "offset_samples": 100000,
+      "samples": 12000,
+      "clean": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 12794.816,
+        "search_us": 523.889,
+        "shortlist_size": 34,
+        "best_hamming": 71
+      },
+      "matched": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 12794.816,
+        "search_us": 1714.117,
+        "shortlist_size": 35,
+        "best_hamming": 17
+      }
+    },
+    {
+      "offset_samples": 118000,
+      "samples": 16000,
+      "clean": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 25262.223,
+        "search_us": 3951.66,
+        "shortlist_size": 37,
+        "best_hamming": 70
+      },
+      "matched": {
+        "status": "REVIEW_ONLY",
+        "recognized": false,
+        "prep_us": 25262.223,
+        "search_us": 15162.512,
+        "shortlist_size": 32,
+        "best_hamming": 19
+      }
+    }
+  ]
+}

@@ -24,3 +24,41 @@ Recommendation: retain lightweight periodicity/spectral style hint as a candidat
 Same clips and script WER: tiny.en raw whisper 40/142=28.17% vs earlier Vosk 77/142=54.23%; normal 15/98=15.31% vs Vosk33/98=33.67%. Conservative positive leveling target -23dBFS capped +6dB and peak -1dB made both totals unchanged. Fixed pitch-preserving tempo0.9 using ffmpeg atempo worsened whisper 51/142=35.92% while normal improved 10/98=10.20%. Negative controls (4 generated nonspeech, baseline Vosk2 inserted words): tiny.en raw3, bounded level3, tempo0.9 193 (one noise burst produced191 words). Do not enable unconditional slowing or skip a speech/noise check. Raw tiny.en whisper 3.434s total vs leveled3.496s and slower3.965s; host timing not Fold5 latency.
 
 This is the same exploratory one-speaker English fixture reused—not an independent holdout for model selection. Actual Korean whispered phoneme-aligned audio is still not available after searching multilingual and Korean corpus resources; no Korean inference results claimed. Next validation must use new recordings, speaker-disjoint REAL whisper and noise controls plus latency measurement; conservative gate abstention must preserve possible weak speech for later review.
+
+## Fixed bus-noise mix, tiny.en (same one-speaker English clips)
+
+Public [MariaDelCastillo Bus interior](https://freesound.org/people/MariaDelCastillo/sounds/442544/), CC0, stored preview prefix SHA `755b7a65ba5ec5cdcd2ca629a239ff6ea681fcb46c46dc5ef203a6ecbf71a094`. Only first60s decoded to mono 16 kHz, noise profile 0–5 s and evaluation offsets 10,13,...31s. Existing bus and speech mixed offline, no generated speech or stored mix. Global utterance RMS +10/0dB, shared peak cap, known simulation scaling for profile (not real-world estimation). Fixed magnitude spectral subtraction 0.6 median noise PSD with floor0.35 magnitude, 512/256 Hann frames. 3 primitive checks passed. No tuning after seeing result.
+
+| Actual English whispered | Raw | Reduced |
+|---|---:|---:|
+| Clean 4 clips /142 words | 40 edits (28.17%) | identity (not repeated) |
+| +10dB global RMS | 46 (32.39%) | 49 (34.51%) |
+| 0dB global RMS | 88 (61.97%) | 88 (61.97%) |
+
+Normal controls (98 script words) clean15; +10dB raw21→15; 0dB raw65→60. Bus target-absent word counts can include ambient conversation, not strictly hallucinations; the normal +10dB bus-only reduction nevertheless increased word count2→614. Four separately labeled generated no-speech controls from original dataset: raw3 inserted words→194 with fixed reduction (quiet room-noise fixture0→192). **Reject unconditional spectral reduction**, despite some per-clip benefit. Model VAD intentionally disabled as before, no Korean or actual device claim. Script reference only and same exploratory one speaker; independent validation and reliable speech/noise rejection required before any default.
+
+## Same bus mixture, model-size tradeoff (raw base.en vs tiny.en)
+
+[Systran faster-whisper-base.en](https://huggingface.co/Systran/faster-whisper-base.en), MIT, revision `3d3d5dee26484f91867d81cb899cfcf72b96be6c`, model.bin SHA `2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef`, 145216508 bytes. All other model file hashes logged. Same host CTranslate2 CPU int8, 2 threads, beam5 temperature0, VAD disabled, exact same baseline bus mix, offsets, target clips and text as tiny. No DSP tuning. Four actual English whisper samples, 142 script reference words:
+
+| Condition | tiny.en WER | base.en WER |
+|---|---:|---:|
+| Clean | 40/142 = 28.17% | 29/142 = 20.42% |
+| Bus +10dB RMS | 46/142 = 32.39% | 34/142 = 23.94% |
+| Bus 0dB RMS | 88/142 = 61.97% | 60/142 = 42.25% |
+
+Base total decoding time 8.531s clean,10.141s +10,9.067s 0; base weights about twice tiny. Bus target-absent decoded words 72 @+10 and80 @0 vs tiny453/376, but bus contains real background speech, not proof all insertions false. Four labeled generated nonspeech fixtures tiny raw3 words; base raw55, including52 on quiet room noise. **Base improves this small fixture but worsens the true no-speech control; no unconditional model promotion.** Preserve raw model review candidate, explicitly test noise/weak-speech discrimination before any default. Same one English speaker and reused fixture, not independent validation, no Korean/Fold5 proof. No audio output or recordings retained.
+
+## Actual Korean NORMAL read-speech bus control (not human whisper)
+
+[Zeroth-Korean SLR40](https://www.openslr.org/40/) by Lucas Jo and Wonkyum Lee, CC BY4.0; [public converted test split](https://huggingface.co/datasets/kresnik/zeroth_korean/tree/1fe937899f828af822293d05e086200946088bdf/data), exact parquet SHA `2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502`. Eight fixed utterances from eight distinct anonymous corpus groups, no training or repeated utterance; excludes earlier 120 speaker-study rows using published seeds and new selection seed20261225. Corpus group values used in memory only. No IDs, source utterance text or hypotheses, audio, or identity data saved.
+
+Official [Korean sherpa-onnx Zipformer](https://huggingface.co/k2-fsa/sherpa-onnx-zipformer-korean-2024-06-24) Apache-2.0, int8 encoder/decoder/joiner from existing verified archive SHA `24bd409318f389cd2de0e295eb1acf91f4e8dfcc0d650490dd2a01f5b50d2c77`, runtime1.12.40 CPU2 threads greedy no hotwords. Exact model file hashes in report. Same CC0 bus profile and global RMS mix protocol, offsets10–31s, +10/0dB. No field estimator or actual phone test. Metric NFC casefold alphanumeric CER excludes punctuation/spacing, WER whitespace-segmented words (note Korean spacing differences may inflate WER). Two primitive checks deterministic selection and NFC/punctuation normalization.
+
+| Condition | CER (311 reference characters) | WER (104 words) | decode seconds |
+|---|---:|---:|---:|
+| Clean | 91 /311 =29.26% | 61/104=58.65% | 4.382 |
+| Public bus +10dB | 90/311=28.94% | 65/104=62.50% | 4.013 |
+| Public bus 0dB | 166/311=53.38% | 79/104=75.96% | 3.737 |
+
+Bus target-absent clips decoded zero characters at both levels; four generated dataset nonspeech controls decoded zero characters. This is encouraging abstention but does not prove safe weak-speech detection: high clean error and 0dB deterioration require different models/holdouts. The +10dB change of one character is not evidence that noise improves accuracy. No genuine Korean whisper, no isolated pronunciation claim or Fold5 timing.

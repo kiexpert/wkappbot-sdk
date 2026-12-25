@@ -26,3 +26,14 @@ assert v['overlap_equal_power']['gated']['accepted_single_label_on_overlap']==0
 assert v['overlap_equal_power']['gated']['abstained']==60
 assert v['bus_10db']['baseline']==v['bus_10db']['gated']
 print('fixed neural overlap gate evidence consistency PASS (not source separation)')
+n=json.loads((root/'noise-matched-gated-report.json').read_text())['results']
+assert n['bus_10db']['noise_matched']['correct']==30 and n['bus_10db']['noise_matched']['incorrect']==0
+assert n['bus_10db']['noise_matched']['abstained']==30
+assert n['bus_0db']['noise_matched']['incorrect']==1
+s=json.loads((root/'switch-established-report.json').read_text())['results']
+for key,expected in [('clean_0s_1.6s',(733,0)),('sequential_0.4s_1.6s',(638,42)),('sequential_1.2s_1.6s',(596,2)),('overlap_0.8s_1.6s',(537,97))]:
+ x=s[key]['established_conditional_window']
+ assert (x['target_retained'],x['intruder_kept'])==expected
+ assert x['target_retained']+x['target_explicit_other']+x['target_abstain']==x['target_cells']
+ assert x['intruder_kept']+x['intruder_explicit_other']+x['intruder_abstain']==x['intruder_cells']
+print('Noise and sequential interference evidence PASS; do not discard uncertain segments')

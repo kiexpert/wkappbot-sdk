@@ -17,3 +17,11 @@ w=strong['en-dictation-whisper'];n=strong['nonspeech']
 assert w['words']==142 and w['raw']['word_edits']==40 and w['bounded_level']['word_edits']==40 and w['tempo0.9_pitch_preserved']['word_edits']==51
 assert n['raw']['word_edits']==3 and n['tempo0.9_pitch_preserved']['word_edits']==193
 print('Second model comparison and nonspeech control summary PASS')
+b=json.loads((root/'base-bus-results.json').read_text())
+assert b['words']==142 and [b['aggregates'][k]['edits'] for k in ('clean','10','0')]==[29,34,60]
+k=json.loads((root/'korean-bus-results.json').read_text())
+assert (k['utterances'],k['reference_chars'],k['reference_words'])==(8,311,104)
+assert [k['aggregates'][z]['char_edits'] for z in ('clean','10','0')]==[91,90,166]
+assert all(k['aggregates'][z]['bus_target_absent_chars']==0 for z in ('10','0'))
+assert all(x['raw']['output_chars']==0 for x in k['nonspeech_controls'])
+print('English whisper and Korean normal bus metrics PASS; severe-noise negative retained')
