@@ -9,7 +9,7 @@ permissions:
   contents: read
 concurrency:
   group: pronunciation-tts-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 jobs:
   generate:
     runs-on: ubuntu-24.04

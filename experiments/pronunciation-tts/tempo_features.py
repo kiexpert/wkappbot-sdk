@@ -1,7 +1,7 @@
-"""Four-tempo feature candidates on actual synthetic WAVs. No human recognition claims."""
+"""Six-tempo feature candidates on actual synthetic WAVs. No human recognition claims."""
 import argparse,hashlib,json,sqlite3,subprocess,tempfile,wave
 from pathlib import Path
-SCHEMA="""CREATE TABLE stable_candidate(cp INTEGER PRIMARY KEY,text TEXT NOT NULL,source_hash TEXT NOT NULL,fast_hash TEXT NOT NULL,slow_hash TEXT,double_hash TEXT,mfcc_median TEXT,mfcc_mad TEXT,landmark_median TEXT,landmark_mad TEXT,provenance TEXT NOT NULL CHECK(provenance='SAME_SOURCE_SYNTHETIC_TEMPO'),human_verified INTEGER NOT NULL CHECK(human_verified=0),valid_tempos INTEGER NOT NULL CHECK(valid_tempos BETWEEN 0 AND 4),status TEXT NOT NULL CHECK(status IN ('FOUR_TEMPOS','PARTIAL','UNSUPPORTED')),issues TEXT NOT NULL);"""
+SCHEMA="""CREATE TABLE stable_candidate(cp INTEGER PRIMARY KEY,text TEXT NOT NULL,source_hash TEXT NOT NULL,fast_hash TEXT NOT NULL,slow_hash TEXT,double_hash TEXT,triple_hash TEXT,quadruple_hash TEXT,mfcc_median TEXT,mfcc_mad TEXT,landmark_median TEXT,landmark_mad TEXT,provenance TEXT NOT NULL CHECK(provenance='SAME_SOURCE_SYNTHETIC_TEMPO'),human_verified INTEGER NOT NULL CHECK(human_verified=0),valid_tempos INTEGER NOT NULL CHECK(valid_tempos BETWEEN 0 AND 6),status TEXT NOT NULL CHECK(status IN ('SIX_TEMPOS','FIVE_TEMPOS','FOUR_TEMPOS','PARTIAL','UNSUPPORTED')),issues TEXT NOT NULL,tempo_delta TEXT NOT NULL);"""
 def sha(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def features(p):
     import numpy as np
@@ -39,7 +39,7 @@ def load(root,name):
         result[cp]=(p,r)
     return result
 def retime(p,d,rate):
-    subprocess.run(['ffmpeg','-v','error','-nostdin','-y','-i',str(p),'-af',f'atempo={rate}','-ar','16000','-ac','1','-c:a','pcm_s16le',str(d)],check=True,timeout=30)
+    subprocess.run(['ffmpeg','-v','error','-nostdin','-y','-i',str(p),'-af',(','.join(f'atempo={v}' for v in ([2,rate/2] if rate>2 else [rate]))),'-ar','16000','-ac','1','-c:a','pcm_s16le',str(d)],check=True,timeout=30)
 def build(normal,fast,out):
     import numpy as np
     if out.exists():raise FileExistsError(out)
@@ -50,19 +50,21 @@ def build(normal,fast,out):
         for cp in normal:
             n,nr=normal[cp];f,fr=fast[cp]
             if nr['mode']!='normal' or fr['mode']!='fast1.5_pitch_preserved' or fr.get('parent_wav_sha256')!=nr['wav_sha256']:raise ValueError('wrong source relationship')
-            s=Path(td)/'slow.wav';d=Path(td)/'double.wav'
-            retime(n,s,.75);retime(n,d,2)
-            reps=[];errors=[]
-            for name,p in [('1.0',n),('1.5',f),('0.75',s),('2.0',d)]:
-                try:reps.append(features(p))
+            s=Path(td)/'slow.wav';d=Path(td)/'double.wav';t=Path(td)/'triple.wav';q=Path(td)/'quadruple.wav'
+            retime(n,s,.75);retime(n,d,2);retime(n,t,3);retime(n,q,4)
+            reps=[];names=[];errors=[]
+            for name,p in [('1.0',n),('1.5',f),('0.75',s),('2.0',d),('3.0',t),('4.0',q)]:
+                try:reps.append(features(p));names.append(name)
                 except ValueError as e:errors.append(f'{name}:{e}')
-            count=len(reps);result=[]
+            count=len(reps);result=[];deltas={}
             if count>=2:
                 for i in (0,1):
                     x=np.stack([v[i] for v in reps]);med=np.median(x,axis=0);mad=np.median(abs(x-med),axis=0);result.extend([val(med),val(mad)])
+                    for name,frame in zip(names,x):
+                        deltas.setdefault(name,[]).append(round(float(np.mean(abs(frame-med))),5))
             else:result=[None]*4
-            status='FOUR_TEMPOS' if count==4 else ('PARTIAL' if count>=2 else 'UNSUPPORTED')
-            c.execute('insert into stable_candidate values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(cp,chr(cp),nr['wav_sha256'],fr['wav_sha256'],sha(s),sha(d),*result,'SAME_SOURCE_SYNTHETIC_TEMPO',0,count,status,json.dumps(errors)))
+            status={6:'SIX_TEMPOS',5:'FIVE_TEMPOS',4:'FOUR_TEMPOS'}.get(count,'PARTIAL' if count>=2 else 'UNSUPPORTED')
+            c.execute('insert into stable_candidate values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',(cp,chr(cp),nr['wav_sha256'],fr['wav_sha256'],sha(s),sha(d),sha(t),sha(q),*result,'SAME_SOURCE_SYNTHETIC_TEMPO',0,count,status,json.dumps(errors),json.dumps(deltas,sort_keys=True)))
         print('stable candidates',c.execute('select status,count(*) from stable_candidate group by status').fetchall())
         assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 def aggregate(root,out):
@@ -74,10 +76,10 @@ def aggregate(root,out):
         for p in paths:
             with sqlite3.connect(p) as src:
                 assert src.execute('pragma integrity_check').fetchone()[0]=='ok'
-                c.executemany('insert into stable_candidate values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',src.execute('select * from stable_candidate'))
+                c.executemany('insert into stable_candidate values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',src.execute('select * from stable_candidate'))
         if {r[0] for r in c.execute('select cp from stable_candidate')}!=set(range(44032,55204)):raise ValueError('incomplete corpus')
         counts=c.execute('select status,count(*) from stable_candidate group by status').fetchall()
-        print('actual four tempo candidate coverage',json.dumps(counts))
+        print('actual six tempo candidate coverage',json.dumps(counts))
         assert c.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('--normal',type=Path);p.add_argument('--fast',type=Path);p.add_argument('--aggregate',type=Path);p.add_argument('--output',type=Path,required=True);a=p.parse_args()
