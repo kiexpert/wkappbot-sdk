@@ -4,13 +4,38 @@ package kr.kivilab.appbot.ui
  * speaker labels. Null means the existing single unclassified capture route. Ordering is input
  * order (producer keeps stream creation order); replacements never edit or join archive rows. */
 internal object DictationLiveRows {
-    data class Row(val streamId: String?, val view: LocalCaptionPreview.View) {
+    /** A provider-owned utterance lifecycle, not inferred from a missing token.
+     * Legacy single-stream snapshots retain their existing UNSPECIFIED behavior. */
+    enum class SourceState { UNSPECIFIED, ACTIVE, ENDED }
+
+    /** A current producer observation, never a remembered association. Only the
+     * authorized capture provider may attach actual progress to its genuine key.
+     * A null key explicitly represents unassigned sound, not a new speaker. */
+    data class Row(val streamId: String?, val view: LocalCaptionPreview.View,
+        val progress: DictationLiveProgress? = null,
+        val sourceState: SourceState = SourceState.UNSPECIFIED) {
         val key: String get() = streamId?.let { "live:source:$it" } ?: "live:unclassified"
+        val hasText: Boolean get() = (view.stable + view.tentative).isNotBlank()
+        fun displayProgress(): DictationLiveProgress? = progress.takeUnless { hasText }
+        fun showProgress(): Boolean = !hasText && (progress != null || sourceState == SourceState.ACTIVE)
     }
 
     /** Immutable UI-only provider seam: genuine per-stream text, or a non-text recognition
      * progress marker from the one existing unclassified route. No archive/IME side effects. */
-    data class Snapshot(val rows: List<Row>, val progress: DictationLiveProgress?, val captureActive: Boolean = false) {
+    enum class RunningStage(val label: String) {
+        COLLECTING("음향 수집 중"), RECOGNIZING("인식 중"), ACOUSTIC_REVIEW("음향 검토 중")
+    }
+    fun runningStages(decoder: DictationLiveProgress?, captureObserved: Boolean,
+        working: DictationWorkerTiming.Stage?): List<RunningStage> = buildList {
+        if (captureObserved || decoder?.stage == DictationLiveProgress.Stage.COLLECTING) add(RunningStage.COLLECTING)
+        when (working) {
+            DictationWorkerTiming.Stage.PLAIN_ASR, DictationWorkerTiming.Stage.LEXICAL_ASR -> add(RunningStage.RECOGNIZING)
+            DictationWorkerTiming.Stage.ACOUSTIC_HINT -> add(RunningStage.ACOUSTIC_REVIEW)
+            null -> Unit
+        }
+    }
+    data class Snapshot(val rows: List<Row>, val progress: DictationLiveProgress?, val captureActive: Boolean = false,
+        val stages: List<RunningStage> = emptyList()) {
         fun displayRows(): List<Row> = project(rows)
         fun displayProgress(): DictationLiveProgress? = progress.takeIf { displayRows().isEmpty() }
         /** A neutral slot is present only for a real active, authorized capture.
@@ -27,12 +52,15 @@ internal object DictationLiveRows {
         else decoder
 
     fun project(input: List<Row>): List<Row> {
-        // Each producer snapshot may contain one update per stream. Last update wins,
+        // Complete current authorized provider snapshot. An ongoing source must
+        // remain ACTIVE across empty token updates/internal decode chunks; ENDED
+        // requires actual source-local end evidence. No UI cache resurrects a
+        // revoked/missing source or archives/merges utterances. Last update wins,
         // but the original insertion order/row key is retained.
         val ordered = linkedMapOf<String, Row>()
         for (row in input) {
             if (row.streamId != null && row.streamId.isBlank()) continue
-            if ((row.view.stable + row.view.tentative).isNotBlank()) ordered[row.key] = row
+            if (row.sourceState != SourceState.ENDED && (row.hasText || row.showProgress())) ordered[row.key] = row
             else ordered.remove(row.key)
         }
         return ordered.values.toList()
@@ -108,6 +136,20 @@ internal object DictationChatPresentation {
         }
     }
 
+}
+
+/** Decorative neutral shadow only. Never changes foreground, line metrics or
+ * source identity. If independent text contrast cannot be established, omit it. */
+internal object DictationNeutralShadow {
+    data class Appearance(val alpha: Float, val blurDp: Float, val offsetDp: Float)
+    fun appearance(surface: Float, foreground: Float, fontScale: Float): Appearance? {
+        if (surface !in 0f..1f || foreground !in 0f..1f || !fontScale.isFinite() || fontScale <= 0f) return null
+        val contrast = (maxOf(surface, foreground) + .05f) / (minOf(surface, foreground) + .05f)
+        if (contrast < 4.5f) return null
+        // Smaller blur at larger type sizes prevents a broad outline/glow.
+        val scale = fontScale.coerceAtLeast(1f)
+        return Appearance(if (surface < .5f) .24f else .30f, (.65f / scale).coerceAtLeast(.25f), .25f)
+    }
 }
 
 /** Endpoint recognizer's actual VAD-buffer/decode phase, not a text hypothesis or speaker ID.

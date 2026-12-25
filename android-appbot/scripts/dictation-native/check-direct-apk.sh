@@ -28,7 +28,7 @@ actual="$(unzip -p "$apk" lib/arm64-v8a/libwk_dictation_whisper.so | sha256sum |
 [[ "$actual" = "$native_sha" ]]
 actual="$(unzip -p "$apk" lib/arm64-v8a/libwk_dictation_whisper_dotprod.so | sha256sum | cut -d' ' -f1)"
 [[ "$actual" = "$dotprod_sha" ]]
-if unzip -Z1 "$apk" | grep -Ei '(^|/)(ggml-(tiny|silero)|[^/]*\.(wav|pcm))'; then
+if unzip -Z1 "$apk" | grep -Ei '(^|/)(ggml-(tiny|silero|small-q5_1\.bin$)|[^/]*\.(wav|pcm))'; then
   echo 'Unexpected bundled dictation model or raw audio' >&2
   exit 1
 fi

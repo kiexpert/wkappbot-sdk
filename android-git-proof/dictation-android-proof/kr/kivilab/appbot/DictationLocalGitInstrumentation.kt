@@ -378,7 +378,100 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                         visible.none { it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" ||
                             it.text?.toString()?.contains("익명 : =") == true ||
                             it.text?.toString()?.contains("미확정 음향 : =") == true ||
-                            it.text?.toString()?.contains("(대기 중)…") == true }) return
+                            it.text?.toString()?.contains("(대기 중)…") == true }) {
+                        click("fixture shadow samples")
+                        for (theme in listOf("light", "dark", "large")) {
+                            val plain = find("shadow_plain_$theme")
+                            val shaded = find("shadow_applied_$theme")
+                            check(plain.text?.toString() == "익명 : 한글 ABC!" &&
+                                shaded.text?.toString() == plain.text?.toString())
+                            val a = Rect().also(plain::getBoundsInScreen)
+                            val b = Rect().also(shaded::getBoundsInScreen)
+                            check(a.height() > 0 && a.height() == b.height() && a.width() == b.width()) {
+                                "Decorative shadow changed text layout ($theme)"
+                            }
+                        }
+                        click("fixture source rows")
+                        fun checkSource(tag: String, prefix: String, body: String): Rect {
+                            val deadline = SystemClock.uptimeMillis() + 15_000
+                            while (SystemClock.uptimeMillis() < deadline) {
+                                val root = uiAutomation.rootInActiveWindow
+                                val row = nodes(root).firstOrNull {
+                                    owned(it) && it.isVisibleToUser &&
+                                        it.viewIdResourceName?.substringAfterLast('/') == "fixture_source_$tag"
+                                }
+                                if (row != null) {
+                                    val tree = nodes(row).filter { owned(it) && it.isVisibleToUser }.toList()
+                                    val texts = tree.mapNotNull { it.text?.toString()?.trim() }
+                                    if ((prefix in texts && body in texts) || texts.any {
+                                            it == "$prefix$body" || it == "$prefix $body" || it == "$prefix, $body"
+                                        }) {
+                                        check(tree.none { it.isEditable || it.isClickable || it.actionList.any { action ->
+                                            action.id == AccessibilityNodeInfo.ACTION_SET_TEXT ||
+                                                action.id == AccessibilityNodeInfo.ACTION_CLICK
+                                        } })
+                                        return Rect().also(row::getBoundsInScreen)
+                                    }
+                                }
+                                SystemClock.sleep(100)
+                            }
+                            error("Expected exact synthetic source row")
+                        }
+                        val first = checkSource("a", "익명 : =", "AQ")
+                        val second = checkSource("b", "익명 :", "둘째 테스트")
+                        val unknown = checkSource("unknown", "미확정 음향 : =", "BA")
+                        check(first.top < second.top && second.top < unknown.top)
+                        click("fixture update first")
+                        check(checkSource("a", "익명 : =", "AQI") == first)
+                        check(checkSource("b", "익명 :", "둘째 테스트") == second)
+                        check(checkSource("unknown", "미확정 음향 : =", "BA") == unknown)
+                        click("fixture text and token swap")
+                        check(checkSource("a", "익명 :", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()) == first)
+                        check(checkSource("b", "익명 : =", "Aw") == second)
+                        check(checkSource("unknown", "미확정 음향 : =", "BA") == unknown)
+                        click("fixture first token gap")
+                        check(checkSource("a", "", "(대기 중)…") == first)
+                        check(checkSource("b", "익명 : =", "Aw") == second)
+                        click("fixture first source ends")
+                        val endUntil = SystemClock.uptimeMillis() + 15_000
+                        var firstEnded = false
+                        while (SystemClock.uptimeMillis() < endUntil && !firstEnded) {
+                            val current = uiAutomation.rootInActiveWindow
+                            firstEnded = owned(current) && nodes(current).none {
+                                it.isVisibleToUser && it.viewIdResourceName?.substringAfterLast('/') == "fixture_source_a"
+                            }
+                            if (!firstEnded) SystemClock.sleep(100)
+                        }
+                        check(firstEnded) { "Explicitly ended source row remains visible" }
+                        val afterEnd = checkSource("b", "익명 : =", "Aw")
+                        check(afterEnd.height() == second.height() && afterEnd.top == first.top)
+                        check(checkSource("unknown", "미확정 음향 : =", "BA").height() == unknown.height())
+                        val afterEndRoot = uiAutomation.rootInActiveWindow
+                        check(owned(afterEndRoot) && nodes(afterEndRoot).none {
+                            it.isVisibleToUser && it.viewIdResourceName?.substringAfterLast('/') == "fixture_source_a"
+                        })
+                        click("fixture revoke sources")
+                        val revokeUntil = SystemClock.uptimeMillis() + 15_000
+                        while (SystemClock.uptimeMillis() < revokeUntil) {
+                            val current = uiAutomation.rootInActiveWindow
+                            if (owned(current) && nodes(current).none { it.isVisibleToUser &&
+                                    it.viewIdResourceName?.substringAfterLast('/')?.startsWith("fixture_source_") == true }) {
+                                click("fixture noise rows")
+                                find("디지털 무음 1건 · 잡음 가능성 1건 (원문 유지) · 원문 펼치기")
+                                find("synthetic weak whisper original")
+                                find("합성 안내 ×3")
+                                val noiseRoot = uiAutomation.rootInActiveWindow
+                                check(owned(noiseRoot) && nodes(noiseRoot).none { it.isVisibleToUser &&
+                                    it.text?.toString() == "synthetic digital silence original" })
+                                click("디지털 무음 1건 · 잡음 가능성 1건 (원문 유지) · 원문 펼치기")
+                                find("synthetic digital silence original")
+                                find("synthetic weak whisper original")
+                                return
+                            }
+                            SystemClock.sleep(100)
+                        }
+                        error("Revoked source rows remain visible")
+                    }
                 }
                 SystemClock.sleep(100)
             }

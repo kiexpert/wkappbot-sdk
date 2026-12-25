@@ -152,20 +152,39 @@ internal object WhisperReviewPresentation {
      * Only exact unedited, visible archive rows matched by the caller are admitted here.
      * These are spectral hints, not confirmed noise or speaker identities. This single
      * advisory summary is display-only: it must not replace or promote any text.
-     * The owner may explicitly fold the matching presentation group.
+     * Only exact digital silence folds automatically; the owner may explicitly
+     * fold other matched advisory rows, and can expand all originals.
      */
     fun noiseCandidateKeys(matchedRows: List<WhisperReviewStore.View>): Set<DeferredRecognitionQueue.Key> =
         matchedRows.asSequence()
             .filter { it.uncertain && it.noiseHint != null && it.noiseHint != WhisperSoundCode.Hint.NONE }
             .map { it.key }.toSet()
 
+    // Only the exact all-zero input proof can auto-fold. Spectral hints may
+    // include speech (especially quiet whispers) and remain expanded by default.
+    fun digitalSilenceKeys(matchedRows: List<WhisperReviewStore.View>): Set<DeferredRecognitionQueue.Key> =
+        matchedRows.asSequence().filter { it.uncertain && it.noiseHint == WhisperSoundCode.Hint.SILENT }
+            .map { it.key }.toSet()
+
+    enum class FoldMode { AUTO, EXPANDED, OWNER_FOLDED }
+    fun hiddenNoiseKeys(matchedRows: List<WhisperReviewStore.View>, mode: FoldMode): Set<DeferredRecognitionQueue.Key> =
+        when (mode) {
+            FoldMode.AUTO -> digitalSilenceKeys(matchedRows)
+            FoldMode.EXPANDED -> emptySet()
+            FoldMode.OWNER_FOLDED -> noiseCandidateKeys(matchedRows)
+        }
+
     fun noiseSummary(matchedRows: List<WhisperReviewStore.View>): String? {
         val count = noiseCandidateKeys(matchedRows).size
-        return if (count == 0) null else "익명 · 잡음 가능성 ${count}건 (원문 유지)"
+        val silent = digitalSilenceKeys(matchedRows).size
+        val possible = count - silent
+        return listOfNotNull("디지털 무음 ${silent}건".takeIf { silent > 0 },
+            "잡음 가능성 ${possible}건".takeIf { possible > 0 })
+            .takeIf { it.isNotEmpty() }?.joinToString(" · ")?.plus(" (원문 유지)")
     }
 
-    /** The owner must explicitly fold this current advisory group. Default is all
-     * rows visible; this affects only post-selection display, never the archive. */
+    /** The supplied exact keys determine display folding only, never archive
+     * or IME eligibility. Non-silence hints require an explicit owner fold. */
     fun <T> afterOwnerFold(rows: List<T>, candidateKeys: Set<DeferredRecognitionQueue.Key>,
         folded: Boolean, exactUneditedKey: (T) -> DeferredRecognitionQueue.Key?): List<T> =
         if (!folded) rows else rows.filterNot { exactUneditedKey(it)?.let(candidateKeys::contains) == true }

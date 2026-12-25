@@ -139,15 +139,27 @@ internal data class DictationQueueSnapshot(
 internal class DictationWorkerTiming(private val nanoTime: () -> Long = System::nanoTime) {
     enum class Stage { PLAIN_ASR, LEXICAL_ASR, ACOUSTIC_HINT }
     data class Counter(val count: Long = 0, val lastMs: Long = 0, val lastAudioMs: Long = 0,
-        val maxMs: Long = 0, val maxAudioMs: Long = 0)
+        val maxMs: Long = 0, val maxAudioMs: Long = 0,
+        // Sum of existing admitted invocation wall/input-span ms, not capture
+        // elapsed time or successful recognized speech. Hint spans may overlap ASR.
+        val totalWallMs: Long = 0, val totalAudioMs: Long = 0)
     data class Snapshot(val plainAsr: Counter, val lexicalAsr: Counter, val acousticHint: Counter)
     private val counters = Array(Stage.entries.size) { Counter() }
+    private class Activity(val stage: Stage, val current: () -> Boolean)
+    private val activity = AtomicReference<Activity?>()
+
+    fun activeStage(): Stage? {
+        val observed = activity.get() ?: return null
+        return observed.stage.takeIf { observed.current() && activity.get() === observed }
+    }
 
     fun <T> measure(stage: Stage, samples: Int, current: () -> Boolean, work: () -> T): T {
         val eligible = current()
         val start = if (eligible) nanoTime() else 0L
+        val operation = if (eligible) Activity(stage, current).also(activity::set) else null
         try { return work() }
         finally {
+            if (operation != null) activity.compareAndSet(operation, null)
             if (eligible) {
                 val duration = (nanoTime() - start).coerceAtLeast(0L) / 1_000_000
                 synchronized(this) {
@@ -157,12 +169,17 @@ internal class DictationWorkerTiming(private val nanoTime: () -> Long = System::
                         counters[stage.ordinal] = Counter(
                             if (old.count == Long.MAX_VALUE) old.count else old.count + 1,
                             duration, span, maxOf(old.maxMs, duration),
-                            if (old.count == 0L || duration > old.maxMs) span else old.maxAudioMs)
+                            if (old.count == 0L || duration > old.maxMs) span else old.maxAudioMs,
+                            saturatingAdd(old.totalWallMs, duration),
+                            saturatingAdd(old.totalAudioMs, span))
                     }
                 }
             }
         }
     }
+
+    private fun saturatingAdd(a: Long, b: Long): Long =
+        if (Long.MAX_VALUE - a < b) Long.MAX_VALUE else a + b
 
     @Synchronized fun snapshot() = Snapshot(counters[0], counters[1], counters[2])
 }

@@ -102,9 +102,9 @@ class DictationStatusTest {
         sample(DictationWorkerTiming.Stage.PLAIN_ASR, 32_000, 900)
         sample(DictationWorkerTiming.Stage.ACOUSTIC_HINT, 288_000, 60)
         val snapshot = t.snapshot()
-        assertEquals(DictationWorkerTiming.Counter(2, 4_000, 10_000, 22_000, 18_000), snapshot.lexicalAsr)
-        assertEquals(DictationWorkerTiming.Counter(1, 900, 2_000, 900, 2_000), snapshot.plainAsr)
-        assertEquals(DictationWorkerTiming.Counter(1, 60, 18_000, 60, 18_000), snapshot.acousticHint)
+        assertEquals(DictationWorkerTiming.Counter(2, 4_000, 10_000, 22_000, 18_000, 26_000, 28_000), snapshot.lexicalAsr)
+        assertEquals(DictationWorkerTiming.Counter(1, 900, 2_000, 900, 2_000, 900, 2_000), snapshot.plainAsr)
+        assertEquals(DictationWorkerTiming.Counter(1, 60, 18_000, 60, 18_000, 60, 18_000), snapshot.acousticHint)
         val q = DictationQueueSnapshot(0, 32_000, 0, 0, 0, 0, 4500,
             DictationBacklogMonitor.Level.KEEPING_UP, false, snapshot)
         val out = DictationStatus.result(Route.ALL, true, Phase.ACTIVE, { "active_verified" },
@@ -113,10 +113,13 @@ class DictationStatusTest {
         assertEquals(setOf("plain_asr", "lexical_asr", "acoustic_hint"), timing.keys().asSequence().toSet())
         for (name in timing.keys()) {
             val c = timing.getJSONObject(name)
-            assertEquals(setOf("count", "last_ms", "last_audio_ms", "max_ms", "max_audio_ms"), c.keys().asSequence().toSet())
+            assertEquals(setOf("count", "last_ms", "last_audio_ms", "max_ms", "max_audio_ms", "total_wall_ms", "total_audio_ms"), c.keys().asSequence().toSet())
             assertTrue(c.keys().asSequence().all { c.get(it) is Number })
         }
         assertEquals(22_000L, timing.getJSONObject("lexical_asr").getLong("max_ms"))
+        assertEquals(26_000L, timing.getJSONObject("lexical_asr").getLong("total_wall_ms"))
+        assertEquals(28_000L, timing.getJSONObject("lexical_asr").getLong("total_audio_ms"))
+        assertEquals(60L, timing.getJSONObject("acoustic_hint").getLong("total_wall_ms"))
     }
 
     @Test fun timingDiscardsRevokedWorkOnReplacementOrStopAndNewCaptureStartsEmpty() {
@@ -147,7 +150,10 @@ class DictationStatusTest {
             generation.set(0); now += 50_000_000L
         }
         assertEquals(1L, t.snapshot().plainAsr.count)
-        assertEquals(0L, t.snapshot().acousticHint.count)
+        assertEquals(500L, t.snapshot().plainAsr.totalWallMs)
+        assertEquals(1000L, t.snapshot().plainAsr.totalAudioMs)
+        assertEquals(DictationWorkerTiming.Counter(), t.snapshot().lexicalAsr)
+        assertEquals(DictationWorkerTiming.Counter(), t.snapshot().acousticHint)
         assertEquals(DictationWorkerTiming.Snapshot(DictationWorkerTiming.Counter(),
             DictationWorkerTiming.Counter(), DictationWorkerTiming.Counter()), DictationWorkerTiming().snapshot())
     }

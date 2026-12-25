@@ -1,6 +1,7 @@
 #include <jni.h>
 #include <whisper.h>
 #include "lexical_probabilities.h"
+#include "fixed_scrubbed.h"
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -138,7 +139,9 @@ Java_kr_kivilab_appbot_ui_WhisperPcmBridge_probability(JNIEnv *j, jclass, jlong 
     auto *v=reinterpret_cast<whisper_vad_context *>(static_cast<intptr_t>(h));
     if (!v || !values || j->GetArrayLength(values)!=count) return -1;
     try {
-        Scrubbed<jshort> original(count); Scrubbed<float> input(count);
+        // Fixed 512-sample VAD window: avoid two per-update heap allocations.
+        // Keep exact initialization, JNI copy/conversion, recurrent state and wipe.
+        FixedScrubbed<jshort, count> original; FixedScrubbed<float, count> input;
         j->GetShortArrayRegion(values,0,count,original.data());
         if (j->ExceptionCheck()) return -1;
         for(int i=0;i<count;++i) input[i]=original[i]/32768.0f;

@@ -54,6 +54,13 @@ class WhisperSoundCodeTest {
         assertEquals(d(a),WhisperSoundCode.describe(appended,a.size))
         assertNull(WhisperSoundCode.describe(ShortArray(288001),288001))
     }
+    @Test fun digitalSilenceMustCoverEntireBorrowedSpanIncludingIncompleteFftTail() {
+        val tail = ShortArray(673).also { it[it.lastIndex] = 1 }
+        assertNull(WhisperSoundCode.hint(tail, tail.size))
+        assertNull(WhisperSoundCode.describe(tail, tail.size))
+        assertEquals(WhisperSoundCode.Hint.SILENT, WhisperSoundCode.hint(tail, 512))
+        assertEquals(WhisperSoundCode.Hint.SILENT, WhisperSoundCode.describe(tail, 512)?.hint)
+    }
     @Test fun hintOnlyMatchesDescriptorWithoutChangingBorrowedPcm() {
         val rng=Random(111)
         for (n in listOf(512, 673, 4000, 16000, 288000)) {
