@@ -87,6 +87,35 @@ class WhisperSoundCodeTest {
             assertEquals(full,fast)
         }
     }
+    @Test fun rollingFrameRmsIsBitExactAgainstFullFrameScan() {
+        val rng = Random(20261225)
+        for (n in listOf(512, 513, 671, 672, 673, 16000, 32000, 288000)) {
+            val samples = listOf(
+                ShortArray(n), ShortArray(n) { Short.MIN_VALUE },
+                ShortArray(n) { if (it % 2 == 0) Short.MAX_VALUE else Short.MIN_VALUE },
+                ShortArray(n) { rng.nextInt(-32768, 32768).toShort() },
+                ShortArray(n) { if (it == n - 1) 1.toShort() else 0.toShort() }
+            )
+            for (pcm in samples) {
+                val expected = DoubleArray(1 + (n - 512) / 160) { f ->
+                    var power = 0.0
+                    for (i in 0 until 512) {
+                        val x = pcm[f * 160 + i].toDouble()
+                        power += x*x
+                    }
+                    sqrt(power/512)
+                }
+                val original = pcm.copyOf()
+                val actual = DoubleArray(expected.size)
+                var checks = 0
+                val max = checkNotNull(WhisperSoundCode.fillFrameRms(pcm, actual) { checks++; true })
+                assertEquals(expected.size, checks)
+                assertEquals(expected.maxOrNull()!!.toRawBits(), max.toRawBits())
+                for (i in expected.indices) assertEquals(expected[i].toRawBits(), actual[i].toRawBits())
+                assertArrayEquals(original, pcm)
+            }
+        }
+    }
     @Test fun boundedAndCancelable() {
         val a=vowelLike(288000); val start=System.nanoTime(); val max=invariant(a)
         assertEquals(1797,max.frames); assertEquals(48,max.interior.size)

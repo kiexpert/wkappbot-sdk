@@ -38,6 +38,12 @@ internal object DictationLiveRows {
         val stages: List<RunningStage> = emptyList()) {
         fun displayRows(): List<Row> = project(rows)
         fun displayProgress(): DictationLiveProgress? = progress.takeIf { displayRows().isEmpty() }
+        /** Render the fallback through the very same keyed row as a current preview,
+         * not a second composable slot. Never join global queue progress to text. */
+        fun renderRows(): List<Row> = displayRows().ifEmpty {
+            if (showProgressSlot()) listOf(Row(null, LocalCaptionPreview.View("", ""),
+                progress, SourceState.ACTIVE)) else emptyList()
+        }
         /** A neutral slot is present only for a real active, authorized capture.
          * Genuine text rows keep their priority and do not gain a phantom speaker. */
         fun showProgressSlot(): Boolean = displayRows().isEmpty() && (captureActive || progress != null)
@@ -80,6 +86,12 @@ internal object DictationChatPresentation {
     }
     fun confirmed(text: String) = Line(text, "", State.FINAL)
     fun live(row: DictationLiveRows.Row) = Line(row.view.stable, row.view.tentative, State.PARTIAL)
+    /** Only producer-attached current-row evidence may accompany a text hypothesis.
+     * The global capture/worker preview may belong to a different queued utterance. */
+    fun attachedAcoustic(row: DictationLiveRows.Row): String? =
+        row.progress?.takeIf { row.hasText && row.sourceState == DictationLiveRows.SourceState.ACTIVE &&
+            it.stage != DictationLiveProgress.Stage.UNCLASSIFIED }
+            ?.let { encodeAcoustic(it.shorthand) }
     fun pending(progress: DictationLiveProgress?): Line {
         if (progress == null) return Line("", "(대기 중)…", State.WAITING)
         val code = encodeAcoustic(progress.shorthand)

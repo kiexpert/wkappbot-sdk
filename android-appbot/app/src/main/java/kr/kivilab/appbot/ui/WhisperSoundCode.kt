@@ -29,14 +29,7 @@ internal object WhisperSoundCode {
         if (count !in N..minOf(MAX, pcm.size) || !allowed()) return null
         val frames = 1 + (count - N) / HOP
         val rms = DoubleArray(frames)
-        var maxRms = 0.0
-        for (f in 0 until frames) {
-            if (!allowed()) return null
-            var power = 0.0
-            for (i in 0 until N) { val x = pcm[f * HOP + i].toDouble(); power += x*x }
-            rms[f] = sqrt(power/N)
-            maxRms = max(maxRms, rms[f])
-        }
+        val maxRms = fillFrameRms(pcm, rms, allowed) ?: return null
         if (maxRms == 0.0) {
             // The final FFT hop may leave a short tail unexamined. SILENT is
             // exact digital silence only, not a low-energy or partial-window guess.
@@ -75,14 +68,7 @@ internal object WhisperSoundCode {
         if (count !in N..minOf(MAX, pcm.size) || !allowed()) return null
         val frames = 1 + (count - N) / HOP
         val rms = DoubleArray(frames)
-        var maxRms = 0.0
-        for (f in 0 until frames) {
-            if (!allowed()) return null
-            var power = 0.0
-            for (i in 0 until N) { val x = pcm[f * HOP + i].toDouble(); power += x*x }
-            rms[f] = sqrt(power/N)
-            maxRms = max(maxRms, rms[f])
-        }
+        val maxRms = fillFrameRms(pcm, rms, allowed) ?: return null
         if (maxRms == 0.0) {
             for (i in 0 until count) if (pcm[i] != 0.toShort()) return null
             return if (allowed()) Descriptor(Hint.SILENT,0.0,0.0, emptyList(),frames,0) else null
@@ -126,6 +112,29 @@ internal object WhisperSoundCode {
         // Empty pools carry zeros, not a classifier result. Outer bands never enter interior.
         return if (allowed()) Descriptor(hint,(lowSum/active).coerceIn(0.0,1.0),(highSum/active).coerceIn(0.0,1.0),pooled.toList(),frames,active) else null
     }
+    // Callers validate the borrowed span and allocate exactly one slot per complete frame.
+    // For 16-bit PCM, all 512 squares sum to at most 2^39, exactly representable
+    // as Double. Removing the outgoing hop then adding the incoming hop therefore
+    // gives the same exact sum as recomputing each frame, including full-scale PCM.
+    // Keep one cancellation check before each frame, as in the original scan.
+    internal fun fillFrameRms(pcm: ShortArray, rms: DoubleArray, allowed: () -> Boolean): Double? {
+        var power = 0.0
+        var maxRms = 0.0
+        for (f in rms.indices) {
+            if (!allowed()) return null
+            if (f == 0) {
+                for (i in 0 until N) { val x = pcm[i].toDouble(); power += x*x }
+            } else {
+                val prev = (f - 1) * HOP
+                for (i in 0 until HOP) { val x = pcm[prev + i].toDouble(); power -= x*x }
+                for (i in 0 until HOP) { val x = pcm[prev + N + i].toDouble(); power += x*x }
+            }
+            rms[f] = sqrt(power/N)
+            maxRms = max(maxRms, rms[f])
+        }
+        return maxRms
+    }
+
     private fun classify(active: Int, frames: Int, lowT: Int, highT: Int, flatN: Int): Hint = when {
         lowT.toDouble()/active >= .9 -> Hint.LOW_TONE
         highT.toDouble()/active >= .9 -> Hint.HIGH_TONE
@@ -133,13 +142,25 @@ internal object WhisperSoundCode {
         active.toDouble()/frames < .25 && flatN.toDouble()/active >= .6 -> Hint.TRANSIENT
         else -> Hint.NONE
     }
-    private fun fft(re: DoubleArray, im: DoubleArray) {
+    // The permutation is independent of PCM, so compute the same swap pairs once.
+    // FFT callers still clear im before each transform; only re is permuted.
+    private val fftSwaps = run {
+        val swaps = IntArray(N)
+        var used = 0
         var j = 0
         for (i in 1 until N) {
             var bit = N shr 1
             while ((j and bit) != 0) { j = j xor bit; bit = bit shr 1 }
             j = j xor bit
-            if (i < j) { val t = re[i]; re[i] = re[j]; re[j] = t }
+            if (i < j) { swaps[used++] = i; swaps[used++] = j }
+        }
+        swaps.copyOf(used)
+    }
+    private fun fft(re: DoubleArray, im: DoubleArray) {
+        var q = 0
+        while (q < fftSwaps.size) {
+            val i = fftSwaps[q++]; val j = fftSwaps[q++]
+            val t = re[i]; re[i] = re[j]; re[j] = t
         }
         var width = 2
         while (width <= N) {
