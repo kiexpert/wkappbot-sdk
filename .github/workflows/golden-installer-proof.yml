@@ -38,7 +38,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e9becfb2f08be8e4ad9e109db1d79b75e146038a >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 64ddc684caa07080cd3daa7a74769111bef6b9bb >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Run proof
@@ -517,7 +517,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e9becfb2f08be8e4ad9e109db1d79b75e146038a >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 64ddc684caa07080cd3daa7a74769111bef6b9bb >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Turn on process creation audit
@@ -701,7 +701,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e9becfb2f08be8e4ad9e109db1d79b75e146038a >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 64ddc684caa07080cd3daa7a74769111bef6b9bb >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Write driver
@@ -716,7 +716,8 @@ jobs:
           const bash = process.platform === 'win32' ? 'C:\\Program Files\\Git\\bin\\bash.exe' : 'bash';
           const J = 'tools/wkjs/', C = 'wkappbot-code/selftest-';
           const list = [J + 'root/asking.selftest.js', J + 'root/family.selftest.js', J + 'root/wkroot-paths.selftest.js', J + 'root/wkroot-lease-read.selftest.js', J + 'install/selftest-agy.js', J + 'family/agy/agy-hook.selftest.js', J + 'guards/stop/stop-frame.selftest.js', J + 'selftest.js',
-            'tools/wk-hippo-history-push-selftest.sh', 'tools/wk-hist-mask-selftest.sh', 'tools/wk-allows-apply-selftest.sh', 'tools/wkharness-lite-onload-selftest.sh', J + 'tools/wktasklist.selftest.js', 'bin/wkclaude.selftest.js', 'tools/agent/agent.selftest.js', 'tools/wk-harness-closure-selftest.sh', J.replace('wkjs/', 'wkgc/') + 'sandbox-mark.selftest.js', J + 'guards/stop/pr-changes.selftest.js', J + 'guards/stop/quiet-turn.selftest.js', J + 'hippo/archive-road.selftest.js',
+            'tools/wk-hippo-history-push-selftest.sh', 'tools/wk-hist-mask-selftest.sh', 'tools/wk-allows-apply-selftest.sh', 'tools/wkharness-lite-onload-selftest.sh', J + 'tools/wktasklist.selftest.js', J + 'qa/harsh/write-freeze.harsh.js', J + 'qa/harsh/interpreter-write-freeze.harsh.js', J + 'guards/pre/interpreter-write-freeze.selftest.js',
+            J + 'family/codex/codex-hook.selftest.js', J + 'family/codex/codex-input-keepalive.selftest.js', J + 'guards/pre/heart-v2/codex-argv.selftest.js', J + 'guards/pre/intent-lock/relay-codex.selftest.js', J + 'guards/stop/codex-stop-release.selftest.js', C + 'codex-agents.mjs', C + 'codex-toml.mjs', C + 'codex-trust.mjs', 'tools/wkharness-lite-parity-selftest.sh', 'bin/wkclaude.selftest.js', 'tools/agent/agent.selftest.js', 'tools/wk-harness-closure-selftest.sh', J.replace('wkjs/', 'wkgc/') + 'sandbox-mark.selftest.js', J + 'guards/stop/pr-changes.selftest.js', J + 'guards/stop/quiet-turn.selftest.js', J + 'hippo/archive-road.selftest.js',
             J + 'delegation/wkwrap.selftest.js', J + 'hub.init-trigger.selftest.js', J + 'lite-hub.selftest.js', 'tools/wk-hub-crash-arms-selftest.sh',
             J + 'install/selftest.js', J + 'install/selftest-uninstall-own.js', C + 'install.mjs', C + 'installcmd.mjs', C + 'install-io.mjs', C + 'install-progress.mjs', C + 'install-timeout.mjs', C + 'wksh-install.mjs',
             C + 'uninstall-guard.mjs', C + 'uninstall-backup.mjs', C + 'uninstall-bare-links.mjs', C + 'uninstall-sweep.mjs', C + 'eye-finish.mjs',
@@ -732,6 +733,13 @@ jobs:
             console.log(`GI st ${leg} probe gh_binary=${yn(spawnSync('gh', ['--version']).status === 0)} gh_token_env=${yn(!!process.env.GH_TOKEN)} github_token_env=${yn(!!process.env.GITHUB_TOKEN)} gh_auth_ok=${yn(spawnSync('gh', ['auth', 'status'], { stdio: 'ignore' }).status === 0)}`);
             console.log(`GI st ${leg} probe TZ_env=${process.env.TZ === undefined ? 'unset' : process.env.TZ.replace(/[^A-Za-z0-9_\/+-]/g, '')} zone=${Intl.DateTimeFormat().resolvedOptions().timeZone} utc_offset_min=${-new Date().getTimezoneOffset()}`);
           }
+          {
+            const r = spawnSync(process.execPath, [J + 'parity.js', '--guard', 'write-freeze', '--guard', 'interpreter-write-freeze'], { cwd: src, encoding: 'utf8', timeout: 300000, maxBuffer: 1 << 26 });
+            const l = String(r.stdout || '').split(/\r?\n/);
+            console.log(`GI st ${leg} corpus-parity rc=${r.status}`);
+            l.filter((x) => /^(RESULT|NOCORPUS) /.test(x)).forEach((x) => console.log(`GI st ${leg} corpus-parity ${x.replace(/[^A-Za-z0-9_\/ -]/g, '')}`));
+            l.filter((x) => /^MISMATCH /.test(x)).slice(0, 40).forEach((x) => console.log(`GI st ${leg} corpus-parity ` + (/^MISMATCH [A-Za-z0-9_-]+ [A-Za-z0-9_.-]+ ps1=[a-z]+ js=[a-z]+/.exec(x) || ['MISMATCH unparsed'])[0]));
+          }
           for (const f of list) {
             const tag = f.split('/').pop().replace(/\.(js|mjs|sh)$/, '') + (f.includes('wkjs/install/selftest.js') ? '-wkjs-install' : '') + (f === 'tools/wkjs/selftest.js' ? '-wkjs-root' : '');
             if (!fs.existsSync(path.join(src, f))) { console.log(`GI st ${leg} ${tag} absent`); continue; }
@@ -740,7 +748,7 @@ jobs:
             const r = spawnSync(sh ? bash : process.execPath, [f], { cwd: src, encoding: 'utf8', timeout: 300000, maxBuffer: 1 << 26, input: '' });
             const lines = (String(r.stdout || '') + '\n' + String(r.stderr || '')).split(/\r?\n/).map((l) => l.replace(/^\s+(?=(PASS|FAIL|SKIP))/, '').replace(/^CASE (\S+) (PASS|FAIL).*$/, '$2 $1'));
             const pass = lines.filter((l) => /^(PASS:? |ok  )/.test(l)), fail = lines.filter((l) => /^(FAIL:? |not ok )/.test(l)), skip = lines.filter((l) => /^SKIP\b/.test(l));
-            const res = lines.map((l) => /^RESULT:? (\d+)\/(\d+)/.exec(l)).filter(Boolean).pop();
+            const res = lines.map((l) => /^RESULT:? (?:[A-Za-z][A-Za-z_-]* )?(\d+)\/(\d+)/.exec(l)).filter(Boolean).pop();
             console.log(`GI st ${leg} ${tag} rc=${r.status === null ? 'timeout_or_signal' : r.status} result=${res ? res[1] + '/' + res[2] : 'none'} pass=${pass.length} fail=${fail.length} skip=${skip.length} secs=${Math.round((Date.now() - t0) / 1000)}`);
             if (tag === 'wk-harness-closure-selftest') {
               lines.filter((l) => l.trim()).slice(0, 2).forEach((l, i) => console.log(`GI st ${leg} closure line${i + 1}=` + l.replace(/(?:[A-Za-z]:)?[\\/][^\s:'"]+/g, '<path>').replace(/^<path>(?=:)/, '<script>').slice(0, 160)));
@@ -785,7 +793,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e9becfb2f08be8e4ad9e109db1d79b75e146038a >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 64ddc684caa07080cd3daa7a74769111bef6b9bb >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Write driver
