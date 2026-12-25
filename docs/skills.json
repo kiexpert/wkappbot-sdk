@@ -11233,6 +11233,31 @@
     "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Repo%20management%20skill%20series%20(cluster%20anchor)%3A%20hygiene%20as%20enforced%20knowledge&label=daily"
   },
   {
+    "id": "research-paper-submission-track",
+    "title": "Research Paper Submission Track: Evidence, Publication and Resume",
+    "desc": "Track the paper-submission lifecycle (논문제출, 논문 공개, DOI 등록, 심사) with a separate author-private checkpoint and reproducible publication/review evidence. Resume from the next authorized unresolved gate.",
+    "tags": [
+      "research",
+      "paper",
+      "submission",
+      "publication",
+      "doi",
+      "preprint",
+      "checkpoint",
+      "resume",
+      "논문제출",
+      "논문",
+      "연구",
+      "재개"
+    ],
+    "repo": "kiexpert/wkappbot-sdk",
+    "command": "wkappbot skill run research-paper-submission-track",
+    "status": "public",
+    "sourcePath": "skills/wkappbot-workflow/research-paper-submission-track.skill.json",
+    "source": "https://github.com/kiexpert/wkappbot-sdk/blob/main/skills/wkappbot-workflow/research-paper-submission-track.skill.json",
+    "board": "board/?repo=kiexpert%2Fwkappbot-sdk&title=Research%20Paper%20Submission%20Track%3A%20Evidence%2C%20Publication%20and%20Resume&label=daily"
+  },
+  {
     "id": "resolve-stale-bug-auto-merge-noise",
     "title": "Resolve stale BUG-AUTO merge noise",
     "desc": "Complete proven recipe to RESOLVE stale BUG-AUTO ASK CDP FOCUS-STEAL timeout noise suggests (especially MERGEx2 survivors) that refuse to resolve. Documents all 5 resolve guards and exactly how to pass each. Until the suggest --dismiss-stale feature lands this is the only path to clear merged noise. Proven end-to-end during gg triage 2026-05-26.",
