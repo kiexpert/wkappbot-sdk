@@ -1,4 +1,4 @@
-# Recorded flows, replayed without a model. Sourced by android-appbot-mcp-check.sh: needs its $PKG, $NS, $URL, $TOKEN2 and mcp_tool.
+# Recorded flows, replayed without a model. Sourced by android-appbot-mcp-check.sh: needs its $PKG, $NS, $URL and mcp_tool.
 # Run on its own (no emulator, no helpers) there is nothing to check.
 if ! type mcp_tool >/dev/null 2>&1; then echo "SKIP: rows run from android-appbot-mcp-check.sh on the emulator"; return 0 2>/dev/null || exit 0; fi
 echo "--- recorded flows: save, replay, stop where the screen no longer fits ---"
@@ -64,7 +64,10 @@ silent "it deleted without a yes" "$(shows 'deleted' || true)" '"found":true'
 says "with the yes it runs" "$(flow run wipe --confirm all || true)" '"ok":true'
 says "and it did it" "$(shows 'deleted' || true)" '"found":true'
 
-OTHER="$(curl -s -X POST -H "Authorization: Bearer $TOKEN2" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"wkappbot_cli","arguments":{"args":["flow","run","pick"]}}}' "$URL" || true)"
+# the second client of the earlier rows was revoked by them: a new one
+STRANGER="$(adb shell am broadcast -n "$PKG/$NS.DebugTokenReceiver" --es add flow-other | tr -d '\r' | sed -n 's/.*data="\([0-9a-f]*\)".*/\1/p')"
+curl -s -X POST -H "Authorization: Bearer $STRANGER" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"flow-other","version":"1"}}}' "$URL" >/dev/null
+OTHER="$(curl -s -w ' HTTP %{http_code}' -X POST -H "Authorization: Bearer $STRANGER" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"wkappbot_cli","arguments":{"args":["flow","run","pick"]}}}' "$URL" || true)"
 says "another client may not run this client's flow without consent" "$OTHER" 'consent'
 
 adb shell locksettings set-pin 1234 >/dev/null
@@ -110,8 +113,9 @@ says "an OK right after typing asks too" "$(flow save okay --last 2 >/dev/null; 
 # -- the owner takes the phone while a run waits
 screen --ei delay 8000
 ( sleep 3; adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1 ) &
+OWNER_TAKES_IT=$!
 says "a run stops when another app comes to the front" "$(flow run login password=x || true)" '"ok":false,.*came to the front'
-wait
+wait "$OWNER_TAKES_IT" # only this one: the check script has other jobs running
 adb shell am force-stop com.android.settings >/dev/null 2>&1 || true
 
 says "the flows are listed" "$(flow list || true)" 'login'

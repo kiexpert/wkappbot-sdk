@@ -1025,7 +1025,7 @@ class McpServer : Service() {
                 return callTool(method, params, ownerGitOAuth, callerKey, controlReturn)
             }
             if (argv.getOrNull(0).equals("a11y", ignoreCase = true) &&
-                argv.getOrNull(1).equals("type", ignoreCase = true)) {
+                argv.getOrNull(1).equals("type", ignoreCase = true) && !FlowSteps.cliTargeted(argv)) {
                 return cliTypeResult(argv)
             }
             if (argv.take(2) == listOf("cdp", "open")) {
