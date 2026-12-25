@@ -74,3 +74,28 @@ for g,n,p in ((0,0,1),(6,0,1),(0,5,1)):
 assert [tally('whisper',g,0,1)[-1] for g in (1,2,3)]==[10,60,60]
 assert tally('whisper',0,0,1.1)==(142,7,0,2,9)
 print('Paired decoder diagnostics PASS; insertion reduction, nonmonotonic gain and unchanged five-token control')
+v=json.loads((root/'repeat-validation-report.json').read_text())
+f=json.loads((root/'repeat-validation-fixtures.json').read_text())
+assert len(f)==19 and len(v['rows'])==38
+assert len({(r['ordinal'],r['repetition_penalty']) for r in v['rows']})==38
+assert v['model_sha256']==i['model_sha256']
+for r in v['rows']:
+ assert r['word_edits']==r['substitutions']+r['deletions']+r['insertions']
+ assert r['recognized_words']==r['reference_words']-r['deletions']+r['insertions']
+ assert 0<=r['reference_repeat_5grams_matched']<=min(r['reference_repeat_5grams'],r['hypothesis_repeat_5grams'])
+ assert r['set']==f[r['ordinal']-1]['set']
+def rep_tally(s,p):
+ a=[r for r in v['rows'] if (r['set'],r['repetition_penalty'])==(s,p)]
+ return tuple(sum(r[k] for r in a) for k in ('reference_words','substitutions','deletions','insertions','word_edits'))
+assert rep_tally('en-dictation-whisper',1)==(931,162,34,67,263)
+assert rep_tally('en-dictation-whisper',1.1)==(931,164,20,55,239)
+assert rep_tally('en-dictation',1)==(141,3,1,1,5)
+assert rep_tally('en-dictation',1.1)==(141,1,1,1,3)
+assert rep_tally('nonspeech',1)==(0,0,0,103,103)
+assert rep_tally('nonspeech',1.1)==(0,0,0,62,62)
+assert all(r['reference_repeat_5grams']==r['reference_repeat_5grams_matched']==2 for r in v['rows'] if r['ordinal']==9)
+by_key={(r['ordinal'],r['repetition_penalty']):r['word_edits'] for r in v['rows']}
+assert by_key[10,1]==0 and by_key[10,1.1]==1
+assert by_key[16,1]==52 and by_key[16,1.1]==54
+assert [sum(r['word_edits']>0 for r in v['rows'] if r['set']=='nonspeech' and r['repetition_penalty']==p) for p in (1,1.1)]==[8,9]
+print('Independent-corpus repetition validation PASS; legitimate repeat counter and nonspeech regressions retained')
