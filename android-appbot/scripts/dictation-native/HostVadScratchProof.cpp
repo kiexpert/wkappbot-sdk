@@ -2,6 +2,7 @@
 #include "../../app/src/main/cpp/dictation/fixed_scrubbed.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cassert>
 #include <chrono>
 #include <cstdint>
@@ -13,18 +14,34 @@
 #include <vector>
 
 // Measure allocations separately from timing. Single-threaded fixture only.
-static bool trackAlloc=false;
-static size_t allocations=0;
+static std::atomic<bool> trackAlloc{false};
+static std::atomic<size_t> allocations{0};
+static std::atomic<size_t> allocatorRequests{0};
 [[gnu::noinline]] void* operator new(size_t n) {
-    if(trackAlloc) ++allocations;
+    if(trackAlloc.load(std::memory_order_relaxed)) allocations.fetch_add(1,std::memory_order_relaxed);
     if(void* p=std::malloc(n ? n : 1)) return p;
     throw std::bad_alloc();
 }
 [[gnu::noinline]] void operator delete(void* p) noexcept { std::free(p); }
 [[gnu::noinline]] void operator delete(void* p,size_t) noexcept { std::free(p); }
 constexpr int N=512;
-template<typename T> struct OldScrubbed : std::vector<T> {
-    explicit OldScrubbed(size_t len) : std::vector<T>(len) {}
+// The old vector necessarily asks its allocator for two arrays; a compiler
+// may legally elide a replaceable global allocation. Count allocator requests
+// independently rather than make global-new interception of the old path a gate.
+template<typename T> struct CountedAllocator {
+    using value_type=T;
+    CountedAllocator()=default;
+    template<typename U> CountedAllocator(const CountedAllocator<U>&) noexcept {}
+    [[gnu::noinline]] T* allocate(size_t n) {
+        allocatorRequests.fetch_add(1,std::memory_order_relaxed);
+        return std::allocator<T>{}.allocate(n);
+    }
+    void deallocate(T* p,size_t n) noexcept { std::allocator<T>{}.deallocate(p,n); }
+    template<typename U> bool operator==(const CountedAllocator<U>&) const noexcept {return true;}
+    template<typename U> bool operator!=(const CountedAllocator<U>&) const noexcept {return false;}
+};
+template<typename T,typename A=std::allocator<T>> struct OldScrubbed : std::vector<T,A> {
+    explicit OldScrubbed(size_t len) : std::vector<T,A>(len) {}
     ~OldScrubbed(){ volatile T* p=this->data(); for(size_t i=0;i<this->size();++i)p[i]=0; }
 };
 using Samples=std::array<int16_t,N>;
@@ -82,10 +99,36 @@ int main(){
     };
     checkWipe(1.0f);
     checkWipe(int16_t{-12345});
-    trackAlloc=true; allocations=0; old(fixtures[3]); const auto oldAlloc=allocations;
-    allocations=0; fixed(fixtures[3]); const auto fixedAlloc=allocations; trackAlloc=false;
-    assert(oldAlloc==2 && fixedAlloc==0);
-    std::printf("Measured allocations per call: old %zu; fixed %zu; destructor byte wipe PASS\n",oldAlloc,fixedAlloc);
+    // The direct allocation through a volatile function pointer is a positive
+    // interceptor control, not an optimizable new-expression. Keep strict zero
+    // observed allocations for the fixed production type, regardless of how
+    // the compiler optimized the old baseline.
+    trackAlloc.store(true,std::memory_order_relaxed);
+    void* (*volatile directNew)(size_t)=::operator new;
+    auto checkInterceptor=[&] {
+        allocations.store(0,std::memory_order_relaxed);
+        void* control=directNew(16);
+        ::operator delete(control);
+        assert(allocations.load(std::memory_order_relaxed)==1);
+    };
+    checkInterceptor();
+    allocatorRequests.store(0,std::memory_order_relaxed);
+    {
+        OldScrubbed<int16_t,CountedAllocator<int16_t>> original(N);
+        OldScrubbed<float,CountedAllocator<float>> input(N);
+        convert(original,input,fixtures[3],nullptr);
+    }
+    const auto oldRequests=allocatorRequests.load(std::memory_order_relaxed);
+    assert(oldRequests==2);
+    allocations.store(0,std::memory_order_relaxed);
+    old(fixtures[3]); const auto oldAlloc=allocations.load(std::memory_order_relaxed);
+    allocations.store(0,std::memory_order_relaxed);
+    fixed(fixtures[3]); const auto fixedAlloc=allocations.load(std::memory_order_relaxed);
+    assert(fixedAlloc==0);
+    checkInterceptor();
+    trackAlloc.store(false,std::memory_order_relaxed);
+    std::printf("Allocator requests old %zu; observed global allocations old %zu fixed %zu; positive control and both wipes PASS\n",
+                oldRequests,oldAlloc,fixedAlloc);
     for(int i=0;i<4;++i){batch(old,fixtures);batch(fixed,fixtures);}
     std::vector<double> a,b;
     for(int i=0;i<31;++i){
