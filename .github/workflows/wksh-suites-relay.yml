@@ -35,10 +35,19 @@ jobs:
       - name: A bash 5 to compare with (macOS)
         if: runner.os == 'macOS'
         run: |
+          echo "-- timeout on this runner before the install: $(command -v timeout >/dev/null && echo yes || echo no)"
           brew install bash > /dev/null 2>&1
           dir="$(brew --prefix bash)/bin"
           echo "$dir" >> "$GITHUB_PATH"
           echo "WKSH_REF_BASH=$dir/bash" >> "$GITHUB_ENV"
+      - name: timeout for the suites (macOS has none)
+        if: runner.os == 'macOS'
+        run: |
+          brew install coreutils > /dev/null 2>&1
+          brew unlink coreutils > /dev/null 2>&1
+          dir="$RUNNER_TEMP/only-timeout"; mkdir -p "$dir"
+          ln -s "$(brew --prefix coreutils)/bin/gtimeout" "$dir/timeout"
+          echo "$dir" >> "$GITHUB_PATH"
       - name: The bash the suites compare with
         shell: bash
         run: |
