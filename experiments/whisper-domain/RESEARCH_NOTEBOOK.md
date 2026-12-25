@@ -31,6 +31,7 @@
 | R2/R5 optional 2nd prefix | [Second prefix test](native-host-speech/second-prefix-sector/README.md) | 19 conditions; pure fresh coverage3/4→4/4, prior English abstention unchanged, overlapping bilingual input confidently mischaracterized as one language. Not deployed. |
 | R3 source-count / independent VAD | [Source count](../anonymous-speaker-study/source-count-review/README.md), [per-output speech activity](../anonymous-speaker-study/source-vad-review/README.md) | No dev-valid count rule; same-panel VAD diagnostic retained6/6 two-source links, false3/9→1/9. No production track provider. |
 | R3 distinct-corpus fixed activity gate | [FLEURS/PD clatter independent-corpus test](../anonymous-speaker-study/source-vad-independent/README.md) | Actual two-source link10/12 retained; false1/12→0/12, no person-level independence or source-count proof. |
+| R3 real anonymous activity provider | [Primary-source provider survey](diarization-provider-review/README.md) | NVIDIA native 8-slot candidate, smaller segmentation comparator; no handset/Korean whisper execution or source separation claim. |
 | R4 confidence | [Word score calibration](word-confidence/README.md), [Cross-engine consensus](cross-engine-consensus/README.md) | High score or two-engine agreement does not guarantee correctness. |
 | R4 adaptive review | [Correction alternatives](review-correction-alternatives/README.md) | Explicitly reviewed revisions only, 24 synthetic assertions; no automatic learned pronunciation or new storage. |
 
