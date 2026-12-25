@@ -23,6 +23,8 @@ internal class McpDispatcher(
     private val tasks: BackgroundTasks = BackgroundTasks(),
     private val detachAfterMs: Long = BackgroundTasks.DETACH_AFTER_MS,
 ) {
+    internal val flows = FlowDispatch(backend)
+
     /** JSON-RPC dispatch. Returns null for notifications (no id). `token` identifies the caller for the registry -- never logged or echoed back. */
     fun dispatch(raw: String, token: String, ownerGitOAuth: Boolean = false,
                  publicBase: String? = null, callerUid: Int? = null, callerPackage: String? = null,
@@ -38,7 +40,8 @@ internal class McpDispatcher(
         }
         val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
-        val rec = parsed?.let { recorder.begin(it, token, callerUid, callerPackage, journalHeader) }
+        val logged = parsed?.let { flows.forLog(it) }
+        val rec = logged?.let { recorder.begin(it.request, token, callerUid, callerPackage, journalHeader) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
         val tool = if (parsed?.optString("method") == "tools/call") AiNotificationCore.canonicalToolName(parsed.optJSONObject("params")?.optString("name").orEmpty()) else ""
@@ -61,7 +64,7 @@ internal class McpDispatcher(
                 result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
             } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == Isolation.DIAGNOSTIC)
         } finally { if (playAction) backend.playEnd() }
-        rec?.reply(reply)
+        rec?.reply(logged?.reply(reply) ?: reply)
         return reply
     }
 
@@ -177,7 +180,7 @@ internal class McpDispatcher(
         if (name == "wkappbot_cli" && args.optBoolean("background", false) &&
             McpArgs.argvOf(rawArgs).firstOrNull().equals("dictation", ignoreCase = true))
             return result(id, textResult("dictation status commands require a foreground call", true))
-        if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE) {
+        if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE && !flows.isFlowCall(name, args)) {
             val plain = JSONObject(args.toString()).also { it.remove("background") }
             val task = tasks.start(if (name == "code_wait") taskOwners.first() else ownerKey, name, {
                 if (name == "code_wait") codeWait(plain, token, publicBase, verifiedSession)
@@ -186,6 +189,27 @@ internal class McpDispatcher(
             }) { t -> announce(t, args.optString("service"), token, publicBase, verifiedSession) }
             return result(id, textResult(JSONObject().put("ok", true).put("task_id", task.id).put("status", "running").toString(), false))
         }
+        if (flows.isFlowCall(name, args)) {
+            if (backend.playIsAction(name)) return result(id, textResult("flows are not available in the Google Play build", true))
+            val answer = flows.command(args, ownerKey, "$ownerKey:${sessionKey.orEmpty()}", object : FlowRunner.Host {
+                // each step is the caller's own call, so it meets the same locks, harness, log and ownership checks
+                override fun run(words: List<String>): Pair<String, Boolean> {
+                    val step = JSONObject().put("jsonrpc", "2.0").put("id", "flow-step").put("method", "tools/call")
+                        .put("params", JSONObject().put("name", "wkappbot_cli").put("arguments", JSONObject().put("args", JSONArray(words))))
+                    val answered = dispatch(step.toString(), token, ownerGitOAuth, publicBase, null, null, verifiedSession, localHeader != null)
+                    val done = answered?.optJSONObject("result") ?: return "no answer" to true
+                    return done.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty() to done.optBoolean("isError")
+                }
+                override fun started() = backend.refresh()
+                override fun locked() = backend.flowLocked()
+                override fun awaitTarget(words: List<String>, timeoutMs: Long) = backend.flowAwait(words, timeoutMs)
+                override fun front() = backend.flowFront()
+                override fun label(words: List<String>) = backend.flowLabel(words)
+            })
+            backend.refresh()
+            return result(id, textResult(answer.toString(), !answer.optBoolean("ok")))
+        }
+        val aim = flows.aim(name, args)
         if (name == "wkappbot_cli" && AgentDispatch.matches(notificationArgv))
             return result(id, agentDispatch(notificationArgv, token, publicBase, verifiedSession).also { backend.refresh() })
         // The local mailbox shares the short ai_* names; a caller without a local session gets the pairing tools.
@@ -210,6 +234,7 @@ internal class McpDispatcher(
                     .put("note", "still running: read it with task_status {task_id}, stop it with task_cancel").toString(), false)
             }
             else backend.callTool(name, args, ownerGitOAuth, ownerKey, controlReturn)
+        flows.note("$ownerKey:${sessionKey.orEmpty()}", name, args, aim, r)
         // A projected argument or a budget-truncated response is not a complete
         // locally served skill read. Credit only what was actually returned.
         val servedCli = if (name == "wkappbot_cli" && verifiedSession != null && !r.optBoolean("isError", false))

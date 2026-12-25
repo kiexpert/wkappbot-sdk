@@ -31,4 +31,13 @@ internal interface McpBackend {
     fun playIsAction(tool: String): Boolean = false
     fun playBegin(): Boolean = true
     fun playEnd() {}
+    /** Recorded flows: where their files live, what a call aims at (before it runs), and what a replay step meets. */
+    fun flowDir(): File? = filesDir()?.let { File(it, "flows") }
+    /** What a call aims at, {package, name, label, password}; null when it cannot be asked, which counts as secret. */
+    fun flowDescribe(tool: String, args: JSONObject, argv: List<String>): JSONObject? = JSONObject().put("password", false)
+    fun flowFront(): String? = null
+    fun flowLabel(words: List<String>): String? = null
+    fun flowSeal(data: String): String? = null
+    fun flowLocked(): Boolean = false
+    fun flowAwait(words: List<String>, timeoutMs: Long): String? = null
 }

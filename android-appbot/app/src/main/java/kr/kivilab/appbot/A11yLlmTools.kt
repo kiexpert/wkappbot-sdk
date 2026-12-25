@@ -30,8 +30,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * a11y_click / a11y_type / a11y_scroll are answered here only when the call carries one of the new arguments
  * (package, windowId, ref, nth, exact, compact); otherwise [call] returns null and the core answers as before.
  *
- * Safety is the existing MCP bearer token plus: no password field is ever read or typed into, taps and swipes stay
- * inside the display, and every refusal says why.
+ * Safety is the existing MCP bearer token plus: no password field's text is ever read, taps and swipes stay inside the
+ * display, and every refusal says why. a11y_type does type into a password field it is aimed at; what it typed there is
+ * never written to a flow or a log.
  *
  * A node ref is its child-index path from the window root ("0" is the root, "0.3.1" its 4th child's 2nd child). It names
  * a position in the tree the client just read, so it can go stale: an action on a ref whose node no longer exists
@@ -306,6 +307,77 @@ object A11yLlmTools {
     }
 
     // ---- matching --------------------------------------------------------------------------------------------------
+
+    /** A password field, also while its text is shown, and a field whose id or hint names a secret. */
+    private fun secretNode(n: AccessibilityNodeInfo): Boolean {
+        val kind = n.inputType and (android.text.InputType.TYPE_MASK_CLASS or android.text.InputType.TYPE_MASK_VARIATION)
+        return n.isPassword || kind in setOf(0x81, 0x91, 0xe1, 0x12) || n.isEditable &&
+            FlowFormat.secretName(n.viewIdResourceName.orEmpty().substringAfter(":id/") + " " + n.hintText?.toString().orEmpty())
+    }
+
+    private fun usable(s: String?) = s?.takeIf { it.isNotBlank() && '\n' !in it && '#' !in it }
+    private fun idOf(n: AccessibilityNodeInfo) = usable(n.viewIdResourceName?.substringAfter(":id/"))
+    private fun descOf(n: AccessibilityNodeInfo) = usable(n.contentDescription?.toString())
+    private fun textOf(n: AccessibilityNodeInfo) = usable(n.text?.toString()?.takeIf { !n.isEditable && !n.isPassword })
+
+    /** What a person would read on it. */
+    private fun labelOf(n: AccessibilityNodeInfo) = descOf(n) ?: textOf(n)
+
+    private fun named(root: AccessibilityNodeInfo, name: String, editable: Boolean): List<AccessibilityNodeInfo> {
+        val out = mutableListOf<AccessibilityNodeInfo>()
+        walk(root, 2500) { _, n ->
+            if (n.isVisibleToUser && (!editable || n.isEditable) && matches(n, name, true)) out.add(n)
+            out.size < 3
+        }
+        return out
+    }
+
+    /**
+     * What a click, type or scroll-to call is about to aim at, read before it runs: {package, name, password}, or
+     * {why} when it could not be found by name again.
+     */
+    internal fun describe(svc: AppBotA11yService, tool: String, a: JSONObject): JSONObject? {
+        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId")) ?: return null
+        val pkg = root.packageName?.toString() ?: return null
+        if (tool == "ime_type") return root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?.let { JSONObject().put("package", pkg).put("password", secretNode(it)) }
+        if (tool == "a11y_scroll_to") return JSONObject().put("package", pkg).put("name", a.optString("text"))
+        val editable = tool == "a11y_type"
+        val ref = argStr(a, "ref")
+        val node = if (ref != null) nodeAt(root, ref) else if (editable) {
+            val q = argStr(a, "target")
+            var found: AccessibilityNodeInfo? = null
+            walk(root, 2500) { _, n ->
+                if (n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, a.optBoolean("exact", false)))) found = n
+                found == null
+            }
+            found
+        } else argStr(a, "query")?.let { q ->
+            findMatches(root, q, a.optBoolean("exact", false), 200).getOrNull((argInt(a, "nth") ?: 0).coerceAtLeast(0))?.second
+        }
+        node ?: return null
+        val out = JSONObject().put("package", pkg).put("password", secretNode(node))
+        // the resource id first: it survives another language and a changed counter. It must name one thing only.
+        val candidates = listOfNotNull(idOf(node), descOf(node), textOf(node))
+        if (candidates.isEmpty()) return out.put("why", "its target has no text, description or id")
+        val name = candidates.firstOrNull { named(root, it, editable).size == 1 }
+            ?: return out.put("why", "several things on that screen are called \"${labelOf(node) ?: candidates[0]}\"")
+        return out.put("name", name).put("label", labelOf(node).orEmpty())
+    }
+
+    /** null when [name] is on [pkg]'s screen, else a short list of what can be pressed or typed into there. */
+    internal fun missing(svc: AppBotA11yService, pkg: String, name: String, editable: Boolean): String? {
+        val root = resolveRoot(svc, pkg, null) ?: return "$pkg is not on the screen"
+        val matching = named(root, name, editable).size
+        if (matching == 1) return null
+        if (matching > 1) return "several things are called \"$name\""
+        val there = mutableListOf<String>()
+        walk(root, 1500) { _, n ->
+            if (n.isVisibleToUser && (n.isClickable || n.isEditable)) (labelOf(n) ?: idOf(n))?.let { there.add(it.take(30)) }
+            there.size < 12
+        }
+        return "on screen: " + there.joinToString(", ").ifEmpty { "nothing with a name" }
+    }
 
     private fun matches(n: AccessibilityNodeInfo, q: String, exact: Boolean): Boolean {
         val text = n.text?.toString().orEmpty()
@@ -633,8 +705,9 @@ object A11yLlmTools {
             val q = argStr(a, "target")
             var found: AccessibilityNodeInfo? = null
             var second = false
+            val exact = a.optBoolean("exact", false)
             walk(root, 2500) { _, n ->
-                if (n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, false))) {
+                if (n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, exact))) {
                     if (found == null) found = n else second = true
                 }
                 !second

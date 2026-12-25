@@ -1,0 +1,27 @@
+{
+ "blanks": [],
+ "steps": [
+  {
+   "words": [
+    "a11y",
+    "click",
+    "*Mail*#*Send*"
+   ],
+   "timeout": 20,
+   "confirm": true,
+   "expect": null,
+   "gone": null
+  },
+  {
+   "words": [
+    "a11y",
+    "click",
+    "*App*#*OK*"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  }
+ ]
+}

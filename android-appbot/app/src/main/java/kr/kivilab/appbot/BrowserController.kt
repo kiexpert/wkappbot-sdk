@@ -407,6 +407,20 @@ object BrowserController {
     private fun find(selector: String) =
         "var e;try{e=document.querySelector(${q(selector)})}catch(x){return 'bad selector'}if(!e)return 'no match';"
 
+    /** True for a password, one-time code or card field, and when the page cannot be asked. */
+    fun secretField(ctx: Context, selector: String, slot: Int = 1): Boolean = runCatching {
+        evalRaw(ctx, "(function(){${find(selector)}var a=(e.getAttribute('autocomplete')||'').toLowerCase();" +
+            "return e.type==='password'||/(current-password|new-password|one-time-code|(^| )cc-)/.test(a)?'secret':'plain'})()",
+            5_000, slot) != "\"plain\""
+    }.getOrDefault(true)
+
+    /** What the element reads; null when the page cannot be asked. */
+    fun labelOf(ctx: Context, selector: String, slot: Int = 1): String? {
+        val said = evalRaw(ctx, "(function(){${find(selector)}return ((e.getAttribute('aria-label')||e.innerText||e.value||e.title||'')+" +
+            "(e.type==='submit'?' submit':'')).slice(0,80)})()", 5_000, slot)
+        return runCatching { org.json.JSONArray("[$said]").getString(0) }.getOrNull()?.takeIf { it != "no match" && it != "bad selector" }
+    }
+
     /** Click via the DOM (works offscreen). */
     fun click(ctx: Context, selector: String, slot: Int = 1, dataOnly: Boolean = false): String = acted(
         evalRaw(ctx, "(function(){${find(selector)}e.click();return 'clicked'})()", 15_000, slot, dataOnly), "clicked")
