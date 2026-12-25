@@ -516,8 +516,7 @@ internal fun DictationLiveSourceRow(
             }
             withStyle(SpanStyle(shadow = neutralShadow)) { append(line.stable) }
             withStyle(SpanStyle(color = color, shadow = tentativeShadow)) {
-                append(line.tentative)
-                attached?.let { append(" =$it") }
+                append(if (attached == null) line.tentative else "${line.tentative} =$attached")
             }
             spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
         }, modifier = Modifier.weight(1f).horizontalScroll(scroll).then(tag),

@@ -39,8 +39,10 @@ internal object DictationStatus {
             .put("count", c.count).put("last_ms", c.lastMs).put("last_audio_ms", c.lastAudioMs)
             .put("max_ms", c.maxMs).put("max_audio_ms", c.maxAudioMs)
             .put("total_wall_ms", c.totalWallMs).put("total_audio_ms", c.totalAudioMs)
+            .put("total_wall_us", c.totalWallUs)
         return JSONObject().put("plain_asr", counter(timing.plainAsr))
             .put("lexical_asr", counter(timing.lexicalAsr)).put("acoustic_hint", counter(timing.acousticHint))
+            .put("vad", counter(timing.vad)).put("archive", counter(timing.archive))
     }
 
     internal fun result(route: Route, available: Boolean, phase: DictationForegroundGate.Phase,

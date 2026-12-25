@@ -31,7 +31,9 @@ internal object DictationLiveRows {
         when (working) {
             DictationWorkerTiming.Stage.PLAIN_ASR, DictationWorkerTiming.Stage.LEXICAL_ASR -> add(RunningStage.RECOGNIZING)
             DictationWorkerTiming.Stage.ACOUSTIC_HINT -> add(RunningStage.ACOUSTIC_REVIEW)
-            null -> Unit
+            // Fast per-frame VAD and archive timing are diagnostic-only; avoid
+            // flickering existing row status labels.
+            DictationWorkerTiming.Stage.VAD, DictationWorkerTiming.Stage.ARCHIVE, null -> Unit
         }
     }
     data class Snapshot(val rows: List<Row>, val progress: DictationLiveProgress?, val captureActive: Boolean = false,
