@@ -64,6 +64,22 @@ jobs:
       - run: python3 ../dictation-background-study/test_latency_pins.py ../dictation-v3-pipeline
       - run: /tmp/wk-token-venv/bin/python ../anonymous-speaker-study/test_continuity.py
       - run: python3 ../whisper-domain/test_duration_prior.py
+      - run: python3 test_inventory.py
+  anonymous-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/tempo-pattern-search
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv /tmp/wk-anonymous-test-venv
+          /tmp/wk-anonymous-test-venv/bin/pip install --disable-pip-version-check numpy==2.3.5 scipy==1.17.0 pyarrow==25.0.1 onnxruntime==1.32.0
+      - run: /tmp/wk-anonymous-test-venv/bin/python ../anonymous-speaker-study/test_evaluate.py
+      - run: /tmp/wk-anonymous-test-venv/bin/python ../anonymous-speaker-study/test_overlap_gate.py
   windows-routing:
     runs-on: windows-latest
     timeout-minutes: 5

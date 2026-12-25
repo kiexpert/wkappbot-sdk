@@ -11,4 +11,4 @@ Both 0/400ms conditions give identical aggregate results. Direct 97/300 assigned
 
 Fixed feature-only toy test demonstrates the intended relaxation, transition confirmation, gap reset and missing-feature abstention, but actual held-out result remains negative. No speaker identity, source location, waveform separation, natural overlap or independent ASR accuracy claim. No raw media or cluster profiles committed.
 
-Run: python continuity_test.py --study PATH_TO_REVIEWED_ANONYMOUS_SOURCE --parquet AUTHORIZED_ZEROTH_PARQUET --output continuity-report.json. Source modules verified by exact local-reviewed SHA and loaded from verified bytes; no arbitrary import path injection. NumPy/SciPy/PyArrow/FFmpeg required. Tests: python test_continuity.py.
+Asset-dependent actual holdout (not part of asset-free CI): python continuity_test.py --study PATH_TO_REVIEWED_ANONYMOUS_SOURCE --parquet AUTHORIZED_ZEROTH_PARQUET --output continuity-report.json. Source modules verified by exact local-reviewed SHA and loaded from verified bytes; no arbitrary import path injection. NumPy/SciPy/PyArrow/FFmpeg required. Tests: python test_continuity.py.
