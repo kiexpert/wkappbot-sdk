@@ -1,0 +1,412 @@
+{
+  "setup_s": 1.04774,
+  "runtime": {
+    "faster-whisper": "1.2.1",
+    "ctranslate2": "4.9.5",
+    "av": "19.1.0",
+    "numpy": "2.5.5"
+  },
+  "model_revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+  "model_sha256": {
+    "config.json": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a",
+    "model.bin": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9",
+    "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+    "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+  },
+  "rows": [
+    {
+      "ordinal": 1,
+      "reference_chars": 40,
+      "conditions": {
+        "1.0": {
+          "samples": 128764,
+          "duration_s": 8.04775,
+          "1": {
+            "errors": 5,
+            "hyp_chars": 40,
+            "empty": false,
+            "decode_s": 1.77061,
+            "mean_word_score": 0.771863
+          },
+          "5": {
+            "errors": 4,
+            "hyp_chars": 40,
+            "empty": false,
+            "decode_s": 1.8297,
+            "mean_word_score": 0.796065
+          }
+        },
+        "1.5": {
+          "samples": 85971,
+          "duration_s": 5.3731875,
+          "1": {
+            "errors": 7,
+            "hyp_chars": 40,
+            "empty": false,
+            "decode_s": 0.91378,
+            "mean_word_score": 0.700421
+          },
+          "5": {
+            "errors": 7,
+            "hyp_chars": 40,
+            "empty": false,
+            "decode_s": 1.42901,
+            "mean_word_score": 0.723652
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 2,
+      "reference_chars": 51,
+      "conditions": {
+        "1.0": {
+          "samples": 149211,
+          "duration_s": 9.3256875,
+          "1": {
+            "errors": 10,
+            "hyp_chars": 53,
+            "empty": false,
+            "decode_s": 1.10382,
+            "mean_word_score": 0.741793
+          },
+          "5": {
+            "errors": 6,
+            "hyp_chars": 51,
+            "empty": false,
+            "decode_s": 1.20485,
+            "mean_word_score": 0.763973
+          }
+        },
+        "1.5": {
+          "samples": 99404,
+          "duration_s": 6.21275,
+          "1": {
+            "errors": 13,
+            "hyp_chars": 52,
+            "empty": false,
+            "decode_s": 1.41863,
+            "mean_word_score": 0.720642
+          },
+          "5": {
+            "errors": 15,
+            "hyp_chars": 53,
+            "empty": false,
+            "decode_s": 1.31367,
+            "mean_word_score": 0.719261
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 3,
+      "reference_chars": 28,
+      "conditions": {
+        "1.0": {
+          "samples": 116821,
+          "duration_s": 7.3013125,
+          "1": {
+            "errors": 2,
+            "hyp_chars": 28,
+            "empty": false,
+            "decode_s": 0.965,
+            "mean_word_score": 0.930315
+          },
+          "5": {
+            "errors": 2,
+            "hyp_chars": 28,
+            "empty": false,
+            "decode_s": 1.42031,
+            "mean_word_score": 0.930315
+          }
+        },
+        "1.5": {
+          "samples": 78094,
+          "duration_s": 4.880875,
+          "1": {
+            "errors": 3,
+            "hyp_chars": 28,
+            "empty": false,
+            "decode_s": 1.10581,
+            "mean_word_score": 0.912626
+          },
+          "5": {
+            "errors": 3,
+            "hyp_chars": 28,
+            "empty": false,
+            "decode_s": 1.17193,
+            "mean_word_score": 0.912626
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 4,
+      "reference_chars": 32,
+      "conditions": {
+        "1.0": {
+          "samples": 117821,
+          "duration_s": 7.3638125,
+          "1": {
+            "errors": 2,
+            "hyp_chars": 32,
+            "empty": false,
+            "decode_s": 0.96528,
+            "mean_word_score": 0.908884
+          },
+          "5": {
+            "errors": 2,
+            "hyp_chars": 32,
+            "empty": false,
+            "decode_s": 1.12319,
+            "mean_word_score": 0.908884
+          }
+        },
+        "1.5": {
+          "samples": 78442,
+          "duration_s": 4.902625,
+          "1": {
+            "errors": 2,
+            "hyp_chars": 32,
+            "empty": false,
+            "decode_s": 0.9399,
+            "mean_word_score": 0.909649
+          },
+          "5": {
+            "errors": 2,
+            "hyp_chars": 32,
+            "empty": false,
+            "decode_s": 1.13014,
+            "mean_word_score": 0.909649
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 5,
+      "reference_chars": 23,
+      "conditions": {
+        "1.0": {
+          "samples": 87086,
+          "duration_s": 5.442875,
+          "1": {
+            "errors": 4,
+            "hyp_chars": 21,
+            "empty": false,
+            "decode_s": 0.85109,
+            "mean_word_score": 0.723404
+          },
+          "5": {
+            "errors": 5,
+            "hyp_chars": 23,
+            "empty": false,
+            "decode_s": 1.03684,
+            "mean_word_score": 0.745517
+          }
+        },
+        "1.5": {
+          "samples": 57946,
+          "duration_s": 3.621625,
+          "1": {
+            "errors": 6,
+            "hyp_chars": 23,
+            "empty": false,
+            "decode_s": 0.86398,
+            "mean_word_score": 0.708068
+          },
+          "5": {
+            "errors": 5,
+            "hyp_chars": 23,
+            "empty": false,
+            "decode_s": 1.07817,
+            "mean_word_score": 0.713377
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 6,
+      "reference_chars": 34,
+      "conditions": {
+        "1.0": {
+          "samples": 119311,
+          "duration_s": 7.4569375,
+          "1": {
+            "errors": 10,
+            "hyp_chars": 34,
+            "empty": false,
+            "decode_s": 0.94635,
+            "mean_word_score": 0.735914
+          },
+          "5": {
+            "errors": 9,
+            "hyp_chars": 34,
+            "empty": false,
+            "decode_s": 1.24828,
+            "mean_word_score": 0.776944
+          }
+        },
+        "1.5": {
+          "samples": 79419,
+          "duration_s": 4.9636875,
+          "1": {
+            "errors": 15,
+            "hyp_chars": 32,
+            "empty": false,
+            "decode_s": 1.03373,
+            "mean_word_score": 0.61835
+          },
+          "5": {
+            "errors": 14,
+            "hyp_chars": 34,
+            "empty": false,
+            "decode_s": 1.05894,
+            "mean_word_score": 0.709099
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 7,
+      "reference_chars": 34,
+      "conditions": {
+        "1.0": {
+          "samples": 146860,
+          "duration_s": 9.17875,
+          "1": {
+            "errors": 3,
+            "hyp_chars": 35,
+            "empty": false,
+            "decode_s": 1.04168,
+            "mean_word_score": 0.773396
+          },
+          "5": {
+            "errors": 3,
+            "hyp_chars": 35,
+            "empty": false,
+            "decode_s": 1.35649,
+            "mean_word_score": 0.773396
+          }
+        },
+        "1.5": {
+          "samples": 98074,
+          "duration_s": 6.129625,
+          "1": {
+            "errors": 3,
+            "hyp_chars": 35,
+            "empty": false,
+            "decode_s": 1.69714,
+            "mean_word_score": 0.818851
+          },
+          "5": {
+            "errors": 3,
+            "hyp_chars": 35,
+            "empty": false,
+            "decode_s": 1.47126,
+            "mean_word_score": 0.818851
+          }
+        }
+      }
+    },
+    {
+      "ordinal": 8,
+      "reference_chars": 32,
+      "conditions": {
+        "1.0": {
+          "samples": 105263,
+          "duration_s": 6.5789375,
+          "1": {
+            "errors": 0,
+            "hyp_chars": 32,
+            "empty": false,
+            "decode_s": 0.95196,
+            "mean_word_score": 0.889315
+          },
+          "5": {
+            "errors": 0,
+            "hyp_chars": 32,
+            "empty": false,
+            "decode_s": 1.06266,
+            "mean_word_score": 0.889315
+          }
+        },
+        "1.5": {
+          "samples": 70471,
+          "duration_s": 4.4044375,
+          "1": {
+            "errors": 9,
+            "hyp_chars": 32,
+            "empty": false,
+            "decode_s": 1.38566,
+            "mean_word_score": 0.768749
+          },
+          "5": {
+            "errors": 5,
+            "hyp_chars": 32,
+            "empty": false,
+            "decode_s": 1.21624,
+            "mean_word_score": 0.794483
+          }
+        }
+      }
+    }
+  ],
+  "aggregate": {
+    "1.0": {
+      "1": {
+        "n": 8,
+        "reference_chars": 274,
+        "errors": 36,
+        "cer": 0.13138686131386862,
+        "empty": 0,
+        "median_decode_s": 0.96514
+      },
+      "5": {
+        "n": 8,
+        "reference_chars": 274,
+        "errors": 31,
+        "cer": 0.11313868613138686,
+        "empty": 0,
+        "median_decode_s": 1.226565
+      }
+    },
+    "1.5": {
+      "1": {
+        "n": 8,
+        "reference_chars": 274,
+        "errors": 58,
+        "cer": 0.2116788321167883,
+        "empty": 0,
+        "median_decode_s": 1.06977
+      },
+      "5": {
+        "n": 8,
+        "reference_chars": 274,
+        "errors": 54,
+        "cer": 0.19708029197080293,
+        "empty": 0,
+        "median_decode_s": 1.1940849999999998
+      }
+    }
+  },
+  "dataset": "Zeroth-Korean SLR40 volunteer read speech, news/newspaper script analogue",
+  "dataset_revision": "1fe937899f828af822293d05e086200946088bdf",
+  "dataset_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+  "dataset_license": "CC BY 4.0",
+  "selection_seed": 150823,
+  "selection_summary": {
+    "speaker_study": 120,
+    "continuity": 100,
+    "bus": 8,
+    "overlap": 8,
+    "review": 8,
+    "duration": 10,
+    "unique_excluded_rows": 241,
+    "selected_clips": 8,
+    "selected_corpus_groups": 8,
+    "prior_row_overlap": 0
+  },
+  "scope": "No professional anchor proof; no ASR training, no identity, no user audio; natural read speech and same-recording simulated speed; no raw audio/refs/hypotheses or person/clip IDs in report",
+  "ffmpeg_version": "ffmpeg version 7.1.6-0+deb13u1 Copyright (c) 2000-2026 the FFmpeg developers",
+  "status": "complete"
+}

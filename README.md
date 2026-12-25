@@ -17,6 +17,9 @@
 **Windows + Android UI automation for Claude, GPT, Gemini, Copilot, and any AI agent.**
 Focusless. Self-healing. AI-native. The open-source bridge between LLMs and the apps humans already use.
 
+> 🎙️ **[Whisper Shorthand Research Notebook · 속삭속기 공개 연구노트 →](experiments/whisper-domain/RESEARCH_NOTEBOOK.md)**
+> Reproducible local speech/whisper research: acoustic features, noise, tempo, mixed language, uncertainty, measured results, and an ongoing research journal. Experimental evidence and actual released functionality are tracked separately.
+
 > 🧠 **NEW — [Wisdom Kernel AppBot Code (`wkappbot-code`) →](docs/wkappbot-code/README.md)**
 > **An AI coding agent built on the Wisdom Kernel (= Wisdom Reflex Driver), wired to an a11y-linked harness and A11Y QA.**
 > Reflex guards refuse a bad tool call before it runs, and every refusal names the skill that fixes it. A11Y QA clicks and reads the real app through its accessibility tree, so a passing test means the screen works.
