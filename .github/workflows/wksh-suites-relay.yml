@@ -26,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: c5428867331b56e9474deb542ec079f20a09caf9
+          CORE_REF: 3d1cc9237e3e4cb2158cb88806954c8fc72e6089
           CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Linker and zlib (Linux)
@@ -36,7 +36,19 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           brew install bash > /dev/null 2>&1
-          echo "WKSH_REF_BASH=$(brew --prefix)/bin/bash" >> "$GITHUB_ENV"
+          dir="$(brew --prefix bash)/bin"
+          echo "$dir" >> "$GITHUB_PATH"
+          echo "WKSH_REF_BASH=$dir/bash" >> "$GITHUB_ENV"
+      - name: The bash the suites compare with
+        shell: bash
+        run: |
+          onpath=$(bash -c 'echo "$BASH_VERSION"')
+          ref=$("${WKSH_REF_BASH:-bash}" -c 'echo "$BASH_VERSION"')
+          echo "-- PATH bash $onpath, reference bash $ref"
+          if [ "$RUNNER_OS" = macOS ]; then
+            case "$onpath" in 5.*) ;; *) echo "FAIL PATH bash is not 5"; exit 1 ;; esac
+            [ "$ref" = "$onpath" ] && [ "$(command -v bash)" -ef "$WKSH_REF_BASH" ] || { echo "FAIL two different bashes"; exit 1; }
+          fi
       - name: Build shell and launcher, stage
         shell: bash
         run: |
@@ -87,6 +99,20 @@ jobs:
             echo "-- suite $n rc=$rc ok=$(grep -c '^ok' "$L/$n.log") fail=$(grep -c '^FAIL' "$L/$n.log") loud=$(grep -c '^LOUD' "$L/$n.log")"
             grep -a -E '^(RESULT|PASS)' "$L/$n.log" | names | tail -3 | sed "s/^/-- $n /"
             if [ $n = bytes ]; then echo "-- bytes rows $(python3 "$RUNNER_TEMP/rows.py" "$L/$n.log" $t/wksh-bytes/run.sh)"
+            elif [ $n = files ]; then grep -a '^FAIL' "$L/$n.log" | names | head -16 | sed "s/^/-- $n /"; echo "-- files rows $(python3 - "$L/$n.log" $t/wksh-files/run.mjs <<'PY'
+          import json,re,sys
+          src=open(sys.argv[2],errors='replace').read().split('\n'); out=[]
+          for r in open(sys.argv[1],errors='replace').read().split('\n'):
+              m=re.match(r'-- (?:OUTSIDE FILE LOST )?(?:\(differs without tools too\) )?(".*") differs in ([a-z,]+)$',r)
+              if not m: continue
+              c=json.loads(m[1]); n=0
+              for k in (c, json.dumps(c)[1:-1], c.replace('\\','\\\\')):
+                  n=next((i for i,l in enumerate(src,1) if k in l),0)
+                  if n: break
+              out.append("L%d(%s)"%(n,m[2]))
+          print(' '.join(out[:16]) or 'none')
+          PY
+          )"
             else grep -a '^FAIL' "$L/$n.log" | names | head -16 | sed "s/^/-- $n /"; fi
           }
           run gate          bash $t/wksh-start/gate.sh
@@ -97,6 +123,7 @@ jobs:
           run counts        bash $t/wksh-launch/counts.sh "$i" "$w" "$c"
           run compat        env WKSH="$w" bash $t/wksh-compat/run.sh
           run bytes         env WKSH="$w" bash $t/wksh-bytes/run.sh
+          run system        env WKSH="$w" bash $t/wksh-system/run.sh
           for s in files git stdin tools kill; do run $s node $t/wksh-$s/run.mjs "$w"; done
           run skill         node $t/wksh-skill/run.mjs "$st/direct/wkappbot" "$w"
           echo "-- suites failed: $failed"
