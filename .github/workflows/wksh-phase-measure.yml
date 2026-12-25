@@ -1,0 +1,41 @@
+name: wksh-phase-measure
+on:
+  push:
+    branches: ['claude/wksh-phase-measure-1223d']
+    paths: ['.github/workflows/wksh-phase-measure.yml']
+permissions:
+  contents: read
+jobs:
+  phase:
+    name: phase ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: linux-x64, os: ubuntu-latest }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+          CORE_REF: 7c31b86264e00cb31548a6254c87be87317bfaba
+          CORE_CLONE: tree
+        run: bash .github/scripts/clone-core.sh
+      - name: Linker and zlib (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q > /dev/null && sudo apt-get install -y -q clang zlib1g-dev > /dev/null
+      - name: Build the marked shell and time the phases
+        shell: bash
+        run: |
+          cd core
+          if bash csharp/src/WKAppBot.CLI.Linux/build-wksh.sh ${{ matrix.rid }} -p:WkshPhaseMarks=true > "$RUNNER_TEMP/b.log" 2>&1; then echo "-- build ok"
+          else echo "-- build FAIL"; grep -oE 'error [A-Z]+[0-9]+' "$RUNNER_TEMP/b.log" | sort -u | sed 's/^/-- /'; exit 1; fi
+          bash csharp/tests/wksh-start/phase.sh "csharp/src/WKAppBot.CLI.Linux/publish/${{ matrix.rid }}/wksh" 2>&1 | grep -a '^-- ' | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | cut -c1-160
