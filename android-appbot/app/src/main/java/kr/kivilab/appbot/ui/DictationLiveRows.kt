@@ -10,7 +10,20 @@ internal object DictationLiveRows {
 
     /** Immutable UI-only provider seam: genuine per-stream text, or a non-text recognition
      * progress marker from the one existing unclassified route. No archive/IME side effects. */
-    data class Snapshot(val rows: List<Row>, val progress: DictationLiveProgress?, val captureActive: Boolean = false) {
+    enum class RunningStage(val label: String) {
+        COLLECTING("음향 수집 중"), RECOGNIZING("인식 중"), ACOUSTIC_REVIEW("음향 검토 중")
+    }
+    fun runningStages(decoder: DictationLiveProgress?, captureObserved: Boolean,
+        working: DictationWorkerTiming.Stage?): List<RunningStage> = buildList {
+        if (captureObserved || decoder?.stage == DictationLiveProgress.Stage.COLLECTING) add(RunningStage.COLLECTING)
+        when (working) {
+            DictationWorkerTiming.Stage.PLAIN_ASR, DictationWorkerTiming.Stage.LEXICAL_ASR -> add(RunningStage.RECOGNIZING)
+            DictationWorkerTiming.Stage.ACOUSTIC_HINT -> add(RunningStage.ACOUSTIC_REVIEW)
+            null -> Unit
+        }
+    }
+    data class Snapshot(val rows: List<Row>, val progress: DictationLiveProgress?, val captureActive: Boolean = false,
+        val stages: List<RunningStage> = emptyList()) {
         fun displayRows(): List<Row> = project(rows)
         fun displayProgress(): DictationLiveProgress? = progress.takeIf { displayRows().isEmpty() }
         /** A neutral slot is present only for a real active, authorized capture.

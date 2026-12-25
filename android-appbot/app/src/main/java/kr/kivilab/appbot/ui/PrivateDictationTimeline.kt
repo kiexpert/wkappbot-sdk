@@ -109,6 +109,7 @@ internal fun PrivateDictationTimeline(
     val liveRows = if (latest) allLiveRows else emptyList()
     val liveProgress = allLiveProgress.takeIf { latest }
     val liveSlot = latest && snapshot?.showProgressSlot() == true
+    val stageLabels = if (latest && preview == null) snapshot?.stages.orEmpty().map { it.label } else emptyList()
     // Do not place current/old acoustic evidence behind browsed history, external text
     // previews or an actual text row (which retains display priority).
     val visual = acousticEvidence.takeIf { (compact || followTranscript) && latest && preview == null && liveProgress != null }
@@ -269,13 +270,17 @@ internal fun PrivateDictationTimeline(
         // recognizer text is displayed as text; source IDs are never guessed names.
         val line = DictationChatPresentation.live(row)
         val label = stringResource(R.string.dictation_live_unconfirmed)
+        val running = stageLabels.takeIf { row.streamId == null }.orEmpty()
         val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
         val scroll = rememberScrollState()
         LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
         Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")
-            .semantics { stateDescription = label }, verticalAlignment = Alignment.CenterVertically) {
+            .semantics { stateDescription = (listOf(label) + running).joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
             Text(line.prefix, color = tentativeColor, style = memoStyle, maxLines = 1, softWrap = false)
             Text(buildAnnotatedString {
+                if (running.isNotEmpty()) withStyle(SpanStyle(color = tentativeColor)) {
+                    append(running.joinToString(" · ") + " · ")
+                }
                 append(line.stable)
                 withStyle(SpanStyle(color = tentativeColor)) { append(line.tentative) }
             }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
@@ -283,7 +288,7 @@ internal fun PrivateDictationTimeline(
         }
     }
     val renderProgress: @Composable (DictationLiveProgress?) -> Unit = { progress ->
-        DictationLiveProgressRow(progress, memoStyle, visual)
+        DictationLiveProgressRow(progress, memoStyle, visual, stageLabels)
     }
     if (compact) {
         Column(modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
@@ -469,6 +474,7 @@ internal fun DictationLiveProgressRow(
     progress: DictationLiveProgress?,
     memoStyle: androidx.compose.ui.text.TextStyle,
     acousticEvidence: DictationAcousticEvidence.View? = null,
+    stageLabels: List<String> = emptyList(),
 ) {
     val line = DictationChatPresentation.pending(progress)
     val label = when (line.state) {
@@ -485,11 +491,18 @@ internal fun DictationLiveProgressRow(
     LaunchedEffect(line, spatialLabel, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(Modifier.fillMaxWidth().testTag("local_dictation_live_progress")
         .semantics {
-            stateDescription = listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic }, spatialLabel).joinToString(" · ")
+            stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic }, spatialLabel) + stageLabels).distinct().joinToString(" · ")
         }, verticalAlignment = Alignment.CenterVertically) {
-        Text(line.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        // Keep '=' directly adjacent to the acoustic code, with optional stage
+        // labels preceding the complete signal inside the scrolling text.
+        val inlinePrefix = stageLabels.isNotEmpty()
+        if (!inlinePrefix) Text(line.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = memoStyle, maxLines = 1, softWrap = false)
         val signalText = buildAnnotatedString {
+            if (inlinePrefix) {
+                append(stageLabels.joinToString(" · ") + " · ")
+                append(line.prefix)
+            }
             append(line.text)
             spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
         }

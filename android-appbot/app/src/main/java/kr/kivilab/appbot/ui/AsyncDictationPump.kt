@@ -142,12 +142,21 @@ internal class DictationWorkerTiming(private val nanoTime: () -> Long = System::
         val maxMs: Long = 0, val maxAudioMs: Long = 0)
     data class Snapshot(val plainAsr: Counter, val lexicalAsr: Counter, val acousticHint: Counter)
     private val counters = Array(Stage.entries.size) { Counter() }
+    private class Activity(val stage: Stage, val current: () -> Boolean)
+    private val activity = AtomicReference<Activity?>()
+
+    fun activeStage(): Stage? {
+        val observed = activity.get() ?: return null
+        return observed.stage.takeIf { observed.current() && activity.get() === observed }
+    }
 
     fun <T> measure(stage: Stage, samples: Int, current: () -> Boolean, work: () -> T): T {
         val eligible = current()
         val start = if (eligible) nanoTime() else 0L
+        val operation = if (eligible) Activity(stage, current).also(activity::set) else null
         try { return work() }
         finally {
+            if (operation != null) activity.compareAndSet(operation, null)
             if (eligible) {
                 val duration = (nanoTime() - start).coerceAtLeast(0L) / 1_000_000
                 synchronized(this) {
