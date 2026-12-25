@@ -5,18 +5,10 @@ on:
 permissions:
   contents: read
 jobs:
-  golden:
-    name: golden-help-head-${{ matrix.tag }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 48
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { tag: windows-cmd, os: windows-latest }
-          - { tag: windows-gitbash, os: windows-latest }
-          - { tag: macos, os: macos-latest }
-          - { tag: ubuntu, os: ubuntu-latest }
+  extra:
+    name: win-extra-rows
+    runs-on: windows-latest
+    timeout-minutes: 10
     steps:
       - name: Fetch source
         shell: bash
@@ -26,166 +18,28 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 946ccb74ea9fe4f28fc089fc05eb6e2df03625b7 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git b797969eb119a709f40b4d4551320df1c5d5f5ba >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
-      - name: Turn on process creation audit
-        if: runner.os == 'Windows'
-        shell: cmd
-        run: |
-          auditpol /set /subcategory:{0CCE922B-69AE-11D9-BED3-505054503030} /success:enable >nul
-          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System\Audit /v ProcessCreationIncludeCmdLine_Enabled /t REG_DWORD /d 1 /f >nul
-          wevtutil sl Security /ms:536870912
       - name: Write driver
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/gi-driver"
-          cat > "$RUNNER_TEMP/gi-driver/golden.js" <<'GOLDEN_EOF'
+          cat > "$RUNNER_TEMP/gi-driver/x.js" <<'X_EOF'
           'use strict';
-          const fs = require('fs'), path = require('path');
+          const path = require('path'), crypto = require('crypto');
           const { spawnSync } = require('child_process');
           const src = path.join(process.env.RUNNER_TEMP, 'src');
-
-          const patchManifest = (root) => {
-            const mf = path.join(root, 'tools', 'wk-harness-min-manifest.txt');
-            const have = new Set(fs.readFileSync(mf, 'utf8').split(/\r?\n/).map((l) => l.trim()));
-            const q = [...have].filter((l) => /^tools\/wkjs\/[^/]+\.js$/.test(l) && !/selftest/.test(l)), added = [];
-            while (q.length) {
-              const f = q.pop(), p = path.join(root, f); if (!fs.existsSync(p)) continue;
-              for (const l of fs.readFileSync(p, 'utf8').split('\n')) {
-                if (/^\s*\/\//.test(l)) continue;
-                for (const m of l.matchAll(/require\(\s*['"](\.{1,2}\/[^'"]*)['"]\s*\)/g)) {
-                  const b = path.posix.normalize(path.posix.join(path.posix.dirname(f), m[1]));
-                  const c = [b, b + '.js', b + '/index.js'].find((x) => fs.existsSync(path.join(root, x)) && fs.statSync(path.join(root, x)).isFile());
-                  if (c && !have.has(c)) { have.add(c); added.push(c); q.push(c); }
-                }
-              }
-            }
-            fs.appendFileSync(mf, '\n' + added.join('\n') + '\n');
-            return added;
-          };
-
-          function detail(tag, lines) {
-            for (const l of lines) {
-              const m = /^FAIL (g\d+[a-z]?-[A-Za-z0-9-]+)\s*(.*)$/.exec(l); if (!m) continue;
-              const id = m[1], text = m[2], out = [];
-              { const rc = /\brc (-?\d+(?:,-?\d+)*)/.exec(text); console.log(`GI golden ${tag} red ${id} rc=${rc ? rc[1] : 'not_stated'}`); }
-              const clean = (p) => p.replace(/\\/g, '/').replace(/^.*\/golden-root2?\/(home|work|prefix)\//, '$1/').replace(/^.*\/golden-root2?\//, '');
-              const paths = (seg) => seg.split(',').map((x) => x.replace(/\(\+\d+ more\)/, '').trim()).filter((x) => /^[A-Za-z0-9_.@+\-\/\\]+$/.test(x) && /[.\/\\]/.test(x)).map(clean);
-              const more = [...text.matchAll(/\(\+(\d+) more\)/g)].map((x) => x[1]);
-              if (/^g1[34]-|^g24-/.test(id)) {
-                for (const s of text.matchAll(/(added|changed|removed):? (.*?)(?= (?:added|changed|removed):? |$)/g)) out.push(`${s[1]}=[${paths(s[2]).join(' ')}]`);
-              } else if (/^g2[89]-|^g30-|^g15-/.test(id)) {
-                const c = /^(\d+) entr\(ies\)(?: left outside| not there before install, (\d+) of them)?/.exec(text);
-                if (c) out.push(`count=${c[1]}` + (c[2] ? ` in_kept_set=${c[2]}` : ''));
-                const at = text.lastIndexOf(': '); if (at >= 0) out.push(`listed=[${paths(text.slice(at + 2)).join(' ')}]`);
-              }
-              console.log(`GI golden ${tag} detail ${id} ` + (out.length ? out.join(' ') + (more.length ? ' more=' + more.join('+') : '') : 'no_path_list'));
-            }
+          const h = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 8);
+          for (const [tag, cmd, f] of [['refresh', 'C:\\Program Files\\Git\\bin\\bash.exe', 'tools/install-harness-refresh-selftest.sh'], ['backup', process.execPath, 'wkappbot-code/selftest-uninstall-backup.mjs']]) {
+            const r = spawnSync(cmd, [f], { cwd: src, encoding: 'utf8', timeout: 300000, maxBuffer: 1 << 26 });
+            const all = String(r.stdout || '') + '\n' + String(r.stderr || '');
+            const rows = all.split(/\r?\n/).map((l) => /^\s*(PASS|FAIL):? (.*)$/.exec(l)).filter(Boolean);
+            console.log(`GI extra ${tag} rc=${r.status} rows=${rows.length} failing=${rows.map((m, i) => (m[1] === 'FAIL' ? 'row' + (i + 1) + ':' + h(m[2].split(' -- ')[0].trim()) : null)).filter(Boolean).join(',') || 'none'}`);
+            const code = /code: '([A-Z_]+)'|\b(E[A-Z]{3,})\b|\b(TypeError|ReferenceError|SyntaxError|AssertionError)\b/.exec(all);
+            console.log(`GI extra ${tag} error=${code ? code[1] || code[2] || code[3] : 'none'}`);
           }
-          function psTrace(t0) {
-            const x = spawnSync('wevtutil', ['qe', 'Security', '/q:*[System[(EventID=4688)]]', '/f:xml'], { encoding: 'utf8', maxBuffer: 1 << 29 });
-            const ev = [];
-            for (const e of String(x.stdout).split('</Event>')) {
-              const t = /SystemTime=['"]([^'"]+)/.exec(e); if (!t) continue;
-              const d = (n) => { const m = new RegExp(`<Data Name=['"]${n}['"]>([^<]*)<`).exec(e); return m ? m[1].replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : ''; };
-              ev.push({ t: Date.parse(t[1]), pid: d('NewProcessId'), ppid: d('ProcessId'), img: d('NewProcessName').split('\\').pop().toLowerCase(), parent: d('ParentProcessName').split('\\').pop().toLowerCase(), cl: d('CommandLine') });
-            }
-            ev.sort((a, b) => a.t - b.t);
-            const dir = path.join(process.env.RUNNER_TEMP, 'golden-root', 'logs');
-            const steps = (fs.existsSync(dir) ? fs.readdirSync(dir) : []).map((f) => {
-              const end = fs.statSync(path.join(dir, f)).mtimeMs, m = /\nrc=-?\d+ ms=(\d+)/.exec(fs.readFileSync(path.join(dir, f), 'utf8'));
-              return { label: f.replace(/^\d+-|\.log$/g, ''), from: end - (m ? +m[1] : 0) - 300, to: end + 100 };
-            });
-            const parentOf = (e) => { for (let i = ev.indexOf(e) - 1; i >= 0; i--) if (ev[i].pid === e.ppid) return ev[i]; return null; };
-            const what = (cl) => {
-              const enc = /-(?:e|enc|encodedcommand)\s+([A-Za-z0-9+/=]{20,})/i.exec(cl);
-              const s = enc ? Buffer.from(enc[1], 'base64').toString('utf16le') : cl;
-              const c = [...new Set([...s.matchAll(/\b(?:Get|Set|New|Remove|Stop|Start|Invoke|Add|Expand|Where|ForEach|Test|Register|Unregister|Wait|Import|Export|Resolve|Join|Split|ConvertTo|ConvertFrom|Compress|Copy|Move|Rename|Out)-[A-Za-z0-9]+|\[[A-Za-z.]+\]::[A-Za-z]+/g)].map((m) => m[0]))];
-              const file = /-File\s+"?([^"]+?\.ps1)/i.exec(s);
-              return (file ? 'File:' + file[1].split(/[\\/]/).pop() : '') + (c.length ? c.slice(0, 8).join('+') : (file ? '' : 'no_cmdlet'));
-            };
-            const who = (p) => {
-              if (!p) return '?';
-              const js = /([A-Za-z0-9_.-]+\.(?:m?js|cjs|cmd|sh))["']?(?:\s|$)/i.exec(p.cl.replace(/^"[^"]*"|^\S+/, ''));
-              const sub = /\s(install|uninstall|doctor|update|setup|eye|postinstall|pack|skill|windows|--version)\b(?:\s+(stop|tick|hotswap|serve))?/i.exec(p.cl.replace(/^"[^"]*"|^\S+/, ''));
-              return p.img + (js ? '[' + js[1] + ']' : '') + (sub ? '(' + sub[1] + (sub[2] ? ' ' + sub[2] : '') + ')' : '');
-            };
-            const agg = {};
-            for (const e of ev.filter((e) => e.t >= t0 && /^(powershell|pwsh)\.exe$/.test(e.img))) {
-              const st = steps.filter((s) => e.t >= s.from && e.t <= s.to).map((s) => s.label)[0] || 'between_steps';
-              const chain = []; let p = parentOf(e); for (let i = 0; i < 3 && p; i++) { chain.push(who(p)); p = parentOf(p); }
-              const k = `step=${st} img=${e.img} by=${chain.join('<') || e.parent} runs=${what(e.cl)}`;
-              agg[k] = (agg[k] || 0) + 1;
-            }
-            console.log('GI trace events=' + ev.length + ' powershell_starts=' + Object.values(agg).reduce((a, b) => a + b, 0));
-            Object.entries(agg).forEach(([k, v]) => console.log('GI trace ' + k + ' n=' + v));
-          }
-          function once(tag, dir) {
-            const r = spawnSync(process.execPath, ['wkappbot-code/selftest-golden.mjs', '--root', path.join(process.env.RUNNER_TEMP, dir)], { cwd: src, encoding: 'utf8', timeout: 2400000, maxBuffer: 1 << 26 });
-            const lines = String(r.stdout || '').split(/\r?\n/);
-            const res = lines.filter((l) => /^RESULT \d+\/\d+/.test(l)).pop();
-            const ids = (w) => lines.map((l) => new RegExp('^' + w + ' (g\\d+[a-z]?-[A-Za-z0-9-]+)').exec(l)).filter(Boolean).map((m) => m[1]);
-            console.log(`GI golden ${tag} rc=${r.status}`);
-            for (const n of ['g25', 'g28', 'g14', 'g24']) {
-              const l = lines.map((x) => new RegExp('^(PASS|FAIL|SKIP) (' + n + '-[A-Za-z0-9-]+)').exec(x)).find(Boolean);
-              console.log(`GI golden ${tag} named ${l ? l[2] + '=' + l[1] : n + '=not_run'}`);
-            }
-            console.log(`GI golden ${tag} ` + (res ? res.replace(/\s+root\s+.*$/, '') : 'RESULT none'));
-            console.log(`GI golden ${tag} failing=` + (ids('FAIL').join(',') || 'none'));
-            console.log(`GI golden ${tag} rows_seen=` + (ids('PASS').length + ids('FAIL').length) + (r.error ? ' error=' + r.error.code : ''));
-            return detail(tag, lines), ids('FAIL');
-          }
-          const watchJs = path.join(process.env.RUNNER_TEMP, 'gi-driver', 'watch.js'), watchOut = path.join(process.env.RUNNER_TEMP, 'watch.log');
-          fs.writeFileSync(watchJs, `
-          const fs = require('fs'), path = require('path'), crypto = require('crypto');
-          const T = process.env.RUNNER_TEMP, root = path.join(T, 'golden-root');
-          const rel = process.platform === 'win32' ? ['prefix', 'node_modules', 'wkappbot-code'] : ['prefix', 'lib', 'node_modules', 'wkappbot-code'];
-          const pkg = path.join(root, ...rel), head = path.join(T, 'src', 'wkappbot-code');
-          const sha = (f) => { try { return crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); } catch (_) { return 'missing'; } };
-          let last = '';
-          setInterval(() => {
-            let v; try { v = JSON.parse(fs.readFileSync(path.join(pkg, 'package.json'), 'utf8')).version; } catch (_) { return; }
-            const libs = fs.readdirSync(path.join(head, 'lib')).filter((f) => f.endsWith('.js'));
-            const s = 'version=' + v + ' lib_differing=' + libs.filter((f) => sha(path.join(pkg, 'lib', f)) !== sha(path.join(head, 'lib', f))).length + '_of_' + libs.length;
-            if (s === last) return;
-            last = s;
-            let steps = []; try { steps = fs.readdirSync(path.join(root, 'logs')).sort(); } catch (_) {}
-            const prev = steps.length ? steps[steps.length - 1].split('.')[0] : 'none';
-            fs.appendFileSync(path.join(T, 'watch.log'), 'after_step=' + prev + ' ' + s + '\\n');
-          }, 1000);
-          `);
-          const watcher = require('child_process').spawn(process.execPath, [watchJs], { stdio: 'ignore' });
-          const t0 = Date.now() - 2000;
-          const failedIds = once('asis', 'golden-root');
-          if (process.platform === 'win32') psTrace(t0);
-          watcher.kill();
-          {
-            const dir = path.join(process.env.RUNNER_TEMP, 'golden-root', 'logs');
-            for (const f of (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [])) {
-              const m = /\nrc=(-?\d+) ms=(\d+)/.exec(fs.readFileSync(path.join(dir, f), 'utf8'));
-              if (m) console.log('GI step ' + f.replace(/\.log$/, '') + ' rc=' + m[1] + ' secs=' + Math.round(+m[2] / 1000));
-            }
-          }
-          for (const l of (fs.existsSync(watchOut) ? fs.readFileSync(watchOut, 'utf8') : '').split('\n').filter(Boolean)) console.log('GI watch ' + l);
-          {
-            const dir = path.join(process.env.RUNNER_TEMP, 'golden-root', 'logs');
-            for (const f of fs.readdirSync(dir).sort()) {
-              const t = fs.readFileSync(path.join(dir, f), 'utf8');
-              const v = [...new Set(t.match(/\b1\.2\.\d+\b/g) || [])].sort();
-              if (v.length) console.log('GI ver step=' + f.replace(/\.log$/, '') + ' versions=' + v.join(','));
-            }
-          }
-          if (failedIds.includes('g01-pack')) {
-            console.log('GI golden manifest_lines_added=' + patchManifest(src).length);
-            once('patched', 'golden-root2');
-          }
-          GOLDEN_EOF
-      - name: Run golden (cmd.exe)
-        if: matrix.tag == 'windows-cmd'
-        shell: cmd
-        run: node "%RUNNER_TEMP%\gi-driver\golden.js"
-      - name: Run golden
-        if: matrix.tag != 'windows-cmd'
+          X_EOF
+      - name: Run
         shell: bash
-        run: node "$RUNNER_TEMP/gi-driver/golden.js"
+        run: node "$RUNNER_TEMP/gi-driver/x.js"
