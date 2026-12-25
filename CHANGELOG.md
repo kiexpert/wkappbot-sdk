@@ -44,6 +44,20 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.172-sdk] - 2026-12-24
+
+### Fixed
+
+- **An option before the command no longer lands in a file.** `wkappbot --timeout 60 file write P` wrote to a file named `60` and exited 0; `file read` read it. Options may now stand before the command in both spellings (`--timeout 60`, `--timeout=60`); an unknown one, or a bad value, is refused and nothing runs. `eye stop` behind an option stops the Eye.
+- **A command that may already have run is not run again.** If the Eye leaves before it confirms, the call ends with exit 76 and says to check before repeating. Only a few verified read-only commands are repeated.
+- **`--only-eye` never runs a command without the Eye.** It refuses with the reason.
+- **`-h`, `--help` and `--regression` given as text reach the command** on Windows (`file write P --text -h` printed help and wrote nothing). `--help` through `wkappbot.exe` exits 0.
+- **Skill merges keep one step per edited step** instead of two copies that grow.
+- **`eye stop` waits for the Eye that answers**, also after a hand-over.
+- **The administrator proxy serves only WKAppBot itself, for the project the question was answered for.** This narrows who can use it, but it is no wall against hostile code that is already running as the same user. A folder with no project marker shares the program folder's project. A command without `--sudo` that the Eye used to forward for an elevated window now asks for `--sudo`.
+
+---
+
 ## [7.14.171-sdk] - 2026-12-24
 
 ### Fixed
