@@ -90,12 +90,18 @@ internal object FlowFormat {
                 }
                 continue
             }
-            steps.add(Step(split(line), timeout, confirm))
+            steps.add(Step(phoneWords(split(line)), timeout, confirm))
             timeout = null
             confirm = false
         }
+        require(timeout == null && !confirm) { "a directive at the end belongs to no step" }
         return Flow(blanks, steps)
     }
+
+    /** A web flow recorded on a PC says `cdp`; the phone's word for the same is `browser`. */
+    private fun phoneWords(words: List<String>) =
+        if (words.size < 2 || words[0] != "cdp" || words[1] !in setOf("open", "navigate", "click", "type")) words
+        else listOf("browser", if (words[1] == "navigate") "open" else words[1]) + words.drop(2)
 
     fun blanksOf(step: Step): List<String> = step.words.flatMap { w -> PLACE.findAll(w).mapNotNull { it.groups[1]?.value }.toList() }
 

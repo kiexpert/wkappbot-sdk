@@ -43,7 +43,7 @@ internal class FlowBook(private val dir: () -> File?) {
             val filled = if (!call.secret) literal else {
                 val name = if (blanks.isEmpty()) "password" else "password${blanks.size + 1}"
                 blanks.add(FlowFormat.Blank(name, true))
-                literal.dropLast(1) + "\${$name}"
+                literal.mapIndexed { at, word -> if (at == 3) "\${$name}" else word }
             }
             val name = words.getOrNull(2).orEmpty().substringAfter('#')
             val label = call.label ?: name // "" when the button has an id and nothing to read

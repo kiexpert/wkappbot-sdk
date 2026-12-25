@@ -16,13 +16,13 @@ internal object FlowSteps {
     fun cliTargeted(argv: List<String>) = argv.size >= 3 && argv[0] == "a11y" && argv[1] in setOf("click", "type", "scroll-to") &&
         target(argv[2]) != null
 
-    private val KEY_IN_ADDRESS = Regex("(?i)[?&#](access_token|token|api_?key|key|secret|password|auth|code|sig)=")
+    private val KEY_IN_ADDRESS = Regex("(?i)[?&#](access_token|token|api_?key|key|secret|password|auth|code|sig)=|://[^/?#\\s]*:[^/?#\\s]*@")
 
     /** The text a call types, for every road that types; null when it types nothing. */
     fun typed(tool: String, args: JSONObject, argv: List<String>): String? = when {
         tool == "a11y_type" || tool == "browser_type" -> args.optString("text")
         argv.size >= 4 && argv[0] in setOf("a11y", "browser") && argv[1] == "type" ->
-            argv.drop(3).filter { it != "--launch" }.joinToString(" ")
+            argv.drop(3).filter { it !in PhoneSteps.FLAGS }.joinToString(" ")
         else -> null
     }
 

@@ -128,4 +128,16 @@ class FlowTest {
         val failed = runner.command(listOf("flow", "run", "login", "--from", "2", "password=s3cr3t-value"), "me", "s", { echo })
         assertFalse(failed.toString(), "s3cr3t-value" in failed.toString())
     }
+
+    @Test fun aDesktopFlowRunsAndAFlagAfterASecretIsNotTakenForIt() {
+        val flow = FlowFormat.parse("cdp navigate https://example.com\ncdp type #q hi\n")
+        assertEquals(listOf("browser", "open", "https://example.com"), flow.steps[0].words)
+        assertEquals("browser", flow.steps[1].words[0])
+        assertEquals("a11y_type", PhoneSteps.call(listOf("a11y", "type", "phone:p#f", "x", "--no-enter"))!!.first)
+        val secret = FlowBook.Done(listOf("a11y", "type", "phone:p#f", "hunter2", "--launch"), secret = true)
+        val text = FlowFormat.write(book.flowOf(listOf(secret)))
+        assertFalse(text, "hunter2" in text)
+        assertTrue(text, "--launch" in text)
+        assertThrows(IllegalArgumentException::class.java) { FlowFormat.parse("app launch a\n@confirm\n") }
+    }
 }

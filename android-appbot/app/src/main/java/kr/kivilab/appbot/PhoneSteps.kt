@@ -4,8 +4,11 @@ import org.json.JSONObject
 
 /** A phone command line as the accessibility tool call that carries it out. */
 internal object PhoneSteps {
+    /** `--no-enter` is what a desktop flow writes on typing; the phone never presses Enter. */
+    val FLAGS = setOf("--launch", "--no-enter")
+
     fun call(argv: List<String>): Pair<String, JSONObject>? {
-        val words = argv.filter { it != "--launch" }
+        val words = argv.filter { it !in FLAGS }
         if (!FlowSteps.cliTargeted(words)) return null
         val (pkg, name) = FlowSteps.target(words[2])!!
         val args = JSONObject().put("package", pkg)
