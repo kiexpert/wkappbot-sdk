@@ -39,6 +39,7 @@ class DebugFlowFixtureActivity : Activity() {
             Handler(Looper.getMainLooper()).postDelayed({ saveHolder.addView(save, MATCH_PARENT, WRAP_CONTENT) },
                 intent.getIntExtra("delay", 0).toLong())
         }
+        add(button("삭제") { status.text = "deleted" })
         add(button("다음") {
             page.removeAllViews()
             add(status)

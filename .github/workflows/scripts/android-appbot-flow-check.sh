@@ -21,7 +21,9 @@ tool a11y_click '{"query":"저장","exact":true}' >/dev/null
 says "the three calls can be saved as a flow" "$(flow save login --last 3 || true)" '"ok":true'
 SHOWN="$(flow show login || true)"
 says "the flow keeps Korean text" "$SHOWN" '김철수'
-says "what was typed into the password field is a blank" "$SHOWN" 'step2'
+says "what was typed into the password field is a secret blank" "$SHOWN" '@blank password secret'
+says "the step takes the blank" "$SHOWN" '${password}'
+says "a step names its target on the phone" "$SHOWN" "phone:$PKG#"
 silent "the secret is nowhere in the flow" "$SHOWN" 'wk-secret-7731'
 silent "no node ref of one screen is kept" "$SHOWN" '"ref"'
 silent "the secret is in no file of the app" "$(adb shell "run-as $PKG grep -rl wk-secret-7731 files/flows" 2>/dev/null || true)" 'files'
@@ -29,20 +31,20 @@ silent "the secret is in no file of the app" "$(adb shell "run-as $PKG grep -rl 
 screen
 says "a dry run lists the steps and does nothing" "$(flow run login --dry-run || true)" '"ok":true'
 silent "a dry run changed the screen" "$(shows 'saved:' || true)" '"found":true'
-says "a blank is asked for before anything runs" "$(flow run login || true)" '"ok":false,.*step2'
+says "a blank is asked for before anything runs" "$(flow run login || true)" '"ok":false,.*password'
 silent "nothing ran without the blank" "$(shows 'saved:' || true)" '"found":true'
-says "the flow replays with the blank given" "$(flow run login --set step2=wk-secret-7731 || true)" '"ok":true'
+says "the flow replays with the blank given" "$(flow run login password=wk-secret-7731 || true)" '"ok":true'
 says "the replay did it" "$(shows 'saved:김철수' || true)" '"found":true'
 silent "the given secret was written down" "$(adb shell "run-as $PKG grep -rl wk-secret-7731 files/flows" 2>/dev/null || true)" 'files'
 
 screen --ei delay 4000
-says "a late target is waited for" "$(flow run login --set step2=x || true)" '"ok":true'
+says "a late target is waited for" "$(flow run login password=x || true)" '"ok":true'
 screen --ez gone true
-GONE="$(flow run login --set step2=x || true)"
+GONE="$(flow run login password=x || true)"
 says "a gone target stops the run at its step" "$GONE" '"ok":false,.*"step":3'
 says "it names what was expected" "$GONE" '저장'
 screen
-says "the run goes on from a given step" "$(flow run login --from 3 || true)" '"ok":true'
+says "the run goes on from a given step" "$(flow run login password=x --from 3 || true)" '"ok":true'
 
 screen
 tool a11y_click '{"query":"다음","exact":true}' >/dev/null
@@ -51,6 +53,15 @@ says "two clicks are saved" "$(flow save pick --last 2 || true)" '"ok":true'
 screen --ez reorder true
 says "a changed list order does not matter" "$(flow run pick || true)" '"ok":true'
 says "the same item was picked" "$(shows 'picked:B' || true)" '"found":true'
+
+screen
+tool a11y_click '{"query":"삭제","exact":true}' >/dev/null
+says "a delete step is saved" "$(flow save wipe --last 1 || true)" '"ok":true'
+screen
+says "a delete step needs a yes on that run" "$(flow run wipe || true)" '"ok":false,.*confirm'
+silent "it deleted without a yes" "$(shows 'deleted' || true)" '"found":true'
+says "with the yes it runs" "$(flow run wipe --confirm all || true)" '"ok":true'
+says "and it did it" "$(shows 'deleted' || true)" '"found":true'
 
 OTHER="$(curl -s -X POST -H "Authorization: Bearer $TOKEN2" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"wkappbot_cli","arguments":{"args":["flow","run","pick"]}}}' "$URL" || true)"
 says "another client may not run this client's flow without consent" "$OTHER" 'consent'
