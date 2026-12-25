@@ -1,0 +1,56 @@
+name: Lite parity proof
+on:
+  push:
+    branches: [claude/lite-parity-proof-1223d]
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - name: Fetch source
+        shell: bash
+        env:
+          TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          SHA: 342411da3
+        run: |
+          b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\r\n')
+          echo "::add-mask::$b64"
+          git init -q src
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 50 https://github.com/kiexpert/wkappbot-kih.git claude/lucid-tesla-8b2v91 >/dev/null 2>&1 || { echo "LP fetch=FAIL"; exit 1; }
+          git -C src checkout -q "$SHA" >/dev/null 2>&1 || { echo "LP checkout=FAIL"; exit 1; }
+          echo "LP fetch=OK"
+      - name: Write driver
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/lp.sh" <<'LP_EOF'
+          # prints row names, verdict marks and counts only; the raw output never leaves the runner
+          T=src/tools
+          run() {
+            out="$RUNNER_TEMP/lp-$1.txt"; sh "$2" >"$out" 2>/dev/null; rc=$?
+            grep -E '^(PASS|FAIL) ' "$out" | while read -r m id rest; do
+              v=$(printf '%s' "$rest" | grep -oE '(verdict|lite|node|expected|lite-sh-arm)=(allow|deny|rc[0-9]+)' | head -n 6 | tr '\n' ' ')
+              echo "LP $1 $id $m $v"
+            done
+            echo "LP $1 rc=$rc $(grep -E '^RESULT [0-9]+/[0-9]+$' "$out")"
+          }
+          run asis "$T/wkharness-lite-parity-selftest.sh"
+          if command -v cygpath >/dev/null 2>&1; then
+            awk '{print} /^W="\$\(mktemp /{print "W=\"$(cygpath -m \"$W\")\""}' "$T/wkharness-lite-parity-selftest.sh" > "$T/lp-winpath.sh"
+            run winpath "$T/lp-winpath.sh"
+            rm -f "$T/lp-winpath.sh"
+          fi
+          LP_EOF
+      - name: Run (Git Bash)
+        shell: bash
+        run: sh "$RUNNER_TEMP/lp.sh"
+      - name: Run (cmd.exe)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: sh "%RUNNER_TEMP%\lp.sh"
