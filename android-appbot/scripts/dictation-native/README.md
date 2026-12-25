@@ -81,13 +81,17 @@ The exact 512-sample JNI VAD probability path uses 3 KiB of fixed per-call
 stack scratch instead of two heap vectors. Both buffers are zero-initialized
 and wiped with volatile stores on every exit, including C++ unwinding; no
 persistent or extra audio buffer is added. PCM conversion, native VAD state,
-JNI signature and result remain unchanged. The host proof counts allocations
-(2 -> 0), checks destructor byte wipe and bit-exact conversion on 64 x 512
-values including extrema and silence. Host timing includes only synthetic
+JNI signature and result remain unchanged. The host proof checks two old
+vector allocator requests and strictly zero observed global allocations for
+the fixed path, with positive interceptor controls before and after. Global
+allocation counts for the old vector path are diagnostic only: the compiler
+may elide replaceable allocations. Both destructor byte wipes and bit-exact
+conversion on 64 x 512 values including extrema and silence remain required. Host timing includes only synthetic
 buffer copy/conversion/read/wipe, not JNI or inference. Example on this host:
 un-instrumented old/fixed p50 711.0/658.7 ns, p95 921.9/895.9 ns;
 allocation-count proof build p50 654.9/618.2 ns, p95 919.2/936.1 ns.
 The tiny latency effect is mixed and not a claimed phone speed increase;
-the deterministic benefit is removing two heap allocations per VAD update.
+the deterministic benefit is removing two vector allocator requests per VAD update;
+observed global allocation counts are compiler-dependent.
 Actual native Android compilation and Fold5 inference/thermal measurement
 remain separate.
