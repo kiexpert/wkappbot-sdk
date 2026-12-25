@@ -53,6 +53,11 @@ internal data class BrowserOpenRoute(val url: String, val slot: Int) {
 /** Slot 1 is always the SDK tab. Automatic allocation never recycles it. */
 internal object BrowserTabSlots {
     data class Slot(val id: Int, val lastUsed: Long, val visible: Boolean, val ownerControlled: Boolean)
+    /** Why [select] gave no slot, or why a tab is not the agent's to close. */
+    fun refusal(requested: Int): String =
+        if (requested != 0) "사용자가 ${requested}번 탭을 쓰거나 보고 있어요. 다른 번호나 --tab 0을 써 주세요."
+        else "덮어쓸 수 있는 브라우저 탭이 없어요. 모두 사용자가 쓰거나 보고 있어요."
+
     fun select(requested: Int, slots: Collection<Slot>): Int? {
         if (requested !in 0..9) return null
         if (requested != 0) return requested.takeUnless { id -> slots.any { it.id == id && it.ownerControlled } }

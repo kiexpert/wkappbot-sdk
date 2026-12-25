@@ -20,6 +20,17 @@ class CdpAdapterTest {
         assertEquals(CdpAdapter.Parsed.Shot(9), p("screenshot", "--port", "9229"))
     }
 
+    @Test fun closeNamesItsTab() {
+        assertEquals(CdpAdapter.Parsed.Close(4), p("close", "--tab", "4"))
+        assertEquals(CdpAdapter.Parsed.Close(1), p("close")) // the run refuses the SDK tab by name
+        assertNull(p("close", "all"))
+    }
+
+    @Test fun aRefusedTabNamesWhoHoldsIt() {
+        assertTrue("3번 탭" in BrowserTabSlots.refusal(3))
+        assertTrue("모두" in BrowserTabSlots.refusal(0))
+    }
+
     @Test fun rejectsMalformedAndOutOfRange() {
         assertNull(p("eval"))
         assertNull(p("eval", "1", "--tab", "0"))
