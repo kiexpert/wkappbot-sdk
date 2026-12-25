@@ -136,7 +136,12 @@ object RuntimeHost {
             .put("error", "${runtime.command} is not installed in this build (arm64 phones only); nothing was run")
         val request = RuntimePolicy.request(dir.path, code)
         val began = SystemClock.elapsedRealtime()
-        fun send(p: Process): Process? = runCatching { p.outputStream.use { it.write(request) }; p }.getOrElse { p.destroyForcibly(); null }
+        fun send(p: Process): Process? = runCatching { p.outputStream.use { it.write(request) }; p }.getOrElse {
+            // The class only: nothing of the request may reach the log.
+            Log.w(TAG, "${runtime.command} did not take the request: ${it.javaClass.name}")
+            p.destroyForcibly()
+            null
+        }
         var how = "waiting"
         val process = slots.getValue(runtime).take()?.let(::send) ?: run {
             how = "fresh"
@@ -245,7 +250,11 @@ object RuntimeHost {
         dropSoon(thenCheckAgain = false)
     }
 
-    fun memoryPressure() = dropSoon(thenCheckAgain = true)
+    /** [trimLevel] is null for onLowMemory, which has none. */
+    fun memoryPressure(trimLevel: Int?) {
+        Log.i(TAG, "memory pressure (trim level ${trimLevel ?: "none, low memory"}): giving back the waiting processes")
+        dropSoon(thenCheckAgain = true)
+    }
 
     fun status(ctx: Context): JSONObject {
         val index = index(ctx)
