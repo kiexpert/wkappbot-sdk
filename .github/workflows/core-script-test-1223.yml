@@ -1,0 +1,88 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/q143-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  hippo-win:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 7230db62b939cb1a48358b41ff82a8be61242d93
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+      shell: bash
+    - name: hippo suites
+      shell: bash
+      env:
+        LEG: win
+      run: 'set +e; export PYTHONUTF8=1; cd src
+
+        PY=$(command -v python3 || command -v python)
+
+        cap() { if command -v timeout >/dev/null; then timeout 900 "$@"; else perl -e ''alarm shift; exec @ARGV'' 900 "$@"; fi; }
+
+        show() { local name="$1" rc="$2"; echo "SUITE $LEG $name rc=$rc pass=$(grep -a -c -E ''^ *(PASS|ok)\b'' "$T/s.log") fail=$(grep -a -c -E ''^ *(FAIL|not ok)\b'' "$T/s.log") :: $(grep -a -E ''^ *(RESULT|SUMMARY)'' "$T/s.log" | tail -1 | tr -d ''\r'' | cut -c1-90)"; grep -a -E ''^ *(FAIL|not ok)\b'' "$T/s.log" | tr -d ''\r'' | sed -E ''s/ -- .*//; s/( \(| expected| want=| got=).*//; s#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/(Users|home|private|var)/[^ ]*#PATH#g; s/^ *FAIL/ROW ''"$LEG $name"''/'' | head -20 | cut -c1-150; }
+
+        T="$RUNNER_TEMP"; command -v cygpath >/dev/null && T="$(cygpath -u "$RUNNER_TEMP")"
+
+        for f in bin/wkhippo-lib/*_selftest.py; do cap "$PY" "$f" > "$T/s.log" 2>&1 </dev/null; show "$(basename $f .py)" $?; done
+
+        for f in tools/wkhippo-parity-selftest.sh tools/wkhippo-install-path-selftest.sh; do if [ -f "$f" ]; then cap bash "$f" > "$T/s.log" 2>&1 </dev/null; show "$(basename $f .sh)" $?; else echo "SUITE $LEG $(basename $f .sh) MISSING"; fi; done
+
+        '
+  hippo-mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 7230db62b939cb1a48358b41ff82a8be61242d93
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+      shell: bash
+    - name: hippo suites
+      shell: bash
+      env:
+        LEG: mac
+      run: 'set +e; export PYTHONUTF8=1; cd src
+
+        PY=$(command -v python3 || command -v python)
+
+        cap() { if command -v timeout >/dev/null; then timeout 900 "$@"; else perl -e ''alarm shift; exec @ARGV'' 900 "$@"; fi; }
+
+        show() { local name="$1" rc="$2"; echo "SUITE $LEG $name rc=$rc pass=$(grep -a -c -E ''^ *(PASS|ok)\b'' "$T/s.log") fail=$(grep -a -c -E ''^ *(FAIL|not ok)\b'' "$T/s.log") :: $(grep -a -E ''^ *(RESULT|SUMMARY)'' "$T/s.log" | tail -1 | tr -d ''\r'' | cut -c1-90)"; grep -a -E ''^ *(FAIL|not ok)\b'' "$T/s.log" | tr -d ''\r'' | sed -E ''s/ -- .*//; s/( \(| expected| want=| got=).*//; s#[A-Za-z]:[\\/][^ ]*#PATH#g; s#/(Users|home|private|var)/[^ ]*#PATH#g; s/^ *FAIL/ROW ''"$LEG $name"''/'' | head -20 | cut -c1-150; }
+
+        T="$RUNNER_TEMP"; command -v cygpath >/dev/null && T="$(cygpath -u "$RUNNER_TEMP")"
+
+        for f in bin/wkhippo-lib/*_selftest.py; do cap "$PY" "$f" > "$T/s.log" 2>&1 </dev/null; show "$(basename $f .py)" $?; done
+
+        for f in tools/wkhippo-parity-selftest.sh tools/wkhippo-install-path-selftest.sh; do if [ -f "$f" ]; then cap bash "$f" > "$T/s.log" 2>&1 </dev/null; show "$(basename $f .sh)" $?; else echo "SUITE $LEG $(basename $f .sh) MISSING"; fi; done
+
+        '
