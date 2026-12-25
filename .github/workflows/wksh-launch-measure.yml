@@ -70,6 +70,9 @@ jobs:
           WKAPPBOT_EYE_PARK=4 "$q/wkappbot" eye start > "$L/eye.log" 2>&1; echo "eye start rc=$?"; sleep 8
           "$q/wkappbot" eye status > "$L/st.log" 2>&1; park=$(grep -o -E 'park=[^ ]+' "$L/st.log" | head -1 | cut -d= -f2-); echo "eye status: $(grep -o -E 'parked=[0-9]+/[0-9]+ taken=[0-9]+' "$L/st.log" | head -1) folder=$([ -d "$park" ] && echo yes || echo no)"
           export WKSH_PARK_DIR="$park" WKSH_PARK_SESSION=any
+          export WKSH_PARK_LOG="$L/park.log"; "$q/wksh" -c true; "$q/wksh" -c true
+          echo "PARKWHY lines=$(grep -c . "$L/park.log" 2>/dev/null) words=$(for w in 'no daemon' 'all taken' 'not what' environment limit namespace cgroup nice session umask signal 'open file' version folder socket connect refused terminal directory groups uid priority affinity; do grep -q -i -F "$w" "$L/park.log" 2>/dev/null && printf '%s;' "$w"; done)"
+          unset WKSH_PARK_LOG; "$q/wkappbot" eye status 2>/dev/null | grep -o -E 'parked=[0-9]+/[0-9]+ taken=[0-9]+' | sed 's/^/PARKWHY after two calls: /'
           sleep 1; echo "MEDIAN parked $(med "$q/wksh" -c true)"
           bash $t/wksh-start/run.sh "$q/wksh" "$q/wkappbot" > "$L/s2.log" 2>&1; echo "wksh-start rc=$?"; clean "$L/s2.log"
           totals parked
