@@ -1,0 +1,49 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/q145-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  hippo-mac:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 89beb3ab42d4183b9172985fdfbd4805aeffc781
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+      shell: bash
+    - name: hippo suites
+      shell: bash
+      env:
+        LEG: mac
+      run: 'set +e; export PYTHONUTF8=1; cd src
+
+        PY=$(command -v python3 || command -v python)
+
+        cap() { if command -v timeout >/dev/null; then timeout 900 "$@"; else perl -e ''alarm shift; exec @ARGV'' 900 "$@"; fi; }
+
+        show() { local name="$1" rc="$2"; echo "SUITE main-$LEG $name rc=$rc $(grep -a -E ''^ *RESULT'' "$T/s.log" | tail -1 | tr -d ''\r'' | grep -o -E ''RESULT [0-9]+/[0-9]+'')"; grep -a -E ''^ *(FAIL|not ok) '' "$T/s.log" | tr -d ''\r'' | sed -E ''s/^ *(FAIL|not ok) +//; s/ *(\[| -- | golden | expected| want| got|\(rc| rc=|=''"''"'').*//'' | tr -cd ''A-Za-z0-9 _=,.:/\n-'' | sed "s#^#ROW main-$LEG $name: #" | head -20 | cut -c1-110; }
+
+        T="$RUNNER_TEMP"; command -v cygpath >/dev/null && T="$(cygpath -u "$RUNNER_TEMP")"
+
+        for f in bin/wkhippo-lib/wkhippo_router_selftest.py; do cap "$PY" "$f" > "$T/s.log" 2>&1 </dev/null; show "$(basename $f .py)" $?; done
+
+        exit 0
+
+        '
