@@ -1,0 +1,79 @@
+name: wksh-launch-measure
+on:
+  push:
+    branches: ['claude/wksh-launch-measure-1223d']
+    paths: ['.github/workflows/wksh-launch-measure.yml']
+permissions:
+  contents: read
+jobs:
+  m:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: linux-x64, os: ubuntu-latest }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+          CORE_REF: 16591c688f9103e77c25e9fcde3807cdb0b72096
+          CORE_CLONE: tree
+        run: bash .github/scripts/clone-core.sh
+      - name: Build core, AOT shell and launcher
+        shell: bash
+        run: |
+          set -u
+          q="$RUNNER_TEMP/q"; mkdir -p "$q"; L="$RUNNER_TEMP/log"; mkdir -p "$L"
+          p=core/csharp/src/WKAppBot.CLI.Linux
+          dotnet publish $p/WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$RUNNER_TEMP/corepub" > "$L/a.log" 2>&1 || { echo "BUILD core failed"; exit 1; }
+          rm -rf $p/bin $p/obj
+          bash $p/build-wksh.sh ${{ matrix.rid }} > "$L/b.log" 2>&1 || { echo "BUILD wksh failed"; grep -o -E 'error [A-Z]+[0-9]+' "$L/b.log" | sort -u; exit 1; }
+          bash $p/launch/build-launch.sh "$RUNNER_TEMP/launch" > "$L/c.log" 2>&1 || { echo "BUILD launcher failed"; exit 1; }
+          cp "$RUNNER_TEMP/corepub/wkappbot" "$q/wkappbot"; cp $p/publish/${{ matrix.rid }}/wksh "$q/wksh-shell"
+          cp "$RUNNER_TEMP/launch/wksh-launch" "$q/wksh-c"
+          if [ -f "$RUNNER_TEMP/launch/wksh-launch-raw" ]; then cp "$RUNNER_TEMP/launch/wksh-launch-raw" "$q/wksh"; echo "launcher: raw"; else cp "$q/wksh-c" "$q/wksh"; echo "launcher: c-library"; fi
+          chmod +x "$q"/*
+          echo "SIZE $(cd "$q" && wc -c wkappbot wksh-shell wksh | head -3 | tr -s ' ' | tr '\n' ';')"
+      - name: Time, rows and suites
+        shell: bash
+        run: |
+          set +e
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils gnu-sed bash >/dev/null 2>&1; export PATH="$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix)/bin:$PATH"; fi
+          q="$RUNNER_TEMP/q"; L="$RUNNER_TEMP/log"; export PATH="$q:$PATH" WKAPPBOT_HQ_DIR="$RUNNER_TEMP/hq" LC_CTYPE=C.UTF-8
+          t=core/csharp/tests
+          clean() { grep -a -E '^(ok|FAIL|row[0-9]|RESULT)' "$1" | sed -E 's/ -- .*//; s/ :: .*//' | tr -cd 'A-Za-z0-9 _=.:/()%\n-' | cut -c1-110; }
+          med() { python3 - "$@" <<'PY'
+          import subprocess,sys,time,statistics as s
+          def one(a):
+              t=time.perf_counter(); r=subprocess.run(a,stdin=subprocess.DEVNULL); return (time.perf_counter()-t)*1000
+          a=sys.argv[1:]; b=['/bin/bash','-c','true']
+          one(a); one(b); x=[];y=[]
+          for i in range(10): x.append(one(a)); y.append(one(b))
+          print("wksh=%.2f bash=%.2f ms"%(s.median(x),s.median(y)))
+          PY
+          }
+          totals() { for n in compat bytes; do WKSH="$q/wksh" timeout 900 bash $t/wksh-$n/run.sh > "$L/$n.log" 2>&1; rc=$?; echo "SUITE $1 wksh-$n rc=$rc fail-rows=$(grep -c '^FAIL' "$L/$n.log") $(grep -a -o -E 'pass [0-9]+ +fail [0-9]+( +loud [0-9]+)?' "$L/$n.log" | tail -1)"; done; }
+          echo "== no Eye"; echo "MEDIAN cold $(med "$q/wksh" -c true)"; echo "MEDIAN shell-direct $(med "$q/wksh-shell" -c true)"
+          bash $t/wksh-start/run.sh "$q/wksh" "$q/wkappbot" > "$L/s1.log" 2>&1; echo "wksh-start rc=$?"; clean "$L/s1.log"
+          bash $t/wksh-launch/run.sh "$q/wksh" "$q/wksh-shell" "$q/wksh-c" > "$L/l.log" 2>&1; echo "wksh-launch rc=$?"; grep -a -E '^(FAIL|RESULT)' "$L/l.log" | sed -E 's/ -- .*//; s/ :: .*//' | tr -cd 'A-Za-z0-9 _=.:/()%\n-' | cut -c1-90 | head -20
+          echo "== Eye with 4 parked shells"
+          WKAPPBOT_EYE_PARK=4 "$q/wkappbot" eye start > "$L/eye.log" 2>&1; echo "eye start rc=$?"; sleep 8
+          "$q/wkappbot" eye status > "$L/st.log" 2>&1; park=$(grep -o -E 'park=[^ ]+' "$L/st.log" | head -1 | cut -d= -f2-); echo "eye status: $(grep -o -E 'parked=[0-9]+/[0-9]+ taken=[0-9]+' "$L/st.log" | head -1) folder=$([ -d "$park" ] && echo yes || echo no)"
+          export WKSH_PARK_DIR="$park" WKSH_PARK_SESSION=any
+          sleep 1; echo "MEDIAN parked $(med "$q/wksh" -c true)"
+          bash $t/wksh-start/run.sh "$q/wksh" "$q/wkappbot" > "$L/s2.log" 2>&1; echo "wksh-start rc=$?"; clean "$L/s2.log"
+          totals parked
+          "$q/wkappbot" eye status 2>/dev/null | grep -o -E 'taken=[0-9]+' | head -1
+          "$q/wkappbot" eye stop >/dev/null 2>&1
+          unset WKSH_PARK_DIR WKSH_PARK_SESSION; totals unparked
+          exit 0
