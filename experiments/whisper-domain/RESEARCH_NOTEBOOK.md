@@ -26,8 +26,15 @@
 | R2/R4 technical and mixed speech | [Technical talk](technical-talk-coverage/README.md), [Korean-English mixed](hike-mixed-pilot/README.md) | English technical captions agreement 129/137 words, not human-verified WER. Mixed-language gain dominated by one severe repetition outlier. |
 | R2/R5 video-like speech | [Three technical videos](technical-multi-video/README.md), [native host proof](native-host-speech/README.md), [Korean media sources](korean-media-source-survey/README.md) | 154.52s English technical captions 90.87% / 90.38% at 1x/1.5x beam5; exact small-Q5_1 fixed-ko host on Korean CER6.41/11.54/17.95%, but English control lag RTF5.22. Not a YouTube stream or phone test. |
 | R2/R5 native language controls | [Matched fixed-KO/EN/AUTO JNI experiment](native-host-speech/language-review/README.md) | 30 rows, 36 lexical endpoints. Same-talk English holdout caption edits 41→3/43 with EN/AUTO. Always-auto Korean host compute 2–4×; no global language switch. |
+| R2/R5 bounded early language evidence | [192/1500-frame LID pilot](native-host-speech/early-lid-sector/README.md) | 17 conditions, 13 paired LID calls, median 6.493→.876s; 18 native decodes; conservative gate still misses English. No deployed routing. |
+| R3 anonymous stream continuity | [Actual overlap links](../anonymous-speaker-study/overlap-links/README.md) | 8/8 two-source links correct, baseline also 8/8; single-source false two-output links 2/4. No production speaker provider. |
 | R4 confidence | [Word score calibration](word-confidence/README.md), [Cross-engine consensus](cross-engine-consensus/README.md) | High score or two-engine agreement does not guarantee correctness. |
 | R4 adaptive review | [Correction alternatives](review-correction-alternatives/README.md) | Explicitly reviewed revisions only, 24 synthetic assertions; no automatic learned pronunciation or new storage. |
+
+## UI contracts / 제품 표시 설계
+
+- [Concurrent actual stages](dictation-ui-contracts/DICTATION-PROCESSING-STAGES.md): independent evidence, one stable row, no fabricated work.
+- [Anonymous source aliases and clock/color/shadow](dictation-ui-contracts/DICTATION-SOURCE-PSEUDONYMS.md): real source keys only, 12 sectors when direction is corroborated, accessible palette and no background fill. Current mono has no such source proof.
 
 ## Product and workflow references / 사용자 경험 참고
 
