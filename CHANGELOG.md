@@ -47,6 +47,20 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
+## [7.14.181-sdk] - 2026-12-25
+
+### Fixed
+
+- **The zoom highlight of a click no longer swallows the press** it is drawn over.
+- **A click that was sent exits 0** also when nothing changes in its window; a line says it is unverified.
+- **The MCP answer to such a click carries `_meta.unverified`.** A click that nothing compared (browser, `--count`, no before-snapshot, `--repeat`'s further presses) says "sent, not checked" and carries `_meta.checked=false`.
+- **`toggle`, `select`, `expand` and `collapse` with no change seen** still fail, and say the press was sent and to check the state first.
+- **`a11y dblclick` works**, `--dbl` presses twice on an element without a window handle, and `--dbl`/`--right` reach the browser path.
+- **`--fl` presses an element without a window handle through its accessibility pattern**, or says there is no such road and fails.
+- **`a11y invoke` falls back to one focusless click** when the element offers no invoke; after an invoke that may have acted it presses nothing.
+
+---
+
 ## [7.14.174-sdk] - 2026-12-25
 
 ### Fixed
