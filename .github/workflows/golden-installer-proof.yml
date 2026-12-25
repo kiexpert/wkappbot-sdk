@@ -73,6 +73,9 @@ jobs:
               e.USERPROFILE = HOME; e.HOMEDRIVE = HOME.slice(0, 2); e.HOMEPATH = HOME.slice(2);
               e.APPDATA = path.join(HOME, 'AppData', 'Roaming'); e.LOCALAPPDATA = path.join(HOME, 'AppData', 'Local');
               fs.mkdirSync(e.APPDATA, { recursive: true }); fs.mkdirSync(e.LOCALAPPDATA, { recursive: true });
+              for (const k of Object.keys(e)) if (/^(temp|tmp)$/i.test(k)) delete e[k];
+              e.TEMP = e.TMP = path.join(e.LOCALAPPDATA, 'Temp'); fs.mkdirSync(e.TEMP, { recursive: true });
+              const drv = (x) => path.parse(x).root.toLowerCase(); say('env.temp_same_volume_as_home', drv(e.TEMP) === drv(HOME));
             }
             return e;
           }
@@ -145,6 +148,7 @@ jobs:
             let names; try { names = fs.readdirSync(path.join(dir, rel)); } catch (_) { return out; }
             for (const n of names) {
               const r = rel ? rel + '/' + n : n; if (skip && skip.test(r)) continue;
+              if (r === 'AppData/Local/Temp') continue;
               const f = path.join(dir, r); let s; try { s = fs.lstatSync(f); } catch (_) { continue; }
               if (s.isSymbolicLink()) out[r] = 'L:' + fs.readlinkSync(f);
               else if (s.isDirectory()) walk(dir, skip, out, r);
@@ -260,6 +264,8 @@ jobs:
             const shim = fs.existsSync(PSLOG()) ? fs.readFileSync(PSLOG(), 'utf8').split('\n').filter(Boolean).length : 0;
             if (!WIN) { say('powershell.shim_calls_install1', shim1); say('powershell.shim_calls_total', shim); }
             if (spec.uninstall) {
+              const act = (m) => Object.keys(m).filter((k) => /\.json$/.test(k) && !/\.bak/.test(k) && /^\.(claude|codex|gemini|qwen)\//.test(k)).filter((k) => { try { return fs.readFileSync(path.join(HOME, k), 'utf8').includes(ROOT); } catch (_) { return false; } });
+              say('before_uninstall.active_json_naming_checkout', act(walk(HOME, null)).length);
               const u = await run('uninstall', spec.cmd, spec.args.concat(['--uninstall']), env, ROOT);
               marks('uninstall', u);
               const post = walk(HOME, null);
