@@ -19,12 +19,20 @@
 | --- | --- | --- |
 | R1 compact pronunciation features | [Six-tempo contrast audit](../pronunciation-tts/contrast-audit/README.md) | 11,172 synthetic syllables, 66,987 valid feature views. Similar spellings remain unresolved; not human recognition accuracy. |
 | R1/R3 noise-tolerant candidates | [PCEN/partial-DTW retrieval](noisy-partial-retrieval/README.md) | Real Korean normal-reading sentence classes, different recordings; at -5 dB top5 3→6/11, top1 1→2/11. Noisy positives not safe to accept. |
+| R3/R5 domestic noise | [Kitchen noise analogue](kitchen-noise-pilot/README.md) | 40 actual decodes, fixed Wiener worsened both speech CER and target-absent text. No claim of Pickle comparative performance. |
 | R2 actual whisper baseline | [Independent public whisper evaluation](INDEPENDENT-WHISPER.md), [VAD review](vad-review/README.md) | Limited English sources; aggressive VAD can lose quiet words. Korean human whisper evidence still missing. |
 | R2/R5 Korean speed | [Ordinary Korean](korean-ordinary-confidence/README.md) and [1.5/2x speed stress](korean-ordinary-confidence/FAST-SPEED.md) | 8 real read-speech clips, beam5 CER 12.47→16.21→26.68%, same clips; no universal slowdown. |
 | R2 clear read speech | [News-script analogue](news-read-pilot/README.md) | Volunteer Korean reading, new 8 recordings, 11.31%/19.71% CER at 1x/1.5x beam5. Not a professional anchor evaluation. |
 | R2/R4 technical and mixed speech | [Technical talk](technical-talk-coverage/README.md), [Korean-English mixed](hike-mixed-pilot/README.md) | English technical captions agreement 129/137 words, not human-verified WER. Mixed-language gain dominated by one severe repetition outlier. |
 | R4 confidence | [Word score calibration](word-confidence/README.md), [Cross-engine consensus](cross-engine-consensus/README.md) | High score or two-engine agreement does not guarantee correctness. |
 | R4 adaptive review | [Correction alternatives](review-correction-alternatives/README.md) | Explicitly reviewed revisions only, 24 synthetic assertions; no automatic learned pronunciation or new storage. |
+
+## Product and workflow references / 사용자 경험 참고
+
+- [Pickle official help](https://www.pickle.com/help/start/what-is-pickle): unified text/voice/calls and actual cloud browser and call task workflow. No public noise-performance benchmark or physical-device execution evidence established.
+- [JoCoding practical automation guide](https://jocoding.net/macbookguyver/enjoycouple/): always-available remote task environment, verification of results, recurring and event-triggered work, drafts for human review. Reference for workflow design, not copied prompts or training audio.
+
+The local-first hypothesis is a device-connected speech-to-text and accessibility loop with explicit action authorization, tested continuation and fast visible feedback. Benchmark with controlled noise, actual device latency/omissions and authorized tasks; no superiority or unattended external calling claims.
 
 ## How to reproduce / 재현 방법
 
