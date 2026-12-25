@@ -1,0 +1,103 @@
+{
+  "method": "actual local host finished-file replay, fixed 5ms offered arrival spacing; 13 each existing normal synthetic, pitch-preserving fast synthetic and synthetic whisper variant; same fixture order, same pinned model and pipeline, warm runs; serial then one background worker, then injected failure before expensive review. No live capture, no mobile timing, no new audio, no copies of audio, no transcript in report. Ledger in memory holds ticket plus existing source index; no crash durability. Foreground raw time includes scheduled waiting, file read and token compute. Completion results exact in-memory parity including ASR review text, discarded after aggregation. No recognition accuracy claim.",
+  "cold_setup_ms": 59591.501,
+  "source_sha256": "5d016d283f18daa8802856cf9ca648f76ca288ec0e9d3527af2136e6faf9267f",
+  "input_count": 39,
+  "arrival_interval_ms": 5,
+  "capacity_including_active": 4,
+  "workers": 1,
+  "serial": {
+    "raw_ready": {
+      "p50_ms": 4466.073,
+      "p95_ms": 7381.399,
+      "p99_ms": 7648.539,
+      "max_ms": 7734.614,
+      "n": 39
+    },
+    "review_end_to_end": {
+      "p50_ms": 4688.976,
+      "p95_ms": 7532.688,
+      "p99_ms": 7838.763,
+      "max_ms": 7902.047,
+      "n": 39
+    },
+    "makespan_ms": 8093.018,
+    "max_queue_plus_active": 1,
+    "arrival_deferred": 0,
+    "requeues": 0,
+    "worker_failures": 0,
+    "stale_attempts_rejected": 0,
+    "dropped": 0,
+    "unresolved_at_end": 0,
+    "accepted": 0,
+    "foreground_order_preserved": true,
+    "completed": 39,
+    "review_status_counts": {
+      "REVIEW_ONLY": 31,
+      "EMPTY": 8
+    }
+  },
+  "async": {
+    "raw_ready": {
+      "p50_ms": 30.597,
+      "p95_ms": 47.166,
+      "p99_ms": 50.218,
+      "max_ms": 51.191,
+      "n": 39
+    },
+    "review_end_to_end": {
+      "p50_ms": 5554.875,
+      "p95_ms": 10336.495,
+      "p99_ms": 10735.468,
+      "max_ms": 10855.386,
+      "n": 39
+    },
+    "makespan_ms": 11054.199,
+    "max_queue_plus_active": 4,
+    "arrival_deferred": 35,
+    "requeues": 35,
+    "worker_failures": 0,
+    "stale_attempts_rejected": 0,
+    "dropped": 0,
+    "unresolved_at_end": 0,
+    "accepted": 0,
+    "foreground_order_preserved": true,
+    "completed": 39,
+    "review_status_counts": {
+      "REVIEW_ONLY": 31,
+      "EMPTY": 8
+    }
+  },
+  "fault_injected_async": {
+    "raw_ready": {
+      "p50_ms": 13.99,
+      "p95_ms": 102.31,
+      "p99_ms": 105.344,
+      "max_ms": 106.955,
+      "n": 39
+    },
+    "review_end_to_end": {
+      "p50_ms": 2023.88,
+      "p95_ms": 3634.469,
+      "p99_ms": 3758.74,
+      "max_ms": 3799.864,
+      "n": 39
+    },
+    "makespan_ms": 3992.024,
+    "max_queue_plus_active": 4,
+    "arrival_deferred": 35,
+    "requeues": 36,
+    "worker_failures": 1,
+    "stale_attempts_rejected": 1,
+    "dropped": 0,
+    "unresolved_at_end": 0,
+    "accepted": 0,
+    "foreground_order_preserved": true,
+    "completed": 39,
+    "review_status_counts": {
+      "REVIEW_ONLY": 31,
+      "EMPTY": 8
+    }
+  },
+  "exact_review_result_parity": true
+}

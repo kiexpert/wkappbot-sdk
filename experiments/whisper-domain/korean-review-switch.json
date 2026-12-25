@@ -1,0 +1,694 @@
+{
+  "aggregates": {
+    "0": {
+      "chars": 203,
+      "clean": {
+        "cer": 35.96,
+        "edits": 73
+      },
+      "covered_chars": 0,
+      "fft": {
+        "cer": 96.06,
+        "edits": 195
+      },
+      "fft_s": 0.04437450600016746,
+      "pairs": 4,
+      "raw": {
+        "cer": 95.57,
+        "edits": 194
+      },
+      "routes": {
+        "raw_review": 0,
+        "temporal_review": 0,
+        "unresolved": 4
+      },
+      "routing_fallback": {
+        "cer": 95.57,
+        "edits": 194
+      },
+      "separator_s": 8.18972754600054,
+      "temporal": {
+        "cer": 98.03,
+        "edits": 199
+      }
+    },
+    "10": {
+      "chars": 203,
+      "clean": {
+        "cer": 35.96,
+        "edits": 73
+      },
+      "covered_chars": 154,
+      "fft": {
+        "cer": 90.15,
+        "edits": 183
+      },
+      "fft_s": 0.07515709400104242,
+      "pairs": 4,
+      "raw": {
+        "cer": 93.6,
+        "edits": 190
+      },
+      "routes": {
+        "raw_review": 0,
+        "temporal_review": 3,
+        "unresolved": 1
+      },
+      "routing_fallback": {
+        "cer": 78.33,
+        "edits": 159
+      },
+      "separator_s": 8.601958252000259,
+      "temporal": {
+        "cer": 76.85,
+        "edits": 156
+      }
+    }
+  },
+  "noise_controls": [
+    {
+      "fft_inserted_chars": 0,
+      "raw_inserted_chars": 0,
+      "route": "unresolved",
+      "temporal_inserted_chars": 0
+    },
+    {
+      "fft_inserted_chars": 0,
+      "raw_inserted_chars": 0,
+      "route": "unresolved",
+      "temporal_inserted_chars": 0
+    }
+  ],
+  "pins": {
+    "asr_hashes": {
+      "decoder": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb",
+      "encoder": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b",
+      "joiner": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20",
+      "tokens": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668"
+    },
+    "dataset_sha": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+    "fan_license": "CC0 Ranch9613",
+    "fan_original_sha": "58110cf52a407132d732cdb48d6cc99352c2d9128c5d39496b17dc088331020d",
+    "fan_url": "https://commons.wikimedia.org/wiki/File:AT%26T_copper_fan_small_box.ogg",
+    "fan_wav_sha": "56ff952080024302f66b1ddd91128c298dd85fbe27ad08f2ce1a5f1274f6ab96",
+    "seed": 453811,
+    "separator_sha": "22185d8e13bf5251c0eeab09e52099ac76c063cd9a5e5df1f5c242f535f6f151"
+  },
+  "rows": [
+    {
+      "condition": 10,
+      "fft_s": 0.04291067299982387,
+      "route": "unresolved",
+      "separator_s": 2.602064684000652,
+      "sources": [
+        {
+          "clean": {
+            "char_edits": 13,
+            "elapsed_s": 0.20877463200031343,
+            "output_chars": 26
+          },
+          "fft": {
+            "char_edits": 23,
+            "elapsed_s": 0.4276522339996518,
+            "output_chars": 20
+          },
+          "raw": {
+            "char_edits": 22,
+            "elapsed_s": 0.3751356390002911,
+            "output_chars": 14
+          },
+          "raw_si_sdr": -0.6025920252849911,
+          "reference_chars": 27,
+          "routing_fallback": {
+            "char_edits": 22,
+            "elapsed_s": 0.3751356390002911,
+            "output_chars": 14
+          },
+          "temporal": {
+            "char_edits": 20,
+            "elapsed_s": 0.1297183890001179,
+            "output_chars": 23
+          },
+          "temporal_si_sdr": 5.259499323143952
+        },
+        {
+          "clean": {
+            "char_edits": 8,
+            "elapsed_s": 0.1598492580005768,
+            "output_chars": 22
+          },
+          "fft": {
+            "char_edits": 22,
+            "elapsed_s": 0.4276522339996518,
+            "output_chars": 20
+          },
+          "raw": {
+            "char_edits": 22,
+            "elapsed_s": 0.3751356390002911,
+            "output_chars": 14
+          },
+          "raw_si_sdr": -0.6263278312071077,
+          "reference_chars": 22,
+          "routing_fallback": {
+            "char_edits": 22,
+            "elapsed_s": 0.3751356390002911,
+            "output_chars": 14
+          },
+          "temporal": {
+            "char_edits": 21,
+            "elapsed_s": 0.2183143829997789,
+            "output_chars": 3
+          },
+          "temporal_si_sdr": 4.178571470051262
+        }
+      ]
+    },
+    {
+      "condition": 0,
+      "fft_s": 0.016491649999807123,
+      "route": "unresolved",
+      "separator_s": 1.599289753999983,
+      "sources": [
+        {
+          "clean": {
+            "char_edits": 13,
+            "elapsed_s": 0.2308926599998813,
+            "output_chars": 26
+          },
+          "fft": {
+            "char_edits": 25,
+            "elapsed_s": 0.1708309460000237,
+            "output_chars": 7
+          },
+          "raw": {
+            "char_edits": 27,
+            "elapsed_s": 0.1814570480000839,
+            "output_chars": 10
+          },
+          "raw_si_sdr": -4.590060742457237,
+          "reference_chars": 27,
+          "routing_fallback": {
+            "char_edits": 27,
+            "elapsed_s": 0.1814570480000839,
+            "output_chars": 10
+          },
+          "temporal": {
+            "char_edits": 26,
+            "elapsed_s": 0.1751348429997961,
+            "output_chars": 14
+          },
+          "temporal_si_sdr": -2.6261744108309797
+        },
+        {
+          "clean": {
+            "char_edits": 8,
+            "elapsed_s": 0.2553811019997738,
+            "output_chars": 22
+          },
+          "fft": {
+            "char_edits": 22,
+            "elapsed_s": 0.1708309460000237,
+            "output_chars": 7
+          },
+          "raw": {
+            "char_edits": 21,
+            "elapsed_s": 0.1814570480000839,
+            "output_chars": 10
+          },
+          "raw_si_sdr": -4.618888596964397,
+          "reference_chars": 22,
+          "routing_fallback": {
+            "char_edits": 21,
+            "elapsed_s": 0.1814570480000839,
+            "output_chars": 10
+          },
+          "temporal": {
+            "char_edits": 22,
+            "elapsed_s": 0.3091949330000716,
+            "output_chars": 0
+          },
+          "temporal_si_sdr": -2.6925371626414414
+        }
+      ]
+    },
+    {
+      "condition": 10,
+      "fft_s": 0.011467298000752635,
+      "route": "temporal_review",
+      "separator_s": 1.3302180700002282,
+      "sources": [
+        {
+          "clean": {
+            "char_edits": 6,
+            "elapsed_s": 0.21915335100038646,
+            "output_chars": 24
+          },
+          "fft": {
+            "char_edits": 24,
+            "elapsed_s": 0.21116642000015418,
+            "output_chars": 17
+          },
+          "raw": {
+            "char_edits": 24,
+            "elapsed_s": 0.26616973700038216,
+            "output_chars": 12
+          },
+          "raw_si_sdr": -0.5448446491311312,
+          "reference_chars": 25,
+          "routing_fallback": {
+            "char_edits": 25,
+            "elapsed_s": 0.19809678999990865,
+            "output_chars": 4
+          },
+          "temporal": {
+            "char_edits": 25,
+            "elapsed_s": 0.19809678999990865,
+            "output_chars": 4
+          },
+          "temporal_si_sdr": 6.928852460148303
+        },
+        {
+          "clean": {
+            "char_edits": 16,
+            "elapsed_s": 0.2016900850003367,
+            "output_chars": 12
+          },
+          "fft": {
+            "char_edits": 21,
+            "elapsed_s": 0.21116642000015418,
+            "output_chars": 17
+          },
+          "raw": {
+            "char_edits": 22,
+            "elapsed_s": 0.26616973700038216,
+            "output_chars": 12
+          },
+          "raw_si_sdr": -1.051491308131198,
+          "reference_chars": 24,
+          "routing_fallback": {
+            "char_edits": 19,
+            "elapsed_s": 0.1534452660007446,
+            "output_chars": 13
+          },
+          "temporal": {
+            "char_edits": 19,
+            "elapsed_s": 0.1534452660007446,
+            "output_chars": 13
+          },
+          "temporal_si_sdr": 4.3832914355531525
+        }
+      ]
+    },
+    {
+      "condition": 0,
+      "fft_s": 0.00957148799989227,
+      "route": "unresolved",
+      "separator_s": 1.9783135340003355,
+      "sources": [
+        {
+          "clean": {
+            "char_edits": 6,
+            "elapsed_s": 0.18375814400042145,
+            "output_chars": 24
+          },
+          "fft": {
+            "char_edits": 24,
+            "elapsed_s": 0.2794141939994006,
+            "output_chars": 15
+          },
+          "raw": {
+            "char_edits": 25,
+            "elapsed_s": 0.19982604300003004,
+            "output_chars": 10
+          },
+          "raw_si_sdr": -4.545300606494566,
+          "reference_chars": 25,
+          "routing_fallback": {
+            "char_edits": 25,
+            "elapsed_s": 0.19982604300003004,
+            "output_chars": 10
+          },
+          "temporal": {
+            "char_edits": 25,
+            "elapsed_s": 0.2657728180001868,
+            "output_chars": 3
+          },
+          "temporal_si_sdr": -0.8923964516998861
+        },
+        {
+          "clean": {
+            "char_edits": 16,
+            "elapsed_s": 0.2465640649998022,
+            "output_chars": 12
+          },
+          "fft": {
+            "char_edits": 23,
+            "elapsed_s": 0.2794141939994006,
+            "output_chars": 15
+          },
+          "raw": {
+            "char_edits": 23,
+            "elapsed_s": 0.19982604300003004,
+            "output_chars": 10
+          },
+          "raw_si_sdr": -4.97981607624424,
+          "reference_chars": 24,
+          "routing_fallback": {
+            "char_edits": 23,
+            "elapsed_s": 0.19982604300003004,
+            "output_chars": 10
+          },
+          "temporal": {
+            "char_edits": 23,
+            "elapsed_s": 0.43507578200024,
+            "output_chars": 9
+          },
+          "temporal_si_sdr": -3.976201245334034
+        }
+      ]
+    },
+    {
+      "condition": 10,
+      "fft_s": 0.00687147400003596,
+      "route": "temporal_review",
+      "separator_s": 2.083263060999343,
+      "sources": [
+        {
+          "clean": {
+            "char_edits": 8,
+            "elapsed_s": 0.276923010000246,
+            "output_chars": 24
+          },
+          "fft": {
+            "char_edits": 26,
+            "elapsed_s": 0.2522941119996176,
+            "output_chars": 0
+          },
+          "raw": {
+            "char_edits": 26,
+            "elapsed_s": 0.28776937300062855,
+            "output_chars": 0
+          },
+          "raw_si_sdr": -0.931945370915991,
+          "reference_chars": 26,
+          "routing_fallback": {
+            "char_edits": 21,
+            "elapsed_s": 0.22892101600064052,
+            "output_chars": 17
+          },
+          "temporal": {
+            "char_edits": 21,
+            "elapsed_s": 0.22892101600064052,
+            "output_chars": 17
+          },
+          "temporal_si_sdr": 5.754061580970612
+        },
+        {
+          "clean": {
+            "char_edits": 5,
+            "elapsed_s": 0.29181357699962973,
+            "output_chars": 26
+          },
+          "fft": {
+            "char_edits": 26,
+            "elapsed_s": 0.2522941119996176,
+            "output_chars": 0
+          },
+          "raw": {
+            "char_edits": 26,
+            "elapsed_s": 0.28776937300062855,
+            "output_chars": 0
+          },
+          "raw_si_sdr": -0.5582305497351712,
+          "reference_chars": 26,
+          "routing_fallback": {
+            "char_edits": 11,
+            "elapsed_s": 0.24938912600009644,
+            "output_chars": 20
+          },
+          "temporal": {
+            "char_edits": 11,
+            "elapsed_s": 0.24938912600009644,
+            "output_chars": 20
+          },
+          "temporal_si_sdr": 8.897695364522594
+        }
+      ]
+    },
+    {
+      "condition": 0,
+      "fft_s": 0.009249837000425032,
+      "route": "unresolved",
+      "separator_s": 2.1970525670003553,
+      "sources": [
+        {
+          "clean": {
+            "char_edits": 8,
+            "elapsed_s": 0.4569966660001228,
+            "output_chars": 24
+          },
+          "fft": {
+            "char_edits": 26,
+            "elapsed_s": 0.24287811199974385,
+            "output_chars": 3
+          },
+          "raw": {
+            "char_edits": 25,
+            "elapsed_s": 0.2881819469994298,
+            "output_chars": 6
+          },
+          "raw_si_sdr": -4.911452811502047,
+          "reference_chars": 26,
+          "routing_fallback": {
+            "char_edits": 25,
+            "elapsed_s": 0.2881819469994298,
+            "output_chars": 6
+          },
+          "temporal": {
+            "char_edits": 25,
+            "elapsed_s": 0.18542312800036598,
+            "output_chars": 12
+          },
+          "temporal_si_sdr": -4.067163867457405
+        },
+        {
+          "clean": {
+            "char_edits": 5,
+            "elapsed_s": 0.17950755400033813,
+            "output_chars": 26
+          },
+          "fft": {
+            "char_edits": 26,
+            "elapsed_s": 0.24287811199974385,
+            "output_chars": 3
+          },
+          "raw": {
+            "char_edits": 23,
+            "elapsed_s": 0.2881819469994298,
+            "output_chars": 6
+          },
+          "raw_si_sdr": -4.599100105449294,
+          "reference_chars": 26,
+          "routing_fallback": {
+            "char_edits": 23,
+            "elapsed_s": 0.2881819469994298,
+            "output_chars": 6
+          },
+          "temporal": {
+            "char_edits": 26,
+            "elapsed_s": 0.16439703099968028,
+            "output_chars": 1
+          },
+          "temporal_si_sdr": 1.0520173953541803
+        }
+      ]
+    },
+    {
+      "condition": 10,
+      "fft_s": 0.013907649000429956,
+      "route": "temporal_review",
+      "separator_s": 2.5864124370000354,
+      "sources": [
+        {
+          "clean": {
+            "char_edits": 2,
+            "elapsed_s": 0.25379743299981783,
+            "output_chars": 26
+          },
+          "fft": {
+            "char_edits": 22,
+            "elapsed_s": 0.2113017410001703,
+            "output_chars": 19
+          },
+          "raw": {
+            "char_edits": 26,
+            "elapsed_s": 0.23075219999918772,
+            "output_chars": 26
+          },
+          "raw_si_sdr": -2.155198102918212,
+          "reference_chars": 26,
+          "routing_fallback": {
+            "char_edits": 23,
+            "elapsed_s": 0.29207195900016814,
+            "output_chars": 11
+          },
+          "temporal": {
+            "char_edits": 23,
+            "elapsed_s": 0.29207195900016814,
+            "output_chars": 11
+          },
+          "temporal_si_sdr": 8.567629851806583
+        },
+        {
+          "clean": {
+            "char_edits": 15,
+            "elapsed_s": 0.2835081690000152,
+            "output_chars": 18
+          },
+          "fft": {
+            "char_edits": 19,
+            "elapsed_s": 0.2113017410001703,
+            "output_chars": 19
+          },
+          "raw": {
+            "char_edits": 22,
+            "elapsed_s": 0.23075219999918772,
+            "output_chars": 26
+          },
+          "raw_si_sdr": 0.4700065140907556,
+          "reference_chars": 27,
+          "routing_fallback": {
+            "char_edits": 16,
+            "elapsed_s": 0.2122223460000896,
+            "output_chars": 26
+          },
+          "temporal": {
+            "char_edits": 16,
+            "elapsed_s": 0.2122223460000896,
+            "output_chars": 26
+          },
+          "temporal_si_sdr": 6.513334853861652
+        }
+      ]
+    },
+    {
+      "condition": 0,
+      "fft_s": 0.009061531000043033,
+      "route": "unresolved",
+      "separator_s": 2.4150716909998664,
+      "sources": [
+        {
+          "clean": {
+            "char_edits": 2,
+            "elapsed_s": 0.2711417710006572,
+            "output_chars": 26
+          },
+          "fft": {
+            "char_edits": 26,
+            "elapsed_s": 0.2031756080004925,
+            "output_chars": 8
+          },
+          "raw": {
+            "char_edits": 25,
+            "elapsed_s": 0.25841883100019913,
+            "output_chars": 12
+          },
+          "raw_si_sdr": -5.8194993671553,
+          "reference_chars": 26,
+          "routing_fallback": {
+            "char_edits": 25,
+            "elapsed_s": 0.25841883100019913,
+            "output_chars": 12
+          },
+          "temporal": {
+            "char_edits": 25,
+            "elapsed_s": 0.2757787840000674,
+            "output_chars": 11
+          },
+          "temporal_si_sdr": 0.5583476340078799
+        },
+        {
+          "clean": {
+            "char_edits": 15,
+            "elapsed_s": 0.2099774320004144,
+            "output_chars": 18
+          },
+          "fft": {
+            "char_edits": 23,
+            "elapsed_s": 0.2031756080004925,
+            "output_chars": 8
+          },
+          "raw": {
+            "char_edits": 25,
+            "elapsed_s": 0.25841883100019913,
+            "output_chars": 12
+          },
+          "raw_si_sdr": -3.926340903786542,
+          "reference_chars": 27,
+          "routing_fallback": {
+            "char_edits": 25,
+            "elapsed_s": 0.25841883100019913,
+            "output_chars": 12
+          },
+          "temporal": {
+            "char_edits": 27,
+            "elapsed_s": 0.20552558100007445,
+            "output_chars": 6
+          },
+          "temporal_si_sdr": -2.5421462261503915
+        }
+      ]
+    }
+  ],
+  "scope": "8 fresh distinct rows (anonymous groups, reused corpus not new speakers guaranteed), disjoint from own prior 120+8+8; Korean NORMAL only. Existing CC0 fan recording prefix0\u20131.5s independent profile, test from2s; same noise reused across pairs; simulation profile gain equals known added noise gain, not field proof. Route never receives true SNR, reference or assignment; raw fallback used solely for evaluation of unresolved; no acceptance, no hard deletion. Pair evaluation assignment references only offline. No audio or text/IDs persisted.",
+  "single_controls": [
+    {
+      "chars": 27,
+      "fft": {
+        "char_edits": 11,
+        "elapsed_s": 0.23865333999947325,
+        "output_chars": 26
+      },
+      "raw": {
+        "char_edits": 13,
+        "elapsed_s": 0.48917980099940905,
+        "output_chars": 28
+      },
+      "route": "unresolved",
+      "temporal_other": {
+        "char_edits": 0,
+        "elapsed_s": 0.26776261600025464,
+        "output_chars": 0
+      },
+      "temporal_target": {
+        "char_edits": 13,
+        "elapsed_s": 0.2770366320000903,
+        "output_chars": 28
+      }
+    },
+    {
+      "chars": 22,
+      "fft": {
+        "char_edits": 11,
+        "elapsed_s": 0.18061521900017397,
+        "output_chars": 18
+      },
+      "raw": {
+        "char_edits": 6,
+        "elapsed_s": 0.2834509429994796,
+        "output_chars": 19
+      },
+      "route": "unresolved",
+      "temporal_other": {
+        "char_edits": 1,
+        "elapsed_s": 0.18754749999970954,
+        "output_chars": 1
+      },
+      "temporal_target": {
+        "char_edits": 10,
+        "elapsed_s": 0.24459910000041418,
+        "output_chars": 20
+      }
+    }
+  ]
+}

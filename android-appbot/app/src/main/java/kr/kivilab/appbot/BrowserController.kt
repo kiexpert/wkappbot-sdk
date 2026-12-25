@@ -57,6 +57,7 @@ object BrowserController {
     /** Set by the full-screen browser while it shows slot 1. Main thread only. */
     internal var onSdkPageGone: (() -> Unit)? = null
     private val evals = java.util.concurrent.atomic.AtomicInteger()
+    private const val PROMISE_MS = 10_000L
     private const val PAGE_DIED = "the page process died; open the page again"
     val humanReason: String? get() = ownership.ownerReason
 
@@ -362,16 +363,34 @@ object BrowserController {
      * The value of [js], or a failure when it threw. A script that threw and one that answers null look alike, so a
      * `var` is put after it: it runs only if the script got to its end, and as a statement without a value it changes
      * neither the answer nor what the script leaves behind. The mark on the document keeps a script that navigated
-     * away from counting as failed.
+     * away from counting as failed. A script that is one expression and answers a promise is answered with what the
+     * promise settles to, waited for at most [PROMISE_MS].
      */
     fun eval(ctx: Context, js: String, slot: Int = 1, dataOnly: Boolean = false): String {
         val n = evals.incrementAndGet()
         val said = AtomicReference<String>()
         evalRaw(ctx, "window.__wkd$n=1", 15_000, slot, dataOnly)
-        val answer = evalRaw(ctx, "$js\n;var __wkn$n=1;", 15_000, slot, dataOnly, said)
+        val expression = PageScripts.candidate(js)?.takeIf { evalRaw(ctx, PageScripts.probe(it, n), 15_000, slot, dataOnly) == "1" }
+        val script = expression?.let { PageScripts.watched(it, n) } ?: js
+        val answer = evalRaw(ctx, "$script\n;var __wkn$n=1;", 15_000, slot, dataOnly, said)
         if (answer == "null" && evalRaw(ctx, "window.__wkd$n===1&&window.__wkn$n!==1", 15_000, slot, dataOnly) == "true")
             error("the script failed: ${said.get() ?: "it threw"}")
-        return answer
+        return if (answer == PageScripts.PROMISE) settled(ctx, n, slot, dataOnly) else answer
+    }
+
+    private fun settled(ctx: Context, n: Int, slot: Int, dataOnly: Boolean): String {
+        val end = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(PROMISE_MS)
+        while (true) {
+            when (evalRaw(ctx, PageScripts.state(n), 15_000, slot, dataOnly)) {
+                "\"v\"" -> return evalRaw(ctx, PageScripts.value(n), 15_000, slot, dataOnly)
+                "\"e\"" -> {
+                    val why = org.json.JSONTokener(evalRaw(ctx, PageScripts.error(n), 15_000, slot, dataOnly)).nextValue()
+                    error("the promise was rejected: $why")
+                }
+            }
+            check(System.nanoTime() < end) { "the promise has not settled after ${PROMISE_MS / 1000} s" }
+            Thread.sleep(100)
+        }
     }
 
     private fun q(s: String) = JSONObject.quote(s)
