@@ -66,6 +66,7 @@ jobs:
       - run: python3 ../whisper-domain/noisy-partial-retrieval/test_report.py
       - run: python3 ../whisper-domain/technical-multi-video/test_metrics.py
       - run: python3 ../whisper-domain/native-host-speech/test_metrics.py
+      - run: python3 ../whisper-domain/native-host-speech/language-review/test_metrics.py
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/kitchen-noise-pilot/test_evaluate.py
       - run: python3 ../anonymous-speaker-study/test_report.py
       - run: python3 ../anonymous-speaker-study/test_routing_contract.py

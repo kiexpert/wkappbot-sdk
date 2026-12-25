@@ -28,3 +28,5 @@ Run `bash build_host.sh`, then `python run_speech_benchmark.py` in an isolated r
 | English conference forced-ko | 2× | 28/28 (100%) | 1/1 | 15.632 / 3.217 |
 
 Every measured endpoint produced a nonblank lexical result, but English normalized output had 13/1/0 words at the three rates; this is not successful English transcription. English worst single lexical call was 37.711s, 15.940s, 15.569s. Setup 0.58–2.15s; per-clip details and exact retimed PCM digests in metrics.json. No endpoint on leading silence in all nine trials. Audio span/endpoint count can change with speed; no reranking or selection after results. The fixed Korean decoder is a concrete bottleneck for English conference speech. Next *research* candidate is language-aware per-endpoint review routing, comparing identical source spans and negative controls against unchanged fixed-ko, accounting for real queue and latency. Do not automatically enable language switching or change decoder limits based on this small pilot.
+
+Follow-up: [language-only host comparison](language-review/README.md) with 21 new runs and matched negative controls.
