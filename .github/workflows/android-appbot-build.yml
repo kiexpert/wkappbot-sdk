@@ -1192,7 +1192,8 @@ jobs:
           profile: pixel_6
           disable-animations: true
           # the default is too little for the API 36 images: Android was killing system apps right after boot
-          ram-size: 4096M
+          # 16 KB pages cost more memory: at 4096M the low-memory killer took the app in the middle of the run
+          ram-size: ${{ matrix.target == 'google_apis_ps16k' && '6144M' || '4096M' }}
           script: python3 android-appbot/scripts/runtimes-ci.py apk
 
   ui-screenshots:
