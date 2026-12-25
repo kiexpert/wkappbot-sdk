@@ -63,4 +63,51 @@ with tempfile.TemporaryDirectory() as directory:
         check("only approved original is exposed, correct revision",
               [row[1:7] for row in conn.execute(sql["SELECT_IME"]) if row[0] == "approval"] ==
               [(1, 200, "확인한 문장", 1, None, 1)])
-print(f"DICTATION SQLITE RESULT {count}/20")
+# Exact production query: selected row gate, current revisions, per-session votes and bounded read.
+with closing(sqlite3.connect(":memory:")) as db, db:
+    db.execute(sql["CREATE"])
+    def row(session, seq, spoken, original="가", eligible=0):
+        db.execute(sql["INSERT"], (session, seq, spoken, original, eligible, session, seq))
+    def change(session, seq, rev, text):
+        return db.execute(sql["EDIT"], (text, session, seq, rev, text)).rowcount
+    def read(rev=0, original="가", spoken=1):
+        return db.execute(sql["REVIEW_ALTERNATIVES"], ("selected",0,spoken,rev,original)).fetchall()
+    row("selected",0,1)
+    row("automatic",0,2,eligible=1)
+    check("automatic caption is not evidence", read()==[(0,0,None,None)])
+    check("exact selected key and original required", read(original="나")==[] and read(spoken=2)==[])
+    for session,seq,spoken,text in [("one",0,3,"나"),("one",1,4,"나"),("two",0,5,"나"),
+                                    ("three",0,6,"다"),("conflict",0,7,"다"),("conflict",1,8,"나")]:
+        row(session,seq,spoken)
+        assert change(session,seq,0,text)==1
+    row("retain",0,9)
+    db.execute(sql["APPROVE"], ("retain",0,0,"가"))
+    check("one session vote, conflict denominator, unchanged approval", read()==[(5,1,"나",2),(5,1,"가",1),(5,1,"다",1)])
+    row("unrelated",0,10,"아")
+    change("unrelated",0,0,"어")
+    check("other original excluded", read()==[(5,1,"나",2),(5,1,"가",1),(5,1,"다",1)])
+    # Additional equal frequency alternatives are bounded deterministically by latest spoken time.
+    for s,t,a in [("b4",11,"라"),("b5",12,"마"),("b6",13,"바")]:
+        row(s,0,t);change(s,0,0,a)
+    check("top three bounded with deterministic recency tie-break", read()==[(8,1,"나",2),(8,1,"바",1),(8,1,"마",1)])
+    check("stale edit rejected", change("two",0,5,"다")==0)
+    check("current revision replaces evidence", change("two",0,1,"다")==1 and read()[0][2:] == ("다",2))
+    # A selected row's own revision change invalidates older query; selection must be current.
+    change("selected",0,0,"나")
+    check("stale selected revision excluded", read()==[] and len(read(1))==3)
+    db.execute(sql["DELETE_SESSION"], ("selected",))
+    check("deleted selection excluded", read(1)==[])
+    # Interrupt an actual SQLite query without touching committed evidence.
+    row("selected",0,20)
+    before=db.execute("SELECT COUNT(*) FROM transcript_final").fetchone()
+    db.set_progress_handler(lambda:1,1)
+    try:
+        read(spoken=20)
+    except sqlite3.OperationalError as exc:
+        check("query interruption is surfaced", "interrupt" in str(exc).lower())
+    else:
+        raise AssertionError("expected interruption")
+    finally:
+        db.set_progress_handler(None,0)
+    check("interrupt leaves existing rows intact", db.execute("SELECT COUNT(*) FROM transcript_final").fetchone()==before)
+print(f"DICTATION SQLITE RESULT {count}/31")

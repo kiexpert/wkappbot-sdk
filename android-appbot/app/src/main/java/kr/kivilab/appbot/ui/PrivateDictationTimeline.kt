@@ -2,6 +2,7 @@ package kr.kivilab.appbot.ui
 
 import android.database.sqlite.SQLiteException
 import android.os.SystemClock
+import android.os.CancellationSignal
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -363,6 +365,34 @@ internal fun PrivateDictationTimeline(
         var input by remember(selected) { mutableStateOf(selected.displayedText()) }
         var busy by remember(selected) { mutableStateOf(false) }
         var failed by remember(selected) { mutableStateOf(false) }
+        // This effect exists only in the owner-opened edit dialog. Do not scan on capture
+        // progress or poll the archive. If capture starts, cancel this one read; reopen to retry.
+        var alternatives by remember(selected) { mutableStateOf<PrivateDictationArchive.ReviewAlternatives?>(null) }
+        val openedEpoch = remember(selected) { refreshEpoch }
+        DisposableEffect(selected) {
+            val cancellation = CancellationSignal()
+            fun captureIdle() = McpServer.instance?.dictationCanaryPhase.let {
+                it == null || it == DictationForegroundGate.Phase.OFF
+            }
+            val reader = if (captureIdle()) scope.launch {
+                val watcher = launch {
+                    while (!cancellation.isCanceled) {
+                        if (!captureIdle()) { cancellation.cancel(); break }
+                        delay(50)
+                    }
+                }
+                try {
+                    val loaded = withContext(Dispatchers.IO) {
+                        if (captureIdle() && !cancellation.isCanceled)
+                            PrivateDictationArchive.readReviewAlternatives(context, selected, cancellation)
+                        else null
+                    }
+                    if (edit == selected && openedEpoch == refreshEpoch && captureIdle() && !cancellation.isCanceled)
+                        alternatives = loaded
+                } finally { watcher.cancel() }
+            } else null
+            onDispose { cancellation.cancel(); reader?.cancel() }
+        }
         val approving = !selected.eligible() && selected.correction() == null &&
             input == selected.displayedText()
         val currentEntry = entries.singleOrNull { it.session() == selected.session() && it.sequence() == selected.sequence() }
@@ -374,6 +404,19 @@ internal fun PrivateDictationTimeline(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     review?.let { WhisperReviewDetails(it) }
+                    // Never prefill or insert these whole-text historical choices.
+                    if (currentEntry == selected && openedEpoch == refreshEpoch) {
+                        alternatives?.takeIf { it.totalSessions() > 0 }?.let { data ->
+                            Text(stringResource(R.string.dictation_review_alternatives_summary,
+                                data.totalSessions(), data.conflictingSessions()))
+                            data.alternatives().forEach { candidate ->
+                                Text(stringResource(R.string.dictation_review_alternative_row,
+                                    candidate.text(), candidate.supportSessions()),
+                                    modifier = Modifier.testTag("local_dictation_review_alternative"))
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = input, onValueChange = { if (!busy && it.length <= 4000) input = it },
                         modifier = Modifier.fillMaxWidth().testTag("local_dictation_edit"), isError = failed,
