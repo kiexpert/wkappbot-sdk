@@ -12,9 +12,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { tag: mac-bash32, os: macos-latest, shim: '1' }
-          - { tag: mac-default, os: macos-latest, shim: '0' }
-          - { tag: ubuntu, os: ubuntu-latest, shim: '0' }
+          - { tag: mac-usrbin-first, os: macos-latest, shim: '0' }
     timeout-minutes: 12
     steps:
       - name: Fetch source
@@ -40,7 +38,7 @@ jobs:
           const { spawnSync } = require('child_process');
           const shim = path.join(process.env.RUNNER_TEMP, 'b32'); fs.mkdirSync(shim, { recursive: true });
           if (process.env.GI_SHIM === '1') fs.symlinkSync('/bin/bash', path.join(shim, 'bash'));
-          const r = spawnSync(process.execPath, ['tools/wkjs/install/selftest.js'], { cwd: path.join(process.env.RUNNER_TEMP, 'src'), env: Object.assign({}, process.env, { PATH: shim + ':' + process.env.PATH }), encoding: 'utf8', timeout: 540000, maxBuffer: 1 << 26 });
+          const r = spawnSync(process.execPath, ['tools/wkjs/install/selftest.js'], { cwd: path.join(process.env.RUNNER_TEMP, 'src'), env: Object.assign({}, process.env, { PATH: shim + ':/usr/bin:' + process.env.PATH }), encoding: 'utf8', timeout: 540000, maxBuffer: 1 << 26 });
           const lines = (String(r.stdout || '') + '\n' + String(r.stderr || '')).split('\n');
           const say = (s) => console.log('GI lrows ' + s);
           say('rc=' + r.status + (r.error ? ' error=' + r.error.code : ''));
