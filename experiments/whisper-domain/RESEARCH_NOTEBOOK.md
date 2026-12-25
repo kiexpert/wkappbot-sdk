@@ -34,6 +34,7 @@
 | R3 real anonymous activity provider | [Primary-source provider survey](diarization-provider-review/README.md) | NVIDIA native 8-slot candidate, smaller segmentation comparator; no handset/Korean whisper execution or source separation claim. |
 | R3 source-token association contract | [Bounded time-aligned activity association](diarization-provider-review/association/README.md) | 17 deterministic synthetic interface tests; current ASR lacks token timestamp provenance, no attribution or product activation. |
 | R3 accepted-sample provenance | [Actual-count interval contract](diarization-provider-review/accepted-sample-interval/README.md) | 10 deterministic tests, actual read-count/lead/tail/gap semantics; not hardware timestamps or per-token/source attribution. |
+| R3 native estimated token interval | [Pinned Whisper timing API review](diarization-provider-review/token-timing/README.md) | 31 synthetic validity checks against exact header; inferred/interpolated estimates are not speaker-eligible. |
 | R4 confidence | [Word score calibration](word-confidence/README.md), [Cross-engine consensus](cross-engine-consensus/README.md) | High score or two-engine agreement does not guarantee correctness. |
 | R4 adaptive review | [Correction alternatives](review-correction-alternatives/README.md) | Explicitly reviewed revisions only, 24 synthetic assertions; no automatic learned pronunciation or new storage. |
 
