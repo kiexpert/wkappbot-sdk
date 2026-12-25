@@ -43,3 +43,6 @@ jobs:
           /tmp/wk-token-venv/bin/python ../dictation-v3-pipeline/test_schema_fixture.py
           /tmp/wk-token-venv/bin/python ../dictation-v3-pipeline/test_security_pins.py
       - run: python3 ../dictation-background-study/test_review_scheduler.py
+      - run: python3 ../dictation-background-study/test_latency_pins.py ../dictation-v3-pipeline
+      - run: /tmp/wk-token-venv/bin/python ../anonymous-speaker-study/test_continuity.py
+      - run: python3 ../whisper-domain/test_duration_prior.py

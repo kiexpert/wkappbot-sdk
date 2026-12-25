@@ -7,15 +7,34 @@ def elapsed(fn):
 def stats(xs):
  import numpy as np
  return dict(n=len(xs),p50_ms=round(float(np.quantile(xs,.5)),3),p95_ms=round(float(np.quantile(xs,.95)),3),min_ms=round(min(xs),3),max_ms=round(max(xs),3))
+APPROVED_V3_FILES={
+ 'pipeline_v3.py':'5d016d283f18daa8802856cf9ca648f76ca288ec0e9d3527af2136e6faf9267f',
+ 'dependency-pins.json':'257873d61c61b27fcd1eacc8eec447bf8511fad8c36ff22ea9a0bb4a9e97066b',
+ 'approved-reference-pins.json':'b023ce8ece8208873f3e1ebbe056f1a0874da1124bd7130719fa50e5844cc8b2',
+}
+def load_approved_v3(root):
+ # The historic pre-hardening timing report remains evidence, not an executable allowlist entry.
+ root=root.resolve();verified={}
+ for name,digest in APPROVED_V3_FILES.items():
+  data=(root/name).read_bytes()
+  if hashlib.sha256(data).hexdigest()!=digest:raise ValueError('unapproved v3 benchmark file: '+name)
+  verified[name]=data
+ if 'pipeline_v3' in sys.modules:raise ValueError('unexpected preloaded pipeline module')
+ snapshot=tempfile.TemporaryDirectory(prefix='benchmark-v3-')
+ try:
+  for name,data in verified.items():(Path(snapshot.name)/name).write_bytes(data)
+  source=Path(snapshot.name)/'pipeline_v3.py'
+  spec=importlib.util.spec_from_file_location('pipeline_v3',source);v3=importlib.util.module_from_spec(spec);sys.modules['pipeline_v3']=v3
+  exec(compile(verified['pipeline_v3.py'],str(source),'exec'),v3.__dict__)
+ except BaseException:
+  sys.modules.pop('pipeline_v3',None);snapshot.cleanup();raise
+ return v3,snapshot
+
 def main():
  p=argparse.ArgumentParser()
  for k in ('v3','db','normal','whisper','bus','fan','public-korean','public-whisper','asr-model','asr-spec','output'):p.add_argument('--'+k,type=Path,required=True)
  a=p.parse_args()
- source=(a.v3/'pipeline_v3.py').resolve();data=source.read_bytes()
- allowed_hashes=['264e748db589b1372eac51fe3fded9dc2209bd1a648b2298d7a99f93f62c88d3', '5d016d283f18daa8802856cf9ca648f76ca288ec0e9d3527af2136e6faf9267f']
- if hashlib.sha256(data).hexdigest() not in allowed_hashes:raise ValueError('unapproved v3 benchmark implementation')
- if 'pipeline_v3' in sys.modules:raise ValueError('unexpected preloaded pipeline module')
- spec=importlib.util.spec_from_file_location('pipeline_v3',source);v3=importlib.util.module_from_spec(spec);sys.modules['pipeline_v3']=v3;exec(compile(data,str(source),'exec'),v3.__dict__)
+ v3,benchmark_snapshot=load_approved_v3(a.v3)
  _,deps_ms=elapsed(lambda:v3.configure_dependencies(a.v3/'portable-deps/feature',a.v3/'portable-deps/pilot',a.v3/'portable-deps/routing'))
  asr,asr_ms=elapsed(lambda:v3.ASRReview(a.asr_model,a.asr_spec))
  pipeline,setup_ms=elapsed(lambda:v3.Pipeline(a.db,a.normal,a.bus,a.fan,asr,a.whisper))
@@ -26,7 +45,7 @@ def main():
  assert len(whisper)==399
  report={'method':'Actual host v3 functions timed independently and actual Pipeline.process separately on same files; timing not additive. No new audio/speech generation. Existing synthetic fixtures and public clips, optional pinned ASR local CPU. Warm one ordinary/whisper each. 24 ordinary + 12 synthetic whisper + 2 licensed public clips. Half synthetic mixed with separately offset CC0 bus/fan at 0dB (existing audio edits). No speech acceptance. No mobile timing/generalization.',
    'cold_setup_ms':{'dependency_import_and_pin':round(deps_ms,3),'asr_model_init':round(asr_ms,3),'reference_banks_and_router_init':round(setup_ms,3)},
-   'dependency_pin_sha256':hashlib.sha256((a.v3/'dependency-pins.json').read_bytes()).hexdigest(),'db_sha256':v3.sha(a.db),'profile_sha256':pipeline.profile_sha,'whisper_profile_sha256':pipeline.whisper_profile_sha}
+   'dependency_pin_sha256':APPROVED_V3_FILES['dependency-pins.json'],'db_sha256':v3.sha(a.db),'profile_sha256':pipeline.profile_sha,'whisper_profile_sha256':pipeline.whisper_profile_sha}
  with tempfile.TemporaryDirectory() as td:
   root=Path(td);noise={'ordinary':read(a.bus),'whisper':read(a.fan)};fixtures=[]
   for mode,count in [('ordinary',24),('whisper',12)]:
@@ -72,6 +91,9 @@ def main():
  report['fixture_count']=len(fixtures);report['routes']=[dict(candidate=k[0],asr=k[1],count=v) for k,v in route_counts.items()]
  report['all_stages']={k:stats(v) for k,v in stage.items()};report['by_mode']={m:{k:stats(v) for k,v in s.items()} for m,s in by_mode.items()}
  report['accepted']=0
+ report['benchmark_source_sha256']=APPROVED_V3_FILES['pipeline_v3.py']
+ report['approved_reference_pins_sha256']=APPROVED_V3_FILES['approved-reference-pins.json']
  a.output.write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
  print(json.dumps({'setup':report['cold_setup_ms'],'stages':report['all_stages'],'routes':report['routes']},ensure_ascii=False),flush=True)
+ benchmark_snapshot.cleanup()
 if __name__=='__main__':main()

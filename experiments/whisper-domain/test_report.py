@@ -39,3 +39,11 @@ assert signed['metrics']['direct']['char_edits']==204 and signed['metrics']['res
 assert res['metrics']['residual']['char_edits']==217
 assert signed['metrics']['residual']['mean_si_sdr']>9 and res['metrics']['residual']['mean_si_sdr']<2.1
 print('Actual Korean overlap aggregate checks PASS; same holdout and single-source failure retained')
+freq=json.loads((root/'korean-overlap-frequency-ab.json').read_text())
+for snr,errors in [('10',(275,274,185)),('0',(288,288,294))]:
+ a=freq['aggregates'][snr]
+ assert a['chars']==314 and a['pairs']==4
+ assert tuple(a[k]['char_edits'] for k in ('raw','fft','temporal'))==errors
+ assert a['fit_improved']==4
+assert freq['source_pins']['dataset_sha256']==raw['dataset_sha256']
+print('FFT background versus learned temporal separator aggregate PASS; severe noise regression retained')

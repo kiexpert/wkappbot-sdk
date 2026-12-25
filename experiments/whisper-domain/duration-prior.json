@@ -1,0 +1,162 @@
+{
+  "active_alignment_field_counts": {
+    "fast1.5_pitch_preserved": {
+      "active_duration": 0,
+      "active_duration_ms": 0,
+      "active_samples": 0,
+      "phoneme_alignment": 0,
+      "phoneme_durations": 0
+    },
+    "normal": {
+      "active_duration": 0,
+      "active_duration_ms": 0,
+      "active_samples": 0,
+      "phoneme_alignment": 0,
+      "phoneme_durations": 0
+    },
+    "whisper": {
+      "active_duration": 0,
+      "active_duration_ms": 0,
+      "active_samples": 0,
+      "phoneme_alignment": 0,
+      "phoneme_durations": 0
+    }
+  },
+  "available_local_waveform_candidates": {
+    "same_runner_hash_matches": 0,
+    "total": 3093
+  },
+  "fast_over_normal_total_ratio": {
+    "max": 0.653,
+    "median": 0.64,
+    "min": 0.618,
+    "n": 11172,
+    "p05": 0.628,
+    "p25": 0.634,
+    "p75": 0.646,
+    "p95": 0.65
+  },
+  "human_verified": 0,
+  "mode_total_ms": {
+    "fast1.5_pitch_preserved": {
+      "max": 587.875,
+      "median": 444.0,
+      "min": 310.75,
+      "n": 11172,
+      "p05": 379.125,
+      "p25": 418.375,
+      "p75": 472.828,
+      "p95": 510.119
+    },
+    "normal": {
+      "max": 907.875,
+      "median": 696.312,
+      "min": 502.75,
+      "n": 11172,
+      "p05": 601.875,
+      "p25": 658.375,
+      "p75": 736.25,
+      "p95": 794.875
+    },
+    "whisper": {
+      "max": 902.25,
+      "median": 697.375,
+      "min": 509.938,
+      "n": 11172,
+      "p05": 604.188,
+      "p25": 659.0,
+      "p75": 737.25,
+      "p95": 794.466
+    }
+  },
+  "natural_control": {
+    "clips": 8,
+    "parquet_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+    "prior_report_sha256": "ec7df8febb533a27e9102e00051530a907345f290fc7651a190d3d6cbfff58e9",
+    "scope": "existing public Zeroth Korean NORMAL read speech, 8 utterances, no forced alignment; includes pauses and non-Hangul alnum; not per phoneme or syllable duration",
+    "total_ms_per_transcript_alnum_character": {
+      "max": 286.174,
+      "median": 215.149,
+      "min": 184.45,
+      "n": 8,
+      "p05": 192.466,
+      "p25": 210.088,
+      "p75": 240.629,
+      "p95": 284.705
+    },
+    "utterance_total_ms": {
+      "max": 11561.0,
+      "median": 8538.0,
+      "min": 6582.0,
+      "n": 8,
+      "p05": 6601.95,
+      "p25": 7193.25,
+      "p75": 9931.75,
+      "p95": 11433.6
+    }
+  },
+  "original_redundant_metadata_sample_count_audit": {
+    "fast1.5_pitch_preserved": {
+      "different": 11172,
+      "missing": 0
+    },
+    "normal": {
+      "different": 0,
+      "missing": 0
+    },
+    "whisper": {
+      "different": 0,
+      "missing": 11172
+    }
+  },
+  "review_prior": "isolated synthetic total only; unknown mode/activity/speed neutral; never exclude or accept solely on duration",
+  "scope": "all rows isolated synthetic prompts, not human, total duration includes silence/padding, no phoneme boundaries, no biological limits",
+  "six_tempo": {
+    "columns": [
+      "cp",
+      "text",
+      "source_hash",
+      "fast_hash",
+      "slow_hash",
+      "double_hash",
+      "triple_hash",
+      "quadruple_hash",
+      "mfcc_median",
+      "mfcc_mad",
+      "landmark_median",
+      "landmark_mad",
+      "provenance",
+      "human_verified",
+      "valid_tempos",
+      "status",
+      "issues",
+      "tempo_delta"
+    ],
+    "duration_observations": 0,
+    "note": "tempo_delta stores feature divergences, not times; 45 missing 4x views are marked too_short_active by upstream.",
+    "possible_views": 67032,
+    "status_counts": {
+      "FIVE_TEMPOS": 45,
+      "SIX_TEMPOS": 11127
+    },
+    "syllables": 11172,
+    "valid_views": 66987
+  },
+  "source": {
+    "normalization_db_sha256": "96302ee7a0cf4cfe2566fd2fa86c0dd66e869c3c942f330f988e8a89fb0fca88",
+    "original_run": 51696141265,
+    "original_runner_sha256": "37114d3ae9b10e0b4f87a89f31884b043d29d32e5742695736dba8027eb505bc",
+    "six_tempo_db_sha256": "cedf950525e1640c7569aec924d985073077c7cc9f34105e55cc9320bb3903b0",
+    "six_tempo_run": 51699879462
+  },
+  "whisper_variant_over_normal_total_ratio": {
+    "max": 1.019,
+    "median": 0.997,
+    "min": 0.984,
+    "n": 11172,
+    "p05": 0.989,
+    "p25": 0.993,
+    "p75": 1.009,
+    "p95": 1.014
+  }
+}

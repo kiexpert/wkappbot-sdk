@@ -1,0 +1,14 @@
+# Anonymous temporal continuity study
+
+Separate local-only research. Public Zeroth-Korean prerecorded speech (Lucas Jo, Wonkyum Lee, CC BY4.0 https://openslr.org/40/); exact source revision and SHA in report. Existing earlier anonymous studies used 12 rows/person; this evaluation excludes all those rows, uses fresh five anchor + five held-out rows/person, ten people split into two ephemeral sessions. Corpus speaker labels used only for aggregate scoring; no persistent voice profile, identity, raw audio, row identifiers or labels written. Source intervals remain untouched, no hard deletion, no auto-accept. This is prerecorded A/B/A edit-window research, not live speaker tracking or spatial localization.
+
+Fifty trials: two 0.8-second A windows from an existing utterance, two B windows from a different anonymous source, two more A from same original contiguous material. Nonoverlapping sequential edit only; gaps 0 or 400ms represented by timestamps, no generated sound. Unknown-K anchor clustering estimated six and five groups. Duration-matched short-anchor crops; established target conditional on anchor reference mapping used for scoring only. No holdout tuning.
+- Direct: fixed radius and 0.75 nearest/runner-up distance ratio.
+- Hysteresis: changing/initial label requires two accepted windows, no backfill.
+- Continuity: same nearest already accepted group, still within radius, normalized adjacent feature RMS delta <=0.75 permits fixed 0.90 margin; otherwise same two-vote rule. Gap>300ms or unsupported window resets, no propagation.
+
+Both 0/400ms conditions give identical aggregate results. Direct 97/300 assigned, target retain65/200, A return35/100, intruder wrongly kept0/100; accepted same/different pairs53/44, false merges/splits0. Both hysteresis and continuity assigned20/300, target retain14/200, A return7/100, intruder wrongly kept0/100; same/different accepted pairs3/1, false merges/splits0. Lower coverage is not higher accuracy; the continuity gate adds no improvement in these independent held-out rows. Reject as default; preserve raw unresolved and use adjacent continuity only as a review hint pending better evidence.
+
+Fixed feature-only toy test demonstrates the intended relaxation, transition confirmation, gap reset and missing-feature abstention, but actual held-out result remains negative. No speaker identity, source location, waveform separation, natural overlap or independent ASR accuracy claim. No raw media or cluster profiles committed.
+
+Run: python continuity_test.py --study PATH_TO_REVIEWED_ANONYMOUS_SOURCE --parquet AUTHORIZED_ZEROTH_PARQUET --output continuity-report.json. Source modules verified by exact local-reviewed SHA and loaded from verified bytes; no arbitrary import path injection. NumPy/SciPy/PyArrow/FFmpeg required. Tests: python test_continuity.py.

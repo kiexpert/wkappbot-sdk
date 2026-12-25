@@ -37,3 +37,9 @@ for key,expected in [('clean_0s_1.6s',(733,0)),('sequential_0.4s_1.6s',(638,42))
  assert x['target_retained']+x['target_explicit_other']+x['target_abstain']==x['target_cells']
  assert x['intruder_kept']+x['intruder_explicit_other']+x['intruder_abstain']==x['intruder_cells']
 print('Noise and sequential interference evidence PASS; do not discard uncertain segments')
+c=json.loads((root/'continuity-report.json').read_text())
+assert c['unsupported_turns']==0 and [x['estimated_K'] for x in c['sessions']]==[6,5]
+for r in c['results'].values():
+ assert r['direct']['target_retained']==65 and r['continuity']['target_retained']==14
+ assert r['direct']['target_cells']==200 and r['continuity']['intruder_kept']==0
+print('Independent temporal continuity aggregate PASS; no hard gate')

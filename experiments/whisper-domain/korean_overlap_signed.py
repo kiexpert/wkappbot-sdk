@@ -37,6 +37,7 @@ def run(args):
     finally:baseline.calibrate=old
     r['signed_calibration']='mixture-only shared gain then 2-column signed least squares, ridge 1e-4 times mean diagonal, condition max1000, coeff [-2,2], peak .98, accept only finite lower reconstruction error; no reference for calibration, original preserved, no hard subtraction'
     r['fit_diagnostics']=diag
+    r['accepted_semantics']='Fit accepted means lower mixture waveform mismatch only; not speech presence, identity, accuracy or authorization to remove.'
     return r
 
 if __name__=='__main__':
