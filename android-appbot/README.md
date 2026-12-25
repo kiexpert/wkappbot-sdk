@@ -573,3 +573,26 @@ history, a stopped session, or a snapshot with genuine source text.
 
 There is no inferred speaker-assignment state. The microphone foreground
 notification, permission checks, and stop controls are unchanged.
+
+### Source-keyed live progress (provider contract)
+
+A complete, current authorized provider snapshot may supply a real source key
+with its own acoustic progress and tentative text. The row key stays constant;
+actual text wins only on that row, and unrelated source updates do not
+restart vertical follow. Each row remains one horizontally scrolling line.
+An explicit null-key row is unassigned sound, not another speaker.
+The legacy single-stream producer continues to emit the original anonymous
+snapshot; this UI seam does not implement source separation or speaker names.
+
+A real provider must keep its source ACTIVE across transient empty tokens,
+decode chunks, and overlaps, updating cumulative display text/progress for
+that source. Only actual source-local utterance-end evidence marks it ENDED.
+ENDED closes just that live preview row; an actual finalized archive sentence
+remains in existing history. The UI seam does not create source-specific
+final persistence or finalize anything itself.
+The UI does not infer ending a turn from another speaker starting, a missing
+token, or chunk boundaries. A complete revoked/replaced snapshot clears old
+rows; no UI-side cache resurrects them. The existing bounded capture/decode
+buffers, actual single-stream endpoint behavior, archive and IME admission
+remain unchanged. Debug multi-source samples demonstrate presentation only,
+not a product diarization or utterance-boundary guarantee.

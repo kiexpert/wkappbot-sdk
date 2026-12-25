@@ -37,6 +37,8 @@ import kr.kivilab.appbot.ui.dictationAcousticBackdrop
 import kr.kivilab.appbot.ui.DictationLiveProgress
 import kr.kivilab.appbot.ui.DictationLiveRows
 import kr.kivilab.appbot.ui.DictationLiveProgressRow
+import kr.kivilab.appbot.ui.DictationLiveSourceRow
+import kr.kivilab.appbot.ui.LocalCaptionPreview
 
 /** Debug-only synthetic presentation fixture: never starts capture or reads owner data. */
 class DebugDictationProgressFixtureActivity : ComponentActivity() {
@@ -51,10 +53,14 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
                 var active by remember { mutableStateOf(true) }
                 var showVisual by remember { mutableStateOf(false) }
                 var showShadow by remember { mutableStateOf(false) }
+                var showSources by remember { mutableStateOf(false) }
                 val visual = if (showVisual) DictationAcousticEvidence.project(progress) else null
                 Column(Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }) {
-                    if (showShadow) {
+                    if (showSources) {
+                        sourceSamples()
+                    } else if (showShadow) {
                         shadowSamples()
+                        TextButton(onClick = { showSources = true }) { Text("fixture source rows") }
                     } else {
                         Box(Modifier.fillMaxWidth().dictationAcousticBackdrop(visual, MaterialTheme.colorScheme.onSurfaceVariant)) {
                             if (DictationLiveRows.Snapshot(emptyList(), progress, active).showProgressSlot())
@@ -75,6 +81,36 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
             }
         }
     }
+    /** Synthetic producer keys only; never a claim of actual diarization. */
+    @Composable
+    private fun sourceSamples() {
+        val empty = LocalCaptionPreview.View("", "")
+        var step by remember { mutableStateOf(0) }
+        val active = DictationLiveRows.SourceState.ACTIVE
+        val a = DictationLiveRows.Row("synthetic-a",
+            if (step == 2) LocalCaptionPreview.View("", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()) else empty,
+            if (step >= 3) null else DictationLiveProgress.collecting(5, if (step >= 1) "▁▂" else "▁"),
+            if (step == 4) DictationLiveRows.SourceState.ENDED else active)
+        val b = DictationLiveRows.Row("synthetic-b",
+            if (step >= 2) empty else LocalCaptionPreview.View("", "둘째 테스트"),
+            DictationLiveProgress.collecting(5, "▃"), active)
+        val unknown = DictationLiveRows.Row(null, empty, DictationLiveProgress.unclassified("▄"), active)
+        val snapshot = DictationLiveRows.Snapshot(if (step >= 5) emptyList() else listOf(a,b,unknown),
+            null, captureActive = step < 5)
+        for (row in snapshot.displayRows()) {
+            androidx.compose.runtime.key(row.key) {
+                val tag = when (row.streamId) { "synthetic-a" -> "a"; "synthetic-b" -> "b"; else -> "unknown" }
+                DictationLiveSourceRow(row, MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("fixture_source_$tag"))
+            }
+        }
+        TextButton(onClick = { step = 1 }) { Text("fixture update first") }
+        TextButton(onClick = { step = 2 }) { Text("fixture text and token swap") }
+        TextButton(onClick = { step = 3 }) { Text("fixture first token gap") }
+        TextButton(onClick = { step = 4 }) { Text("fixture first source ends") }
+        TextButton(onClick = { step = 5 }) { Text("fixture revoke sources") }
+    }
+
     @Composable
     private fun shadowSamples() {
         val density = LocalDensity.current.density

@@ -222,7 +222,6 @@ internal fun PrivateDictationTimeline(
         lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.Both),
     )
     val neutralShadow = dictationNeutralShadow(memoStyle)
-    val tentativeShadow = dictationNeutralShadow(memoStyle, MaterialTheme.colorScheme.onSurfaceVariant)
     val editLabel = stringResource(R.string.dictation_edit_title)
     // Match exact visible rows after the recent-nine/page selection. Hints are
     // not speech classification. Only an explicit owner fold hides candidates
@@ -274,30 +273,7 @@ internal fun PrivateDictationTimeline(
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
-        // One independent, compact line per actual producer stream. Only genuine
-        // recognizer text is displayed as text; source IDs are never guessed names.
-        val line = DictationChatPresentation.live(row)
-        val label = stringResource(R.string.dictation_live_unconfirmed)
-        val running = stageLabels.takeIf { row.streamId == null }.orEmpty()
-        val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
-        val scroll = rememberScrollState()
-        LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-        Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")
-            .semantics { stateDescription = (listOf(label) + running).joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
-            Text(line.prefix, color = tentativeColor,
-                style = if (row.streamId == null) memoStyle.copy(shadow = tentativeShadow) else memoStyle,
-                maxLines = 1, softWrap = false)
-            Text(buildAnnotatedString {
-                if (running.isNotEmpty()) withStyle(SpanStyle(color = tentativeColor)) {
-                    append(running.joinToString(" · ") + " · ")
-                }
-                withStyle(SpanStyle(shadow = neutralShadow.takeIf { row.streamId == null })) { append(line.stable) }
-                withStyle(SpanStyle(color = tentativeColor, shadow = tentativeShadow.takeIf { row.streamId == null })) {
-                    append(line.tentative)
-                }
-            }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
-                style = memoStyle, maxLines = 1, softWrap = false)
-        }
+        DictationLiveSourceRow(row, memoStyle, stageLabels)
     }
     val renderProgress: @Composable (DictationLiveProgress?) -> Unit = { progress ->
         DictationLiveProgressRow(progress, memoStyle, visual, stageLabels)
@@ -354,7 +330,7 @@ internal fun PrivateDictationTimeline(
                 if (!latest) state.scrollToItem(lastIndex.coerceAtLeast(0))
             }
         }
-        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, liveSlot, noiseSummary, mode, latest, loadedRequest) {
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows.map { it.key }, liveSlot, noiseSummary, mode, latest, loadedRequest) {
             if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty() || liveSlot)) {
                 programmatic = true
                 try { state.scrollToItem(lastIndex) }
@@ -478,6 +454,49 @@ internal fun PrivateDictationTimeline(
                 TextButton(enabled = !busy, onClick = { edit = null }) { Text(stringResource(R.string.dictation_edit_cancel)) }
             },
         )
+    }
+}
+
+@Composable
+internal fun DictationLiveSourceRow(
+    row: DictationLiveRows.Row,
+    memoStyle: TextStyle,
+    stageLabels: List<String> = emptyList(),
+    modifier: Modifier = Modifier,
+) {
+    val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val neutralShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle) else null
+    val tentativeShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle, tentativeColor) else null
+    Box(modifier.fillMaxWidth()) {
+        val progress = row.displayProgress()
+        if (row.showProgress()) {
+            DictationLiveProgressRow(progress, memoStyle,
+                stageLabels = stageLabels.takeIf { row.streamId == null }.orEmpty())
+        } else {
+            // One independent, compact line per actual producer stream. Only genuine
+            // recognizer text is displayed as text; source IDs are never guessed names.
+            val line = DictationChatPresentation.live(row)
+            val label = stringResource(R.string.dictation_live_unconfirmed)
+            val running = stageLabels.takeIf { row.streamId == null }.orEmpty()
+            val scroll = rememberScrollState()
+            LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+            Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")
+                .semantics { stateDescription = (listOf(label) + running).joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
+                Text(line.prefix, color = tentativeColor,
+                    style = if (row.streamId == null) memoStyle.copy(shadow = tentativeShadow) else memoStyle,
+                    maxLines = 1, softWrap = false)
+                Text(buildAnnotatedString {
+                    if (running.isNotEmpty()) withStyle(SpanStyle(color = tentativeColor)) {
+                        append(running.joinToString(" · ") + " · ")
+                    }
+                    withStyle(SpanStyle(shadow = neutralShadow.takeIf { row.streamId == null })) { append(line.stable) }
+                    withStyle(SpanStyle(color = tentativeColor, shadow = tentativeShadow.takeIf { row.streamId == null })) {
+                        append(line.tentative)
+                    }
+                }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
+                    style = memoStyle, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }
 
