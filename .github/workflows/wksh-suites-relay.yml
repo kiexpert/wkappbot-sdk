@@ -14,6 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
           - { rid: osx-arm64, os: macos-latest }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
@@ -24,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: eb4dcadd540f21df7a6a614d13b0490d065a42aa
+          CORE_REF: ef0c4e30015c9d2873cc09ad4561124a54c450fe
           CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Linker and zlib (Linux)
@@ -59,6 +61,19 @@ jobs:
           f="csharp/src/WKAppBot.CLI.Linux/publish/${{ matrix.rid }}/wksh"
           for to in direct/wksh direct/wkappbot inst/wksh-shell; do cp "$f" "$st/$to"; chmod +x "$st/$to"; done
           if [ -x "$st/launch/wksh-launch-raw" ]; then cp "$st/launch/wksh-launch-raw" "$st/inst/wksh"; echo "-- launcher raw"; else cp "$st/launch/wksh-launch" "$st/inst/wksh"; echo "-- launcher c"; fi
+      - name: Build the test variants the system suite's pin rows need (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cd core
+          out="$RUNNER_TEMP/variants"; mkdir -p "$out"
+          for v in Mac:WkshTestAsMac Other:WkshTestOtherSystem; do
+            name=${v%%:*}
+            if bash csharp/src/WKAppBot.CLI.Linux/build-wksh.sh "${{ matrix.rid }}" "-p:${v##*:}=true" > "$out/$name.log" 2>&1; then
+              mkdir -p "$out/$name"; cp "csharp/src/WKAppBot.CLI.Linux/publish/${{ matrix.rid }}/wksh" "$out/$name/wksh"
+              echo "ok build test variant $name"; echo "WKSH_${name^^}=$out/$name/wksh" >> "$GITHUB_ENV"
+            else echo "FAIL build test variant $name"; grep -oE 'error [A-Z]+[0-9]+' "$out/$name.log" | sort -u | sed 's/^/-- /'; exit 1; fi
+          done
       - name: Suites
         shell: bash
         run: |
@@ -113,10 +128,6 @@ jobs:
           )"
             else grep -a '^FAIL' "$L/$n.log" | names | head -16 | sed "s/^/-- $n /"; fi
           }
-          run files node $t/wksh-files/run.mjs "$w"
-          grep -a -o -E 'UNREADABLE [A-Z_]+ mode [0-9?]+' "$L/files.log" | sort | uniq -c | tr -cd 'A-Za-z0-9 _?\n' | head -12 | sed 's/^/-- files cannot-read /'
-          grep -a -E '^-- .*differs in [a-z,]+$' "$L/files.log" | grep -a -o -E 'differs in [a-z,]+' | sort | uniq -c | sed 's/^/-- files rows /'
-          grep -a -E '^[A-Za-z]*Error|^ +(code|syscall):' "$L/files.log" | tr -cd 'A-Za-z0-9 _=.:,\n-' | cut -c1-90 | head -4 | sed 's/^/-- files error /'
           run gate          bash $t/wksh-start/gate.sh
           run limit         bash $t/wksh-limit/run.sh
           run abi           bash $t/wksh-launch/abi.sh
@@ -132,10 +143,9 @@ jobs:
           run bytes         env WKSH="$w" bash $t/wksh-bytes/run.sh
           run system        env WKSH="$w" bash $t/wksh-system/run.sh
           run guard         env WKSH="$w" bash $t/wksh-limit/guard.sh
-          for s in git stdin tools kill macforms; do run $s node $t/wksh-$s/run.mjs "$w"; done
+          for s in files git stdin tools kill macforms; do run $s node $t/wksh-$s/run.mjs "$w"; done
           run skill         node $t/wksh-skill/run.mjs "$st/direct/wkappbot" "$w"
           grep -a -E '^[A-Za-z]*Error|^ +(code|syscall):' "$L/files.log" | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-120 | head -4 | sed 's/^/-- files error /'
-          grep -a -h -E '^(ok|FAIL) .*(300 times over|a built-in writes to a reader that left|a shell that is done with|gone when the command ends)' "$L"/*.log | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-110 | head -12 | sed 's/^/-- check /'
           echo "-- suites failed: $failed"
           [ "$failed" = 0 ]
       - name: Start time with a filled pool
