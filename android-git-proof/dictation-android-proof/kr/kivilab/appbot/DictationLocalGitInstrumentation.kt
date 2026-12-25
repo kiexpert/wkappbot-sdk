@@ -378,7 +378,21 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                         visible.none { it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" ||
                             it.text?.toString()?.contains("익명 : =") == true ||
                             it.text?.toString()?.contains("미확정 음향 : =") == true ||
-                            it.text?.toString()?.contains("(대기 중)…") == true }) return
+                            it.text?.toString()?.contains("(대기 중)…") == true }) {
+                        click("fixture shadow samples")
+                        for (theme in listOf("light", "dark", "large")) {
+                            val plain = find("shadow_plain_$theme")
+                            val shaded = find("shadow_applied_$theme")
+                            check(plain.text?.toString() == "익명 : 한글 ABC!" &&
+                                shaded.text?.toString() == plain.text?.toString())
+                            val a = Rect().also(plain::getBoundsInScreen)
+                            val b = Rect().also(shaded::getBoundsInScreen)
+                            check(a.height() > 0 && a.height() == b.height() && a.width() == b.width()) {
+                                "Decorative shadow changed text layout ($theme)"
+                            }
+                        }
+                        return
+                    }
                 }
                 SystemClock.sleep(100)
             }

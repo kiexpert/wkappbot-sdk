@@ -277,6 +277,19 @@ class DictationLiveProgressTest {
         assertEquals("▃⠁", DictationChatPresentation.decodeAcoustic("AxE"))
     }
 
+    @Test fun neutralShadowIsSubtleAndRequiresIndependentReadableContrast() {
+        val light = DictationNeutralShadow.appearance(1f, 0f, 1f)!!
+        val dark = DictationNeutralShadow.appearance(0f, 1f, 1f)!!
+        val large = DictationNeutralShadow.appearance(1f, 0f, 2f)!!
+        assertTrue(light.alpha in 0f..0.30f)
+        assertTrue(dark.alpha in 0f..0.30f)
+        assertTrue(large.blurDp < light.blurDp)
+        assertTrue(large.offsetDp <= 0.25f)
+        assertNull(DictationNeutralShadow.appearance(.5f, .48f, 1f))
+        assertNull(DictationNeutralShadow.appearance(Float.NaN, 0f, 1f))
+        assertNull(DictationNeutralShadow.appearance(1f, 0f, 0f))
+    }
+
     @Test fun idleAndProcessingKeepOneSlotOnlyDuringActiveCapture() {
         val idle = DictationLiveRows.Snapshot(emptyList(), null, captureActive = true)
         assertTrue(idle.showProgressSlot())

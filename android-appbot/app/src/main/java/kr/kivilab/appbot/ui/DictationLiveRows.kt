@@ -123,6 +123,20 @@ internal object DictationChatPresentation {
 
 }
 
+/** Decorative neutral shadow only. Never changes foreground, line metrics or
+ * source identity. If independent text contrast cannot be established, omit it. */
+internal object DictationNeutralShadow {
+    data class Appearance(val alpha: Float, val blurDp: Float, val offsetDp: Float)
+    fun appearance(surface: Float, foreground: Float, fontScale: Float): Appearance? {
+        if (surface !in 0f..1f || foreground !in 0f..1f || !fontScale.isFinite() || fontScale <= 0f) return null
+        val contrast = (maxOf(surface, foreground) + .05f) / (minOf(surface, foreground) + .05f)
+        if (contrast < 4.5f) return null
+        // Smaller blur at larger type sizes prevents a broad outline/glow.
+        val scale = fontScale.coerceAtLeast(1f)
+        return Appearance(if (surface < .5f) .24f else .30f, (.65f / scale).coerceAtLeast(.25f), .25f)
+    }
+}
+
 /** Endpoint recognizer's actual VAD-buffer/decode phase, not a text hypothesis or speaker ID.
  * Quantized retained buffer duration avoids a UI snapshot for every 20 ms block. */
 internal data class DictationLiveProgress(val stage: Stage, val tenths: Int, val shorthand: String = "") {

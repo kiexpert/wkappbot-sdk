@@ -10,6 +10,17 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.sp
+import kr.kivilab.appbot.ui.dictationNeutralShadow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
@@ -39,23 +50,57 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
                 var progress by remember { mutableStateOf<DictationLiveProgress?>(DictationLiveProgress.unclassified("▁")) }
                 var active by remember { mutableStateOf(true) }
                 var showVisual by remember { mutableStateOf(false) }
+                var showShadow by remember { mutableStateOf(false) }
                 val visual = if (showVisual) DictationAcousticEvidence.project(progress) else null
                 Column(Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }) {
-                    Box(Modifier.fillMaxWidth().dictationAcousticBackdrop(visual, MaterialTheme.colorScheme.onSurfaceVariant)) {
-                        if (DictationLiveRows.Snapshot(emptyList(), progress, active).showProgressSlot())
-                            DictationLiveProgressRow(progress, MaterialTheme.typography.bodyMedium, visual)
-                    }
-                    TextButton(onClick = { progress = DictationLiveProgress.collecting(5, "▃") },
-                        modifier = Modifier.testTag("fixture_confirm_vad")) { Text("fixture VAD transition") }
-                    TextButton(onClick = { showVisual = true; progress = DictationLiveProgress.unclassified("▁") },
-                        modifier = Modifier.testTag("fixture_show_mono_evidence")) { Text("fixture show mono evidence") }
-                    TextButton(onClick = { progress = DictationLiveProgress.collecting(5) }) { Text("fixture processing empty") }
-                    TextButton(onClick = { active = false; progress = null }) { Text("fixture stop capture") }
-                    TextButton(onClick = { progress = null }, modifier = Modifier.testTag("fixture_clear_progress")) {
-                        Text("fixture clear progress")
+                    if (showShadow) {
+                        shadowSamples()
+                    } else {
+                        Box(Modifier.fillMaxWidth().dictationAcousticBackdrop(visual, MaterialTheme.colorScheme.onSurfaceVariant)) {
+                            if (DictationLiveRows.Snapshot(emptyList(), progress, active).showProgressSlot())
+                                DictationLiveProgressRow(progress, MaterialTheme.typography.bodyMedium, visual)
+                        }
+                        TextButton(onClick = { progress = DictationLiveProgress.collecting(5, "▃") },
+                            modifier = Modifier.testTag("fixture_confirm_vad")) { Text("fixture VAD transition") }
+                        TextButton(onClick = { showVisual = true; progress = DictationLiveProgress.unclassified("▁") },
+                            modifier = Modifier.testTag("fixture_show_mono_evidence")) { Text("fixture show mono evidence") }
+                        TextButton(onClick = { progress = DictationLiveProgress.collecting(5) }) { Text("fixture processing empty") }
+                        TextButton(onClick = { active = false; progress = null }) { Text("fixture stop capture") }
+                        TextButton(onClick = { progress = null }, modifier = Modifier.testTag("fixture_clear_progress")) {
+                            Text("fixture clear progress")
+                        }
+                        TextButton(onClick = { showShadow = true }) { Text("fixture shadow samples") }
                     }
                 }
             }
         }
     }
+    @Composable
+    private fun shadowSamples() {
+        val density = LocalDensity.current.density
+        for ((name, dark, scale) in listOf(Triple("light", false, 1f),
+            Triple("dark", true, 1f), Triple("large", false, 1.6f))) {
+            MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
+                Surface(Modifier.fillMaxWidth()) {
+                    CompositionLocalProvider(LocalDensity provides Density(density, scale)) {
+                        val memo = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 14.sp, lineHeight = 16.sp, letterSpacing = 0.sp,
+                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                            lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center,
+                                trim = LineHeightStyle.Trim.Both),
+                        )
+                        val foreground = MaterialTheme.colorScheme.onSurface
+                        val shadow = checkNotNull(dictationNeutralShadow(memo, foreground))
+                        Column {
+                            Text("익명 : 한글 ABC!", color = foreground, style = memo,
+                                maxLines = 1, softWrap = false, modifier = Modifier.testTag("shadow_plain_$name"))
+                            Text("익명 : 한글 ABC!", color = foreground, style = memo.copy(shadow = shadow),
+                                maxLines = 1, softWrap = false, modifier = Modifier.testTag("shadow_applied_$name"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
 }

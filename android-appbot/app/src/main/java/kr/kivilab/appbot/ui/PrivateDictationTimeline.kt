@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +36,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -215,6 +221,8 @@ internal fun PrivateDictationTimeline(
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.Both),
     )
+    val neutralShadow = dictationNeutralShadow(memoStyle)
+    val tentativeShadow = dictationNeutralShadow(memoStyle, MaterialTheme.colorScheme.onSurfaceVariant)
     val editLabel = stringResource(R.string.dictation_edit_title)
     // Match exact visible rows after the recent-nine/page selection. Hints are
     // not speech classification. Only an explicit owner fold hides candidates
@@ -252,9 +260,9 @@ internal fun PrivateDictationTimeline(
             Row(Modifier.fillMaxWidth().testTag("dictation_sentence_row")
                 .clickable(role = Role.Button, onClickLabel = if (uncertain) "속삭속기 검토 및 $editLabel" else editLabel) { edit = entry },
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(line.prefix, style = memoStyle, maxLines = 1, softWrap = false)
+                Text(line.prefix, style = memoStyle.copy(shadow = neutralShadow), maxLines = 1, softWrap = false)
                 Text(buildAnnotatedString {
-                    append(line.text)
+                    withStyle(SpanStyle(shadow = neutralShadow)) { append(line.text) }
                     if (uncertain) withStyle(SpanStyle(color = markColor)) { append(" ⓘ") }
                 }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
                     style = memoStyle, maxLines = 1, softWrap = false)
@@ -276,13 +284,17 @@ internal fun PrivateDictationTimeline(
         LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
         Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")
             .semantics { stateDescription = (listOf(label) + running).joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
-            Text(line.prefix, color = tentativeColor, style = memoStyle, maxLines = 1, softWrap = false)
+            Text(line.prefix, color = tentativeColor,
+                style = if (row.streamId == null) memoStyle.copy(shadow = tentativeShadow) else memoStyle,
+                maxLines = 1, softWrap = false)
             Text(buildAnnotatedString {
                 if (running.isNotEmpty()) withStyle(SpanStyle(color = tentativeColor)) {
                     append(running.joinToString(" · ") + " · ")
                 }
-                append(line.stable)
-                withStyle(SpanStyle(color = tentativeColor)) { append(line.tentative) }
+                withStyle(SpanStyle(shadow = neutralShadow.takeIf { row.streamId == null })) { append(line.stable) }
+                withStyle(SpanStyle(color = tentativeColor, shadow = tentativeShadow.takeIf { row.streamId == null })) {
+                    append(line.tentative)
+                }
             }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
                 style = memoStyle, maxLines = 1, softWrap = false)
         }
@@ -466,6 +478,21 @@ internal fun PrivateDictationTimeline(
                 TextButton(enabled = !busy, onClick = { edit = null }) { Text(stringResource(R.string.dictation_edit_cancel)) }
             },
         )
+    }
+}
+
+@Composable
+internal fun dictationNeutralShadow(style: TextStyle, foreground: Color =
+    if (style.color == Color.Unspecified) LocalContentColor.current else style.color): Shadow? {
+    val surface = MaterialTheme.colorScheme.surface
+    if (surface == Color.Unspecified || foreground == Color.Unspecified ||
+        surface.alpha != 1f || foreground.alpha != 1f) return null
+    val density = LocalDensity.current
+    val appearance = DictationNeutralShadow.appearance(surface.luminance(), foreground.luminance(), density.fontScale)
+        ?: return null
+    return with(density) {
+        Shadow(Color.Gray.copy(alpha = appearance.alpha), Offset(0f, appearance.offsetDp.dp.toPx()),
+            appearance.blurDp.dp.toPx())
     }
 }
 
