@@ -109,6 +109,7 @@ jobs:
       - run: /tmp/wk-anonymous-test-venv/bin/python ../anonymous-speaker-study/overlap-links/test_links.py
       - run: /tmp/wk-anonymous-test-venv/bin/python ../anonymous-speaker-study/source-count-review/test_count.py
       - run: /tmp/wk-anonymous-test-venv/bin/python ../anonymous-speaker-study/source-vad-review/test_vad.py
+      - run: /tmp/wk-anonymous-test-venv/bin/python ../anonymous-speaker-study/source-vad-independent/test_independent.py
       - run: /tmp/wk-anonymous-test-venv/bin/python ../whisper-domain/word-confidence/test_evaluate.py
   windows-routing:
     runs-on: windows-latest

@@ -119,6 +119,12 @@
 
 - 16:24 사용자 최종 표시 의도: 글자색은 모두 동일, 실제 화자별 색은 은은한 그림자만, 약한 blur, 익명/확정 잡음 회색, 배경칠 없음. [표시 규격](dictation-ui-contracts/DICTATION-SOURCE-PSEUDONYMS.md) 갱신, 아직 실제 제품 변경 아님.
 
+## R3/R6/R7 — 2026-12-25 16:28 KST, 별도 한국어 음성 및 공식 APK 검증
+
+- #1276 exact source Security51747101858/Tempo51747101629 통과, 공식 22e8b80dfb734083f27863aecb377e4ffea4343a 병합. [고정 VAD 독립 corpus 검토](../anonymous-speaker-study/source-vad-independent/README.md): FLEURS Korean CC BY4, 이전 Zeroth와 별개 corpus, 8 fresh unique sentence IDs/audio hashes (12 prior sentence IDs/그 음원 제외; speaker identity independence 미확인). 실제 공개 PD 그릇 정리 소음, 다른 faucet source, nonoverlap offsets. 동일 고정 .5 score/10% simultaneous frames/160ms, no tuning. Equal4/4→4/4, −12dB4/4→4/4, −18dB2/4→2/4 (two already missed), single0/4, clatter1/4→0/4, silence0/4. True links10/12 유지, false1/12→0/12. 이전 single false 이력 있으므로 실제 소스 수 확정 불가, review only. 48 separator windows/96 VAD calls, host29.619/.839s, source/ASR/phone/per-person accuracy 미검증. Report SHA efab25500edcbec6ff6190c5d3520a83e843f59e1652ed8c2f6cb6880eb714e7 agent53750e4c11e19f2928ace2506e4e41b2d743eb3b, 4/4 unit verification. No default promotion or private data.
+- r1434 #1264 official [run51743469872](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51743469872) owner-authorized main bd14ed0e8532cf61298c8b332d1419e17eced615, emulator MCP159962050693 and Publish159971261799 SUCCESS; all required jobs pass. [Immutable APK r1434](https://github.com/kiexpert/wkappbot-sdk/releases/tag/android-appbot-r1434), version7.14.396.1434 code1434, SHA2563c732f9c4856826b2d6a79d42323314515c87e7f205381188db799b729bac94f, release API body/source/run/asset digest and metadata exact match. User link delivered16:27; install/actual latency unverified. r1434 is refresh event, not stable-row repair. #1267+1273 actual Android CI pending.
+- #1277 shadow-only product candidate exact dc368f6a49eb6eaa530da21cda6bcc67d29f6aeb stacked on #1274, actual current anonymous text neutral gray shadow, foreground/row pitch/status unchanged. Host187/187 and Android instrumentation source compile passed, actual light/dark/large font Compose fixture CI needed. No invented source labels or colors. 7 colors cycle without source cap per user; real independent stream provider still unverified.
+
 ### 다음 순서 (동시에 진행)
 
 1. R2 독립 실제 한국어 속삭임 말뭉치 확보와 전사 정답 검수; R4 두 모델 합의의 과도한 검토 부담을 독립 출처 기반 평가로 낮추기.
