@@ -42,6 +42,8 @@
 
 - 14:41 KST 추가 확인: #1254 main의 서명 APK 제작 job [159925241084](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51732474107/job/159925241084) 성공. 동일 APK 검증 job [159928085926](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51732474107/job/159928085926) 실행 중. 공식 배포 및 실제 설치는 아직 미확인.
 
+- 14:45 KST 후속: 동일 서명 APK 검증 job [159928085926](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51732474107/job/159928085926)도 성공. 업그레이드 설치 검증 job159925241030 및 공식 배포/버전은 아직 미확인.
+
 ### 다음 순서 (동시에 진행)
 
 1. R2 독립 실제 한국어 속삭임 말뭉치 확보와 전사 정답 검수; R4 두 모델 합의의 과도한 검토 부담을 독립 출처 기반 평가로 낮추기.
