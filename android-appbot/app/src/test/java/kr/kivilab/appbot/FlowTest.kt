@@ -8,7 +8,8 @@ import java.nio.file.Files
 
 class FlowTest {
     private val dir: File = Files.createTempDirectory("flow").toFile()
-    private val book = FlowBook { dir }
+    private val seal: (String) -> String? = { "seal:" + it.hashCode() }
+    private val book = FlowBook(seal) { dir }
     private val runner = FlowRunner(book)
 
     private class Screen : FlowRunner.Host {
@@ -22,6 +23,11 @@ class FlowTest {
 
     private fun flow(vararg args: String, owner: String = "me", screen: Screen = Screen()) =
         runner.command(listOf("flow") + args, owner, "s", { screen })
+
+    private fun kept(name: String, text: String) {
+        File(dir, "$name.flow").writeText(text)
+        File(dir, "$name.owner").writeText("me\n" + seal("$name\nme\n$text"))
+    }
 
     private fun record() {
         book.add("s", FlowBook.Done(listOf("a11y", "type", "phone:p#flow name", "김 \${x} \"q\"")))
@@ -73,8 +79,7 @@ class FlowTest {
             override fun locked() = false
             override fun awaitTarget(words: List<String>, timeoutMs: Long): String? = null.also { waited.add(timeoutMs) }
         }
-        File(dir, "w.flow").writeText("@timeout 3\napp launch a\napp launch b\n")
-        File(dir, "w.owner").writeText("me")
+        kept("w", "@timeout 3\napp launch a\napp launch b\n")
         assertTrue(runner.command(listOf("flow", "run", "w", "--wait", "7"), "me", "s", { screen }).getBoolean("ok"))
         assertEquals(listOf(3000L, 7000L), waited)
     }
@@ -131,8 +136,7 @@ class FlowTest {
     }
 
     @Test fun aDesktopFlowRunsAndAFlagAfterASecretIsNotTakenForIt() {
-        File(dir, "web.flow").writeText("cdp navigate https://example.com\ncdp type #q hi\n")
-        File(dir, "web.owner").writeText("me")
+        kept("web", "cdp navigate https://example.com\ncdp type #q hi\n")
         val web = Screen()
         assertTrue(flow("run", "web", screen = web).getBoolean("ok"))
         assertEquals(listOf("browser", "open", "https://example.com"), web.ran[0])
@@ -170,7 +174,7 @@ class FlowTest {
     }
 
     @Test fun aRewrittenFileDoesNotRunAndOnlyFlowStepsDo() {
-        val sealed = FlowBook({ "seal:" + it.hashCode() }) { dir }
+        val sealed = FlowBook(seal) { dir }
         val runs = FlowRunner(sealed)
         fun run(vararg args: String, screen: Screen = Screen()) = runs.command(listOf("flow") + args, "me", "s", { screen })
         sealed.add("s", FlowBook.Done(listOf("app", "launch", "p")))
@@ -178,8 +182,7 @@ class FlowTest {
         assertTrue(run("run", "f").getBoolean("ok"))
         File(dir, "f.flow").appendText("sh rm x y\n")
         assertTrue("changed outside" in run("run", "f").getString("error"))
-        File(dir, "h.flow").writeText("app launch p\nsh rm x\n")
-        File(dir, "h.owner").writeText("me")
+        kept("h", "app launch p\nsh rm x\n")
         val screen = Screen()
         assertTrue("not a step" in flow("run", "h", screen = screen).getString("error"))
         assertTrue(screen.ran.isEmpty())
@@ -187,8 +190,7 @@ class FlowTest {
     }
 
     @Test fun aButtonThatNowReadsPayAsks() {
-        File(dir, "n.flow").writeText("a11y click phone:p#btn_primary\n")
-        File(dir, "n.owner").writeText("me")
+        kept("n", "a11y click phone:p#btn_primary\n")
         val screen = object : FlowRunner.Host {
             var pressed = 0
             override fun run(words: List<String>) = """{"ok":true}""".to(false).also { pressed++ }
@@ -201,5 +203,26 @@ class FlowTest {
         assertEquals(0, screen.pressed)
         assertTrue(runner.command(listOf("flow", "run", "n", "--confirm", "1"), "me", "s", { screen }).getBoolean("ok"))
         assertTrue(FlowFormat.secretName("et_card_cvc") && FlowFormat.secretName("loginPin") && !FlowFormat.secretName("spinner"))
+    }
+
+    @Test fun withoutAKeyNoFlowIsKeptAndNoneRuns() {
+        val keyless = FlowRunner(FlowBook({ null }) { dir })
+        val book = FlowBook({ null }) { dir }
+        assertThrows(IllegalArgumentException::class.java) { book.save("k", "me", FlowFormat.parse("app launch p\n")) }
+        File(dir, "u.flow").writeText("app launch p\n")
+        File(dir, "u.owner").writeText("me\nunsealed")
+        val screen = Screen()
+        assertFalse(keyless.command(listOf("flow", "run", "u"), "me", "s", { screen }).getBoolean("ok"))
+        assertTrue(screen.ran.isEmpty())
+    }
+
+    @Test fun hidingASecretFromTheLogKeepsTheAnswerWhole() {
+        val answer = JSONObject("""{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"typed text true 2000"}],"isError":false,"size":2000}}""")
+        val logged = FlowDispatch.Logged(JSONObject(), listOf("text", "true", "2000")).reply(answer)!!
+        val result = logged.getJSONObject("result")
+        assertEquals(2000, result.getInt("size"))
+        assertFalse(result.getBoolean("isError"))
+        assertEquals("text", result.getJSONArray("content").getJSONObject(0).getString("type"))
+        assertEquals("typed *** *** ***", result.getJSONArray("content").getJSONObject(0).getString("text"))
     }
 }

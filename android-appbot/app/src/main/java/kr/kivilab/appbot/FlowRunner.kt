@@ -50,6 +50,7 @@ internal class FlowRunner(private val book: FlowBook) {
                     book.owner(name) != owner -> no("flow $name belongs to another client, and the owner has given no consent for this one")
                     verb == "show" -> ok().put("text", text)
                     verb == "rm" -> ok().also { book.remove(name) }.put("removed", name)
+                    book.keyless() -> no("flows cannot be run on this phone: it gives no key to check them with")
                     book.changed(name) -> no("flow $name was changed outside flow save, so it is not run: rm it and save it again")
                     else -> run(FlowFormat.parse(text), args.drop(3), host)
                 }

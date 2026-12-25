@@ -55,8 +55,22 @@ internal class FlowDispatch(private val backend: McpBackend) {
 
     /** A request as it may be written to a log, and the values taken out of it. The request that runs is untouched. */
     class Logged(val request: JSONObject, private val secrets: List<String>) {
+        /** The answer as it may be written to a log; the caller's own answer is never touched, and this never throws. */
         fun reply(reply: JSONObject?): JSONObject? = if (reply == null || secrets.isEmpty()) reply else
-            JSONObject(secrets.fold(reply.toString()) { text, s -> text.replace(JSONObject.quote(s).drop(1).dropLast(1), "***") })
+            runCatching { hide(reply) as JSONObject }.getOrElse {
+                JSONObject().put("jsonrpc", "2.0").put("id", reply.opt("id")).put("result", JSONObject()
+                    .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", "answer hidden"))))
+            }
+
+        // only string values are changed: keys, numbers and the answer's own `type` marks stay as they are
+        private fun hide(value: Any?): Any? = when (value) {
+            is JSONObject -> JSONObject().also { out ->
+                value.keys().forEach { key -> out.put(key, if (key == "type" || key == "jsonrpc") value.get(key) else hide(value.get(key))) }
+            }
+            is JSONArray -> JSONArray().also { out -> for (i in 0 until value.length()) out.put(hide(value.get(i))) }
+            is String -> secrets.fold(value) { text, secret -> text.replace(secret, "***") }
+            else -> value
+        }
     }
 
     /** Takes out text for a secret field, text that looks like a key, and the values given to `flow run`. */

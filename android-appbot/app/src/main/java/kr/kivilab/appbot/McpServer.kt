@@ -727,7 +727,7 @@ class McpServer : Service() {
                 }.generateKey()
             val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(key) }
             android.util.Base64.encodeToString(mac.doFinal(data.toByteArray()), android.util.Base64.NO_WRAP)
-        }.getOrElse { "unsealed" }
+        }.getOrNull()
 
         override fun flowFront(): String? = AppBotA11yService.instance?.rootInActiveWindow?.packageName?.toString()
 

@@ -7,8 +7,8 @@ import java.io.File
  * (one `.flow` file and one `.owner` file each). No Android types.
  */
 internal class FlowBook(
-    /** A keyed digest only this app can make; null where there is none. */
-    private val seal: (String) -> String? = { null },
+    /** A keyed digest only this app can make; null when there is no key, and then no flow is kept or run. */
+    private val seal: (String) -> String?,
     private val dir: () -> File?,
 ) {
     /** One successful changing call: its command words, or why it cannot be replayed. */
@@ -66,18 +66,19 @@ internal class FlowBook(
         val text = requireNotNull(file(name, "flow")) { "a flow name is 1 to 40 letters, digits, _ or -" }
         val holder = owner(name)
         require(holder == null || holder == owner) { "a flow of that name belongs to another client" }
+        val mark = requireNotNull(sealOf(name, owner, FlowFormat.write(flow))) { NO_KEY }
         text.parentFile?.mkdirs()
         text.writeText(FlowFormat.write(flow))
-        file(name, "owner")!!.writeText(owner + "\n" + sealOf(name, owner, FlowFormat.write(flow)))
+        file(name, "owner")!!.writeText(owner + "\n" + mark)
     }
 
-    private fun sealOf(name: String, owner: String, text: String) = seal("$name\n$owner\n$text").orEmpty()
+    private fun sealOf(name: String, owner: String, text: String) = seal("$name\n$owner\n$text")?.takeIf { it.isNotEmpty() }
 
     /** True when the file is not the one `flow save` wrote here, so its steps must not run. */
     fun changed(name: String): Boolean {
         val kept = file(name, "owner")?.takeIf { it.isFile }?.readText()?.split('\n', limit = 2) ?: return true
-        val expected = sealOf(name, kept[0], text(name).orEmpty())
-        return expected.isNotEmpty() && kept.getOrNull(1) != expected
+        val expected = sealOf(name, kept[0], text(name).orEmpty()) ?: return true
+        return kept.getOrNull(1) != expected
     }
 
     fun text(name: String): String? = file(name, "flow")?.takeIf { it.isFile }?.readText()
@@ -90,7 +91,11 @@ internal class FlowBook(
         file(name, "owner")?.delete()
     }
 
+    /** True when this phone gives no key: a flow then cannot be told from a file someone else wrote. */
+    fun keyless(): Boolean = seal("flows").isNullOrEmpty()
+
     private companion object {
+        const val NO_KEY = "flows cannot be kept on this phone: it gives no key to seal them with"
         const val KEEP = 50
         val NAME = Regex("[A-Za-z0-9_-]{1,40}")
     }
