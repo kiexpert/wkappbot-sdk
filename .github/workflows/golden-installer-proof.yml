@@ -16,6 +16,7 @@ jobs:
           - { row: win-cmd-node, os: windows-latest }
           - { row: win-cmd-nonode-crossdrive, os: windows-latest }
           - { row: win-cmd-seeded, os: windows-latest }
+          - { row: win-cmd-nonascii-path, os: windows-latest }
           - { row: win-gitbash-node, os: windows-latest }
           - { row: win-gitbash-nonode, os: windows-latest }
           - { row: win-gitbash-seeded-crossdrive-nonode, os: windows-latest }
@@ -34,7 +35,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 8b80406441703229d16b792d136b5c0ae836b5ad >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git d70492fa8667dc29cf9695af936dbddf6d2f5501 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Run proof
@@ -320,15 +321,53 @@ jobs:
             const after = coreProcs().filter((x) => !before.has(x));
             say('held.uninstall_rc', u.rc);
             say('held.mentions_eye_stop', /eye stop/i.test(u.text));
+            const heldLine = u.text.split(/\r?\n/).filter((l) => /^\s*held:/.test(l));
+            say('held.held_lines', heldLine.length);
+            const named = /wkappbot(-core)?\.exe/i.test(heldLine.join('\n')) || /could not remove[\s\S]*wkappbot(-core)?\.exe/i.test(u.text);
+            say('held.file_named', named);
             say('held.left_in_place_lines', (u.text.match(/left in place/g) || []).length);
             say('held.processes_after_uninstall', after.length);
             say('held.images_before', tally(running));
             say('held.images_after', tally(after));
             const left = Object.keys(walk(path.join(HOME, 'wkappbot'), null));
             say('held.wkappbot_files_left', left.length);
-            say('held.core_exe_left', left.includes('bin/wkappbot-core.exe'));
-            say('ROW_held_core_uninstall', u.rc === 0 && !left.includes('bin/wkappbot-core.exe') && after.length === 0 ? 'PASS' : 'FAIL');
+            const coreLeft = left.includes('bin/wkappbot-core.exe');
+            say('held.core_exe_left', coreLeft);
+            say('held.net_wkappbot_left', fs.existsSync(path.join(HOME, '.net', 'wkappbot')));
+            say('ROW_held_core_uninstall', (u.rc === 0 && !coreLeft && after.length === 0) || (u.rc === 1 && coreLeft && named) ? 'PASS' : 'FAIL');
             for (const pid of after) spawnSync('taskkill', ['/T', '/F', '/PID', pid]);
+            if (u.rc === 1) {
+              await new Promise((res) => setTimeout(res, 3000));
+              for (const pid of coreProcs().filter((x) => !before.has(x))) spawnSync('taskkill', ['/T', '/F', '/PID', pid]);
+              await new Promise((res) => setTimeout(res, 3000));
+              const u2 = await run('held-uninstall-again', spec.cmd, spec.args.concat(['--uninstall']), env, ROOT);
+              say('held.rerun_after_close_rc', u2.rc);
+              say('held.rerun_core_left', fs.existsSync(path.join(HOME, 'wkappbot', 'bin', 'wkappbot-core.exe')));
+            }
+          }
+          const NONASCII = 'C:\\wk-t\u00e9st-\ud55c\uae00-\u00fc';
+          function exportPath() {
+            const f = path.join(BASE, 'env-export.reg');
+            spawnSync('reg', ['export', 'HKCU\\Environment', f, '/y']);
+            const line = fs.readFileSync(f, 'utf16le').replace(/\\\r?\n[ \t]*/g, '').split(/\r?\n/).find((l) => l.startsWith('"Path"=')) || '';
+            const hex = /^"Path"=hex\(2\):(.*)$/.exec(line);
+            const value = hex ? Buffer.from(hex[1].split(',').map((h) => parseInt(h, 16))).toString('utf16le').replace(/\0+$/, '') : line.replace(/^"Path"="|"$/g, '').replace(/\\(.)/g, '$1');
+            return { line, type: hex ? 'REG_EXPAND_SZ' : 'REG_SZ', value };
+          }
+          function seedPath() {
+            const cur = exportPath();
+            spawnSync('reg', ['add', 'HKCU\\Environment', '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', (cur.value ? cur.value.replace(/;+$/, '') + ';' : '') + NONASCII, '/f']);
+            const s = exportPath();
+            say('path.seeded_nonascii', s.value.split(';').includes(NONASCII)); say('path.seeded_type', s.type);
+            return s;
+          }
+          function judgePath(tag, seed) {
+            const n = exportPath();
+            say(tag + '.path_entry_preserved', n.value.split(';').includes(NONASCII));
+            say(tag + '.path_type_same', n.type === seed.type);
+            say(tag + '.path_bytes_same', n.line === seed.line);
+            say(tag + '.path_prefix_kept', n.value.startsWith(seed.value));
+            say(tag + '.path_entries_added', n.value.split(';').filter((x) => x && !seed.value.split(';').includes(x)).length);
           }
           async function cycle(spec) {
             const prepend = WIN ? [] : [shimDir(true)];
@@ -342,6 +381,7 @@ jobs:
             say('node.on_path', nodeSeen);
             say('checkout.install_cmd_has_cr', fs.readFileSync(path.join(ROOT, 'install.cmd'), 'utf8').includes('\r'));
             if (spec.seeded) seed(env, spec);
+            const sp = spec.nonascii ? seedPath() : null;
             const all0 = everything(), pre = all0.home, git0 = gitState(env);
             if (spec.skipNode) {
               const r = await run('skipnode', spec.cmd, spec.args, Object.assign({}, env, { WK_NODE_SKIP: '1' }), ROOT);
@@ -350,6 +390,7 @@ jobs:
             try { fs.unlinkSync(PSLOG()); } catch (_) {}
             const r1 = await run('install1', spec.cmd, spec.args, env, ROOT);
             marks('install1', r1);
+            if (sp) { judgePath('after_install', sp); say('install1.nonascii_warn_lines', (r1.text.match(/non-ASCII/g) || []).length); }
             if (!WIN) brewCalls('install1');
             if (!WIN) { const rc = readJson(path.join(HOME, '.wk-harness-install-record.json')); say('record_after_install1', rc ? `files:${Object.keys(rc.files).length}` : 'absent'); }
             const shim1 = fs.existsSync(PSLOG()) ? fs.readFileSync(PSLOG(), 'utf8').split('\n').filter(Boolean).length : 0;
@@ -385,6 +426,7 @@ jobs:
               say('ROW_R2_dryrun_uninstall_after_install', du.rc === 0 && diff('dry_uninstall.home', dr.home, dr2.home) + diff('dry_uninstall.checkout', dr.co, dr2.co) === 0 ? 'PASS' : 'FAIL');
               const u = await run('uninstall', spec.cmd, spec.args.concat(['--uninstall']), env, ROOT);
               marks('uninstall', u);
+              if (sp) { judgePath('after_uninstall', sp); say('uninstall.nonascii_warn_lines', (u.text.match(/non-ASCII/g) || []).length); say('ROW_nonascii_path_installcmd', exportPath().line === sp.line ? 'PASS' : 'FAIL'); }
               const all1 = everything(), post = all1.home, git1 = gitState(env);
               diff('uninstall.home_vs_before', pre, post);
               diff('uninstall.home_vs_before_noappdata', Object.fromEntries(Object.entries(pre).filter(([k]) => !k.startsWith('AppData/'))), Object.fromEntries(Object.entries(post).filter(([k]) => !k.startsWith('AppData/'))));
@@ -426,6 +468,7 @@ jobs:
               'win-cmd-node': Object.assign(cmdExe('install.cmd'), { flags: true }),
               'win-cmd-nonode-crossdrive': Object.assign(cmdExe('install.cmd'), { noNode: true, flags: true, crossTemp: true }),
               'win-cmd-seeded': Object.assign(cmdExe('install.cmd'), { seeded: true }),
+              'win-cmd-nonascii-path': Object.assign(cmdExe('install.cmd'), { nonascii: true }),
               'win-gitbash-node': { cmd: GITBASH, args: ['install.cmd'], flags: true },
               'win-gitbash-nonode': { cmd: GITBASH, args: ['install.cmd'], noNode: true, flags: true },
               'win-gitbash-seeded-crossdrive-nonode': { cmd: GITBASH, args: ['install.cmd'], seeded: true, noNode: true, crossTemp: true },
@@ -467,7 +510,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 8b80406441703229d16b792d136b5c0ae836b5ad >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git d70492fa8667dc29cf9695af936dbddf6d2f5501 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Turn on process creation audit
@@ -613,7 +656,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 8b80406441703229d16b792d136b5c0ae836b5ad >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git d70492fa8667dc29cf9695af936dbddf6d2f5501 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Run wkroot rows
@@ -652,3 +695,96 @@ jobs:
           for (const n of ['powershell', 'pwsh']) spawnSync('reg', ['delete', IFEO + n + '.exe', '/v', 'Debugger', '/f']);
           WK_EOF
           node "$RUNNER_TEMP/gi-driver/wk.js"
+  fn:
+    name: win-fn
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Fetch source
+        shell: bash
+        env:
+          TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
+          cd "$RUNNER_TEMP"
+          git init -q src
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git d70492fa8667dc29cf9695af936dbddf6d2f5501 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
+          echo "GI fetch=OK"
+      - name: Run function rows
+        shell: cmd
+        run: exit 0
+      - name: Write driver
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gi-driver"
+          cat > "$RUNNER_TEMP/gi-driver/fn.mjs" <<'FN_EOF'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import { spawn, spawnSync } from 'node:child_process';
+          import { pathToFileURL } from 'node:url';
+          const T = process.env.RUNNER_TEMP, src = path.join(T, 'src');
+          const say = (k, v) => console.log(`GI fn ${k}=${v}`);
+          const lib = async (f) => import(pathToFileURL(path.join(src, 'wkappbot-code', 'lib', f)).href);
+          const hit = path.join(T, 'ps-hit.log'), IFEO = 'HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Image File Execution Options\\';
+          for (const n of ['powershell', 'pwsh']) spawnSync('reg', ['add', IFEO + n + '.exe', '/v', 'Debugger', '/t', 'REG_SZ', '/d', `cmd.exe /d /c echo ${n}>>"${hit}" & rem`, '/f']);
+          const hits = () => (fs.existsSync(hit) ? fs.readFileSync(hit, 'utf8').split(/\r?\n/).filter(Boolean).length : 0);
+          const reset = () => { try { fs.unlinkSync(hit); } catch (_) {} };
+          reset(); spawnSync('powershell.exe', ['-NoProfile', '-Command', 'exit 0'], { timeout: 30000 }); say('ps_trap_positive_control_hits', hits()); reset();
+          const exportPath = () => {
+            const f = path.join(T, 'env-export.reg');
+            spawnSync('reg', ['export', 'HKCU\\Environment', f, '/y']);
+            const line = fs.readFileSync(f, 'utf16le').replace(/\\\r?\n[ \t]*/g, '').split(/\r?\n/).find((l) => l.startsWith('"Path"=')) || '';
+            const hex = /^"Path"=hex\(2\):(.*)$/.exec(line);
+            const value = hex ? Buffer.from(hex[1].split(',').map((h) => parseInt(h, 16))).toString('utf16le').replace(/\0+$/, '') : line.replace(/^"Path"="|"$/g, '').replace(/\\(.)/g, '$1');
+            return { line, type: hex ? 'REG_EXPAND_SZ' : 'REG_SZ', value };
+          };
+          const original = exportPath().value;
+          const { userPathAdd, userPathRemove } = await lib('doctor-path.js');
+          const NON = 'C:\\wk-t\u00e9st-\ud55c\uae00-\u00fc', dir = path.join(T, 'wk-added-dir');
+          for (const [tag, type, entry] of [['expand', 'REG_EXPAND_SZ', NON + ';%USERPROFILE%\\wk-var'], ['sz', 'REG_SZ', NON], ['outside_codepage', 'REG_EXPAND_SZ', 'C:\\wk-\u65e5\u672c-\u03a9-\ud83d\ude00']]) {
+            spawnSync('reg', ['add', 'HKCU\\Environment', '/v', 'Path', '/t', type, '/d', original.replace(/;+$/, '') + ';' + entry, '/f']);
+            const a = exportPath();
+            say(`path.${tag}.seed_ok`, a.value.includes(entry) && a.type === type);
+            reset();
+            const added = userPathAdd(dir);
+            const b = exportPath();
+            say(`path.${tag}.add_returned`, added);
+            say(`path.${tag}.after_add_exact`, b.value === a.value.replace(/;+$/, '') + ';' + dir);
+            say(`path.${tag}.after_add_type`, b.type);
+            const removed = userPathRemove(dir);
+            const c = exportPath();
+            say(`path.${tag}.remove_returned`, removed);
+            say(`path.${tag}.after_remove_bytes_same`, c.line === a.line);
+            say(`path.${tag}.after_remove_type_same`, c.type === a.type);
+            say(`path.${tag}.ps_starts`, hits());
+            say(`ROW_path_nonascii_${tag}`, added && removed && b.value === a.value.replace(/;+$/, '') + ';' + dir && b.type === type && c.line === a.line && hits() === 0 ? 'PASS' : 'FAIL');
+          }
+          // holder list with a held file
+          const H = await lib('holders.js');
+          const py = spawnSync('python', ['--version'], { encoding: 'utf8' });
+          say('holders.python_rc', py.status);
+          const held = path.join(T, 'wk-held-dir'); fs.mkdirSync(held, { recursive: true });
+          const file = path.join(held, 'held.txt'); fs.writeFileSync(file, 'x');
+          const child = spawn(process.execPath, ['-e', 'require("fs").openSync(process.argv[1], "r+"); setTimeout(() => {}, 120000)', file], { stdio: 'ignore' });
+          await new Promise((res) => setTimeout(res, 2000));
+          reset();
+          const rows = H.listHolderRows(held);
+          say('holders.rows', rows.length);
+          say('holders.includes_holder_pid', rows.some((r) => r.pid === child.pid));
+          say('holders.names', [...new Set(rows.map((r) => String(r.name).toLowerCase()))].join(',') || 'none');
+          say('holders.ps_starts', hits());
+          say('ROW_holders_nonempty_with_python', py.status === 0 && rows.some((r) => r.pid === child.pid) ? 'PASS' : 'FAIL');
+          child.kill();
+          // a holder whose command line does not name the folder (only its working folder is inside)
+          const child2 = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', cwd: held });
+          await new Promise((res) => setTimeout(res, 2000));
+          say('holders.cwd_only.rows', H.listHolderRows(held).length);
+          say('holders.cwd_only.dirHeld', H.dirHeld(held));
+          child2.kill();
+          for (const n of ['powershell', 'pwsh']) spawnSync('reg', ['delete', IFEO + n + '.exe', '/v', 'Debugger', '/f']);
+          spawnSync('reg', ['add', 'HKCU\\Environment', '/v', 'Path', '/t', 'REG_EXPAND_SZ', '/d', original, '/f']);
+          FN_EOF
+      - name: Run
+        shell: cmd
+        run: node "%RUNNER_TEMP%\gi-driver\fn.mjs"
