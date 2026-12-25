@@ -442,7 +442,8 @@ jobs:
         working-directory: kih
         run: |
           fail=0
-          run() { out=$("$@" 2>&1 | tail -1); echo "$*: $out"; case "$out" in *RESULT*) set -- $out; [ "${2%%/*}" = "${2##*/}" ] || fail=1 ;; *) fail=1 ;; esac; }
+          mask() { perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge'; }
+          run() { rc=0; all=$("$@" 2>&1) || rc=$?; out=$(printf '%s\n' "$all" | tail -1); echo "$*: $out"; grep -E '^(FAIL|CASE .* FAIL)' <<<"$all" | head -20 | cut -c1-300 | mask || true; [ "$rc" = 0 ] || { echo "FAIL rc=$rc"; fail=1; }; case "$out" in *RESULT*) set -- $out; [ "${2%%/*}" = "${2##*/}" ] || fail=1 ;; *) fail=1 ;; esac; }
           run python3 tools/wkharness-claude-allows-learn.py --selftest
           (cd bin && run python3 wkhippo_reflex_families_selftest.py)
           (cd bin && run python3 wkhippo_reflex_agentrun.py)
@@ -457,13 +458,15 @@ jobs:
         run: |
           pass=0; total=4
           ok() { pass=$((pass + 1)); echo "CASE $1 PASS"; }; bad() { echo "CASE $1 FAIL ${2:-}"; }
-          n=$(bash bin/wkhippo reflex "$FX" --raw 2>/dev/null | grep -c '^{')
-          [ "$n" -eq 4 ] && ok reflex-raw-lines || bad reflex-raw-lines "($n of 4)"
+          mask() { perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge'; }
+          rc=0; n=$(bash bin/wkhippo reflex "$FX" --raw 2>/dev/null | grep -c '^{') || rc=$?
+          [ "$rc" = 0 ] && [ "$n" -eq 4 ] && ok reflex-raw-lines || bad reflex-raw-lines "($n of 4, rc=$rc)"
           bash bin/wkhippo reflex "$FX" --raw 2>/dev/null | grep -q 'uploads/x/a.pdf' && ok upload-prompt-kept || bad upload-prompt-kept
-          out=$(bash bin/wkhippo history-push --session zzz-none --dry-run 2>&1)
-          case "$out" in *"BACKFILL sessions=0 "*) ok history-push-dry-run ;; *) bad history-push-dry-run "($out)" ;; esac
-          out=$(bash bin/wkhippo history-push --session 11111111 --dry-run 2>&1)
-          case "$out" in *"PLAN "*"11111111-2222-3333-4444-555555555555 --backfill"*) ok history-push-plans-session ;; *"a public repo: nothing is filed there"*) ok history-push-plans-session ;; *) bad history-push-plans-session "($out)" ;; esac
+          shown() { printf '%s\n' "$out" | tail -3 | cut -c1-300 | mask; }
+          rc=0; out=$(bash bin/wkhippo history-push --session zzz-none --dry-run 2>&1) || rc=$?
+          case "$rc:$out" in 0:*"BACKFILL sessions=0 "*) ok history-push-dry-run ;; *) bad history-push-dry-run "(rc=$rc $(shown))" ;; esac
+          rc=0; out=$(bash bin/wkhippo history-push --session 11111111 --dry-run 2>&1) || rc=$?
+          case "$rc:$out" in 0:*"PLAN "*"11111111-2222-3333-4444-555555555555 --backfill"*) ok history-push-plans-session ;; 0:*"a public repo: nothing is filed there"*) ok history-push-plans-session ;; *) bad history-push-plans-session "(rc=$rc $(shown))" ;; esac
           echo "RESULT $pass/$total"; [ "$pass" -eq "$total" ]
 
       - name: 5. Launcher -- wkhippo.cmd reflex and history-push (cmd)
@@ -922,7 +925,10 @@ jobs:
         shell: bash
         working-directory: kih
         run: |
-          out=$(node tools/wkjs/selftest.js); echo "$out" | grep -E '^(FAIL|RESULT)'; ! echo "$out" | grep -q '^FAIL'
+          mask() { perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge'; }
+          rc=0; out=$(node tools/wkjs/selftest.js 2>&1) || rc=$?
+          grep -E '^(FAIL|DETAIL|RESULT)' <<<"$out" | head -60 | cut -c1-300 | mask || true
+          if [ "$rc" != 0 ] || grep -q '^FAIL' <<<"$out" || ! grep -qE '^RESULT' <<<"$out"; then echo "FAIL wkjs selftest rc=$rc"; exit 1; fi
       - name: Root summon selftest (posix shim, dry-run)
         shell: bash
         working-directory: kih
@@ -932,7 +938,10 @@ jobs:
         working-directory: kih
         run: |
           if command -v powershell >/dev/null 2>&1; then echo "INFO powershell present"; else echo "INFO no powershell on PATH"; fi
-          out=$(pwsh -NoProfile -File tools/wkroot-family-selftest.ps1 2>&1); echo "$out" | grep -E '^(FAIL|SKIP|RESULT)'; echo "$out" | grep -E '^RESULT ' | grep -q 'RESULT \([0-9]*\)/\1' && ! echo "$out" | grep -q '^FAIL'
+          mask() { perl -MDigest::SHA=sha256_hex -pe 's{(?<![\w/.~:-])(/?(?:[\w.-]+/)+[\w.-]+|[\w.-]+\.(?:py|psm?1|sh|m?js))\b}{my $n=$1; ($n=~m{^[\d./]+$}) ? $n : "<name sha256:".substr(sha256_hex($n),0,8).">"}ge'; }
+          rc=0; out=$(pwsh -NoProfile -File tools/wkroot-family-selftest.ps1 2>&1) || rc=$?
+          grep -E '^(FAIL|SKIP|RESULT)' <<<"$out" | head -60 | cut -c1-300 | mask || true
+          if [ "$rc" != 0 ] || grep -q '^FAIL' <<<"$out" || ! grep -q '^RESULT \([0-9]*\)/\1' <<<"$out"; then echo "FAIL root family selftest rc=$rc"; exit 1; fi
       - name: Core skill overcap count (no rise)
         shell: bash
         working-directory: kih
