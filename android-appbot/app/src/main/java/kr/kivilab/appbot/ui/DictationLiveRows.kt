@@ -10,9 +10,12 @@ internal object DictationLiveRows {
 
     /** Immutable UI-only provider seam: genuine per-stream text, or a non-text recognition
      * progress marker from the one existing unclassified route. No archive/IME side effects. */
-    data class Snapshot(val rows: List<Row>, val progress: DictationLiveProgress?) {
+    data class Snapshot(val rows: List<Row>, val progress: DictationLiveProgress?, val captureActive: Boolean = false) {
         fun displayRows(): List<Row> = project(rows)
         fun displayProgress(): DictationLiveProgress? = progress.takeIf { displayRows().isEmpty() }
+        /** A neutral slot is present only for a real active, authorized capture.
+         * Genuine text rows keep their priority and do not gain a phantom speaker. */
+        fun showProgressSlot(): Boolean = displayRows().isEmpty() && (captureActive || progress != null)
     }
 
     // Current capture observation is UI-only; keep authoritative decoder
@@ -40,23 +43,27 @@ internal object DictationLiveRows {
  * speaker name. Genuine producer IDs still key independent rows; an opaque ID is
  * not a name or proof of a person's identity. */
 internal object DictationChatPresentation {
-    enum class State { FINAL, PARTIAL, UNCLASSIFIED, COLLECTING, DECODING }
+    enum class State { FINAL, PARTIAL, WAITING, UNCLASSIFIED, COLLECTING, DECODING }
     data class Line(val stable: String, val tentative: String, val state: State, val acoustic: Boolean = false) {
-        val prefix: String get() = if (state == State.UNCLASSIFIED) {
+        val prefix: String get() = if (state == State.WAITING) "" else if (state == State.UNCLASSIFIED) {
             if (acoustic) "미확정 음향 : =" else "미확정 음향 : "
         } else if (acoustic) "익명 : =" else "익명 : "
         val text: String get() = stable + tentative
     }
     fun confirmed(text: String) = Line(text, "", State.FINAL)
     fun live(row: DictationLiveRows.Row) = Line(row.view.stable, row.view.tentative, State.PARTIAL)
-    fun pending(progress: DictationLiveProgress): Line {
+    fun pending(progress: DictationLiveProgress?): Line {
+        if (progress == null) return Line("", "(대기 중)…", State.WAITING)
         val code = encodeAcoustic(progress.shorthand)
         val state = when (progress.stage) {
             DictationLiveProgress.Stage.UNCLASSIFIED -> State.UNCLASSIFIED
             DictationLiveProgress.Stage.COLLECTING -> State.COLLECTING
             DictationLiveProgress.Stage.DECODING -> State.DECODING
         }
-        return if (code == null) Line("", "…", state) else Line("", code, state, acoustic = true)
+        return if (code == null) {
+            val placeholder = if (state == State.UNCLASSIFIED) "(대기 중)…" else "(속기 중)…"
+            Line("", placeholder, state)
+        } else Line("", code, state, acoustic = true)
     }
 
     // One byte per actual acoustic glyph, serialized as canonical URL-safe
