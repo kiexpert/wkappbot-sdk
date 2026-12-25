@@ -1,0 +1,1294 @@
+{
+  "scope": "Exploratory in previously studied two public corpora; fixed threshold grid declared before run. No ASR inference; retained fractions are VAD decisions, not verified speech recall, and no operational threshold is selected.",
+  "engine": "1.2.1",
+  "onnxruntime": "1.32.0",
+  "vad_sha256": "4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2",
+  "stock_settings": {
+    "threshold": 0.5,
+    "neg_threshold": null,
+    "min_speech_duration_ms": 0,
+    "max_speech_duration_s": "infinity",
+    "min_silence_duration_ms": 2000,
+    "speech_pad_ms": 400
+  },
+  "thresholds": [
+    0.05,
+    0.1,
+    0.2,
+    0.3,
+    0.4,
+    0.5,
+    0.65
+  ],
+  "hey_revision": "1aa347ee84acd5f8c83e8d0e23532c2e170062b6",
+  "metadata_sha256": "0412d8c57f46e834c3ab83895a9c26c101e1fb2ec51cb9ce426b7cc1d2672488",
+  "inventory_sha256": "055afc16794cca2bcb1bec38a102eafbe3ba3740fc9fad4f456d2e4c3f8138f2",
+  "daniel_revision": "8661332b248e58ac6c1e21e8e3e7da190a9692e2",
+  "daniel_references": "134868efa651e67549a3e073c879594808b43ee3",
+  "rows": [
+    {
+      "source": "hey-lemon",
+      "ordinal": 1,
+      "kind": "whisper",
+      "audio_sha256": "721e33e65c75a7dfe4756a0f1fb78949c3c6bf19698e198bb8bec96ed461b7bf",
+      "samples": 451926,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 340822,
+          "windows": 2,
+          "host_s": 0.1284
+        },
+        "0.1": {
+          "kept_samples": 304982,
+          "windows": 2,
+          "host_s": 0.0704
+        },
+        "0.2": {
+          "kept_samples": 207446,
+          "windows": 2,
+          "host_s": 0.0526
+        },
+        "0.3": {
+          "kept_samples": 91648,
+          "windows": 1,
+          "host_s": 0.0444
+        },
+        "0.4": {
+          "kept_samples": 55808,
+          "windows": 1,
+          "host_s": 0.0464
+        },
+        "0.5": {
+          "kept_samples": 54784,
+          "windows": 1,
+          "host_s": 0.0457
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0473
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 2,
+      "kind": "whisper",
+      "audio_sha256": "01a5257ed55ac92d6286814a17895f5762707f0dea4e41bb0baad8a41ecdd41e",
+      "samples": 454656,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 225024,
+          "windows": 1,
+          "host_s": 0.0471
+        },
+        "0.1": {
+          "kept_samples": 223744,
+          "windows": 1,
+          "host_s": 0.0552
+        },
+        "0.2": {
+          "kept_samples": 91648,
+          "windows": 3,
+          "host_s": 0.0498
+        },
+        "0.3": {
+          "kept_samples": 16896,
+          "windows": 1,
+          "host_s": 0.0447
+        },
+        "0.4": {
+          "kept_samples": 15360,
+          "windows": 1,
+          "host_s": 0.0586
+        },
+        "0.5": {
+          "kept_samples": 14336,
+          "windows": 1,
+          "host_s": 0.0593
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.057
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 3,
+      "kind": "whisper",
+      "audio_sha256": "eafd6ae579d0ed6e3547fdbc6813eaaf227a4a82b151f9329c08170687604114",
+      "samples": 477867,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 477867,
+          "windows": 1,
+          "host_s": 0.0591
+        },
+        "0.1": {
+          "kept_samples": 470955,
+          "windows": 1,
+          "host_s": 0.048
+        },
+        "0.2": {
+          "kept_samples": 470955,
+          "windows": 1,
+          "host_s": 0.0481
+        },
+        "0.3": {
+          "kept_samples": 441856,
+          "windows": 1,
+          "host_s": 0.0456
+        },
+        "0.4": {
+          "kept_samples": 441344,
+          "windows": 1,
+          "host_s": 0.0455
+        },
+        "0.5": {
+          "kept_samples": 440832,
+          "windows": 1,
+          "host_s": 0.0526
+        },
+        "0.65": {
+          "kept_samples": 434688,
+          "windows": 1,
+          "host_s": 0.0495
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 4,
+      "kind": "whisper",
+      "audio_sha256": "b2a9ce8340e810ecca527752a817f0b095c33ae75415088a6f17f9a806e4368a",
+      "samples": 499712,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 425472,
+          "windows": 2,
+          "host_s": 0.0554
+        },
+        "0.1": {
+          "kept_samples": 382464,
+          "windows": 1,
+          "host_s": 0.0562
+        },
+        "0.2": {
+          "kept_samples": 241664,
+          "windows": 2,
+          "host_s": 0.0499
+        },
+        "0.3": {
+          "kept_samples": 71168,
+          "windows": 2,
+          "host_s": 0.0521
+        },
+        "0.4": {
+          "kept_samples": 25088,
+          "windows": 1,
+          "host_s": 0.0475
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.051
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0534
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 5,
+      "kind": "whisper",
+      "audio_sha256": "21c5c08682a3282651809e732624bbe2a87669432df7f2dbd446f47f28dcb030",
+      "samples": 895659,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 496896,
+          "windows": 4,
+          "host_s": 0.1561
+        },
+        "0.1": {
+          "kept_samples": 470272,
+          "windows": 3,
+          "host_s": 0.1314
+        },
+        "0.2": {
+          "kept_samples": 325888,
+          "windows": 1,
+          "host_s": 0.1028
+        },
+        "0.3": {
+          "kept_samples": 137472,
+          "windows": 3,
+          "host_s": 0.0912
+        },
+        "0.4": {
+          "kept_samples": 64512,
+          "windows": 2,
+          "host_s": 0.092
+        },
+        "0.5": {
+          "kept_samples": 61440,
+          "windows": 2,
+          "host_s": 0.0891
+        },
+        "0.65": {
+          "kept_samples": 13312,
+          "windows": 1,
+          "host_s": 0.0885
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 6,
+      "kind": "whisper",
+      "audio_sha256": "32534cdc36810da9f577be70e7da16863011e0b230f35a979796665884906442",
+      "samples": 1167360,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 631552,
+          "windows": 3,
+          "host_s": 0.1472
+        },
+        "0.1": {
+          "kept_samples": 546048,
+          "windows": 2,
+          "host_s": 0.1482
+        },
+        "0.2": {
+          "kept_samples": 344576,
+          "windows": 4,
+          "host_s": 0.1265
+        },
+        "0.3": {
+          "kept_samples": 182784,
+          "windows": 4,
+          "host_s": 0.1283
+        },
+        "0.4": {
+          "kept_samples": 65024,
+          "windows": 1,
+          "host_s": 0.1293
+        },
+        "0.5": {
+          "kept_samples": 23040,
+          "windows": 1,
+          "host_s": 0.1448
+        },
+        "0.65": {
+          "kept_samples": 22528,
+          "windows": 1,
+          "host_s": 0.1247
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 7,
+      "kind": "whisper",
+      "audio_sha256": "ecc9fbfaf96599064308773375a38c653ce4a86f5891cfbad37a481c00d0dc68",
+      "samples": 1738070,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 877824,
+          "windows": 4,
+          "host_s": 0.2708
+        },
+        "0.1": {
+          "kept_samples": 794368,
+          "windows": 3,
+          "host_s": 0.228
+        },
+        "0.2": {
+          "kept_samples": 435968,
+          "windows": 3,
+          "host_s": 0.2097
+        },
+        "0.3": {
+          "kept_samples": 114688,
+          "windows": 5,
+          "host_s": 0.1977
+        },
+        "0.4": {
+          "kept_samples": 48640,
+          "windows": 1,
+          "host_s": 0.2004
+        },
+        "0.5": {
+          "kept_samples": 46592,
+          "windows": 1,
+          "host_s": 0.1942
+        },
+        "0.65": {
+          "kept_samples": 24576,
+          "windows": 1,
+          "host_s": 0.209
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 8,
+      "kind": "whisper",
+      "audio_sha256": "bdfc406df069171ae9afe3677f35f50c5f151313be89291f2b22321fd4430bc0",
+      "samples": 2263723,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 703744,
+          "windows": 4,
+          "host_s": 0.3051
+        },
+        "0.1": {
+          "kept_samples": 562432,
+          "windows": 3,
+          "host_s": 0.4415
+        },
+        "0.2": {
+          "kept_samples": 377856,
+          "windows": 6,
+          "host_s": 0.2572
+        },
+        "0.3": {
+          "kept_samples": 244736,
+          "windows": 3,
+          "host_s": 0.2503
+        },
+        "0.4": {
+          "kept_samples": 56832,
+          "windows": 3,
+          "host_s": 0.2766
+        },
+        "0.5": {
+          "kept_samples": 32768,
+          "windows": 2,
+          "host_s": 0.2653
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.2626
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 9,
+      "kind": "normal",
+      "audio_sha256": "0ade11b191dcbf5a30387d648ef84e7a3616b0cc33678f72ef8d9ede68afc2d8",
+      "samples": 981675,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 981675,
+          "windows": 1,
+          "host_s": 0.1059
+        },
+        "0.1": {
+          "kept_samples": 981675,
+          "windows": 1,
+          "host_s": 0.1116
+        },
+        "0.2": {
+          "kept_samples": 968619,
+          "windows": 1,
+          "host_s": 0.098
+        },
+        "0.3": {
+          "kept_samples": 968619,
+          "windows": 1,
+          "host_s": 0.1042
+        },
+        "0.4": {
+          "kept_samples": 968619,
+          "windows": 1,
+          "host_s": 0.1103
+        },
+        "0.5": {
+          "kept_samples": 968619,
+          "windows": 1,
+          "host_s": 0.1024
+        },
+        "0.65": {
+          "kept_samples": 968619,
+          "windows": 1,
+          "host_s": 0.1017
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 10,
+      "kind": "nonspeech",
+      "audio_sha256": "ea99cc048b64610dad907e013e591abaf12f9d388ff78599b79dff77a39fe437",
+      "samples": 160000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 11008,
+          "windows": 1,
+          "host_s": 0.0198
+        },
+        "0.1": {
+          "kept_samples": 11008,
+          "windows": 1,
+          "host_s": 0.0216
+        },
+        "0.2": {
+          "kept_samples": 8960,
+          "windows": 1,
+          "host_s": 0.0165
+        },
+        "0.3": {
+          "kept_samples": 8448,
+          "windows": 1,
+          "host_s": 0.0161
+        },
+        "0.4": {
+          "kept_samples": 7936,
+          "windows": 1,
+          "host_s": 0.0147
+        },
+        "0.5": {
+          "kept_samples": 7936,
+          "windows": 1,
+          "host_s": 0.0151
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0172
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 11,
+      "kind": "nonspeech",
+      "audio_sha256": "af760cc7de86a2c5f048744bee8bb41e1de450a5846be7d55dd6c02baaffd089",
+      "samples": 160000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0167
+        },
+        "0.1": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0151
+        },
+        "0.2": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0172
+        },
+        "0.3": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.016
+        },
+        "0.4": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0203
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0209
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.016
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 12,
+      "kind": "nonspeech",
+      "audio_sha256": "12e7e3742aeb34eed18706fda3610e930c2f074ca1611e195ad64f4514472134",
+      "samples": 160000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 7936,
+          "windows": 1,
+          "host_s": 0.0156
+        },
+        "0.1": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0165
+        },
+        "0.2": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0148
+        },
+        "0.3": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0149
+        },
+        "0.4": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0169
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.015
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0154
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 13,
+      "kind": "nonspeech",
+      "audio_sha256": "3fb1e9b0ea2d3e80222acd7c473ce54d845a375477f8390977d2676acf3071ba",
+      "samples": 96000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 47104,
+          "windows": 1,
+          "host_s": 0.0092
+        },
+        "0.1": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0094
+        },
+        "0.2": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0093
+        },
+        "0.3": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0088
+        },
+        "0.4": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.009
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0091
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0101
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 14,
+      "kind": "nonspeech",
+      "audio_sha256": "8e9e6f093142ff1eaafeb0ac29cf3660c5519e814d405f4f41bd23d7b698ce3c",
+      "samples": 160000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0165
+        },
+        "0.1": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0165
+        },
+        "0.2": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0177
+        },
+        "0.3": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0147
+        },
+        "0.4": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0164
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0182
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0156
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 15,
+      "kind": "nonspeech",
+      "audio_sha256": "ef41fc890843ee4df8478e1dd0f4f4d8fd57443b216983c20e7ba29d0b986e2b",
+      "samples": 160000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 11520,
+          "windows": 1,
+          "host_s": 0.0154
+        },
+        "0.1": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0209
+        },
+        "0.2": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0145
+        },
+        "0.3": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0154
+        },
+        "0.4": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0158
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0167
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0206
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 16,
+      "kind": "nonspeech",
+      "audio_sha256": "05d1987112801b7ade9194e0854c18b6e13100f6caea648308b728c139e5e051",
+      "samples": 160000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 7424,
+          "windows": 1,
+          "host_s": 0.0159
+        },
+        "0.1": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.015
+        },
+        "0.2": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0145
+        },
+        "0.3": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0185
+        },
+        "0.4": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0171
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0147
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0149
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 17,
+      "kind": "nonspeech",
+      "audio_sha256": "ee7bea4232762775f8fce9b3e27e4d3948c8ac6a45a87ca769f703d6eed0b448",
+      "samples": 160000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0149
+        },
+        "0.1": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0153
+        },
+        "0.2": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0165
+        },
+        "0.3": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0164
+        },
+        "0.4": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0162
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0146
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0138
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 18,
+      "kind": "nonspeech",
+      "audio_sha256": "40abc924dc63f75aafb2400bb99fd66741e22eb9ff2450973a18db53a06286ac",
+      "samples": 480000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0493
+        },
+        "0.1": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0497
+        },
+        "0.2": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0445
+        },
+        "0.3": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0496
+        },
+        "0.4": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0508
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0542
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0498
+        }
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 19,
+      "kind": "nonspeech",
+      "audio_sha256": "d303811b8c84619667cd0501342f84ec6cbe69f7aa3856dcf52fabda374c92b8",
+      "samples": 48000,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0052
+        },
+        "0.1": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0055
+        },
+        "0.2": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.006
+        },
+        "0.3": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0088
+        },
+        "0.4": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0068
+        },
+        "0.5": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0051
+        },
+        "0.65": {
+          "kept_samples": 0,
+          "windows": 0,
+          "host_s": 0.0048
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 1,
+      "kind": "whisper",
+      "audio_sha256": "a72fe7124494213000cbadc565256c4aa60ec23344691b9200174b1e1fdc01cd",
+      "samples": 858608,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 858608,
+          "windows": 1,
+          "host_s": 0.0828
+        },
+        "0.1": {
+          "kept_samples": 858608,
+          "windows": 1,
+          "host_s": 0.0836
+        },
+        "0.2": {
+          "kept_samples": 858608,
+          "windows": 1,
+          "host_s": 0.0885
+        },
+        "0.3": {
+          "kept_samples": 858608,
+          "windows": 1,
+          "host_s": 0.0831
+        },
+        "0.4": {
+          "kept_samples": 851696,
+          "windows": 1,
+          "host_s": 0.0925
+        },
+        "0.5": {
+          "kept_samples": 851696,
+          "windows": 1,
+          "host_s": 0.0861
+        },
+        "0.65": {
+          "kept_samples": 848112,
+          "windows": 1,
+          "host_s": 0.0845
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 2,
+      "kind": "whisper",
+      "audio_sha256": "4a2b9a782515e562de4f7b59be83a62ad216b89d86ba7e4b9573cd36728bdb47",
+      "samples": 829008,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 829008,
+          "windows": 1,
+          "host_s": 0.0864
+        },
+        "0.1": {
+          "kept_samples": 829008,
+          "windows": 1,
+          "host_s": 0.0822
+        },
+        "0.2": {
+          "kept_samples": 825680,
+          "windows": 1,
+          "host_s": 0.0835
+        },
+        "0.3": {
+          "kept_samples": 825680,
+          "windows": 1,
+          "host_s": 0.0831
+        },
+        "0.4": {
+          "kept_samples": 825680,
+          "windows": 1,
+          "host_s": 0.0838
+        },
+        "0.5": {
+          "kept_samples": 825680,
+          "windows": 1,
+          "host_s": 0.0785
+        },
+        "0.65": {
+          "kept_samples": 825168,
+          "windows": 1,
+          "host_s": 0.0838
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 3,
+      "kind": "whisper",
+      "audio_sha256": "d8c6041ca728c6e6a48b407d69af10f652b39b81bd7e35324a8550faf2ae1b81",
+      "samples": 859728,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 859728,
+          "windows": 1,
+          "host_s": 0.0837
+        },
+        "0.1": {
+          "kept_samples": 859728,
+          "windows": 1,
+          "host_s": 0.084
+        },
+        "0.2": {
+          "kept_samples": 859728,
+          "windows": 1,
+          "host_s": 0.0913
+        },
+        "0.3": {
+          "kept_samples": 859728,
+          "windows": 1,
+          "host_s": 0.0869
+        },
+        "0.4": {
+          "kept_samples": 853328,
+          "windows": 1,
+          "host_s": 0.0873
+        },
+        "0.5": {
+          "kept_samples": 853328,
+          "windows": 1,
+          "host_s": 0.088
+        },
+        "0.65": {
+          "kept_samples": 853328,
+          "windows": 1,
+          "host_s": 0.087
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 4,
+      "kind": "normal",
+      "audio_sha256": "e1136ca55f9c8aac2b701c944e162dc67ba78efb723048c3119c700ff2b66c27",
+      "samples": 868064,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 868064,
+          "windows": 1,
+          "host_s": 0.0865
+        },
+        "0.1": {
+          "kept_samples": 868064,
+          "windows": 1,
+          "host_s": 0.1062
+        },
+        "0.2": {
+          "kept_samples": 868064,
+          "windows": 1,
+          "host_s": 0.0897
+        },
+        "0.3": {
+          "kept_samples": 864224,
+          "windows": 1,
+          "host_s": 0.0901
+        },
+        "0.4": {
+          "kept_samples": 864224,
+          "windows": 1,
+          "host_s": 0.1141
+        },
+        "0.5": {
+          "kept_samples": 864224,
+          "windows": 1,
+          "host_s": 0.0987
+        },
+        "0.65": {
+          "kept_samples": 864224,
+          "windows": 1,
+          "host_s": 0.1003
+        }
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 5,
+      "kind": "normal",
+      "audio_sha256": "c149bafb81f7b948e40d3e1b0001b1ec25efcbc6a3d059f6aa6a54eb9820a26f",
+      "samples": 1078784,
+      "thresholds": {
+        "0.05": {
+          "kept_samples": 1078784,
+          "windows": 1,
+          "host_s": 0.1185
+        },
+        "0.1": {
+          "kept_samples": 1074944,
+          "windows": 1,
+          "host_s": 0.1251
+        },
+        "0.2": {
+          "kept_samples": 1074944,
+          "windows": 1,
+          "host_s": 0.1172
+        },
+        "0.3": {
+          "kept_samples": 1074944,
+          "windows": 1,
+          "host_s": 0.1126
+        },
+        "0.4": {
+          "kept_samples": 1074944,
+          "windows": 1,
+          "host_s": 0.1196
+        },
+        "0.5": {
+          "kept_samples": 1074432,
+          "windows": 1,
+          "host_s": 0.113
+        },
+        "0.65": {
+          "kept_samples": 1073408,
+          "windows": 1,
+          "host_s": 0.1115
+        }
+      }
+    }
+  ],
+  "summary": {
+    "daniel/normal": {
+      "clips": 2,
+      "input_samples": 1946848,
+      "thresholds": {
+        "0.05": {
+          "nonempty": 2,
+          "kept_samples": 1946848,
+          "retained_fraction": 1.0
+        },
+        "0.1": {
+          "nonempty": 2,
+          "kept_samples": 1943008,
+          "retained_fraction": 0.998028
+        },
+        "0.2": {
+          "nonempty": 2,
+          "kept_samples": 1943008,
+          "retained_fraction": 0.998028
+        },
+        "0.3": {
+          "nonempty": 2,
+          "kept_samples": 1939168,
+          "retained_fraction": 0.996055
+        },
+        "0.4": {
+          "nonempty": 2,
+          "kept_samples": 1939168,
+          "retained_fraction": 0.996055
+        },
+        "0.5": {
+          "nonempty": 2,
+          "kept_samples": 1938656,
+          "retained_fraction": 0.995792
+        },
+        "0.65": {
+          "nonempty": 2,
+          "kept_samples": 1937632,
+          "retained_fraction": 0.995266
+        }
+      }
+    },
+    "daniel/whisper": {
+      "clips": 3,
+      "input_samples": 2547344,
+      "thresholds": {
+        "0.05": {
+          "nonempty": 3,
+          "kept_samples": 2547344,
+          "retained_fraction": 1.0
+        },
+        "0.1": {
+          "nonempty": 3,
+          "kept_samples": 2547344,
+          "retained_fraction": 1.0
+        },
+        "0.2": {
+          "nonempty": 3,
+          "kept_samples": 2544016,
+          "retained_fraction": 0.998694
+        },
+        "0.3": {
+          "nonempty": 3,
+          "kept_samples": 2544016,
+          "retained_fraction": 0.998694
+        },
+        "0.4": {
+          "nonempty": 3,
+          "kept_samples": 2530704,
+          "retained_fraction": 0.993468
+        },
+        "0.5": {
+          "nonempty": 3,
+          "kept_samples": 2530704,
+          "retained_fraction": 0.993468
+        },
+        "0.65": {
+          "nonempty": 3,
+          "kept_samples": 2526608,
+          "retained_fraction": 0.99186
+        }
+      }
+    },
+    "hey-lemon/nonspeech": {
+      "clips": 10,
+      "input_samples": 1744000,
+      "thresholds": {
+        "0.05": {
+          "nonempty": 5,
+          "kept_samples": 84992,
+          "retained_fraction": 0.048734
+        },
+        "0.1": {
+          "nonempty": 1,
+          "kept_samples": 11008,
+          "retained_fraction": 0.006312
+        },
+        "0.2": {
+          "nonempty": 1,
+          "kept_samples": 8960,
+          "retained_fraction": 0.005138
+        },
+        "0.3": {
+          "nonempty": 1,
+          "kept_samples": 8448,
+          "retained_fraction": 0.004844
+        },
+        "0.4": {
+          "nonempty": 1,
+          "kept_samples": 7936,
+          "retained_fraction": 0.00455
+        },
+        "0.5": {
+          "nonempty": 1,
+          "kept_samples": 7936,
+          "retained_fraction": 0.00455
+        },
+        "0.65": {
+          "nonempty": 0,
+          "kept_samples": 0,
+          "retained_fraction": 0.0
+        }
+      }
+    },
+    "hey-lemon/normal": {
+      "clips": 1,
+      "input_samples": 981675,
+      "thresholds": {
+        "0.05": {
+          "nonempty": 1,
+          "kept_samples": 981675,
+          "retained_fraction": 1.0
+        },
+        "0.1": {
+          "nonempty": 1,
+          "kept_samples": 981675,
+          "retained_fraction": 1.0
+        },
+        "0.2": {
+          "nonempty": 1,
+          "kept_samples": 968619,
+          "retained_fraction": 0.9867
+        },
+        "0.3": {
+          "nonempty": 1,
+          "kept_samples": 968619,
+          "retained_fraction": 0.9867
+        },
+        "0.4": {
+          "nonempty": 1,
+          "kept_samples": 968619,
+          "retained_fraction": 0.9867
+        },
+        "0.5": {
+          "nonempty": 1,
+          "kept_samples": 968619,
+          "retained_fraction": 0.9867
+        },
+        "0.65": {
+          "nonempty": 1,
+          "kept_samples": 968619,
+          "retained_fraction": 0.9867
+        }
+      }
+    },
+    "hey-lemon/whisper": {
+      "clips": 8,
+      "input_samples": 7948973,
+      "thresholds": {
+        "0.05": {
+          "nonempty": 8,
+          "kept_samples": 4179201,
+          "retained_fraction": 0.525754
+        },
+        "0.1": {
+          "nonempty": 8,
+          "kept_samples": 3755265,
+          "retained_fraction": 0.472421
+        },
+        "0.2": {
+          "nonempty": 8,
+          "kept_samples": 2496001,
+          "retained_fraction": 0.314003
+        },
+        "0.3": {
+          "nonempty": 8,
+          "kept_samples": 1301248,
+          "retained_fraction": 0.1637
+        },
+        "0.4": {
+          "nonempty": 8,
+          "kept_samples": 772608,
+          "retained_fraction": 0.097196
+        },
+        "0.5": {
+          "nonempty": 7,
+          "kept_samples": 673792,
+          "retained_fraction": 0.084765
+        },
+        "0.65": {
+          "nonempty": 4,
+          "kept_samples": 495104,
+          "retained_fraction": 0.062285
+        }
+      }
+    }
+  },
+  "automatic_gate": false
+}
