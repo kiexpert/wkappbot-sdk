@@ -38,7 +38,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git b19f1a11d24ecda1105e2d0459fdf47d4a4a4279 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e16fa50c6ede52b7b0851bc99c6e71e6c44f9a53 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Run proof
@@ -517,7 +517,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git b19f1a11d24ecda1105e2d0459fdf47d4a4a4279 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e16fa50c6ede52b7b0851bc99c6e71e6c44f9a53 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Turn on process creation audit
@@ -701,7 +701,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git b19f1a11d24ecda1105e2d0459fdf47d4a4a4279 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e16fa50c6ede52b7b0851bc99c6e71e6c44f9a53 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Write driver
@@ -745,6 +745,10 @@ jobs:
             if (tag === 'wk-harness-closure-selftest') {
               lines.filter((l) => l.trim()).slice(0, 2).forEach((l, i) => console.log(`GI st ${leg} closure line${i + 1}=` + l.replace(/(?:[A-Za-z]:)?[\\/][^\s:'"]+/g, '<path>').replace(/^<path>(?=:)/, '<script>').slice(0, 160)));
             }
+            if (tag === 'selftest-install-timeout' && leg.startsWith('win')) {
+              const i = lines.findIndex((l) => /^FAIL a:/.test(l));
+              if (i >= 0) lines.slice(i, i + 2).forEach((l, n) => console.log(`GI st ${leg} timeout_a line${n + 1}=` + l.replace(/(?:[A-Za-z]:)?[\\/][^\s:'"]+/g, '<path>').slice(0, 200)));
+            }
             fail.slice(0, 40).forEach((l) => {
               const name = l.replace(/^(FAIL:? |not ok )/, '').split(/ -- | :: | rc=/)[0].trim();
               const id = /^([A-Za-z]{1,4}-?\d+[a-z]?|[a-z])(?=\s|$)/.exec(name);
@@ -777,7 +781,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git b19f1a11d24ecda1105e2d0459fdf47d4a4a4279 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e16fa50c6ede52b7b0851bc99c6e71e6c44f9a53 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Write driver
