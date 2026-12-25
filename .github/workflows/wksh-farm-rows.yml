@@ -38,12 +38,9 @@ jobs:
           dotnet publish $p/WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$RUNNER_TEMP/corepub" > "$L/a.log" 2>&1 || { echo "BUILD core failed"; exit 1; }
           rm -rf $p/bin $p/obj
           bash $p/build-wksh.sh ${{ matrix.rid }} > "$L/b.log" 2>&1 || { echo "BUILD wksh failed"; grep -o -E 'error [A-Z]+[0-9]+' "$L/b.log" | sort -u; exit 1; }
-          bash $p/launch/build-launch.sh "$RUNNER_TEMP/launch" > "$L/c.log" 2>&1 || { echo "BUILD launcher failed"; exit 1; }
-          cp "$RUNNER_TEMP/corepub/wkappbot" "$q/wkappbot"; cp $p/publish/${{ matrix.rid }}/wksh "$q/wksh-shell"
-          cp "$RUNNER_TEMP/launch/wksh-launch" "$q/wksh-c"
-          if [ -f "$RUNNER_TEMP/launch/wksh-launch-raw" ]; then cp "$RUNNER_TEMP/launch/wksh-launch-raw" "$q/wksh"; echo "launcher: raw"; else cp "$q/wksh-c" "$q/wksh"; echo "launcher: c-library"; fi
+          cp "$RUNNER_TEMP/corepub/wkappbot" "$q/wkappbot"; cp $p/publish/${{ matrix.rid }}/wksh "$q/wksh"
           chmod +x "$q"/*
-          echo "SIZE $(cd "$q" && wc -c wkappbot wksh-shell wksh | head -3 | tr -s ' ' | tr '\n' ';')"
+          echo "BUILD ok $(cd "$q" && wc -c wkappbot wksh | head -2 | tr -s ' ' | tr '\n' ';')"
       - name: compat, bytes, trap
         shell: bash
         run: |
