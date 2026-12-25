@@ -54,3 +54,23 @@ for style,expected in [('whisper',(72,21,73)),('normal',(10,10,10))]:
  assert tuple(i['aggregates'][style][m]['edits'] for m in ('raw','level','tilt'))==expected
 assert sum(r['raw']['word_edits']-r['level']['word_edits'] for r in i['rows'] if r['style']=='whisper')==51
 print('Independent public English whisper aggregate PASS; no Korean claim')
+d=json.loads((root/'whisper-error-decomposition.json').read_text())
+assert all(d[k]==i[k] for k in ('source_revision','reference_repo_revision','model_revision','reference_sha256','model_sha256'))
+rows=d['rows']
+assert len(rows)==19
+assert len({(r['ordinal'],r['requested_db'],r['no_repeat_ngram_size'],r['repetition_penalty']) for r in rows})==19
+for r in rows:
+ assert r['word_edits']==r['substitutions']+r['deletions']+r['insertions']
+ assert r['recognized_words']==r['reference_words']-r['deletions']+r['insertions']
+ assert 0<=r['applied_db']<=r['requested_db']+0.0001
+def tally(style,gain,ngram,penalty):
+ a=[x for x in rows if (x['style'],x['requested_db'],x['no_repeat_ngram_size'],x['repetition_penalty'])==(style,gain,ngram,penalty)]
+ return tuple(sum(x[k] for x in a) for k in ('reference_words','substitutions','deletions','insertions','word_edits'))
+assert tally('whisper',0,0,1)==(418,15,0,57,72)
+assert tally('whisper',6,0,1)==(418,15,1,5,21)
+assert tally('whisper',0,5,1)==(418,15,0,57,72)
+for g,n,p in ((0,0,1),(6,0,1),(0,5,1)):
+ assert tally('normal',g,n,p)==(284,6,2,2,10)
+assert [tally('whisper',g,0,1)[-1] for g in (1,2,3)]==[10,60,60]
+assert tally('whisper',0,0,1.1)==(142,7,0,2,9)
+print('Paired decoder diagnostics PASS; insertion reduction, nonmonotonic gain and unchanged five-token control')
