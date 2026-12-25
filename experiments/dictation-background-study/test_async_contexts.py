@@ -18,6 +18,9 @@ def main():
     fixtures=[(i,'ordinary','synthetic_tts_fixture') for i in range(12)]
     serial,expected=run(V,Context(),fixtures,False,interval_ms=1)
     a,b=Context(),Context()
+    try:run(V,a,fixtures,True,additional_contexts=(a,))
+    except ValueError:pass
+    else:raise AssertionError("duplicate review context accepted")
     result,actual=run(V,a,fixtures,True,True,capacity=4,interval_ms=1,additional_contexts=(b,))
     assert actual==expected and a.runs and b.runs
     assert sorted(a.runs+b.runs)==list(range(12))

@@ -2,6 +2,7 @@
 import argparse, json, resource, time
 from pathlib import Path
 from async_host_study import run, now
+from fixture_provenance import load_review_fixtures
 from latency_study import load_approved_v3, APPROVED_V3_FILES
 
 def rss_kib():
@@ -26,14 +27,7 @@ def main():
     print('first context',cold_first,flush=True)
     second,cold_second=make()
     print('second context',cold_second,flush=True)
-    normal=v3.load(a.normal,'normal')
-    def get(root,name):
-        return {r['text']:root/r['wav'] for line in (root/name).read_text().splitlines() for r in [json.loads(line)]}
-    fast=get(a.fast,'fast.jsonl');whisper=get(a.whisper,'whisper.jsonl')
-    fixtures=[]
-    for i in range(0,399,33):
-        label,path=normal[i]
-        fixtures.extend([(path,'ordinary','synthetic_tts_fixture'),(fast[label],'ordinary','synthetic_tts_fixture'),(whisper[label],'whisper','synthetic_tts_fixture')])
+    fixtures=load_review_fixtures(v3,a.db,a.normal,a.fast,a.whisper)
     for context in (first,second):
         for path,mode,kind in fixtures[:3]:context.process(path,0,mode,'clean_hint','ko',fixture=kind)
     rows=[];expected=None

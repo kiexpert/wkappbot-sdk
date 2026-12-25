@@ -3,6 +3,7 @@ import argparse, collections, concurrent.futures, heapq, json, time
 from pathlib import Path
 from latency_study import load_approved_v3, APPROVED_V3_FILES
 from review_scheduler import ReviewScheduler, Ticket
+from fixture_provenance import load_review_fixtures
 
 def now(): return time.perf_counter_ns()
 def stats(values):
@@ -15,6 +16,10 @@ def run(v3, pipeline, fixtures, asynchronous, inject_failure=False, capacity=4, 
     at=lambda:(now()-origin)/1e6
     ledger={}; completed={}; ready=[]; raw_lat=[]; done_lat=[]; deferred=0; retries=0; failures=0; stale_rejected=0; stale={}
     contexts=(pipeline,*additional_contexts)
+    for field in (None, "router", "asr"):
+        values=[c if field is None else getattr(c,field,None) for c in contexts]
+        present=[x for x in values if x is not None]
+        if len({id(x) for x in present})!=len(present):raise ValueError("shared mutable review context")
     scheduler=ReviewScheduler(capacity,len(contexts) if asynchronous else 1)
     def raw(i):
         path,mode,kind=fixtures[i]
@@ -86,16 +91,7 @@ def main():
     asr=v3.ASRReview(a.asr_model,a.asr_spec)
     pipeline=v3.Pipeline(a.db,a.normal,a.bus,a.fan,asr,a.whisper)
     setup_ms=(now()-t)/1e6
-    normal=v3.load(a.normal,'normal')
-    def get(root,name):
-        return {r['text']:root/r['wav'] for line in (root/name).read_text().splitlines() for r in [json.loads(line)]}
-    fast=get(a.fast,'fast.jsonl');whisper=get(a.whisper,'whisper.jsonl')
-    fixtures=[]
-    for i in range(0,399,33):
-        text,path=normal[i]
-        fixtures.extend([(path,'ordinary','synthetic_tts_fixture'),(fast[text],'ordinary','existing_pcm_mixture_fixture'),(whisper[text],'whisper','synthetic_tts_fixture')])
-    # Existing fast fixture is retimed synthetic, not a literal noise mixture; retain explicit aggregate provenance.
-    fixtures=[(p,m,'synthetic_tts_fixture') for p,m,k in fixtures]
+    fixtures=load_review_fixtures(v3,a.db,a.normal,a.fast,a.whisper)
     for path,mode,kind in fixtures[:3]:pipeline.process(path,0,mode,'clean_hint','ko',fixture=kind)
     serial,expected=run(v3,pipeline,fixtures,False)
     parallel,actual=run(v3,pipeline,fixtures,True)
