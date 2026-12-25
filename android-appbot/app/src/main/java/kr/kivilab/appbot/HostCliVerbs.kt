@@ -10,7 +10,7 @@ internal object HostCliVerbs {
         "version",
         "a11y windows | ime status",
         "app list | app launch <package-or-label> | exec <package-or-label>",
-        "flow save NAME --last N | record NAME | stop | run NAME [name=value] [--from N] [--dry-run] [--confirm N|all] | list | show NAME | rm NAME",
+        "flow save NAME --last N | record NAME | stop | run NAME [name=value] [--from N] [--wait SECONDS] [--dry-run] [--confirm N|all] | list | show NAME | rm NAME",
         "a11y click|scroll-to \"phone:<package>#<name>\" | a11y type \"phone:<package>#<field>\" <text> [--launch]",
         "browser open <url>|eval <js>|screenshot|type <selector> <text>|click <selector>|human <reason>",
         "cdp open <url> [--tab 0..9 | --new-tab] | " + CdpAdapter.USAGE.removePrefix("usage: "),

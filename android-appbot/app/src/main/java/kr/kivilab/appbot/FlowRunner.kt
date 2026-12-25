@@ -47,7 +47,7 @@ internal class FlowRunner(private val book: FlowBook) {
                     else -> run(FlowFormat.parse(text), args.drop(3), host)
                 }
             }
-            else -> no("usage: flow save NAME --last N | record NAME | stop | run NAME [name=value] [--from N] [--dry-run] [--confirm N|all] | list | show NAME | rm NAME")
+            else -> no("usage: flow save NAME --last N | record NAME | stop | run NAME [name=value] [--from N] [--wait SECONDS] [--dry-run] [--confirm N|all] | list | show NAME | rm NAME")
         }
     } catch (e: IllegalArgumentException) {
         no(e.message ?: "that flow cannot be used")
@@ -63,6 +63,7 @@ internal class FlowRunner(private val book: FlowBook) {
         var from = 1
         var dry = false
         var confirm = ""
+        var wait = 10
         val values = HashMap<String, String>()
         var i = 0
         while (i < options.size) {
@@ -70,6 +71,7 @@ internal class FlowRunner(private val book: FlowBook) {
             when {
                 o == "--dry-run" -> dry = true
                 o == "--from" -> from = options.getOrNull(++i)?.toIntOrNull() ?: throw IllegalArgumentException("--from takes a step number")
+                o == "--wait" -> wait = options.getOrNull(++i)?.toIntOrNull() ?: throw IllegalArgumentException("--wait takes seconds")
                 o == "--confirm" -> confirm = options.getOrNull(++i) ?: throw IllegalArgumentException("--confirm takes a step number or all")
                 '=' in o && !o.startsWith("--") -> values[o.substringBefore('=')] = o.substringAfter('=')
                 else -> throw IllegalArgumentException("unknown option $o")
@@ -108,7 +110,7 @@ internal class FlowRunner(private val book: FlowBook) {
                     .put("resume", "put the screen right, then run with --from $number")
                 if (cancelled) return stop("stopped by the owner")
                 if (device.locked()) return stop("the screen is locked")
-                val timeout = (step.timeoutSec ?: 10).coerceIn(1, 120) * 1000L
+                val timeout = (step.timeoutSec ?: wait).coerceIn(1, 120) * 1000L
                 device.awaitTarget(words, timeout)?.let { return stop("the target is not on the screen", it) }
                 if (cancelled) return stop("stopped by the owner")
                 if (device.locked()) return stop("the screen is locked")

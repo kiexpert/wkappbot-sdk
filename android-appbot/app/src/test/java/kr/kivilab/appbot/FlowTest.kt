@@ -65,6 +65,19 @@ class FlowTest {
         assertTrue(flow("run", "wipe", "--confirm", "all", screen = screen).getBoolean("ok"))
     }
 
+    @Test fun theRunSetsHowLongAStepWaitsUnlessTheStepSaysItself() {
+        val waited = mutableListOf<Long>()
+        val screen = object : FlowRunner.Host {
+            override fun run(words: List<String>) = """{"ok":true}""" to false
+            override fun locked() = false
+            override fun awaitTarget(words: List<String>, timeoutMs: Long): String? = null.also { waited.add(timeoutMs) }
+        }
+        File(dir, "w.flow").writeText("@timeout 3\napp launch a\napp launch b\n")
+        File(dir, "w.owner").writeText("me")
+        assertTrue(runner.command(listOf("flow", "run", "w", "--wait", "7"), "me", "s", { screen }).getBoolean("ok"))
+        assertEquals(listOf(3000L, 7000L), waited)
+    }
+
     @Test fun aValueStaysOneArgument() {
         val step = FlowFormat.Step(listOf("a11y", "type", "phone:p#\${field}", "\${text}"))
         assertThrows(IllegalArgumentException::class.java) { FlowFormat.fill(step, mapOf("field" to "a#b", "text" to "x")) }
