@@ -8,7 +8,7 @@ import java.io.File
  */
 internal class FlowBook(private val dir: () -> File?) {
     /** One successful changing call: its command words, or why it cannot be replayed. */
-    data class Done(val words: List<String>?, val secret: Boolean = false, val why: String? = null)
+    data class Done(val words: List<String>?, val secret: Boolean = false, val why: String? = null, val label: String? = null)
 
     private val done = HashMap<String, ArrayDeque<Pair<Long, Done>>>()
     private val marks = HashMap<String, Pair<String, Long>>()
@@ -45,8 +45,15 @@ internal class FlowBook(private val dir: () -> File?) {
                 blanks.add(FlowFormat.Blank(name, true))
                 literal.dropLast(1) + "\${$name}"
             }
-            val label = words.getOrNull(2).orEmpty().substringAfter('#')
-            FlowFormat.Step(filled, confirm = words.getOrNull(1) == "click" && FlowFormat.risky(label))
+            val name = words.getOrNull(2).orEmpty().substringAfter('#')
+            val label = call.label ?: name // "" when the button has an id and nothing to read
+            // most apps send with a button that says little, right after the text was typed
+            val typedHere = calls.getOrNull(i - 1)?.words?.let {
+                it.take(2) == listOf("a11y", "type") && it.getOrNull(2)?.substringBefore('#') == words.getOrNull(2)?.substringBefore('#')
+            } == true
+            val confirm = words.getOrNull(1) == "click" &&
+                (FlowFormat.risky(name) || FlowFormat.risky(label) || typedHere && FlowFormat.unclear(label))
+            FlowFormat.Step(filled, confirm = confirm)
         }
         return FlowFormat.Flow(blanks, steps)
     }

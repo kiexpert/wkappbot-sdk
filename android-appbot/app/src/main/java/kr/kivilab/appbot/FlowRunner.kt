@@ -15,6 +15,10 @@ internal class FlowRunner(private val book: FlowBook) {
         fun locked(): Boolean
         /** Waits for a step's target; null when it is there, else what is on the screen instead. */
         fun awaitTarget(words: List<String>, timeoutMs: Long): String?
+        /** The package in front; null when unknown. */
+        fun front(): String? = null
+        /** Told the secret values of a run before its first step. */
+        fun secrets(values: List<String>) {}
     }
 
     @Volatile var running = false
@@ -100,7 +104,11 @@ internal class FlowRunner(private val book: FlowBook) {
         try {
             val device = host()
             device.started()
+            val secrets = flow.blanks.filter { it.secret }.mapNotNull { values[it.name] }.filter { it.isNotEmpty() }
+            device.secrets(secrets)
+            fun hide(text: String) = secrets.fold(text) { out, s -> out.replace(s, "***") }
             var ran = 0
+            var seen: String? = null // the package in front after the flow's last step on the phone
             todo.forEachIndexed { index, step ->
                 val number = from + index
                 val words = filled[index]
@@ -111,7 +119,22 @@ internal class FlowRunner(private val book: FlowBook) {
                 if (cancelled) return stop("stopped by the owner")
                 if (device.locked()) return stop("the screen is locked")
                 val timeout = (step.timeoutSec ?: wait).coerceIn(1, 120) * 1000L
-                device.awaitTarget(words, timeout)?.let { return stop("the target is not on the screen", it) }
+                val pkg = FlowSteps.target(words.getOrNull(2).orEmpty())?.first
+                // another app in front that no step asked for is the owner using the phone
+                fun moved(): String? = if (pkg == null || seen == null) null else
+                    device.front()?.takeIf { it != seen && it != pkg }
+                val until = System.nanoTime() + timeout * 1_000_000
+                while (true) {
+                    moved()?.let { return stop("$it came to the front") }
+                    // wait in slices only while there is a front package to watch
+                    val watch = pkg != null && seen != null
+                    val left = if (watch) ((until - System.nanoTime()) / 1_000_000).coerceIn(0, 500) else timeout
+                    val there = device.awaitTarget(words, left) ?: break
+                    if (cancelled) return stop("stopped by the owner")
+                    if (!watch || System.nanoTime() >= until) return stop("the target is not on the screen", hide(there))
+                    Thread.sleep(50)
+                }
+                moved()?.let { return stop("$it came to the front") }
                 if (cancelled) return stop("stopped by the owner")
                 if (device.locked()) return stop("the screen is locked")
                 var answer = device.run(words)
@@ -121,11 +144,12 @@ internal class FlowRunner(private val book: FlowBook) {
                     Thread.sleep(300)
                     answer = device.run(words)
                 }
-                if (answer.second) return stop("the step failed", answer.first.take(400))
+                if (answer.second) return stop("the step failed", hide(answer.first).take(400))
                 val said = runCatching { JSONObject(answer.first) }.getOrNull()
                 if (words.getOrNull(1) == "click" && words.first() == "a11y" && said?.optBoolean("changed", true) == false)
                     return stop("the screen did not react to the click")
                 ran++
+                seen = if (pkg == null) null else device.front()
             }
             return ok().put("ran", ran)
         } finally {

@@ -85,4 +85,47 @@ class FlowTest {
         assertThrows(IllegalArgumentException::class.java) { FlowFormat.fill(step, mapOf("field" to "a", "text" to "x\ny")) }
         assertEquals(listOf("a", "b c", "d\"e", ""), FlowFormat.split("a 'b c' \"d\\\"e\" \"\""))
     }
+
+    @Test fun whatLooksLikeAKeyIsTold() {
+        listOf("4111 1111 1111 1111", "482913", "900101-1234567", "sk-Abc123Abc123Abc123Abc123", "Bearer abcdef123456").forEach { assertTrue(it, Redact.keyLike(it)) }
+        listOf("plain words", "hello", "4111 1111 1111 1112", "meet at 12 on floor 3", "김철수", "").forEach { assertFalse(it, Redact.keyLike(it)) }
+    }
+
+    @Test fun aSendingButtonIsKnownByItsIdAndAShortYesAfterTypingAsks() {
+        listOf("btn_send", "sendButton", "payment_submit", "OKSendBtn", "이체하기", "주문", "탈퇴", "확정").forEach { assertTrue(it, FlowFormat.risky(it)) }
+        listOf("resend_timer_label", "border", "저장", "btn_save").forEach { assertFalse(it, FlowFormat.risky(it)) }
+        val typed = FlowBook.Done(listOf("a11y", "type", "phone:p#message", "hi"))
+        fun click(name: String, label: String) = FlowBook.Done(listOf("a11y", "click", "phone:p#$name"), label = label)
+        fun asks(vararg calls: FlowBook.Done) = book.flowOf(calls.toList()).steps.last().confirm
+        assertTrue(asks(typed, click("확인", "확인")))
+        assertTrue(asks(typed, click("button1", "")))
+        assertTrue(asks(typed, click("go", "→")))
+        assertTrue(asks(click("btn2", "삭제")))
+        assertFalse(asks(typed, click("저장", "저장")))
+        assertFalse(asks(click("확인", "확인")))
+    }
+
+    @Test fun aRunStopsForAnotherAppAndAFailedAnswerDoesNotCarryTheSecret() {
+        record()
+        flow("save", "login", "--last", "3")
+        var front = "p"
+        val taken = object : FlowRunner.Host {
+            val ran = mutableListOf<List<String>>()
+            override fun run(words: List<String>) = """{"ok":true}""".to(false).also { ran.add(words) }
+            override fun locked() = false
+            override fun front() = front
+            override fun awaitTarget(words: List<String>, timeoutMs: Long): String? =
+                if (ran.size < 2) null else "waiting".also { front = "settings" }
+        }
+        val stopped = runner.command(listOf("flow", "run", "login", "password=x"), "me", "s", { taken })
+        assertTrue(stopped.getString("error"), "came to the front" in stopped.getString("error"))
+        assertEquals(2, taken.ran.size)
+        val echo = object : FlowRunner.Host {
+            override fun run(words: List<String>) = "could not type ${words.last()}" to true
+            override fun locked() = false
+            override fun awaitTarget(words: List<String>, timeoutMs: Long): String? = null
+        }
+        val failed = runner.command(listOf("flow", "run", "login", "--from", "2", "password=s3cr3t-value"), "me", "s", { echo })
+        assertFalse(failed.toString(), "s3cr3t-value" in failed.toString())
+    }
 }

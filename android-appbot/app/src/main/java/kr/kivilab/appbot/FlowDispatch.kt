@@ -11,6 +11,7 @@ internal class FlowDispatch(private val backend: McpBackend) {
     private val book = FlowBook { backend.flowDir() }
     val runner = FlowRunner(book)
     private val replaying = ThreadLocal<Boolean>()
+    private val blanks = ThreadLocal<List<String>>() // the secret values of the run on this thread
 
     private fun argvOf(args: JSONObject): List<String> = (args.opt("args") as? JSONArray)
         ?.takeIf { a -> (0 until a.length()).all { a.opt(it) is String } }?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
@@ -19,8 +20,11 @@ internal class FlowDispatch(private val backend: McpBackend) {
 
     fun command(args: JSONObject, owner: String, session: String, host: FlowRunner.Host): JSONObject {
         val argv = argvOf(args)
-        return runner.command(argv, owner, session) {
+        return try {
+            runner.command(argv, owner, session) {
             object : FlowRunner.Host by host {
+                override fun secrets(values: List<String>) = blanks.set(values)
+
                 override fun run(words: List<String>): Pair<String, Boolean> {
                     replaying.set(true)
                     try {
@@ -30,13 +34,16 @@ internal class FlowDispatch(private val backend: McpBackend) {
                     }
                 }
             }
+            }
+        } finally {
+            blanks.remove()
         }
     }
 
     /** What a call about to run aims at; asked before it runs, since the target is often gone afterwards. */
     fun aim(name: String, args: JSONObject): JSONObject? {
         val argv = if (name == "wkappbot_cli") argvOf(args) else emptyList()
-        if (name !in FlowSteps.TARGETED && !FlowSteps.cliTargeted(argv)) return null
+        if (name !in FlowSteps.TARGETED && !FlowSteps.cliTargeted(argv) && !FlowSteps.browserTyping(name, argv)) return null
         return backend.flowDescribe(name, args, argv)
     }
 
@@ -46,26 +53,30 @@ internal class FlowDispatch(private val backend: McpBackend) {
         FlowSteps.of(name, args, argv, aim)?.let { book.add(session, it) }
     }
 
-    /**
-     * The request as it may be written to a log: text aimed at a password field and the values given to `flow run`
-     * are taken out. The request that runs is untouched.
-     */
-    fun forLog(request: JSONObject): JSONObject {
-        if (request.optString("method") != "tools/call") return request
-        val params = request.optJSONObject("params") ?: return request
+    /** A request as it may be written to a log, and the values taken out of it. The request that runs is untouched. */
+    class Logged(val request: JSONObject, private val secrets: List<String>) {
+        fun reply(reply: JSONObject?): JSONObject? = if (reply == null || secrets.isEmpty()) reply else
+            JSONObject(secrets.fold(reply.toString()) { text, s -> text.replace(JSONObject.quote(s).drop(1).dropLast(1), "***") })
+    }
+
+    /** Takes out text for a secret field, text that looks like a key, and the values given to `flow run`. */
+    fun forLog(request: JSONObject): Logged {
+        val kept = Logged(request, emptyList())
+        if (request.optString("method") != "tools/call") return kept
+        val params = request.optJSONObject("params") ?: return kept
         val name = params.optString("name")
-        val args = params.optJSONObject("arguments") ?: return request
+        val args = params.optJSONObject("arguments") ?: return kept
         val argv = if (name == "wkappbot_cli") argvOf(args) else emptyList()
-        val safe: JSONObject = when {
-            argv.take(2) == listOf("flow", "run") -> JSONObject(args.toString()).put("args",
-                JSONArray(argv.map { if ('=' in it) it.substringBefore('=') + "=***" else it }))
-            name == "a11y_type" && backend.flowDescribe(name, args, argv)?.optBoolean("password") == true ->
-                JSONObject(args.toString()).put("text", "***")
-            argv.size >= 4 && argv[0] == "a11y" && argv[1] == "type" && FlowSteps.cliTargeted(argv) &&
-                backend.flowDescribe(name, args, argv)?.optBoolean("password") == true ->
-                JSONObject(args.toString()).put("args", JSONArray(argv.take(3) + "***"))
-            else -> return request
-        }
-        return JSONObject(request.toString()).also { it.getJSONObject("params").put("arguments", safe) }
+        fun with(safe: JSONObject, secrets: List<String>) =
+            Logged(JSONObject(request.toString()).also { it.getJSONObject("params").put("arguments", safe) }, secrets)
+        if (argv.take(2) == listOf("flow", "run")) return with(JSONObject(args.toString()).put("args",
+            JSONArray(argv.map { if ('=' in it) it.substringBefore('=') + "=***" else it })),
+            argv.filter { '=' in it }.map { it.substringAfter('=') }.filter { it.length >= 4 })
+        val text = FlowSteps.typed(name, args, argv)?.takeIf { it.isNotEmpty() } ?: return kept
+        val replayed = blanks.get().orEmpty().any { it in text }
+        if (!replayed && !FlowSteps.secret(backend.flowDescribe(name, args, argv), text)) return kept
+        val safe = JSONObject(args.toString())
+        if (argv.isEmpty()) safe.put("text", "***") else safe.put("args", JSONArray(argv.take(3) + "***"))
+        return with(safe, listOf(text).filter { it.length >= 4 })
     }
 }

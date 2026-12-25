@@ -40,7 +40,8 @@ internal class McpDispatcher(
         }
         val issuedLocal = verifiedSession?.takeIf { sessionIds.isLocal(owner, it) }
         val journalHeader = issuedLocal?.let(LocalAiTools::journalId) ?: sessionHeader
-        val rec = parsed?.let { recorder.begin(flows.forLog(it), token, callerUid, callerPackage, journalHeader) }
+        val logged = parsed?.let { flows.forLog(it) }
+        val rec = logged?.let { recorder.begin(it.request, token, callerUid, callerPackage, journalHeader) }
         rec?.request()
         // Google Play build: one explicit user-requested action per request, never a batch and never two at once (the Accessibility API policy)
         val tool = if (parsed?.optString("method") == "tools/call") AiNotificationCore.canonicalToolName(parsed.optJSONObject("params")?.optString("name").orEmpty()) else ""
@@ -63,7 +64,7 @@ internal class McpDispatcher(
                 result(parsed!!.opt("id") ?: JSONObject.NULL, refused)
             } else dispatchCore(raw, token, ownerGitOAuth, publicBase, issuedLocal?.takeIf { localTransport }, verifiedSession, isolation == Isolation.DIAGNOSTIC)
         } finally { if (playAction) backend.playEnd() }
-        rec?.reply(reply)
+        rec?.reply(logged?.reply(reply) ?: reply)
         return reply
     }
 
@@ -202,6 +203,7 @@ internal class McpDispatcher(
                 override fun started() = backend.refresh()
                 override fun locked() = backend.flowLocked()
                 override fun awaitTarget(words: List<String>, timeoutMs: Long) = backend.flowAwait(words, timeoutMs)
+                override fun front() = backend.flowFront()
             })
             backend.refresh()
             return result(id, textResult(answer.toString(), !answer.optBoolean("ok")))

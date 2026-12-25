@@ -308,13 +308,13 @@ object A11yLlmTools {
 
     // ---- matching --------------------------------------------------------------------------------------------------
 
-    /** A name the node can be found by on another day: its resource id, else its description, else (not for inputs) its text. */
-    private fun nameOf(n: AccessibilityNodeInfo): String? {
-        val id = n.viewIdResourceName?.substringAfter(":id/")?.takeIf { it.isNotBlank() }
-        val desc = n.contentDescription?.toString()?.takeIf { it.isNotBlank() }
-        val text = n.text?.toString()?.takeIf { it.isNotBlank() && !n.isEditable && !n.isPassword }
-        return listOfNotNull(desc, text, id).firstOrNull { '\n' !in it && '#' !in it }
-    }
+    private fun usable(s: String?) = s?.takeIf { it.isNotBlank() && '\n' !in it && '#' !in it }
+    private fun idOf(n: AccessibilityNodeInfo) = usable(n.viewIdResourceName?.substringAfter(":id/"))
+    private fun descOf(n: AccessibilityNodeInfo) = usable(n.contentDescription?.toString())
+    private fun textOf(n: AccessibilityNodeInfo) = usable(n.text?.toString()?.takeIf { !n.isEditable && !n.isPassword })
+
+    /** What a person would read on it. */
+    private fun labelOf(n: AccessibilityNodeInfo) = descOf(n) ?: textOf(n)
 
     private fun named(root: AccessibilityNodeInfo, name: String, editable: Boolean): List<AccessibilityNodeInfo> {
         val out = mutableListOf<AccessibilityNodeInfo>()
@@ -348,19 +348,23 @@ object A11yLlmTools {
         }
         node ?: return null
         val out = JSONObject().put("package", pkg).put("password", node.isPassword)
-        val name = nameOf(node) ?: return out.put("why", "its target has no text, description or id")
-        val same = named(root, name, editable)
-        if (same.size != 1) return out.put("why", "several things on that screen are called \"$name\"")
-        return out.put("name", name)
+        // the resource id first: it survives another language and a changed counter. It must name one thing only.
+        val candidates = listOfNotNull(idOf(node), descOf(node), textOf(node))
+        if (candidates.isEmpty()) return out.put("why", "its target has no text, description or id")
+        val name = candidates.firstOrNull { named(root, it, editable).size == 1 }
+            ?: return out.put("why", "several things on that screen are called \"${labelOf(node) ?: candidates[0]}\"")
+        return out.put("name", name).put("label", labelOf(node).orEmpty())
     }
 
     /** null when [name] is on [pkg]'s screen, else a short list of what can be pressed or typed into there. */
     internal fun missing(svc: AppBotA11yService, pkg: String, name: String, editable: Boolean): String? {
         val root = resolveRoot(svc, pkg, null) ?: return "$pkg is not on the screen"
-        if (named(root, name, editable).isNotEmpty()) return null
+        val matching = named(root, name, editable).size
+        if (matching == 1) return null
+        if (matching > 1) return "several things are called \"$name\""
         val there = mutableListOf<String>()
         walk(root, 1500) { _, n ->
-            if (n.isVisibleToUser && (n.isClickable || n.isEditable)) nameOf(n)?.let { there.add(it.take(30)) }
+            if (n.isVisibleToUser && (n.isClickable || n.isEditable)) (labelOf(n) ?: idOf(n))?.let { there.add(it.take(30)) }
             there.size < 12
         }
         return "on screen: " + there.joinToString(", ").ifEmpty { "nothing with a name" }

@@ -696,12 +696,18 @@ class McpServer : Service() {
         override fun playEnd() = Distribution.endAction()
 
         override fun flowDescribe(tool: String, args: JSONObject, argv: List<String>): JSONObject? {
+            if (FlowSteps.browserTyping(tool, argv)) {
+                val selector = if (argv.isEmpty()) args.optString("selector") else argv.getOrNull(2).orEmpty()
+                return JSONObject().put("password", BrowserController.secretField(applicationContext, selector))
+            }
             val svc = AppBotA11yService.instance ?: return null
             return runCatching {
                 if (argv.isEmpty()) A11yLlmTools.describe(svc, tool, args)
                 else PhoneSteps.call(argv)?.let { (name, a) -> A11yLlmTools.describe(svc, name, a) }
             }.getOrNull()
         }
+
+        override fun flowFront(): String? = AppBotA11yService.instance?.rootInActiveWindow?.packageName?.toString()
 
         override fun flowLocked(): Boolean =
             getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||

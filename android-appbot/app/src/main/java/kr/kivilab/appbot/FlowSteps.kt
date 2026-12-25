@@ -16,6 +16,27 @@ internal object FlowSteps {
     fun cliTargeted(argv: List<String>) = argv.size >= 3 && argv[0] == "a11y" && argv[1] in setOf("click", "type", "scroll-to") &&
         target(argv[2]) != null
 
+    private val KEY_IN_ADDRESS = Regex("(?i)[?&#](access_token|token|api_?key|key|secret|password|auth|code|sig)=")
+
+    /** The text a call types, for every road that types; null when it types nothing. */
+    fun typed(tool: String, args: JSONObject, argv: List<String>): String? = when {
+        tool == "a11y_type" || tool == "browser_type" -> args.optString("text")
+        argv.size >= 4 && argv[0] in setOf("a11y", "browser") && argv[1] == "type" ->
+            argv.drop(3).filter { it != "--launch" }.joinToString(" ")
+        else -> null
+    }
+
+    fun browserTyping(tool: String, argv: List<String>) = tool == "browser_type" || argv.take(2) == listOf("browser", "type")
+
+    /** A field that is secret, or cannot be asked, and text that looks like a key are never written. */
+    fun secret(described: JSONObject?, text: String) = described?.optBoolean("password", true) != false || Redact.keyLike(text)
+
+    private fun open(words: List<String>) = words.getOrNull(2).orEmpty().let { url ->
+        if (KEY_IN_ADDRESS.containsMatchIn(url) || Redact.string(url) != url)
+            FlowBook.Done(null, why = "the address carries what looks like a key")
+        else FlowBook.Done(words)
+    }
+
     /** null: the call does not change the screen, so it is no step. [described] is what [TARGETED] calls aimed at. */
     fun of(tool: String, args: JSONObject, argv: List<String>, described: JSONObject?): FlowBook.Done? {
         fun aimed(verb: String, text: String?): FlowBook.Done {
@@ -24,7 +45,8 @@ internal object FlowSteps {
             if (pkg.isEmpty() || name.isEmpty()) return FlowBook.Done(null, why = described?.optString("why")?.ifEmpty { null }
                 ?: "its target has no name to find it by again")
             val words = listOf("a11y", verb, "phone:$pkg#$name") + listOfNotNull(text)
-            return FlowBook.Done(words, secret = described!!.optBoolean("password"))
+            return FlowBook.Done(words, secret = text != null && verb == "type" && secret(described, text),
+                label = described!!.optString("label", name))
         }
         return when {
             tool == "a11y_click" -> aimed("click", null)
@@ -32,14 +54,20 @@ internal object FlowSteps {
             tool == "a11y_scroll_to" -> aimed("scroll-to", null)
             tool == "app_launch" -> args.optString("packageName").ifEmpty { null }?.let { FlowBook.Done(listOf("app", "launch", it)) }
                 ?: FlowBook.Done(null, why = "launch the app by packageName to record it")
-            tool == "browser_open" -> FlowBook.Done(listOf("browser", "open", args.optString("url")))
+            tool == "browser_open" -> open(listOf("browser", "open", args.optString("url")))
             tool == "browser_click" -> FlowBook.Done(listOf("browser", "click", args.optString("selector")))
-            tool == "browser_type" -> FlowBook.Done(listOf("browser", "type", args.optString("selector"), args.optString("text")))
+            tool == "browser_type" -> FlowBook.Done(listOf("browser", "type", args.optString("selector"), args.optString("text")),
+                secret = secret(described, args.optString("text")))
             tool in UNREPLAYABLE -> FlowBook.Done(null, why = "$tool aims by position, which does not survive another screen")
             tool != "wkappbot_cli" || argv.size < 3 -> null
-            cliTargeted(argv) -> FlowBook.Done(argv, secret = described?.optBoolean("password") == true)
+            cliTargeted(argv) -> FlowBook.Done(argv, secret = argv[1] == "type" && secret(described, typed(tool, args, argv).orEmpty()),
+                label = described?.optString("label", argv[2].substringAfter('#')))
             argv[0] == "app" && argv[1] == "launch" -> FlowBook.Done(argv)
-            argv[0] == "browser" && argv[1] in setOf("open", "click", "type") -> FlowBook.Done(argv)
+            browserTyping(tool, argv) && argv.size >= 4 -> typed(tool, args, argv)!!.let {
+                FlowBook.Done(argv.take(3) + it, secret = secret(described, it))
+            }
+            argv[0] == "browser" && argv[1] == "open" -> open(argv)
+            argv[0] == "browser" && argv[1] == "click" -> FlowBook.Done(argv)
             else -> null
         }
     }
