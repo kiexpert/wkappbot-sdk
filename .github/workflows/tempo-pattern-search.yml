@@ -64,6 +64,11 @@ jobs:
       - run: python3 ../dictation-background-study/test_latency_pins.py ../dictation-v3-pipeline
       - run: /tmp/wk-token-venv/bin/python ../anonymous-speaker-study/test_continuity.py
       - run: python3 ../whisper-domain/test_duration_prior.py
+      - run: python3 ../dictation-background-study/test_async_host_report.py
+      - run: /tmp/wk-token-venv/bin/python ../dictation-background-study/test_async_contexts.py
+      - run: /tmp/wk-token-venv/bin/python ../whisper-domain/test_korean_review_switch.py
+      - run: /tmp/wk-token-venv/bin/python ../whisper-domain/test_korean_duration_observation.py
+      - run: python3 ../dictation-background-study/test_fixture_provenance.py
       - run: python3 test_inventory.py
   anonymous-unit:
     runs-on: ubuntu-24.04
