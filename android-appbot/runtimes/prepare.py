@@ -174,6 +174,15 @@ def fetch(pin, cache, mirror=None):
     return data
 
 
+def route_subprocess(stdlib):
+    """python3 starts no program: subprocess and asyncio.subprocess ask the app instead (_wkproc.py)."""
+    for module, names in (("subprocess.py", "Popen"),
+                          ("asyncio/subprocess.py", "create_subprocess_exec, create_subprocess_shell")):
+        at = f"lib/python3.14/{module}"
+        stdlib[at] += f"\n\nfrom _wkproc import {names}  # on the phone programs start only through the app\n".encode()
+    stdlib["lib/python3.14/_wkproc.py"] = (HERE / "_wkproc.py").read_bytes()
+
+
 def deb_members(data):
     """The files of a .deb's data.tar, by path (no extraction to disk, so no path can escape)."""
     if data[:8] != b"!<arch>\n":
@@ -274,6 +283,7 @@ def main():
                     file = rel.rsplit("/", 1)[1]
                     if file in ("libpython3.14.so", "libcrypto_python.so", "libssl_python.so", "libsqlite3_python.so"):
                         (libs / file).write_bytes(tar.extractfile(m).read())
+        route_subprocess(stdlib)
         boot = json.dumps((HERE / "node-boot.js").read_text(), ensure_ascii=True)
         (build / "wkboot.h").write_text(f"#define WK_NODE_BOOT {boot}\n")
         notes = {}

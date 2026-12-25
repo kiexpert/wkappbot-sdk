@@ -7,7 +7,8 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Android AppBot: python3 modules
 
-- `import subprocess`, `asyncio`, `venv` and `sqlite3` work on the phone. Starting a program from `python3` is still refused.
+- `import subprocess`, `asyncio`, `venv` and `sqlite3` work on the phone.
+- `subprocess.run`, `check_output`, `Popen` with `communicate` and `asyncio.create_subprocess_exec` run programs through the app's command gate.
 
 ### Android AppBot: in-app browser
 

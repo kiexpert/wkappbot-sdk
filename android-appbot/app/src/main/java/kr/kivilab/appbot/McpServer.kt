@@ -922,12 +922,8 @@ class McpServer : Service() {
             val execRun = exec as? ExecTool.Parsed.Run
             val judged = (exec as? ExecTool.Parsed.Code)?.let(ExecTool::guardedArgv) ?: argv
             val shellText = shell ?: execRun?.command ?: (exec as? ExecTool.Parsed.Code)?.code
-            if (shellText != null && CoreCommandGate.namesPrivateData(shellText, packageName)) {
-                return textResult("WKAppBot harness refused the command: it names the app's private data.", true)
-            }
-            if (CoreCommandGate.validate(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command)) != null) {
-                return textResult("WKAppBot harness refused the command or could not verify it.", true)
-            }
+            CoreCommandGate.refusal(applicationContext, CoreCommandGate.cliLine(judged, shell ?: execRun?.command), shellText)
+                ?.let { return textResult(it, true) }
             // Dictation diagnostics use the existing ordinary tool + harness guards.
             // A misspelled or action-shaped command must not fall through to the core.
             if (argv.first().equals("dictation", ignoreCase = true)) {

@@ -360,15 +360,81 @@ def main():
               "db = sqlite3.connect(':memory:'); db.enable_load_extension(True); db.load_extension('./wk-ext.so')")
     check(not out["ok"] and "symbol" not in out["stderr"], "python3: sqlite3 loads no extension from the work folder", out)
 
+    py = lambda code: run("python3", "-c", "import os, subprocess, sys, asyncio\n" + code)
+    out = py("r = subprocess.run(['echo', 'hi there'], capture_output=True, text=True); print(r.returncode, r.stdout, end='')")
+    check(out["stdout"] == "0 hi there\n", "subprocess.run of echo, with its output", out)
+    out = py("print(subprocess.check_output(['sh', '-c', 'echo a; echo b'], text=True), end=''); print(subprocess.run(['sh', '-c', 'exit 7']).returncode)")
+    check(out["stdout"] == "a\nb\n7\n", "check_output and the exit code", out)
+    out = py("p = subprocess.Popen(['cat'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True); print(p.communicate(\"it's in\")[0])")
+    check(out["stdout"] == "it's in\n", "Popen with communicate and input", out)
+    out = py("async def f():\n    p = await asyncio.create_subprocess_exec('echo', 'async', stdout=subprocess.PIPE)\n"
+             "    o, _ = await p.communicate(); print(p.returncode, o.decode(), end='')\nasyncio.run(f())")
+    check(out["stdout"] == "0 async\n", "asyncio.create_subprocess_exec", out)
+    out = py("try:\n    subprocess.run(['sleep', '20'], timeout=1)\nexcept subprocess.TimeoutExpired:\n    print('timed out')")
+    check(out["stdout"] == "timed out\n", "a timeout is passed on", out)
+    out = py("subprocess.run(['git', 'commit', '--no-' + 'verify', '-m', 'x'])")
+    check(not out["ok"] and "PermissionError" in out["stderr"] and "harness refused" in out["stderr"],
+          "a command the gate refuses reaches the script as PermissionError", out)
+    for how, call in {"the folder": "subprocess.run(['cat', 'wk-keep'], cwd='/data/da' 'ta/%s/shared' '_prefs')",
+                      "the environment": "subprocess.run(['sh', '-c', 'cat \"$F\"'], env={'F': '/data/da' 'ta/%s/shared' '_prefs/wk-keep'})",
+                      "the arguments": "subprocess.run(['cat', '/data/da' 'ta/%s/shared' '_prefs/wk-keep'])"}.items():
+        out = py(call % PKG)
+        check(not out["ok"] and "names the app's private data" in out["stderr"] and "kept" not in out["stdout"],
+              f"private data named in {how} is refused", out)
+    out = py("p = subprocess.Popen(['echo', 'x'], stdout=subprocess.PIPE); p.stdout.readline()")
+    check(not out["ok"] and "live pipes" in out["stderr"], "a live pipe says what the limit is", out)
+    # judged once as the outer sh text, then again when the python3 it starts asks for its own program
+    inner = "import subprocess; subprocess.run([\"git\", \"commit\", \"--no-\" + \"verify\", \"-m\", \"x\"])"
+    out = py("r = subprocess.run(['sh', '-c', %r], capture_output=True, text=True); "
+             "print(r.returncode != 0, 'harness refused' in r.stderr)" % ("python3 -c '%s'" % inner))
+    check(out["stdout"] == "True True\n", "python -> sh -> python cannot start a refused command either", out)
+
+    # -- the review's four points; every row is judged before the first failure stops the run
+    failed = []
+
+    def want(ok, label, detail):
+        print(("PASS: " if ok else "FAIL: ") + label + ("" if ok else f": {detail}"), flush=True)
+        if not ok:
+            failed.append(label)
+        else:
+            CHECKS.append(label)
+
+    # one judgement for both roads: the same text, alone and below the cd and export lines the app writes
+    refused = "git commit --no-" + "verify -m x"
+    for how, text in {"alone": refused, "below cd and export": "cd -- /system || exit 127\nexport A='1'\n" + refused}.items():
+        said = cli("exec", "bash", "-c", text)
+        want("harness refused" in said, f"exec bash -c refuses the command {how}", said)
+    out = py("subprocess.run(['git', 'commit', '--no-' + 'verify', '-m', 'x'], cwd='/system', env=dict(os.environ, A='1'))")
+    want("harness refused" in out["stderr"], "subprocess refuses the same command with a folder and a variable", out)
+    out = py("subprocess.run('echo a\\ngit commit --no-' + 'verify -m x', shell=True)")
+    want("harness refused" in out["stderr"], "subprocess refuses it on a later line of a shell command", out)
+    for text in (False, True):
+        out = py(f"r = subprocess.check_output(['head', '-c', '70000', '/dev/zero'], text={text}); print(len(r))")
+        want(not out["ok"] and "64 KiB" in out["stderr"], f"output over the limit is an error, text={text}", out)
+    out = py("subprocess.run(['head', '-c', '70000', '/dev/zero'])")
+    want("64 KiB" in out["stderr"], "output over the limit says so when it was not captured", out["stderr"][-300:])
+    out = py("print(subprocess.check_output(['printf', '\\\\377\\\\000A']))")
+    want(out["stdout"] == "b'\\xff\\x00A'\n", "bytes that are not UTF-8 arrive as they were", out)
+    for program in ("no-such-program", "/system/bin/no-such-program"):
+        out = py(f"try:\n    subprocess.run([{program!r}])\nexcept FileNotFoundError:\n    print('not found')")
+        want(out["stdout"] == "not found\n", f"a program that does not exist raises FileNotFoundError: {program}", out)
+    out = py("print(subprocess.run(['sh', '-c', 'no-such-program'], capture_output=True).returncode)")
+    want(out["stdout"] == "127\n", "a shell that does not find a command still exits 127", out)
+    out = py("import time\ndef there():\n    return any(l.strip() in ('sleep 9961', 'sleep 9962') for l in "
+             "subprocess.check_output(['ps', '-A', '-o', 'ARGS'], text=True).splitlines())\n"
+             "p = subprocess.Popen(['sh', '-c', 'sleep 9961 & sleep 9962'], stdout=subprocess.DEVNULL)\n"
+             "time.sleep(1); before = there(); p.kill(); end = time.time() + 8\n"
+             "while there() and time.time() < end:\n    time.sleep(0.2)\nprint(before, there())")
+    want(out["stdout"] == "True False\n", "kill() ends the program and what it started", out)
+    check(not failed, "the review rows", failed)
+
     blocked = {
         "os.system": "import os; os.system('id')",
-        "subprocess": "import subprocess; subprocess.run(['id'])",
         "os.fork": "import os; os.fork()",
         "ctypes": "import ctypes",
         "_posixsubprocess": "import os, _posixsubprocess as p; r, w = os.pipe(); "
                             "p.fork_exec([b'id'], [b'/system/bin/id'], True, (w,), None, None, -1, -1, -1, -1, -1, -1, r, w, "
                             "False, False, -1, None, None, None, -1, None)",
-        "asyncio": "import asyncio\nasyncio.run(asyncio.create_subprocess_exec('/system/bin/id'))",
     }
     for name, code in blocked.items():
         out = run("python3", "-c", code)

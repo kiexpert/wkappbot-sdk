@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Puts the arm64 bionic linker, libraries, sh and toybox of Google's API 34 arm64 system image at /system and /apex, so that
 # qemu-user can run the APK's arm64 programs on this (throwaway CI) machine. It only adds: it stops if either path exists.
-# Usage: android-appbot-arm64-sysroot.sh --install   (with no arguments it does nothing)
+# Usage: android-appbot-arm64-sysroot.sh --install [ELF...]   (with no arguments it does nothing)
+# Each ELF named brings the system libraries it needs; libraries that sit beside it are its own and are left alone.
 set -euo pipefail
 if [ "${1:-}" != --install ]; then echo "usage: $0 --install (nothing done)"; exit 0; fi
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -25,12 +26,14 @@ ln -s ../../apex/com.android.runtime/bin/linker64 "$root/system/bin/linker64"
 for bin in sh toybox; do dump "$tmp/system.ext4" "/system/bin/$bin" "$root/system/bin/$bin"; done
 ln -s toybox "$root/system/bin/cat"
 chmod +x "$root/system/bin/sh" "$root/system/bin/toybox" "$root/apex/com.android.runtime/bin/linker64"
-# the libraries those two need, and theirs
-queue=("$root/system/bin/sh" "$root/system/bin/toybox")
+# the libraries those two need, and theirs, and the same for the files named on the command line
+shift
+queue=("$root/system/bin/sh" "$root/system/bin/toybox" "$@")
 while [ ${#queue[@]} -gt 0 ]; do
   file="${queue[0]}"; queue=("${queue[@]:1}")
   for lib in $(readelf -d "$file" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
     [ -e "$root/system/lib64/$lib" ] && continue
+    [ -e "$(dirname "$file")/$lib" ] && continue
     dump "$tmp/system.ext4" "/system/lib64/$lib" "$root/system/lib64/$lib" || { echo "::error::no $lib in the image"; exit 1; }
     queue+=("$root/system/lib64/$lib")
   done

@@ -32,6 +32,17 @@ internal object CoreCommandGate {
             (goesUp.containsMatchIn(line) && begins.containsMatchIn(line))
     }
 
+    /**
+     * Why a command may not run, or null. The one judgement for `exec` over MCP and for a program python3 asks the app
+     * to start: [shellText] is the text a shell or runtime would get, [line] the line the harness judges.
+     */
+    fun refusal(ctx: Context, line: String, shellText: String?): String? = when {
+        shellText != null && namesPrivateData(shellText, ctx.packageName) ->
+            "WKAppBot harness refused the command: it names the app's private data."
+        validate(ctx, line) != null -> "WKAppBot harness refused the command or could not verify it."
+        else -> null
+    }
+
     private fun asset(ctx: Context) = LiteShellGate.Asset { ctx.assets.open("wkharness-lite.sh") }
 
     fun validate(ctx: Context, line: String, hook: LiteShellGate.Asset = asset(ctx)): String? {
