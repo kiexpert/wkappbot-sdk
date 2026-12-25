@@ -302,6 +302,8 @@ class AsyncDictationPipelineTest {
             check(!idle.first.isAuthorized())
             check(cached.get()?.takeIf { it.first.isAuthorized() } == null)
             source.device.set(2)
+            // as above: a frame read while the device changes is dropped, so wait for a whole pass on the new one
+            until { source.secondDeviceSeen.get() >= 4 }
             source.frames.add(1400.toShort())
             until { graph.backlogged }
             graph.advance()
