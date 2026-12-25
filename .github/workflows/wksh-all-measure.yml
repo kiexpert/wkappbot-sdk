@@ -26,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: ec6d8de22a40b646b57e7771ab40e6663d0e7c5f
+          CORE_REF: 333c865d37bdb2cc759eb4ca0c3a64a3c982ec9a
           CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Build core, AOT shell and launcher
@@ -139,7 +139,7 @@ jobs:
           fails() { grep -a -E '^(FAIL|RESULT)' "$1" | sed -E 's/ -- .*//; s/ :: .*//' | tr -cd 'A-Za-z0-9 _=.:/()%,\n-' | cut -c1-100 | head -10; }
           q2="$RUNNER_TEMP/q2"; if true; then bash $t/wksh-launch/env-take.sh "$q/wksh-c" "$q2/wksh" > "$L/et.log" 2>&1; echo "envtake rc=$?"; fails "$L/et.log" | sed 's/^/ET /'; fi
           node $t/wksh-kill/run.mjs "$q/wksh" /bin/bash > "$L/k.log" 2>&1; echo "kill rc=$?"; fails "$L/k.log" | sed 's/^/KILL /'
-          bash $t/wksh-launch/handed-fds.sh "$q/wksh" "$q2/wksh" > "$L/h.log" 2>&1; echo "handed-fds rc=$?"; fails "$L/h.log" | sed 's/^/FDS /'
+          bash $t/wksh-launch/handed-fds.sh "$q/wksh" "$q2/wksh" > "$L/h.log" 2>&1; echo "handed-fds rc=$?"; grep -a -E '^(FAIL|RESULT)' "$L/h.log" | sed -E 's/ bash \(.*//; s/ -- .*//' | tr -cd 'A-Za-z0-9 _=.:/\n-' | cut -c1-90 | head -12 | sed 's/^/FDS /'
           if grep -q '^FAIL' "$L/k.log" "$L/kp.log"; then
             echo "SETUP $(uname -r) nproc=$(nproc 2>/dev/null) tty=$([ -t 0 ] && echo yes || echo no) nofile=$(ulimit -n) nproc-limit=$(ulimit -u) cgroup-v2=$([ -f /sys/fs/cgroup/cgroup.controllers ] && echo yes || echo no) sigign=$(grep SigIgn /proc/self/status 2>/dev/null | awk '{print $2}') userns=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo n/a)"
             export WKSH_PARK_LOG="$L/klog"; node $t/wksh-kill/run.mjs "$q/wksh" /bin/bash > "$L/k2.log" 2>&1; echo "kill with WKSH_PARK_LOG rc=$?"; unset WKSH_PARK_LOG
