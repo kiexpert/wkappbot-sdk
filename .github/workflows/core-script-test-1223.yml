@@ -1,0 +1,60 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/q138-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  hippo-mac:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 62dc011abb89aababba1f2c9e6240fe10079132b
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+      shell: bash
+    - name: wkhippo rows
+      shell: bash
+      env:
+        LEG: mac
+      run: "export KIH=\"$PWD/src\"; command -v cygpath >/dev/null && export KIH=\"$(cygpath -u \"$KIH\")\"\nset +e\nexport PYTHONUTF8=1\nT=\"$RUNNER_TEMP/h\"; command -v cygpath >/dev/null && T=\"$(cygpath -u \"$RUNNER_TEMP\")/h\"\nrm -rf \"$T\"; mkdir -p \"$T/home\" \"$T/work\"\nSID=aaaaaaaa-1111-2222-3333-444444444444\nexport HOME=\"$T/home\"; command -v cygpath >/dev/null && export USERPROFILE=\"$(cygpath -w \"$T/home\")\"\ncd \"$T/work\" && git init -q . \nPY=$(command -v python3 || command -v python)\n\"$PY\" - \"$T/home\" \"$SID\" <<'PY'\nimport json,os,re,sys,datetime\nhome,sid=sys.argv[1],sys.argv[2]; cwd=os.path.realpath(os.getcwd())\nd=os.path.join(home,'.claude','projects',re.sub(r'[^A-Za-z0-9]','-',cwd)); os.makedirs(d,exist_ok=True)\nnow=datetime.datetime.now(datetime.timezone.utc)\ndef ts(s): return (now-datetime.timedelta(seconds=s)).strftime('%Y-%m-%dT%H:%M:%S.000Z')\ndef row(t,s,msg,n): return {\"type\":t,\"sessionId\":sid,\"cwd\":cwd,\"timestamp\":ts(s),\"uuid\":\"u%d\"%n,\"message\":msg}\nrows=[row(\"user\",300,{\"role\":\"user\",\"content\":\"please look at zebraquartz handling\"},1),\n row(\"assistant\",290,{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"wkappbot skill read zz-demo-skill\"}}]},2),\n row(\"user\",280,{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":\"# zz-demo-skill loaded\"}]},3),\n row(\"assistant\",270,{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"zebraquartz handled\"}]},4)]\nopen(os.path.join(d,sid+'.jsonl'),'w',encoding='utf-8',newline='\\n').write(''.join(json.dumps(r)+'\\n' for r in rows))\nPY\nSINCE=$(\"$PY\" -c 'import datetime;print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=1)).strftime(\"%Y-%m-%dT%H:%M:%SZ\"))')\nH=\"$KIH/bin/wkhippo\"\nrow() { local name=\"$1\" want=\"$2\"; shift 2; out=$(\"$@\" 2>&1 </dev/null); rc=$?; hit=$(printf '%s' \"$out\" | grep -a -c -F -- \"$want\"); if [ $rc = 0 ] && [ \"$hit\" -gt 0 ]; then echo \"PASS $LEG $name\"; else echo \"FAIL $LEG $name (rc=$rc hits=$hit lines=$(printf '%s\\n' \"$out\" | wc -l) traceback=$(printf '%s' \"$out\" | grep -a -c Traceback))\"; fi; }\nrow recall zebraquartz bash \"$H\" recall zebraquartz --all\nrow recent zebraquartz bash \"$H\" recent zebraquartz\nrow studied zz-demo-skill bash \"$H\" studied --ids zz-demo-skill --since \"$SINCE\" --family claude\nrow studied-session zz-demo-skill bash \"$H\" studied --ids zz-demo-skill --since \"$SINCE\" --family claude --session \"$SID\"\nrow session_find-foresee aaaaaaaa bash \"$H\" foresee zebraquartz\nrow session_find-keyword aaaaaaaa bash \"$H\" zebraquartz\nif command -v cygpath >/dev/null; then\n  W=\"$(cygpath -w \"$KIH\")\"\n  row cmd-recall zebraquartz pwsh -NoProfile -Command \"& '$W\\\\bin\\\\wkhippo.cmd' recall zebraquartz --all; exit \\$LASTEXITCODE\"\n  row cmd-tierscore-studied zz-demo-skill pwsh -NoProfile -Command \"\\$a = @('studied','--ids','zz-demo-skill','--since','$SINCE','--family','claude','--session','$SID'); & '$W\\\\bin\\\\wkhippo.cmd' @a; exit \\$LASTEXITCODE\"\n  row session-find-ps1 aaaaaaaa pwsh -NoProfile -File \"$W\\\\bin\\\\session-find.ps1\" zebraquartz\nfi\n"
+  hippo-mac-main:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 87e9126827fc84444ac3efa176993ad5d4a9909c
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+      shell: bash
+    - name: wkhippo rows
+      shell: bash
+      env:
+        LEG: mac-main
+      run: "export KIH=\"$PWD/src\"; command -v cygpath >/dev/null && export KIH=\"$(cygpath -u \"$KIH\")\"\nset +e\nexport PYTHONUTF8=1\nT=\"$RUNNER_TEMP/h\"; command -v cygpath >/dev/null && T=\"$(cygpath -u \"$RUNNER_TEMP\")/h\"\nrm -rf \"$T\"; mkdir -p \"$T/home\" \"$T/work\"\nSID=aaaaaaaa-1111-2222-3333-444444444444\nexport HOME=\"$T/home\"; command -v cygpath >/dev/null && export USERPROFILE=\"$(cygpath -w \"$T/home\")\"\ncd \"$T/work\" && git init -q . \nPY=$(command -v python3 || command -v python)\n\"$PY\" - \"$T/home\" \"$SID\" <<'PY'\nimport json,os,re,sys,datetime\nhome,sid=sys.argv[1],sys.argv[2]; cwd=os.path.realpath(os.getcwd())\nd=os.path.join(home,'.claude','projects',re.sub(r'[^A-Za-z0-9]','-',cwd)); os.makedirs(d,exist_ok=True)\nnow=datetime.datetime.now(datetime.timezone.utc)\ndef ts(s): return (now-datetime.timedelta(seconds=s)).strftime('%Y-%m-%dT%H:%M:%S.000Z')\ndef row(t,s,msg,n): return {\"type\":t,\"sessionId\":sid,\"cwd\":cwd,\"timestamp\":ts(s),\"uuid\":\"u%d\"%n,\"message\":msg}\nrows=[row(\"user\",300,{\"role\":\"user\",\"content\":\"please look at zebraquartz handling\"},1),\n row(\"assistant\",290,{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{\"command\":\"wkappbot skill read zz-demo-skill\"}}]},2),\n row(\"user\",280,{\"role\":\"user\",\"content\":[{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"content\":\"# zz-demo-skill loaded\"}]},3),\n row(\"assistant\",270,{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"zebraquartz handled\"}]},4)]\nopen(os.path.join(d,sid+'.jsonl'),'w',encoding='utf-8',newline='\\n').write(''.join(json.dumps(r)+'\\n' for r in rows))\nPY\nSINCE=$(\"$PY\" -c 'import datetime;print((datetime.datetime.now(datetime.timezone.utc)-datetime.timedelta(hours=1)).strftime(\"%Y-%m-%dT%H:%M:%SZ\"))')\nH=\"$KIH/bin/wkhippo\"\nrow() { local name=\"$1\" want=\"$2\"; shift 2; out=$(\"$@\" 2>&1 </dev/null); rc=$?; hit=$(printf '%s' \"$out\" | grep -a -c -F -- \"$want\"); if [ $rc = 0 ] && [ \"$hit\" -gt 0 ]; then echo \"PASS $LEG $name\"; else echo \"FAIL $LEG $name (rc=$rc hits=$hit lines=$(printf '%s\\n' \"$out\" | wc -l) traceback=$(printf '%s' \"$out\" | grep -a -c Traceback))\"; fi; }\nrow recall zebraquartz bash \"$H\" recall zebraquartz --all\nrow recent zebraquartz bash \"$H\" recent zebraquartz\nrow studied zz-demo-skill bash \"$H\" studied --ids zz-demo-skill --since \"$SINCE\" --family claude\nrow studied-session zz-demo-skill bash \"$H\" studied --ids zz-demo-skill --since \"$SINCE\" --family claude --session \"$SID\"\nrow session_find-foresee aaaaaaaa bash \"$H\" foresee zebraquartz\nrow session_find-keyword aaaaaaaa bash \"$H\" zebraquartz\nif command -v cygpath >/dev/null; then\n  W=\"$(cygpath -w \"$KIH\")\"\n  row cmd-recall zebraquartz pwsh -NoProfile -Command \"& '$W\\\\bin\\\\wkhippo.cmd' recall zebraquartz --all; exit \\$LASTEXITCODE\"\n  row cmd-tierscore-studied zz-demo-skill pwsh -NoProfile -Command \"\\$a = @('studied','--ids','zz-demo-skill','--since','$SINCE','--family','claude','--session','$SID'); & '$W\\\\bin\\\\wkhippo.cmd' @a; exit \\$LASTEXITCODE\"\n  row session-find-ps1 aaaaaaaa pwsh -NoProfile -File \"$W\\\\bin\\\\session-find.ps1\" zebraquartz\nfi\n"
