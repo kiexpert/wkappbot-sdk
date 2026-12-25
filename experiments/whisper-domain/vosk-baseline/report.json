@@ -1,0 +1,951 @@
+{
+  "scope": "Actual 24 existing English public fixtures, same normalization and unit edit distance as #1253. Vosk offline CPU, 250ms input chunks submitted without wall-clock pacing; base.en raw from actual prior host run, not rerun. Host times are not controlled same-session comparison or Fold5 latency. Source cohorts each one public speaker, generated controls not independent field noise; reused exploratory data, no Korean or product superiority claim. No speech generation, automatic routing, transcript, user data, speaker recognition or identification. All results review-only.",
+  "contract": {
+    "code_sha256": "cdf0ea3e6b6e38dbdbff1c75676a7f7ba0339b66cde6a33ad3e3fb01a880a0b0",
+    "fixture_module_sha256": "60efe0bd0ca97ef38ec526e69ed7cdc8becefda4c1ffa92be81eeefecfb79cbe",
+    "base_report_sha256": "55661112f0c6d5f53104426e98cfdb39736916faf3177f0a81f32fb1471d2c58",
+    "archive_sha256": "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+    "vosk_files": {
+      "__init__.py": "8f9d782518fd7d3b042212b981f70c67f6ce6694302b9cc574a24ab00bbb60eb",
+      "libvosk.so": "85c4654de3acdeb99abab86eeb2a6e603927d37089597c0fcc33d8638dc2ccaf",
+      "vosk_cffi.py": "6fbb17ce6c450296af4de0eb805ba48c6052e04137f4eebebefea465f21a3cc0"
+    },
+    "fixture_inventory": [
+      [
+        "hey-lemon",
+        1,
+        "whisper",
+        "721e33e65c75a7dfe4756a0f1fb78949c3c6bf19698e198bb8bec96ed461b7bf",
+        48
+      ],
+      [
+        "hey-lemon",
+        2,
+        "whisper",
+        "01a5257ed55ac92d6286814a17895f5762707f0dea4e41bb0baad8a41ecdd41e",
+        55
+      ],
+      [
+        "hey-lemon",
+        3,
+        "whisper",
+        "eafd6ae579d0ed6e3547fdbc6813eaaf227a4a82b151f9329c08170687604114",
+        37
+      ],
+      [
+        "hey-lemon",
+        4,
+        "whisper",
+        "b2a9ce8340e810ecca527752a817f0b095c33ae75415088a6f17f9a806e4368a",
+        58
+      ],
+      [
+        "hey-lemon",
+        5,
+        "whisper",
+        "21c5c08682a3282651809e732624bbe2a87669432df7f2dbd446f47f28dcb030",
+        119
+      ],
+      [
+        "hey-lemon",
+        6,
+        "whisper",
+        "32534cdc36810da9f577be70e7da16863011e0b230f35a979796665884906442",
+        133
+      ],
+      [
+        "hey-lemon",
+        7,
+        "whisper",
+        "ecc9fbfaf96599064308773375a38c653ce4a86f5891cfbad37a481c00d0dc68",
+        196
+      ],
+      [
+        "hey-lemon",
+        8,
+        "whisper",
+        "bdfc406df069171ae9afe3677f35f50c5f151313be89291f2b22321fd4430bc0",
+        285
+      ],
+      [
+        "hey-lemon",
+        9,
+        "normal",
+        "0ade11b191dcbf5a30387d648ef84e7a3616b0cc33678f72ef8d9ede68afc2d8",
+        141
+      ],
+      [
+        "hey-lemon",
+        10,
+        "nonspeech",
+        "ea99cc048b64610dad907e013e591abaf12f9d388ff78599b79dff77a39fe437",
+        0
+      ],
+      [
+        "hey-lemon",
+        11,
+        "nonspeech",
+        "af760cc7de86a2c5f048744bee8bb41e1de450a5846be7d55dd6c02baaffd089",
+        0
+      ],
+      [
+        "hey-lemon",
+        12,
+        "nonspeech",
+        "12e7e3742aeb34eed18706fda3610e930c2f074ca1611e195ad64f4514472134",
+        0
+      ],
+      [
+        "hey-lemon",
+        13,
+        "nonspeech",
+        "3fb1e9b0ea2d3e80222acd7c473ce54d845a375477f8390977d2676acf3071ba",
+        0
+      ],
+      [
+        "hey-lemon",
+        14,
+        "nonspeech",
+        "8e9e6f093142ff1eaafeb0ac29cf3660c5519e814d405f4f41bd23d7b698ce3c",
+        0
+      ],
+      [
+        "hey-lemon",
+        15,
+        "nonspeech",
+        "ef41fc890843ee4df8478e1dd0f4f4d8fd57443b216983c20e7ba29d0b986e2b",
+        0
+      ],
+      [
+        "hey-lemon",
+        16,
+        "nonspeech",
+        "05d1987112801b7ade9194e0854c18b6e13100f6caea648308b728c139e5e051",
+        0
+      ],
+      [
+        "hey-lemon",
+        17,
+        "nonspeech",
+        "ee7bea4232762775f8fce9b3e27e4d3948c8ac6a45a87ca769f703d6eed0b448",
+        0
+      ],
+      [
+        "hey-lemon",
+        18,
+        "nonspeech",
+        "40abc924dc63f75aafb2400bb99fd66741e22eb9ff2450973a18db53a06286ac",
+        0
+      ],
+      [
+        "hey-lemon",
+        19,
+        "nonspeech",
+        "d303811b8c84619667cd0501342f84ec6cbe69f7aa3856dcf52fabda374c92b8",
+        0
+      ],
+      [
+        "daniel",
+        1,
+        "whisper",
+        "a72fe7124494213000cbadc565256c4aa60ec23344691b9200174b1e1fdc01cd",
+        138
+      ],
+      [
+        "daniel",
+        2,
+        "whisper",
+        "4a2b9a782515e562de4f7b59be83a62ad216b89d86ba7e4b9573cd36728bdb47",
+        138
+      ],
+      [
+        "daniel",
+        3,
+        "whisper",
+        "d8c6041ca728c6e6a48b407d69af10f652b39b81bd7e35324a8550faf2ae1b81",
+        142
+      ],
+      [
+        "daniel",
+        4,
+        "normal",
+        "e1136ca55f9c8aac2b701c944e162dc67ba78efb723048c3119c700ff2b66c27",
+        142
+      ],
+      [
+        "daniel",
+        5,
+        "normal",
+        "c149bafb81f7b948e40d3e1b0001b1ec25efcbc6a3d059f6aa6a54eb9820a26f",
+        142
+      ]
+    ],
+    "chunk_samples": 4000
+  },
+  "licenses": {
+    "vosk_api": "Apache-2.0 official source COPYING",
+    "vosk_model": "Apache-2.0 official model list",
+    "hey_lemon": "CC BY4.0",
+    "daniel": "MIT"
+  },
+  "vosk_version": "0.3.45",
+  "archive_bytes": 41205931,
+  "expanded_model_bytes": 70898967,
+  "base_model_file_bytes": 147769510,
+  "vosk_model_load_s": 0.6186,
+  "rows": [
+    {
+      "source": "hey-lemon",
+      "ordinal": 1,
+      "kind": "whisper",
+      "audio_sha256": "721e33e65c75a7dfe4756a0f1fb78949c3c6bf19698e198bb8bec96ed461b7bf",
+      "reference_words": 48,
+      "audio_seconds": 28.2454,
+      "base_raw": {
+        "substitutions": 5,
+        "deletions": 0,
+        "insertions": 3,
+        "word_edits": 8,
+        "recognized_words": 51,
+        "decode_s": 2.1813
+      },
+      "vosk": {
+        "substitutions": 32,
+        "deletions": 2,
+        "insertions": 5,
+        "word_edits": 39,
+        "recognized_words": 51,
+        "decode_s": 23.8219,
+        "final_segments": 5
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 2,
+      "kind": "whisper",
+      "audio_sha256": "01a5257ed55ac92d6286814a17895f5762707f0dea4e41bb0baad8a41ecdd41e",
+      "reference_words": 55,
+      "audio_seconds": 28.416,
+      "base_raw": {
+        "substitutions": 6,
+        "deletions": 1,
+        "insertions": 4,
+        "word_edits": 11,
+        "recognized_words": 58,
+        "decode_s": 1.8753
+      },
+      "vosk": {
+        "substitutions": 22,
+        "deletions": 10,
+        "insertions": 2,
+        "word_edits": 34,
+        "recognized_words": 47,
+        "decode_s": 11.5711,
+        "final_segments": 5
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 3,
+      "kind": "whisper",
+      "audio_sha256": "eafd6ae579d0ed6e3547fdbc6813eaaf227a4a82b151f9329c08170687604114",
+      "reference_words": 37,
+      "audio_seconds": 29.8667,
+      "base_raw": {
+        "substitutions": 7,
+        "deletions": 1,
+        "insertions": 5,
+        "word_edits": 13,
+        "recognized_words": 41,
+        "decode_s": 2.6236
+      },
+      "vosk": {
+        "substitutions": 21,
+        "deletions": 0,
+        "insertions": 11,
+        "word_edits": 32,
+        "recognized_words": 48,
+        "decode_s": 4.3017,
+        "final_segments": 5
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 4,
+      "kind": "whisper",
+      "audio_sha256": "b2a9ce8340e810ecca527752a817f0b095c33ae75415088a6f17f9a806e4368a",
+      "reference_words": 58,
+      "audio_seconds": 31.232,
+      "base_raw": {
+        "substitutions": 4,
+        "deletions": 1,
+        "insertions": 1,
+        "word_edits": 6,
+        "recognized_words": 58,
+        "decode_s": 2.0673
+      },
+      "vosk": {
+        "substitutions": 22,
+        "deletions": 11,
+        "insertions": 1,
+        "word_edits": 34,
+        "recognized_words": 48,
+        "decode_s": 5.5933,
+        "final_segments": 6
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 5,
+      "kind": "whisper",
+      "audio_sha256": "21c5c08682a3282651809e732624bbe2a87669432df7f2dbd446f47f28dcb030",
+      "reference_words": 119,
+      "audio_seconds": 55.9787,
+      "base_raw": {
+        "substitutions": 24,
+        "deletions": 6,
+        "insertions": 3,
+        "word_edits": 33,
+        "recognized_words": 116,
+        "decode_s": 3.5621
+      },
+      "vosk": {
+        "substitutions": 65,
+        "deletions": 14,
+        "insertions": 5,
+        "word_edits": 84,
+        "recognized_words": 110,
+        "decode_s": 9.8723,
+        "final_segments": 12
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 6,
+      "kind": "whisper",
+      "audio_sha256": "32534cdc36810da9f577be70e7da16863011e0b230f35a979796665884906442",
+      "reference_words": 133,
+      "audio_seconds": 72.96,
+      "base_raw": {
+        "substitutions": 27,
+        "deletions": 9,
+        "insertions": 6,
+        "word_edits": 42,
+        "recognized_words": 130,
+        "decode_s": 4.1748
+      },
+      "vosk": {
+        "substitutions": 68,
+        "deletions": 4,
+        "insertions": 13,
+        "word_edits": 85,
+        "recognized_words": 142,
+        "decode_s": 12.4036,
+        "final_segments": 15
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 7,
+      "kind": "whisper",
+      "audio_sha256": "ecc9fbfaf96599064308773375a38c653ce4a86f5891cfbad37a481c00d0dc68",
+      "reference_words": 196,
+      "audio_seconds": 108.6294,
+      "base_raw": {
+        "substitutions": 36,
+        "deletions": 3,
+        "insertions": 23,
+        "word_edits": 62,
+        "recognized_words": 216,
+        "decode_s": 5.9647
+      },
+      "vosk": {
+        "substitutions": 102,
+        "deletions": 10,
+        "insertions": 25,
+        "word_edits": 137,
+        "recognized_words": 211,
+        "decode_s": 17.9689,
+        "final_segments": 17
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 8,
+      "kind": "whisper",
+      "audio_sha256": "bdfc406df069171ae9afe3677f35f50c5f151313be89291f2b22321fd4430bc0",
+      "reference_words": 285,
+      "audio_seconds": 141.4827,
+      "base_raw": {
+        "substitutions": 53,
+        "deletions": 13,
+        "insertions": 22,
+        "word_edits": 88,
+        "recognized_words": 294,
+        "decode_s": 7.6053
+      },
+      "vosk": {
+        "substitutions": 131,
+        "deletions": 23,
+        "insertions": 9,
+        "word_edits": 163,
+        "recognized_words": 271,
+        "decode_s": 23.7868,
+        "final_segments": 29
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 9,
+      "kind": "normal",
+      "audio_sha256": "0ade11b191dcbf5a30387d648ef84e7a3616b0cc33678f72ef8d9ede68afc2d8",
+      "reference_words": 141,
+      "audio_seconds": 61.3547,
+      "base_raw": {
+        "substitutions": 3,
+        "deletions": 1,
+        "insertions": 1,
+        "word_edits": 5,
+        "recognized_words": 141,
+        "decode_s": 3.7822
+      },
+      "vosk": {
+        "substitutions": 8,
+        "deletions": 2,
+        "insertions": 4,
+        "word_edits": 14,
+        "recognized_words": 143,
+        "decode_s": 7.7858,
+        "final_segments": 5
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 10,
+      "kind": "nonspeech",
+      "audio_sha256": "ea99cc048b64610dad907e013e591abaf12f9d388ff78599b79dff77a39fe437",
+      "reference_words": 0,
+      "audio_seconds": 10.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "word_edits": 0,
+        "recognized_words": 0,
+        "decode_s": 0.848
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "word_edits": 0,
+        "recognized_words": 0,
+        "decode_s": 1.1829,
+        "final_segments": 0
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 11,
+      "kind": "nonspeech",
+      "audio_sha256": "af760cc7de86a2c5f048744bee8bb41e1de450a5846be7d55dd6c02baaffd089",
+      "reference_words": 0,
+      "audio_seconds": 10.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 1.0108
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "word_edits": 0,
+        "recognized_words": 0,
+        "decode_s": 0.9037,
+        "final_segments": 0
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 12,
+      "kind": "nonspeech",
+      "audio_sha256": "12e7e3742aeb34eed18706fda3610e930c2f074ca1611e195ad64f4514472134",
+      "reference_words": 0,
+      "audio_seconds": 10.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 45,
+        "word_edits": 45,
+        "recognized_words": 45,
+        "decode_s": 1.1891
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "word_edits": 0,
+        "recognized_words": 0,
+        "decode_s": 0.9417,
+        "final_segments": 0
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 13,
+      "kind": "nonspeech",
+      "audio_sha256": "3fb1e9b0ea2d3e80222acd7c473ce54d845a375477f8390977d2676acf3071ba",
+      "reference_words": 0,
+      "audio_seconds": 6.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 0.8422
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 0.716,
+        "final_segments": 1
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 14,
+      "kind": "nonspeech",
+      "audio_sha256": "8e9e6f093142ff1eaafeb0ac29cf3660c5519e814d405f4f41bd23d7b698ce3c",
+      "reference_words": 0,
+      "audio_seconds": 10.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 0.7317
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 0.8811,
+        "final_segments": 1
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 15,
+      "kind": "nonspeech",
+      "audio_sha256": "ef41fc890843ee4df8478e1dd0f4f4d8fd57443b216983c20e7ba29d0b986e2b",
+      "reference_words": 0,
+      "audio_seconds": 10.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "word_edits": 0,
+        "recognized_words": 0,
+        "decode_s": 0.7674
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 0.8982,
+        "final_segments": 1
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 16,
+      "kind": "nonspeech",
+      "audio_sha256": "05d1987112801b7ade9194e0854c18b6e13100f6caea648308b728c139e5e051",
+      "reference_words": 0,
+      "audio_seconds": 10.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 52,
+        "word_edits": 52,
+        "recognized_words": 52,
+        "decode_s": 1.774
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 0.9175,
+        "final_segments": 1
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 17,
+      "kind": "nonspeech",
+      "audio_sha256": "ee7bea4232762775f8fce9b3e27e4d3948c8ac6a45a87ca769f703d6eed0b448",
+      "reference_words": 0,
+      "audio_seconds": 10.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 1.0755
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "word_edits": 0,
+        "recognized_words": 0,
+        "decode_s": 0.8016,
+        "final_segments": 0
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 18,
+      "kind": "nonspeech",
+      "audio_sha256": "40abc924dc63f75aafb2400bb99fd66741e22eb9ff2450973a18db53a06286ac",
+      "reference_words": 0,
+      "audio_seconds": 30.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 0.7157
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "word_edits": 0,
+        "recognized_words": 0,
+        "decode_s": 1.5524,
+        "final_segments": 0
+      }
+    },
+    {
+      "source": "hey-lemon",
+      "ordinal": 19,
+      "kind": "nonspeech",
+      "audio_sha256": "d303811b8c84619667cd0501342f84ec6cbe69f7aa3856dcf52fabda374c92b8",
+      "reference_words": 0,
+      "audio_seconds": 3.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 1,
+        "recognized_words": 1,
+        "decode_s": 0.6995
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "word_edits": 0,
+        "recognized_words": 0,
+        "decode_s": 0.5271,
+        "final_segments": 0
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 1,
+      "kind": "whisper",
+      "audio_sha256": "a72fe7124494213000cbadc565256c4aa60ec23344691b9200174b1e1fdc01cd",
+      "reference_words": 138,
+      "audio_seconds": 53.663,
+      "base_raw": {
+        "substitutions": 8,
+        "deletions": 0,
+        "insertions": 3,
+        "word_edits": 11,
+        "recognized_words": 141,
+        "decode_s": 3.0532
+      },
+      "vosk": {
+        "substitutions": 35,
+        "deletions": 1,
+        "insertions": 8,
+        "word_edits": 44,
+        "recognized_words": 145,
+        "decode_s": 8.7286,
+        "final_segments": 4
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 2,
+      "kind": "whisper",
+      "audio_sha256": "4a2b9a782515e562de4f7b59be83a62ad216b89d86ba7e4b9573cd36728bdb47",
+      "reference_words": 138,
+      "audio_seconds": 51.813,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 0,
+        "word_edits": 0,
+        "recognized_words": 138,
+        "decode_s": 2.3518
+      },
+      "vosk": {
+        "substitutions": 13,
+        "deletions": 0,
+        "insertions": 2,
+        "word_edits": 15,
+        "recognized_words": 140,
+        "decode_s": 9.8608,
+        "final_segments": 3
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 3,
+      "kind": "whisper",
+      "audio_sha256": "d8c6041ca728c6e6a48b407d69af10f652b39b81bd7e35324a8550faf2ae1b81",
+      "reference_words": 142,
+      "audio_seconds": 53.733,
+      "base_raw": {
+        "substitutions": 7,
+        "deletions": 0,
+        "insertions": 54,
+        "word_edits": 61,
+        "recognized_words": 196,
+        "decode_s": 4.3416
+      },
+      "vosk": {
+        "substitutions": 22,
+        "deletions": 1,
+        "insertions": 4,
+        "word_edits": 27,
+        "recognized_words": 145,
+        "decode_s": 8.4737,
+        "final_segments": 5
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 4,
+      "kind": "normal",
+      "audio_sha256": "e1136ca55f9c8aac2b701c944e162dc67ba78efb723048c3119c700ff2b66c27",
+      "reference_words": 142,
+      "audio_seconds": 54.254,
+      "base_raw": {
+        "substitutions": 2,
+        "deletions": 0,
+        "insertions": 1,
+        "word_edits": 3,
+        "recognized_words": 143,
+        "decode_s": 2.5723
+      },
+      "vosk": {
+        "substitutions": 10,
+        "deletions": 1,
+        "insertions": 1,
+        "word_edits": 12,
+        "recognized_words": 142,
+        "decode_s": 6.7917,
+        "final_segments": 4
+      }
+    },
+    {
+      "source": "daniel",
+      "ordinal": 5,
+      "kind": "normal",
+      "audio_sha256": "c149bafb81f7b948e40d3e1b0001b1ec25efcbc6a3d059f6aa6a54eb9820a26f",
+      "reference_words": 142,
+      "audio_seconds": 67.424,
+      "base_raw": {
+        "substitutions": 4,
+        "deletions": 2,
+        "insertions": 1,
+        "word_edits": 7,
+        "recognized_words": 141,
+        "decode_s": 3.1665
+      },
+      "vosk": {
+        "substitutions": 9,
+        "deletions": 1,
+        "insertions": 1,
+        "word_edits": 11,
+        "recognized_words": 142,
+        "decode_s": 7.5296,
+        "final_segments": 7
+      }
+    }
+  ],
+  "summary": {
+    "daniel/normal": {
+      "clips": 2,
+      "reference_words": 284,
+      "audio_seconds": 121.678,
+      "base_raw": {
+        "substitutions": 6,
+        "deletions": 2,
+        "insertions": 2,
+        "word_edits": 10,
+        "recognized_words": 284,
+        "nonempty_clips": 2,
+        "empty_clips": 0,
+        "decode_s": 5.7388,
+        "rtf": 0.047164,
+        "wer": 0.035211
+      },
+      "vosk": {
+        "substitutions": 19,
+        "deletions": 2,
+        "insertions": 2,
+        "word_edits": 23,
+        "recognized_words": 284,
+        "nonempty_clips": 2,
+        "empty_clips": 0,
+        "decode_s": 14.3213,
+        "rtf": 0.117698,
+        "wer": 0.080986
+      },
+      "vosk_to_base_word_error_ratio": 2.3
+    },
+    "daniel/whisper": {
+      "clips": 3,
+      "reference_words": 418,
+      "audio_seconds": 159.209,
+      "base_raw": {
+        "substitutions": 15,
+        "deletions": 0,
+        "insertions": 57,
+        "word_edits": 72,
+        "recognized_words": 475,
+        "nonempty_clips": 3,
+        "empty_clips": 0,
+        "decode_s": 9.7466,
+        "rtf": 0.061219,
+        "wer": 0.172249
+      },
+      "vosk": {
+        "substitutions": 70,
+        "deletions": 2,
+        "insertions": 14,
+        "word_edits": 86,
+        "recognized_words": 430,
+        "nonempty_clips": 3,
+        "empty_clips": 0,
+        "decode_s": 27.0631,
+        "rtf": 0.169985,
+        "wer": 0.205742
+      },
+      "vosk_to_base_word_error_ratio": 1.194444
+    },
+    "hey-lemon/nonspeech": {
+      "clips": 10,
+      "reference_words": 0,
+      "audio_seconds": 109.0,
+      "base_raw": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 103,
+        "word_edits": 103,
+        "recognized_words": 103,
+        "nonempty_clips": 8,
+        "empty_clips": 2,
+        "decode_s": 9.6539,
+        "rtf": 0.088568,
+        "wer": null
+      },
+      "vosk": {
+        "substitutions": 0,
+        "deletions": 0,
+        "insertions": 4,
+        "word_edits": 4,
+        "recognized_words": 4,
+        "nonempty_clips": 4,
+        "empty_clips": 6,
+        "decode_s": 9.3222,
+        "rtf": 0.085525,
+        "wer": null
+      },
+      "vosk_to_base_word_error_ratio": null
+    },
+    "hey-lemon/normal": {
+      "clips": 1,
+      "reference_words": 141,
+      "audio_seconds": 61.3547,
+      "base_raw": {
+        "substitutions": 3,
+        "deletions": 1,
+        "insertions": 1,
+        "word_edits": 5,
+        "recognized_words": 141,
+        "nonempty_clips": 1,
+        "empty_clips": 0,
+        "decode_s": 3.7822,
+        "rtf": 0.061645,
+        "wer": 0.035461
+      },
+      "vosk": {
+        "substitutions": 8,
+        "deletions": 2,
+        "insertions": 4,
+        "word_edits": 14,
+        "recognized_words": 143,
+        "nonempty_clips": 1,
+        "empty_clips": 0,
+        "decode_s": 7.7858,
+        "rtf": 0.126898,
+        "wer": 0.099291
+      },
+      "vosk_to_base_word_error_ratio": 2.8
+    },
+    "hey-lemon/whisper": {
+      "clips": 8,
+      "reference_words": 931,
+      "audio_seconds": 496.8109,
+      "base_raw": {
+        "substitutions": 162,
+        "deletions": 34,
+        "insertions": 67,
+        "word_edits": 263,
+        "recognized_words": 964,
+        "nonempty_clips": 8,
+        "empty_clips": 0,
+        "decode_s": 30.0544,
+        "rtf": 0.060495,
+        "wer": 0.282492
+      },
+      "vosk": {
+        "substitutions": 463,
+        "deletions": 74,
+        "insertions": 71,
+        "word_edits": 608,
+        "recognized_words": 928,
+        "nonempty_clips": 8,
+        "empty_clips": 0,
+        "decode_s": 109.3196,
+        "rtf": 0.220043,
+        "wer": 0.653061
+      },
+      "vosk_to_base_word_error_ratio": 2.311787
+    }
+  },
+  "automatic_acceptance": false
+}

@@ -53,6 +53,7 @@ jobs:
           /tmp/wk-token-venv/bin/python ../compact-token-v2/test_token.py
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/vad-review/test_evaluate.py
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/vad-review/test_thresholds.py
+      - run: /tmp/wk-token-venv/bin/python ../whisper-domain/vosk-baseline/test_evaluate.py
       - run: python3 ../anonymous-speaker-study/test_report.py
       - run: python3 ../anonymous-speaker-study/test_routing_contract.py
       - run: python3 ../anonymous-speaker-study/test_review_ranking.py
