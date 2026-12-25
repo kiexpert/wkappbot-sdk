@@ -1,0 +1,166 @@
+name: eye-version-gap-relay
+on:
+  push:
+    branches: ['claude/eye-version-gap-1223d']
+    paths: ['.github/workflows/eye-version-gap-relay.yml']
+permissions:
+  contents: read
+env:
+  CORE_SHA: f73dfe010002428a2e870cad1177c1a029c3898d
+jobs:
+  mac:
+    name: mac self-test
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+        run: |
+          if CORE_REF="$CORE_SHA" bash .github/scripts/clone-core.sh > "$RUNNER_TEMP/clone.log" 2>&1; then grep '^core: ' "$RUNNER_TEMP/clone.log"
+          else echo "FAIL clone core"; exit 1; fi
+      - name: Build and self-test
+        run: |
+          set +e
+          cd core/csharp/src/WKAppBot.CLI.Linux
+          dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r osx-arm64 --self-contained true \
+            -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o publish > "$RUNNER_TEMP/build.log" 2>&1
+          rc=$?
+          echo "-- build osx-arm64 rc=$rc"
+          if [ $rc != 0 ]; then grep -oE 'error (CS|MSB|NETSDK|IL|NU)[0-9]+' "$RUNNER_TEMP/build.log" | sort -u | sed 's/^/-- compiler /'; exit 1; fi
+          bash selftest-eye-version-gap.sh "$PWD/publish/wkappbot" > "$RUNNER_TEMP/self.log" 2>&1
+          rc=$?
+          echo "== selftest-eye-version-gap rc=$rc pass=$(grep -c '^PASS ' "$RUNNER_TEMP/self.log") fail=$(grep -c '^FAIL ' "$RUNNER_TEMP/self.log")"
+          grep -E '^FAIL ' "$RUNNER_TEMP/self.log" | tr -cd 'A-Za-z0-9 _=.:,()#\n-' | cut -c1-90
+          grep -E '^[0-9]+ failed$' "$RUNNER_TEMP/self.log"
+          exit $rc
+  win:
+    name: win ${{ matrix.suite }}
+    runs-on: windows-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [build, admin-handover, core-watch, corner, exec-early, hotswap, leftovers, no-kill, pipe-slow, scan, swap, oxe, reply-left, corner-logic, scan-logic]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+          if CORE_REF="$CORE_SHA" bash .github/scripts/clone-core.sh > "$RUNNER_TEMP/clone.log" 2>&1; then grep '^core: ' "$RUNNER_TEMP/clone.log"
+          else echo "FAIL clone core"; exit 1; fi
+      - name: Run
+        shell: bash
+        env:
+          SUITE: ${{ matrix.suite }}
+          PYTHONUTF8: '1'
+        run: |
+          cat > "$RUNNER_TEMP/drive.py" <<'PY'
+          # The log is public: this prints suite names, counts, exit codes, failing row names and compiler error codes only.
+          import os, re, shutil, subprocess, sys, time
+          temp = os.environ['RUNNER_TEMP']; core = os.path.abspath('core'); suite = os.environ['SUITE']
+          src = os.path.join(core, 'csharp', 'src'); t = os.path.join(core, 'csharp', 'tests')
+          bash = os.path.join(os.environ['ProgramFiles'], 'Git', 'bin', 'bash.exe')
+          env = {k: v for k, v in os.environ.items() if not re.match(r'(?i)(WKAPPBOT_|WKSH_|GIT_)', k)}
+
+          def fwd(p): return '/' + p[0].lower() + p[2:].replace('\\', '/')
+
+          def clean(s):
+              s = re.sub(r'(?:[A-Za-z]:[\\/]|/(?:[a-z]/|home/|Users/|tmp/|var/|opt/|private/))[^ \'"]*', '<path>', s)
+              return re.sub(r'[^A-Za-z0-9 _=.:/,<>()+#%;\'-]', '', s).strip()[:90]
+
+          def codes(name, text):
+              for c in sorted(set(re.findall(r'\berror ((?:CS|MSB|NETSDK|IL|LNK|NU)\d+)', text)))[:6]: print('-- %s compiler %s' % (name, c))
+
+          def run(name, argv, limit=2400, extra=None, show=True, only=None):
+              log = os.path.join(temp, re.sub(r'\W', '_', name) + '.log'); start = time.time()
+              with open(log, 'wb') as f:
+                  p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, env=dict(env, **(extra or {})), cwd=core)
+                  try: rc = p.wait(limit)
+                  except subprocess.TimeoutExpired:
+                      subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); rc = 'timeout'
+              text = open(log, encoding='utf-8', errors='replace').read().replace('\r', '')
+              lines = text.split('\n')
+              if show:
+                  res = [l for l in lines if l.startswith('RESULT')]
+                  last = re.sub(r'[^A-Za-z0-9 /-]', '', res[-1]) if res else 'no RESULT line'
+                  count = lambda w: sum(1 for l in lines if l.startswith(w))
+                  print('== suite %s rc=%s | %s | ok=%d fail=%d warn=%d | %ds' % (name, rc, last, count('ok'), count('FAIL'), count('WARN'), time.time() - start))
+                  if only:
+                      for l in lines:
+                          m = re.match(r'(ok|FAIL|WARN)\s+(%s)\b' % re.escape(only), l)
+                          if m: print('-- row %s %s' % (m[1], m[2]))
+                  else:
+                      for l in [l for l in lines if l.startswith('FAIL')][:60]:
+                          n = l[4:].strip()
+                          if name == 'exec-early':
+                              n = ' - '.join(re.split(r' \(|: ', x)[0] for x in re.split(r' {2,}', n)[:2])
+                          else:
+                              n = re.split(r' {2,}| \[| :: |: route=', n)[0] + (' ' + re.search(r'route=\w* rc=-?\w*', n)[0] if 'route=' in n else '')
+                          print('-- %s FAIL %s' % (name, clean(n)))
+                  if rc != 0:
+                      codes(name, text)
+                      for hint in ('an Eye is already', 'an Eye or a core is running', 'build failed', 'launcher build failed', 'did not end by itself', 'administrator', 'desktop'):
+                          if hint in text: print('-- %s hint: %s' % (name, hint))
+              else:
+                  print('-- %s rc=%s' % (name, rc))
+                  if rc != 0: codes(name, text)
+              sys.stdout.flush()
+              return rc
+
+          core_proj = os.path.join(src, 'WKAppBot.CLI', 'WKAppBot.CLI.csproj')
+          launcher_proj = os.path.join(src, 'WKAppBot.Launcher', 'WKAppBot.Launcher.csproj')
+          quiet = ['-p:UseSharedCompilation=false', '-nodeReuse:false', '-v', 'q', '-nologo']
+
+          def ps1(name, *args):
+              script = os.path.join(t, name, 'run.ps1')
+              return ['pwsh', '-NoProfile', '-File', script, *args]
+
+          rc = 1
+          if suite == 'build':
+              rc = run('build core', ['dotnet', 'build', core_proj, '-c', 'Release', '-v', 'q', '-nologo'], show=False)
+              rc |= run('build launcher', ['dotnet', 'publish', launcher_proj, '-c', 'Release', '-p:SkipDeployLauncher=true', '-o', os.path.join(temp, 'launcher'), '-v', 'q', '-nologo'], show=False)
+              rc |= run('build portable win-x64', ['dotnet', 'publish', os.path.join(src, 'WKAppBot.CLI.Linux', 'WKAppBot.CLI.Linux.csproj'), '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
+                  '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:PublishReadyToRun=true', '-o', os.path.join(temp, 'portable'), '-v', 'q', '-nologo'], show=False)
+          elif suite == 'core-watch':
+              stage = os.path.join(temp, 'stage')
+              if run('stage core', ['dotnet', 'publish', core_proj, '-c', 'Release', '-r', 'win-x64', '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true', *quiet, '-o', stage], show=False) == 0:
+                  rc = run(suite, ps1('eye-core-watch', '-Stage', stage))
+          elif suite == 'scan':
+              # the suite's header: publish both cores first and pass -Stage and -BaseStage
+              base = os.path.join(temp, 'base')
+              subprocess.run(['git', '-C', core, 'worktree', 'add', '-q', '--detach', base, 'origin/main'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+              stages = {}
+              ok = True
+              for side, root in (('head', core), ('base', base)):
+                  stages[side] = os.path.join(temp, 'stage-' + side)
+                  ok &= run('stage ' + side, ['dotnet', 'publish', os.path.join(root, 'csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj'), '-c', 'Release', '-p:SkipLauncherPublish=true', '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', *quiet, '-o', stages[side]], show=False) == 0
+              if ok: rc = run(suite, ps1('eye-scan', '-Stage', stages['head'], '-BaseStage', stages['base']))
+          elif suite == 'no-kill':
+              rc = run(suite, ps1('eye-no-kill', '-DisposableRunner'))
+          elif suite == 'oxe':
+              # eye-oxe-test.mjs needs a running Eye: wksh-win starts one and runs it as its row "eye-oxe-test.mjs"
+              rc = run('oxe (row of wksh-win)', ps1('wksh-win'), only='eye-oxe-test.mjs')
+          elif suite == 'reply-left':
+              rc = run(suite, ['dotnet', 'run', '--project', os.path.join(t, 'eye-reply-left', 'linux')])
+          elif suite in ('corner-logic', 'scan-logic'):
+              rc = run(suite, [bash, fwd(os.path.join(t, 'eye-' + suite.split('-')[0], 'run.sh'))])
+          else:
+              rc = run(suite, ps1('eye-' + suite))
+          sys.exit(0 if rc == 0 else 1)
+          PY
+          python "$RUNNER_TEMP/drive.py"
