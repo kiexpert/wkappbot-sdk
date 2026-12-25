@@ -1,0 +1,187 @@
+{
+  "classification": {
+    "192": {
+      "dev": {
+        "conditions": 3,
+        "pure": 3,
+        "correct_pure": 3,
+        "wrong_pure": 0,
+        "abstain_pure": 0,
+        "abstain_all": 0
+      },
+      "heldout": {
+        "conditions": 6,
+        "pure": 4,
+        "correct_pure": 3,
+        "wrong_pure": 0,
+        "abstain_pure": 1,
+        "abstain_all": 2
+      },
+      "stress": {
+        "conditions": 8,
+        "pure": 4,
+        "correct_pure": 3,
+        "wrong_pure": 0,
+        "abstain_pure": 1,
+        "abstain_all": 5
+      },
+      "actual_lid_count": 13,
+      "median_lid_ms": 875.704,
+      "min_lid_ms": 630.031,
+      "max_lid_ms": 1278.58
+    },
+    "1500": {
+      "dev": {
+        "conditions": 3,
+        "pure": 3,
+        "correct_pure": 3,
+        "wrong_pure": 0,
+        "abstain_pure": 0,
+        "abstain_all": 0
+      },
+      "heldout": {
+        "conditions": 6,
+        "pure": 4,
+        "correct_pure": 2,
+        "wrong_pure": 0,
+        "abstain_pure": 2,
+        "abstain_all": 3
+      },
+      "stress": {
+        "conditions": 8,
+        "pure": 4,
+        "correct_pure": 3,
+        "wrong_pure": 0,
+        "abstain_pure": 1,
+        "abstain_all": 5
+      },
+      "actual_lid_count": 13,
+      "median_lid_ms": 6492.86,
+      "min_lid_ms": 5288.0,
+      "max_lid_ms": 9480.95
+    }
+  },
+  "decode": {
+    "ko": {
+      "ko": {
+        "ref": 83,
+        "errors": 0,
+        "ratio": 0.0,
+        "host_ms": 7797.612907999999,
+        "endpoints": 2,
+        "empty_spans": 0
+      },
+      "en": {
+        "ref": 83,
+        "errors": 168,
+        "ratio": 2.0240963855421685,
+        "host_ms": 6250.627338,
+        "endpoints": 2,
+        "empty_spans": 0
+      },
+      "auto": {
+        "ref": 83,
+        "errors": 0,
+        "ratio": 0.0,
+        "host_ms": 18640.512234,
+        "endpoints": 2,
+        "empty_spans": 0
+      },
+      "modeled_policy": {
+        "ref": 83,
+        "errors": 0,
+        "ratio": 0.0,
+        "classifier_ms": 2030.4951999999998,
+        "selected_decoder_ms": 7797.612907999999,
+        "sum_compute_ms": 9828.108107999999,
+        "selected_modes": [
+          "ko",
+          "ko"
+        ]
+      },
+      "retrospective_oracle_errors": 0
+    },
+    "en": {
+      "ko": {
+        "ref": 49,
+        "errors": 48,
+        "ratio": 0.9795918367346939,
+        "host_ms": 26565.255465000002,
+        "endpoints": 2,
+        "empty_spans": 0
+      },
+      "en": {
+        "ref": 49,
+        "errors": 7,
+        "ratio": 0.14285714285714285,
+        "host_ms": 5067.524898,
+        "endpoints": 2,
+        "empty_spans": 0
+      },
+      "auto": {
+        "ref": 49,
+        "errors": 7,
+        "ratio": 0.14285714285714285,
+        "host_ms": 17555.658090999998,
+        "endpoints": 2,
+        "empty_spans": 0
+      },
+      "modeled_policy": {
+        "ref": 49,
+        "errors": 33,
+        "ratio": 0.673469387755102,
+        "classifier_ms": 1784.7332000000001,
+        "selected_decoder_ms": 14094.035615,
+        "sum_compute_ms": 15878.768815000001,
+        "selected_modes": [
+          "ko",
+          "en"
+        ]
+      },
+      "retrospective_oracle_errors": 7
+    },
+    "mixed": {
+      "ko": {
+        "ref": 176,
+        "errors": 50,
+        "ratio": 0.2840909090909091,
+        "host_ms": 47949.64467,
+        "endpoints": 2,
+        "empty_spans": 0
+      },
+      "en": {
+        "ref": 176,
+        "errors": 77,
+        "ratio": 0.4375,
+        "host_ms": 6070.916284,
+        "endpoints": 2,
+        "empty_spans": 0
+      },
+      "auto": {
+        "ref": 176,
+        "errors": 51,
+        "ratio": 0.2897727272727273,
+        "host_ms": 18415.907872,
+        "endpoints": 2,
+        "empty_spans": 0
+      },
+      "modeled_policy": {
+        "ref": 176,
+        "errors": 51,
+        "ratio": 0.2897727272727273,
+        "classifier_ms": 2221.5045,
+        "selected_decoder_ms": 6086.589945,
+        "sum_compute_ms": 8308.094444999999,
+        "selected_modes": [
+          "ko",
+          "en"
+        ]
+      },
+      "retrospective_oracle_errors": 50
+    }
+  },
+  "decode_attempts": 18,
+  "decode_completed": 18,
+  "decode_endpoints": 18,
+  "decode_empty_spans": 0
+}

@@ -231,3 +231,5 @@
 1.2.5
 # 1.2.6: kih main a36f556a98feba8df21207497b8ff9d9df3730cb (approval line from scripts/npm-approve-line.sh)
 1.2.6
+# 1.2.7: kih main 86d551784ad4732122f003786af6f0c33c537fe5 (core 7.14.181; full suite 801/801; packed-tgz check green on win-x64 and osx-arm64, run 51738260512 on a head that differs in one test file)
+1.2.7
