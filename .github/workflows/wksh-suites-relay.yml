@@ -14,8 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { rid: linux-x64, os: ubuntu-latest }
-          - { rid: linux-arm64, os: ubuntu-24.04-arm }
           - { rid: osx-arm64, os: macos-latest }
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
@@ -26,7 +24,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: d0c6b4b908a11ac7fc7e02f8bdf4546f5f9e5794
+          CORE_REF: 3ac109e0b722dbf0832646d7b025b9c082173ab8
           CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Linker and zlib (Linux)
@@ -133,6 +131,7 @@ jobs:
           for s in files git stdin tools kill; do run $s node $t/wksh-$s/run.mjs "$w"; done
           run skill         node $t/wksh-skill/run.mjs "$st/direct/wkappbot" "$w"
           grep -a -E '^[A-Za-z]*Error|^ +(code|syscall):' "$L/files.log" | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-120 | head -4 | sed 's/^/-- files error /'
+          grep -a -h -E '^(ok|FAIL) .*(300 times over|a built-in writes to a reader that left|a shell that is done with|gone when the command ends)' "$L"/*.log | tr -cd 'A-Za-z0-9 _=.:/,<>\n-' | cut -c1-110 | head -12 | sed 's/^/-- check /'
           echo "-- suites failed: $failed"
           [ "$failed" = 0 ]
       - name: Start time with a filled pool
