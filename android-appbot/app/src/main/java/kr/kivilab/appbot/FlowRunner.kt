@@ -88,7 +88,7 @@ internal class FlowRunner(private val book: FlowBook) {
         if (dry) return ok().put("dryRun", true).put("steps", JSONArray(todo.map { it.words.joinToString(" ") }))
             .put("needs", JSONArray(missing))
         require(missing.isEmpty()) { "give a value for: ${missing.joinToString(", ")} (as name=value)" }
-        val filled = todo.map { FlowFormat.fill(it, values) } // every value is judged before anything runs
+        val filled = todo.map { FlowFormat.phoneWords(FlowFormat.fill(it, values)) } // every value is judged before anything runs
         todo.forEachIndexed { index, step ->
             val number = from + index
             require(!step.confirm || confirm == "all" || confirm == number.toString()) {

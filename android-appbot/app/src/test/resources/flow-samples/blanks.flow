@@ -1,0 +1,4 @@
+@blank password secret
+@blank customer
+a11y type "*App*#*Password*" "${password}" --no-enter
+a11y type "*App*#*Edit*" "${customer} $${literal} ${undeclared}" --no-enter

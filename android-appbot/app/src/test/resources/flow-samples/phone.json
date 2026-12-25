@@ -1,0 +1,29 @@
+{
+ "blanks": [],
+ "steps": [
+  {
+   "words": [
+    "a11y",
+    "click",
+    "phone:com.example.app#저장",
+    "--launch"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  },
+  {
+   "words": [
+    "a11y",
+    "type",
+    "phone:com.example.app#title",
+    "제목"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  }
+ ]
+}

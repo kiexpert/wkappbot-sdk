@@ -90,16 +90,18 @@ internal object FlowFormat {
                 }
                 continue
             }
-            steps.add(Step(phoneWords(split(line)), timeout, confirm))
+            steps.add(Step(split(line), timeout, confirm))
             timeout = null
             confirm = false
         }
         require(timeout == null && !confirm) { "a directive at the end belongs to no step" }
-        return Flow(blanks, steps)
+        // a blank used without a declaration is an ordinary one
+        val undeclared = steps.flatMap(::blanksOf).distinct().filter { name -> blanks.none { it.name == name } }
+        return Flow(blanks + undeclared.map { Blank(it, false) }, steps)
     }
 
     /** A web flow recorded on a PC says `cdp`; the phone's word for the same is `browser`. */
-    private fun phoneWords(words: List<String>) =
+    fun phoneWords(words: List<String>) =
         if (words.size < 2 || words[0] != "cdp" || words[1] !in setOf("open", "navigate", "click", "type")) words
         else listOf("browser", if (words[1] == "navigate") "open" else words[1]) + words.drop(2)
 

@@ -1,0 +1,47 @@
+{
+ "blanks": [],
+ "steps": [
+  {
+   "words": [
+    "a11y",
+    "type",
+    "*App*#*Edit*",
+    "say \"hi\"",
+    "--no-enter"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  },
+  {
+   "words": [
+    "exec",
+    "tool.exe",
+    "a b",
+    "single \\n kept",
+    "line1\nline2\ttab",
+    "C:\\temp\\x",
+    "back\\slash",
+    ""
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  },
+  {
+   "words": [
+    "a11y",
+    "type",
+    "*메모장*#*편집*",
+    "안녕하세요 견적서",
+    "--no-enter"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": null,
+   "gone": null
+  }
+ ]
+}

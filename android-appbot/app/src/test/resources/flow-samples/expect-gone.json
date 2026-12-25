@@ -1,0 +1,16 @@
+{
+ "blanks": [],
+ "steps": [
+  {
+   "words": [
+    "a11y",
+    "click",
+    "*App*#*Save*"
+   ],
+   "timeout": null,
+   "confirm": false,
+   "expect": "*Saved*",
+   "gone": "*App*#*Busy*"
+  }
+ ]
+}

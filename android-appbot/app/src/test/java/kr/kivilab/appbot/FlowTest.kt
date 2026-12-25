@@ -1,5 +1,6 @@
 package kr.kivilab.appbot
 
+import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import java.io.File
@@ -130,14 +131,41 @@ class FlowTest {
     }
 
     @Test fun aDesktopFlowRunsAndAFlagAfterASecretIsNotTakenForIt() {
-        val flow = FlowFormat.parse("cdp navigate https://example.com\ncdp type #q hi\n")
-        assertEquals(listOf("browser", "open", "https://example.com"), flow.steps[0].words)
-        assertEquals("browser", flow.steps[1].words[0])
+        File(dir, "web.flow").writeText("cdp navigate https://example.com\ncdp type #q hi\n")
+        File(dir, "web.owner").writeText("me")
+        val web = Screen()
+        assertTrue(flow("run", "web", screen = web).getBoolean("ok"))
+        assertEquals(listOf("browser", "open", "https://example.com"), web.ran[0])
+        assertEquals("browser", web.ran[1][0])
         assertEquals("a11y_type", PhoneSteps.call(listOf("a11y", "type", "phone:p#f", "x", "--no-enter"))!!.first)
         val secret = FlowBook.Done(listOf("a11y", "type", "phone:p#f", "hunter2", "--launch"), secret = true)
         val text = FlowFormat.write(book.flowOf(listOf(secret)))
         assertFalse(text, "hunter2" in text)
         assertTrue(text, "--launch" in text)
         assertThrows(IllegalArgumentException::class.java) { FlowFormat.parse("app launch a\n@confirm\n") }
+    }
+
+    /** The same files the desktop reader's test reads; `expect-gone` is desktop-only and the phone says so. */
+    @Test fun theSharedSampleFilesReadAsTheDesktopReadsThem() {
+        val folder = File(javaClass.getResource("/flow-samples/basic.flow")!!.toURI()).parentFile
+        val samples = folder.listFiles { f -> f.name.endsWith(".flow") }!!
+        assertEquals(11, samples.size)
+        for (sample in samples) {
+            val name = sample.name.removeSuffix(".flow")
+            val expected = JSONObject(File(folder, "$name.json").readText())
+            if (expected.optBoolean("error") || name == "expect-gone") {
+                assertThrows(name, IllegalArgumentException::class.java) { FlowFormat.parse(sample.readText()) }
+                continue
+            }
+            val read = FlowFormat.parse(sample.readText())
+            val blanks = expected.getJSONArray("blanks")
+            assertEquals(name, List(blanks.length()) { blanks.getJSONObject(it).let { b -> FlowFormat.Blank(b.getString("name"), b.getBoolean("secret")) } }, read.blanks)
+            val steps = expected.getJSONArray("steps")
+            assertEquals(name, List(steps.length()) { i ->
+                val step = steps.getJSONObject(i)
+                val words = step.getJSONArray("words")
+                FlowFormat.Step(List(words.length()) { words.getString(it) }, if (step.isNull("timeout")) null else step.getInt("timeout"), step.getBoolean("confirm"))
+            }, read.steps)
+        }
     }
 }
