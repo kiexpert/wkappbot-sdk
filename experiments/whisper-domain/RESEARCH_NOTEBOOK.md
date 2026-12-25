@@ -33,6 +33,7 @@
 | R3 distinct-corpus fixed activity gate | [FLEURS/PD clatter independent-corpus test](../anonymous-speaker-study/source-vad-independent/README.md) | Actual two-source link10/12 retained; false1/12→0/12, no person-level independence or source-count proof. |
 | R3 real anonymous activity provider | [Primary-source provider survey](diarization-provider-review/README.md) | NVIDIA native 8-slot candidate, smaller segmentation comparator; no handset/Korean whisper execution or source separation claim. |
 | R3 source-token association contract | [Bounded time-aligned activity association](diarization-provider-review/association/README.md) | 17 deterministic synthetic interface tests; current ASR lacks token timestamp provenance, no attribution or product activation. |
+| R3 accepted-sample provenance | [Actual-count interval contract](diarization-provider-review/accepted-sample-interval/README.md) | 10 deterministic tests, actual read-count/lead/tail/gap semantics; not hardware timestamps or per-token/source attribution. |
 | R4 confidence | [Word score calibration](word-confidence/README.md), [Cross-engine consensus](cross-engine-consensus/README.md) | High score or two-engine agreement does not guarantee correctness. |
 | R4 adaptive review | [Correction alternatives](review-correction-alternatives/README.md) | Explicitly reviewed revisions only, 24 synthetic assertions; no automatic learned pronunciation or new storage. |
 
