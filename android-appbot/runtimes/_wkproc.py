@@ -8,6 +8,7 @@ import os
 import subprocess as _sp
 import sys
 
+_TOO_LONG = "the program's output is longer than 64 KiB, the most the phone passes back"
 _LIVE = ("live pipes are not available on the phone: use communicate() or subprocess.run, "
          "which give the whole output when the program has ended")
 
@@ -45,6 +46,16 @@ class Popen:
             argv = [os.fsdecode(a) for a in args]
         if shell:
             argv = ["/system/bin/sh", "-c"] + argv
+        if cwd is not None:
+            try:
+                os.stat(cwd)
+            except FileNotFoundError:
+                raise
+            except OSError:
+                pass  # what may be looked at is the gate's and the shell's business
+        # the program whose absence raises FileNotFoundError; a shell's script names its own commands
+        script = len(argv) == 3 and argv[1] == "-c" and os.path.basename(argv[0]) in ("sh", "bash")
+        self._program = None if script else argv[0]
         base = _started_with()
         wanted = os.environ if env is None else env
         changed = {os.fsdecode(k): os.fsdecode(v) for k, v in wanted.items()}
@@ -52,7 +63,7 @@ class Popen:
                          "env": {k: v for k, v in changed.items() if base.get(k) != v}, "input": None}
         self._address = base.get("WK_PROC")
         self._text = bool(text or universal_newlines or encoding or errors)
-        self._encoding, self._errors = encoding or "utf-8", errors or "replace"
+        self._encoding, self._errors = encoding or "utf-8", errors or "strict"
         self._to_out, self._to_err = stdout, stderr
         self._in = stdin
         self.stdin = _NoPipe() if stdin == _sp.PIPE else None
@@ -62,7 +73,7 @@ class Popen:
         self.returncode = None
         self._socket = None
         self._buffer = b""
-        self._output = self._error = ""
+        self._output = self._error = b""
         if stdin != _sp.PIPE:  # with a pipe the input arrives at communicate(), and the app must judge it too
             given = stdin.read() if hasattr(stdin, "read") else None
             self._start(given)
@@ -71,7 +82,10 @@ class Popen:
         import json
         import socket
         if data is not None:
-            self._request["input"] = data if isinstance(data, str) else bytes(data).decode("utf-8")
+            try:
+                self._request["input"] = data if isinstance(data, str) else bytes(data).decode("utf-8")
+            except UnicodeDecodeError:
+                raise ValueError("input that is not UTF-8 text cannot be passed to a program on the phone") from None
         if not self._address:
             raise PermissionError("starting programs is not available here")
         self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -106,14 +120,24 @@ class Popen:
             self.returncode = code
 
     def _deliver(self, to, data, own):
+        """Where the script did not ask to capture: its own stream, a file of its, or nowhere (DEVNULL)."""
         if to is None:
-            own.write(data)
-        elif hasattr(to, "write"):
-            to.write(data if "b" not in getattr(to, "mode", "w") else data.encode())
-        elif to >= 0:
-            os.write(to, data.encode())
+            own.flush()
+            to = getattr(own, "buffer", own)
+        if isinstance(to, int):
+            while to >= 0 and data:
+                data = data[os.write(to, data):]
+            return
+        try:
+            fd = to.fileno()
+        except (AttributeError, OSError):
+            to.write(data if "b" in getattr(to, "mode", "b") else data.decode("utf-8"))
+        else:
+            to.flush()
+            self._deliver(fd, data, own)
 
     def _finish(self, timeout):
+        import base64
         if self.returncode is not None:
             return
         if self._socket is None:
@@ -122,18 +146,36 @@ class Popen:
         if "error" in result:
             self._hang_up(-9)
             raise OSError(result["error"])
-        out, err = result.get("stdout", ""), result.get("stderr", "")
+        out, err = (base64.b64decode(result[n + "Base64"]) if n + "Base64" in result else result.get(n, "").encode()
+                    for n in ("stdout", "stderr"))
+        out_cut, err_cut = result.get("stdoutTruncated"), result.get("stderrTruncated")
         if self._to_err == _sp.STDOUT:
-            out, err = out + err, ""
+            out, err, out_cut, err_cut = out + err, b"", out_cut or err_cut, False
+        code = -9 if result.get("timedOut") else result.get("exitCode", -1)
+        self._hang_up(code)
+        if code == 127 and self._program is not None and self._not_found(err or out):
+            raise FileNotFoundError(2, "No such file or directory", self._program)
+        for to, data, cut, own in ((self._to_out, out, out_cut, sys.stdout), (self._to_err, err, err_cut, sys.stderr)):
+            if to in (_sp.DEVNULL, _sp.STDOUT):
+                continue
+            if cut and to is not None:  # captured: a short result must not pass for the whole one
+                raise OSError(_TOO_LONG)
+            if to != _sp.PIPE:
+                self._deliver(to, data, own)
+            if cut:
+                sys.stderr.write("\n[" + _TOO_LONG + "; the rest was cut]\n")
         self._output, self._error = out, err
-        if self._to_out != _sp.PIPE:
-            self._deliver(self._to_out, out, sys.stdout)
-        if self._to_err not in (_sp.PIPE, _sp.STDOUT):
-            self._deliver(self._to_err, err, sys.stderr)
-        self._hang_up(-9 if result.get("timedOut") else result.get("exitCode", -1))
+
+    def _not_found(self, said):
+        """The shell's own words for "there is no such program", about the program that was asked for."""
+        import re
+        pattern = r"(?:^|: )%s: (?:(?:inaccessible or |command )?not found|No such file or directory)\s*$"
+        return re.search(pattern % re.escape(self._program), said.decode("utf-8", "replace"), re.M) is not None
 
     def _read(self, data):
-        return data.replace("\r\n", "\n") if self._text else data.encode()
+        if not self._text:
+            return data
+        return data.decode(self._encoding, self._errors).replace("\r\n", "\n").replace("\r", "\n")
 
     def communicate(self, input=None, timeout=None):
         if self.returncode is None and self._socket is None:

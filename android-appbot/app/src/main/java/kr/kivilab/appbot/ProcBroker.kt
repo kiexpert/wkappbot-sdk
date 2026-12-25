@@ -59,7 +59,7 @@ internal object ProcBroker {
                     runCatching { while (client.inputStream.read() >= 0) Unit }
                     synchronized(lock) { hungUp = true; process?.destroyForcibly() }
                 }, "appbot-proc-hangup").apply { isDaemon = true }.start()
-                val out = ExecTool.run(ctx, command) { p -> synchronized(lock) { process = p; if (hungUp) p.destroyForcibly() } }
+                val out = ExecTool.run(ctx, command, exact = true) { p -> synchronized(lock) { process = p; if (hungUp) p.destroyForcibly() } }
                 answer(JSONObject(out))
                 runCatching { client.shutdownInput() }
             } catch (e: Exception) {

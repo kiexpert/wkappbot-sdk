@@ -53,7 +53,7 @@ object ShellProcess {
                 // the stream was closed under us: keep what was read
             }
         }
-        fun text(): Pair<String, Boolean> = synchronized(kept) { String(kept.toByteArray(), Charsets.UTF_8) to truncated }
+        fun bytes(): Pair<ByteArray, Boolean> = synchronized(kept) { kept.toByteArray() to truncated }
     }
 
     /**
@@ -74,9 +74,10 @@ object ShellProcess {
     /**
      * Waits for a started process (its stdin already closed) and gives the capped result. [end] runs once the process has finished,
      * timed out or the wait was interrupted, before the last output is awaited. A process still holding the pipes after that (a detached
-     * job) is not waited for, and its later output is still drained so that it never blocks.
+     * job) is not waited for, and its later output is still drained so that it never blocks. With [exact], a stream that is
+     * not UTF-8 also comes as its bytes (`stdoutBase64`, `stderrBase64`), since its text has characters replaced.
      */
-    fun collect(process: Process, timeoutMs: Long, end: () -> Unit = {}): JSONObject {
+    fun collect(process: Process, timeoutMs: Long, exact: Boolean = false, end: () -> Unit = {}): JSONObject {
         val out = Capture(process.inputStream)
         val err = Capture(process.errorStream)
         var finished = false
@@ -89,8 +90,10 @@ object ShellProcess {
         }
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DRAIN_MS)
         for (capture in listOf(out, err)) capture.join(maxOf(1L, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())))
-        val (stdout, outCut) = out.text()
-        val (stderr, errCut) = err.text()
+        val (outBytes, outCut) = out.bytes()
+        val (errBytes, errCut) = err.bytes()
+        val stdout = String(outBytes, Charsets.UTF_8)
+        val stderr = String(errBytes, Charsets.UTF_8)
         val exit = if (finished) process.exitValue() else -1
         return JSONObject()
             .put("ok", finished && exit == 0)
@@ -98,6 +101,14 @@ object ShellProcess {
             .put("timedOut", !finished)
             .put("stdout", stdout).put("stdoutTruncated", outCut)
             .put("stderr", stderr).put("stderrTruncated", errCut)
+            .also { answer ->
+                fun keep(key: String, text: String, bytes: ByteArray) {
+                    if (exact && !text.toByteArray(Charsets.UTF_8).contentEquals(bytes))
+                        answer.put(key, java.util.Base64.getEncoder().encodeToString(bytes))
+                }
+                keep("stdoutBase64", stdout, outBytes)
+                keep("stderrBase64", stderr, errBytes)
+            }
     }
 
     /**
@@ -124,7 +135,7 @@ object ShellProcess {
 
     /** Runs [argv] in [dir]; [env] entries override the inherited environment and a null value removes one. */
     fun run(argv: List<String>, dir: File, env: Map<String, String?>, timeoutMs: Long, kill: (Int) -> Unit,
-            started: (Process) -> Unit = {}): JSONObject {
+            started: (Process) -> Unit = {}, exact: Boolean = false): JSONObject {
         val marker = UUID.randomUUID().toString()
         val wrapper = SETSID
         val builder = ProcessBuilder(if (wrapper != null) listOf(wrapper) + argv else argv).directory(dir)
@@ -139,7 +150,7 @@ object ShellProcess {
         val call = Call(marker, if (wrapper != null) child else own?.session, wrapper != null && child != null, own?.group, child,
             argv.joinToString("") { it + "\u0000" }, born)
         runCatching { process.outputStream.close() } // no stdin for this tool
-        return collect(process, timeoutMs) { killTree(call, kill) }
+        return collect(process, timeoutMs, exact) { killTree(call, kill) }
     }
 
     /**

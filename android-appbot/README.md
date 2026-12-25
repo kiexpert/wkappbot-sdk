@@ -461,7 +461,8 @@ The answer is the same JSON as `exec bash -c`, plus `started` (`waiting` or `fre
   pressure or battery saver. Settings has a switch (on by default); `core_status` shows `runtimes`.
 - `subprocess` in `python3` (also `asyncio.create_subprocess_exec`) asks the app to start the program: the whole command,
   with its folder, environment and input, is judged like `exec bash -c` and then run there. The output is text, up to
-  64 KiB per stream, and arrives when the program ends (no live pipes); 30 seconds at most.
+  64 KiB per stream, and arrives when the program ends (no live pipes); 30 seconds at most. Longer output that the script
+  captures is an error, not a short result; a missing program raises `FileNotFoundError`.
 - Not included: `npm`, `pip`, `ctypes`, `readline`, `curses`, native add-ons; Node's locale data is English and Korean.
 
 ## LLM-shaped accessibility tools
