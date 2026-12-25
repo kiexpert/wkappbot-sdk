@@ -1,0 +1,88 @@
+{
+  "status": "complete",
+  "title": "How to Make Package Managers Scream, FOSDEM 2026",
+  "speaker_attribution": "Kenneth Hoste",
+  "date": "2026-01-31",
+  "source_event": "https://archive.fosdem.org/2026/schedule/event/DCAVDC-how_to_make_package_managers_scream/",
+  "creator_youtube": "https://www.youtube.com/watch?v=PBlDHlFnzGo",
+  "media_mirror": "https://mirrors.dotsrc.org/fosdem/2026/k1105/DCAVDC-how_to_make_package_managers_scream.av1.webm",
+  "media_license": "CC BY-SA, speaker recording consent documented by FOSDEM 2026 speaker manual",
+  "source_range": "bytes 0-4194303/157188312 HTTP206",
+  "asset_sha256": {
+    "prefix.webm": "9f58efd5a2279f31d9be69654c405c21cbcf5f72b2df6809a92c727da501a2b5",
+    "captions.vtt": "80ac2c1c5846006960bf168edb0990ced0ce69608394f008f4878e61b11c7f65",
+    "clip.wav": "ea97ee38233f911a1a3bf0fa0c214017db26baef2bbaf2fd4faa186c78580415"
+  },
+  "start_s": 17.72,
+  "end_s": 61.2,
+  "duration_s": 43.48,
+  "reference_type": "official VTT; unverified ASR-like captions, not human transcript",
+  "reference_words": 137,
+  "caption_cues": 10,
+  "technical_anchor_reference": [
+    "package managers",
+    "hpc",
+    "high performance computing",
+    "open source software"
+  ],
+  "model_revision": "ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66",
+  "model_sha256": {
+    "config.json": "56a6d8110d311f19c8f0471e562832c7527f146b567275bfca59fcf7c184da9a",
+    "model.bin": "d01c3014881c9c6f3133c182f3d2887eb6ca1c789a7538c5c007196857a0a6a9",
+    "tokenizer.json": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+    "vocabulary.txt": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913"
+  },
+  "runtime": {
+    "faster-whisper": "1.2.1",
+    "ctranslate2": "4.9.5",
+    "av": "19.1.0",
+    "numpy": "2.5.5"
+  },
+  "host_model_setup_s": 1.1908,
+  "rows": [
+    {
+      "edits": 11,
+      "matching_reference_words": 129,
+      "substitutions": 7,
+      "deletions": 1,
+      "insertions": 3,
+      "beam": 1,
+      "hypothesis_words": 139,
+      "caption_edit_ratio": 0.08029197080291971,
+      "caption_exact_match_coverage": 0.9416058394160584,
+      "technical_anchor_presence": {
+        "package managers": true,
+        "hpc": true,
+        "high performance computing": true,
+        "open source software": true
+      },
+      "decode_s": 2.2736,
+      "decode_rtf": 0.05229,
+      "segments": 12,
+      "mean_word_probability": 0.8770941652947193,
+      "speech_source": "English conference recording, not preferred Korean creator or actual YouTube stream"
+    },
+    {
+      "edits": 12,
+      "matching_reference_words": 126,
+      "substitutions": 9,
+      "deletions": 2,
+      "insertions": 1,
+      "beam": 5,
+      "hypothesis_words": 136,
+      "caption_edit_ratio": 0.08759124087591241,
+      "caption_exact_match_coverage": 0.9197080291970803,
+      "technical_anchor_presence": {
+        "package managers": true,
+        "hpc": true,
+        "high performance computing": true,
+        "open source software": true
+      },
+      "decode_s": 2.6847,
+      "decode_rtf": 0.061746,
+      "segments": 10,
+      "mean_word_probability": 0.893477325396174,
+      "speech_source": "English conference recording, not preferred Korean creator or actual YouTube stream"
+    }
+  ]
+}
