@@ -1,0 +1,72 @@
+name: update-proof-172
+# Released files only: an older install with a running Eye and two consoles, updated by `wkappbot --update`; and a clean install.
+on:
+  push:
+    branches: ['claude/update-proof-172b-1223d']
+    paths:
+      - '.github/workflows/update-proof-172.yml'
+permissions:
+  contents: read
+jobs:
+  win:
+    strategy:
+      fail-fast: false
+      matrix:
+        old: ['7.14.171', 'none']
+    runs-on: windows-latest
+    timeout-minutes: 30
+    name: from ${{ matrix.old }}
+    steps:
+      - name: Install old, run the Eye, update
+        shell: pwsh
+        env:
+          OLD: ${{ matrix.old }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          function Hide([string]$s) { $s -replace '[A-Za-z]:[\\/][^\s''"]*', 'PATH' }
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; $exe = Join-Path $dir 'wkappbot.exe'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          function Get([string]$base) {
+            Invoke-WebRequest "$base/wkappbot.exe" -OutFile $exe; Invoke-WebRequest "$base/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+            $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+          }
+          function Eyes { @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'wkappbot-core.exe' -and $_.CommandLine -match '(^|["\s])eye(\s+--|\s*$)' }) }
+          function Ver { $o = & $exe --only-eye version 2>&1 | Out-String; ([regex]::Match($o, 'wkappbot v([\d.]+)')).Groups[1].Value }
+          if ($env:OLD -eq 'none') {
+            Get 'https://github.com/kiexpert/wkappbot-sdk/releases/latest/download'
+            & $exe eye tick *> tick.log; for ($i = 0; $i -lt 8; $i++) { $null = Ver; Start-Sleep -Seconds 4 }
+            $v = Ver; $f = ((& $exe --version 2>&1 | Out-String) -split "`n" | Where-Object { $_ -match 'wkappbot v' } | Select-Object -First 1)
+            Write-Host $(if ($v -eq '7.14.172' -and (Eyes).Count -ge 1) { "ok   clean install from releases/latest: Eye runs, reports $v" } else { "FAIL clean install: Eye reports '$v', eyes $((Eyes).Count)" })
+            $w = Join-Path $PWD "w"; New-Item -ItemType Directory -Force $w | Out-Null; Push-Location $w
+            foreach ($o in '--timeout 60', '--timeout=60') { Get-ChildItem -Force | Remove-Item -Recurse -Force; $p = Start-Process $exe -ArgumentList "$o file write $w\t.txt --content hello" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$w\..\wo.txt" -RedirectStandardError "$w\..\we.txt"; $null = $p.Handle; $d = $p.WaitForExit(90000); Start-Sleep 5; $got = "$(Get-Content t.txt -Raw -ErrorAction SilentlyContinue)".TrimEnd(); $files = @(Get-ChildItem -Force -File | ForEach-Object Name) -join ','; Write-Host $(if ($d -and $p.ExitCode -eq 0 -and $got -ceq 'hello' -and $files -ceq 't.txt') { "ok   $o file write writes only the target" } else { "FAIL $o file write: exit=$(if ($d) { $p.ExitCode }) read=[$got] files=$files" }) }
+            Pop-Location
+            exit 0
+          }
+          Get "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:OLD)-sdk"
+          & $exe eye tick *> tick.log; for ($i = 0; $i -lt 8; $i++) { $null = Ver; Start-Sleep -Seconds 4 }
+          $before = Eyes; Write-Host "-- before: Eye pid $($before.ProcessId -join ',') reports $(Ver)"
+          $cons = 1..2 | ForEach-Object { Start-Process cmd.exe -ArgumentList '/k' -PassThru }
+          $at = Get-Date
+          $long = Start-Process $exe -ArgumentList '--only-eye exec cmd /c "ping -n 181 127.0.0.1 >nul & echo long-done & exit /b 7"' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\l.out" -RedirectStandardError "$PWD\l.err"; $null = $long.Handle; Start-Sleep 5
+          $u = Start-Process $exe -ArgumentList 'update' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\u.out" -RedirectStandardError "$PWD\u.err"; $null = $u.Handle
+          $fin = $u.WaitForExit(600000)
+          Write-Host "-- wkappbot update: ended=$fin exit=$(if ($fin) { $u.ExitCode })"
+          Get-Content u.out, u.err -ErrorAction SilentlyContinue | Where-Object { $_ -match 'update|Eye|installed|WARN|FAIL|error' } | Select-Object -Last 8 | ForEach-Object { Write-Host "-- update said: $(Hide $_)" }
+          Start-Sleep -Seconds 60
+          $disk = ((Get-Item "$dir\wkappbot-core.exe").VersionInfo.ProductVersion -split '\+')[0]
+          $after = Eyes; $v = Ver
+          $left = @($after | Where-Object { $_.CreationDate -lt $at })
+          Write-Host "-- after: Eye pid $($after.ProcessId -join ',') reports $v; core file on disk $disk"
+          Write-Host $(if ($disk -eq '7.14.172') { "ok   the core on disk is 7.14.172" } else { "FAIL the core on disk is $disk" })
+          Write-Host $(if ($v -eq '7.14.172' -and -not $left) { "ok   the running Eye is the new one, no old Eye left" } else { "FAIL the Eye: reports $v, old Eyes left $($left.Count)" })
+          Write-Host $(if (@($cons | Where-Object { -not $_.HasExited }).Count -eq 2) { "ok   both consoles alive" } else { "FAIL a console ended" })
+          $done = $long.WaitForExit(240000); $text = "$(Get-Content l.out -Raw)$(Get-Content l.err -Raw)"
+          Write-Host $(if ($done -and $long.ExitCode -eq 7 -and $text -match '(?<!echo )long-done') { "ok   the command running during the update ended with its own output and code 7" } else { "FAIL the running command: ended=$done exit=$(if ($done) { $long.ExitCode })" })
+          $w = Join-Path $PWD "w"; New-Item -ItemType Directory -Force $w | Out-Null; Push-Location $w
+          foreach ($o in '--timeout 60', '--timeout=60') { Get-ChildItem -Force | Remove-Item -Recurse -Force; $p = Start-Process $exe -ArgumentList "$o file write $w\t.txt --content hello" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$w\..\wo.txt" -RedirectStandardError "$w\..\we.txt"; $null = $p.Handle; $d = $p.WaitForExit(90000); Start-Sleep 5; $got = "$(Get-Content t.txt -Raw -ErrorAction SilentlyContinue)".TrimEnd(); $files = @(Get-ChildItem -Force -File | ForEach-Object Name) -join ','; Write-Host $(if ($d -and $p.ExitCode -eq 0 -and $got -ceq 'hello' -and $files -ceq 't.txt') { "ok   $o file write writes only the target" } else { "FAIL $o file write: exit=$(if ($d) { $p.ExitCode }) read=[$got] files=$files" }) }
+          Pop-Location
+          foreach ($c in $cons) { try { $c.Kill($true) } catch { } }
+          $w = Join-Path $PWD "w"; New-Item -ItemType Directory -Force $w | Out-Null; Push-Location $w
+          foreach ($o in '--timeout 60', '--timeout=60') { Get-ChildItem -Force | Remove-Item -Recurse -Force; $p = Start-Process $exe -ArgumentList "$o file write $w\t.txt --content hello" -PassThru -WindowStyle Hidden -RedirectStandardOutput "$w\..\wo.txt" -RedirectStandardError "$w\..\we.txt"; $null = $p.Handle; $d = $p.WaitForExit(90000); Start-Sleep 5; $got = "$(Get-Content t.txt -Raw -ErrorAction SilentlyContinue)".TrimEnd(); $files = @(Get-ChildItem -Force -File | ForEach-Object Name) -join ','; Write-Host $(if ($d -and $p.ExitCode -eq 0 -and $got -ceq 'hello' -and $files -ceq 't.txt') { "ok   $o file write writes only the target" } else { "FAIL $o file write: exit=$(if ($d) { $p.ExitCode }) read=[$got] files=$files" }) }
+          Pop-Location
+          exit 0
