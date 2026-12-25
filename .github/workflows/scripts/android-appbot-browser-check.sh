@@ -108,4 +108,12 @@ says "closing a tab that is not there says so" "$(cdp close --tab 9 || true)" 'n
 says "the SDK tab is never closed" "$(cdp close --tab 1 || true)" 'SDK tab'
 says "a new tab takes the free number" "$(cdp open "$TAB_PAGE" --tab 0 || true)" '"slot":9'
 for n in 3 4 5 6 7 8 9; do cdp close --tab "$n" >/dev/null 2>&1 || true; done
+echo "--- in-app browser: a script that answers a promise ---"
+b_open 'data:text/html,%3Ctitle%3Ep%3C/title%3E' >/dev/null
+says "eval waits for a promise and answers its value" "$(b_eval 'new Promise(function(r){setTimeout(function(){r(6*7)},300)})' || true)" '"result":"42"'
+says "an async function answers what it returns" "$(b_eval '(async function(){return {a:1}})()' || true)" '\\"a\\":1'
+says "a rejected promise is a failure that says why" "$(b_eval 'Promise.reject(new Error("nope"))' || true)" '"ok":false,.*nope'
+says "a promise that never settles is given up on" "$(b_eval 'new Promise(function(){})' || true)" '"ok":false,.*not settled'
+says "a promise kept in a variable is not waited for" "$(b_eval 'var kept = new Promise(function(){}); 5' || true)" '"result":"5"'
+says "cdp eval waits for a promise too" "$(cdp open 'data:text/html,%3Ctitle%3Eq%3C/title%3E' --tab 2 >/dev/null; cdp eval 'Promise.resolve("done")' --tab 2 || true)" '"result":"done"'
 [ "$WRONG" = 0 ] || { adb logcat -d | grep -E 'AppBotBrowser|CONSOLE' | tail -20; exit 1; }
