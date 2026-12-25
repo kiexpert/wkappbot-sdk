@@ -2030,6 +2030,29 @@ UPDATE_REOPENED="$(mcp_tool apk_update_status '{}')"
 python3 -c 'import json,sys; a,b=map(json.loads,sys.argv[1:]); assert b["installPhase"]=="AWAITING_CONFIRMATION" and b["lastCheckAtEpochMs"]==a["lastCheckAtEpochMs"] and b["installedVersionCode"]==a["installedVersionCode"], (a,b)' "$UPDATE_BEFORE" "$UPDATE_REOPENED"
 echo "PASS: Settings reopened the existing system confirmation without a new update check or an unapproved install"
 
+# The already-staged APK and the owner's existing confirmation are unchanged.
+# Retire only the disposable HTTP fixture's artificial 999999 metadata BEFORE
+# confirming the real reinstall: AppReplacedReceiver may reopen a fresh Activity
+# immediately after replacement, and onCreate legitimately checks again. The
+# fixture APK has the original real versionCode, so leaving 999999 advertised
+# can asynchronously queue another system installer over an unrelated later
+# focus test. Publish the real installed version atomically; do not disable
+# production update checks or dismiss an unrelated installer in the focus test.
+python3 - "$UPDATE_DIR/version.json" "$INSTALLED_BEFORE" <<'RETIREFIXTURE'
+import json, os, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+installed = int(sys.argv[2])
+assert installed > 0
+data = json.loads(p.read_text())
+assert data["versionCode"] == 999999 and installed < data["versionCode"], data["versionCode"]
+data["versionCode"] = installed
+data["versionName"] = "fixture-current"
+next_path = p.with_suffix(".json.next")
+next_path.write_text(json.dumps(data))
+os.replace(next_path, p)
+RETIREFIXTURE
+
 # Reinstalling the same already-installed package is an "Update" confirmation, not "Install"
 # (confirmed by run 46276846481's own dump: text="Update" resource-id=".../button1") -- the
 # confirm button's label depends on whether this is a fresh install or a reinstall, so try both
@@ -2062,22 +2085,13 @@ echo "PASS: PackageManager's lastUpdateTime for $PKG advanced ($LAST_UPDATE_BEFO
 # staying usable, so bring the app (and the service the rest of this script still needs) back
 # the same way a real user would -- reopen it and retoggle the MCP switch.
 #
-# Run 46279856151: this relaunch is a fresh onCreate (the old process just died), and
-# onCreate -- unlike onNewIntent -- always calls UpdateManager.checkNow() unconditionally. The
-# debug_update_base_url override is stored in regular SharedPreferences, which a same-signature
-# update preserves (Android doesn't wipe app data across an in-place update), and the installed
-# versionCode is still "behind" the fake 999999 target by design (it's this job's own real build
-# reinstalled, never actually 999999) -- so checkNow() immediately re-triggers the exact same
-# install pipeline and pops a second, redundant confirmation dialog right over Home. One cancel,
-# the same way the very first automatic dialog was dismissed earlier, clears it; every later
-# `am start` in this script is a warm relaunch (onNewIntent, not onCreate), which the onNewIntent
-# fix already gates on that extra actually being present, so this one cancel is the only place
-# this can recur.
+# The fake HTTP metadata was retired before package replacement. A fresh
+# Activity's normal update check must therefore report the installed version
+# and IDLE, not initiate another fake install. Do not sleep-and-cancel a late
+# confirmation; fail if one actually appears or the updater is not quiescent.
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 3
 dismiss_anr_and_relaunch
-tap_by_resid "android:id/button2" || tap_if_present "CANCEL" || tap_if_present "Cancel" || tap_if_present "취소" || true
-sleep 1
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
@@ -2085,6 +2099,25 @@ tap_by_resid "consent_continue_button" || true
 sleep 1
 tap_home_switch "home_mcp_switch"
 sleep 3
+RETIRED_UPDATE=""
+for _ in $(seq 1 20); do
+  if system_installer_focused; then
+    echo "FAIL: a second installer appeared after retiring fake update metadata"; exit 1
+  fi
+  if RETIRED_UPDATE="$(curl -fsS --max-time 3 http://127.0.0.1:8765/health 2>/dev/null)" &&
+    printf '%s' "$RETIRED_UPDATE" | python3 -c '
+import json,sys
+d=json.load(sys.stdin).get("update", {})
+assert d.get("installedVersionCode")==int(sys.argv[1])==d.get("latestVersionCode"),d
+assert d.get("installPhase")=="IDLE" and d.get("lastError") is None,d
+' "$INSTALLED_AFTER" 2>/dev/null; then
+    break
+  fi
+  RETIRED_UPDATE=""
+  sleep 1
+done
+[ -n "$RETIRED_UPDATE" ] || { echo "FAIL: updater did not settle on retired same-version fixture"; exit 1; }
+echo "PASS: retired fake update metadata; normal restart check is same-version and idle"
 
 # Cleanup only, not a workaround: the Eye overlay proof above deliberately leaves it running
 # through every later tap in this script to prove touches pass through it; turn it off now that
