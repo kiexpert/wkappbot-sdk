@@ -152,6 +152,12 @@
 3. R6/R7 실제 Android 배포 빌드·서명/패키지·공식 배포 검증 및 합법적으로 승인된 실기 받아쓰기/IME/줄간격 회귀 검사; R5 실제 입력부터 화면까지 지연과 누락/발열 측정.
 4. 경쟁 엔진 9배 도전 목표를 동등 입력의 독립 조건에서 평가. 측정 전 목표를 달성했다고 부르지 않는다.
 
+## R3/R5/R6/R7 — 2026-12-25 17:23 KST, r1440 배포 확인 및 잡음 표시 관찰
+
+- r1440 공식 소스 `f9e8ad53bc5dfb21c11e252fa3361c3bb1ceb7d6`, [Android run51750343308](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51750343308), [서명 APK r1440](https://github.com/kiexpert/wkappbot-sdk/releases/tag/android-appbot-r1440): AAPT versionName 7.14.407.1440, APK SHA256 `e9a46460740d43c164eecd8972bd7475ed27209891f413f388b505a781efec31`. 17:23 KST 설치 및 잡음처럼 보이는 행 과다 제보는 사용자 관찰이며 독립 실기 품질 검증은 아님.
+- 해당 릴리스의 정적 확인: `WhisperReviewStore.kt`의 `WhisperReviewPresentation.noiseSummary`가 스펙트럼 힌트의 집계를 익명 화자 형태로 표시한다. `PrivateDictationTimeline.kt`에서는 최신 표시 범위의 미수정·미확정 원문 후보만 정확히 대응시키고, 명시적 접기 전 모든 행을 유지한다. 잡음 분류나 별도 화자 검출이 아니다. `OwnerOfflineDictation.liveSnapshot`은 여전히 `Row(null, view)` 단일 미분류 입력이며 실제 소스별 텍스트 제공자가 없다.
+- `DictationLiveRows.kt`의 `LiveAcousticShorthand.offer`는 입력 샘플 수 O(count)의 절댓값·영교차 계수, 5×20ms 단위 100ms 표시이며 ASR 입장 판정이 아니다. `BoundedOfflineUtterance.kt`에서 VAD 오탐이 충분히 누적되면 기존 무거운 endpoint decode 경로로 진입할 수 있다(가능 경로, 이번 실제 원인/빈도 미측정). `AsyncDictationPump.kt`의 `DictationQueuePressure.observe`는 >16,000 pending samples(1s) 또는 platformBehind에서 즉시 압력 상승, 3s 연속 후 표시 경고(하강 히스테리시스 >8,000 유지). 실기 상태 조회는 세션 receipt 불일치로 확인 불가; Fold5 실제 대기열·누락·발열·인식률·잡음/VAD 오탐 수치 및 원인 확정은 보류. 조건 동기화 이후 동일 입력의 단계별 지표를 비교해야 하며, 현재 기록은 소스와 배포 증거만 정리한다. 현지 수정·새 제품 설정·재실행·개선 효과 수치 없음.
+
 ## 후속 연구 기록 양식
 
 - 날짜(시간대), 작업 ID 및 가설:
