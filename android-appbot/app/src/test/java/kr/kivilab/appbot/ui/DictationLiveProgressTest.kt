@@ -251,14 +251,15 @@ class DictationLiveProgressTest {
     @Test fun chatPendingCodesAreCanonicalBase64ActualBinsNotGlyphsOrPhonemes() {
         val glyphs = "·▁▂▃▄⠁⠃⠇⡇"
         val ascii = DictationChatPresentation.encodeAcoustic(glyphs)
-        assertEquals("AAECAwQREhMU", ascii)
+        assertEquals("8QEjRWeP", ascii)
         assertEquals("AQ", DictationChatPresentation.encodeAcoustic("▁"))
         assertEquals("AxE", DictationChatPresentation.encodeAcoustic("▃⠁"))
         assertEquals("BBQA", DictationChatPresentation.encodeAcoustic("▄⡇·"))
-        assertArrayEquals(byteArrayOf(0,1,2,3,4,17,18,19,20), java.util.Base64.getUrlDecoder().decode(ascii))
+        assertArrayEquals(byteArrayOf(0xf1.toByte(), 0x01, 0x23, 0x45, 0x67, 0x8f.toByte()), java.util.Base64.getUrlDecoder().decode(ascii))
+        assertEquals(glyphs, DictationChatPresentation.decodeAcoustic("AAECAwQREhMU"))
         assertEquals(glyphs, DictationChatPresentation.decodeAcoustic(ascii!!))
         val line = DictationChatPresentation.pending(DictationLiveProgress.collecting(45, glyphs))
-        assertEquals("익명 : =AAECAwQREhMU", line.prefix + line.text)
+        assertEquals("익명 : =8QEjRWeP", line.prefix + line.text)
         assertTrue(line.acoustic)
         assertEquals(DictationChatPresentation.State.COLLECTING, line.state)
         assertTrue(line.text.all { it in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_" })
