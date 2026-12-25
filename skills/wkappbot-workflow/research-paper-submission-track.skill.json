@@ -1,0 +1,53 @@
+{
+  "id": "research-paper-submission-track",
+  "app": "wkappbot-workflow",
+  "title": "Research Paper Submission Track: Evidence, Publication and Resume",
+  "title_ko": "연구 논문 제출 트랙: 검증·공개·재개",
+  "desc": "Track the paper-submission lifecycle (논문제출, 논문 공개, DOI 등록, 심사) with a separate author-private checkpoint and reproducible publication/review evidence. Resume from the next authorized unresolved gate.",
+  "steps": [
+    "CHECKPOINT FIRST — Read the latest author-approved, project-private submission checkpoint before taking an action. Distinguish prepared manuscript, source review, public repository publication, deposit, issued DOI, journal submission and peer review as separate states. Record the decision, exact revision, UTC time, proof and next unresolved gate; do not infer a later state from an earlier one.",
+    "MANUSCRIPT — Identify canonical source, author-approved title and author list, exact revision, PDF, reproduction package and artifact SHA-256; validate references, reproducibility, tables/figures, data/model provenance and scope of measured claims. Preserve the author's original license and commercial restrictions; never silently substitute a default archive license or make unsupported novelty or peer-review claims. Obtain the appropriate independent review and retain its actual scope and outcome.",
+    "VENUE SELECTION — Verify the intended venue's current official author instructions, scope, prior-publication policy, required files, license terms, eligibility, fees, review process and disclosure requirements. Distinguish a preprint repository, DOI deposit, and journal or conference peer review. Explain incompatible terms; keep an alternative in the checkpoint rather than changing rights or paying a fee without the author's approval.",
+    "PUBLICATION — When the author has approved publishing the exact scope, verify the actual public revision, canonical links and downloadable artifacts, not just a proposed release or successful build. Re-check the license and visibility. Preserve private review evidence and nonpublic originals separately.",
+    "DEPOSIT AND SUBMISSION — Before account authorization, external communications, deposit or submission, ensure the author's current authorization covers the exact action, audience and rights. Use the official normal workflow without circumventing a rejected authentication, permission or license gate. Check the returned confirmation, submission identifier and DOI/landing page separately. If a gate fails, record its factual stage and result without recording credentials, account recovery information, or secret values. Never treat a draft, requested DOI or pending deposit as an issued DOI.",
+    "PAUSE AND RESUME — A later author decision to pause/scope down supersedes the earlier plan. Do not keep polling/retry against the paused step. Resume only after explicit renewed author direction when required and start from the first unresolved legitimate gate; verify prior public artifacts without duplicating completed work. Keep a local project-private checkpoint with status, evidence, blocked step, next action, owner/agent responsibilities and author approval boundary. No project-specific identities, private review messages, account details or private links in this reusable public skill."
+  ],
+  "requirements": [
+    {
+      "cmd": "wkappbot skill read research-paper-submission-track",
+      "expect": "CHECKPOINT FIRST",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read research-paper-submission-track",
+      "expect": "VENUE SELECTION",
+      "prompt": null
+    },
+    {
+      "cmd": "wkappbot skill read research-paper-submission-track",
+      "expect": "PAUSE AND RESUME",
+      "prompt": null
+    }
+  ],
+  "primary_cmd": null,
+  "tags": [
+    "research",
+    "paper",
+    "submission",
+    "publication",
+    "doi",
+    "preprint",
+    "checkpoint",
+    "resume",
+    "논문제출",
+    "논문",
+    "연구",
+    "재개"
+  ],
+  "source_refs": null,
+  "regression_script": null,
+  "author": "dot",
+  "created": "2026-12-25T12:37:00Z",
+  "updated": "2026-12-25T12:37:00Z",
+  "version": "1.0"
+}
