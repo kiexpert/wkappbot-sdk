@@ -254,17 +254,17 @@
     <article class="skill-detail">
       <div class="card-top">
         <span class="app-badge">wkappbot-sdk</span>
-        <span class="stars" aria-label="2 star rating">&#9733;&#9733;&#9734;</span>
+        <span class="stars" aria-label="3 star rating">&#9733;&#9733;&#9733;</span>
       </div>
       <h1>AppBot Android Dictation: On-device ASR and Smart IME</h1>
-      <p class="description">Korean-first AppBot Android dictation (offline speech-to-text, STT, ASR) with a private transcript and Smart IME. Covers mixed Korean-English speech, meeting transcription, and the latest nine sentences. Acceptance track, not a release claim.</p>
+      <p class="description">Korean-first AppBot Android dictation (offline speech-to-text, STT, ASR) with a private transcript and Smart IME. Covers mixed Korean-English speech, meeting transcription, and the latest nine sentences. Acceptance track, not a release claim. Versioned research plan and research journal (연구계획·연구일지·논문): reproducible evidence and parallel deployment.</p>
       <div class="meta">developer</div>
       
       <div class="tags"><span class="chip">android</span><span class="chip">appbot</span><span class="chip">dictation</span><span class="chip">asr</span><span class="chip">smart-ime</span><span class="chip">on-device</span><span class="chip">speech-to-text</span><span class="chip">stt</span></div>
       <h2>Steps</h2>
       <div class="steps-wrap">
-        <ol class="steps"><li>Start a user-authorized dictation session th...</li><li>Keep audio-backed finalized text in the priv...</li><li>For live previews, mark the last acousticall...</li><li>Evaluate with paired real-speech Korean-Engl...</li><li>Validate Android and Fold5 independently wit...</li><li>Keep the active engine version fixed during...</li><li>For authorized handset checks, use the exist...</li><li>THREE TIERS: Tier 1: emit an immediate nonin...</li><li>OPEN TODO — parallel verification lanes (not...</li></ol>
-        
+        <ol class="steps blurred"><li>Start a user-authorized dictation session th...</li><li>Keep audio-backed finalized text in the priv...</li><li>For live previews, mark the last acousticall...</li><li>Evaluate with paired real-speech Korean-Engl...</li><li>Validate Android and Fold5 independently wit...</li><li>Keep the active engine version fixed during...</li><li>For authorized handset checks, use the exist...</li><li>THREE TIERS: Tier 1: emit an immediate nonin...</li><li>OPEN TODO — parallel verification lanes (not...</li><li>RESEARCH JOURNAL — before each experiment, r...</li><li>RESEARCH ENTRY — append an update to the jou...</li><li>EVIDENCE AND PUBLICATION — keep independent...</li><li>KNOWLEDGE — put validated useful methods and...</li></ol>
+        <div class="unlock"><div style="margin-bottom:10px;font-size:18px">&#128274; Pro Skill</div><a href="https://kiexpert.github.io/wkappbot-sdk/pricing" style="display:inline-block;padding:8px 20px;background:var(--accent);color:#04110d;font-weight:800;border-radius:6px;text-decoration:none;font-size:14px">Get Pro Access &rarr;</a></div>
       </div>
       <footer class="skill-footer">
         <nav class="skill-nav"><a href="./sonnet-wish-prove-the-tool-earns-its-keep.html">← An Opus&#x27;s Wish (the harness mislabeled the session &#x27;Sonnet&#x27;) -- finish the a11y gap so wkappbot proves it can do the whole job itself (granted by the user 2026-07-07)</a> | <a href="./appbot-mcp-gateway.html">AppBot MCP gateway: connect Claude/ChatGPT to the Android phone and search public skills →</a></nav>
@@ -272,7 +272,94 @@
       </footer>
     </article>
   </main>
-  
+    <button id="proUnlockButton" class="pro-unlock-button" type="button" title="Enter PAT to unlock Pro" aria-label="Enter PAT to unlock Pro" style="position: fixed; right: 16px; bottom: 16px; z-index: 12; display: inline-grid; place-items: center; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 8px; background: rgba(12,17,26,.9); color: var(--text); font-size: 18px; cursor: pointer; box-shadow: 0 16px 48px rgba(0,0,0,.34); backdrop-filter: blur(12px);">&#128274;</button>
+  <script>
+    const SKILL_ID = 'appbot-android-dictation';
+    const proUnlockButton = document.getElementById('proUnlockButton');
+    function escapeHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+    function injectFullSteps() {
+      if (!window.SKILLS_FULL) return;
+      const d = window.SKILLS_FULL.find(s => s.id === SKILL_ID);
+      if (!d || !d.steps) return;
+      const ol = document.querySelector('ol.steps');
+      if (!ol) return;
+      ol.innerHTML = d.steps.map(s => '<li>' + escapeHtml(s) + '</li>').join('');
+    }
+    function unlockAll() {
+      injectFullSteps();
+      const overlays = document.querySelectorAll('.unlock');
+      const stepsLists = document.querySelectorAll('.steps.blurred');
+      for (const overlay of overlays) {
+        overlay.remove();
+      }
+      for (const list of stepsLists) {
+        list.classList.remove('blurred');
+      }
+      proUnlockButton.style.display = 'none';
+      const msg = document.createElement('p');
+      msg.style.cssText = 'color:#6ee7b7;font-size:13px;margin-top:8px';
+      msg.textContent = 'Pro access verified';
+      document.querySelector('.skill-detail').appendChild(msg);
+    }
+    window.unlockAll = unlockAll;
+    function showIdleState() {
+      proUnlockButton.classList.remove('unlocked', 'denied');
+      proUnlockButton.textContent = String.fromCodePoint(0x1f512);
+      proUnlockButton.title = 'Enter PAT to unlock Pro';
+      proUnlockButton.setAttribute('aria-label', 'Enter PAT to unlock Pro');
+    }
+    function showDeniedState(reason) {
+      proUnlockButton.classList.add('denied');
+      proUnlockButton.textContent = String.fromCodePoint(0x26d4);
+      const label = reason === 'invalid'
+        ? 'PAT invalid or expired — click to re-enter'
+        : 'PAT lacks collaborator access — click to re-enter';
+      proUnlockButton.title = label;
+      proUnlockButton.setAttribute('aria-label', label);
+    }
+    async function checkGitHubAccess(token) {
+      if (!token) {
+        showIdleState();
+        return;
+      }
+      try {
+        const response = await fetch('https://raw.githubusercontent.com/kiexpert/wkappbot-harness/main/skills-data-full.js', {
+          headers: {
+            Authorization: 'Bearer ' + token,
+            Accept: 'application/vnd.github.raw'
+          }
+        });
+        if (response.status === 200) {
+          const js = await response.text();
+          const sc = document.createElement('script'); sc.textContent = js; document.head.appendChild(sc);
+          unlockAll();
+        } else if (response.status === 401) {
+          showDeniedState('invalid');
+        } else if (response.status === 403 || response.status === 404) {
+          showDeniedState('noaccess');
+        } else {
+          showIdleState();
+        }
+      } catch (error) {
+        console.warn('GitHub access check failed', error);
+        showIdleState();
+      }
+    }
+    proUnlockButton.addEventListener('click', () => {
+      const existing = sessionStorage.getItem('gh_token') || '';
+      const token = window.prompt('Enter GitHub Personal Access Token', existing);
+      if (token === null) return;
+      const trimmed = token.trim();
+      if (!trimmed) {
+        sessionStorage.removeItem('gh_token');
+        showIdleState();
+        return;
+      }
+      sessionStorage.setItem('gh_token', trimmed);
+      checkGitHubAccess(trimmed);
+    });
+    checkGitHubAccess(sessionStorage.getItem('gh_token'));
+  </script>
   <script>
     if (window.self !== window.top) { var t = document.getElementById('sidebar-toggle'); if(t) t.style.display='none'; }
     function toggleSidebar(){
