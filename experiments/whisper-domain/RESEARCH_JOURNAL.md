@@ -137,6 +137,10 @@
 
 - [Bounded source-activity association research contract](diarization-provider-review/association/README.md), exact source agent4c3540b794c07b9958d2f458ef29673bdee7fd35, 17/17 deterministic synthetic tests. 8 finite slots, exact 160-sample intervals at16k, 20s/2000 label-only bounded lookback; full covered span one actual lifetime serial or unknown, overlap/ambiguity/gap/expired/reorder/Stop fail closed. Actual WhisperPcmBridge/OfflineWhisperSession lexical metadata has no token timestamp; capture callback readAtMillis not accepted sample time; do not infer from text length or duplicate mixed text. Future first genuine provider sample-clock+serial validation, no primary blocking/persistence/source-specific finalization/default. No audio/model/device execution.
 
+## R3/R5 — 2026-12-25 16:59 KST, 실제 수신 샘플 시각 정합 전제
+
+- #1281 exact f5a9e4ee24c0b04a63ca929a559e24f639c46ec0 Security51751306301/Tempo51751306289 success; official 8e3ca48aa95cab92d8b3b533df087534d6a8ab1c merged. [Accepted-sample interval](diarization-provider-review/accepted-sample-interval/README.md): current ring exact admitted count, partial 320-frame assembly, actual lead copy and retained tail trim. Coordinate reset on unknown gap, route/Stop/revoke/failure, stale lexical result discarded. Real readAtMillis/sequence are not hardware sample timestamps, native LexicalProbe only whole interval without token timestamps. Review-only metadata contract, actual source association and token alignment require further proof. Source agent7ffe82fa7804d934271c8d2154da807640328f26, 10/10 deterministic tests; no PCM, device, model execution, product wiring or source claim.
+
 ### 다음 순서 (동시에 진행)
 
 1. R2 독립 실제 한국어 속삭임 말뭉치 확보와 전사 정답 검수; R4 두 모델 합의의 과도한 검토 부담을 독립 출처 기반 평가로 낮추기.
