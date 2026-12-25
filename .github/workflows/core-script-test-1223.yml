@@ -1,0 +1,83 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/r53-rate-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  r:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        n:
+        - 1
+        - 2
+        - 3
+        - 4
+        - 5
+        - 6
+        - 7
+        - 8
+        - 9
+        - 10
+    steps:
+    - name: Check out the private core (full history)
+      shell: bash
+      env:
+        WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        STAGES: new
+      run: 'b64=$(printf ''x-access-token:%s'' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+
+        echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+
+        add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+
+        add src-new 8294fd147f89cabf345441e85b3d4a0cef455669
+
+        case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+
+        case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+
+        '
+    - name: the released binary
+      shell: bash
+      run: 'set -eu
+
+        curl -fsSL -o r.zip https://github.com/${{ github.repository }}/releases/download/v7.14.174-sdk/wkappbot-7.14.174-sdk.zip
+
+        curl -fsSL -o SUMS https://github.com/${{ github.repository }}/releases/download/v7.14.174-sdk/SHA256SUMS
+
+        want=$(grep -F ''wkappbot-7.14.174-sdk.zip'' SUMS | cut -c1-64); [ "$want" = "$(sha256sum r.zip | cut -c1-64)" ] && echo "-- zip sha256 matches"
+
+        mkdir -p stage-new; 7z x -bd -y -ostage-new r.zip >/dev/null
+
+        [ -f stage-new/wkappbot-core.exe ] || { f=$(find stage-new -name wkappbot-core.exe | head -1); cp "$(dirname "$f")"/*.exe stage-new/; }
+
+        echo "-- released core $(stage-new/wkappbot.exe --version 2>/dev/null | head -1 | tr -cd ''A-Za-z0-9. '')"
+
+        '
+    - name: rows
+      if: ${{ !cancelled() }}
+      shell: pwsh
+      run: '$ErrorActionPreference = ''Continue''
+
+        & pwsh -NoProfile -File src-new/csharp/tests/sudo-rights/runner.ps1 -Stage (Resolve-Path stage-new).Path *> t.log
+
+        $c = $LASTEXITCODE
+
+        Get-Content t.log | ForEach-Object { if ($_ -cmatch ''^(R\d+ (ok|FAIL( \d+)?))\b'') { $Matches[1] } elseif ($_ -cmatch ''^(RESULT \d+/\d+)'') { $Matches[1] } } | Write-Host
+
+        Write-Host "exit $c"
+
+        exit 0
+
+        '
