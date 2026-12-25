@@ -8,19 +8,23 @@ jobs:
   proof:
     name: ${{ matrix.row }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         include:
           - { row: win-cmd-node, os: windows-latest }
-          - { row: win-cmd-nonode, os: windows-latest }
+          - { row: win-cmd-nonode-crossdrive, os: windows-latest }
+          - { row: win-cmd-seeded, os: windows-latest }
           - { row: win-gitbash-node, os: windows-latest }
           - { row: win-gitbash-nonode, os: windows-latest }
+          - { row: win-gitbash-seeded-crossdrive-nonode, os: windows-latest }
           - { row: win-direct-nonode, os: windows-latest }
           - { row: mac-installcmd, os: macos-latest }
           - { row: mac-posixsh-stock-path, os: macos-latest }
           - { row: mac-installsh, os: macos-latest }
+          - { row: mac-seeded, os: macos-latest }
+          - { row: mac-seeded-relative-hookspath, os: macos-latest }
     steps:
       - name: Fetch source
         shell: bash
@@ -30,9 +34,9 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git d40b91b1a1787d35d8c771ca3ac4f8b608a0148c >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e390007a33e75c8c5aae2f7b8d2d64ba46a975ef >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
-          echo "GI fetch=OK autocrlf=$(git config --get core.autocrlf || echo unset)"
+          echo "GI fetch=OK"
       - name: Run proof
         shell: bash
         env:
@@ -50,7 +54,7 @@ jobs:
           const SRC = path.join(process.env.RUNNER_TEMP, 'src');
           const GITBASH = 'C:\\Program Files\\Git\\bin\\bash.exe';
           const NODE = process.execPath;
-          let HOME, HUB, ROOT;
+          let HOME, HUB, ROOT, CROSS = false;
           const say = (k, v) => console.log(`GI ${ROW} ${k}=${v}`);
 
           function fresh(tag) {
@@ -74,7 +78,7 @@ jobs:
               e.APPDATA = path.join(HOME, 'AppData', 'Roaming'); e.LOCALAPPDATA = path.join(HOME, 'AppData', 'Local');
               fs.mkdirSync(e.APPDATA, { recursive: true }); fs.mkdirSync(e.LOCALAPPDATA, { recursive: true });
               for (const k of Object.keys(e)) if (/^(temp|tmp)$/i.test(k)) delete e[k];
-              e.TEMP = e.TMP = path.join(e.LOCALAPPDATA, 'Temp'); fs.mkdirSync(e.TEMP, { recursive: true });
+              e.TEMP = e.TMP = CROSS ? path.join(process.env.TEMP, 'gi-other-drive') : path.join(e.LOCALAPPDATA, 'Temp'); fs.mkdirSync(e.TEMP, { recursive: true });
               const drv = (x) => path.parse(x).root.toLowerCase(); say('env.temp_same_volume_as_home', drv(e.TEMP) === drv(HOME));
             }
             return e;
@@ -219,6 +223,45 @@ jobs:
             }
             return !!s && !!cmd && hookrc === 0 && (WIN || true);
           }
+          const SEEDMD = '# my own notes GI-FOREIGN\n';
+          let PRIOR_HOOKS = '';
+          const gitg = (env, ...a) => (spawnSync('git', ['config', '--global'].concat(a), { env, encoding: 'utf8', cwd: BASE }).stdout || '').trim();
+          function seed(env, spec) {
+            const d = path.join(HOME, '.claude'); fs.mkdirSync(d, { recursive: true });
+            const h = (c) => [{ hooks: [{ type: 'command', command: c }] }];
+            fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify({ foreignKey: 'keep', permissions: { allow: ['Bash(foreign-allow-tool:*)'] }, hooks: { PreToolUse: h('foreign-pre-hook --keep-me'), Stop: h('foreign-stop-hook --keep-me') } }, null, 2) + '\n');
+            fs.writeFileSync(path.join(d, 'CLAUDE.md'), SEEDMD);
+            PRIOR_HOOKS = spec.prior || path.join(HOME, 'my-git-hooks');
+            fs.mkdirSync(path.join(HOME, 'my-git-hooks'), { recursive: true });
+            gitg(env, 'core.hooksPath', PRIOR_HOOKS);
+          }
+          function foreignState() {
+            let t = ''; try { t = fs.readFileSync(path.join(HOME, '.claude', 'settings.json'), 'utf8'); } catch (_) {}
+            return ['foreign-pre-hook', 'foreign-stop-hook', 'foreign-allow-tool', 'foreignKey'].filter((m) => t.includes(m)).length;
+          }
+          function lateAdd() {
+            const f = path.join(HOME, '.claude', 'settings.json'), s = readJson(f);
+            if (!s) return false;
+            s.lateKey = 'keep'; ((s.hooks = s.hooks || {}).PostToolUse = s.hooks.PostToolUse || []).push({ hooks: [{ type: 'command', command: 'foreign-late-hook --keep-me' }] });
+            fs.writeFileSync(f, JSON.stringify(s, null, 2) + '\n'); return true;
+          }
+          const gitState = (env) => [gitg(env, '--get', 'core.hooksPath'), git(env, ['-C', ROOT, 'config', '--local', '--get', 'core.hooksPath'])];
+          const SKIPCO = /^\.git\/(index|FETCH_HEAD|objects)/;
+          const everything = () => ({ home: walk(HOME, null), co: walk(ROOT, SKIPCO), hub: walk(HUB, /^wkappbot-kih(\/|$)/), reg: reg() });
+          async function flagChecks(spec, tag) {
+            for (const [label, flags, want] of [['dryrun', ['--dry-run'], 0], ['uninstall_never_installed', ['--uninstall'], 0], ['unknown', ['--bogus-flag'], 2]]) {
+              fresh('flag-' + label);
+              const env = baseEnv({ noNode: spec.noNode, stock: spec.stock, prepend: WIN ? [] : [shimDir(true)] });
+              const a = everything();
+              const r = await run('flag-' + label, spec.cmd, spec.args.concat(flags), env, ROOT);
+              const b = everything();
+              say(`${tag}${label}.rc`, r.rc);
+              say(`${tag}${label}.keywords`, KEYS.filter(([, re]) => re.test(r.text)).map(([k]) => k).join(',') || 'none');
+              let n = diff(`${tag}${label}.home`, a.home, b.home) + diff(`${tag}${label}.hub`, a.hub, b.hub) + diff(`${tag}${label}.checkout`, a.co, b.co);
+              const rd = b.reg.filter((l) => !a.reg.includes(l)).length + a.reg.filter((l) => !b.reg.includes(l)).length;
+              say(`ROW_R2_${tag}${label}`, r.rc === want && n === 0 && rd === 0 ? 'PASS' : 'FAIL');
+            }
+          }
           async function cycle(spec) {
             const prepend = WIN ? [] : [shimDir(true)];
             const env = baseEnv({ noNode: spec.noNode, stock: spec.stock, prepend });
@@ -229,7 +272,8 @@ jobs:
             const nodeSeen = spawnSync(WIN ? 'where' : '/usr/bin/which', ['node'], { env }).status === 0;
             say('node.on_path', nodeSeen);
             say('checkout.install_cmd_has_cr', fs.readFileSync(path.join(ROOT, 'install.cmd'), 'utf8').includes('\r'));
-            const pre = walk(HOME, null);
+            if (spec.seeded) seed(env, spec);
+            const all0 = everything(), pre = all0.home, git0 = gitState(env);
             if (spec.skipNode) {
               const r = await run('skipnode', spec.cmd, spec.args, Object.assign({}, env, { WK_NODE_SKIP: '1' }), ROOT);
               say('nodeskip.rc', r.rc); diff('nodeskip.home', pre, walk(HOME, null));
@@ -247,72 +291,124 @@ jobs:
             const r2 = await run('install2', spec.cmd, spec.args, env, ROOT);
             marks('install2', r2);
             const snapB = walk(HOME, null), regB = reg();
-            const n = diff('second.home', snapA, snapB);
-            diff('second.hubfiles', hubA, walk(HUB, /^wkappbot-kih(\/|$)/));
-            diff('second.checkout', coA, walk(ROOT, /^\.git\/(index|FETCH_HEAD|objects)/));
-            if (WIN) {
-              const d = regB.filter((l) => !regA.includes(l)).concat(regA.filter((l) => !regB.includes(l)));
-              say('second.registry_difflines', d.length); say('second.registry_only_refresh_marker', d.length > 0 && d.every((l) => /WK_ENV_REFRESH/.test(l)));
-            }
-            say('ROW_SECOND_NOCHANGE', r2.rc === 0 && n === 0 ? 'PASS' : 'FAIL');
+            const n = diff('second.home', snapA, snapB) + diff('second.hubfiles', hubA, walk(HUB, /^wkappbot-kih(\/|$)/)) + diff('second.checkout', coA, walk(ROOT, SKIPCO));
+            const rd = regB.filter((l) => !regA.includes(l)).length + regA.filter((l) => !regB.includes(l)).length;
+            if (WIN) say('second.registry_difflines', rd);
+            say('ROW_R3_SECOND_NOCHANGE', r1.rc === 0 && r2.rc === 0 && n === 0 && rd === 0 ? 'PASS' : 'FAIL');
+            const shim = fs.existsSync(PSLOG()) ? fs.readFileSync(PSLOG(), 'utf8').split('\n').filter(Boolean).length : 0;
+            if (!WIN) { say('powershell.shim_calls_install1', shim1); say('powershell.shim_calls_total', shim); }
             if (r1.rc === 0) {
               const coB = walk(ROOT, /^\.git\/(index|FETCH_HEAD|objects)/), rgB = reg();
               const r3 = await run('install3', spec.cmd, spec.args, env, ROOT); say('install3.rc', r3.rc);
               diff('third.home', snapB, walk(HOME, null)); diff('third.checkout', coB, walk(ROOT, /^\.git\/(index|FETCH_HEAD|objects)/));
               if (WIN) say('third.registry_difflines', reg().filter((l) => !rgB.includes(l)).length);
             }
-            const shim = fs.existsSync(PSLOG()) ? fs.readFileSync(PSLOG(), 'utf8').split('\n').filter(Boolean).length : 0;
-            if (!WIN) { say('powershell.shim_calls_install1', shim1); say('powershell.shim_calls_total', shim); }
-            if (spec.uninstall) {
-              const act = (m) => Object.keys(m).filter((k) => /\.json$/.test(k) && !/\.bak/.test(k) && /^\.(claude|codex|gemini|qwen)\//.test(k)).filter((k) => { try { return fs.readFileSync(path.join(HOME, k), 'utf8').includes(ROOT); } catch (_) { return false; } });
+            if (r1.rc === 0) {
+              if (spec.seeded) { say('installed.foreign_marks_of4', foreignState()); say('late_entry_added', lateAdd()); }
+              const act = (m) => Object.keys(m).filter((k) => /\.json$/.test(k) && !/\.bak|install-(record|pending)/.test(k) && /^\.(claude|codex|gemini|qwen)\//.test(k)).filter((k) => { try { const t = fs.readFileSync(path.join(HOME, k), 'utf8'); return t.includes(ROOT) || t.includes(ROOT.replace(/\\/g, '/')) || t.includes(ROOT.replace(/\\/g, '\\\\')); } catch (_) { return false; } });
               say('before_uninstall.active_json_naming_checkout', act(walk(HOME, null)).length);
+              const dr = everything();
+              const du = await run('dry-uninstall', spec.cmd, spec.args.concat(['--dry-run', '--uninstall']), env, ROOT);
+              const dr2 = everything();
+              say('dry_uninstall.rc', du.rc);
+              say('ROW_R2_dryrun_uninstall_after_install', du.rc === 0 && diff('dry_uninstall.home', dr.home, dr2.home) + diff('dry_uninstall.checkout', dr.co, dr2.co) === 0 ? 'PASS' : 'FAIL');
               const u = await run('uninstall', spec.cmd, spec.args.concat(['--uninstall']), env, ROOT);
               marks('uninstall', u);
-              const post = walk(HOME, null);
-              diff('uninstall.vs_fresh', pre, post);
-              const esc = ROOT;
-              const active = Object.keys(post).filter((k) => /\.json$/.test(k) && !/\.bak/.test(k) && /^\.(claude|codex|gemini|qwen)\//.test(k));
-              const refs = active.filter((k) => { try { return fs.readFileSync(path.join(HOME, k), 'utf8').includes(esc); } catch (_) { return false; } });
-              say('uninstall.active_json_naming_checkout', refs.length);
-              if (refs.length) say('uninstall.ref_classes', refs.map(klass).join(' '));
-              say('uninstall.links_into_checkout', Object.values(post).filter((v) => v.startsWith('L:') && v.includes(esc)).length);
-              say('uninstall.global_hookspath_still_set', !!git(env, ['config', '--global', '--get', 'core.hooksPath']));
-              const strict = Object.keys(post).length === Object.keys(pre).length && Object.keys(pre).every((k) => pre[k] === post[k]);
-              say('uninstall.home_identical_to_fresh', strict);
-              say('ROW_UNINSTALL_hooks_and_links_removed', u.rc === 0 && refs.length === 0 ? 'PASS' : 'FAIL');
-              say('ROW_UNINSTALL_strict_restore', u.rc === 0 && strict ? 'PASS' : 'FAIL');
-              const s = fs.existsSync(PSLOG()) ? fs.readFileSync(PSLOG(), 'utf8').split('\n').filter(Boolean).length : 0;
-              say('powershell.shim_calls_after_uninstall', s);
+              const all1 = everything(), post = all1.home, git1 = gitState(env);
+              diff('uninstall.home_vs_before', pre, post);
+              diff('uninstall.home_vs_before_noappdata', Object.fromEntries(Object.entries(pre).filter(([k]) => !k.startsWith('AppData/'))), Object.fromEntries(Object.entries(post).filter(([k]) => !k.startsWith('AppData/'))));
+              diff('uninstall.checkout_vs_before', all0.co, all1.co);
+              diff('uninstall.hub_vs_before', all0.hub, all1.hub);
+              const rd1 = all1.reg.filter((l) => !all0.reg.includes(l)).concat(all0.reg.filter((l) => !all1.reg.includes(l)));
+              if (WIN) { say('uninstall.registry_difflines_vs_before', rd1.length); say('uninstall.registry_only_refresh_marker', rd1.length > 0 && rd1.every((l) => /WK_ENV_REFRESH/.test(l))); }
+              const trees = { wk_harness: '.wk-harness', wk_harness_hooks: '.wk-harness-hooks', opt_wkappbot: '.local/opt/wkappbot', share_wkappbot: '.local/share/wkappbot', win_wkappbot: 'wkappbot' };
+              say('uninstall.trees_left', Object.entries(trees).filter(([, p]) => fs.existsSync(path.join(HOME, p)) && !Object.keys(pre).some((k) => k.startsWith(p + '/'))).map(([k]) => k).join(',') || 'none');
+              const refs = act(post); say('uninstall.active_json_naming_checkout', refs.length);
+              say('uninstall.links_into_checkout', Object.values(post).filter((v) => v.startsWith('L:') && v.includes(ROOT)).length);
+              say('uninstall.global_hookspath_as_before', git1[0] === git0[0]);
+              say('uninstall.repo_hookspath_as_before', git1[1] === git0[1]);
+              if (spec.seeded) {
+                say('uninstall.foreign_marks_of4', foreignState());
+                let t = ''; try { t = fs.readFileSync(path.join(HOME, '.claude', 'settings.json'), 'utf8'); } catch (_) {}
+                say('uninstall.late_entries_kept_of2', ['foreign-late-hook', 'lateKey'].filter((m) => t.includes(m)).length);
+                let md = ''; try { md = fs.readFileSync(path.join(HOME, '.claude', 'CLAUDE.md'), 'utf8'); } catch (_) {}
+                say('uninstall.own_claude_md_identical', md === SEEDMD);
+                say('ROW_R4_foreign_and_prior_hookspath', u.rc === 0 && foreignState() === 4 && /foreign-late-hook/.test(t) && git1[0] === git0[0] && refs.length === 0 ? 'PASS' : 'FAIL');
+              } else {
+                say('ROW_R4_uninstall_wiring_removed', u.rc === 0 && refs.length === 0 && git1[0] === git0[0] ? 'PASS' : 'FAIL');
+                const same = JSON.stringify(Object.entries(pre).filter(([k]) => !k.startsWith('AppData/')).sort()) === JSON.stringify(Object.entries(post).filter(([k]) => !k.startsWith('AppData/')).sort());
+                say('ROW_R4_home_restored_excluding_AppData', u.rc === 0 && same ? 'PASS' : 'FAIL');
+              }
             }
             if (!WIN) say('ROW_NO_POWERSHELL', (fs.existsSync(PSLOG()) ? 'FAIL' : r1.ps + r2.ps > 0 ? 'FAIL' : 'PASS'));
           }
           (async () => {
             const cmdExe = (s) => ({ cmd: 'cmd.exe', args: ['/d', '/c', s] });
             const rows = {
-              'win-cmd-node': cmdExe('install.cmd'),
-              'win-cmd-nonode': Object.assign(cmdExe('install.cmd'), { noNode: true }),
-              'win-gitbash-node': { cmd: GITBASH, args: ['install.cmd'] },
-              'win-gitbash-nonode': { cmd: GITBASH, args: ['install.cmd'], noNode: true },
+              'win-cmd-node': Object.assign(cmdExe('install.cmd'), { flags: true }),
+              'win-cmd-nonode-crossdrive': Object.assign(cmdExe('install.cmd'), { noNode: true, flags: true, crossTemp: true }),
+              'win-cmd-seeded': Object.assign(cmdExe('install.cmd'), { seeded: true }),
+              'win-gitbash-node': { cmd: GITBASH, args: ['install.cmd'], flags: true },
+              'win-gitbash-nonode': { cmd: GITBASH, args: ['install.cmd'], noNode: true, flags: true },
+              'win-gitbash-seeded-crossdrive-nonode': { cmd: GITBASH, args: ['install.cmd'], seeded: true, noNode: true, crossTemp: true },
               'win-direct-nonode': Object.assign(cmdExe('tools\\install\\install-windows.cmd'), { noNode: true, skipNode: true }),
-              'mac-installcmd': { cmd: '/bin/bash', args: ['install.cmd'], uninstall: true },
-              'mac-posixsh-stock-path': { cmd: '/bin/bash', args: ['tools/install/install-posix.sh'], stock: true, uninstall: true },
-              'mac-installsh': { cmd: '/bin/bash', args: ['install.sh'], uninstall: true },
+              'mac-installcmd': { cmd: '/bin/bash', args: ['install.cmd'], flags: true },
+              'mac-posixsh-stock-path': { cmd: '/bin/bash', args: ['tools/install/install-posix.sh'], stock: true, flags: true },
+              'mac-installsh': { cmd: '/bin/bash', args: ['install.sh'] },
+              'mac-seeded': { cmd: '/bin/bash', args: ['install.cmd'], seeded: true },
+              'mac-seeded-relative-hookspath': { cmd: '/bin/bash', args: ['install.cmd'], seeded: true, prior: '.githooks' },
             };
             const spec = rows[ROW];
+            CROSS = !!spec.crossTemp;
             fresh('main');
             await cycle(spec);
-            if (ROW === 'win-cmd-node') {
-              // extra: cmd.exe leg given flags it does not document
-              for (const flag of ['--dry-run', '--uninstall']) {
-                fresh('flag' + flag.replace(/-/g, ''));
-                const env = baseEnv({});
-                const pre = walk(HOME, /^AppData/);
-                const r = await run('flag' + flag, 'cmd.exe', ['/d', '/c', 'install.cmd', flag], env, ROOT);
-                say('flag' + flag + '.rc', r.rc);
-                const n = diff('flag' + flag + '.home', pre, walk(HOME, /^AppData/));
-                say('ROW_EXTRA_cmd' + flag + '_writes_nothing', n === 0 ? 'PASS' : 'FAIL');
-              }
-            }
+            if (spec.flags) await flagChecks(spec, '');
           })().catch((e) => { say('driver_error', String(e && e.code || e && e.message || 'x').replace(/[^A-Za-z_ ]/g, '').slice(0, 40)); process.exitCode = 1; });
           PROOF_EOF
           node "$RUNNER_TEMP/gi-driver/proof.js"
+  golden:
+    name: golden-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - name: Fetch source
+        shell: bash
+        env:
+          TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
+          cd "$RUNNER_TEMP"
+          git init -q src
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git e390007a33e75c8c5aae2f7b8d2d64ba46a975ef >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
+          echo "GI fetch=OK"
+      - name: Write driver
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gi-driver"
+          cat > "$RUNNER_TEMP/gi-driver/golden.js" <<'GOLDEN_EOF'
+          'use strict';
+          const { spawnSync } = require('child_process');
+          const path = require('path');
+          const root = path.join(process.env.RUNNER_TEMP, 'golden-root');
+          const r = spawnSync(process.execPath, ['wkappbot-code/selftest-golden.mjs', '--root', root], { cwd: path.join(process.env.RUNNER_TEMP, 'src'), encoding: 'utf8', timeout: 900000, maxBuffer: 1 << 26 });
+          const lines = String(r.stdout || '').split(/\r?\n/);
+          const res = lines.filter((l) => /^RESULT \d+\/\d+/.test(l)).pop();
+          const ids = (w) => lines.map((l) => new RegExp('^' + w + ' (g\\d+[a-z]?-[A-Za-z0-9-]+)').exec(l)).filter(Boolean).map((m) => m[1]);
+          console.log('GI golden rc=' + r.status);
+          console.log('GI golden ' + (res ? res.replace(/\s+root\s+.*$/, '') : 'RESULT none'));
+          console.log('GI golden failing=' + (ids('FAIL').join(',') || 'none'));
+          console.log('GI golden rows_seen=' + (ids('PASS').length + ids('FAIL').length) + (r.error ? ' error=' + r.error.code : ''));
+          GOLDEN_EOF
+      - name: Run golden (Windows, from cmd.exe)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: node "%RUNNER_TEMP%\gi-driver\golden.js"
+      - name: Run golden
+        if: runner.os != 'Windows'
+        shell: bash
+        run: node "$RUNNER_TEMP/gi-driver/golden.js"
