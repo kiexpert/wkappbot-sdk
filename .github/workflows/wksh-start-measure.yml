@@ -1,0 +1,111 @@
+name: wksh-start-measure
+on:
+  push:
+    branches: ['claude/wksh-start-measure-1223d']
+    paths: ['.github/workflows/wksh-start-measure.yml']
+permissions:
+  contents: read
+jobs:
+  suites:
+    name: wksh suites ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-arm64, os: macos-latest }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+          CORE_REF: d0c6b4b908a11ac7fc7e02f8bdf4546f5f9e5794
+          CORE_CLONE: tree
+        run: bash .github/scripts/clone-core.sh
+      - name: Linker and zlib (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q > /dev/null && sudo apt-get install -y -q clang zlib1g-dev > /dev/null
+      - name: A bash 5 to compare with (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install bash > /dev/null 2>&1
+          dir="$(brew --prefix bash)/bin"
+          echo "$dir" >> "$GITHUB_PATH"
+          echo "WKSH_REF_BASH=$dir/bash" >> "$GITHUB_ENV"
+      - name: The bash the suites compare with
+        shell: bash
+        run: |
+          onpath=$(bash -c 'echo "$BASH_VERSION"')
+          ref=$("${WKSH_REF_BASH:-bash}" -c 'echo "$BASH_VERSION"')
+          echo "-- PATH bash $onpath, reference bash $ref"
+          if [ "$RUNNER_OS" = macOS ]; then
+            case "$onpath" in 5.*) ;; *) echo "FAIL PATH bash is not 5"; exit 1 ;; esac
+            [ "$ref" = "$onpath" ] && [ "$(command -v bash)" -ef "$WKSH_REF_BASH" ] || { echo "FAIL two different bashes"; exit 1; }
+          fi
+      - name: Build shell and launcher, stage
+        shell: bash
+        run: |
+          st="$RUNNER_TEMP/stage"; L="$RUNNER_TEMP/log"; mkdir -p "$st/direct" "$st/inst" "$st/launch" "$L"
+          cd core
+          if bash csharp/src/WKAppBot.CLI.Linux/build-wksh.sh ${{ matrix.rid }} > "$L/build.log" 2>&1; then echo "ok build wksh"
+          else echo "FAIL build wksh"; grep -oE 'error [A-Z]+[0-9]+' "$L/build.log" | sort -u | sed 's/^/-- /'; exit 1; fi
+          if bash csharp/src/WKAppBot.CLI.Linux/launch/build-launch.sh "$st/launch" > "$L/launch.log" 2>&1; then echo "ok build launcher"
+          else echo "FAIL build launcher"; exit 1; fi
+          f="csharp/src/WKAppBot.CLI.Linux/publish/${{ matrix.rid }}/wksh"
+          for to in direct/wksh direct/wkappbot inst/wksh-shell; do cp "$f" "$st/$to"; chmod +x "$st/$to"; done
+          if [ -x "$st/launch/wksh-launch-raw" ]; then cp "$st/launch/wksh-launch-raw" "$st/inst/wksh"; echo "-- launcher raw"; else cp "$st/launch/wksh-launch" "$st/inst/wksh"; echo "-- launcher c"; fi
+      - name: Build the earlier head for the start comparison
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+          CORE_REF: 3d1cc9237e3e4cb2158cb88806954c8fc72e6089
+          CORE_CLONE: tree
+        run: |
+          mv core core-after
+          bash .github/scripts/clone-core.sh
+          mv core core-before; mv core-after core
+          b="$RUNNER_TEMP/before"; L="$RUNNER_TEMP/log"; mkdir -p "$b/inst" "$b/launch"
+          cd core-before
+          if bash csharp/src/WKAppBot.CLI.Linux/build-wksh.sh ${{ matrix.rid }} > "$L/build0.log" 2>&1; then echo "ok build wksh before"; else echo "FAIL build wksh before"; exit 1; fi
+          if bash csharp/src/WKAppBot.CLI.Linux/launch/build-launch.sh "$b/launch" > "$L/launch0.log" 2>&1; then echo "ok build launcher before"; else echo "FAIL build launcher before"; exit 1; fi
+          cp "csharp/src/WKAppBot.CLI.Linux/publish/${{ matrix.rid }}/wksh" "$b/inst/wksh-shell"; chmod +x "$b/inst/wksh-shell"
+          if [ -x "$b/launch/wksh-launch-raw" ]; then cp "$b/launch/wksh-launch-raw" "$b/inst/wksh"; else cp "$b/launch/wksh-launch" "$b/inst/wksh"; fi
+      - name: Start row and A/B, 15 runs
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set +e
+          L="$RUNNER_TEMP/log"; pool="/tmp/wksh-park-$(id -u)"; new="$RUNNER_TEMP/stage"; old="$RUNNER_TEMP/before"
+          WKSH_SHELL="$new/inst/wksh-shell" "$new/launch/wksh-launch" --keeper "$pool" 8 > "$L/keeper.log" 2>&1 &
+          k=$!
+          for i in $(seq 15); do
+            for n in $(seq 100); do [ "$(ls "$pool" 2>/dev/null | grep -c '\.sock$')" -ge 8 ] && break; sleep 0.1; done
+            bash core/csharp/tests/wksh-start/run.sh "$new/inst/wksh" > "$L/s.log" 2>&1; echo "$? $(grep -a -o -E 'row1-true wksh=[0-9.]+ bash=[0-9.]+' "$L/s.log" | head -1)" >> "$L/start.txt"
+          done
+          kill $k; wait $k 2>/dev/null
+          python3 - "$L/start.txt" <<'PY'
+          import re,sys,math,statistics as s
+          v=[]
+          for l in open(sys.argv[1]):
+              m=re.match(r'(\d+) row1-true wksh=([0-9.]+) bash=([0-9.]+)',l)
+              if m: v.append((int(m[1]),float(m[2]),float(m[3])))
+          p90=lambda x: sorted(x)[math.ceil(0.9*len(x))-1]
+          if v:
+              w=[a[1] for a in v]; b=[a[2] for a in v]
+              print("-- start row: runs=%d passed=%d wksh median=%.2f p90=%.2f bash median=%.2f p90=%.2f ms"%(len(v),sum(a[0]==0 for a in v),s.median(w),p90(w),s.median(b),p90(b)))
+          else: print("-- start row: no rows")
+          PY
+          echo "-- compare A=before 3d1cc9237e B=d0c6b4b908"
+          PAIRS=15 bash core/csharp/tests/wksh-start/compare.sh "$old/inst/wksh-shell" "$new/inst/wksh-shell" > "$L/ab.log" 2>&1; echo "-- compare rc=$?"
+          grep -a -E '^(ok|FAIL|RESULT|-- )' "$L/ab.log" | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | cut -c1-160 | head -14
+          echo "-- compare A=B=d0c6b4b908 (noise)"
+          PAIRS=15 bash core/csharp/tests/wksh-start/compare.sh "$new/inst/wksh-shell" "$new/inst/wksh-shell" > "$L/aa.log" 2>&1; echo "-- compare rc=$?"
+          grep -a -E '^(ok|FAIL|RESULT|-- )' "$L/aa.log" | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | cut -c1-160 | head -14
+          exit 0
