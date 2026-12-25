@@ -71,6 +71,12 @@
 - [배속 분석](korean-ordinary-confidence/FAST-SPEED.md), report SHA `1d3f0ef0b1977562067934ad879482629ed087d404ecef54fbb6a16baddf9b8f`, 에이전트 로컬 `26c5244e687b4906adf93e5ac77fada6755f0511`. 정답/출력 텍스트·원음·개인 식별정보는 저장하지 않는다. 무조건 역감속/후보 자동 선택 미채택. 연구 한정; 제품/실기 개선 증거 아님.
 - R6/R7 15:20 KST: #1262 정확한 CI 두 종 성공 후 공식 일지 `b324b16ea9c50d907d89b692ffe6814ca73791a0` 병합. r1429 MCP/공개 job 취소, 후속 #1244 공식 `c00b315fb8cf09fdd08402b44528cc92be9c0982`의 r1430 [51738609152](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51738609152) 시작(#1256 원천 커밋 ancestor 확인). r1429 공개됐다고 주장하지 않음. r1430 공개/실기 검증은 별도.
 
+## R2/R4 — 2026-12-25 15:25 KST, 영어 공개 기술 발표 실제 검토
+
+- 과학기술 설명 영상, 외래어 및 영어 원어 발화를 실전 대조 대상으로 요청받았다. 선호 한국어 기술 영상의 적절한 공식 음성 접근 및 이용 권리 미확인으로 해당 자료를 취득하지 않았다. 국내 [FOSS for All Conference 2026](https://forum.fossforall.org/t/foss-for-all-conference-2026/226) 기술 발표 29편 CC BY4.0 공개 발표 확인, 공식 YouTube 외 선별 직접 음원 경로 미확인. 영어 대조는 [FOSDEM 2026 공식 행사](https://archive.fosdem.org/2026/schedule/event/DCAVDC-how_to_make_package_managers_scream/) Kenneth Hoste 강연, 발표자 동의 [CC BY-SA 녹화](https://archive.fosdem.org/2026/manuals/program/speaker/) 및 [대응 YouTube 영상](https://www.youtube.com/watch?v=PBlDHlFnzGo). 공식 미러 206 prefix 4 MiB만 취득, 자막상 연속 발표 구간 17.720–61.200s(43.48초)만 평가. 실제 YouTube stream이나 한국어 기술 유튜버 평가 아님. 독립 사람 전사/청취 검수 없음.
+- 고정 multilingual base CPU int8, forced EN, greedy/beam5 2회 실제 ASR. 공식 VTT 완전 포함 10 cue, 137 단어 (사람 검수 미확인, 오기 가능): 정확히 일치하는 자막 단어129/137=94.16%,126/137=91.97%; 자막 편집 불일치11/137,12/137. 고정 기술용어 유형 4/4 모두 출력에 존재. 용어 등장 실횟수나 정답 WER가 아님. 호스트 2.274/2.685초, RTF .052/.062, Fold5·실제 한국어 속삭임·혼합 언어 성능 미검증. 음원/자막/출력 전문은 저장소에 없음. [검증 코드](technical-talk-coverage/README.md), report SHA `49659d28394d0c413f405c645040db023cef56ae842bb11bf9bd68152decb358`, 원본 로컬 `ccc90b8b65cfc21dfc303e6582c1b976d6efd597`. 자동 확정하지 않음.
+- R5/R6: #1263 두 CI 성공으로 연구 source `771d4a445c9403afe6837bc11ca6c08452df406d` 병합. 화면의 기존 1000ms 주기 조회는 이미 저장된 문장에도 최대 약 1초 추가 대기 가능. #1264 PR은 실제 INSERTED와 archive close 후 내용 없는 conflated revision 이벤트 연결, query 전 revision 읽어 race 대비, 기존 I/O/권한/히스토리·실패 poll 유지. 실제 host Kotlin/API34 182/182·SQLite20/20 pass, Android Gradle 및 framework CI 미완료. 음성 인식·IME·route/출력 내용 변경 없음. 공개 앱/실기 지연 개선은 미검증.
+
 ### 다음 순서 (동시에 진행)
 
 1. R2 독립 실제 한국어 속삭임 말뭉치 확보와 전사 정답 검수; R4 두 모델 합의의 과도한 검토 부담을 독립 출처 기반 평가로 낮추기.
