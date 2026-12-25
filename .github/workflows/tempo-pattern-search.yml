@@ -1,0 +1,23 @@
+name: Tempo pattern search experiment
+on:
+  pull_request:
+    paths:
+      - 'experiments/tempo-pattern-search/**'
+      - '.github/workflows/tempo-pattern-search.yml'
+permissions:
+  contents: read
+jobs:
+  native-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: experiments/tempo-pattern-search
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror test.cpp -o /tmp/tempo-pattern-test
+          /tmp/tempo-pattern-test
+          g++ -std=c++17 -O3 -Wall -Wextra -Werror -Wno-misleading-indentation native_bench.cpp -o /tmp/tempo-pattern-bench
