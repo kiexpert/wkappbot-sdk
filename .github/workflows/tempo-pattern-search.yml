@@ -51,6 +51,7 @@ jobs:
           python3 -m venv /tmp/wk-token-venv
           /tmp/wk-token-venv/bin/pip install --disable-pip-version-check numpy==2.2.6
           /tmp/wk-token-venv/bin/python ../compact-token-v2/test_token.py
+      - run: /tmp/wk-token-venv/bin/python ../whisper-domain/vad-review/test_evaluate.py
       - run: python3 ../anonymous-speaker-study/test_report.py
       - run: python3 ../anonymous-speaker-study/test_routing_contract.py
       - run: python3 ../anonymous-speaker-study/test_review_ranking.py
