@@ -47,3 +47,10 @@ for snr,errors in [('10',(275,274,185)),('0',(288,288,294))]:
  assert a['fit_improved']==4
 assert freq['source_pins']['dataset_sha256']==raw['dataset_sha256']
 print('FFT background versus learned temporal separator aggregate PASS; severe noise regression retained')
+i=json.loads((root/'independent-whisper-report.json').read_text())
+assert i['source_revision']=='8661332b248e58ac6c1e21e8e3e7da190a9692e2'
+assert i['aggregates']['whisper']['words']==418 and i['aggregates']['normal']['words']==284
+for style,expected in [('whisper',(72,21,73)),('normal',(10,10,10))]:
+ assert tuple(i['aggregates'][style][m]['edits'] for m in ('raw','level','tilt'))==expected
+assert sum(r['raw']['word_edits']-r['level']['word_edits'] for r in i['rows'] if r['style']=='whisper')==51
+print('Independent public English whisper aggregate PASS; no Korean claim')
