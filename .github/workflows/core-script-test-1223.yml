@@ -1,0 +1,94 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/q135-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        registry-url: https://registry.npmjs.org
+    - &id001
+      name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 470f23d6f5d6d3db1eae5ca1668d159dad7ba39e
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+    - name: Build the package from its files list and run the scrub gate
+      run: "set -eu\ncd \"$PKGDIR\"\n# Public package: drop \"private\", point repository and homepage at this public repo.\nnode -e '\n  const fs=require(\"fs\"); const p=JSON.parse(fs.readFileSync(\"package.json\",\"utf8\"));\n  delete p.private;\n  p.repository={type:\"git\",url:\"git+https://github.com/\"+process.env.GITHUB_REPOSITORY+\".git\"};\n  p.homepage=\"https://github.com/\"+process.env.GITHUB_REPOSITORY;\n  p.publishConfig={access:\"public\"};\n  fs.writeFileSync(\"package.json\",JSON.stringify(p,null,2)+\"\\n\");'\nrm -f ./*.tgz\nnpm pack -s >/dev/null\nmkdir -p \"$RUNNER_TEMP/pkg\" && tar -xzf ./*.tgz -C \"$RUNNER_TEMP/pkg\"\nSCRUB=$(sed -n \"s/^SCRUB='\\\\(.*\\\\)'$/\\\\1/p\" ../tools/wk-harness-min-copy.sh)\n[ -n \"$SCRUB\" ] || { echo \"scrub pattern not found: nothing shipped\"; exit 1; }\nhits=$(grep -r -i -E -l -- \"$SCRUB\" \"$RUNNER_TEMP/pkg\" | wc -l)\necho \"SCRUB GATE hits=$hits\"\n[ \"$hits\" = 0 ] || { grep -r -i -E -l -- \"$SCRUB\" \"$RUNNER_TEMP/pkg\"; echo \"scrub gate failed: nothing shipped\"; exit 1; }\nfind \"$RUNNER_TEMP/pkg\" -type f | sort\n# The package must carry its baked harness (install works with no reach to the harness web page).\nfor f in wk-harness-min.tar.gz wk-harness-min.tar.gz.sha256 version.json install.sh; do\n  [ -s \"$RUNNER_TEMP/pkg/package/harness/$f\" ] || { echo \"harness/$f not baked: nothing shipped\"; exit 1; }\ndone\necho \"HARNESS BAKED $(cat \"$RUNNER_TEMP/pkg/package/harness/version.json\")\"\necho \"VER=$(node -p 'require(\"./package.json\").version')\" >> \"$GITHUB_ENV\"\necho \"PKG=$(node -p 'require(\"./package.json\").name')\" >> \"$GITHUB_ENV\"\necho \"TGZ=$PWD/$(ls ./*.tgz | head -1 | xargs basename)\" >> \"$GITHUB_ENV\"\n# The final executable: wkappbot-code when the package ships it, else the old name.\necho \"CLI=$(node -p 'const b=require(\"./package.json\").bin||{}; typeof b===\"string\"?require(\"./package.json\").name:(b[\"wkappbot-code\"]?\"wkappbot-code\":Object.keys(b)[0])')\" >> \"$GITHUB_ENV\"\n"
+    - name: Public-safety mask and gate on the packed files
+      run: 'set -eu
+
+        python3 -I scripts/public-safety-mask.py "$RUNNER_TEMP/pkg"
+
+        bash scripts/public-safety-scan.sh "$RUNNER_TEMP/pkg"
+
+        # Repack from the masked tree, so what ships is exactly what was scanned.
+
+        rm -f "$TGZ"
+
+        (cd "$RUNNER_TEMP/pkg/package" && npm pack -s --pack-destination "$(dirname "$TGZ")")
+
+        ls -la "$TGZ"
+
+        '
+    - name: Keep the packed bytes
+      run: mkdir -p "$RUNNER_TEMP/tgzout" && cp "$TGZ" "$RUNNER_TEMP/tgzout/"
+    - name: Build the four core packages (when the packed package declares them)
+      run: "set -eu\ncd \"$PKGDIR\"\nCV=\"$(node -e '\n  const o=require(\"./package.json\").optionalDependencies||{};\n  const v=[...new Set(Object.entries(o).filter(([k])=>k.startsWith(\"wkappbot-core-\")).map(([,x])=>x))];\n  if(v.length>1){console.error(\"core optionalDependencies disagree: \"+v.join(\",\"));process.exit(3)}\n  process.stdout.write(v[0]||\"\")')\"\nif [ -z \"$CV\" ]; then echo \"package declares no wkappbot-core-* optionalDependencies: no core packages to build\"; exit 0; fi\nCV=\"${CV#[^0-9]}\"; echo \"core version $CV\"\n[ -f scripts/make-core-pkgs.mjs ] || { echo \"package declares core packages but scripts/make-core-pkgs.mjs is missing: nothing shipped\"; exit 1; }\ncommand -v xz >/dev/null || sudo apt-get install -y xz-utils >/dev/null\nout=\"$RUNNER_TEMP/core-src\"; rm -rf \"$out\"; mkdir -p \"$out\"\n# make-core-pkgs reads SHA256SUMS and the core assets from releases/latest; a new SDK release landing between those reads\n# gives \"sha256 mismatch\" (run 48814038710, v7.13.20-sdk published mid-run). Retry the whole build up to 3 times.\nfor i in 1 2 3; do\n  rm -rf \"$out\"; mkdir -p \"$out\"\n  if node scripts/make-core-pkgs.mjs \"$out\" --core-version \"$CV\"; then break; fi\n  [ \"$i\" = 3 ] && { echo \"make-core-pkgs failed 3 times\"; exit 1; }\n  echo \"make-core-pkgs failed (try $i): retrying in 60 s\"; sleep 60\ndone\nmkdir -p \"$RUNNER_TEMP/tgzout/core\" \"$RUNNER_TEMP/core-scan\"\nfor plat in linux-x64 darwin-arm64 darwin-x64 win32-x64; do\n  d=\"$out/wkappbot-core-$plat\"\n  [ -f \"$d/package.json\" ] || { echo \"missing core package dir $d: nothing shipped\"; exit 1; }\n  ( cd \"$d\"\n    node -e '\n      const fs=require(\"fs\"); const p=JSON.parse(fs.readFileSync(\"package.json\",\"utf8\"));\n      const want=\"wkappbot-core-\"+process.argv[1];\n      if(p.name!==want||p.version!==process.argv[2]){console.error(\"core package \"+p.name+\"@\"+p.version+\" != \"+want+\"@\"+process.argv[2]);process.exit(1)}\n      delete p.private;\n      p.repository={type:\"git\",url:\"git+https://github.com/\"+process.env.GITHUB_REPOSITORY+\".git\"};\n      p.homepage=\"https://github.com/\"+process.env.GITHUB_REPOSITORY;\n      p.publishConfig={access:\"public\"};\n      fs.writeFileSync(\"package.json\",JSON.stringify(p,null,2)+\"\\n\");' \"$plat\" \"$CV\"\n    rm -f ./*.tgz; npm pack -s --pack-destination \"$RUNNER_TEMP/tgzout/core\" >/dev/null )\ndone\nls -la \"$RUNNER_TEMP/tgzout/core\"\n[ \"$(ls \"$RUNNER_TEMP\"/tgzout/core/*.tgz | wc -l)\" = 4 ] || { echo \"expected exactly four core tgz: nothing shipped\"; exit 1; }\n# Public-safety scan on the TEXT files of each core package (the binaries are the public release core).\nfor t in \"$RUNNER_TEMP\"/tgzout/core/*.tgz; do\n  x=\"$RUNNER_TEMP/core-x/$(basename \"$t\" .tgz)\"; mkdir -p \"$x\"; tar -xzf \"$t\" -C \"$x\"\n  ( cd \"$x\" && find . -type f \\( -name '*.json' -o -name '*.md' -o -name '*.txt' -o -name 'LICENSE*' -o -name '*.js' -o -name '*.mjs' -o -name '*.cmd' -o -name '*.sh' \\) -print0 | xargs -0 -r cp --parents -t \"$RUNNER_TEMP/core-scan\" ) || true\ndone\nbash \"$GITHUB_WORKSPACE/scripts/public-safety-scan.sh\" \"$RUNNER_TEMP/core-scan\"\necho \"CORE_VER=$CV\" >> \"$GITHUB_ENV\"\n"
+    - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+      with:
+        name: wkappbot-code-tgz
+        path: ${{ runner.temp }}/tgzout/
+        retention-days: 14
+  trust:
+    needs: pack
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+    - *id001
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: wkappbot-code-tgz
+        path: ${{ runner.temp }}/tgz
+    - name: trust row script
+      run: 'set +e
+
+        T="$(cygpath -u "$RUNNER_TEMP")"; mkdir -p "$T/newpkg" && tar -xzf "$T"/tgz/*.tgz -C "$T/newpkg"
+
+        cd "$PKGDIR/.."
+
+        echo "HEAD script $(git rev-parse --short HEAD 2>/dev/null)"
+
+        timeout 900 node wkappbot-code/scripts/upgrade-trust-row.mjs "$(cygpath -w "$T/newpkg/package")" > "$T/o.txt" 2>&1; echo "SCRIPT rc=$?"
+
+        grep -a -E ''^(pack rc|user hook at|upgrade rc|PASS|FAIL|NOTE|Error)'' "$T/o.txt" | cut -c1-400
+
+        '
