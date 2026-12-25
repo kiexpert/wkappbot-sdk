@@ -58,6 +58,7 @@ jobs:
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/vosk-baseline/test_evaluate.py
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/cross-engine-consensus/test_evaluate.py
       - run: python3 ../whisper-domain/korean-ordinary-confidence/test_evaluate.py
+      - run: python3 ../whisper-domain/korean-ordinary-confidence/test_fast_eval.py
       - run: python3 ../anonymous-speaker-study/test_report.py
       - run: python3 ../anonymous-speaker-study/test_routing_contract.py
       - run: python3 ../anonymous-speaker-study/test_review_ranking.py
