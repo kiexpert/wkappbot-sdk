@@ -125,6 +125,9 @@ internal fun PrivateDictationTimeline(
         val target = request
         val epoch = refreshEpoch
         while (true) {
+            // Capture the revision before querying: a commit racing the query
+            // must trigger a follow-up, even if the waiter is not registered yet.
+            val observedRevision = DictationArchiveRefresh.current.currentRevision()
             val update = withContext(Dispatchers.IO) {
                 try {
                     PrivateDictationArchive.openExisting(context)?.use { db ->
@@ -140,7 +143,11 @@ internal fun PrivateDictationTimeline(
                 entries = update?.entries().orEmpty()
                 loadedRequest = target
             }
-            delay(1000)
+            // Keep the old poll for history and for a failed/unavailable query.
+            // The latest authorized view can refresh promptly after a real append.
+            if ((compact || target.latest) && update != null)
+                DictationArchiveRefresh.current.awaitChange(observedRevision)
+            else delay(1000)
         }
     }
     val notice = draft.result
