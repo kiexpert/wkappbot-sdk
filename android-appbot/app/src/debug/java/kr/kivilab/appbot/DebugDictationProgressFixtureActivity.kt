@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import kr.kivilab.appbot.ui.DictationAcousticEvidence
 import kr.kivilab.appbot.ui.dictationAcousticBackdrop
 import kr.kivilab.appbot.ui.DictationLiveProgress
+import kr.kivilab.appbot.ui.DictationLiveRows
 import kr.kivilab.appbot.ui.DictationLiveProgressRow
 
 /** Debug-only synthetic presentation fixture: never starts capture or reads owner data. */
@@ -36,16 +37,20 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 var progress by remember { mutableStateOf<DictationLiveProgress?>(DictationLiveProgress.unclassified("▁")) }
+                var active by remember { mutableStateOf(true) }
                 var showVisual by remember { mutableStateOf(false) }
                 val visual = if (showVisual) DictationAcousticEvidence.project(progress) else null
                 Column(Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }) {
                     Box(Modifier.fillMaxWidth().dictationAcousticBackdrop(visual, MaterialTheme.colorScheme.onSurfaceVariant)) {
-                        progress?.let { DictationLiveProgressRow(it, MaterialTheme.typography.bodyMedium, visual) }
+                        if (DictationLiveRows.Snapshot(emptyList(), progress, active).showProgressSlot())
+                            DictationLiveProgressRow(progress, MaterialTheme.typography.bodyMedium, visual)
                     }
                     TextButton(onClick = { progress = DictationLiveProgress.collecting(5, "▃") },
                         modifier = Modifier.testTag("fixture_confirm_vad")) { Text("fixture VAD transition") }
                     TextButton(onClick = { showVisual = true; progress = DictationLiveProgress.unclassified("▁") },
                         modifier = Modifier.testTag("fixture_show_mono_evidence")) { Text("fixture show mono evidence") }
+                    TextButton(onClick = { progress = DictationLiveProgress.collecting(5) }) { Text("fixture processing empty") }
+                    TextButton(onClick = { active = false; progress = null }) { Text("fixture stop capture") }
                     TextButton(onClick = { progress = null }, modifier = Modifier.testTag("fixture_clear_progress")) {
                         Text("fixture clear progress")
                     }

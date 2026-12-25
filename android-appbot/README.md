@@ -555,3 +555,21 @@ fixture window that draws pixels only (`DebugCanvasFixtureActivity`).
 
 The `github_*` MCP tool names follow the ChatGPT GitHub connector by design. Lists report `total_count` and `truncated`;
 see [the compatibility inventory](../android-git-proof/GITHUB-CONNECTOR-PARITY.md) for what is implemented.
+
+## Live dictation row states
+
+The latest transcript keeps the same compact live slot while the current
+owner-authorized capture is active. It does not add a waiting row to older
+history, a stopped session, or a snapshot with genuine source text.
+
+| Actual evidence | Display |
+| --- | --- |
+| Active capture, no current token | `(대기 중)…` (waiting for data, not a claim of speech) |
+| Decoder collecting/decoding, no usable token | `(속기 중)…` (processing) |
+| Actual acoustic feature token | Existing labeled acoustic code, not phonetic text |
+| Genuine partial text | Source-keyed tentative line; replaces the anonymous slot |
+| Finalized archive entry | Existing historical sentence; not a live state |
+| Capture off/stopping or authorization no longer current | No live waiting slot |
+
+There is no inferred speaker-assignment state. The microphone foreground
+notification, permission checks, and stop controls are unchanged.

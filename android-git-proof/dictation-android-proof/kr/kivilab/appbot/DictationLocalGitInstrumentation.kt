@@ -322,7 +322,7 @@ class DictationLocalGitInstrumentation : Instrumentation() {
     private fun proveLiveProgressRow(app: android.content.Context) {
         val fixture = startActivitySync(Intent().setClassName(app, "kr.kivilab.appbot.DebugDictationProgressFixtureActivity")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        fun assertRow(prefix: String, code: String) {
+        fun assertRow(prefix: String, code: String): Rect {
             val until = SystemClock.uptimeMillis() + 15_000
             while (SystemClock.uptimeMillis() < until) {
                 val root = uiAutomation.rootInActiveWindow
@@ -330,20 +330,21 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                     val row = nodes(root).firstOrNull {
                         owned(it) && it.isVisibleToUser &&
                             (it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" ||
-                                it.stateDescription?.toString()?.contains("음향 속기 코드") == true)
+                                (it.stateDescription?.toString()?.contains("음향 속기 코드") == true ||
+                                    it.stateDescription?.toString() == "대기 중"))
                     }
                     if (row != null) {
                         val subtree = nodes(row).filter { owned(it) && it.isVisibleToUser }.toList()
                         val texts = subtree.mapNotNull { it.text?.toString()?.trim() }
                         if ((prefix in texts && code in texts) || texts.any {
-                                it == "$prefix$code" || it == "$prefix, $code"
+                                it == "$prefix$code" || it == "$prefix $code" || it == "$prefix, $code"
                             }) {
                             check(subtree.none { it.isEditable || it.isClickable ||
                                 it.actionList.any { action -> action.id == AccessibilityNodeInfo.ACTION_CLICK ||
                                     action.id == AccessibilityNodeInfo.ACTION_SET_TEXT } }) {
                                 "A progress row must not offer edit/click actions"
                             }
-                            return
+                            return Rect().also(row::getBoundsInScreen)
                         }
                     }
                 }
@@ -352,12 +353,21 @@ class DictationLocalGitInstrumentation : Instrumentation() {
             error("Expected exact synthetic acoustic prefix and feature code")
         }
         try {
-            assertRow("미확정 음향 : =", "AQ")
+            val initial = assertRow("미확정 음향 : =", "AQ")
+            fun sameSlot(bounds: Rect) {
+                check(bounds.top == initial.top && bounds.height() == initial.height()) {
+                    "Live slot moved or changed height"
+                }
+            }
             click("fixture VAD transition")
-            assertRow("익명 : =", "Aw")
+            sameSlot(assertRow("익명 : =", "Aw"))
             click("fixture show mono evidence")
-            assertRow("미확정 음향 : =", "AQ · 세기 · 공간 미확정")
+            sameSlot(assertRow("미확정 음향 : =", "AQ · 세기 · 공간 미확정"))
+            click("fixture processing empty")
+            sameSlot(assertRow("익명 :", "(속기 중)…"))
             click("fixture clear progress")
+            sameSlot(assertRow("", "(대기 중)…"))
+            click("fixture stop capture")
             val clearUntil = SystemClock.uptimeMillis() + 15_000
             while (SystemClock.uptimeMillis() < clearUntil) {
                 val root = uiAutomation.rootInActiveWindow
@@ -367,7 +377,8 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                             it.text?.toString() == "fixture clear progress" } &&
                         visible.none { it.viewIdResourceName?.substringAfterLast('/') == "local_dictation_live_progress" ||
                             it.text?.toString()?.contains("익명 : =") == true ||
-                            it.text?.toString()?.contains("미확정 음향 : =") == true }) return
+                            it.text?.toString()?.contains("미확정 음향 : =") == true ||
+                            it.text?.toString()?.contains("(대기 중)…") == true }) return
                 }
                 SystemClock.sleep(100)
             }

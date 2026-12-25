@@ -108,6 +108,42 @@ public final class PrivateDictationArchive implements AutoCloseable {
             SQLiteDatabase.OPEN_READONLY));
     }
 
+    /** Owner-opened review only: bounded alternatives from the existing archive, never acoustic evidence.
+     * A missing/stale selection or cancelled query returns no candidates. No writable DB handle. */
+    public record ReviewAlternative(String text, long supportSessions) {}
+    public record ReviewAlternatives(long totalSessions, long conflictingSessions, List<ReviewAlternative> alternatives) {}
+    public static ReviewAlternatives readReviewAlternatives(Context context, Entry selected, CancellationSignal signal) {
+        if (selected == null || signal == null || !validKey(selected.session(), selected.sequence()) ||
+            selected.spokenAt() < 0 || selected.revision() < 0 || !validText(selected.original())) return null;
+        try {
+            var f = file(context).toPath();
+            if (signal.isCanceled() || !Files.isRegularFile(f, LinkOption.NOFOLLOW_LINKS)) return null;
+            var args = new String[]{ selected.session(), Long.toString(selected.sequence()),
+                Long.toString(selected.spokenAt()), Long.toString(selected.revision()), selected.original() };
+            try (SQLiteDatabase reader = SQLiteDatabase.openDatabase(f.toString(), null, SQLiteDatabase.OPEN_READONLY);
+                 Cursor c = reader.rawQuery(DictationArchiveSql.REVIEW_ALTERNATIVES, args, signal)) {
+                if (!c.moveToFirst() || signal.isCanceled()) return null;
+                long total = c.getLong(0), conflicts = c.getLong(1), supportSum = 0;
+                if (total < 0 || conflicts < 0 || conflicts > total) return null;
+                var alternatives = new ArrayList<ReviewAlternative>(3);
+                do {
+                    if (signal.isCanceled() || c.getLong(0) != total || c.getLong(1) != conflicts) return null;
+                    if (c.isNull(2)) {
+                        if (!alternatives.isEmpty()) return null;
+                        continue;
+                    }
+                    String text = c.getString(2);
+                    long support = c.getLong(3);
+                    if (alternatives.size() >= 3 || !validText(text) || support <= 0 ||
+                        support > total - conflicts - supportSum) return null;
+                    supportSum += support;
+                    alternatives.add(new ReviewAlternative(text, support));
+                } while (c.moveToNext());
+                return signal.isCanceled() ? null : new ReviewAlternatives(total, conflicts, Collections.unmodifiableList(alternatives));
+            }
+        } catch (RuntimeException e) { return null; }
+    }
+
     public record ReviewCandidate(String original, String corrected, long distinctSessions) {}
     public void forEachReviewCandidate(CancellationSignal signal, java.util.function.Consumer<ReviewCandidate> consumer) {
         try (Cursor c = db.rawQuery(DictationArchiveSql.REVIEW_AGGREGATE, null, signal)) {

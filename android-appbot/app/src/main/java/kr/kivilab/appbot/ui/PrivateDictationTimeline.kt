@@ -2,6 +2,7 @@ package kr.kivilab.appbot.ui
 
 import android.database.sqlite.SQLiteException
 import android.os.SystemClock
+import android.os.CancellationSignal
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -106,6 +108,7 @@ internal fun PrivateDictationTimeline(
     val latest = compact || request.latest
     val liveRows = if (latest) allLiveRows else emptyList()
     val liveProgress = allLiveProgress.takeIf { latest }
+    val liveSlot = latest && snapshot?.showProgressSlot() == true
     // Do not place current/old acoustic evidence behind browsed history, external text
     // previews or an actual text row (which retains display priority).
     val visual = acousticEvidence.takeIf { (compact || followTranscript) && latest && preview == null && liveProgress != null }
@@ -279,7 +282,7 @@ internal fun PrivateDictationTimeline(
                 style = memoStyle, maxLines = 1, softWrap = false)
         }
     }
-    val renderProgress: @Composable (DictationLiveProgress) -> Unit = { progress ->
+    val renderProgress: @Composable (DictationLiveProgress?) -> Unit = { progress ->
         DictationLiveProgressRow(progress, memoStyle, visual)
     }
     if (compact) {
@@ -289,7 +292,7 @@ internal fun PrivateDictationTimeline(
             if (orientationEnabled) Text(stringResource(orientationLabel),
                 style = memoStyle, color = visualColor)
             liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
-            liveProgress?.let { renderProgress(it) }
+            if (liveSlot) androidx.compose.runtime.key("live:unclassified") { renderProgress(liveProgress) }
             noiseSummary?.let { renderNoiseSummary(it) }
             if (archiveUnavailable) Text(stringResource(R.string.dictation_archive_unavailable))
             else if (rows.isEmpty()) Text(stringResource(R.string.dictation_home_empty))
@@ -302,7 +305,7 @@ internal fun PrivateDictationTimeline(
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("local_dictation_timeline")) {
                 item(key = "header") { header() }
                 items(liveRows, key = { it.key }) { renderLive(it) }
-                liveProgress?.let { progress -> item(key = "liveProgress") { renderProgress(progress) } }
+                if (liveSlot) item(key = "live:unclassified") { renderProgress(liveProgress) }
                 noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                 if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                 items(shownRows, key = { it.id }) { renderRow(it) }
@@ -327,15 +330,15 @@ internal fun PrivateDictationTimeline(
         }
         // Archive rows retain their own edit IDs. Only the full timeline is chronological.
         val chronological = shownRows.asReversed()
-        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (liveProgress != null) 1 else 0) + (if (noiseSummary != null) 1 else 0)
+        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (liveSlot) 1 else 0) + (if (noiseSummary != null) 1 else 0)
         LaunchedEffect(loadedRequest) {
             if (loadedRequest == request) {
                 mode = DictationFollowPolicy.Mode()
                 if (!latest) state.scrollToItem(lastIndex.coerceAtLeast(0))
             }
         }
-        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, liveProgress?.stage, noiseSummary, mode, latest, loadedRequest) {
-            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty() || liveProgress != null)) {
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, liveSlot, noiseSummary, mode, latest, loadedRequest) {
+            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty() || liveSlot)) {
                 programmatic = true
                 try { state.scrollToItem(lastIndex) }
                 finally { programmatic = false }
@@ -354,7 +357,7 @@ internal fun PrivateDictationTimeline(
                     if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                     items(chronological, key = { it.id }) { renderRow(it) }
                     items(liveRows, key = { it.key }) { renderLive(it) }
-                    liveProgress?.let { progress -> item(key = "liveProgress") { renderProgress(progress) } }
+                    if (liveSlot) item(key = "live:unclassified") { renderProgress(liveProgress) }
                     noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                     // Anchor to the true tail, even when the newest multiline row exceeds the viewport.
                     item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
@@ -370,6 +373,34 @@ internal fun PrivateDictationTimeline(
         var input by remember(selected) { mutableStateOf(selected.displayedText()) }
         var busy by remember(selected) { mutableStateOf(false) }
         var failed by remember(selected) { mutableStateOf(false) }
+        // This effect exists only in the owner-opened edit dialog. Do not scan on capture
+        // progress or poll the archive. If capture starts, cancel this one read; reopen to retry.
+        var alternatives by remember(selected) { mutableStateOf<PrivateDictationArchive.ReviewAlternatives?>(null) }
+        val openedEpoch = remember(selected) { refreshEpoch }
+        DisposableEffect(selected) {
+            val cancellation = CancellationSignal()
+            fun captureIdle() = McpServer.instance?.dictationCanaryPhase.let {
+                it == null || it == DictationForegroundGate.Phase.OFF
+            }
+            val reader = if (captureIdle()) scope.launch {
+                val watcher = launch {
+                    while (!cancellation.isCanceled) {
+                        if (!captureIdle()) { cancellation.cancel(); break }
+                        delay(50)
+                    }
+                }
+                try {
+                    val loaded = withContext(Dispatchers.IO) {
+                        if (captureIdle() && !cancellation.isCanceled)
+                            PrivateDictationArchive.readReviewAlternatives(context, selected, cancellation)
+                        else null
+                    }
+                    if (edit == selected && openedEpoch == refreshEpoch && captureIdle() && !cancellation.isCanceled)
+                        alternatives = loaded
+                } finally { watcher.cancel() }
+            } else null
+            onDispose { cancellation.cancel(); reader?.cancel() }
+        }
         val approving = !selected.eligible() && selected.correction() == null &&
             input == selected.displayedText()
         val currentEntry = entries.singleOrNull { it.session() == selected.session() && it.sequence() == selected.sequence() }
@@ -381,6 +412,19 @@ internal fun PrivateDictationTimeline(
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     review?.let { WhisperReviewDetails(it) }
+                    // Never prefill or insert these whole-text historical choices.
+                    if (currentEntry == selected && openedEpoch == refreshEpoch) {
+                        alternatives?.takeIf { it.totalSessions() > 0 }?.let { data ->
+                            Text(stringResource(R.string.dictation_review_alternatives_summary,
+                                data.totalSessions(), data.conflictingSessions()))
+                            data.alternatives().forEach { candidate ->
+                                Text(stringResource(R.string.dictation_review_alternative_row,
+                                    candidate.text(), candidate.supportSessions()),
+                                    modifier = Modifier.testTag("local_dictation_review_alternative"))
+                            }
+                        }
+                    }
+
                     OutlinedTextField(
                         value = input, onValueChange = { if (!busy && it.length <= 4000) input = it },
                         modifier = Modifier.fillMaxWidth().testTag("local_dictation_edit"), isError = failed,
@@ -422,15 +466,16 @@ internal fun PrivateDictationTimeline(
 
 @Composable
 internal fun DictationLiveProgressRow(
-    progress: DictationLiveProgress,
+    progress: DictationLiveProgress?,
     memoStyle: androidx.compose.ui.text.TextStyle,
     acousticEvidence: DictationAcousticEvidence.View? = null,
 ) {
     val line = DictationChatPresentation.pending(progress)
     val label = when (line.state) {
         DictationChatPresentation.State.UNCLASSIFIED -> stringResource(R.string.dictation_unclassified_live)
+        DictationChatPresentation.State.WAITING -> stringResource(R.string.dictation_waiting_live)
         DictationChatPresentation.State.COLLECTING -> stringResource(R.string.dictation_collecting_live,
-            progress.tenths / 10, progress.tenths % 10)
+            checkNotNull(progress).tenths / 10, progress.tenths % 10)
         else -> stringResource(R.string.dictation_decoding_live)
     }
     // Base64 is an explicitly labeled acoustic signal only, never phonemes or

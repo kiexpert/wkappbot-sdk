@@ -266,7 +266,7 @@ class DictationLiveProgressTest {
             DictationChatPresentation.pending(DictationLiveProgress.decoding(28800, "▁")).state)
         for (bad in listOf("", "▁X", "unknown", "ㅏ")) {
             val pending = DictationChatPresentation.pending(DictationLiveProgress.collecting(5,bad))
-            assertEquals("익명 : …", pending.prefix + pending.text)
+            assertEquals("익명 : (속기 중)…", pending.prefix + pending.text)
             assertFalse(pending.acoustic)
         }
         assertNull(DictationChatPresentation.decodeAcoustic("A"))
@@ -275,6 +275,26 @@ class DictationLiveProgressTest {
         assertNull(DictationChatPresentation.decodeAcoustic("BQ")) // unknown feature byte
         assertNull(DictationChatPresentation.decodeAcoustic("AR")) // noncanonical tail bits
         assertEquals("▃⠁", DictationChatPresentation.decodeAcoustic("AxE"))
+    }
+
+    @Test fun idleAndProcessingKeepOneSlotOnlyDuringActiveCapture() {
+        val idle = DictationLiveRows.Snapshot(emptyList(), null, captureActive = true)
+        assertTrue(idle.showProgressSlot())
+        assertNull(idle.displayProgress())
+        assertEquals("(대기 중)…", DictationChatPresentation.pending(null).text)
+        for (progress in listOf(DictationLiveProgress.unclassified("▁"),
+            DictationLiveProgress.collecting(5), DictationLiveProgress.decoding(1600))) {
+            val next = idle.copy(progress = progress)
+            assertTrue(next.showProgressSlot())
+            assertEquals(progress, next.displayProgress())
+            assertTrue(next.displayRows().isEmpty())
+        }
+        val partial = idle.copy(rows = listOf(DictationLiveRows.Row(null, LocalCaptionPreview.View("", "actual"))))
+        assertFalse(partial.showProgressSlot())
+        assertEquals("live:unclassified", partial.displayRows().single().key)
+        assertFalse(idle.copy(captureActive = false).showProgressSlot())
+        assertEquals("(속기 중)…", DictationChatPresentation.pending(DictationLiveProgress.decoding(1600)).text)
+        assertEquals("(대기 중)…", DictationChatPresentation.pending(DictationLiveProgress.unclassified("")).text)
     }
 
     @Test fun verifiedProducerSnapshotDisplaysIndependentRowsAndNoPhantomProgress() {
