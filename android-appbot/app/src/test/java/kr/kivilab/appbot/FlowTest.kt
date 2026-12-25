@@ -168,4 +168,38 @@ class FlowTest {
             }, read.steps)
         }
     }
+
+    @Test fun aRewrittenFileDoesNotRunAndOnlyFlowStepsDo() {
+        val sealed = FlowBook({ "seal:" + it.hashCode() }) { dir }
+        val runs = FlowRunner(sealed)
+        fun run(vararg args: String, screen: Screen = Screen()) = runs.command(listOf("flow") + args, "me", "s", { screen })
+        sealed.add("s", FlowBook.Done(listOf("app", "launch", "p")))
+        assertTrue(run("save", "f", "--last", "1").getBoolean("ok"))
+        assertTrue(run("run", "f").getBoolean("ok"))
+        File(dir, "f.flow").appendText("sh rm x y\n")
+        assertTrue("changed outside" in run("run", "f").getString("error"))
+        File(dir, "h.flow").writeText("app launch p\nsh rm x\n")
+        File(dir, "h.owner").writeText("me")
+        val screen = Screen()
+        assertTrue("not a step" in flow("run", "h", screen = screen).getString("error"))
+        assertTrue(screen.ran.isEmpty())
+        assertTrue("no blank" in flow("run", "h", "nope=1", screen = screen).getString("error"))
+    }
+
+    @Test fun aButtonThatNowReadsPayAsks() {
+        File(dir, "n.flow").writeText("a11y click phone:p#btn_primary\n")
+        File(dir, "n.owner").writeText("me")
+        val screen = object : FlowRunner.Host {
+            var pressed = 0
+            override fun run(words: List<String>) = """{"ok":true}""".to(false).also { pressed++ }
+            override fun locked() = false
+            override fun awaitTarget(words: List<String>, timeoutMs: Long): String? = null
+            override fun label(words: List<String>) = "결제하기"
+        }
+        val stopped = runner.command(listOf("flow", "run", "n"), "me", "s", { screen })
+        assertTrue(stopped.toString(), "needs a yes" in stopped.getString("error"))
+        assertEquals(0, screen.pressed)
+        assertTrue(runner.command(listOf("flow", "run", "n", "--confirm", "1"), "me", "s", { screen }).getBoolean("ok"))
+        assertTrue(FlowFormat.secretName("et_card_cvc") && FlowFormat.secretName("loginPin") && !FlowFormat.secretName("spinner"))
+    }
 }

@@ -17,6 +17,8 @@ internal class FlowRunner(private val book: FlowBook) {
         fun awaitTarget(words: List<String>, timeoutMs: Long): String?
         /** The package in front; null when unknown. */
         fun front(): String? = null
+        /** What the button or element a click step is about to press reads now; null when unknown. */
+        fun label(words: List<String>): String? = null
         /** Told the secret values of a run before its first step. */
         fun secrets(values: List<String>) {}
     }
@@ -48,6 +50,7 @@ internal class FlowRunner(private val book: FlowBook) {
                     book.owner(name) != owner -> no("flow $name belongs to another client, and the owner has given no consent for this one")
                     verb == "show" -> ok().put("text", text)
                     verb == "rm" -> ok().also { book.remove(name) }.put("removed", name)
+                    book.changed(name) -> no("flow $name was changed outside flow save, so it is not run: rm it and save it again")
                     else -> run(FlowFormat.parse(text), args.drop(3), host)
                 }
             }
@@ -55,6 +58,14 @@ internal class FlowRunner(private val book: FlowBook) {
         }
     } catch (e: IllegalArgumentException) {
         no(e.message ?: "that flow cannot be used")
+    }
+
+    /** The only commands a flow replays; anything else refuses the whole run. */
+    private fun allowed(words: List<String>) = words.size >= 3 && when (words[0]) {
+        "a11y" -> words[1] in setOf("click", "type", "scroll-to") && FlowSteps.target(words[2]) != null
+        "app" -> words[1] == "launch"
+        "browser" -> words[1] in setOf("open", "click", "type")
+        else -> false
     }
 
     private fun save(name: String, owner: String, calls: List<FlowBook.Done>): JSONObject {
@@ -83,15 +94,24 @@ internal class FlowRunner(private val book: FlowBook) {
             i++
         }
         require(from in 1..flow.steps.size) { "the flow has ${flow.steps.size} steps" }
+        val unknown = values.keys.filter { key -> flow.blanks.none { it.name == key } }
+        require(unknown.isEmpty()) { "the flow has no blank called ${unknown.joinToString(", ")}" }
+        require(values.values.none { it.startsWith("@") }) { "a value from a file (name=@file) is not read on the phone" }
         val todo = flow.steps.drop(from - 1)
         val missing = todo.flatMap(FlowFormat::blanksOf).distinct().filter { it !in values }
         if (dry) return ok().put("dryRun", true).put("steps", JSONArray(todo.map { it.words.joinToString(" ") }))
             .put("needs", JSONArray(missing))
         require(missing.isEmpty()) { "give a value for: ${missing.joinToString(", ")} (as name=value)" }
         val filled = todo.map { FlowFormat.phoneWords(FlowFormat.fill(it, values)) } // every value is judged before anything runs
+        filled.forEachIndexed { index, words ->
+            require(allowed(words)) { "step ${from + index} is not a step the phone replays: ${todo[index].words.joinToString(" ")}" }
+        }
+        fun yes(number: Int) = confirm == "all" || confirm == number.toString()
+        fun asks(index: Int) = todo[index].confirm ||
+            filled[index][1] == "click" && FlowFormat.risky(filled[index].getOrNull(2).orEmpty().substringAfter('#'))
         todo.forEachIndexed { index, step ->
             val number = from + index
-            require(!step.confirm || confirm == "all" || confirm == number.toString()) {
+            require(!asks(index) || confirm == "all" || confirm == number.toString()) {
                 "step $number (${step.words.joinToString(" ")}) needs a yes: run again with --confirm $number (nothing was run)"
             }
         }
@@ -112,10 +132,10 @@ internal class FlowRunner(private val book: FlowBook) {
             todo.forEachIndexed { index, step ->
                 val number = from + index
                 val words = filled[index]
-                fun stop(why: String, found: String? = null) = JSONObject().put("ok", false).put("step", number)
+                fun stop(why: String, found: String? = null, resume: Int = number) = JSONObject().put("ok", false).put("step", number)
                     .put("error", why).put("line", step.words.joinToString(" ")).put("expected", step.words.getOrNull(2).orEmpty())
                     .put("found", found ?: JSONObject.NULL).put("ran", ran)
-                    .put("resume", "put the screen right, then run with --from $number")
+                    .put("resume", "put the screen right, then run with --from $resume")
                 if (cancelled) return stop("stopped by the owner")
                 if (device.locked()) return stop("the screen is locked")
                 val timeout = (step.timeoutSec ?: wait).coerceIn(1, 120) * 1000L
@@ -135,6 +155,15 @@ internal class FlowRunner(private val book: FlowBook) {
                     Thread.sleep(50)
                 }
                 moved()?.let { return stop("$it came to the front") }
+                if (pkg != null && "--launch" !in words) device.front()?.takeIf { it != pkg }?.let { return stop("$it came to the front") }
+                // the button may read differently from the day it was recorded
+                if (words[1] == "click" && !yes(number)) device.label(words)?.let { now ->
+                    val typed = pkg != null && number > 1 && flow.steps[number - 2].words.let {
+                        it.take(2) == listOf("a11y", "type") && FlowSteps.target(it.getOrNull(2).orEmpty())?.first == pkg
+                    }
+                    if (FlowFormat.risky(now) || typed && FlowFormat.unclear(now))
+                        return stop("it now reads \"$now\", which needs a yes: run again with --from $number --confirm $number")
+                }
                 if (cancelled) return stop("stopped by the owner")
                 if (device.locked()) return stop("the screen is locked")
                 var answer = device.run(words)
@@ -147,7 +176,8 @@ internal class FlowRunner(private val book: FlowBook) {
                 if (answer.second) return stop("the step failed", hide(answer.first).take(400))
                 val said = runCatching { JSONObject(answer.first) }.getOrNull()
                 if (words.getOrNull(1) == "click" && words.first() == "a11y" && said?.optBoolean("changed", true) == false)
-                    return stop("the screen did not react to the click")
+                    return if (!asks(index)) stop("the screen did not react to the click")
+                    else stop("it was pressed but the screen did not change: look before going on", resume = number + 1)
                 ran++
                 seen = if (pkg == null) null else device.front()
             }

@@ -182,6 +182,7 @@ object Redact {
     private val gitShaKey = Regex("(?i)(^|[_-])(sha|oid|commit|head|rev)([_-]|$)|sha$|_sha_")
     private val gitSha = Regex("^[0-9a-fA-F]{7,40}$")
     private fun tag(s: String) = "sha256:" + SessionLog.sha(s).take(12)
+    private val userInfo = Regex("(?<=://)[^/?#\\s@:]+:[^/?#\\s@]+(?=@)")
     private val cardRun = Regex("(?<![0-9])[0-9](?:[ -]?[0-9]){12,18}(?![0-9])")
     private val resident = Regex("(?<![0-9])[0-9]{6}[- ]?[1-8][0-9]{6}(?![0-9])")
     private val longToken = Regex("[A-Za-z0-9_+=.-]{24,}")
@@ -195,7 +196,7 @@ object Redact {
         cardRun.findAll(s).any { m -> luhn(m.value.filter(Char::isDigit)) } || resident.containsMatchIn(s) ||
         longToken.findAll(s).any { m -> m.value.any(Char::isDigit) && m.value.any(Char::isLetter) }
 
-    fun string(s: String): String = s.replace(bearer) { it.groupValues[1] + tag(it.groupValues[2]) }.replace(longHex) { tag(it.value) }
+    fun string(s: String): String = s.replace(userInfo, "***").replace(bearer) { it.groupValues[1] + tag(it.groupValues[2]) }.replace(longHex) { tag(it.value) }
     fun json(v: Any?): Any? = when (v) {
         is JSONObject -> JSONObject().also { o -> v.keys().forEach { k ->
             val x = v.get(k)

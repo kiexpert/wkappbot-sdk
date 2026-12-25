@@ -707,6 +707,28 @@ class McpServer : Service() {
             }.getOrNull()
         }
 
+        override fun flowLabel(words: List<String>): String? = runCatching {
+            if (words.take(2) == listOf("browser", "click")) BrowserController.labelOf(applicationContext, words[2])
+            else {
+                val svc = AppBotA11yService.instance
+                val call = PhoneSteps.call(words)
+                if (svc == null || call == null) null
+                else A11yLlmTools.describe(svc, call.first, call.second)?.takeIf { it.has("label") }?.getString("label")
+            }
+        }.getOrNull()
+
+        // the key stays in the Android keystore: a file rewritten by a shell command does not carry a matching digest
+        override fun flowSeal(data: String): String? = runCatching {
+            val store = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            val key = store.getKey("appbot-flow-seal", null) ?: javax.crypto.KeyGenerator
+                .getInstance(android.security.keystore.KeyProperties.KEY_ALGORITHM_HMAC_SHA256, "AndroidKeyStore").apply {
+                    init(android.security.keystore.KeyGenParameterSpec.Builder("appbot-flow-seal",
+                        android.security.keystore.KeyProperties.PURPOSE_SIGN).build())
+                }.generateKey()
+            val mac = javax.crypto.Mac.getInstance("HmacSHA256").apply { init(key) }
+            android.util.Base64.encodeToString(mac.doFinal(data.toByteArray()), android.util.Base64.NO_WRAP)
+        }.getOrElse { "unsealed" }
+
         override fun flowFront(): String? = AppBotA11yService.instance?.rootInActiveWindow?.packageName?.toString()
 
         override fun flowLocked(): Boolean =
@@ -1198,6 +1220,12 @@ class McpServer : Service() {
         if ("--launch" in argv) {
             val launched = appLaunchCliResult(args.getString("package"))
             if (launched.optBoolean("isError")) return launched
+            // a cold start takes a moment: wait for the target before acting on it
+            val svc = AppBotA11yService.instance
+            val (pkg, target) = FlowSteps.target(argv[2])!!
+            val end = android.os.SystemClock.uptimeMillis() + 10_000
+            while (svc != null && android.os.SystemClock.uptimeMillis() < end &&
+                A11yLlmTools.missing(svc, pkg, target, argv[1] == "type") != null) Thread.sleep(250)
         }
         val out = A11yLlmTools.call(applicationContext, tool, args)
             ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)

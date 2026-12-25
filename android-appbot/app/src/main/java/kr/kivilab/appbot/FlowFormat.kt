@@ -14,13 +14,18 @@ internal object FlowFormat {
     private val NAME = Regex("[A-Za-z][A-Za-z0-9_]{0,39}")
     private val PLACE = Regex("\\$\\$\\{|\\$\\{([A-Za-z][A-Za-z0-9_]*)\\}")
     /** A step that sends, pays or destroys needs a yes on the run that does it. */
-    private val RISKY = Regex("(보내|전송|송금|결제|결재|구매|구입|주문|이체|삭제|제출|서명|탈퇴|해지|승인|확정|닫기)|" +
-        "\\b(send|pay|payment|buy|purchase|order|transfer|delete|remove|submit|sign|close)\\b", RegexOption.IGNORE_CASE)
+    private val RISKY = Regex("(보내|전송|송금|결제|결재|구매|구입|주문|이체|삭제|제출|서명|탈퇴|해지|승인|확정|닫기|게시|등록|신청|충전)|" +
+        "\\b(send|pay|payment|buy|purchase|order|transfer|delete|remove|submit|sign|close|checkout|confirm|post|publish|withdraw)\\b", RegexOption.IGNORE_CASE)
     private val CAMEL = Regex("(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
     private val PLAIN_YES = setOf("확인", "ok", "okay", "yes", "예", "네", "완료", "done")
 
     /** Ids such as btn_send, sendButton or payment-submit are read word by word. */
     fun risky(label: String) = RISKY.containsMatchIn(label.replace(CAMEL, " ").replace('_', ' ').replace('-', ' '))
+
+    private val SECRET_NAME = Regex("\\b(password|passwd|pwd|pin|otp|cvc|cvv|card)\\b|비밀|인증번호", RegexOption.IGNORE_CASE)
+
+    /** A field whose id or hint says what is typed there must not be written. */
+    fun secretName(name: String) = SECRET_NAME.containsMatchIn(name.replace(CAMEL, " ").replace('_', ' ').replace('-', ' '))
 
     /** A button that does not say what it does: no words at all, or only a yes. */
     fun unclear(label: String) = label.trim().lowercase() in PLAIN_YES || label.none { it.isLetterOrDigit() }
@@ -73,7 +78,7 @@ internal object FlowFormat {
         val steps = mutableListOf<Step>()
         var timeout: Int? = null
         var confirm = false
-        for (raw in text.lines()) {
+        for (raw in text.removePrefix("\uFEFF").lines()) {
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) continue
             if (line.startsWith("@")) {

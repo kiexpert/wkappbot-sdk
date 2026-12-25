@@ -308,6 +308,13 @@ object A11yLlmTools {
 
     // ---- matching --------------------------------------------------------------------------------------------------
 
+    /** A password field, also while its text is shown, and a field whose id or hint names a secret. */
+    private fun secretNode(n: AccessibilityNodeInfo): Boolean {
+        val kind = n.inputType and (android.text.InputType.TYPE_MASK_CLASS or android.text.InputType.TYPE_MASK_VARIATION)
+        return n.isPassword || kind in setOf(0x81, 0x91, 0xe1, 0x12) || n.isEditable &&
+            FlowFormat.secretName(n.viewIdResourceName.orEmpty().substringAfter(":id/") + " " + n.hintText?.toString().orEmpty())
+    }
+
     private fun usable(s: String?) = s?.takeIf { it.isNotBlank() && '\n' !in it && '#' !in it }
     private fun idOf(n: AccessibilityNodeInfo) = usable(n.viewIdResourceName?.substringAfter(":id/"))
     private fun descOf(n: AccessibilityNodeInfo) = usable(n.contentDescription?.toString())
@@ -332,6 +339,8 @@ object A11yLlmTools {
     internal fun describe(svc: AppBotA11yService, tool: String, a: JSONObject): JSONObject? {
         val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId")) ?: return null
         val pkg = root.packageName?.toString() ?: return null
+        if (tool == "ime_type") return root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?.let { JSONObject().put("package", pkg).put("password", secretNode(it)) }
         if (tool == "a11y_scroll_to") return JSONObject().put("package", pkg).put("name", a.optString("text"))
         val editable = tool == "a11y_type"
         val ref = argStr(a, "ref")
@@ -347,7 +356,7 @@ object A11yLlmTools {
             findMatches(root, q, a.optBoolean("exact", false), 200).getOrNull((argInt(a, "nth") ?: 0).coerceAtLeast(0))?.second
         }
         node ?: return null
-        val out = JSONObject().put("package", pkg).put("password", node.isPassword)
+        val out = JSONObject().put("package", pkg).put("password", secretNode(node))
         // the resource id first: it survives another language and a changed counter. It must name one thing only.
         val candidates = listOfNotNull(idOf(node), descOf(node), textOf(node))
         if (candidates.isEmpty()) return out.put("why", "its target has no text, description or id")

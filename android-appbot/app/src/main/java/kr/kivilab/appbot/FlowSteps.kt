@@ -20,13 +20,15 @@ internal object FlowSteps {
 
     /** The text a call types, for every road that types; null when it types nothing. */
     fun typed(tool: String, args: JSONObject, argv: List<String>): String? = when {
-        tool == "a11y_type" || tool == "browser_type" -> args.optString("text")
-        argv.size >= 4 && argv[0] in setOf("a11y", "browser") && argv[1] == "type" ->
+        tool == "a11y_type" || tool == "browser_type" || tool == "ime_type" -> args.optString("text")
+        argv.size >= 3 && argv[0] == "ime" && argv[1] == "type" -> argv.drop(2).joinToString(" ")
+        argv.size >= 4 && argv[0] in setOf("a11y", "browser", "cdp") && argv[1] == "type" ->
             argv.drop(3).filter { it !in PhoneSteps.FLAGS }.joinToString(" ")
         else -> null
     }
 
-    fun browserTyping(tool: String, argv: List<String>) = tool == "browser_type" || argv.take(2) == listOf("browser", "type")
+    fun browserTyping(tool: String, argv: List<String>) =
+        tool == "browser_type" || argv.take(2) == listOf("browser", "type") || argv.take(2) == listOf("cdp", "type")
 
     /** A field that is secret, or cannot be asked, and text that looks like a key are never written. */
     fun secret(described: JSONObject?, text: String) = described?.optBoolean("password", true) != false || Redact.keyLike(text)

@@ -6,7 +6,11 @@ import java.io.File
  * What each client session just did that changed the screen (in memory, newest last), and the flows saved from it
  * (one `.flow` file and one `.owner` file each). No Android types.
  */
-internal class FlowBook(private val dir: () -> File?) {
+internal class FlowBook(
+    /** A keyed digest only this app can make; null where there is none. */
+    private val seal: (String) -> String? = { null },
+    private val dir: () -> File?,
+) {
     /** One successful changing call: its command words, or why it cannot be replayed. */
     data class Done(val words: List<String>?, val secret: Boolean = false, val why: String? = null, val label: String? = null)
 
@@ -58,17 +62,26 @@ internal class FlowBook(private val dir: () -> File?) {
         return FlowFormat.Flow(blanks, steps)
     }
 
-    fun save(name: String, owner: String, flow: FlowFormat.Flow) {
+    @Synchronized fun save(name: String, owner: String, flow: FlowFormat.Flow) {
         val text = requireNotNull(file(name, "flow")) { "a flow name is 1 to 40 letters, digits, _ or -" }
         val holder = owner(name)
         require(holder == null || holder == owner) { "a flow of that name belongs to another client" }
         text.parentFile?.mkdirs()
         text.writeText(FlowFormat.write(flow))
-        file(name, "owner")!!.writeText(owner)
+        file(name, "owner")!!.writeText(owner + "\n" + sealOf(name, owner, FlowFormat.write(flow)))
+    }
+
+    private fun sealOf(name: String, owner: String, text: String) = seal("$name\n$owner\n$text").orEmpty()
+
+    /** True when the file is not the one `flow save` wrote here, so its steps must not run. */
+    fun changed(name: String): Boolean {
+        val kept = file(name, "owner")?.takeIf { it.isFile }?.readText()?.split('\n', limit = 2) ?: return true
+        val expected = sealOf(name, kept[0], text(name).orEmpty())
+        return expected.isNotEmpty() && kept.getOrNull(1) != expected
     }
 
     fun text(name: String): String? = file(name, "flow")?.takeIf { it.isFile }?.readText()
-    fun owner(name: String): String? = file(name, "owner")?.takeIf { it.isFile }?.readText()
+    fun owner(name: String): String? = file(name, "owner")?.takeIf { it.isFile }?.readText()?.substringBefore('\n')
     fun names(owner: String): List<String> = dir()?.listFiles { f -> f.name.endsWith(".flow") }.orEmpty()
         .map { it.name.removeSuffix(".flow") }.filter { owner(it) == owner }.sorted()
 

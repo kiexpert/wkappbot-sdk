@@ -8,7 +8,7 @@ import org.json.JSONObject
  * the log, and answers the `flow` verbs. No Android types.
  */
 internal class FlowDispatch(private val backend: McpBackend) {
-    private val book = FlowBook { backend.flowDir() }
+    private val book = FlowBook({ backend.flowSeal(it) }) { backend.flowDir() }
     val runner = FlowRunner(book)
     private val replaying = ThreadLocal<Boolean>()
     private val blanks = ThreadLocal<List<String>>() // the secret values of the run on this thread

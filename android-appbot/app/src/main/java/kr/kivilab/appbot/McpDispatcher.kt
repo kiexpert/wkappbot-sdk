@@ -180,7 +180,7 @@ internal class McpDispatcher(
         if (name == "wkappbot_cli" && args.optBoolean("background", false) &&
             McpArgs.argvOf(rawArgs).firstOrNull().equals("dictation", ignoreCase = true))
             return result(id, textResult("dictation status commands require a foreground call", true))
-        if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE) {
+        if (args.optBoolean("background", false) && name in BackgroundTasks.ELIGIBLE && !flows.isFlowCall(name, args)) {
             val plain = JSONObject(args.toString()).also { it.remove("background") }
             val task = tasks.start(if (name == "code_wait") taskOwners.first() else ownerKey, name, {
                 if (name == "code_wait") codeWait(plain, token, publicBase, verifiedSession)
@@ -204,6 +204,7 @@ internal class McpDispatcher(
                 override fun locked() = backend.flowLocked()
                 override fun awaitTarget(words: List<String>, timeoutMs: Long) = backend.flowAwait(words, timeoutMs)
                 override fun front() = backend.flowFront()
+                override fun label(words: List<String>) = backend.flowLabel(words)
             })
             backend.refresh()
             return result(id, textResult(answer.toString(), !answer.optBoolean("ok")))
