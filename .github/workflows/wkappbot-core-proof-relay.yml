@@ -200,6 +200,43 @@ jobs:
             phone-selftest/*.png
             phone-selftest/*.html
           if-no-files-found: warn
+      - name: wksh suite against Git Bash (runs only when the checked-out ref has it; case names and the summary only)
+        if: ${{ !cancelled() && hashFiles('head/csharp/tests/wksh-win/run.ps1') != '' }}
+        shell: pwsh
+        timeout-minutes: 25
+        run: |
+          # the suite starts its own Eye and refuses to run beside one: stop what earlier steps left behind
+          foreach ($round in 1..5) {
+            $left = @(Get-Process -Name 'wkappbot*', 'wksh' -ErrorAction SilentlyContinue)
+            if (-not $left) { break }
+            $left | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+          }
+          $log = Join-Path $env:RUNNER_TEMP 'wksh-win.log'
+          # output goes to files, not pipes: a process the suite leaves behind cannot hold this step open
+          $p = Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'head/csharp/tests/wksh-win/run.ps1' -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+          $null = $p.Handle
+          $p.WaitForExit()
+          # Public log: only PASS / FAIL, the 30-wide case name and the final count. Build output and the protocol
+          # section print their own lines, so before the cases only the suite's two verdict lines are read.
+          $at = 'start'; $result = ''
+          foreach ($line in @(Get-Content $log -ErrorAction SilentlyContinue)) {
+            if ($line -ceq '== 1. protocols ==') { $at = 'protocols'; continue }
+            if ($line -cmatch '^RESULT \d+/\d+( warnings \d+)?$' -and $at -ne 'protocols') { $result = $line; continue }
+            if ($at -eq 'start' -and $line -cnotmatch '^FAIL eye start {22}') { continue }
+            if ($at -eq 'protocols') {
+              if ($line -cnotmatch '^(ok   |FAIL )eye-oxe-test\.mjs {13}') { continue }
+              $at = 'cases'
+            }
+            if ($line -cmatch '^(ok   |FAIL |WARN )' -and $line.Length -ge 35) {
+              $mark = if ($line.StartsWith('FAIL ')) { 'FAIL' } else { 'PASS' }
+              Write-Host "$mark $($line.Substring(5, 30).TrimEnd())"
+            }
+          }
+          Write-Host $(if ($result) { $result } else { 'FAIL wksh suite printed no RESULT line' })
+          Write-Host "wksh suite exit code $($p.ExitCode)"
+          if (-not $result -or $p.ExitCode -ne 0) { exit 1 }
+          exit 0
 
   emulator:
     needs: pick
@@ -318,16 +355,22 @@ jobs:
           git fetch -q origin "$CLONE_REF" || { echo "CLONE head: fetch failed"; exit 1; }
           git -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
           echo "CLONE head: $(git rev-parse --short=12 HEAD) in $(( $(date +%s) - t0 )) s"
-      - name: Does this ref carry the macOS eye-headless check?
+      - name: Does this ref carry the macOS eye-headless check or the wksh suite?
         id: eh
         shell: bash
         run: |
-          if [ -f head/.github/scripts/eye-headless.py ] && [ -f head/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj ]; then echo "ran=true" >> "$GITHUB_OUTPUT"; echo "EYE-HEADLESS: present"
-          else echo "ran=false" >> "$GITHUB_OUTPUT"; echo "EYE-HEADLESS: not in this ref (macos job not applicable)"; fi
+          eye=false; wksh=false; ran=false
+          if [ -f head/.github/scripts/eye-headless.py ] && [ -f head/csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj ]; then eye=true; echo "EYE-HEADLESS: present"
+          else echo "EYE-HEADLESS: not in this ref"; fi
+          if [ -f head/csharp/tests/wksh-noshebang/run.sh ]; then wksh=true; echo "WKSH SUITE: present"
+          else echo "WKSH SUITE: not in this ref"; fi
+          if [ "$eye" = true ] || [ "$wksh" = true ]; then ran=true; else echo "macos job not applicable"; fi
+          { echo "eye=$eye"; echo "wksh=$wksh"; echo "ran=$ran"; } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-dotnet@v4
         if: ${{ steps.eh.outputs.ran == 'true' }}
         with: { dotnet-version: '8.0.x' }
       - name: Publish the osx-arm64 core (output to a file)
+        id: publish
         if: ${{ steps.eh.outputs.ran == 'true' }}
         shell: bash
         working-directory: head/csharp/src/WKAppBot.CLI.Linux
@@ -338,7 +381,7 @@ jobs:
           [ "$rc" = PASS ] && ls -la publish/wkappbot | awk '{print "SIZE wkappbot bytes: " $5}'
           [ "$rc" = PASS ]
       - name: eye-headless on macOS (summary lines only)
-        if: ${{ steps.eh.outputs.ran == 'true' }}
+        if: ${{ steps.eh.outputs.eye == 'true' }}
         shell: bash
         working-directory: head
         run: |
@@ -351,6 +394,31 @@ jobs:
           grep -E '^[[:space:]]*(PASS|FAIL)|^RESULT|^== |^TABLE|^(skill|file|suggest|mcp|call) |^[[:space:]]*(direct|pipe|mcp) ' "$RUNNER_TEMP/eye-headless.log" || true
           echo "EYE-HEADLESS: done in $(( $(date +%s) - t0 )) s (rc=${rc:-0})"
           exit "${rc:-0}"
+      - name: wksh suite against bash 5 (runs only when the checked-out ref has it; row ids and the summary only)
+        if: ${{ !cancelled() && steps.eh.outputs.wksh == 'true' && steps.publish.conclusion == 'success' }}
+        shell: bash
+        timeout-minutes: 25
+        working-directory: head
+        run: |
+          # the reference is brew's bash 5, first on PATH; macOS has no `timeout`, coreutils ships it as gtimeout
+          brew install -q bash coreutils > "$RUNNER_TEMP/brew.log" 2>&1 || true
+          mkdir -p "$RUNNER_TEMP/wksh-tools"
+          ln -sf "$(brew --prefix)/bin/gtimeout" "$RUNNER_TEMP/wksh-tools/timeout"
+          export PATH="$RUNNER_TEMP/wksh-tools:$(brew --prefix bash)/bin:$PATH"
+          major=$(bash -c 'echo "${BASH_VERSINFO[0]}"')
+          if [ "$major" -lt 5 ] || ! timeout 5 true; then echo "FAIL wksh suite tools (bash major $major)"; exit 1; fi
+          cp csharp/src/WKAppBot.CLI.Linux/publish/wkappbot "$RUNNER_TEMP/wksh-tools/wksh"
+          log="$RUNNER_TEMP/wksh.log"; rc=0
+          WKSH="$RUNNER_TEMP/wksh-tools/wksh" bash csharp/tests/wksh-noshebang/run.sh > "$log" 2>&1 || rc=$?
+          # Public log: a FAIL or KNOWN line carries the private command itself, so only a short hash of it leaves.
+          LC_ALL=C grep -aE '^(FAIL|-- KNOWN) ' "$log" | while IFS= read -r line; do
+            case "$line" in (FAIL\ *) mark=FAIL; rest=${line#FAIL };; (*) mark=KNOWN; rest=${line#-- KNOWN };; esac
+            echo "$mark row-$(printf '%s' "${rest%% :: *}" | shasum -a 256 | cut -c1-12)"
+          done || true   # no FAIL or KNOWN line is not an error; the exit code below decides
+          result=$(LC_ALL=C grep -aE '^RESULT [0-9]+ pass, [0-9]+ known, [0-9]+ fail$' "$log" | tail -1 || true)
+          echo "${result:-FAIL wksh suite printed no RESULT line}"
+          echo "wksh suite exit code $rc"
+          [ "$rc" = 0 ] && [ -n "$result" ]
 
   report:
     needs: [pick, windows, emulator, macos]
@@ -375,7 +443,7 @@ jobs:
             case "$r" in (success) st=success;; (failure) st=failure;; (*) st=error;; esac
             desc="$c: $r"
             if [ "$c" = emulator ] && [ "$r" = success ] && [ "$RAN_EMULATOR" != true ]; then desc="emulator: not applicable (no phone probe in this ref)"; fi
-            if [ "$c" = macos ] && [ "$r" = success ] && [ "$RAN_MACOS" != true ]; then desc="macos: not applicable (no eye-headless check in this ref)"; fi
+            if [ "$c" = macos ] && [ "$r" = success ] && [ "$RAN_MACOS" != true ]; then desc="macos: not applicable (no eye-headless check or wksh suite in this ref)"; fi
             gh api -X POST "repos/kiexpert/WKAppBot/statuses/$SHA" -f state="$st" -f context="sdk-relay/$c" -f description="$desc" -f target_url="$RUN_URL" > /dev/null \
               && echo "STATUS sdk-relay/$c = $st (${SHA:0:12})" || echo "STATUS sdk-relay/$c write failed"
           done
