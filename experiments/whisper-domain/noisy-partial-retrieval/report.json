@@ -1,0 +1,197 @@
+{
+  "conditions": {
+    "baseline": {
+      "dev_gate": {
+        "correct_top1_dev": 2,
+        "max_cost": 0.5076785795113145,
+        "min_margin": 0.0360819300237942
+      },
+      "holdout": {
+        "-5": {
+          "covered": 11,
+          "median_search_ms": 21.279,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 23.404,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 1,
+          "top5_guaranteed": 3
+        },
+        "0": {
+          "covered": 11,
+          "median_search_ms": 20.007,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 24.534,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 1,
+          "top5_guaranteed": 7
+        },
+        "10": {
+          "covered": 11,
+          "median_search_ms": 22.14,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 28.402,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 5,
+          "top5_guaranteed": 7
+        },
+        "clean": {
+          "covered": 11,
+          "median_search_ms": 19.614,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 24.194,
+          "review_correct_top1": 3,
+          "review_gate_passed": 3,
+          "top1_guaranteed": 4,
+          "top5_guaranteed": 6
+        },
+        "noise_only": {
+          "covered": null,
+          "median_search_ms": 20.321,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 22.465,
+          "review_correct_top1": null,
+          "review_gate_passed": 0,
+          "top1_guaranteed": null,
+          "top5_guaranteed": null
+        }
+      }
+    },
+    "partial": {
+      "dev_gate": {
+        "correct_top1_dev": 2,
+        "max_cost": 0.5512642780417614,
+        "min_margin": 0.057136570490424726
+      },
+      "holdout": {
+        "-5": {
+          "covered": 11,
+          "median_search_ms": 22.534,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 29.292,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 2,
+          "top5_guaranteed": 6
+        },
+        "0": {
+          "covered": 11,
+          "median_search_ms": 17.961,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 28.462,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 0,
+          "top5_guaranteed": 6
+        },
+        "10": {
+          "covered": 11,
+          "median_search_ms": 21.635,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 25.353,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 2,
+          "top5_guaranteed": 8
+        },
+        "clean": {
+          "covered": 11,
+          "median_search_ms": 21.433,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 28.238,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 3,
+          "top5_guaranteed": 8
+        },
+        "noise_only": {
+          "covered": null,
+          "median_search_ms": 20.788,
+          "median_shortlist": 16.0,
+          "n": 11,
+          "p95_search_ms": 26.63,
+          "review_correct_top1": null,
+          "review_gate_passed": 0,
+          "top1_guaranteed": null,
+          "top5_guaranteed": null
+        }
+      }
+    },
+    "shortlist": {
+      "dev_gate": {
+        "correct_top1_dev": 2,
+        "max_cost": 0.600900792474576,
+        "min_margin": 0.06007143641196963
+      },
+      "holdout": {
+        "-5": {
+          "covered": 6,
+          "median_search_ms": 16.314,
+          "median_shortlist": 8.0,
+          "n": 11,
+          "p95_search_ms": 19.442,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 1,
+          "top5_guaranteed": 4
+        },
+        "0": {
+          "covered": 9,
+          "median_search_ms": 13.785,
+          "median_shortlist": 8.0,
+          "n": 11,
+          "p95_search_ms": 21.199,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 0,
+          "top5_guaranteed": 7
+        },
+        "10": {
+          "covered": 7,
+          "median_search_ms": 15.365,
+          "median_shortlist": 8.0,
+          "n": 11,
+          "p95_search_ms": 20.537,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 1,
+          "top5_guaranteed": 5
+        },
+        "clean": {
+          "covered": 9,
+          "median_search_ms": 17.449,
+          "median_shortlist": 8.0,
+          "n": 11,
+          "p95_search_ms": 19.086,
+          "review_correct_top1": 0,
+          "review_gate_passed": 0,
+          "top1_guaranteed": 3,
+          "top5_guaranteed": 8
+        },
+        "noise_only": {
+          "covered": null,
+          "median_search_ms": 16.223,
+          "median_shortlist": 8.0,
+          "n": 11,
+          "p95_search_ms": 20.941,
+          "review_correct_top1": null,
+          "review_gate_passed": 0,
+          "top1_guaranteed": null,
+          "top5_guaranteed": null
+        }
+      }
+    }
+  },
+  "scope": "actual Korean NORMAL Zeroth same-sentence classes; 5/5 disjoint anonymous recording groups, 5 dev and 11 heldout labels; same corpus, not Korean whisper/phoneme retrieval; clean reference per class and different recording query; procedural AR(1) colored+impulsive nonmusic noise, distinct seeds; no user audio; no raw audio or text or IDs retained; in-memory only"
+}

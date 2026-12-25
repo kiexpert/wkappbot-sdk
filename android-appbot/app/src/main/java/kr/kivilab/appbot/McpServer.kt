@@ -241,9 +241,11 @@ class McpServer : Service() {
     /** Visible owner UI reads only the current audio-backed tentative preview and capture phase. */
     internal fun dictationLiveSnapshot(): kr.kivilab.appbot.ui.DictationLiveRows.Snapshot? {
         val token = dictationToken ?: return null
-        if (instance !== this || !dictationNoticeVisible || !dictationGate.authorized(token) ||
-            checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null
-        return dictationWorker?.liveSnapshot()
+        val worker = dictationWorker ?: return null
+        return dictationGate.captureRead(token, { dictationNoticeVisible },
+            { checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
+            { instance === this && dictationToken === token && dictationWorker === worker },
+            { worker.liveSnapshot()?.copy(captureActive = dictationGate.phase == DictationForegroundGate.Phase.ACTIVE) })
     }
 
     internal fun dictationStereoMode(): DictationStereoTrial.Mode? {

@@ -25,6 +25,7 @@ classes="$work/classes"
 mkdir -p "$classes"
 api="$cache/android-all-14-robolectric-10818077.jar"
 stdlib="$cache/kotlin-stdlib-2.0.20.jar"
+coroutines="$cache/kotlinx-coroutines-core-jvm-1.6.4.jar"
 junit="$cache/junit-4.13.2.jar:$cache/hamcrest-core-1.3.jar"
 src=app/src/main/java/kr/kivilab/appbot/ui
 test=app/src/test/java/kr/kivilab/appbot/ui
@@ -33,11 +34,11 @@ for jar in kotlin-script-runtime-2.0.20 kotlin-reflect-1.6.10 trove4j-1.0.202003
 java -m jdk.compiler/com.sun.tools.javac.Main -source 17 -target 17 -Xlint:-options -cp "$api" -d "$classes" \
     "$src"/{DictationArchiveSql,PrivateDictationArchive,WhisperPcmBridge}.java
 java -cp "$kotlin" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -jvm-target 17 -no-stdlib -no-reflect \
-    -d "$classes" -classpath "$api:$classes:$stdlib:$junit" \
-    "$src"/{AnonymousReviewRanking,LocalCaptionPreview,DictationLiveRows,DictationAcousticEvidence,DictationOrientationSample,DictationFeedOrder,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AsyncDictationPump,AndroidDictationPcmSource,StereoCaptureContract,DictationStereoTrial,DictationBacklogMonitor,DictationStatusTimeline,DictationForegroundGate,DictationRecordBuffer,OfflineDictationPipeline,BoundedOfflineUtterance,DictationNativeLibrary,OfflineWhisperSession,DeferredRecognitionQueue,DeferredReviewCanary,WhisperReviewStore,ExplicitWhisperWindow,WhisperSoundCode}.kt \
-    "$test"/{AnonymousReviewRankingTest,LocalCaptionPreviewTest,DictationLiveRowsTest,DictationAcousticEvidenceTest,DictationOrientationSampleTest,DictationLiveProgressTest,BoundedOfflineUtteranceTest,DictationFeedOrderTest,DictationStatusEventsTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,StereoCaptureContractTest,OfflineDictationPipelineTest,AsyncDictationPipelineTest,DeferredRecognitionQueueTest,DeferredReviewCanaryTest,ExplicitWhisperWindowTest,WhisperSoundCodeTest,WhisperNoiseHintIntegrationTest,DefaultAcousticAnalysisTest}.kt
-java -cp "$classes:$stdlib:$junit" org.junit.runner.JUnitCore \
-    kr.kivilab.appbot.ui.AnonymousReviewRankingTest kr.kivilab.appbot.ui.DictationLiveRowsTest kr.kivilab.appbot.ui.DictationAcousticEvidenceTest kr.kivilab.appbot.ui.DictationOrientationSampleTest kr.kivilab.appbot.ui.DictationLiveProgressTest kr.kivilab.appbot.ui.BoundedOfflineUtteranceTest kr.kivilab.appbot.ui.DictationFollowPolicyTest kr.kivilab.appbot.ui.DictationFeedOrderTest kr.kivilab.appbot.ui.DictationStatusEventsTest \
+    -d "$classes" -classpath "$api:$classes:$stdlib:$coroutines:$junit" \
+    "$src"/{DictationArchiveRefresh,AnonymousReviewRanking,LocalCaptionPreview,DictationLiveRows,DictationAcousticEvidence,DictationOrientationSample,DictationFeedOrder,OfflineDictationResults,PrivateOfflineDictationResults,DictationCaptureLifecycle,LocalPcmCapture,AsyncDictationPump,AndroidDictationPcmSource,StereoCaptureContract,DictationStereoTrial,DictationBacklogMonitor,DictationStatusTimeline,DictationForegroundGate,DictationRecordBuffer,OfflineDictationPipeline,BoundedOfflineUtterance,DictationNativeLibrary,OfflineWhisperSession,DeferredRecognitionQueue,DeferredReviewCanary,WhisperReviewStore,ExplicitWhisperWindow,WhisperSoundCode}.kt \
+    "$test"/{DictationArchiveRefreshTest,AnonymousReviewRankingTest,LocalCaptionPreviewTest,DictationLiveRowsTest,DictationAcousticEvidenceTest,DictationOrientationSampleTest,DictationLiveProgressTest,BoundedOfflineUtteranceTest,DictationFeedOrderTest,DictationStatusEventsTest,OfflineDictationResultsTest,DictationCaptureLifecycleTest,LocalPcmCaptureTest,StereoCaptureContractTest,OfflineDictationPipelineTest,AsyncDictationPipelineTest,DeferredRecognitionQueueTest,DeferredReviewCanaryTest,ExplicitWhisperWindowTest,WhisperSoundCodeTest,WhisperNoiseHintIntegrationTest,DefaultAcousticAnalysisTest}.kt
+java -cp "$classes:$stdlib:$coroutines:$junit" org.junit.runner.JUnitCore \
+    kr.kivilab.appbot.ui.DictationArchiveRefreshTest kr.kivilab.appbot.ui.AnonymousReviewRankingTest kr.kivilab.appbot.ui.DictationLiveRowsTest kr.kivilab.appbot.ui.DictationAcousticEvidenceTest kr.kivilab.appbot.ui.DictationOrientationSampleTest kr.kivilab.appbot.ui.DictationLiveProgressTest kr.kivilab.appbot.ui.BoundedOfflineUtteranceTest kr.kivilab.appbot.ui.DictationFollowPolicyTest kr.kivilab.appbot.ui.DictationFeedOrderTest kr.kivilab.appbot.ui.DictationStatusEventsTest \
     kr.kivilab.appbot.ui.LocalCaptionPreviewTest kr.kivilab.appbot.ui.OfflineDictationResultsTest \
     kr.kivilab.appbot.ui.DictationCaptureLifecycleTest kr.kivilab.appbot.ui.LocalPcmCaptureTest kr.kivilab.appbot.ui.StereoCaptureContractTest \
     kr.kivilab.appbot.ui.OfflineDictationPipelineTest kr.kivilab.appbot.ui.AsyncDictationPipelineTest \

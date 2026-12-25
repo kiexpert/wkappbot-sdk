@@ -1,0 +1,47 @@
+# 속삭속기 공개 연구노트 | Whisper Shorthand Research Notebook
+
+**Research in progress / 연구 진행 중.** WKAppBot explores local speech and whisper input as a lightweight bridge to applications and intelligent agents. The aim is to preserve uncertain speech evidence, make transcription responsive, and let the agent review context rather than pretend every acoustic guess is correct.
+
+속삭속기는 음향에서 글자·후보를 빠르게 만들고, 앱봇의 접근성 및 입력 인터페이스와 연결하는 연구입니다. 로컬 음성 인식, 부분 검색, 자소/음절 후보, 잡음·다중화자·속도·신뢰도 분석을 단계적으로 검증합니다. 연구 결과와 제품 배포는 독립적으로 기록하며, 새로운 연구 코드가 전부 실기 기능으로 작동한다는 의미가 아닙니다.
+
+## Start here / 누구나 따라 할 수 있는 연구
+
+- [Research plan / 연구개발 계획 (R1–R7)](RESEARCH_PLAN.md)
+- [Versioned experimental journal / 버전 관리 연구일지](RESEARCH_JOURNAL.md)
+- [Research code and scope / 연구 코드](README.md)
+- [AppBot Android dictation skill](../../skills/wkappbot-sdk/appbot-android-dictation.skill.json): `wkappbot skill read appbot-android-dictation`
+- [Reproduction and unit CI](../../.github/workflows/tempo-pattern-search.yml)
+- [Android releases](https://github.com/kiexpert/wkappbot-sdk/releases): real signed package and device verification are separate milestones.
+
+## Evidence map / 실측 결과
+
+| Area | Reproducible study | Finding and boundary |
+| --- | --- | --- |
+| R1 compact pronunciation features | [Six-tempo contrast audit](../pronunciation-tts/contrast-audit/README.md) | 11,172 synthetic syllables, 66,987 valid feature views. Similar spellings remain unresolved; not human recognition accuracy. |
+| R1/R3 noise-tolerant candidates | [PCEN/partial-DTW retrieval](noisy-partial-retrieval/README.md) | Real Korean normal-reading sentence classes, different recordings; at -5 dB top5 3→6/11, top1 1→2/11. Noisy positives not safe to accept. |
+| R3/R5 domestic noise | [Kitchen noise analogue](kitchen-noise-pilot/README.md) | 40 actual decodes, fixed Wiener worsened both speech CER and target-absent text. No claim of Pickle comparative performance. |
+| R2 actual whisper baseline | [Independent public whisper evaluation](INDEPENDENT-WHISPER.md), [VAD review](vad-review/README.md) | Limited English sources; aggressive VAD can lose quiet words. Korean human whisper evidence still missing. |
+| R2/R5 Korean speed | [Ordinary Korean](korean-ordinary-confidence/README.md) and [1.5/2x speed stress](korean-ordinary-confidence/FAST-SPEED.md) | 8 real read-speech clips, beam5 CER 12.47→16.21→26.68%, same clips; no universal slowdown. |
+| R2 clear read speech | [News-script analogue](news-read-pilot/README.md) | Volunteer Korean reading, new 8 recordings, 11.31%/19.71% CER at 1x/1.5x beam5. Not a professional anchor evaluation. |
+| R2/R4 technical and mixed speech | [Technical talk](technical-talk-coverage/README.md), [Korean-English mixed](hike-mixed-pilot/README.md) | English technical captions agreement 129/137 words, not human-verified WER. Mixed-language gain dominated by one severe repetition outlier. |
+| R2/R5 video-like speech | [Three technical videos](technical-multi-video/README.md), [native host proof](native-host-speech/README.md), [Korean media sources](korean-media-source-survey/README.md) | 154.52s English technical captions 90.87% / 90.38% at 1x/1.5x beam5; exact small-Q5_1 fixed-ko host on Korean CER6.41/11.54/17.95%, but English control lag RTF5.22. Not a YouTube stream or phone test. |
+| R2/R5 native language controls | [Matched fixed-KO/EN/AUTO JNI experiment](native-host-speech/language-review/README.md) | 30 rows, 36 lexical endpoints. Same-talk English holdout caption edits 41→3/43 with EN/AUTO. Always-auto Korean host compute 2–4×; no global language switch. |
+| R4 confidence | [Word score calibration](word-confidence/README.md), [Cross-engine consensus](cross-engine-consensus/README.md) | High score or two-engine agreement does not guarantee correctness. |
+| R4 adaptive review | [Correction alternatives](review-correction-alternatives/README.md) | Explicitly reviewed revisions only, 24 synthetic assertions; no automatic learned pronunciation or new storage. |
+
+## Product and workflow references / 사용자 경험 참고
+
+- [Pickle official help](https://www.pickle.com/help/start/what-is-pickle): unified text/voice/calls and actual cloud browser and call task workflow. No public noise-performance benchmark or physical-device execution evidence established.
+- [JoCoding practical automation guide](https://jocoding.net/macbookguyver/enjoycouple/): always-available remote task environment, verification of results, recurring and event-triggered work, drafts for human review. Reference for workflow design, not copied prompts or training audio.
+
+The local-first hypothesis is a device-connected speech-to-text and accessibility loop with explicit action authorization, tested continuation and fast visible feedback. Benchmark with controlled noise, actual device latency/omissions and authorized tasks; no superiority or unattended external calling claims.
+
+## How to reproduce / 재현 방법
+
+Each linked study states source license, exact input/model revision and hashes, measured conditions, denominators, limitations and offline test commands. Some need separately authorized public assets (not bundled). The aggregate-only reports do not store private speech, original transcripts, or person-identifying acoustic features. CI tests check the available source and stored aggregate contracts; they are not equivalent to rerunning ASR on a device.
+
+Compare methods on identical licensed inputs with held-out examples, document negative controls and counterexamples, and distinguish source, build, signed APK, publication, install, runtime and real-world accuracy. Use the issue or PR discussion for a reproducibility question, not to post private utterances. No claim of state-of-the-art, speaker independence, or broad human whisper accuracy is made.
+
+**Useful next studies:** authorized Korean whisper references; speed and noise robustness under separate sources; on-device latency/energy; explicit uncertain alternatives and user-reviewed aligned acoustic evidence. Contributions should specify a hypothesis, tests, objective measures and cases that could disprove it.
+
+> This is a working notebook, not a posted paper or performance guarantee. / 공개 연구노트이며 정식 투고 논문 또는 제품 성능 보증이 아닙니다.

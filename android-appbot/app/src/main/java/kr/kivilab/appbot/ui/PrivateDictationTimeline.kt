@@ -108,6 +108,7 @@ internal fun PrivateDictationTimeline(
     val latest = compact || request.latest
     val liveRows = if (latest) allLiveRows else emptyList()
     val liveProgress = allLiveProgress.takeIf { latest }
+    val liveSlot = latest && snapshot?.showProgressSlot() == true
     // Do not place current/old acoustic evidence behind browsed history, external text
     // previews or an actual text row (which retains display priority).
     val visual = acousticEvidence.takeIf { (compact || followTranscript) && latest && preview == null && liveProgress != null }
@@ -127,6 +128,9 @@ internal fun PrivateDictationTimeline(
         val target = request
         val epoch = refreshEpoch
         while (true) {
+            // Capture the revision before querying: a commit racing the query
+            // must trigger a follow-up, even if the waiter is not registered yet.
+            val observedRevision = DictationArchiveRefresh.current.currentRevision()
             val update = withContext(Dispatchers.IO) {
                 try {
                     PrivateDictationArchive.openExisting(context)?.use { db ->
@@ -142,7 +146,11 @@ internal fun PrivateDictationTimeline(
                 entries = update?.entries().orEmpty()
                 loadedRequest = target
             }
-            delay(1000)
+            // Keep the old poll for history and for a failed/unavailable query.
+            // The latest authorized view can refresh promptly after a real append.
+            if ((compact || target.latest) && update != null)
+                DictationArchiveRefresh.current.awaitChange(observedRevision)
+            else delay(1000)
         }
     }
     val notice = draft.result
@@ -274,7 +282,7 @@ internal fun PrivateDictationTimeline(
                 style = memoStyle, maxLines = 1, softWrap = false)
         }
     }
-    val renderProgress: @Composable (DictationLiveProgress) -> Unit = { progress ->
+    val renderProgress: @Composable (DictationLiveProgress?) -> Unit = { progress ->
         DictationLiveProgressRow(progress, memoStyle, visual)
     }
     if (compact) {
@@ -284,7 +292,7 @@ internal fun PrivateDictationTimeline(
             if (orientationEnabled) Text(stringResource(orientationLabel),
                 style = memoStyle, color = visualColor)
             liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
-            liveProgress?.let { renderProgress(it) }
+            if (liveSlot) androidx.compose.runtime.key("live:unclassified") { renderProgress(liveProgress) }
             noiseSummary?.let { renderNoiseSummary(it) }
             if (archiveUnavailable) Text(stringResource(R.string.dictation_archive_unavailable))
             else if (rows.isEmpty()) Text(stringResource(R.string.dictation_home_empty))
@@ -297,7 +305,7 @@ internal fun PrivateDictationTimeline(
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("local_dictation_timeline")) {
                 item(key = "header") { header() }
                 items(liveRows, key = { it.key }) { renderLive(it) }
-                liveProgress?.let { progress -> item(key = "liveProgress") { renderProgress(progress) } }
+                if (liveSlot) item(key = "live:unclassified") { renderProgress(liveProgress) }
                 noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                 if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                 items(shownRows, key = { it.id }) { renderRow(it) }
@@ -322,15 +330,15 @@ internal fun PrivateDictationTimeline(
         }
         // Archive rows retain their own edit IDs. Only the full timeline is chronological.
         val chronological = shownRows.asReversed()
-        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (liveProgress != null) 1 else 0) + (if (noiseSummary != null) 1 else 0)
+        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (liveSlot) 1 else 0) + (if (noiseSummary != null) 1 else 0)
         LaunchedEffect(loadedRequest) {
             if (loadedRequest == request) {
                 mode = DictationFollowPolicy.Mode()
                 if (!latest) state.scrollToItem(lastIndex.coerceAtLeast(0))
             }
         }
-        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, liveProgress?.stage, noiseSummary, mode, latest, loadedRequest) {
-            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty() || liveProgress != null)) {
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, liveSlot, noiseSummary, mode, latest, loadedRequest) {
+            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty() || liveSlot)) {
                 programmatic = true
                 try { state.scrollToItem(lastIndex) }
                 finally { programmatic = false }
@@ -349,7 +357,7 @@ internal fun PrivateDictationTimeline(
                     if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                     items(chronological, key = { it.id }) { renderRow(it) }
                     items(liveRows, key = { it.key }) { renderLive(it) }
-                    liveProgress?.let { progress -> item(key = "liveProgress") { renderProgress(progress) } }
+                    if (liveSlot) item(key = "live:unclassified") { renderProgress(liveProgress) }
                     noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                     // Anchor to the true tail, even when the newest multiline row exceeds the viewport.
                     item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
@@ -458,15 +466,16 @@ internal fun PrivateDictationTimeline(
 
 @Composable
 internal fun DictationLiveProgressRow(
-    progress: DictationLiveProgress,
+    progress: DictationLiveProgress?,
     memoStyle: androidx.compose.ui.text.TextStyle,
     acousticEvidence: DictationAcousticEvidence.View? = null,
 ) {
     val line = DictationChatPresentation.pending(progress)
     val label = when (line.state) {
         DictationChatPresentation.State.UNCLASSIFIED -> stringResource(R.string.dictation_unclassified_live)
+        DictationChatPresentation.State.WAITING -> stringResource(R.string.dictation_waiting_live)
         DictationChatPresentation.State.COLLECTING -> stringResource(R.string.dictation_collecting_live,
-            progress.tenths / 10, progress.tenths % 10)
+            checkNotNull(progress).tenths / 10, progress.tenths % 10)
         else -> stringResource(R.string.dictation_decoding_live)
     }
     // Base64 is an explicitly labeled acoustic signal only, never phonemes or

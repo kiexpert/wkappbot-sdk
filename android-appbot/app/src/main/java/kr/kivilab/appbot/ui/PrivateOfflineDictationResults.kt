@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteException
 internal fun privateOfflineDictationResults(context: Context): OfflineDictationResults {
     val app = context.applicationContext
     return OfflineDictationResults(sink = { sessionId, sequence, spokenAt, text, imeEligible ->
-        try {
+        val write = try {
             PrivateDictationArchive.open(app).use { archive ->
                 if (archive.appendFinal(sessionId, sequence, spokenAt, text, imeEligible)) {
                     OfflineDictationResults.Write.INSERTED
@@ -18,5 +18,6 @@ internal fun privateOfflineDictationResults(context: Context): OfflineDictationR
         } catch (_: SQLiteException) {
             OfflineDictationResults.Write.TEMPORARILY_UNAVAILABLE
         }
+        DictationArchiveRefresh.current.afterWrite(write)
     })
 }
