@@ -18,3 +18,30 @@ Max raw ready 148.889 ms includes an existing longer public utterance, not laten
 
 ## Pure-event scheduling
 Run python test_review_scheduler.py. Deterministic capacity16/worker4 simulation. The foreground raw-ticket result is always returned immediately (logical time), worker capacity bounded over pending+inflight. If full, caller gets unchanged DEFERRED_UNRESOLVED and must retain it in its own recoverable ledger. Retry does not change raw or arrival; Each dispatch returns an immutable running entry with a monotonically increasing per-scheduler attempt epoch. Completion/failure must match that exact active entry; old callbacks after failure/retry, mismatched callbacks and duplicate completions are rejected without removing newer work. The epoch is local to this scheduler lifetime; durable restart handling remains a caller concern. Higher-priority pending tickets run first, ties FIFO; deferred caller refill sorts by priority. No identity, automatic acceptance or hard deletion. 100-ticket burst: raw at arrival100/100, initially deferred84, failed once/retried6, all100 review-only eventually, max occupied16, accepted0. Simulated makespan2180ms uses hypothetical 40–120ms service times, NOT a measured real scheduler or latency estimate. No actual threads, storage durability, indefinite stream starvation guarantees, Android runtime or capture tested. Real integration must keep raw output nonblocking and store unresolved retry state independently of bounded worker memory; queue pressure must surface rather than drop.
+
+## Actual asynchronous host comparison
+
+The separate async_host_study.py runs the exact hardened v3 with the reviewed Korean ASR and reference banks. It replays 39 existing synthetic finished files, 13 each ordinary, pitch-preserving fast and synthetic whisper variants, at a deliberately overloaded 5ms offered-arrival interval. No new audio, audio copying, live capture or persisted ASR text. The same source and reference inputs are used across three warm runs in fixed order, and all review output indicators and text are compared in memory, then discarded.
+
+| Warm path | Foreground p50 / p95 / p99 ms | Review p95 ms | Completed |
+|---|---:|---:|---:|
+| Serial | 4466.1 / 7381.4 / 7648.5 | 7532.7 | 39 |
+| Actual one background worker | 30.6 / 47.2 / 50.2 | 10336.5 | 39 |
+| Background + intentional failure | 14.0 / 102.3 / 105.3 | 3634.5 | 39 |
+
+Queue plus active bounded to four; 35 arrivals deferred and all requeued. Fault run requeues 36 including one worker retry, rejects one stale attempt callback, and preserves foreground order. All runs completed 39 with exact review output parity, 31 REVIEW_ONLY ASR and 8 EMPTY, no dropped/unresolved at end, no accepted output. Cold setup 59.6s. The foreground p95 improved on this host overloaded replay, but normal asynchronous review completion p95 worsened. The fault run's faster completion demonstrates timing variability, not an advantage of failure; no statistical claim from these single ordered runs. Future tests should randomize order, repeat under sustained capture-rate load, and assess host/thread contention and Fold5 independently. Deferred ledger is in memory and references existing input files; there is no crash/restart durability or infinite stream protection. This is a prototype only.
+
+Reproduce with python async_host_study.py --help and explicit existing authorized asset paths. Aggregate evidence in async-host-report.json.
+
+## Two independent worker contexts, counterbalanced repeat
+
+async_worker_scaling.py runs the same 39 synthetic fixtures, 5ms offered spacing and total occupied capacity four, in ABBA order (1/2/2/1 worker). Each worker has its own recognizer, bank and mutable router, with one dedicated executor at a time. Both contexts remain resident in all warm runs. No sharing mutable recognizer/router; one-worker timing therefore does not measure one-context memory alone. All four runs preserve foreground order, capacity and actual ASR text/status parity, complete all 39, and report 35 deferred arrivals recovered, no loss/unresolved/acceptance.
+
+| Workers | Raw p95 ms | Review p95 ms | Throughput segments/sec |
+|---|---:|---:|---:|
+| 1 | 70.829 | 3551.542 | 10.121 |
+| 2 | 113.708 | 2355.004 | 14.296 |
+| 2 | 173.347 | 2749.672 | 12.579 |
+| 1 | 145.359 | 3790.978 | 9.450 |
+
+Two contexts improve mean run throughput by about 37%, and mean review p95 by 30.5%, but raw p95 worsens on average by 32.8%. This is a small repeated host experiment, not statistical proof of generalization. The second context adds about 115MiB process RSS during sequential cold initialization (261936 to 379916 KiB), and 33.6s setup, on top of the first context's 38.9s. Detailed p50/p95/p99 and peak memory in async-scaling-report.json. This argues against unconditionally enabling another full worker on a phone; resource and foreground budget must be measured first. No product modification, no live capture, no new or copied audio, no transcript persisted. Run python test_async_contexts.py for asset-free thread exclusivity/failure-retry/stale-attempt parity regression.
