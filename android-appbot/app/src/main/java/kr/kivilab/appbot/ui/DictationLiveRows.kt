@@ -108,47 +108,9 @@ internal object DictationChatPresentation {
         } else Line("", code, state, acoustic = true)
     }
 
-    // One byte per actual acoustic glyph, serialized as canonical URL-safe
-    // Base64 without padding. The feature value uses intensity 1..4 in the
-    // low bits, bit 4 for high crossing density, and zero for near-silence.
-    // This is not a phonetic code. Unknown glyphs never become invented bits.
-    private const val LOW = "▁▂▃▄"
-    private const val HIGH = "⠁⠃⠇⡇"
-    private val encoder = java.util.Base64.getUrlEncoder().withoutPadding()
-    private val decoder = java.util.Base64.getUrlDecoder()
-    fun encodeAcoustic(glyphs: String): String? {
-        if (glyphs.isEmpty()) return null
-        val tokens = ByteArray(glyphs.length)
-        for ((i, glyph) in glyphs.withIndex()) {
-            val low = LOW.indexOf(glyph)
-            val high = HIGH.indexOf(glyph)
-            val value = when {
-                glyph == '·' -> 0
-                low >= 0 -> low + 1
-                high >= 0 -> 16 + high + 1
-                else -> return null
-            }
-            tokens[i] = value.toByte()
-        }
-        return encoder.encodeToString(tokens)
-    }
-
-    fun decodeAcoustic(code: String): String? {
-        if (code.isEmpty()) return null
-        val tokens = try { decoder.decode(code) } catch (_: IllegalArgumentException) { return null }
-        if (encoder.encodeToString(tokens) != code) return null
-        return buildString(tokens.size) {
-            for (token in tokens) {
-                val glyph = when (val value = token.toInt() and 255) {
-                    0 -> '·'
-                    in 1..4 -> LOW[value - 1]
-                    in 17..20 -> HIGH[value - 17]
-                    else -> return null
-                }
-                append(glyph)
-            }
-        }
-    }
+    // Lossless UI-only compression of real acoustic bins; never phonetic output.
+    fun encodeAcoustic(glyphs: String): String? = CompactAcousticDisplayCodec.encode(glyphs)
+    fun decodeAcoustic(code: String): String? = CompactAcousticDisplayCodec.decode(code)
 
 }
 
