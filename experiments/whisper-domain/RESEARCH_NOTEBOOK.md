@@ -24,6 +24,7 @@
 | R2/R5 Korean speed | [Ordinary Korean](korean-ordinary-confidence/README.md) and [1.5/2x speed stress](korean-ordinary-confidence/FAST-SPEED.md) | 8 real read-speech clips, beam5 CER 12.47→16.21→26.68%, same clips; no universal slowdown. |
 | R2 clear read speech | [News-script analogue](news-read-pilot/README.md) | Volunteer Korean reading, new 8 recordings, 11.31%/19.71% CER at 1x/1.5x beam5. Not a professional anchor evaluation. |
 | R2/R4 technical and mixed speech | [Technical talk](technical-talk-coverage/README.md), [Korean-English mixed](hike-mixed-pilot/README.md) | English technical captions agreement 129/137 words, not human-verified WER. Mixed-language gain dominated by one severe repetition outlier. |
+| R2/R5 video-like speech | [Three technical videos](technical-multi-video/README.md), [native host proof](native-host-speech/README.md), [Korean media sources](korean-media-source-survey/README.md) | 154.52s English technical captions 90.87% / 90.38% at 1x/1.5x beam5; exact small-Q5_1 fixed-ko host on Korean CER6.41/11.54/17.95%, but English control lag RTF5.22. Not a YouTube stream or phone test. |
 | R4 confidence | [Word score calibration](word-confidence/README.md), [Cross-engine consensus](cross-engine-consensus/README.md) | High score or two-engine agreement does not guarantee correctness. |
 | R4 adaptive review | [Correction alternatives](review-correction-alternatives/README.md) | Explicitly reviewed revisions only, 24 synthetic assertions; no automatic learned pronunciation or new storage. |
 
