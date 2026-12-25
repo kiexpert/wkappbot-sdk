@@ -15,6 +15,7 @@ def main():
     for k in ('v3','db','normal','fast','whisper','bus','fan','asr-model','asr-spec','output'):p.add_argument('--'+k,type=Path,required=True)
     a=p.parse_args()
     v3,snapshot=load_approved_v3(a.v3)
+    fixtures=load_review_fixtures(v3,a.db,a.normal,a.fast,a.whisper)
     baseline=rss_kib();t=now()
     v3.configure_dependencies(a.v3/'portable-deps/feature',a.v3/'portable-deps/pilot',a.v3/'portable-deps/routing')
     deps={'ms':round((now()-t)/1e6,3),'rss_kib':rss_kib()}
@@ -27,7 +28,6 @@ def main():
     print('first context',cold_first,flush=True)
     second,cold_second=make()
     print('second context',cold_second,flush=True)
-    fixtures=load_review_fixtures(v3,a.db,a.normal,a.fast,a.whisper)
     for context in (first,second):
         for path,mode,kind in fixtures[:3]:context.process(path,0,mode,'clean_hint','ko',fixture=kind)
     rows=[];expected=None

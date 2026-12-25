@@ -87,11 +87,11 @@ def main():
     for k in ('v3','db','normal','fast','whisper','bus','fan','asr-model','asr-spec','output'):p.add_argument('--'+k,type=Path,required=True)
     a=p.parse_args()
     v3,snapshot=load_approved_v3(a.v3)
+    fixtures=load_review_fixtures(v3,a.db,a.normal,a.fast,a.whisper)
     t=now();v3.configure_dependencies(a.v3/'portable-deps/feature',a.v3/'portable-deps/pilot',a.v3/'portable-deps/routing')
     asr=v3.ASRReview(a.asr_model,a.asr_spec)
     pipeline=v3.Pipeline(a.db,a.normal,a.bus,a.fan,asr,a.whisper)
     setup_ms=(now()-t)/1e6
-    fixtures=load_review_fixtures(v3,a.db,a.normal,a.fast,a.whisper)
     for path,mode,kind in fixtures[:3]:pipeline.process(path,0,mode,'clean_hint','ko',fixture=kind)
     serial,expected=run(v3,pipeline,fixtures,False)
     parallel,actual=run(v3,pipeline,fixtures,True)

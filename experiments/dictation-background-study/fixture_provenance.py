@@ -1,4 +1,5 @@
 """Bind the async fixture paths to the approved synthetic reference data."""
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
@@ -14,7 +15,7 @@ def approved_tempo_hashes(v3, db):
     with tempfile.TemporaryDirectory() as td:
         path = Path(td) / 'pinned.sqlite'
         path.write_bytes(v3.verified_db_bytes(db))
-        with sqlite3.connect(path.as_uri() + '?mode=ro', uri=True) as conn:
+        with closing(sqlite3.connect(path.as_uri() + '?mode=ro', uri=True)) as conn:
             rows = conn.execute("SELECT cp, text, source_hash, fast_hash, provenance, human_verified FROM stable_candidate ORDER BY cp").fetchall()
     result = {}
     for cp, label, normal, fast, source, human in rows:
