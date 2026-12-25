@@ -26,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: f50e5f7a37
+          CORE_REF: f50e5f7a3767127f7cad71d83065d83eebdb6e05
           CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Build core, AOT shell and launcher
