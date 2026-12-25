@@ -1,0 +1,71 @@
+# Recorded flows, replayed without a model. Sourced by android-appbot-mcp-check.sh: needs its $PKG, $NS, $URL, $TOKEN2 and mcp_tool.
+# Run on its own (no emulator, no helpers) there is nothing to check.
+if ! type mcp_tool >/dev/null 2>&1; then echo "SKIP: rows run from android-appbot-mcp-check.sh on the emulator"; return 0 2>/dev/null || exit 0; fi
+echo "--- recorded flows: save, replay, stop where the screen no longer fits ---"
+FLOW_WRONG=0
+says() { # says <what> <answer> <text the answer must carry>
+  if printf '%s' "$2" | grep -q "$3"; then echo "PASS: $1"; else echo "FAIL: $1: $2"; FLOW_WRONG=1; fi
+}
+silent() { # silent <what> <answer> <text the answer must not carry>
+  if printf '%s' "$2" | grep -q "$3"; then echo "FAIL: $1: $2"; FLOW_WRONG=1; else echo "PASS: $1"; fi
+}
+flow() { mcp_tool wkappbot_cli "$(python3 -c 'import json,sys; print(json.dumps({"args":["flow"]+sys.argv[1:]}))' "$@")"; }
+tool() { mcp_tool "$1" "$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]) | {"package": sys.argv[2]}))' "$2" "$PKG")"; }
+screen() { adb shell am start -W -n "$PKG/$NS.DebugFlowFixtureActivity" --activity-clear-task "$@" >/dev/null; }
+shows() { tool a11y_wait "$(python3 -c 'import json,sys; print(json.dumps({"text":sys.argv[1],"timeoutMs":5000}))' "$1")"; }
+
+screen
+tool a11y_type '{"target":"flow name","text":"김철수"}' >/dev/null
+tool a11y_type '{"target":"flow secret","text":"wk-secret-7731"}' >/dev/null
+tool a11y_click '{"query":"저장","exact":true}' >/dev/null
+says "the three calls can be saved as a flow" "$(flow save login --last 3 || true)" '"ok":true'
+SHOWN="$(flow show login || true)"
+says "the flow keeps Korean text" "$SHOWN" '김철수'
+says "what was typed into the password field is a blank" "$SHOWN" 'step2'
+silent "the secret is nowhere in the flow" "$SHOWN" 'wk-secret-7731'
+silent "no node ref of one screen is kept" "$SHOWN" '"ref"'
+silent "the secret is in no file of the app" "$(adb shell "run-as $PKG grep -rl wk-secret-7731 files/flows" 2>/dev/null || true)" 'files'
+
+screen
+says "a dry run lists the steps and does nothing" "$(flow run login --dry-run || true)" '"ok":true'
+silent "a dry run changed the screen" "$(shows 'saved:' || true)" '"found":true'
+says "a blank is asked for before anything runs" "$(flow run login || true)" '"ok":false,.*step2'
+silent "nothing ran without the blank" "$(shows 'saved:' || true)" '"found":true'
+says "the flow replays with the blank given" "$(flow run login --set step2=wk-secret-7731 || true)" '"ok":true'
+says "the replay did it" "$(shows 'saved:김철수' || true)" '"found":true'
+silent "the given secret was written down" "$(adb shell "run-as $PKG grep -rl wk-secret-7731 files/flows" 2>/dev/null || true)" 'files'
+
+screen --ei delay 4000
+says "a late target is waited for" "$(flow run login --set step2=x || true)" '"ok":true'
+screen --ez gone true
+GONE="$(flow run login --set step2=x || true)"
+says "a gone target stops the run at its step" "$GONE" '"ok":false,.*"step":3'
+says "it names what was expected" "$GONE" '저장'
+screen
+says "the run goes on from a given step" "$(flow run login --from 3 || true)" '"ok":true'
+
+screen
+tool a11y_click '{"query":"다음","exact":true}' >/dev/null
+tool a11y_click '{"query":"항목 B","exact":true}' >/dev/null
+says "two clicks are saved" "$(flow save pick --last 2 || true)" '"ok":true'
+screen --ez reorder true
+says "a changed list order does not matter" "$(flow run pick || true)" '"ok":true'
+says "the same item was picked" "$(shows 'picked:B' || true)" '"found":true'
+
+OTHER="$(curl -s -X POST -H "Authorization: Bearer $TOKEN2" -H 'Content-Type: application/json' --data '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"wkappbot_cli","arguments":{"args":["flow","run","pick"]}}}' "$URL" || true)"
+says "another client may not run this client's flow without consent" "$OTHER" 'consent'
+
+adb shell locksettings set-pin 1234 >/dev/null
+screen
+adb shell input keyevent 223 # sleep: the keyguard comes up
+for i in $(seq 1 20); do adb shell dumpsys window | grep -q 'mDreamingLockscreen=true\|isKeyguardShowing=true\|mShowingLockscreen=true' && break; sleep 0.5; done
+says "a locked screen stops the run" "$(flow run pick || true)" '"ok":false,.*locked'
+adb shell input keyevent 224
+adb shell locksettings clear --old 1234 >/dev/null
+adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
+
+says "the flows are listed" "$(flow list || true)" 'login'
+says "a flow can be removed" "$(flow rm pick || true)" '"ok":true'
+silent "a removed flow is still listed" "$(flow list || true)" 'pick'
+adb shell am start -W -n "$PKG/$NS.MainActivity" >/dev/null
+[ "$FLOW_WRONG" = 0 ] || exit 1
