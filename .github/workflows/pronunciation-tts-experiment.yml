@@ -1,0 +1,108 @@
+name: Pronunciation TTS experiment
+on:
+  pull_request:
+    paths:
+      - 'experiments/pronunciation-tts/**'
+      - '.github/workflows/pronunciation-tts-experiment.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pronunciation-tts-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        sector: [normal-fast, whisper]
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-tts
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Korean speech fixture tools
+        env:
+          SECTOR: ${{ matrix.sector }}
+        run: |
+          set -eu
+          retry() {
+            for attempt in 1 2 3; do
+              if timeout 300 "$@"; then return 0; fi
+              sleep 3
+            done
+            return 1
+          }
+          retry sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 update -qq
+          packages=(espeak-ng ffmpeg)
+          if [[ "$SECTOR" == normal-fast ]]; then packages+=(python3-numpy); fi
+          retry sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=45 install -y --no-install-recommends "${packages[@]}"
+          espeak-ng --version
+          ffmpeg -version | head -1
+      - name: Build all Hangul course slots
+        run: python3 course.py course.sqlite
+      - name: Generate normal and tempo-derived speech
+        if: matrix.sector == 'normal-fast'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 normal_tts.py --course-db course.sqlite --output normal --limit 11172 --shards 8 --shard-index "$SHARD"
+          python3 fast_tts.py --normal-dir normal --output fast
+          python3 mapping.py --normal normal --fast fast --output mapping.sqlite
+          /usr/bin/python3 tempo_features.py --normal normal --fast fast --output tempo-stable.sqlite
+      - name: Generate synthetic whisper variant
+        if: matrix.sector == 'whisper'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 whisper_tts.py --course-db course.sqlite --output whisper --limit 11172 --shards 8 --shard-index "$SHARD"
+          python3 mapping.py --whisper whisper --output mapping.sqlite
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.sector == 'normal-fast'
+        with:
+          name: pronunciation-tempo-${{ matrix.shard }}
+          path: experiments/pronunciation-tts/tempo-stable.sqlite
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pronunciation-map-${{ matrix.sector }}-${{ matrix.shard }}
+          path: experiments/pronunciation-tts/mapping.sqlite
+          if-no-files-found: error
+          retention-days: 14
+  aggregate:
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: pronunciation-map-*
+          path: maps
+      - run: python3 experiments/pronunciation-tts/mapping.py --aggregate maps --output pronunciation-synthetic.sqlite
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: pronunciation-tempo-*
+          path: tempo-maps
+      - run: python3 experiments/pronunciation-tts/tempo_features.py --aggregate tempo-maps --output pronunciation-tempo-stable.sqlite
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pronunciation-tempo-stable-database
+          path: pronunciation-tempo-stable.sqlite
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pronunciation-synthetic-database
+          path: pronunciation-synthetic.sqlite
+          if-no-files-found: error
+          retention-days: 30
