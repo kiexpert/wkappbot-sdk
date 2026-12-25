@@ -29,6 +29,7 @@ jobs:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REF: d11336ee763e469054efe3efaef08233b86929be
           CORE_CLONE: tree
+          CORE_REPO: kiexpert/WKAppBot
         run: bash .github/scripts/clone-core.sh
       - name: Publish wkappbot and wksh (native AOT; a failed AOT build fails the job)
         shell: bash
