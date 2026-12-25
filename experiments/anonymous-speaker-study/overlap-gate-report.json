@@ -1,0 +1,104 @@
+{
+  "source_revision": "1fe937899f828af822293d05e086200946088bdf",
+  "data_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+  "noise_sha256": "755b7a65ba5ec5cdcd2ca629a239ff6ea681fcb46c46dc5ef203a6ecbf71a094",
+  "license": "MIT (CNRS 2022) ONNX package, Zeroth Korean CC BY4.0, bus preview CC0",
+  "model_sha256": "220ad67ca923bef2fa91f2390c786097bf305bceb5e261d4af67b38e938e1079",
+  "model_archive_sha256": "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488",
+  "ort_version": "1.32.0",
+  "method": "Two disjoint 5-participant mock sessions, 30 anchors +30 heldout queries each. Existing fixed unknown-count cluster algorithm. Gate is 250ms consecutive model two-active argmax in fully real frames of 10s window 5s hop; no tuning, no waveform separation, no cross-session identity. Clean, paired equal-power overlap controls and additive bus interference (which may contain conversation). Same original 60 query utterances across conditions. All aggregate only.",
+  "results": {
+    "clean": {
+      "detector_flagged": 0,
+      "detector_ms_median_of_session_medians": 43.3677715,
+      "baseline": {
+        "n": 60,
+        "accepted": 58,
+        "correct": 58,
+        "incorrect": 0,
+        "abstained": 2,
+        "same_pairs": 140,
+        "different_pairs": 672,
+        "false_merge": 0,
+        "false_split": 0
+      },
+      "gated": {
+        "n": 60,
+        "accepted": 58,
+        "correct": 58,
+        "incorrect": 0,
+        "abstained": 2,
+        "same_pairs": 140,
+        "different_pairs": 672,
+        "false_merge": 0,
+        "false_split": 0
+      }
+    },
+    "bus_10db": {
+      "detector_flagged": 0,
+      "detector_ms_median_of_session_medians": 43.13422475,
+      "baseline": {
+        "n": 60,
+        "accepted": 3,
+        "correct": 1,
+        "incorrect": 2,
+        "abstained": 57,
+        "same_pairs": 1,
+        "different_pairs": 0,
+        "false_merge": 0,
+        "false_split": 0
+      },
+      "gated": {
+        "n": 60,
+        "accepted": 3,
+        "correct": 1,
+        "incorrect": 2,
+        "abstained": 57,
+        "same_pairs": 1,
+        "different_pairs": 0,
+        "false_merge": 0,
+        "false_split": 0
+      }
+    },
+    "bus_0db": {
+      "detector_flagged": 5,
+      "detector_ms_median_of_session_medians": 43.249592500000006,
+      "baseline": {
+        "n": 60,
+        "accepted": 0,
+        "correct": 0,
+        "incorrect": 0,
+        "abstained": 60,
+        "same_pairs": 0,
+        "different_pairs": 0,
+        "false_merge": 0,
+        "false_split": 0
+      },
+      "gated": {
+        "n": 60,
+        "accepted": 0,
+        "correct": 0,
+        "incorrect": 0,
+        "abstained": 60,
+        "same_pairs": 0,
+        "different_pairs": 0,
+        "false_merge": 0,
+        "false_split": 0
+      }
+    },
+    "overlap_equal_power": {
+      "detector_flagged": 58,
+      "detector_ms_median_of_session_medians": 42.83064525,
+      "baseline": {
+        "n": 60,
+        "accepted_single_label_on_overlap": 9,
+        "abstained": 51
+      },
+      "gated": {
+        "n": 60,
+        "accepted_single_label_on_overlap": 0,
+        "abstained": 60
+      }
+    }
+  }
+}

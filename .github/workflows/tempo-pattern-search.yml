@@ -5,6 +5,8 @@ on:
       - 'experiments/tempo-pattern-search/**'
       - 'experiments/whisper-domain/**'
       - 'experiments/compact-token-v2/**'
+      - 'experiments/anonymous-speaker-study/**'
+      - 'experiments/hangul-shorthand/**'
       - '.github/workflows/tempo-pattern-search.yml'
 permissions:
   contents: read
@@ -28,3 +30,6 @@ jobs:
           python3 -m venv /tmp/wk-token-venv
           /tmp/wk-token-venv/bin/pip install --disable-pip-version-check numpy==2.2.6
           /tmp/wk-token-venv/bin/python ../compact-token-v2/test_token.py
+      - run: python3 ../anonymous-speaker-study/test_report.py
+      - run: /tmp/wk-token-venv/bin/python ../compact-token-v2/test_full_index.py
+      - run: python3 ../hangul-shorthand/test_code.py

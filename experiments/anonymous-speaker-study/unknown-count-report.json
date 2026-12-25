@@ -1,0 +1,119 @@
+{
+  "source": "Zeroth Korean CC BY4",
+  "source_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+  "dataset_revision": "1fe937899f828af822293d05e086200946088bdf",
+  "noise_source": "MariaDelCastillo Bus interior CC0; first verified 60s of partial official preview",
+  "noise_sha256": "755b7a65ba5ec5cdcd2ca629a239ff6ea681fcb46c46dc5ef203a6ecbf71a094",
+  "method": "Two disjoint mock sessions; 30 unlabeled anchor utterances and 30 different query utterances per session. K chosen by fixed silhouette across 2..8, min .2; no oracle K supplied. Same underlying query sets across variants, no cross-session models. Fixed radius/margin abstention. Cluster-to-reference permutation on separate anchor labels only. Overlay and background stress derived from existing public audio; no identity, raw audio or feature vectors saved.",
+  "sessions": [
+    {
+      "estimated_k": 5,
+      "anchor_silhouette": 0.40552080527809053,
+      "fit_ms": 16.251026,
+      "anchor_feature_median_ms": 10.0262525,
+      "stable_cluster": true
+    },
+    {
+      "estimated_k": 5,
+      "anchor_silhouette": 0.3752527019657147,
+      "fit_ms": 20.952328,
+      "anchor_feature_median_ms": 7.3745535,
+      "stable_cluster": true
+    }
+  ],
+  "results": {
+    "clean": {
+      "n": 60,
+      "accepted": 58,
+      "correct": 58,
+      "incorrect": 0,
+      "abstained": 2,
+      "same_pairs": 140,
+      "different_pairs": 672,
+      "false_merge": 0,
+      "false_split": 0,
+      "coverage": 0.9666666666666667,
+      "selective_accuracy": 1.0,
+      "false_merge_rate": 0.0,
+      "false_split_rate": 0.0,
+      "feature_ms_median": 4.84541175,
+      "prediction_ms_median": 0.037713500000000004
+    },
+    "mixed_1_1.5": {
+      "n": 60,
+      "accepted": 58,
+      "correct": 58,
+      "incorrect": 0,
+      "abstained": 2,
+      "same_pairs": 140,
+      "different_pairs": 672,
+      "false_merge": 0,
+      "false_split": 0,
+      "coverage": 0.9666666666666667,
+      "selective_accuracy": 1.0,
+      "false_merge_rate": 0.0,
+      "false_split_rate": 0.0,
+      "feature_ms_median": 3.76994575,
+      "prediction_ms_median": 0.03602375
+    },
+    "fast_1.5": {
+      "n": 60,
+      "accepted": 58,
+      "correct": 58,
+      "incorrect": 0,
+      "abstained": 2,
+      "same_pairs": 140,
+      "different_pairs": 672,
+      "false_merge": 0,
+      "false_split": 0,
+      "coverage": 0.9666666666666667,
+      "selective_accuracy": 1.0,
+      "false_merge_rate": 0.0,
+      "false_split_rate": 0.0,
+      "feature_ms_median": 2.9534885,
+      "prediction_ms_median": 0.03453075
+    },
+    "bus_10db": {
+      "n": 60,
+      "accepted": 3,
+      "correct": 1,
+      "incorrect": 2,
+      "abstained": 57,
+      "same_pairs": 1,
+      "different_pairs": 0,
+      "false_merge": 0,
+      "false_split": 0,
+      "coverage": 0.05,
+      "selective_accuracy": 0.3333333333333333,
+      "false_merge_rate": null,
+      "false_split_rate": 0.0,
+      "feature_ms_median": 5.7492285,
+      "prediction_ms_median": 0.029685000000000003
+    },
+    "bus_0db": {
+      "n": 60,
+      "accepted": 0,
+      "correct": 0,
+      "incorrect": 0,
+      "abstained": 60,
+      "same_pairs": 0,
+      "different_pairs": 0,
+      "false_merge": 0,
+      "false_split": 0,
+      "coverage": 0.0,
+      "selective_accuracy": null,
+      "false_merge_rate": null,
+      "false_split_rate": null,
+      "feature_ms_median": 6.66968675,
+      "prediction_ms_median": 0.031881
+    },
+    "overlap_equal_power": {
+      "n": 60,
+      "accepted_single_label_on_overlap": 9,
+      "abstained": 51,
+      "unsafe_single_label_rate": 0.15,
+      "feature_ms_median": 4.542510249999999,
+      "prediction_ms_median": 0.0293035
+    }
+  }
+}
