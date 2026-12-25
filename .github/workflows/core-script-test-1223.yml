@@ -1,0 +1,86 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/core-typefg-ec27-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  t1:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+    - name: Check out the private core (full history)
+      shell: bash
+      env:
+        WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        STAGES: new
+      run: 'b64=$(printf ''x-access-token:%s'' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+
+        echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+
+        add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+
+        add src-new ec272f0fd532d8735a901a9b39c6bba36e4f25e4
+
+        case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+
+        case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+
+        '
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+    - name: Build the stages
+      shell: pwsh
+      env:
+        STAGES: new
+        SINGLE: 'true'
+      run: "function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {\n  & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log\n  if ($LASTEXITCODE) {\n    Get-Content build.log | Select-String -Pattern '\\b(error [A-Z]+\\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host\n    Write-Host \"BUILD $label failed\"; exit 1\n  }\n  Write-Host \"BUILD $label ok\"\n}\nforeach ($n in ($env:STAGES -split ' ')) {\n  Publish \"$n core\" \"src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj\" \"stage-$n\" @(\"-p:PublishSingleFile=$env:SINGLE\", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')\n  Publish \"$n launcher\" \"src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj\" \"launcher-$n\" @('-p:SkipDeployLauncher=true')\n  Copy-Item \"launcher-$n/wkappbot.exe\" \"stage-$n\" -Force\n  Write-Host \"-- stage $n core version $(((Get-Item \"stage-$n/wkappbot-core.exe\").VersionInfo.ProductVersion -split '\\+')[0])\"\n}\n"
+    - name: type-foreground marks
+      shell: pwsh
+      run: "$env:WKAPPBOT_HQ_DIR = \"$PWD\\ck\\hq\"; $env:WKAPPBOT_EYE_AUTOSTART = '0'; $env:WKAPPBOT_SKILL_REMOTE = '0'\n$out = @(& pwsh -NoProfile -File src-new\\csharp\\tests\\type-foreground\\run.ps1 -Exe (Resolve-Path stage-new\\wkappbot-core.exe).Path)\nforeach ($l in $out) {\n  if ($l -cmatch '^ok [A-Za-z0-9._-]+$' -or $l -cmatch '^RESULT \\d+/\\d+$') { Write-Host \"typefront: $l\"; continue }\n  if ($l -cnotmatch '^FAIL ') { continue }\n  # the refusal sentence is product text: keep only which of a fixed word list it holds\n  $x = [regex]::Replace($l, 'refused=\\[(.*?)\\]( secret=|$)', { param($m) $v = $m.Groups[1].Value; $w = @('front','foreground','keyboard','focus','cover','minimi','disabled','another','window','thief','overlap','broker','user','active','password','clipboard','lock','drift','target','control' | Where-Object { $v.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) -join ';'; \"refused-words=[$w]\" + $m.Groups[2].Value })\n  $x = $x.Replace('Zq7-front-row', 'WORD') -replace '[A-Za-z]:\\\\[^\\s''\"\\]]*', 'PATH'\n  Write-Host \"typefront: $($x.Substring(0, [Math]::Min(420, $x.Length)))\"\n}\nexit 0\n"
+  t2:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+    - name: Check out the private core (full history)
+      shell: bash
+      env:
+        WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        STAGES: new
+      run: 'b64=$(printf ''x-access-token:%s'' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+
+        echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+
+        add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+
+        add src-new ec272f0fd532d8735a901a9b39c6bba36e4f25e4
+
+        case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+
+        case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+
+        '
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+    - name: Build the stages
+      shell: pwsh
+      env:
+        STAGES: new
+        SINGLE: 'true'
+      run: "function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {\n  & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log\n  if ($LASTEXITCODE) {\n    Get-Content build.log | Select-String -Pattern '\\b(error [A-Z]+\\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host\n    Write-Host \"BUILD $label failed\"; exit 1\n  }\n  Write-Host \"BUILD $label ok\"\n}\nforeach ($n in ($env:STAGES -split ' ')) {\n  Publish \"$n core\" \"src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj\" \"stage-$n\" @(\"-p:PublishSingleFile=$env:SINGLE\", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')\n  Publish \"$n launcher\" \"src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj\" \"launcher-$n\" @('-p:SkipDeployLauncher=true')\n  Copy-Item \"launcher-$n/wkappbot.exe\" \"stage-$n\" -Force\n  Write-Host \"-- stage $n core version $(((Get-Item \"stage-$n/wkappbot-core.exe\").VersionInfo.ProductVersion -split '\\+')[0])\"\n}\n"
+    - name: type-foreground marks
+      shell: pwsh
+      run: "$env:WKAPPBOT_HQ_DIR = \"$PWD\\ck\\hq\"; $env:WKAPPBOT_EYE_AUTOSTART = '0'; $env:WKAPPBOT_SKILL_REMOTE = '0'\n$out = @(& pwsh -NoProfile -File src-new\\csharp\\tests\\type-foreground\\run.ps1 -Exe (Resolve-Path stage-new\\wkappbot-core.exe).Path)\nforeach ($l in $out) {\n  if ($l -cmatch '^ok [A-Za-z0-9._-]+$' -or $l -cmatch '^RESULT \\d+/\\d+$') { Write-Host \"typefront: $l\"; continue }\n  if ($l -cnotmatch '^FAIL ') { continue }\n  # the refusal sentence is product text: keep only which of a fixed word list it holds\n  $x = [regex]::Replace($l, 'refused=\\[(.*?)\\]( secret=|$)', { param($m) $v = $m.Groups[1].Value; $w = @('front','foreground','keyboard','focus','cover','minimi','disabled','another','window','thief','overlap','broker','user','active','password','clipboard','lock','drift','target','control' | Where-Object { $v.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) -join ';'; \"refused-words=[$w]\" + $m.Groups[2].Value })\n  $x = $x.Replace('Zq7-front-row', 'WORD') -replace '[A-Za-z]:\\\\[^\\s''\"\\]]*', 'PATH'\n  Write-Host \"typefront: $($x.Substring(0, [Math]::Min(420, $x.Length)))\"\n}\nexit 0\n"
