@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'experiments/tempo-pattern-search/**'
+      - 'experiments/pronunciation-tts/contrast-audit/**'
       - 'experiments/whisper-domain/**'
       - 'experiments/compact-token-v2/**'
       - 'experiments/anonymous-speaker-study/**'
@@ -18,6 +19,7 @@ on:
   pull_request:
     paths:
       - 'experiments/tempo-pattern-search/**'
+      - 'experiments/pronunciation-tts/contrast-audit/**'
       - 'experiments/whisper-domain/**'
       - 'experiments/compact-token-v2/**'
       - 'experiments/anonymous-speaker-study/**'
@@ -55,10 +57,12 @@ jobs:
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/vad-review/test_thresholds.py
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/vosk-baseline/test_evaluate.py
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/cross-engine-consensus/test_evaluate.py
+      - run: python3 ../whisper-domain/korean-ordinary-confidence/test_evaluate.py
       - run: python3 ../anonymous-speaker-study/test_report.py
       - run: python3 ../anonymous-speaker-study/test_routing_contract.py
       - run: python3 ../anonymous-speaker-study/test_review_ranking.py
       - run: /tmp/wk-token-venv/bin/python ../compact-token-v2/test_full_index.py
+      - run: /tmp/wk-token-venv/bin/python ../pronunciation-tts/contrast-audit/test_audit.py
       - run: python3 ../hangul-shorthand/test_code.py
       - run: python3 ../noise-robust-pattern/test_summary.py
       - run: |
