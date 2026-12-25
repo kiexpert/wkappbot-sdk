@@ -2030,6 +2030,29 @@ UPDATE_REOPENED="$(mcp_tool apk_update_status '{}')"
 python3 -c 'import json,sys; a,b=map(json.loads,sys.argv[1:]); assert b["installPhase"]=="AWAITING_CONFIRMATION" and b["lastCheckAtEpochMs"]==a["lastCheckAtEpochMs"] and b["installedVersionCode"]==a["installedVersionCode"], (a,b)' "$UPDATE_BEFORE" "$UPDATE_REOPENED"
 echo "PASS: Settings reopened the existing system confirmation without a new update check or an unapproved install"
 
+# The already-staged APK and the owner's existing confirmation are unchanged.
+# Retire only the disposable HTTP fixture's artificial 999999 metadata BEFORE
+# confirming the real reinstall: AppReplacedReceiver may reopen a fresh Activity
+# immediately after replacement, and onCreate legitimately checks again. The
+# fixture APK has the original real versionCode, so leaving 999999 advertised
+# can asynchronously queue another system installer over an unrelated later
+# focus test. Publish the real installed version atomically; do not disable
+# production update checks or dismiss an unrelated installer in the focus test.
+python3 - "$UPDATE_DIR/version.json" "$INSTALLED_BEFORE" <<'RETIREFIXTURE'
+import json, os, sys
+from pathlib import Path
+p = Path(sys.argv[1])
+installed = int(sys.argv[2])
+assert installed > 0
+data = json.loads(p.read_text())
+assert data["versionCode"] == 999999 and installed < data["versionCode"], data["versionCode"]
+data["versionCode"] = installed
+data["versionName"] = "fixture-current"
+next_path = p.with_suffix(".json.next")
+next_path.write_text(json.dumps(data))
+os.replace(next_path, p)
+RETIREFIXTURE
+
 # Reinstalling the same already-installed package is an "Update" confirmation, not "Install"
 # (confirmed by run 46276846481's own dump: text="Update" resource-id=".../button1") -- the
 # confirm button's label depends on whether this is a fresh install or a reinstall, so try both
@@ -2062,29 +2085,100 @@ echo "PASS: PackageManager's lastUpdateTime for $PKG advanced ($LAST_UPDATE_BEFO
 # staying usable, so bring the app (and the service the rest of this script still needs) back
 # the same way a real user would -- reopen it and retoggle the MCP switch.
 #
-# Run 46279856151: this relaunch is a fresh onCreate (the old process just died), and
-# onCreate -- unlike onNewIntent -- always calls UpdateManager.checkNow() unconditionally. The
-# debug_update_base_url override is stored in regular SharedPreferences, which a same-signature
-# update preserves (Android doesn't wipe app data across an in-place update), and the installed
-# versionCode is still "behind" the fake 999999 target by design (it's this job's own real build
-# reinstalled, never actually 999999) -- so checkNow() immediately re-triggers the exact same
-# install pipeline and pops a second, redundant confirmation dialog right over Home. One cancel,
-# the same way the very first automatic dialog was dismissed earlier, clears it; every later
-# `am start` in this script is a warm relaunch (onNewIntent, not onCreate), which the onNewIntent
-# fix already gates on that extra actually being present, so this one cancel is the only place
-# this can recur.
+# The fake HTTP metadata was retired before package replacement. Keep the owner
+# service restored without toggling an already-running service off. An ordinary
+# singleTask Activity reopen is NOT a new update check, and the replacement
+# callback may legitimately have set DONE in the new process. Explicitly request
+# the existing debug-only normal (non-force) check after the real update proof.
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 3
 dismiss_anr_and_relaunch
-tap_by_resid "android:id/button2" || tap_if_present "CANCEL" || tap_if_present "Cancel" || tap_if_present "취소" || true
-sleep 1
 adb shell am start -n $PKG/$NS.MainActivity
 sleep 2
 dismiss_anr_and_relaunch
 tap_by_resid "consent_continue_button" || true
 sleep 1
-tap_home_switch "home_mcp_switch"
-sleep 3
+retired_health_alive() {
+  curl -fsS --max-time 3 http://127.0.0.1:8765/health 2>/dev/null | python3 -c '
+import json,sys
+h=json.load(sys.stdin)
+assert h.get("foregroundServiceAlive") is True and h.get("mcpPortListening") is True
+' 2>/dev/null
+}
+if ! retired_health_alive; then
+  # The real Compose Switch has its own test tag and checked semantics. Only
+  # turn on an observed OFF switch; if already ON, wait for its health endpoint.
+  ensure_app_focus || exit 1
+  settings_open_required
+  scroll_home_top
+  MCP_SWITCH=""
+  for _ in $(seq 1 12); do
+    adb shell rm -f /sdcard/ui.xml
+    rm -f ui.xml
+    adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 || true
+    adb pull /sdcard/ui.xml ui.xml >/dev/null 2>&1 || true
+    MCP_SWITCH="$(python3 -c '
+import re,sys,xml.etree.ElementTree as ET
+for n in ET.parse("ui.xml").iter("node"):
+    if n.get("resource-id")=="home_mcp_switch" and n.get("checkable")=="true":
+        state=n.get("checked")
+        assert state in ("true","false")
+        l,t,r,b=map(int,re.findall(r"\d+",n.get("bounds")))
+        print(state,(l+r)//2,(t+b)//2)
+        break
+' 2>/dev/null || true)"
+    [ -n "$MCP_SWITCH" ] && break
+    adb shell input swipe 540 1400 540 1000 900
+  done
+  [ -n "$MCP_SWITCH" ] || { echo "FAIL: restored MCP switch state was not observable"; exit 1; }
+  read -r MCP_CHECKED MCP_X MCP_Y <<< "$MCP_SWITCH"
+  if [ "$MCP_CHECKED" = false ] && ! retired_health_alive; then
+    adb shell input tap "$MCP_X" "$MCP_Y"
+  fi
+  settings_close || true
+fi
+for _ in $(seq 1 20); do
+  if system_installer_focused; then
+    echo "FAIL: a second installer appeared after retiring fake update metadata"; exit 1
+  fi
+  if retired_health_alive; then break; fi
+  sleep 1
+done
+retired_health_alive || { echo "FAIL: MCP service did not recover after the real update"; exit 1; }
+RETIRED_CHECK_BEFORE="$(printf '%s' "$UPDATE_REOPENED" | python3 -c 'import json,sys; print(int(json.load(sys.stdin)["lastCheckAtEpochMs"]))')"
+# Reapply the exact fixture URL to the existing onNewIntent debug hook, which
+# calls checkNow(force=false). A newer marker proves this response was parsed,
+# not merely that the process restarted with an old cached versionCode.
+adb shell am start -n "$PKG/$NS.MainActivity" --es debug_update_base_url "http://10.0.2.2:$UPDATE_PORT/version.json" --ez debug_update_metadata_only false
+RETIRED_UPDATE=""
+for _ in $(seq 1 20); do
+  if system_installer_focused; then
+    echo "FAIL: a second installer appeared after retiring fake update metadata"; exit 1
+  fi
+  if RETIRED_UPDATE="$(curl -fsS --max-time 3 http://127.0.0.1:8765/health 2>/dev/null)" &&
+    printf '%s' "$RETIRED_UPDATE" | python3 -c '
+import json,sys
+h=json.load(sys.stdin)
+d=h.get("update", {})
+installed,previous=map(int,sys.argv[1:])
+ok=(h.get("foregroundServiceAlive") is True and h.get("mcpPortListening") is True and
+    d.get("installedVersionCode")==installed==d.get("latestVersionCode") and
+    d.get("latestVersionName")=="fixture-current" and
+    isinstance(d.get("lastCheckAtEpochMs"),int) and d["lastCheckAtEpochMs"]>previous and
+    d.get("installPhase")=="IDLE" and d.get("lastError") is None)
+print("retired update check: installed=%s latest=%s marker=%s newerCheck=%s phase=%s error=%s" %
+      (d.get("installedVersionCode"),d.get("latestVersionCode"),d.get("latestVersionName")=="fixture-current",
+       isinstance(d.get("lastCheckAtEpochMs"),int) and d["lastCheckAtEpochMs"]>previous,
+       d.get("installPhase"),d.get("lastError") is not None),file=sys.stderr)
+sys.exit(0 if ok else 1)
+' "$INSTALLED_AFTER" "$RETIRED_CHECK_BEFORE"; then
+    break
+  fi
+  RETIRED_UPDATE=""
+  sleep 1
+done
+[ -n "$RETIRED_UPDATE" ] || { echo "FAIL: updater did not settle on retired same-version fixture"; exit 1; }
+echo "PASS: retired fake update metadata; normal restart check is same-version and idle"
 
 # Cleanup only, not a workaround: the Eye overlay proof above deliberately leaves it running
 # through every later tap in this script to prove touches pass through it; turn it off now that

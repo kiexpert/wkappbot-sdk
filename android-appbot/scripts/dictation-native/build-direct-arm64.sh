@@ -13,6 +13,11 @@ src="$(cd "$(dirname "$0")/../../app/src/main/cpp/dictation" && pwd)"
 parent="$(dirname "$out")"; mkdir -p "$parent"
 w="$(mktemp -d "$parent/.dictation-build.XXXXXX")"
 trap 'rm -rf -- "$w"' EXIT
+# Run the model-free host buffer regression before compiling either Android
+# variant. Preserve the script's stdout-only digest contract.
+"${WK_HOST_CXX:-c++}" -O3 -std=c++17 -Wall -Wextra -Werror \
+  "$(dirname "$0")/HostVadScratchProof.cpp" -o "$w/host-vad-scratch-proof" >&2
+"$w/host-vad-scratch-proof" >&2
 # v1.9.6 resolves to 96ec4d9823e9d0211944172da35f9f29134af990. Verify archive before extraction.
 curl --proto '=https' --proto-redir '=https' --fail --location --silent --show-error --max-time 120   https://codeload.github.com/ggml-org/whisper.cpp/tar.gz/refs/tags/v1.9.6 -o "$w/source.tgz"
 printf '%s  %s\n' 7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445 "$w/source.tgz" | sha256sum --check --status

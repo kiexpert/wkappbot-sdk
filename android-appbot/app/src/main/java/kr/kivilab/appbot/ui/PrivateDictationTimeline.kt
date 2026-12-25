@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,6 +36,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -61,6 +67,7 @@ private data class TimelineItem(
     val at: Long,
     val entry: PrivateDictationArchive.Entry? = null,
     val status: DictationStatusEvents.Event? = null,
+    val repeatCount: Int = 1,
 )
 
 private data class HistoryRequest(
@@ -109,6 +116,7 @@ internal fun PrivateDictationTimeline(
     val liveRows = if (latest) allLiveRows else emptyList()
     val liveProgress = allLiveProgress.takeIf { latest }
     val liveSlot = latest && snapshot?.showProgressSlot() == true
+    val stageLabels = if (latest && preview == null) snapshot?.stages.orEmpty().map { it.label } else emptyList()
     // Do not place current/old acoustic evidence behind browsed history, external text
     // previews or an actual text row (which retains display priority).
     val visual = acousticEvidence.takeIf { (compact || followTranscript) && latest && preview == null && liveProgress != null }
@@ -154,7 +162,7 @@ internal fun PrivateDictationTimeline(
         }
     }
     val notice = draft.result
-    val rows = DictationFeedOrder.rows(buildList {
+    val orderedRows = DictationFeedOrder.rows(buildList {
         if (latest && notice != null) add(TimelineItem("notice", draft.submittedAt))
         if (latest) {
             // The compact feed only shows events in the visible recent-sentence
@@ -177,6 +185,9 @@ internal fun PrivateDictationTimeline(
     }, compact) { item ->
         DictationFeedRowKey(item.id, item.at, item.entry?.session(), item.entry?.sequence())
     }
+    val rows = DictationFeedOrder.coalesceAdjacentStatus(orderedRows,
+        { item -> item.status?.let { it.text to it.error } },
+        { item, count -> item.copy(repeatCount = count) })
     val pageControls: @Composable () -> Unit = {
         if (!compact) {
             val ready = loadedRequest == request && !archiveUnavailable
@@ -214,10 +225,11 @@ internal fun PrivateDictationTimeline(
         platformStyle = PlatformTextStyle(includeFontPadding = false),
         lineHeightStyle = LineHeightStyle(alignment = LineHeightStyle.Alignment.Center, trim = LineHeightStyle.Trim.Both),
     )
+    val neutralShadow = dictationNeutralShadow(memoStyle)
     val editLabel = stringResource(R.string.dictation_edit_title)
     // Match exact visible rows after the recent-nine/page selection. Hints are
-    // not speech classification. Only an explicit owner fold hides candidates
-    // in this view; a changed group or page starts expanded again.
+    // not speech classification. Exact digital silence is folded by default;
+    // all other hints stay visible unless the owner explicitly folds this page.
     val matchedNoiseReviews = if (latest && loadedRequest == request && !archiveUnavailable)
         rows.mapNotNull { item ->
             item.entry?.takeUnless { it.eligible() }?.let {
@@ -225,19 +237,24 @@ internal fun PrivateDictationTimeline(
                     it.spokenAt(), it.revision())
             }
         } else emptyList()
-    val noiseKeys = WhisperReviewPresentation.noiseCandidateKeys(matchedNoiseReviews)
     val noiseSummary = WhisperReviewPresentation.noiseSummary(matchedNoiseReviews)
-    var noiseFolded by remember(request, noiseKeys) { mutableStateOf(false) }
-    val shownRows = WhisperReviewPresentation.afterOwnerFold(rows, noiseKeys, noiseFolded) { item ->
+    // Retain an explicit fold while new candidates arrive in the same capture,
+    // not across a replaced/ended review session or a browsed history page.
+    var noiseMode by remember(request, reviewRows.firstOrNull()?.key?.session) {
+        mutableStateOf(WhisperReviewPresentation.FoldMode.AUTO)
+    }
+    val hiddenNoiseKeys = WhisperReviewPresentation.hiddenNoiseKeys(matchedNoiseReviews, noiseMode)
+    val shownRows = WhisperReviewPresentation.afterOwnerFold(rows, hiddenNoiseKeys, true) { item ->
         item.entry?.takeIf { !it.eligible() && it.revision() == 0L }?.let {
             DeferredRecognitionQueue.Key(it.session(), it.sequence(), it.spokenAt())
         }
     }
     val renderNoiseSummary: @Composable (String) -> Unit = { summary ->
-        val action = if (noiseFolded) "원문 펼치기" else "후보 원문 접기"
-        Text("$summary · $action", modifier = Modifier.fillMaxWidth().testTag("dictation_noise_summary")
-            .clickable(role = Role.Button, onClickLabel = action) { noiseFolded = !noiseFolded },
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle, softWrap = true)
+        val folded = hiddenNoiseKeys.isNotEmpty()
+        DictationNoiseSummaryRow(summary, folded, memoStyle) {
+            noiseMode = if (folded) WhisperReviewPresentation.FoldMode.EXPANDED
+                else WhisperReviewPresentation.FoldMode.OWNER_FOLDED
+        }
     }
     val renderRow: @Composable (TimelineItem) -> Unit = { item ->
         val entry = item.entry
@@ -251,39 +268,22 @@ internal fun PrivateDictationTimeline(
             Row(Modifier.fillMaxWidth().testTag("dictation_sentence_row")
                 .clickable(role = Role.Button, onClickLabel = if (uncertain) "속삭속기 검토 및 $editLabel" else editLabel) { edit = entry },
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(line.prefix, style = memoStyle, maxLines = 1, softWrap = false)
+                Text(line.prefix, style = memoStyle.copy(shadow = neutralShadow), maxLines = 1, softWrap = false)
                 Text(buildAnnotatedString {
-                    append(line.text)
+                    withStyle(SpanStyle(shadow = neutralShadow)) { append(line.text) }
                     if (uncertain) withStyle(SpanStyle(color = markColor)) { append(" ⓘ") }
                 }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
                     style = memoStyle, maxLines = 1, softWrap = false)
             }
         } else if (item.status != null) {
-            Text(item.status.text, modifier = Modifier.fillMaxWidth().testTag("dictation_status_event"),
-                color = if (item.status.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = memoStyle, softWrap = true)
+            DictationStatusEventRow(item.status, item.repeatCount, memoStyle)
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
-        // One independent, compact line per actual producer stream. Only genuine
-        // recognizer text is displayed as text; source IDs are never guessed names.
-        val line = DictationChatPresentation.live(row)
-        val label = stringResource(R.string.dictation_live_unconfirmed)
-        val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
-        val scroll = rememberScrollState()
-        LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-        Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")
-            .semantics { stateDescription = label }, verticalAlignment = Alignment.CenterVertically) {
-            Text(line.prefix, color = tentativeColor, style = memoStyle, maxLines = 1, softWrap = false)
-            Text(buildAnnotatedString {
-                append(line.stable)
-                withStyle(SpanStyle(color = tentativeColor)) { append(line.tentative) }
-            }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
-                style = memoStyle, maxLines = 1, softWrap = false)
-        }
+        DictationLiveSourceRow(row, memoStyle, stageLabels)
     }
     val renderProgress: @Composable (DictationLiveProgress?) -> Unit = { progress ->
-        DictationLiveProgressRow(progress, memoStyle, visual)
+        DictationLiveProgressRow(progress, memoStyle, visual, stageLabels)
     }
     if (compact) {
         Column(modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
@@ -337,7 +337,7 @@ internal fun PrivateDictationTimeline(
                 if (!latest) state.scrollToItem(lastIndex.coerceAtLeast(0))
             }
         }
-        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows, liveSlot, noiseSummary, mode, latest, loadedRequest) {
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows.map { it.key }, liveSlot, noiseSummary, mode, latest, loadedRequest) {
             if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty() || liveSlot)) {
                 programmatic = true
                 try { state.scrollToItem(lastIndex) }
@@ -465,10 +465,86 @@ internal fun PrivateDictationTimeline(
 }
 
 @Composable
+internal fun DictationNoiseSummaryRow(summary: String, folded: Boolean, memoStyle: TextStyle,
+    onToggle: () -> Unit) {
+    val action = if (folded) "원문 펼치기" else "후보 원문 접기"
+    Text("$summary · $action", modifier = Modifier.fillMaxWidth().testTag("dictation_noise_summary")
+        .clickable(role = Role.Button, onClickLabel = action, onClick = onToggle),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle, softWrap = true)
+}
+
+@Composable
+internal fun DictationStatusEventRow(event: DictationStatusEvents.Event, count: Int, memoStyle: TextStyle) {
+    val statusText = event.text + if (count > 1) " ×$count" else ""
+    Text(statusText, modifier = Modifier.fillMaxWidth().testTag("dictation_status_event"),
+        color = if (event.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = memoStyle, softWrap = true)
+}
+
+@Composable
+internal fun DictationLiveSourceRow(
+    row: DictationLiveRows.Row,
+    memoStyle: TextStyle,
+    stageLabels: List<String> = emptyList(),
+    modifier: Modifier = Modifier,
+) {
+    val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val neutralShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle) else null
+    val tentativeShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle, tentativeColor) else null
+    Box(modifier.fillMaxWidth()) {
+        val progress = row.displayProgress()
+        if (row.showProgress()) {
+            DictationLiveProgressRow(progress, memoStyle,
+                stageLabels = stageLabels.takeIf { row.streamId == null }.orEmpty())
+        } else {
+            // One independent, compact line per actual producer stream. Only genuine
+            // recognizer text is displayed as text; source IDs are never guessed names.
+            val line = DictationChatPresentation.live(row)
+            val label = stringResource(R.string.dictation_live_unconfirmed)
+            val running = stageLabels.takeIf { row.streamId == null }.orEmpty()
+            val scroll = rememberScrollState()
+            LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+            Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")
+                .semantics { stateDescription = (listOf(label) + running).joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
+                Text(line.prefix, color = tentativeColor,
+                    style = if (row.streamId == null) memoStyle.copy(shadow = tentativeShadow) else memoStyle,
+                    maxLines = 1, softWrap = false)
+                Text(buildAnnotatedString {
+                    if (running.isNotEmpty()) withStyle(SpanStyle(color = tentativeColor)) {
+                        append(running.joinToString(" · ") + " · ")
+                    }
+                    withStyle(SpanStyle(shadow = neutralShadow.takeIf { row.streamId == null })) { append(line.stable) }
+                    withStyle(SpanStyle(color = tentativeColor, shadow = tentativeShadow.takeIf { row.streamId == null })) {
+                        append(line.tentative)
+                    }
+                }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
+                    style = memoStyle, maxLines = 1, softWrap = false)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun dictationNeutralShadow(style: TextStyle, foreground: Color =
+    if (style.color == Color.Unspecified) LocalContentColor.current else style.color): Shadow? {
+    val surface = MaterialTheme.colorScheme.surface
+    if (surface == Color.Unspecified || foreground == Color.Unspecified ||
+        surface.alpha != 1f || foreground.alpha != 1f) return null
+    val density = LocalDensity.current
+    val appearance = DictationNeutralShadow.appearance(surface.luminance(), foreground.luminance(), density.fontScale)
+        ?: return null
+    return with(density) {
+        Shadow(Color.Gray.copy(alpha = appearance.alpha), Offset(0f, appearance.offsetDp.dp.toPx()),
+            appearance.blurDp.dp.toPx())
+    }
+}
+
+@Composable
 internal fun DictationLiveProgressRow(
     progress: DictationLiveProgress?,
     memoStyle: androidx.compose.ui.text.TextStyle,
     acousticEvidence: DictationAcousticEvidence.View? = null,
+    stageLabels: List<String> = emptyList(),
 ) {
     val line = DictationChatPresentation.pending(progress)
     val label = when (line.state) {
@@ -485,11 +561,18 @@ internal fun DictationLiveProgressRow(
     LaunchedEffect(line, spatialLabel, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
     Row(Modifier.fillMaxWidth().testTag("local_dictation_live_progress")
         .semantics {
-            stateDescription = listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic }, spatialLabel).joinToString(" · ")
+            stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic }, spatialLabel) + stageLabels).distinct().joinToString(" · ")
         }, verticalAlignment = Alignment.CenterVertically) {
-        Text(line.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        // Keep '=' directly adjacent to the acoustic code, with optional stage
+        // labels preceding the complete signal inside the scrolling text.
+        val inlinePrefix = stageLabels.isNotEmpty()
+        if (!inlinePrefix) Text(line.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = memoStyle, maxLines = 1, softWrap = false)
         val signalText = buildAnnotatedString {
+            if (inlinePrefix) {
+                append(stageLabels.joinToString(" · ") + " · ")
+                append(line.prefix)
+            }
             append(line.text)
             spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
         }

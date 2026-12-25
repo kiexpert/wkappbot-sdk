@@ -7,6 +7,64 @@ class DictationLiveRowsTest {
     private fun row(stream: String?, stable: String, tentative: String = "") =
         DictationLiveRows.Row(stream, LocalCaptionPreview.View(stable, tentative))
 
+    @Test fun actualConcurrentCaptureAndWorkerStageAreIndependent() {
+        val timing = DictationWorkerTiming()
+        val stages = DictationLiveRows.RunningStage.entries
+        assertTrue(DictationLiveRows.runningStages(null, false, timing.activeStage()).isEmpty())
+        timing.measure(DictationWorkerTiming.Stage.LEXICAL_ASR, 320, { true }) {
+            assertEquals(listOf(stages[0], stages[1]), DictationLiveRows.runningStages(null, true, timing.activeStage()))
+        }
+        timing.measure(DictationWorkerTiming.Stage.ACOUSTIC_HINT, 320, { true }) {
+            assertEquals(listOf(stages[0], stages[2]), DictationLiveRows.runningStages(null, true, timing.activeStage()))
+        }
+        assertNull(timing.activeStage())
+        assertTrue(DictationLiveRows.runningStages(DictationLiveProgress.decoding(320), false, timing.activeStage()).isEmpty())
+    }
+
+    @Test fun actualWorkClearsOnFailureAndRouteOrStopInvalidation() {
+        val timing = DictationWorkerTiming()
+        var current = true
+        try {
+            timing.measure(DictationWorkerTiming.Stage.PLAIN_ASR, 320, { current }) {
+                assertEquals(DictationWorkerTiming.Stage.PLAIN_ASR, timing.activeStage())
+                current = false
+                assertNull(timing.activeStage())
+                error("cancel fixture")
+            }
+            fail()
+        } catch (_: IllegalStateException) {}
+        assertNull(timing.activeStage())
+        timing.measure(DictationWorkerTiming.Stage.ACOUSTIC_HINT, 320, { false }) {
+            assertNull(timing.activeStage())
+        }
+    }
+
+    @Test fun oldCompletionCannotClearNewOperation() {
+        val timing = DictationWorkerTiming()
+        val oldEntered = java.util.concurrent.CountDownLatch(1)
+        val oldFinish = java.util.concurrent.CountDownLatch(1)
+        val newEntered = java.util.concurrent.CountDownLatch(1)
+        val newFinish = java.util.concurrent.CountDownLatch(1)
+        val epoch = java.util.concurrent.atomic.AtomicInteger(1)
+        val old = Thread { timing.measure(DictationWorkerTiming.Stage.PLAIN_ASR, 320, { epoch.get()==1 }) {
+            oldEntered.countDown(); check(oldFinish.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        } }
+        val newer = Thread { timing.measure(DictationWorkerTiming.Stage.ACOUSTIC_HINT, 320, { epoch.get()==2 }) {
+            newEntered.countDown(); check(newFinish.await(5, java.util.concurrent.TimeUnit.SECONDS))
+        } }
+        old.start()
+        try {
+            assertTrue(oldEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            epoch.set(2)
+            assertNull(timing.activeStage())
+            newer.start()
+            assertTrue(newEntered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            oldFinish.countDown(); old.join(5000)
+            assertEquals(DictationWorkerTiming.Stage.ACOUSTIC_HINT, timing.activeStage())
+        } finally { oldFinish.countDown(); newFinish.countDown(); old.join(5000); newer.join(5000) }
+        assertNull(timing.activeStage())
+    }
+
     @Test fun simultaneousRealSourceIdsUpdateIndependently() {
         val a = row("actual-stream-A", "기술")
         val b = row("actual-stream-B", "질문")

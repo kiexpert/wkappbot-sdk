@@ -277,6 +277,19 @@ class DictationLiveProgressTest {
         assertEquals("▃⠁", DictationChatPresentation.decodeAcoustic("AxE"))
     }
 
+    @Test fun neutralShadowIsSubtleAndRequiresIndependentReadableContrast() {
+        val light = DictationNeutralShadow.appearance(1f, 0f, 1f)!!
+        val dark = DictationNeutralShadow.appearance(0f, 1f, 1f)!!
+        val large = DictationNeutralShadow.appearance(1f, 0f, 2f)!!
+        assertTrue(light.alpha in 0f..0.30f)
+        assertTrue(dark.alpha in 0f..0.30f)
+        assertTrue(large.blurDp < light.blurDp)
+        assertTrue(large.offsetDp <= 0.25f)
+        assertNull(DictationNeutralShadow.appearance(.5f, .48f, 1f))
+        assertNull(DictationNeutralShadow.appearance(Float.NaN, 0f, 1f))
+        assertNull(DictationNeutralShadow.appearance(1f, 0f, 0f))
+    }
+
     @Test fun idleAndProcessingKeepOneSlotOnlyDuringActiveCapture() {
         val idle = DictationLiveRows.Snapshot(emptyList(), null, captureActive = true)
         assertTrue(idle.showProgressSlot())
@@ -295,6 +308,59 @@ class DictationLiveProgressTest {
         assertFalse(idle.copy(captureActive = false).showProgressSlot())
         assertEquals("(속기 중)…", DictationChatPresentation.pending(DictationLiveProgress.decoding(1600)).text)
         assertEquals("(대기 중)…", DictationChatPresentation.pending(DictationLiveProgress.unclassified("")).text)
+    }
+
+    @Test fun sourceTaggedTokensAndTextUpdateOnlyTheirOwnCurrentRows() {
+        val empty = LocalCaptionPreview.View("", "")
+        val a = DictationLiveRows.Row("actual-a", empty, DictationLiveProgress.collecting(5, "▁"))
+        val b = DictationLiveRows.Row("actual-b", LocalCaptionPreview.View("", "second"),
+            DictationLiveProgress.collecting(5, "▃"))
+        val unknown = DictationLiveRows.Row(null, empty, DictationLiveProgress.unclassified("▄"))
+        val bad = DictationLiveRows.Row(" ", empty, DictationLiveProgress.collecting(5, "▂"))
+        val snapshot = DictationLiveRows.Snapshot(listOf(a,b,unknown,bad), null, captureActive = true)
+        val rows = snapshot.displayRows()
+        assertEquals(listOf("live:source:actual-a", "live:source:actual-b", "live:unclassified"), rows.map { it.key })
+        assertEquals("AQ", DictationChatPresentation.pending(rows[0].displayProgress()).text)
+        assertNull(rows[1].displayProgress())
+        assertEquals("second", DictationChatPresentation.live(rows[1]).text)
+        assertEquals("BA", DictationChatPresentation.pending(rows[2].displayProgress()).text)
+        assertFalse(snapshot.showProgressSlot()) // unassigned is explicit, never a second guessed source
+        val changedA = a.copy(progress = DictationLiveProgress.collecting(10, "▁▂"))
+        val next = snapshot.copy(rows = listOf(a,b,unknown,changedA)).displayRows()
+        assertEquals(rows.map { it.key }, next.map { it.key })
+        assertEquals("AQI", DictationChatPresentation.pending(next[0].displayProgress()).text)
+        assertEquals(rows[1], next[1])
+        assertEquals(rows[2], next[2])
+        val textA = changedA.copy(view = LocalCaptionPreview.View("", "first"))
+        val tokensB = b.copy(view = empty)
+        val overlap = snapshot.copy(rows = listOf(textA,tokensB,unknown)).displayRows()
+        assertEquals(rows.map { it.key }, overlap.map { it.key })
+        assertNull(overlap[0].displayProgress())
+        assertEquals("Aw", DictationChatPresentation.pending(overlap[1].displayProgress()).text)
+        // A replacement/current-only producer snapshot is not a cache of a revoked route.
+        assertTrue(snapshot.copy(rows = emptyList(), captureActive = false).displayRows().isEmpty())
+        val newer = DictationLiveRows.Snapshot(listOf(b.copy(view = empty, progress = null)), null, false)
+        assertTrue(newer.displayRows().isEmpty())
+        assertFalse(newer.showProgressSlot())
+    }
+
+    @Test fun sourceLocalEndIsExplicitAndEmptyChunkDoesNotFinishOtherRows() {
+        val empty = LocalCaptionPreview.View("", "")
+        val active = DictationLiveRows.SourceState.ACTIVE
+        val ended = DictationLiveRows.SourceState.ENDED
+        val a = DictationLiveRows.Row("actual-a", empty, DictationLiveProgress.collecting(5, "▁"), active)
+        val b = DictationLiveRows.Row("actual-b", empty, DictationLiveProgress.collecting(5, "▃"), active)
+        val first = DictationLiveRows.project(listOf(a,b))
+        val gap = DictationLiveRows.project(listOf(a.copy(progress = null), b))
+        assertEquals(first.map { it.key }, gap.map { it.key })
+        assertTrue(gap[0].showProgress())
+        assertEquals("(대기 중)…", DictationChatPresentation.pending(gap[0].displayProgress()).text)
+        val nextChunk = a.copy(view = LocalCaptionPreview.View("", "first continued"))
+        assertEquals(first.map { it.key }, DictationLiveRows.project(listOf(nextChunk,b)).map { it.key })
+        val endA = DictationLiveRows.project(listOf(nextChunk.copy(sourceState = ended), b))
+        assertEquals(listOf(b), endA)
+        val replaced = DictationLiveRows.Snapshot(emptyList(), null, false)
+        assertTrue(replaced.displayRows().isEmpty())
     }
 
     @Test fun verifiedProducerSnapshotDisplaysIndependentRowsAndNoPhantomProgress() {
