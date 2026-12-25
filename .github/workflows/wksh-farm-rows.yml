@@ -1,0 +1,90 @@
+name: wksh-farm-rows
+on:
+  push:
+    branches: ['claude/wksh-farm-rows-measure-1223d']
+    paths: ['.github/workflows/wksh-farm-rows.yml']
+permissions:
+  contents: read
+jobs:
+  m:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: linux-x64, os: ubuntu-latest }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+          CORE_REF: 12ede5ae6d418f75f87d95e0233ff5d973deba26
+          CORE_CLONE: tree
+        run: bash .github/scripts/clone-core.sh
+      - name: Build core, AOT shell and launcher
+        shell: bash
+        run: |
+          set -u
+          q="$RUNNER_TEMP/q"; mkdir -p "$q"; L="$RUNNER_TEMP/log"; mkdir -p "$L"
+          p=core/csharp/src/WKAppBot.CLI.Linux
+          dotnet publish $p/WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "$RUNNER_TEMP/corepub" > "$L/a.log" 2>&1 || { echo "BUILD core failed"; exit 1; }
+          rm -rf $p/bin $p/obj
+          bash $p/build-wksh.sh ${{ matrix.rid }} > "$L/b.log" 2>&1 || { echo "BUILD wksh failed"; grep -o -E 'error [A-Z]+[0-9]+' "$L/b.log" | sort -u; exit 1; }
+          bash $p/launch/build-launch.sh "$RUNNER_TEMP/launch" > "$L/c.log" 2>&1 || { echo "BUILD launcher failed"; exit 1; }
+          cp "$RUNNER_TEMP/corepub/wkappbot" "$q/wkappbot"; cp $p/publish/${{ matrix.rid }}/wksh "$q/wksh-shell"
+          cp "$RUNNER_TEMP/launch/wksh-launch" "$q/wksh-c"
+          if [ -f "$RUNNER_TEMP/launch/wksh-launch-raw" ]; then cp "$RUNNER_TEMP/launch/wksh-launch-raw" "$q/wksh"; echo "launcher: raw"; else cp "$q/wksh-c" "$q/wksh"; echo "launcher: c-library"; fi
+          chmod +x "$q"/*
+          echo "SIZE $(cd "$q" && wc -c wkappbot wksh-shell wksh | head -3 | tr -s ' ' | tr '\n' ';')"
+      - name: compat, bytes, trap
+        shell: bash
+        run: |
+          set +e
+          echo "TRAP runner: $(bash -c trap | tr '\n' ';')"
+          echo "TRAP ignored-mask: $(bash -c 'grep -E "^SigIgn" /proc/$$/status 2>/dev/null' || echo n/a)"
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils gnu-sed bash >/dev/null 2>&1; export PATH="$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix)/bin:$PATH"; fi
+          echo "VER sort: $(sort --version 2>&1 | head -1)"; echo "VER comm: $(comm --version 2>&1 | head -1)"
+          q="$RUNNER_TEMP/q"; L="$RUNNER_TEMP/log"; export PATH="$q:$PATH" WKAPPBOT_HQ_DIR="$RUNNER_TEMP/hq" LC_CTYPE=C.UTF-8; t=core/csharp/tests
+          cat > "$RUNNER_TEMP/rows.py" <<'PY'
+          # prints only line numbers in the suite file, exit codes and byte counts of each failing row
+          import re,sys
+          log,suite=sys.argv[1:3]; src=open(suite,encoding='utf-8',errors='replace').read().split('\n'); out=[]
+          def line(s):
+              s=s.strip('\n')
+              for i,l in enumerate(src,1):
+                  if l==s: return i
+              for i,l in enumerate(src,1):
+                  if s and s in l: return i
+              return 0
+          for r in open(log,encoding='utf-8',errors='replace').read().split('\n'):
+              if not r.startswith('FAIL'): continue
+              m=re.match(r'FAIL (.*?) :: bash (\d+) \[(.*)\] \[(.*)\] wksh (\d+) \[(.*)\] \[(.*)\]$',r)
+              if m: out.append("L%d(bash=%s wksh=%s%s%s)"%(line(m[1]),m[2],m[5],' out-differs' if m[3]!=m[6] else '',' err-differs' if m[4]!=m[7] else '')); continue
+              m=re.match(r'FAIL (\S+)  (.*?)  \(bash rc=(\d+) (\d+) bytes, wksh rc=(\d+) (\d+) bytes\)',r)
+              if m: out.append("L%d(%s bash=%s/%sB wksh=%s/%sB)"%(line(m[2]),re.sub(r'[^a-z0-9_-]','',m[1])[:12],m[3],m[4],m[5],m[6])); continue
+              m=re.match(r'FAIL outside (.*?) \(bash rc=(\d+), wksh rc=(\d+)\)',r)
+              out.append("outside-L%d(bash=%s wksh=%s)"%(line(m[1]),m[2],m[3]) if m else "other")
+          print(' '.join(out[:8]) or 'none')
+          PY
+          for n in compat bytes; do WKSH="$q/wksh" timeout 900 bash $t/wksh-$n/run.sh > "$L/r.log" 2>&1; rc=$?; echo "SUITE wksh-$n rc=$rc fail-rows=$(grep -c '^FAIL' "$L/r.log") $(grep -a -o -E 'pass [0-9]+ +fail [0-9]+( +loud [0-9]+)?' "$L/r.log" | tail -1)"; echo "ROWS wksh-$n $(python3 "$RUNNER_TEMP/rows.py" "$L/r.log" $t/wksh-$n/run.sh)"
+            if [ $n = bytes ]; then line138() { python3 - "$L/r.log" $t/wksh-bytes/run.sh <<'PY'
+          import re,sys
+          src=open(sys.argv[2],errors='replace').read().split('\n')
+          want=src[137].strip() if len(src)>137 else ''
+          for r in open(sys.argv[1],errors='replace').read().split('\n'):
+              m=re.match(r'FAIL \S+  (.*?)  \(bash rc=\d+ .*?bytes\) (.*?) :: bash said: (.*)$',r)
+              if m and want and (m[1].strip()==want or m[1].strip() in want):
+                  print("L138 bash said: %s"%m[3][:110]); print("L138 wksh said: %s"%m[2][:110]); break
+          else: print("L138: not among the failures")
+          PY
+          }; line138; fi
+          done
+          exit 0
