@@ -26,6 +26,34 @@ class BoundedOfflineUtteranceTest {
         assertEquals(1, calls)
     }
 
+    @Test fun measuredDetectorDelegatesExactlyAndPreservesEvidenceAndLifecycle() {
+        var calls = 0
+        var measured = 0
+        var resets = 0
+        var closed = 0
+        val detector = object : BoundedOfflineUtterance.Detector {
+            override val probabilityUpdate: Float? get() = .75f
+            override fun speech(frame: ShortArray): Boolean {
+                calls++
+                return frame[0] != 0.toShort()
+            }
+            override fun reset() { resets++ }
+            override fun close() { closed++ }
+        }
+        val wrapper = MeasuredVadDetector(detector) { work -> measured++; work() }
+        val before = voice.copyOf()
+        assertTrue(wrapper.speech(voice))
+        assertFalse(wrapper.speech(silence))
+        assertEquals(2, calls)
+        assertEquals(calls, measured)
+        assertEquals(.75f, checkNotNull(wrapper.probabilityUpdate), 0f)
+        assertArrayEquals(before, voice)
+        wrapper.reset()
+        wrapper.close()
+        assertEquals(1, resets)
+        assertEquals(1, closed)
+    }
+
     @Test fun resetCannotLeakAudioIntoNextUtterance() {
         val r = BoundedOfflineUtterance(Fixture()) { _, _ -> error("not a segment") }
         repeat(5) { r.acceptPcm16(voice, 320) }

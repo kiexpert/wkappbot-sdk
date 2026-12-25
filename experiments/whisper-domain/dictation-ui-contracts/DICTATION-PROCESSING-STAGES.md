@@ -1,8 +1,8 @@
 # Dictation processing stages: evidence contract
 
-Source audit: official SDK main `905ac428f18f6fc160a2c3e56449c0577c5f2d44` (#1270).
-This is a proposed follow-up design, not a claim that the stages below are
-implemented. Keep the stable live row and microphone foreground notification,
+Source audit: official SDK main `70b3d3b4786900f8d2965c11ce5fc6b311d1ecd3` (#1291).
+The table distinguishes measured production paths from proposed independent stages.
+The proposed changes below are not runtime claims. Keep the stable live row and microphone foreground notification,
 permission checks, and stop controls unchanged.
 
 ## What the owner can see truthfully
@@ -15,20 +15,78 @@ permission checks, and stop controls unchanged.
 | 미확정 음향 | `DictationLiveProgress.UNCLASSIFIED` | Existing real acoustic features only; never a speaker or phoneme |
 | 밀림 / 일부 손실 | `AsyncDictationPump`, `DictationBacklogMonitor`, `DictationStatusEvents` | Existing actual queue/history; keep loss visible and distinguish current pressure |
 | 채점 중 | `OfflineWhisperSession.probeLexicalReview` returns measured lexical probability evidence; `WhisperReviewStore.recordArchived` records it | Do not show a separate running stage today: lexical metadata is part of the same ASR call. A future actual independent scoring call may own an explicit state. Probability is not correctness or ground truth. |
-| 음향 검토 중 | `DeferredReviewCanary.admit` calls optional `measureAcoustic { WhisperSoundCode.hint(...) }` only for newly archived low-confidence rows, when current and keeping up | Real work exists; no current start/end publication. A narrowly scoped future marker can surround this exact call. It is an advisory noise hint, not noise removal or another decode. |
+| 음향 검토 중 | `DeferredReviewCanary.admit` calls optional `measureAcoustic { WhisperSoundCode.hint(...) }` only for newly archived low-confidence rows, when current and keeping up | Real optional work has a route-current active marker when running, and completed timing counters. It is an advisory noise hint, not noise removal or another decode. |
 | 잡음 제거 중 | No product noise-removal pass established by this source path | Do not display; advisory hint is not DSP suppression. |
 | 분리 중 / 배치 중 / 새 화자 | `OwnerOfflineDictation.liveSnapshot` still emits unclassified stream IDs; `DictationStereoTrial` reports channel configuration, not diarization | Do not display until real separation/assignment producers expose route-bound events and actual tracks. Channel verification is not speaker identification. |
 | 저장 중 | `PrivateOfflineDictationResults` canonical sink calls `PrivateDictationArchive.appendFinal`, then `DictationArchiveRefresh.afterWrite` | Real operation exists, but no in-flight UI signal today; add only around actual sink admission, with separate success/failure. A completion revision is not running work. |
 | IME 키 업데이트 중 | `AppBotImeService.loadStrip` uses view-active, editor epoch, loading/inserting and actual archive read/rebuild | Real separate editor operation, not a capture stage. Prefer the IME's own existing header; do not infer keyboard update from archive success or expose editor identity. A future local marker must be current editor-scoped. |
 | 확정 문장 | Existing canonical archive rows; IME eligibility is separately verified | Historical text, never a live work marker. |
 
-Existing `DictationWorkerTiming` gives capture-lifetime last/max/count only
-for completed PLAIN_ASR, LEXICAL_ASR and ACOUSTIC_HINT operations. These
-counters cannot prove a stage is currently running. `WhisperReviewStore`
+Existing `DictationWorkerTiming` gives capture-lifetime count, last/max wall and
+associated audio spans plus accumulated wall/audio spans for completed
+PLAIN_ASR, LEXICAL_ASR and ACOUSTIC_HINT invocations. Its separate
+`activeStage()` uses current route and operation identity; the counters alone
+do not prove that a stage is running. `WhisperReviewStore`
 candidate counts and archive revision changes are likewise results, not active
 work. Public research/simulation does not make a production stage available.
 
-## Proposed implementation (separate future patch)
+## Current worker topology and row continuity
+
+- `AsyncDictationPump` owns capture reads, bounded PCM ring and fresh unclassified
+  capture preview. Its consumer is the original decoder worker. The owner UI
+  separately polls the live snapshot; current capture/decoding/acoustic hint
+  labels only represent independently observed active operations.
+- The serial consumer executes VAD and bounded utterance assembly, one endpoint
+  decode (plain or lexical review), canonical archive admission, then optional
+  metadata review/acoustic hint. The acoustic pass can cancel under queue pressure;
+  the existing main path does not retain deferred PCM. It is not a denoiser.
+  No LLM correction stage is established.
+- The bounded decoder currently returns no lexical partial during collection;
+  shorthand is a non-linguistic feature code. A streaming provider could send
+  audio-backed text with the current utterance identity, but it is not installed
+  by this document. The current single route is not a proved speaker track.
+  Keep the anonymous live line continuous without creating guessed identities.
+  Attach shorthand to text only with current same-utterance evidence, never
+  from a globally queued capture which may be newer. A genuine endpoint and
+  current producer source assignment, not UI silence or row position, govern
+  finalizing and moving text. Discard, route invalidation or Stop clears
+  provisional state without finalizing.
+
+## Optional postprocessing worker (design target; not yet implemented)
+
+Keep capture, ingestion, endpoint decoding and authoritative archive admission
+prioritized. The UI/main thread is restricted to rendering and nonblocking
+dispatch/application of current immutable snapshots. ASR, candidate search,
+database/network I/O and optional review must not block the UI thread.
+Asynchronous results carry verified source (or explicitly unknown), utterance
+and revision context; stale results are rejected, never reassigned by guessed
+speaker. This is an architectural contract, not evidence that an independent
+speaker producer or LLM stage exists. Evaluate a bounded independent worker for optional work on immutable
+already-admitted review candidates with session, sequence and revision scoped
+identity. No raw audio retention, extra mic reads, cloud calls or LLM invocations
+are implied. Preserve original archive and IME rules; optional output remains
+review-only and never automatically rewrites the archive or types/sends text.
+Use queue pressure to defer or cancel review, not to sacrifice required
+recognition. Revalidate identity and authority on admission and completion.
+Late, replaced or cancelled work cannot change the current preview or candidate.
+
+Measure independently: VAD/assembly, ASR, archive, review, queue wait, backlog
+and losses under matched input duration and workload. Use per-stage counts,
+audio span, wall-time distribution and real-time factor (wall/audio duration).
+Do not add overlapping durations to claim end-to-end latency; measure
+capture-to-visible and capture-to-final separately with a defined monotonic
+clock and valid capture time. The audited official counters measure ASR/acoustic work only. The separate
+VAD/archive timing candidate adds route-current completed detector and archive
+invocation counts, wall/input spans and accumulated microsecond wall totals
+(archive input span is explicitly zero). These are diagnostic counters, not
+new visible running-stage indicators. Calls are not a count of successful saves
+or recognized syllables. Confirm the exact reviewed revision before treating
+these counters as available; actual installed-device timings, review queue and
+end-to-end measurements remain NOT_RUN until measured. Compare serial and
+bounded concurrent variants with exact same fixtures to check throughput,
+latency, quality, cancellation, memory and no regression of required work.
+
+## Further presentation instrumentation (separate future patch)
 
 - Maintain independent small, immutable ephemeral snapshots: capture state from
   the existing foreground gate, current decoder stage from the existing

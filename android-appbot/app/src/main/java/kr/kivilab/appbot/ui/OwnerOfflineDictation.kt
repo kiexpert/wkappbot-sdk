@@ -133,7 +133,9 @@ internal class OwnerOfflineDictation private constructor() {
                         }
                         DictationBacklog.level = DictationBacklogMonitor.Level.KEEPING_UP
                         graph = OfflineDictationPipeline(results, controller, owner, recorder, permitted,
-                            BoundedOfflineUtterance(availableDetector, { pcm, count ->
+                            BoundedOfflineUtterance(MeasuredVadDetector(availableDetector) { work ->
+                                measure(DictationWorkerTiming.Stage.VAD, DictationPcmRing.FRAME_SAMPLES, work)
+                            }, { pcm, count ->
                                 measure(DictationWorkerTiming.Stage.PLAIN_ASR, count) { decoder.decodeReviewOnly(pcm, count) }
                             }, { pcm, count ->
                                 measure(DictationWorkerTiming.Stage.LEXICAL_ASR, count) { decoder.probeLexicalReview(pcm, count) }
@@ -143,7 +145,8 @@ internal class OwnerOfflineDictation private constructor() {
                                     graph.routeForPresentation()?.let { current -> progress?.let { current to it } }) }), canary,
                             asynchronousCapture = true,
                             onBacklog = { DictationBacklog.level = it },
-                            onCaptureEnded = { run.requestStop() })
+                            onCaptureEnded = { run.requestStop() },
+                            workerTiming = run.workerTiming)
                         pipeline = graph
                         run.activeGraph.set(graph)
                         source = null

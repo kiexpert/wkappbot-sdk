@@ -106,7 +106,7 @@ internal fun PrivateDictationTimeline(
     }
     val snapshot = preview?.let { DictationLiveRows.Snapshot(listOf(DictationLiveRows.Row(null, it)), null) }
         ?: workerLive
-    val allLiveRows = snapshot?.displayRows().orEmpty()
+    val allLiveRows = snapshot?.renderRows().orEmpty()
     val allLiveProgress = snapshot?.displayProgress()
     var entries by remember { mutableStateOf(emptyList<PrivateDictationArchive.Entry>()) }
     var request by remember { mutableStateOf(HistoryRequest()) }
@@ -115,7 +115,6 @@ internal fun PrivateDictationTimeline(
     val latest = compact || request.latest
     val liveRows = if (latest) allLiveRows else emptyList()
     val liveProgress = allLiveProgress.takeIf { latest }
-    val liveSlot = latest && snapshot?.showProgressSlot() == true
     val stageLabels = if (latest && preview == null) snapshot?.stages.orEmpty().map { it.label } else emptyList()
     // Do not place current/old acoustic evidence behind browsed history, external text
     // previews or an actual text row (which retains display priority).
@@ -280,10 +279,7 @@ internal fun PrivateDictationTimeline(
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
-        DictationLiveSourceRow(row, memoStyle, stageLabels)
-    }
-    val renderProgress: @Composable (DictationLiveProgress?) -> Unit = { progress ->
-        DictationLiveProgressRow(progress, memoStyle, visual, stageLabels)
+        DictationLiveSourceRow(row, memoStyle, stageLabels, acousticEvidence = visual.takeIf { row.streamId == null && !row.hasText })
     }
     if (compact) {
         Column(modifier.dictationOrientationBackdrop(orientation, orientationEnabled, visualColor)
@@ -292,7 +288,6 @@ internal fun PrivateDictationTimeline(
             if (orientationEnabled) Text(stringResource(orientationLabel),
                 style = memoStyle, color = visualColor)
             liveRows.forEach { row -> androidx.compose.runtime.key(row.key) { renderLive(row) } }
-            if (liveSlot) androidx.compose.runtime.key("live:unclassified") { renderProgress(liveProgress) }
             noiseSummary?.let { renderNoiseSummary(it) }
             if (archiveUnavailable) Text(stringResource(R.string.dictation_archive_unavailable))
             else if (rows.isEmpty()) Text(stringResource(R.string.dictation_home_empty))
@@ -305,7 +300,6 @@ internal fun PrivateDictationTimeline(
             LazyColumn(Modifier.weight(1f).fillMaxWidth().testTag("local_dictation_timeline")) {
                 item(key = "header") { header() }
                 items(liveRows, key = { it.key }) { renderLive(it) }
-                if (liveSlot) item(key = "live:unclassified") { renderProgress(liveProgress) }
                 noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                 if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                 items(shownRows, key = { it.id }) { renderRow(it) }
@@ -330,15 +324,15 @@ internal fun PrivateDictationTimeline(
         }
         // Archive rows retain their own edit IDs. Only the full timeline is chronological.
         val chronological = shownRows.asReversed()
-        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (liveSlot) 1 else 0) + (if (noiseSummary != null) 1 else 0)
+        val lastIndex = 1 + (if (archiveUnavailable) 1 else 0) + chronological.size + liveRows.size + (if (noiseSummary != null) 1 else 0)
         LaunchedEffect(loadedRequest) {
             if (loadedRequest == request) {
                 mode = DictationFollowPolicy.Mode()
                 if (!latest) state.scrollToItem(lastIndex.coerceAtLeast(0))
             }
         }
-        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows.map { it.key }, liveSlot, noiseSummary, mode, latest, loadedRequest) {
-            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty() || liveSlot)) {
+        LaunchedEffect(lastIndex, chronological.lastOrNull()?.entry, chronological.lastOrNull()?.id, liveRows.map { it.key }, noiseSummary, mode, latest, loadedRequest) {
+            if (latest && loadedRequest == request && mode.following && !mode.manualScroll && !state.isScrollInProgress && (chronological.isNotEmpty() || liveRows.isNotEmpty())) {
                 programmatic = true
                 try { state.scrollToItem(lastIndex) }
                 finally { programmatic = false }
@@ -357,7 +351,6 @@ internal fun PrivateDictationTimeline(
                     if (archiveUnavailable) item(key = "archiveError") { Text(stringResource(R.string.dictation_archive_unavailable)) }
                     items(chronological, key = { it.id }) { renderRow(it) }
                     items(liveRows, key = { it.key }) { renderLive(it) }
-                    if (liveSlot) item(key = "live:unclassified") { renderProgress(liveProgress) }
                     noiseSummary?.let { summary -> item(key = "noiseSummary") { renderNoiseSummary(summary) } }
                     // Anchor to the true tail, even when the newest multiline row exceeds the viewport.
                     item(key = "timelineTail") { Spacer(Modifier.height(1.dp)) }
@@ -487,40 +480,47 @@ internal fun DictationLiveSourceRow(
     memoStyle: TextStyle,
     stageLabels: List<String> = emptyList(),
     modifier: Modifier = Modifier,
+    acousticEvidence: DictationAcousticEvidence.View? = null,
 ) {
-    val tentativeColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
     val neutralShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle) else null
-    val tentativeShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle, tentativeColor) else null
-    Box(modifier.fillMaxWidth()) {
-        val progress = row.displayProgress()
-        if (row.showProgress()) {
-            DictationLiveProgressRow(progress, memoStyle,
-                stageLabels = stageLabels.takeIf { row.streamId == null }.orEmpty())
-        } else {
-            // One independent, compact line per actual producer stream. Only genuine
-            // recognizer text is displayed as text; source IDs are never guessed names.
-            val line = DictationChatPresentation.live(row)
-            val label = stringResource(R.string.dictation_live_unconfirmed)
-            val running = stageLabels.takeIf { row.streamId == null }.orEmpty()
-            val scroll = rememberScrollState()
-            LaunchedEffect(line, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-            Row(Modifier.fillMaxWidth().testTag("local_dictation_live_preview")
-                .semantics { stateDescription = (listOf(label) + running).joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
-                Text(line.prefix, color = tentativeColor,
-                    style = if (row.streamId == null) memoStyle.copy(shadow = tentativeShadow) else memoStyle,
-                    maxLines = 1, softWrap = false)
-                Text(buildAnnotatedString {
-                    if (running.isNotEmpty()) withStyle(SpanStyle(color = tentativeColor)) {
-                        append(running.joinToString(" · ") + " · ")
-                    }
-                    withStyle(SpanStyle(shadow = neutralShadow.takeIf { row.streamId == null })) { append(line.stable) }
-                    withStyle(SpanStyle(color = tentativeColor, shadow = tentativeShadow.takeIf { row.streamId == null })) {
-                        append(line.tentative)
-                    }
-                }, modifier = Modifier.weight(1f).horizontalScroll(scroll),
-                    style = memoStyle, maxLines = 1, softWrap = false)
+    val tentativeShadow = if (row.streamId == null) dictationNeutralShadow(memoStyle, color) else null
+    val progress = row.displayProgress()
+    val pending = !row.hasText
+    val line = if (pending) DictationChatPresentation.pending(progress) else DictationChatPresentation.live(row)
+    val attached = DictationChatPresentation.attachedAcoustic(row)
+    val running = stageLabels.takeIf { row.streamId == null }.orEmpty()
+    val label = when (line.state) {
+        DictationChatPresentation.State.PARTIAL -> stringResource(R.string.dictation_live_unconfirmed)
+        DictationChatPresentation.State.UNCLASSIFIED -> stringResource(R.string.dictation_unclassified_live)
+        DictationChatPresentation.State.WAITING -> stringResource(R.string.dictation_waiting_live)
+        DictationChatPresentation.State.COLLECTING -> stringResource(R.string.dictation_collecting_live,
+            checkNotNull(progress).tenths / 10, progress.tenths % 10)
+        else -> stringResource(R.string.dictation_decoding_live)
+    }
+    val spatialLabel = acousticEvidence?.let { stringResource(R.string.dictation_acoustic_space_unresolved) }
+    // One actual composable and scroll state for progress/partial transitions.
+    val scroll = rememberScrollState()
+    LaunchedEffect(line, attached, spatialLabel, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
+    val tag = if (spatialLabel == null) Modifier else Modifier.testTag("dictation_acoustic_space_unresolved")
+    Row(modifier.fillMaxWidth().testTag(if (pending) "local_dictation_live_progress" else "local_dictation_live_preview")
+        .semantics { stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic || attached != null },
+            spatialLabel) + running).distinct().joinToString(" · ") }, verticalAlignment = Alignment.CenterVertically) {
+        val inlinePrefix = pending && running.isNotEmpty()
+        if (!inlinePrefix) Text(line.prefix, color = color, style = memoStyle.copy(shadow = tentativeShadow),
+            maxLines = 1, softWrap = false)
+        Text(buildAnnotatedString {
+            if (running.isNotEmpty()) withStyle(SpanStyle(color = color)) {
+                append(running.joinToString(" · ") + " · ")
+                if (inlinePrefix) append(line.prefix)
             }
-        }
+            withStyle(SpanStyle(shadow = neutralShadow)) { append(line.stable) }
+            withStyle(SpanStyle(color = color, shadow = tentativeShadow)) {
+                append(if (attached == null) line.tentative else "${line.tentative} =$attached")
+            }
+            spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
+        }, modifier = Modifier.weight(1f).horizontalScroll(scroll).then(tag),
+            style = memoStyle, maxLines = 1, softWrap = false)
     }
 }
 
@@ -546,41 +546,7 @@ internal fun DictationLiveProgressRow(
     acousticEvidence: DictationAcousticEvidence.View? = null,
     stageLabels: List<String> = emptyList(),
 ) {
-    val line = DictationChatPresentation.pending(progress)
-    val label = when (line.state) {
-        DictationChatPresentation.State.UNCLASSIFIED -> stringResource(R.string.dictation_unclassified_live)
-        DictationChatPresentation.State.WAITING -> stringResource(R.string.dictation_waiting_live)
-        DictationChatPresentation.State.COLLECTING -> stringResource(R.string.dictation_collecting_live,
-            checkNotNull(progress).tenths / 10, progress.tenths % 10)
-        else -> stringResource(R.string.dictation_decoding_live)
-    }
-    // Base64 is an explicitly labeled acoustic signal only, never phonemes or
-    // speculative words. A missing/unknown signal becomes an ellipsis.
-    val spatialLabel = acousticEvidence?.let { stringResource(R.string.dictation_acoustic_space_unresolved) }
-    val scroll = rememberScrollState()
-    LaunchedEffect(line, spatialLabel, scroll.maxValue) { scroll.scrollTo(scroll.maxValue) }
-    Row(Modifier.fillMaxWidth().testTag("local_dictation_live_progress")
-        .semantics {
-            stateDescription = (listOfNotNull(label, "음향 속기 코드".takeIf { line.acoustic }, spatialLabel) + stageLabels).distinct().joinToString(" · ")
-        }, verticalAlignment = Alignment.CenterVertically) {
-        // Keep '=' directly adjacent to the acoustic code, with optional stage
-        // labels preceding the complete signal inside the scrolling text.
-        val inlinePrefix = stageLabels.isNotEmpty()
-        if (!inlinePrefix) Text(line.prefix, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = memoStyle, maxLines = 1, softWrap = false)
-        val signalText = buildAnnotatedString {
-            if (inlinePrefix) {
-                append(stageLabels.joinToString(" · ") + " · ")
-                append(line.prefix)
-            }
-            append(line.text)
-            spatialLabel?.let { withStyle(SpanStyle(fontSize = 11.sp)) { append(" · $it") } }
-        }
-        // Keep the optional label in the existing scrolling signal text, so it never
-        // steals a fixed-width column from the transcript at large font scales.
-        val tag = if (spatialLabel == null) Modifier else Modifier.testTag("dictation_acoustic_space_unresolved")
-        Text(signalText, modifier = Modifier.weight(1f).horizontalScroll(scroll).then(tag),
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle,
-            maxLines = 1, softWrap = false)
-    }
+    // The diagnostic fixture uses the same row renderer as the owner timeline.
+    DictationLiveSourceRow(DictationLiveRows.Row(null, LocalCaptionPreview.View("", ""), progress,
+        DictationLiveRows.SourceState.ACTIVE), memoStyle, stageLabels, acousticEvidence = acousticEvidence)
 }

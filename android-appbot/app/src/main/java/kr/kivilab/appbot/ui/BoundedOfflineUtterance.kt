@@ -176,3 +176,12 @@ internal class BoundedOfflineUtterance(
         const val TAIL = 5
     }
 }
+
+/** Timing-only wrapper: one invocation per existing complete VAD frame, no
+ * copied PCM or changed detector threshold/state/exception behaviour. */
+internal class MeasuredVadDetector(
+    private val detector: BoundedOfflineUtterance.Detector,
+    private val measure: (() -> Boolean) -> Boolean,
+) : BoundedOfflineUtterance.Detector by detector {
+    override fun speech(frame: ShortArray): Boolean = measure { detector.speech(frame) }
+}

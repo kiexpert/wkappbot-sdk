@@ -18,6 +18,7 @@ internal class OfflineDictationPipeline(
     onBacklog: (DictationBacklogMonitor.Level) -> Unit = {},
     onCaptureEnded: () -> Unit = {},
     capacityFrames: Int = 4_500,
+    private val workerTiming: DictationWorkerTiming? = null,
 ) : AutoCloseable {
     interface Recognizer {
         fun acceptPcm16(pcm: ShortArray, length: Int): Observation
@@ -149,11 +150,18 @@ internal class OfflineDictationPipeline(
         val key = currentUtterance(current) ?: return null
         val identity = if (needIdentity) results.retryIdentity(key) else null
         val order = step++
-        var result = results.submitFinal(key, order, obs.text, obs.evidence)
+        // Archive admission remains synchronous with the existing route guard.
+        // No audio is consumed here: the measured input span is explicitly zero.
+        fun tryArchive(): OfflineDictationResults.Outcome {
+            val work = { results.submitFinal(key, order, obs.text, obs.evidence) }
+            return workerTiming?.measure(DictationWorkerTiming.Stage.ARCHIVE, 0,
+                { routeCurrent(current) }, work) ?: work()
+        }
+        var result = tryArchive()
         if (result == OfflineDictationResults.Outcome.RETRY_REQUIRED) {
             check(authorized())
             if (!routeCurrent(current)) { endUtterance(); return null }
-            result = results.submitFinal(key, order, obs.text, obs.evidence)
+            result = tryArchive()
         }
         outcome = if (result == OfflineDictationResults.Outcome.ARCHIVED) Outcome.ARCHIVED else Outcome.FINAL_NOT_SAVED
         endUtterance()

@@ -90,6 +90,33 @@ class DictationLiveRowsTest {
             listOf(row("A", "old"), row("B", "keep"), row("A", "", " "))))
     }
 
+    @Test fun anonymousCurrentSlotStaysKeyedAcrossActualProgressAndTextWithoutQueueMixing() {
+        val current = DictationLiveRows.Snapshot(emptyList(), DictationLiveProgress.collecting(5, "▁"), true)
+        val first = current.renderRows().single()
+        assertEquals("live:unclassified", first.key)
+        val partial = current.copy(rows = listOf(row(null, "partial"))).renderRows().single()
+        assertEquals(first.key, partial.key)
+        assertEquals("partial", DictationChatPresentation.live(partial).text)
+        assertNull(partial.progress)
+        assertNull(DictationChatPresentation.attachedAcoustic(partial))
+        assertEquals(first.key, current.copy(progress = null).renderRows().single().key)
+        assertTrue(current.copy(progress = null, captureActive = false).renderRows().isEmpty())
+    }
+
+    @Test fun genuineSourceEvidenceOnlyFollowsTheSourceItsProducerAttached() {
+        val progress = DictationLiveProgress.collecting(5, "▁")
+        val active = DictationLiveRows.SourceState.ACTIVE
+        val a = row("source-a", "partial").copy(progress = progress, sourceState = active)
+        val b = row("source-b", "other").copy(sourceState = active)
+        val current = DictationLiveRows.Snapshot(listOf(a,b), progress, true)
+        assertEquals("AQ", DictationChatPresentation.attachedAcoustic(current.renderRows()[0]))
+        assertNull(DictationChatPresentation.attachedAcoustic(current.renderRows()[1]))
+        val ended = a.copy(sourceState = DictationLiveRows.SourceState.ENDED)
+        assertEquals(listOf(b), current.copy(rows = listOf(a,b,ended)).renderRows())
+        assertEquals(listOf(b), current.copy(rows = listOf(b)).renderRows())
+        assertNull(DictationChatPresentation.attachedAcoustic(a.copy(progress = DictationLiveProgress.unclassified("▂"))))
+    }
+
     @Test fun longTextAndTentativeSuffixAreNotTruncatedInProjection() {
         val text = "한국어 English ".repeat(120)
         val a = row("A", text, " suffix")

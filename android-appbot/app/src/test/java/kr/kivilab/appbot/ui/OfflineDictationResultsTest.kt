@@ -41,6 +41,24 @@ class OfflineDictationResultsTest {
         assertEquals(LocalCaptionPreview.View("", "지금 API"), boundary.currentPreview(route))
     }
 
+    @Test fun previewRowChangesOnlyWithCurrentAudioBackedUtterance() = with(Fixture()) {
+        fun visible() = DictationLiveRows.Snapshot(
+            listOfNotNull(boundary.currentPreview(route)?.let { DictationLiveRows.Row(null, it) }),
+            null, captureActive = true).renderRows().single()
+        val idle = visible()
+        assertFalse(idle.hasText)
+        assertTrue(boundary.partial(utterance, 0, "first", true))
+        assertEquals(idle.key, visible().key)
+        assertEquals("first", visible().view.tentative)
+        assertEquals(ARCHIVED, boundary.submitFinal(utterance, 1, "first final", CONFIRMED_REVIEW))
+        assertFalse(visible().hasText)
+        val next = boundary.beginUtterance(route)!!
+        assertTrue(boundary.partial(next, 0, "second", true))
+        assertFalse(boundary.partial(utterance, 99, "late first", true))
+        assertEquals("second", visible().view.tentative)
+        assertEquals("first final", rows.single().text)
+    }
+
     @Test fun busAnnouncementsKeepCurrentAndNextDistinctAfterAnInterruptedRoute() = with(Fixture()) {
         val first = "이번 정류장은 솔바람마당, 다음 정류장은 새벽빛다리입니다."
         val second = "이번 정류장은 새벽빛다리, 다음 정류장은 여울별공원입니다."

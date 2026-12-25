@@ -25,6 +25,7 @@ class OfflineDictationPipelineTest {
     private var allowed = true
     private var duringDecode: () -> Unit = {}
     private var next: Observation = Observation.None
+    private val timing = DictationWorkerTiming()
     private val worker = OfflineDictationPipeline(
         results, lifecycle, lifecycle.start(true, true, true, true)!!,
         object : LocalPcmCapture.Source {
@@ -42,6 +43,7 @@ class OfflineDictationPipelineTest {
             }
             override fun reset() { resets++; next = Observation.None }
         },
+        workerTiming = timing,
     )
 
     @Test fun partialsAndUnsupportedGuessDoNotWriteButFinalsPreserveEligibility() {
@@ -52,6 +54,7 @@ class OfflineDictationPipelineTest {
         assertEquals(Outcome.QUIET, worker.advance())
         assertNull(worker.currentPreview())
         assertTrue(rows.isEmpty())
+        assertEquals(0L, timing.snapshot().archive.count)
         next = Observation.Endpoint("이번 정류장은 별빛공원입니다.", CONFIRMED_CAPTION)
         assertEquals(Outcome.ARCHIVED, worker.advance())
         next = Observation.Endpoint("다음 정류장은 잘 안 들림", CONFIRMED_REVIEW)
@@ -84,6 +87,7 @@ class OfflineDictationPipelineTest {
         next = Observation.Endpoint("저장하면 안 됨", CONFIRMED_CAPTION)
         assertEquals(Outcome.CLOSED, worker.advance())
         assertTrue(rows.isEmpty())
+        assertEquals(0L, timing.snapshot().archive.count)
         assertNull(worker.currentPreview())
     }
 
@@ -96,6 +100,8 @@ class OfflineDictationPipelineTest {
         assertEquals(Outcome.FINAL_NOT_SAVED, worker.advance())
         assertEquals(1, failures)
         assertEquals(1, rows.size)
+        assertEquals(4L, timing.snapshot().archive.count)
+        assertEquals(0L, timing.snapshot().archive.totalAudioMs)
         assertNull(worker.currentPreview())
     }
 }

@@ -415,18 +415,20 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                                 }
                                 SystemClock.sleep(100)
                             }
-                            error("Expected exact synthetic source row")
+                            error("Expected exact synthetic source row ($tag)")
                         }
                         val first = checkSource("a", "익명 : =", "AQ")
-                        val second = checkSource("b", "익명 :", "둘째 테스트")
+                        // The active b producer supplies its own ▃ acoustic feature alongside text.
+                        // Keep exact text+canonical Base64 equality; it must not take a's token.
+                        val second = checkSource("b", "익명 :", "둘째 테스트 =Aw")
                         val unknown = checkSource("unknown", "미확정 음향 : =", "BA")
                         check(first.top < second.top && second.top < unknown.top)
                         click("fixture update first")
                         check(checkSource("a", "익명 : =", "AQI") == first)
-                        check(checkSource("b", "익명 :", "둘째 테스트") == second)
+                        check(checkSource("b", "익명 :", "둘째 테스트 =Aw") == second)
                         check(checkSource("unknown", "미확정 음향 : =", "BA") == unknown)
                         click("fixture text and token swap")
-                        check(checkSource("a", "익명 :", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim()) == first)
+                        check(checkSource("a", "익명 :", "첫째 테스트 " + "아주 긴 발언 ".repeat(12).trim() + " =AQI") == first)
                         check(checkSource("b", "익명 : =", "Aw") == second)
                         check(checkSource("unknown", "미확정 음향 : =", "BA") == unknown)
                         click("fixture first token gap")

@@ -12,6 +12,12 @@ on:
       - 'experiments/noise-robust-pattern/**'
       - 'experiments/dictation-v3-pipeline/**'
       - 'experiments/dictation-background-study/**'
+      - 'android-appbot/experiments/dictation-next/async-capture/endpoint_worker.py'
+      - 'android-appbot/experiments/dictation-next/async-capture/test_endpoint_worker.py'
+      - 'android-appbot/experiments/dictation-next/async-capture/ENDPOINT_WORKER_RESEARCH.md'
+      - 'android-appbot/experiments/dictation-next/async-capture/source_worker.py'
+      - 'android-appbot/experiments/dictation-next/async-capture/test_source_worker.py'
+      - 'android-appbot/experiments/dictation-next/async-capture/SOURCE_WORKER_RESEARCH.md'
       - '.github/workflows/tempo-pattern-search.yml'
       - '.github/workflows/scripts/research-selftest-routing.ps1'
       - '.github/workflows/script-selftest.yml'
@@ -27,6 +33,12 @@ on:
       - 'experiments/noise-robust-pattern/**'
       - 'experiments/dictation-v3-pipeline/**'
       - 'experiments/dictation-background-study/**'
+      - 'android-appbot/experiments/dictation-next/async-capture/endpoint_worker.py'
+      - 'android-appbot/experiments/dictation-next/async-capture/test_endpoint_worker.py'
+      - 'android-appbot/experiments/dictation-next/async-capture/ENDPOINT_WORKER_RESEARCH.md'
+      - 'android-appbot/experiments/dictation-next/async-capture/source_worker.py'
+      - 'android-appbot/experiments/dictation-next/async-capture/test_source_worker.py'
+      - 'android-appbot/experiments/dictation-next/async-capture/SOURCE_WORKER_RESEARCH.md'
       - '.github/workflows/tempo-pattern-search.yml'
       - '.github/workflows/scripts/research-selftest-routing.ps1'
       - '.github/workflows/script-selftest.yml'
@@ -98,6 +110,8 @@ jobs:
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/test_korean_review_switch.py
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/test_korean_duration_observation.py
       - run: python3 ../dictation-background-study/test_fixture_provenance.py
+      - run: python3 ../../android-appbot/experiments/dictation-next/async-capture/test_endpoint_worker.py
+      - run: python3 ../../android-appbot/experiments/dictation-next/async-capture/test_source_worker.py
       - run: python3 test_inventory.py
   anonymous-unit:
     runs-on: ubuntu-24.04
