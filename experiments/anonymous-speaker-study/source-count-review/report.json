@@ -1,0 +1,508 @@
+{
+  "dataset_sha256": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+  "dev": [
+    {
+      "baseline": true,
+      "condition": "equal",
+      "evidence": [
+        [
+          0.6854831369984064,
+          0.016506968785647825,
+          0.050132635521189656
+        ],
+        [
+          0.6638620441925468,
+          0.016169197896562227,
+          0.07130073637537249
+        ]
+      ],
+      "pair": 1,
+      "positive": true,
+      "separator_seconds": 2.0188903680000294
+    },
+    {
+      "baseline": true,
+      "condition": "weak_minus12db",
+      "evidence": [
+        [
+          0.2121956698257044,
+          0.012976932195949645,
+          0.14126927104411102
+        ],
+        [
+          0.23747164846056654,
+          0.013031515834806464,
+          0.1356362072997368
+        ]
+      ],
+      "pair": 1,
+      "positive": true,
+      "separator_seconds": 1.143675902000723
+    },
+    {
+      "baseline": false,
+      "condition": "single",
+      "evidence": [
+        [
+          0.10097883545262507,
+          0.010966450138504088,
+          0.21752396567826068
+        ],
+        [
+          0.09238929932602213,
+          0.010431315970908467,
+          0.2018027041421431
+        ]
+      ],
+      "pair": 1,
+      "positive": false,
+      "separator_seconds": 1.0831888000002436
+    },
+    {
+      "baseline": true,
+      "condition": "noise_only",
+      "evidence": [
+        [
+          0.23881507246763314,
+          0.032959056334812026,
+          0.4743114557744568
+        ],
+        [
+          0.2406395397213166,
+          0.03431337481202544,
+          0.37635357631400446
+        ]
+      ],
+      "pair": 1,
+      "positive": false,
+      "separator_seconds": 1.0630522479996216
+    },
+    {
+      "baseline": false,
+      "condition": "silence",
+      "evidence": [
+        null,
+        null
+      ],
+      "pair": 1,
+      "positive": false,
+      "separator_seconds": 1.010459269000421
+    },
+    {
+      "baseline": true,
+      "condition": "equal",
+      "evidence": [
+        [
+          0.5969802391989285,
+          0.01915555810127182,
+          0.24093636379190517
+        ],
+        [
+          0.5969613077166258,
+          0.020599348752719217,
+          0.24045936761908826
+        ]
+      ],
+      "pair": 2,
+      "positive": true,
+      "separator_seconds": 1.1600187569993068
+    },
+    {
+      "baseline": true,
+      "condition": "weak_minus12db",
+      "evidence": [
+        [
+          0.22710000969009753,
+          0.01469141999539086,
+          0.12762860033331058
+        ],
+        [
+          0.18114427483550083,
+          0.013380818913272226,
+          0.0709648041236149
+        ]
+      ],
+      "pair": 2,
+      "positive": true,
+      "separator_seconds": 1.7718779669994547
+    },
+    {
+      "baseline": true,
+      "condition": "single",
+      "evidence": [
+        [
+          0.6164685173921423,
+          0.013800216185901866,
+          0.11597934185902506
+        ],
+        [
+          0.6445564958511312,
+          0.012761372787348181,
+          0.11146360407706185
+        ]
+      ],
+      "pair": 2,
+      "positive": false,
+      "separator_seconds": 1.9608949319999738
+    },
+    {
+      "baseline": true,
+      "condition": "noise_only",
+      "evidence": [
+        [
+          0.16219665378541773,
+          0.030488340190307068,
+          0.2798023219813186
+        ],
+        [
+          0.5116239620355059,
+          0.01901075703861767,
+          0.07946859499605997
+        ]
+      ],
+      "pair": 2,
+      "positive": false,
+      "separator_seconds": 1.4511377630005882
+    },
+    {
+      "baseline": false,
+      "condition": "silence",
+      "evidence": [
+        null,
+        null
+      ],
+      "pair": 2,
+      "positive": false,
+      "separator_seconds": 1.093996619999416
+    }
+  ],
+  "dev_group_count": 4,
+  "dev_summary": {
+    "equal": {
+      "baseline": 2,
+      "count": 2,
+      "gated": 0
+    },
+    "noise_only": {
+      "baseline": 2,
+      "count": 2,
+      "gated": 0
+    },
+    "silence": {
+      "baseline": 0,
+      "count": 2,
+      "gated": 0
+    },
+    "single": {
+      "baseline": 1,
+      "count": 2,
+      "gated": 0
+    },
+    "weak_minus12db": {
+      "baseline": 2,
+      "count": 2,
+      "gated": 0
+    }
+  },
+  "group_overlap": 0,
+  "heldout": [
+    {
+      "baseline": true,
+      "condition": "equal",
+      "evidence": [
+        [
+          0.6093705553254285,
+          0.018175942117614762,
+          0.06466219100612607
+        ],
+        [
+          0.6303515883710252,
+          0.01886420077717907,
+          0.07655053990128159
+        ]
+      ],
+      "pair": 1,
+      "positive": true,
+      "separator_seconds": 1.2055650439997407
+    },
+    {
+      "baseline": true,
+      "condition": "weak_minus12db",
+      "evidence": [
+        [
+          0.2504907166484896,
+          0.014316100784896242,
+          0.1866289864706491
+        ],
+        [
+          0.18245212545037257,
+          0.01396409429378239,
+          0.2237945312812483
+        ]
+      ],
+      "pair": 1,
+      "positive": true,
+      "separator_seconds": 1.1323463059998176
+    },
+    {
+      "baseline": true,
+      "condition": "single",
+      "evidence": [
+        [
+          0.5950031883348945,
+          0.019596295788230664,
+          0.3321188628699682
+        ],
+        [
+          0.4205120541219254,
+          0.019571224603105192,
+          0.3031655110532023
+        ]
+      ],
+      "pair": 1,
+      "positive": false,
+      "separator_seconds": 1.1550538330002382
+    },
+    {
+      "baseline": false,
+      "condition": "noise_only",
+      "evidence": [
+        [
+          0.10199219493081665,
+          0.022000448547257353,
+          0.38414262512391567
+        ],
+        [
+          0.06860446172633135,
+          0.019576796066806748,
+          0.3354967384379338
+        ]
+      ],
+      "pair": 1,
+      "positive": false,
+      "separator_seconds": 1.1077489779991083
+    },
+    {
+      "baseline": false,
+      "condition": "silence",
+      "evidence": [
+        null,
+        null
+      ],
+      "pair": 1,
+      "positive": false,
+      "separator_seconds": 1.0157260710002447
+    },
+    {
+      "baseline": true,
+      "condition": "equal",
+      "evidence": [
+        [
+          0.6604578381189745,
+          0.015940150164423794,
+          0.0443703798733675
+        ],
+        [
+          0.624844434987624,
+          0.016093083504820048,
+          0.06625763874490002
+        ]
+      ],
+      "pair": 2,
+      "positive": true,
+      "separator_seconds": 1.5496286249999685
+    },
+    {
+      "baseline": true,
+      "condition": "weak_minus12db",
+      "evidence": [
+        [
+          0.2558440123849131,
+          0.012897849258052199,
+          0.09164221347048776
+        ],
+        [
+          0.18279796982464955,
+          0.01098534218019159,
+          0.09813637102692556
+        ]
+      ],
+      "pair": 2,
+      "positive": true,
+      "separator_seconds": 1.7848768539997764
+    },
+    {
+      "baseline": false,
+      "condition": "single",
+      "evidence": [
+        [
+          0.04075708149470267,
+          0.007552086390101526,
+          0.048273021109958875
+        ],
+        [
+          0.09153416431546262,
+          0.010920852756879965,
+          0.1675730207611426
+        ]
+      ],
+      "pair": 2,
+      "positive": false,
+      "separator_seconds": 1.1854456279997976
+    },
+    {
+      "baseline": false,
+      "condition": "noise_only",
+      "evidence": [
+        [
+          0.3016199251640695,
+          0.02492760507710215,
+          0.08453388052367415
+        ],
+        [
+          0.39599995041638947,
+          0.0756824777729643,
+          0.5366883613657679
+        ]
+      ],
+      "pair": 2,
+      "positive": false,
+      "separator_seconds": 1.0641569100007473
+    },
+    {
+      "baseline": false,
+      "condition": "silence",
+      "evidence": [
+        null,
+        null
+      ],
+      "pair": 2,
+      "positive": false,
+      "separator_seconds": 0.8356259500005763
+    },
+    {
+      "baseline": true,
+      "condition": "equal",
+      "evidence": [
+        [
+          0.48836367241788553,
+          0.014415343802120223,
+          0.0469814927371789
+        ],
+        [
+          0.6809850197065901,
+          0.01589793977587282,
+          0.04970380449356006
+        ]
+      ],
+      "pair": 3,
+      "positive": true,
+      "separator_seconds": 0.8418506039997737
+    },
+    {
+      "baseline": true,
+      "condition": "weak_minus12db",
+      "evidence": [
+        [
+          0.33865008302319144,
+          0.016209149307074393,
+          0.09035420451015697
+        ],
+        [
+          0.20726012592913115,
+          0.014402007512996955,
+          0.10385701786722651
+        ]
+      ],
+      "pair": 3,
+      "positive": true,
+      "separator_seconds": 0.9884253350001018
+    },
+    {
+      "baseline": true,
+      "condition": "single",
+      "evidence": [
+        [
+          0.0992963225538704,
+          0.013778677470852952,
+          0.3132103359733795
+        ],
+        [
+          0.41198162639122,
+          0.01791381391197757,
+          0.40380751868116693
+        ]
+      ],
+      "pair": 3,
+      "positive": false,
+      "separator_seconds": 0.8695565950001765
+    },
+    {
+      "baseline": true,
+      "condition": "noise_only",
+      "evidence": [
+        [
+          0.10898668368963714,
+          0.02026757481935061,
+          0.44881702255730815
+        ],
+        [
+          0.19333757117971045,
+          0.022564271072763015,
+          0.29230701506551726
+        ]
+      ],
+      "pair": 3,
+      "positive": false,
+      "separator_seconds": 0.8509106670007895
+    },
+    {
+      "baseline": false,
+      "condition": "silence",
+      "evidence": [
+        null,
+        null
+      ],
+      "pair": 3,
+      "positive": false,
+      "separator_seconds": 0.7802635750012996
+    }
+  ],
+  "heldout_summary": {
+    "equal": {
+      "baseline": 3,
+      "count": 3,
+      "gated": 0
+    },
+    "noise_only": {
+      "baseline": 1,
+      "count": 3,
+      "gated": 0
+    },
+    "silence": {
+      "baseline": 0,
+      "count": 3,
+      "gated": 0
+    },
+    "single": {
+      "baseline": 2,
+      "count": 3,
+      "gated": 0
+    },
+    "weak_minus12db": {
+      "baseline": 3,
+      "count": 3,
+      "gated": 0
+    }
+  },
+  "holdout_group_count": 6,
+  "model_sha256": "22185d8e13bf5251c0eeab09e52099ac76c063cd9a5e5df1f5c242f535f6f151",
+  "noise_sha256": "27f96eb4677dda993d66dc7b01f5fde99f76c0828e2484c265c198e71545c40f",
+  "numpy": "2.3.5",
+  "prior_overlap_link_source_hash_overlap": 0,
+  "rule": null,
+  "rule_semantics": "minimum calibrated contribution RMS relative to mixture; maximum relative reconstruction residual; maximum absolute inter-output correlation; all across both windows; not source count probability. Dev zero false positives required; if no positive-coverage rule abstain all.",
+  "runtime": "1.32.0",
+  "seed": 161951,
+  "source": "Zeroth normal read speech CC BY4, anonymous group-disjoint dev/holdout; first 4.5s; mixtures only in memory; PD faucet noise"
+}

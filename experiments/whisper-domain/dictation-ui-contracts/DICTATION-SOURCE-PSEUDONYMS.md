@@ -103,21 +103,23 @@ Synthetic geometry examples (not acoustic localization results):
 
 ## Stable source colors
 
-Only a genuine track with an allocated anonymous alias receives a source color.
+All dictation glyphs use the same readable, high-contrast foreground for the
+current theme, independent of source. Only a genuine track with an allocated
+anonymous alias receives a source-specific **shadow** color.
 Use the alias's stable first-allocation ordinal, starting at zero, and cycle
 red → orange → yellow → green → blue → indigo → violet (ordinal mod 7).
-The eighth genuine track repeats red; aliases stay unique. Prefer a subtle
-hue-colored text shadow or thin outline accent rather than a colored row
-background. Keep the glyph foreground independently high-contrast and
-readable; a rainbow accent may be in the shadow instead of filling the text.
+The eighth genuine track repeats red; aliases stay unique. Apply the hue only to a subtle
+text shadow with slight blur; do not change foreground glyph color or use a
+colored row background. Choose the blur internally by actual theme and font
+size, not an extra user control, and tune it with real visual evidence.
 Never use a colored background, oversized glow, or blur that obscures Hangul,
 punctuation, adjacent memo rows, or the original text. Reordering rows,
 temporary absence, moving clock bearing or simultaneous speech does not
 rerank or recolor existing tracks. A new authorized capture/route resets the
 table exactly as for aliases. Never use hue as evidence of identity or location.
 
-Use neutral gray for anonymous/unclassified text and an actually established
-noise class. A low-confidence advisory noise hint is not a confirmed noise
+Use a neutral gray shadow for anonymous/unclassified text and an actually
+established noise class, with the same readable foreground as other text. A low-confidence advisory noise hint is not a confirmed noise
 class: it retains its original text and explicit uncertainty marker. Use the
 existing error/status colors for actual warnings and loss, not source colors.
 Labels and text remain the primary accessible distinction; never require
@@ -125,7 +127,7 @@ color perception. Tentative/confirmed status must likewise remain textual or
 accessible, not color-only. No separate noise row without actual production
 classification. Do not infer one from a gray row.
 
-Candidate contrasting palettes for synthetic white and dark reference surfaces:
+Candidate shadow palettes for synthetic white and dark reference surfaces:
 
 | Ordinal hue | Light on #FFFFFF | Dark on #121212 |
 | --- | --- | --- |
@@ -138,12 +140,13 @@ Candidate contrasting palettes for synthetic white and dark reference surfaces:
 | Violet | #793C90 | #E4A3FF |
 | Anonymous / noise gray | #555555 | #BDBDBD |
 
-These are proposed reference values, not a shipped theme. Validate glyph
-foreground contrast **without** any shadow against the actual
+These are proposed shadow reference values, not foreground colors or a
+shipped theme. Use one shared high-contrast theme glyph foreground and
+validate its contrast **without** any shadow against the actual
 light/dark/dynamic or translucent surface (normal text at least 4.5:1);
-use an appropriate theme-adjusted shade or readable on-surface fallback if
-a hue fails. A colored shadow/outline is an optional decorative accent only:
-disable or adjust it if it reduces readability. A missing shadow cannot
+use the same readable on-surface fallback for all sources if necessary.
+A colored, slightly blurred shadow is an optional decorative accent only:
+disable or adjust its blur, opacity or hue if it reduces readability. A missing shadow cannot
 change semantics. Maintain memo density and existing accessibility semantics.
 Test eight or more distinct tracks, repeated hue with unique labels, stable
 color through reordering/bearing changes, unknown/noise gray, actual theme
