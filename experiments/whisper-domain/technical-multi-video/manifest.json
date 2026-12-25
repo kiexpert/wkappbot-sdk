@@ -1,0 +1,70 @@
+{
+  "wasm": {
+    "range": "bytes 0-9437183/93983742",
+    "url": "https://mirrors.dotsrc.org/fosdem/2026/h2213/Y9JJBX-wasm-on-kubernetes.av1.webm",
+    "vtt": "https://mirrors.dotsrc.org/fosdem/2026/h2213/Y9JJBX-wasm-on-kubernetes.vtt",
+    "start_s": 15.6,
+    "end_s": 79.12,
+    "duration_s": 63.52,
+    "sha": {
+      "clip.wav": "bc6f70e63eb7009ab9caab0b3d440634fb84786ca1588ce574788b3e8eeebb81",
+      "captions.vtt": "28933ee430786774b367cb138f5de69074c06137281e901184d786da38178e29",
+      "prefix.webm": "e7fe459ecbe8dffacd04315242a6f7a2a2f49ecbd1302e6d9675f71f237b29fe"
+    },
+    "event": "https://archive.fosdem.org/2026/schedule/event/Y9JJBX-wasm-on-kubernetes/",
+    "youtube": "https://www.youtube.com/watch?v=udKx11-ho7s",
+    "speaker": "Fabrizio Lazzaretti / Linus Basig (whole talk credit)",
+    "title": "WebAssembly on Kubernetes",
+    "anchors": [
+      "webassembly",
+      "kubernetes",
+      "docker",
+      "cncf",
+      "rust"
+    ]
+  },
+  "git": {
+    "range": "bytes 0-5242879/78012919",
+    "url": "https://mirrors.dotsrc.org/fosdem/2026/ub2252a/EQAECR-rust-gitoxide.av1.webm",
+    "vtt": "https://mirrors.dotsrc.org/fosdem/2026/ub2252a/EQAECR-rust-gitoxide.vtt",
+    "start_s": 30.0,
+    "end_s": 76.0,
+    "duration_s": 46.0,
+    "sha": {
+      "clip.wav": "8e238ee675cc10385bf9a0cfcdd197fe1b6e6b768e83293507cdcccb8b22fcdf",
+      "captions.vtt": "46d0ccc29f8c2f3f651e3f3f3222aa12689c410d6c8f804508b368dd7e52cb61",
+      "prefix.webm": "db9fba4750ff93658e16efa2bee45a75c12eddc5beba4fbc33d4a5ee198a6233"
+    },
+    "event": "https://archive.fosdem.org/2026/schedule/event/EQAECR-rust-gitoxide/",
+    "youtube": "https://www.youtube.com/watch?v=iSAMvE3yzfc",
+    "speaker": "Kiril Videlov",
+    "title": "Taming Git complexity with Rust and Gitoxide",
+    "anchors": [
+      "rust",
+      "git",
+      "version control",
+      "git butler"
+    ]
+  },
+  "core": {
+    "range": "bytes 0-3145727/43744247",
+    "url": "https://mirrors.dotsrc.org/fosdem/2026/ub2252a/DTYYL9-rust-coreutils.av1.webm",
+    "vtt": "https://mirrors.dotsrc.org/fosdem/2026/ub2252a/DTYYL9-rust-coreutils.vtt",
+    "start_s": 26.0,
+    "end_s": 71.0,
+    "duration_s": 45.0,
+    "sha": {
+      "clip.wav": "957050e6216fb5df757282eb26ae94533e573f660beadfa6f359d798b87f70f7",
+      "captions.vtt": "624d01c6acfb487ac01311b3197931c56a09cb91b4c2ef5957b35ffd22ba96e0",
+      "prefix.webm": "93c4625c294f282acf1d11e4ed2bc1731c73a8c80615500de25402bfbe225263"
+    },
+    "event": "https://archive.fosdem.org/2026/schedule/event/DTYYL9-rust-coreutils/",
+    "youtube": "https://www.youtube.com/watch?v=12lA5GyZSZo",
+    "speaker": "Sylvestre Ledru",
+    "title": "Rust Coreutils in Ubuntu",
+    "anchors": [
+      "firefox",
+      "assembly"
+    ]
+  }
+}
