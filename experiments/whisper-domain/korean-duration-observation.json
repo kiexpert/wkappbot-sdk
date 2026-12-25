@@ -1,0 +1,205 @@
+{
+  "activity": {
+    "20": {
+      "occupancy_fraction": {
+        "max": 0.745,
+        "median": 0.735,
+        "min": 0.685,
+        "n": 10,
+        "p05": 0.689,
+        "p25": 0.719,
+        "p75": 0.737,
+        "p95": 0.743
+      },
+      "occupancy_ms": {
+        "max": 11105.0,
+        "median": 7762.5,
+        "min": 4335.0,
+        "n": 10,
+        "p05": 5505.0,
+        "p25": 7177.5,
+        "p75": 8648.75,
+        "p95": 10601.0
+      },
+      "occupancy_per_alnum_char_ms": {
+        "max": 188.396,
+        "median": 157.57,
+        "min": 136.754,
+        "n": 10,
+        "p05": 137.09,
+        "p25": 143.486,
+        "p75": 162.027,
+        "p95": 181.637
+      },
+      "span_ms": {
+        "max": 13815.0,
+        "median": 8300.0,
+        "min": 4705.0,
+        "n": 10,
+        "p05": 5983.0,
+        "p25": 7642.5,
+        "p75": 10745.0,
+        "p95": 13009.5
+      }
+    },
+    "25": {
+      "occupancy_fraction": {
+        "max": 0.791,
+        "median": 0.764,
+        "min": 0.692,
+        "n": 10,
+        "p05": 0.717,
+        "p25": 0.752,
+        "p75": 0.767,
+        "p95": 0.79
+      },
+      "occupancy_ms": {
+        "max": 12205.0,
+        "median": 8057.5,
+        "min": 4380.0,
+        "n": 10,
+        "p05": 5577.0,
+        "p25": 7370.0,
+        "p75": 9266.25,
+        "p95": 11521.0
+      },
+      "occupancy_per_alnum_char_ms": {
+        "max": 201.604,
+        "median": 165.441,
+        "min": 140.962,
+        "n": 10,
+        "p05": 142.068,
+        "p25": 146.259,
+        "p75": 174.409,
+        "p95": 191.65
+      },
+      "span_ms": {
+        "max": 14215.0,
+        "median": 8320.0,
+        "min": 4705.0,
+        "n": 10,
+        "p05": 6001.0,
+        "p25": 7952.5,
+        "p75": 10867.5,
+        "p95": 13238.5
+      }
+    },
+    "30": {
+      "occupancy_fraction": {
+        "max": 0.827,
+        "median": 0.779,
+        "min": 0.72,
+        "n": 10,
+        "p05": 0.736,
+        "p25": 0.768,
+        "p75": 0.807,
+        "p95": 0.821
+      },
+      "occupancy_ms": {
+        "max": 12905.0,
+        "median": 8250.0,
+        "min": 4560.0,
+        "n": 10,
+        "p05": 5703.0,
+        "p25": 7427.5,
+        "p75": 9618.75,
+        "p95": 12137.75
+      },
+      "occupancy_per_alnum_char_ms": {
+        "max": 211.321,
+        "median": 169.689,
+        "min": 141.442,
+        "n": 10,
+        "p05": 143.241,
+        "p25": 152.009,
+        "p75": 178.403,
+        "p95": 201.627
+      },
+      "span_ms": {
+        "max": 14275.0,
+        "median": 8350.0,
+        "min": 4845.0,
+        "n": 10,
+        "p05": 6231.0,
+        "p25": 8130.0,
+        "p75": 10930.0,
+        "p95": 13276.0
+      }
+    }
+  },
+  "char_edits": 172,
+  "clips": 10,
+  "pins": {
+    "corpus": "OpenSLR40 CC BY4",
+    "model_hashes": {
+      "decoder": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb",
+      "encoder": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b",
+      "joiner": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20",
+      "tokens": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668"
+    },
+    "parquet_sha": "2f6382b902622ede1bf35e5a167a9b06b0f1b8c896e1947324b8b5180fca7502",
+    "revision": "1fe937899f828af822293d05e086200946088bdf",
+    "runtime": "1.12.40",
+    "seed": 639277
+  },
+  "reference_chars": 509,
+  "scope": "Korean NORMAL read speech only; same corpus, 8\u201312 new clips each different anonymous corpus group; excludes prior 120+8+8 indexed and 8 review rows exact decoded PCM match. No ground-truth boundaries, no real whisper, no per-phoneme, no raw/audio/text/row IDs stored. Energy spans are threshold-dependent occupancy; token timestamp gaps not token durations. No external MFA download: model training-data restrictions and dependencies not fully resolved; existing pinned Zipformer recognition model only.",
+  "timestamps": {
+    "duplicate_starts": 0,
+    "duration_fields_entries": 0,
+    "first_start_ms": {
+      "max": 1560.0,
+      "median": 780.0,
+      "min": 480.0,
+      "n": 10,
+      "p05": 516.0,
+      "p25": 660.0,
+      "p75": 860.0,
+      "p95": 1506.0
+    },
+    "inter_start_gaps_ms": {
+      "max": 3639.999,
+      "median": 200.0,
+      "min": 40.0,
+      "n": 343,
+      "p05": 80.0,
+      "p25": 120.0,
+      "p75": 280.0,
+      "p95": 631.999
+    },
+    "last_start_to_clip_end_ms": {
+      "max": 4393.313,
+      "median": 1438.281,
+      "min": 145.376,
+      "n": 10,
+      "p05": 150.719,
+      "p25": 482.235,
+      "p75": 1582.672,
+      "p95": 3220.022
+    },
+    "logprob_entries": 353,
+    "starts": 353,
+    "tokens": 353,
+    "valid_clips": 10
+  },
+  "total_ms": {
+    "max": 15987.375,
+    "median": 10638.125,
+    "min": 6329.625,
+    "n": 10,
+    "p05": 7714.528,
+    "p25": 9648.641,
+    "p75": 11848.344,
+    "p95": 14888.756
+  },
+  "total_per_alnum_character_ms": {
+    "max": 255.585,
+    "median": 213.918,
+    "min": 184.493,
+    "n": 10,
+    "p05": 185.494,
+    "p25": 200.432,
+    "p75": 231.264,
+    "p95": 246.403
+  }
+}

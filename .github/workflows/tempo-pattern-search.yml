@@ -1,5 +1,20 @@
 name: Tempo pattern search experiment
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/tempo-pattern-search/**'
+      - 'experiments/whisper-domain/**'
+      - 'experiments/compact-token-v2/**'
+      - 'experiments/anonymous-speaker-study/**'
+      - 'experiments/hangul-shorthand/**'
+      - 'experiments/noise-robust-pattern/**'
+      - 'experiments/dictation-v3-pipeline/**'
+      - 'experiments/dictation-background-study/**'
+      - '.github/workflows/tempo-pattern-search.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/script-selftest.yml'
+      - '.github/workflows/script-selftest-artifact.yml'
   pull_request:
     paths:
       - 'experiments/tempo-pattern-search/**'
@@ -11,6 +26,9 @@ on:
       - 'experiments/dictation-v3-pipeline/**'
       - 'experiments/dictation-background-study/**'
       - '.github/workflows/tempo-pattern-search.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
+      - '.github/workflows/script-selftest.yml'
+      - '.github/workflows/script-selftest-artifact.yml'
 permissions:
   contents: read
 jobs:
@@ -46,3 +64,60 @@ jobs:
       - run: python3 ../dictation-background-study/test_latency_pins.py ../dictation-v3-pipeline
       - run: /tmp/wk-token-venv/bin/python ../anonymous-speaker-study/test_continuity.py
       - run: python3 ../whisper-domain/test_duration_prior.py
+      - run: python3 ../dictation-background-study/test_async_host_report.py
+      - run: /tmp/wk-token-venv/bin/python ../dictation-background-study/test_async_contexts.py
+      - run: /tmp/wk-token-venv/bin/python ../whisper-domain/test_korean_review_switch.py
+      - run: /tmp/wk-token-venv/bin/python ../whisper-domain/test_korean_duration_observation.py
+      - run: python3 ../dictation-background-study/test_fixture_provenance.py
+      - run: python3 test_inventory.py
+  anonymous-unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: experiments/tempo-pattern-search
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          python3 -m venv /tmp/wk-anonymous-test-venv
+          /tmp/wk-anonymous-test-venv/bin/pip install --disable-pip-version-check numpy==2.3.5 scipy==1.17.0 pyarrow==25.0.1 onnxruntime==1.32.0
+      - run: /tmp/wk-anonymous-test-venv/bin/python ../anonymous-speaker-study/test_evaluate.py
+      - run: /tmp/wk-anonymous-test-venv/bin/python ../anonymous-speaker-study/test_overlap_gate.py
+  windows-routing:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.x'
+      - name: Verify research routing and syntax on Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Exercise the same dot-sourced classifier the generic Windows jobs use.
+          . .github/workflows/scripts/research-selftest-routing.ps1 -SelfTest
+          $cases = @(
+            @{ Path = 'experiments/dictation-v3-pipeline/pipeline_v3.py'; Workflow = 'tempo-pattern-search.yml' },
+            @{ Path = 'experiments/anonymous-speaker-study/continuity_test.py'; Workflow = 'tempo-pattern-search.yml' },
+            @{ Path = 'experiments/whisper-domain/korean_overlap_frequency_ab.py'; Workflow = 'tempo-pattern-search.yml' },
+            @{ Path = 'experiments/pronunciation-tts/normal_tts.py'; Workflow = 'pronunciation-tts-experiment.yml' }
+          )
+          foreach ($case in $cases) {
+            $path = $case.Path
+            if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing real fixture: $path" }
+            if ((Get-ResearchSelftestWorkflow $path) -cne $case.Workflow) { throw "Wrong research route: $path" }
+            # Parse, do not import or execute fixtures; no speech assets or libraries needed.
+            & python -c "import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])" $path
+            if ($LASTEXITCODE -ne 0) { throw "Python syntax smoke failed: $path" }
+          }
+          $production = 'scripts/get-latest-script-files.ps1'
+          if (!(Test-Path -LiteralPath $production -PathType Leaf)) { throw 'Missing real production fixture' }
+          if (Get-ResearchSelftestWorkflow $production) { throw 'Production script was incorrectly routed to research' }
+          & pwsh -NoProfile -ExecutionPolicy Bypass -File .github/workflows/scripts/research-selftest-routing.ps1 -SyntaxFile $production
+          if ($LASTEXITCODE -ne 0) { throw 'PowerShell syntax smoke failed' }
+          Write-Host 'Windows research and production routing smoke PASS'

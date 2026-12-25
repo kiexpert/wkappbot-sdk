@@ -2,7 +2,6 @@
 import argparse,csv,hashlib,json,re,time,wave
 from pathlib import Path
 import numpy as np
-from scipy.signal import butter,sosfilt
 
 
 def words(s):return re.findall(r"[a-z0-9]+(?:'[a-z0-9]+)?",s.lower().replace('’',"'"))
@@ -19,6 +18,7 @@ def edit(a,b):
 
 def front(x,mode):
     if mode=='raw':return x
+    from scipy.signal import butter,sosfilt
     f=x.astype(float)/32768
     # fixed +3dB high shelf above ~1 kHz approximated by adding highpass, global RMS restored.
     high=sosfilt(butter(2,1000,fs=16000,btype='highpass',output='sos'),f)

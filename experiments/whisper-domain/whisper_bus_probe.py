@@ -2,7 +2,6 @@
 import argparse,csv,hashlib,json,subprocess,time,wave
 from pathlib import Path
 import numpy as np
-from scipy.signal import stft,istft
 from whisper_asr_probe import words,edit
 MODEL_SHA='1a5afae06a4db91c975c9a9d78be5cc110ee4ea022ad57d55492e4550e936b2a'
 BUS_SHA='755b7a65ba5ec5cdcd2ca629a239ff6ea681fcb46c46dc5ef203a6ecbf71a094'
@@ -14,6 +13,7 @@ def rms(x):return float(np.sqrt(np.mean(x*x)))
 def noise_reduce(x,noise_profile):
     # Fixed conservative magnitude spectral subtraction; no tuning on evaluation clips.
     if rms(noise_profile)==0:return x.copy()
+    from scipy.signal import stft,istft
     opts=dict(fs=16000,nperseg=512,noverlap=256,window='hann')
     _,_,z=stft(x,**opts);_,_,n=stft(noise_profile,**opts)
     noise=np.median(np.abs(n)**2,axis=1,keepdims=True)
