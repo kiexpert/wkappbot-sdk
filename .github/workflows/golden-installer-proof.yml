@@ -63,7 +63,7 @@ jobs:
           function baseEnv(o) {
             const e = {};
             for (const [k, v] of Object.entries(process.env)) if (!/^(path|github_.*|runner_.*|gi_.*|ci|codex_home|claude.*)$/i.test(k)) e[k] = v;
-            let p = (process.env.PATH || process.env.Path || '').split(path.delimiter).filter(Boolean);
+            let p = WIN ? registryPath() : (process.env.PATH || '').split(path.delimiter).filter(Boolean);
             if (o.noNode) p = p.filter((d) => !['node', 'node.exe', 'node.cmd'].some((n) => fs.existsSync(path.join(d, n))));
             if (o.stock) p = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
             if (o.prepend) p = o.prepend.concat(p);
@@ -75,6 +75,12 @@ jobs:
               fs.mkdirSync(e.APPDATA, { recursive: true }); fs.mkdirSync(e.LOCALAPPDATA, { recursive: true });
             }
             return e;
+          }
+          function registryPath() {
+            const get = (k) => { const r = spawnSync('reg', ['query', k, '/v', 'Path'], { encoding: 'utf8' }).stdout || ''; const m = /REG_(?:EXPAND_)?SZ\s+(.*)/.exec(r); return m ? m[1].trim() : ''; };
+            const all = get('HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment') + ';' + get('HKCU\\Environment');
+            const lower = {}; for (const [k, v] of Object.entries(process.env)) lower[k.toLowerCase()] = v;
+            return all.replace(/%([^%;]+)%/g, (x, n) => lower[n.toLowerCase()] || x).split(';').filter(Boolean);
           }
           // PowerShell process watch
           const PSLOG = () => path.join(LOGS, 'ps-shim.log');
@@ -118,6 +124,8 @@ jobs:
             ['cmdnotfound', /command not found/i], ['nosuchfile', /No such file|ENOENT|cannot find the (path|file)/i], ['eperm', /EPERM|EACCES|Permission denied|Access is denied/i],
             ['unbound', /unbound variable/i], ['crlf', /\$'\\r'|\\r: /], ['labelerr', /cannot find the batch label/i], ['stepwarn', /WARN: step failed/], ['hooksnotwired', /hooks were NOT wired/],
             ['nodedownload', /downloading a user-local Node|\[wk-node\] installed/], ['nodereused', /\[wk-node\] reused/], ['nodefail', /FAIL .*(node|Node)|\[wk-node\] ERROR/], ['shamismatch', /sha256 mismatch/],
+            ['n_reach', /cannot reach/], ['n_nobuild', /no node-win-/], ['n_download', /cannot download/], ['n_unpack', /cannot unpack/], ['n_shape', /did not unpack/], ['n_move', /cannot move/],
+            ['gnutar', /^tar(\.exe)?: |Cannot connect to [A-Za-z]:|does not look like a tar/m], ['verified', /sha256 verified/],
             ['corewarn', /acquire failed|acquire rc=[1-9]|read-only shim/], ['psword', /powershell|pwsh/i]];
           function marks(tag, r) {
             say(tag + '.rc', r.rc); say(tag + '.secs', r.secs); if (r.timedOut) say(tag + '.timedout', true);
@@ -131,6 +139,7 @@ jobs:
             say(tag + '.laststep', steps.length ? steps[steps.length - 1] : 'none');
             say(tag + '.keywords', KEYS.filter(([, re]) => re.test(r.text)).map(([k]) => k).join(',') || 'none');
             say(tag + '.psprocs', r.ps);
+            const nr = r.text.split(/\r?\n/).filter((l) => /is not recognized/.test(l)); if (nr.length) say(tag + '.notrecognized', `lines:${nr.length},allshebang:${nr.every((l) => /#!/.test(l))}`);
           }
           function walk(dir, skip, out = {}, rel = '') {
             let names; try { names = fs.readdirSync(path.join(dir, rel)); } catch (_) { return out; }
@@ -155,6 +164,11 @@ jobs:
             say(tag, `added:${add.length},changed:${ch.length},removed:${rem.length}`);
             const c = {}; for (const [w, l] of [['A', add], ['C', ch], ['R', rem]]) for (const k of l) { const x = w + '.' + klass(k); c[x] = (c[x] || 0) + 1; }
             if (Object.keys(c).length) say(tag + '.classes', Object.entries(c).map(([k, v]) => k + '=' + v).join(' '));
+            if (tag.startsWith('second') || tag.startsWith('third')) {
+              const W = ['.tmp', '.claude', '.local', '.wk-harness', 'opt', 'wkappbot', 'wkappbot.hq', 'logs', 'runtime', 'skills', 'tools', 'cache', 'node'];
+              const N = ['stamp', 'version', 'lock', 'update', 'usage', 'timing', 'stopwatch', 'lap', 'check', 'source', 'settings', 'session', 'hook', 'trust', 'reflex', 'shadow'];
+              [...add, ...ch, ...rem].slice(0, 6).forEach((k, i) => { const s = k.split('/'); const b = s.pop().toLowerCase(); say(`${tag}.item${i}`, `depth:${s.length},under:${s.filter((x) => W.includes(x)).join('>') || '-'},nameword:${N.filter((w) => b.includes(w)).join('+') || '-'},dotfile:${b.startsWith('.')}`); });
+            }
             return add.length + rem.length + ch.length;
           }
           function reg() {
@@ -237,6 +251,12 @@ jobs:
               say('second.registry_difflines', d.length); say('second.registry_only_refresh_marker', d.length > 0 && d.every((l) => /WK_ENV_REFRESH/.test(l)));
             }
             say('ROW_SECOND_NOCHANGE', r2.rc === 0 && n === 0 ? 'PASS' : 'FAIL');
+            if (r1.rc === 0) {
+              const coB = walk(ROOT, /^\.git\/(index|FETCH_HEAD|objects)/), rgB = reg();
+              const r3 = await run('install3', spec.cmd, spec.args, env, ROOT); say('install3.rc', r3.rc);
+              diff('third.home', snapB, walk(HOME, null)); diff('third.checkout', coB, walk(ROOT, /^\.git\/(index|FETCH_HEAD|objects)/));
+              if (WIN) say('third.registry_difflines', reg().filter((l) => !rgB.includes(l)).length);
+            }
             const shim = fs.existsSync(PSLOG()) ? fs.readFileSync(PSLOG(), 'utf8').split('\n').filter(Boolean).length : 0;
             if (!WIN) { say('powershell.shim_calls_install1', shim1); say('powershell.shim_calls_total', shim); }
             if (spec.uninstall) {
