@@ -197,6 +197,7 @@ object BrowserController {
         val (v, o) = if (slot == 1) view(ctx) to ownership
             else extra[slot]?.let { it.view to it.owner } ?: error("no browser tab in slot $slot")
         check(o.ownerReason == null) { "사용자가 브라우저를 조작 중이에요." }
+        extra[slot]?.lastUsed = ++tabClock // a tab being worked in is not the one to recycle
         // The CDP seam reaches only a data:text/html page (opaque origin): it never runs script in a logged-in site.
         if (dataOnly) check(CdpAdapter.isDataPage(v.url)) { "the cdp seam serves data:text/html pages only (slot $slot is not one)" }
         return v to o
@@ -238,7 +239,7 @@ object BrowserController {
         val (id, created, view, load) = onMain {
             val id = BrowserTabSlots.select(route.slot, extra.values.map {
                 BrowserTabSlots.Slot(it.tab.id, it.lastUsed, visibleExtra == it.tab.id, it.owner.ownerReason != null)
-            }) ?: error("덮어쓸 수 있는 브라우저 탭이 없어요.")
+            }) ?: error(BrowserTabSlots.refusal(route.slot))
             val tab = ExtraTab(id, if (CdpAdapter.isDataPage(route.url)) "data page" else java.net.URI(route.url).host.take(45))
             gone.remove(id)
             val current = extra[id]
@@ -310,6 +311,14 @@ object BrowserController {
     internal fun resumeExtraTab(id: Int) = onMain {
         if (extra[id]?.owner?.resumeAgent() == true) updateDebugging()
     }
+    /** `cdp close`: a numbered tab only, and never one the owner is using or looking at. */
+    internal fun agentClose(slot: Int) = onMain {
+        check(slot != 1) { "the SDK tab is never closed" }
+        val page = extra[slot] ?: error("no browser tab in slot $slot")
+        check(page.owner.ownerReason == null && visibleExtra != slot) { BrowserTabSlots.refusal(slot) }
+        closeExtraTab(slot)
+    }
+
     internal fun closeExtraTab(id: Int) = onMain {
         if (visibleExtra == id) visibleExtra = null
         val page = extra.remove(id)

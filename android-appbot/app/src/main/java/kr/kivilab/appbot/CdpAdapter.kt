@@ -13,7 +13,7 @@ import org.json.JSONObject
  */
 internal object CdpAdapter {
     const val PORT_BASE = 9220
-    const val USAGE = "usage: cdp ports | cdp eval <js> | cdp click <selector> | cdp type <selector> <text> | cdp screenshot  [--tab 1..9 | --port 9221..9229]"
+    const val USAGE = "usage: cdp ports | cdp eval <js> | cdp click <selector> | cdp type <selector> <text> | cdp screenshot  [--tab 1..9 | --port 9221..9229] | cdp close --tab 2..9"
 
     sealed class Parsed {
         object Ports : Parsed()
@@ -21,9 +21,10 @@ internal object CdpAdapter {
         data class Click(val selector: String, val slot: Int) : Parsed()
         data class Type(val selector: String, val text: String, val slot: Int) : Parsed()
         data class Shot(val slot: Int) : Parsed()
+        data class Close(val slot: Int) : Parsed()
     }
 
-    val VERBS = setOf("ports", "eval", "click", "type", "screenshot")
+    val VERBS = setOf("ports", "eval", "click", "type", "screenshot", "close")
 
     fun isDataPage(url: String?): Boolean = url != null && url.startsWith("data:text/html", ignoreCase = true)
 
@@ -45,6 +46,7 @@ internal object CdpAdapter {
         return when (verb) {
             "ports" -> Parsed.Ports.takeIf { rest.isEmpty() && slot == 1 }
             "screenshot" -> Parsed.Shot(slot).takeIf { rest.isEmpty() }
+            "close" -> Parsed.Close(slot).takeIf { rest.isEmpty() }
             "eval" -> rest.joinToString(" ").takeIf { it.isNotBlank() }?.let { Parsed.Eval(it, slot) }
             "click" -> rest.singleOrNull()?.takeIf { it.isNotBlank() }?.let { Parsed.Click(it, slot) }
             "type" -> if (rest.size >= 2 && rest[0].isNotBlank()) Parsed.Type(rest[0], rest.drop(1).joinToString(" "), slot) else null
@@ -70,6 +72,10 @@ internal object CdpAdapter {
             is Parsed.Eval -> JSONObject().put("ok", true).put("slot", p.slot).put("result", org.json.JSONTokener(BrowserController.eval(ctx, p.js, p.slot, true)).nextValue())
             is Parsed.Click -> JSONObject().put("ok", true).put("slot", p.slot).put("result", org.json.JSONTokener(BrowserController.click(ctx, p.selector, p.slot, true)).nextValue())
             is Parsed.Type -> JSONObject().put("ok", true).put("slot", p.slot).put("result", org.json.JSONTokener(BrowserController.type(ctx, p.selector, p.text, p.slot, true)).nextValue())
+            is Parsed.Close -> {
+                BrowserController.agentClose(p.slot)
+                JSONObject().put("ok", true).put("slot", p.slot).put("closed", true)
+            }
             is Parsed.Shot -> JSONObject().put("ok", true).put("slot", p.slot).put("pngBase64", BrowserController.screenshot(ctx, p.slot, true))
         }
     } catch (e: Exception) {
