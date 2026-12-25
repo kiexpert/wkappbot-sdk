@@ -1,0 +1,72 @@
+name: core-script-test-1223
+on:
+  push:
+    branches: ['claude/uninstall-diag-127-1223d']
+    paths: ['.github/workflows/core-script-test-1223.yml']
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: fetch, core package, pack
+        shell: bash
+        env:
+          TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          REF: 05ec3cd97f
+        run: |
+          set -eu
+          b64=$(printf 'x-access-token:%s' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+          git init -q src
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" main >/dev/null 2>&1
+          git -C src checkout -q "$REF"; echo "HEAD $(git -C src rev-parse --short HEAD)"
+          out="$RUNNER_TEMP/core-src"; mkdir -p "$out" "$RUNNER_TEMP/core"
+          (cd src/wkappbot-code && node scripts/make-core-pkgs.mjs "$out" --core-version 7.14.181 > "$RUNNER_TEMP/mk.log" 2>&1)
+          (cd "$out/wkappbot-core-linux-x64" && npm pack -s --pack-destination "$RUNNER_TEMP/core" >/dev/null 2>&1)
+          (cd src/wkappbot-code && npm pack --pack-destination "$RUNNER_TEMP" > "$RUNNER_TEMP/pack.log" 2>&1); ls "$RUNNER_TEMP"/*.tgz "$RUNNER_TEMP"/core/*.tgz | xargs -n1 basename
+      - name: install, eye tick, door, uninstall
+        shell: bash
+        run: |
+          set +e
+          export HOME="$RUNNER_TEMP/home"; export USERPROFILE="$HOME" XDG_CONFIG_HOME="$HOME/.config" npm_config_prefix="$RUNNER_TEMP/npmp"; mkdir -p "$HOME/.claude" "$XDG_CONFIG_HOME" "$npm_config_prefix"; export PATH="$npm_config_prefix/bin:$PATH"; cd "$HOME"
+          printf '%s\n' '{"permissions":{"allow":["Bash(ls)"]},"hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"/usr/local/bin/my-own-linter.sh"}]}]}}' > "$HOME/.claude/settings.json"
+          L="$RUNNER_TEMP/log"; mkdir -p "$L"
+          t() { sed "s#$HOME#~#g; s#$RUNNER_TEMP#TMP#g"; }
+          show() { for n in Agent Agent.cmd; do p="$HOME/.local/bin/$n"; if [ -e "$p" ] || [ -L "$p" ]; then echo "$1 $n: present symlink=$([ -L "$p" ] && echo yes || echo no) target=$(readlink "$p" | t) mtime=$(stat -c %Y "$p")"; else echo "$1 $n: absent"; fi; done; echo "$1 now=$(date +%s)"; }
+          npm i -g "$RUNNER_TEMP"/wkappbot-code-*.tgz "$RUNNER_TEMP"/core/*.tgz > "$L/n.log" 2>&1; echo "STEP npm rc=$?"
+          show after-npm
+          wkcode install > "$L/i.log" 2>&1; echo "STEP install rc=$? version=$(wkcode --version | tail -1 | tr -cd '0-9.')"
+          show after-install
+          wkappbot eye stop >/dev/null 2>&1; timeout 60 wkappbot eye tick > "$L/tick.log" 2>&1; echo "STEP eye tick rc=$?"
+          show after-eye-tick
+          G="$HOME/.wk-harness/tools/wkharness-lite.sh"
+          hook() { printf '%s' "$2" | bash "$G" "$1" >/dev/null 2>&1; echo $?; }
+          echo "STEP door refuse rc=$(hook pre '{"session_id":"door1","hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git commit --no-verify -m x"}}') prompt rc=$(hook prompt '{"session_id":"door1","hook_event_name":"UserPromptSubmit","prompt":"fix the harness lite file"}') edit rc=$(hook pre "{\"session_id\":\"door1\",\"hook_event_name\":\"PreToolUse\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$G\",\"old_string\":\"a\",\"new_string\":\"a\"}}")"
+          show before-uninstall
+          wkcode uninstall > "$L/u.log" 2>&1; rc=$?; end=$(date +%s); echo "STEP uninstall rc=$rc end=$end"
+          show after-uninstall
+          echo "PS naming .wk-harness at uninstall end:"; ps -eo pid=,ppid=,etimes=,args= | grep -E '(node|sh|bash)' | grep -F '.wk-harness' | grep -v grep | t | awk '{printf "  pid=%s ppid=%s age=%ss %s %s\n",$1,$2,$3,$4,$5}' | cut -c1-160
+          sleep 15; show after-15s
+          grep -a -E '^(\[wkappbot-code\] )?(shim|harness):' "$L/u.log" | t | sed 's/^/UN /' | cut -c1-220
+          echo "UN lines=$(grep -c . "$L/u.log")"
+          find "$HOME/.local/state" "$HOME/.config" "$HOME/.wkappbot-code" -name '*.json' 2>/dev/null | while read -r f; do grep -q '"shims"' "$f" && node -e '
+            const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const H=process.env.HOME;const s=JSON.stringify(o.shims??o.state?.shims??[]);
+            console.log("RECORD "+require("path").basename(process.argv[1])+" harness.mode="+(o.harness?.mode)+" prior.harnessDirExisted="+(o.prior?.harnessDirExisted)+" shims-has-Agent="+s.includes(H+"/.local/bin/Agent\"")+" shims-has-Agent.cmd="+s.includes("/.local/bin/Agent.cmd")+" shims-count="+(Array.isArray(o.shims)?o.shims.length:"n/a"))' "$f"; done
+          echo "RECORD files with shims after uninstall searched"
+          exit 0
+      - name: record as it was before uninstall (second pass)
+        shell: bash
+        run: |
+          set +e
+          export HOME="$RUNNER_TEMP/home2"; export USERPROFILE="$HOME" XDG_CONFIG_HOME="$HOME/.config" npm_config_prefix="$RUNNER_TEMP/npmp2"; mkdir -p "$HOME/.claude" "$XDG_CONFIG_HOME" "$npm_config_prefix"; export PATH="$npm_config_prefix/bin:$PATH"; cd "$HOME"
+          printf '{}\n' > "$HOME/.claude/settings.json"
+          npm i -g "$RUNNER_TEMP"/wkappbot-code-*.tgz "$RUNNER_TEMP"/core/*.tgz >/dev/null 2>&1; wkcode install >/dev/null 2>&1
+          n=0; for f in $(find "$HOME" -name '*.json' -size -200k 2>/dev/null); do grep -q '"harnessDirExisted"' "$f" || continue; n=$((n+1)); node -e '
+            const o=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const s=JSON.stringify(o);
+            console.log("RECORD "+process.argv[1].replace(process.env.HOME,"~")+" harness.mode="+(o.harness?.mode)+" prior.harnessDirExisted="+(o.prior?.harnessDirExisted)+" names-.local/bin/Agent="+s.includes("/.local/bin/Agent\"")+" names-Agent.cmd="+s.includes("/.local/bin/Agent.cmd"))' "$f"; done; echo "RECORD files=$n"
+          for x in Agent Agent.cmd; do p="$HOME/.local/bin/$x"; echo "second $x: $([ -L "$p" ] && echo "link -> $(readlink "$p" | sed "s#$HOME#~#")" || { [ -e "$p" ] && echo "file" || echo absent; })"; done
+          exit 0
