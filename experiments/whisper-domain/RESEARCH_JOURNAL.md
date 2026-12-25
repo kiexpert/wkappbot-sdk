@@ -58,6 +58,12 @@
 - 16회 실제 디코딩, 401 문자 기준 greedy 53 오류(13.22% CER), beam5 50(12.47%). 두 출력 5/8 불일치; 고정 검토 규칙 review 2/routine 후보 6, routine 후보에서 40/318 및 41/318 오류, 5/6 오류 포함. 같은 결과 10/38 오류 사례도 존재하고 greedy 평균 word score는 전부 .76 이상. 두 방식 합의/원시 점수로 자동 확정하지 않음. 일반 한국어만의 소규모 대조로 경쟁사 9배/속삭임 성능/실기 속도는 입증되지 않음.
 - [실험 코드와 결과](korean-ordinary-confidence/README.md), report SHA `717fd74433ce6aa2d3c905588d04c6c4b81ebc8742595ba21a08c8eaf3800c29`, 원본 로컬 커밋 `434b7c0e6905bdd5cdb7d430ac85dbb26970516c`; 호스트 median 0.829/1.030초(전화기 아님). 음원/정답/인식문은 저장소 미포함. 검토 전용, 제품·서명 APK·실기 변경 없음.
 
+## R6/R7 실제 배포 확인 — 2026-12-25 14:59 KST
+
+- #1254 main `e6c5fc0bc95ceaf9b197c7f8d02967d251c82c2b` run [51732474107](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51732474107), 마지막 MCP 에뮬레이터 159926439331 및 공개 배포 159934500969 성공. 공식 [r1427](https://github.com/kiexpert/wkappbot-sdk/releases/tag/android-appbot-r1427) 공개 API target SHA·run·서명 APK digest·버전 JSON 대조 완료: 7.14.384.1427, SHA-256 `03e958043c985ff234a6ba361ae99595feeaf0d01ded3345c2b90cd97da8cbfd`. 후보 평가 코드 포함 소스의 서명/실행/업그레이드 검증 및 공개 패키지 확인이지 전화기 설치나 실제 라이브 호출, 인식률 향상 검증은 아니다.
+- #1256 정확한 PR CI 통과 및 공식 병합 `cca06d88dd8aa875b390c42e70dff8199d0b5f79` 확인. 기존 확장 검토 화면에 원시 lexical 점수 분포·전체 decoder 입력 길이만 추가한 소스, Android main [51735903621](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51735903621) r1429 시작.
+- 15:15 KST 후속: #1261 정확한 head의 Security·Tempo·Pronunciation TTS CI 3종 성공, 공식 연구 소스 `d9e0be4b9badf199d41019b982c824baf4666274`에 병합됨. #1256 main r1429 서명 APK 제작 159936266931·동일 APK 검증 159939095293·업그레이드 159936266790 성공; MCP 159937803207 및 Compose 159937803174 진행 중, 공개 배포 미확인. 연구/배포 독립 검증 유지.
+
 ### 다음 순서 (동시에 진행)
 
 1. R2 독립 실제 한국어 속삭임 말뭉치 확보와 전사 정답 검수; R4 두 모델 합의의 과도한 검토 부담을 독립 출처 기반 평가로 낮추기.
