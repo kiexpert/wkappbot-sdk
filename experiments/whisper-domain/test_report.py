@@ -1,0 +1,49 @@
+"""Validate stored public experiment metrics, not a rerun of ASR."""
+import json
+from pathlib import Path
+root=Path(__file__).parent
+s=json.loads((root/'style-results.json').read_text())['metrics']
+assert s['rms_only']['0']['correct']==20
+assert s['spectral_periodicity_modulation']['0']['correct']==25
+assert s['rms_only']['0']['confusion']['nonspeech']['whisper']==6
+assert s['spectral_periodicity_modulation']['0']['confusion']['nonspeech']['whisper']==0
+r=json.loads((root/'asr-results.json').read_text())
+a=r['aggregates']['en-dictation-whisper']
+assert a['clips']==4 and a['words']==142 and a['raw']['word_edits']==77 and a['high_tilt3_rms_preserved']['word_edits']==79
+assert len(r['clips'])==12
+print('Public same-speaker English evidence summary checks PASS; no Korean accuracy claim')
+strong=json.loads((root/'stronger-results.json').read_text())['aggregates']
+w=strong['en-dictation-whisper'];n=strong['nonspeech']
+assert w['words']==142 and w['raw']['word_edits']==40 and w['bounded_level']['word_edits']==40 and w['tempo0.9_pitch_preserved']['word_edits']==51
+assert n['raw']['word_edits']==3 and n['tempo0.9_pitch_preserved']['word_edits']==193
+print('Second model comparison and nonspeech control summary PASS')
+b=json.loads((root/'base-bus-results.json').read_text())
+assert b['words']==142 and [b['aggregates'][k]['edits'] for k in ('clean','10','0')]==[29,34,60]
+k=json.loads((root/'korean-bus-results.json').read_text())
+assert (k['utterances'],k['reference_chars'],k['reference_words'])==(8,311,104)
+assert [k['aggregates'][z]['char_edits'] for z in ('clean','10','0')]==[91,90,166]
+assert all(k['aggregates'][z]['bus_target_absent_chars']==0 for z in ('10','0'))
+assert all(x['raw']['output_chars']==0 for x in k['nonspeech_controls'])
+print('English whisper and Korean normal bus metrics PASS; severe-noise negative retained')
+raw=json.loads((root/'korean-overlap-results.json').read_text())
+cal=json.loads((root/'korean-overlap-calibrated-results.json').read_text())
+res=json.loads((root/'korean-overlap-residual-results.json').read_text())
+signed=json.loads((root/'korean-overlap-signed-results.json').read_text())
+assert raw['chars']==cal['chars']==res['reference_chars']==signed['reference_chars']==314
+assert [raw['aggregates'][k]['char_edits'] for k in ('clean','mixed','separated')]==[93,281,314]
+assert cal['aggregates']['separated']['char_edits']==209
+assert sum(x['raw']['char_edits'] for x in cal['single_source_controls'])==35
+assert sum(x['best_source']['char_edits'] for x in cal['single_source_controls'])==42
+assert all(x['accepted'] and x['post_mismatch_relative']<0.018 and x['prior_mismatch_relative']>1 for x in signed['fit_diagnostics'])
+assert signed['metrics']['direct']['char_edits']==204 and signed['metrics']['residual']['char_edits']==207
+assert res['metrics']['residual']['char_edits']==217
+assert signed['metrics']['residual']['mean_si_sdr']>9 and res['metrics']['residual']['mean_si_sdr']<2.1
+print('Actual Korean overlap aggregate checks PASS; same holdout and single-source failure retained')
+freq=json.loads((root/'korean-overlap-frequency-ab.json').read_text())
+for snr,errors in [('10',(275,274,185)),('0',(288,288,294))]:
+ a=freq['aggregates'][snr]
+ assert a['chars']==314 and a['pairs']==4
+ assert tuple(a[k]['char_edits'] for k in ('raw','fft','temporal'))==errors
+ assert a['fit_improved']==4
+assert freq['source_pins']['dataset_sha256']==raw['dataset_sha256']
+print('FFT background versus learned temporal separator aggregate PASS; severe noise regression retained')

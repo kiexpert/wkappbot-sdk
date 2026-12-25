@@ -1,0 +1,211 @@
+{
+  "method": "Actual host v3 functions timed independently and actual Pipeline.process separately on same files; timing not additive. No new audio/speech generation. Existing synthetic fixtures and public clips, optional pinned ASR local CPU. Warm one ordinary/whisper each. 24 ordinary + 12 synthetic whisper + 2 licensed public clips. Half synthetic mixed with separately offset CC0 bus/fan at 0dB (existing audio edits). No speech acceptance. No mobile timing/generalization.",
+  "cold_setup_ms": {
+    "dependency_import_and_pin": 2673.902,
+    "asr_model_init": 6913.553,
+    "reference_banks_and_router_init": 37870.814
+  },
+  "dependency_pin_sha256": "257873d61c61b27fcd1eacc8eec447bf8511fad8c36ff22ea9a0bb4a9e97066b",
+  "db_sha256": "9ef19e441db46a47d4ba22c50dc1c9b774127db38aab10c468dfb606d20bd7d8",
+  "profile_sha256": "0925ac09e1b240dcd87ec54143e489e52e08342f6120465000e44933e5772f6e",
+  "whisper_profile_sha256": "a07d15f3701d4bfcefb0b12bd8aa50a60307092ec16e9a47bb02e8129bf5adff",
+  "first_per_mode_packet_ms": {
+    "ordinary": 251.257,
+    "whisper": 325.491
+  },
+  "fixture_count": 38,
+  "routes": [
+    {
+      "candidate": "REVIEW_ONLY",
+      "asr": "REVIEW_ONLY",
+      "count": 24
+    },
+    {
+      "candidate": "REVIEW_ONLY",
+      "asr": "EMPTY",
+      "count": 13
+    },
+    {
+      "candidate": "NOT_RUN",
+      "asr": "LANGUAGE_UNVERIFIED",
+      "count": 1
+    }
+  ],
+  "all_stages": {
+    "input_read": {
+      "n": 38,
+      "p50_ms": 0.286,
+      "p95_ms": 1.85,
+      "min_ms": 0.192,
+      "max_ms": 5.064
+    },
+    "raw_shorthand": {
+      "n": 38,
+      "p50_ms": 1.979,
+      "p95_ms": 9.003,
+      "min_ms": 0.692,
+      "max_ms": 143.824
+    },
+    "foreground_raw_ready": {
+      "n": 38,
+      "p50_ms": 2.593,
+      "p95_ms": 10.855,
+      "min_ms": 0.941,
+      "max_ms": 148.889
+    },
+    "feature": {
+      "n": 37,
+      "p50_ms": 9.513,
+      "p95_ms": 25.659,
+      "min_ms": 4.95,
+      "max_ms": 31.372
+    },
+    "compact_projection": {
+      "n": 37,
+      "p50_ms": 0.164,
+      "p95_ms": 1.468,
+      "min_ms": 0.12,
+      "max_ms": 4.429
+    },
+    "candidate_search_and_ranks": {
+      "n": 37,
+      "p50_ms": 1.024,
+      "p95_ms": 4.758,
+      "min_ms": 0.672,
+      "max_ms": 11.217
+    },
+    "asr_review": {
+      "n": 37,
+      "p50_ms": 60.795,
+      "p95_ms": 99.821,
+      "min_ms": 43.298,
+      "max_ms": 109.9
+    },
+    "actual_end_to_end": {
+      "n": 38,
+      "p50_ms": 70.273,
+      "p95_ms": 126.51,
+      "min_ms": 52.54,
+      "max_ms": 231.719
+    }
+  },
+  "by_mode": {
+    "ordinary": {
+      "input_read": {
+        "n": 25,
+        "p50_ms": 0.255,
+        "p95_ms": 1.697,
+        "min_ms": 0.192,
+        "max_ms": 2.137
+      },
+      "raw_shorthand": {
+        "n": 25,
+        "p50_ms": 2.142,
+        "p95_ms": 5.428,
+        "min_ms": 0.692,
+        "max_ms": 27.726
+      },
+      "foreground_raw_ready": {
+        "n": 25,
+        "p50_ms": 2.606,
+        "p95_ms": 7.287,
+        "min_ms": 0.941,
+        "max_ms": 27.958
+      },
+      "feature": {
+        "n": 25,
+        "p50_ms": 9.665,
+        "p95_ms": 23.931,
+        "min_ms": 4.95,
+        "max_ms": 26.04
+      },
+      "compact_projection": {
+        "n": 25,
+        "p50_ms": 0.147,
+        "p95_ms": 2.344,
+        "min_ms": 0.12,
+        "max_ms": 4.429
+      },
+      "candidate_search_and_ranks": {
+        "n": 25,
+        "p50_ms": 1.038,
+        "p95_ms": 5.69,
+        "min_ms": 0.672,
+        "max_ms": 11.217
+      },
+      "asr_review": {
+        "n": 25,
+        "p50_ms": 70.442,
+        "p95_ms": 100.419,
+        "min_ms": 44.847,
+        "max_ms": 109.9
+      },
+      "actual_end_to_end": {
+        "n": 25,
+        "p50_ms": 77.652,
+        "p95_ms": 138.508,
+        "min_ms": 52.54,
+        "max_ms": 231.719
+      }
+    },
+    "whisper": {
+      "input_read": {
+        "n": 13,
+        "p50_ms": 0.58,
+        "p95_ms": 2.951,
+        "min_ms": 0.228,
+        "max_ms": 5.064
+      },
+      "raw_shorthand": {
+        "n": 13,
+        "p50_ms": 1.663,
+        "p95_ms": 59.65,
+        "min_ms": 0.698,
+        "max_ms": 143.824
+      },
+      "foreground_raw_ready": {
+        "n": 13,
+        "p50_ms": 2.585,
+        "p95_ms": 62.144,
+        "min_ms": 0.968,
+        "max_ms": 148.889
+      },
+      "feature": {
+        "n": 12,
+        "p50_ms": 9.025,
+        "p95_ms": 22.475,
+        "min_ms": 6.112,
+        "max_ms": 31.372
+      },
+      "compact_projection": {
+        "n": 12,
+        "p50_ms": 0.281,
+        "p95_ms": 0.742,
+        "min_ms": 0.133,
+        "max_ms": 0.823
+      },
+      "candidate_search_and_ranks": {
+        "n": 12,
+        "p50_ms": 0.923,
+        "p95_ms": 2.543,
+        "min_ms": 0.696,
+        "max_ms": 3.351
+      },
+      "asr_review": {
+        "n": 12,
+        "p50_ms": 50.83,
+        "p95_ms": 62.497,
+        "min_ms": 43.298,
+        "max_ms": 66.74
+      },
+      "actual_end_to_end": {
+        "n": 13,
+        "p50_ms": 61.512,
+        "p95_ms": 87.958,
+        "min_ms": 52.69,
+        "max_ms": 89.792
+      }
+    }
+  },
+  "accepted": 0
+}

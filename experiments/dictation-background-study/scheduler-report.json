@@ -1,0 +1,14 @@
+{
+  "n": 100,
+  "capacity": 16,
+  "workers": 4,
+  "raw_at_arrival": 100,
+  "deferred_at_arrival": 84,
+  "review_only_completed": 100,
+  "failed_once_retried": 6,
+  "retry_count": 90,
+  "max_occupied": 16,
+  "simulated_makespan_ms": 2180,
+  "accepted": 0,
+  "evidence": "PURE_EVENT_SIMULATION_NOT_WALL_CLOCK"
+}
