@@ -47,10 +47,13 @@ The SDK launcher and core versions are unchanged (7.11.0-sdk); this entry covers
 
 ---
 
-## [7.14.173-sdk] - 2026-12-25
+## [7.14.174-sdk] - 2026-12-25
 
 ### Fixed
 
+- **A plain `a11y click` could press twice; now it presses once.** Without `--dbl` or `--right` it could also right-click.
+- **A click that may already have landed is not sent again.** The browser click stops and says to check the page, and it no longer clicks past a needed approval.
+- **`--repeat` acts only on dialogs that appear after the action**, each once, only to click or invoke, and never in the middle of a dialog that lacks the named element.
 - **Nothing runs with administrator rights unless `--sudo` asks for it**, and a command typed in an elevated console keeps that console's rights. A refusal that is already certain is said before the rights question.
 - **The administrator Eye shows a gold border.**
 - **`eye start` returns** once the Eye answers, also when its output is captured.
