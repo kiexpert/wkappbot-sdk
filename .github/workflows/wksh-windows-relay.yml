@@ -1,0 +1,185 @@
+name: wksh-windows-relay
+on:
+  push:
+    branches: ['claude/wksh-windows-1223d']
+    paths: ['.github/workflows/wksh-windows-relay.yml']
+permissions:
+  contents: read
+jobs:
+  suites:
+    name: ${{ matrix.ref.name }} ${{ matrix.group }}
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [ps1, direct]
+        ref:
+          - { name: branch, sha: ef0c4e30015c9d2873cc09ad4561124a54c450fe }
+          - { name: main, sha: 1ab5b313e137b2759ef36de76532dc1783526cbf }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+          CORE_REF: ${{ matrix.ref.sha }}
+        run: |
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+          git config --global core.eol lf
+          if bash .github/scripts/clone-core.sh > "$RUNNER_TEMP/clone.log" 2>&1; then grep '^core: ' "$RUNNER_TEMP/clone.log"
+          else echo "FAIL clone core"; exit 1; fi
+      - name: Suites
+        shell: bash
+        env:
+          GROUP: ${{ matrix.group }}
+          PYTHONUTF8: '1'
+        run: |
+          cat > "$RUNNER_TEMP/drive.py" <<'PY'
+          # The log is public: this prints suite names, counts, exit codes, failing row names and compiler error codes only.
+          import glob, json, os, re, shutil, subprocess, sys, time
+          temp = os.environ['RUNNER_TEMP']; core = os.path.abspath('core'); group = os.environ['GROUP']
+          logs = os.path.join(temp, 'log'); os.makedirs(logs, exist_ok=True)
+          git = os.path.join(os.environ['ProgramFiles'], 'Git'); bash = os.path.join(git, 'bin', 'bash.exe')
+          t = os.path.join(core, 'csharp', 'tests')
+          env = {k: v for k, v in os.environ.items() if not re.match(r'(?i)(WKAPPBOT_|WKSH_|GIT_)', k)}
+          failed = []
+
+          def fwd(p):  # C:\x -> /c/x
+              return '/' + p[0].lower() + p[2:].replace('\\', '/')
+
+          def clean(s):
+              s = re.sub(r'(?:[A-Za-z]:[\\/]|/(?:[a-z]/|home/|Users/|tmp/|var/|opt/|private/))[^ \'"]*', '<path>', s)
+              return re.sub(r'[^A-Za-z0-9 _=.:/,<>()+#\[\]!?&|;$@~*%^{}-]', '', s).strip()[:90]
+
+          def source(suite):
+              return open(suite, encoding='utf-8', errors='replace').read().split('\n')
+
+          def at(src, needle):
+              for i, l in enumerate(src, 1):
+                  if l == needle: return i
+              for i, l in enumerate(src, 1):
+                  if needle and needle in l: return i
+              return 0
+
+          # rows whose "name" is script text are given as a line number of the suite file
+          def names(kind, text, suite):
+              out = []; src = source(suite) if suite else []
+              for r in text.replace('\r', '').split('\n'):
+                  nested = ''
+                  if kind == 'aot':
+                      m = re.match(r'-- (\S+) : (FAIL .*)$', r)
+                      if m: nested, r = m[1] + ': ', m[2]
+                  if kind == 'files':
+                      m = re.match(r'-- (?:OUTSIDE FILE LOST )?(?:\(differs without tools too\) )?(".*") differs in ([a-z,]+)$', r)
+                      if m:
+                          try:
+                              c = json.loads(m[1]); n = at(src, c) or at(src, json.dumps(c)[1:-1]) or at(src, c.replace('\\', '\\\\'))
+                          except ValueError: n = 0
+                          out.append('case L%d differs in %s' % (n, m[2])); continue
+                  if not r.startswith('FAIL'): continue
+                  n = r[4:].strip()
+                  if kind == 'compat':
+                      m = re.match(r'(.*) :: bash/wksh rc=(\S+) ', n)
+                      if m: out.append('L%d rc=%s' % (at(src, m[1]), clean(m[2]))); continue
+                      m = re.match(r'(.*?) :: wksh \[', n)
+                      if m: out.append(clean(m[1])); continue
+                      m = re.match(r'samefile: (.*)', n)
+                      if m: out.append('samefile: ' + clean(m[1])); continue
+                      out.append(clean(re.split(r' rc=|:', n)[0])); continue
+                  if kind == 'pathconv':
+                      line = at(src, n); pos = ''
+                      if not line:
+                          m = re.search(r' _ (.*)$', n) or re.match(r"X='(.*?)' ", n)
+                          if m:
+                              for i, l in enumerate(src, 1):
+                                  words = l.split()
+                                  if m[1] in words: line, pos = i, ' word %d' % (words.index(m[1]) + 1); break
+                      out.append('row L%d%s' % (line, pos)); continue
+                  if n.startswith('stdin ') and kind == 'bytes':
+                      s = re.split(r' \(bash/wksh ', n[6:])[0]
+                      out.append('stdin row L%d' % at(src, s.split(' ')[0] if s else '')); continue
+                  n = re.split(r' {2,}| :: | -- | \(bash| \(wanted|: status | started | for "|: \d+/\d+| rc=| rc \d|: got|\trc', n)[0]
+                  if kind in ('bytes', 'compat') and n.startswith('called as'): n = n.split(':')[0]
+                  out.append(nested + clean(n))
+              return out
+
+          def run(name, argv, suite=None, kind=None, extra=None, limit=1500, cwd=None):
+              log = os.path.join(logs, name.replace('/', '_') + '.log'); start = time.time()
+              e = dict(env, **(extra or {}))
+              with open(log, 'wb') as f:
+                  p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT, env=e, cwd=cwd or core)
+                  try: rc = p.wait(limit)
+                  except subprocess.TimeoutExpired:
+                      subprocess.run(['taskkill', '/T', '/F', '/PID', str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); rc = 'timeout'
+              text = open(log, encoding='utf-8', errors='replace').read().replace('\r', '')
+              lines = text.split('\n')
+              res = [l for l in lines if l.startswith('RESULT')]
+              last = re.sub(r'[^A-Za-z0-9 /-]', '', res[-1]) if res else 'no RESULT line'
+              count = lambda w: sum(1 for l in lines if l.startswith(w))
+              print('== suite %s rc=%s | %s | ok=%d fail=%d loud=%d known=%d warn=%d notrun=%d | %ds' % (name, rc, last, count('ok'), count('FAIL'), count('LOUD'),
+                    count('KNOWN LIMIT'), count('WARN'), count('NOTRUN'), time.time() - start))
+              got = names(kind or name, text, suite)
+              for n in got[:60]: print('-- %s FAIL %s' % (name, n))
+              if len(got) > 60: print('-- %s and %d more' % (name, len(got) - 60))
+              if rc != 0:
+                  for c in sorted(set(re.findall(r'\berror ((?:CS|MSB|NETSDK|IL|LNK|NU)\d+)', text)))[:6]: print('-- %s compiler %s' % (name, c))
+                  for hint in ('no Git Bash', 'an Eye is already', 'build failed', 'core build failed', 'wksh publish failed', 'no Eye pipe', 'does not run as wksh',
+                               'the time limit does not work', 'od does not work', 'a shell the rows compare does not run', 'no desktop', 'SyntaxError', 'EPERM', 'ENOENT'):
+                      if hint in text: print('-- %s hint: %s' % (name, hint))
+                  failed.append(name)
+              sys.stdout.flush()
+              return rc
+
+          def pwsh(name, *args, **kw):
+              script = os.path.join(t, 'wksh-' + name, 'run.ps1')
+              if not os.path.exists(script): print('== suite %s absent on this ref' % name); return
+              run(name, ['pwsh', '-NoProfile', '-File', script, *args], **kw)
+
+          def have(rel):
+              p = os.path.join(t, *rel.split('/'))
+              if os.path.exists(p): return p
+              print('== suite %s absent on this ref' % rel)
+
+          if group == 'ps1':
+              stage = os.path.join(temp, 'stage')
+              pwsh('win', '-Stage', stage, limit=2400)
+              pwsh('warm', limit=2400)
+              for n in ('files', 'git', 'kill', 'stdin', 'tools'):
+                  pwsh(n, suite=os.path.join(t, 'wksh-files', 'run.mjs') if n == 'files' else None)
+              pwsh('aot', limit=3600)
+              if os.path.exists(os.path.join(stage, 'wksh.exe')): pwsh('no-window', '-Stage', stage, '-CoreStage', stage, limit=900)
+              else: print('== suite no-window not run: the win suite left no stage')
+          else:
+              pub = os.path.join(temp, 'wksh')
+              log = os.path.join(logs, 'publish.log')
+              with open(log, 'wb') as f:
+                  rc = subprocess.call(['dotnet', 'publish', os.path.join(core, 'csharp/src/WKAppBot.CLI.Linux/WKAppBot.CLI.Linux.csproj'), '-c', 'Release', '-r', 'win-x64',
+                      '--self-contained', 'true', '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true', '-p:PublishReadyToRun=true', '-o', pub, '-v', 'q', '-nologo'],
+                      stdout=f, stderr=subprocess.STDOUT, env=env, cwd=core)
+              print('-- publish wksh rc=%d' % rc)
+              if rc:
+                  for c in sorted(set(re.findall(r'\berror ((?:CS|MSB|NETSDK|IL|LNK|NU)\d+)', open(log, errors='replace').read())))[:6]: print('-- publish compiler %s' % c)
+                  sys.exit(1)
+              wksh = os.path.join(pub, 'wksh.exe'); shutil.copyfile(os.path.join(pub, 'wkappbot.exe'), wksh)
+              hq = {'WKAPPBOT_HQ_DIR': os.path.join(temp, 'hq')}
+              v = subprocess.run([bash, '-c', 'echo $BASH_VERSION; uname -o'], capture_output=True, text=True, env=env).stdout.split()
+              print('-- reference bash ' + clean(' '.join(v)))
+              for n in ('skill', 'macforms'):
+                  p = have('wksh-%s/run.mjs' % n)
+                  if p: run(n, ['node', p, os.path.join(pub, 'wkappbot.exe') if n == 'skill' else wksh] + ([] if n == 'skill' else [bash]), extra=hq)
+              for rel in ('limit/run', 'limit/guard', 'compat/run', 'bytes/run', 'system/run', 'pathconv/run', 'start/gate', 'start/run', 'start/spin', 'start/finalize', 'launch/abi'):
+                  p = have('wksh-%s.sh' % rel)
+                  if not p: continue
+                  name = rel.split('/')[0] if rel.endswith('/run') else rel
+                  args = [fwd(wksh)] if rel in ('start/run', 'start/spin') else []
+                  run(name, [bash, fwd(p), *args], suite=p, extra=dict(hq, WKSH=fwd(wksh)), limit=1800)
+          print('-- suites not rc 0: %d %s' % (len(failed), ' '.join(failed)))
+          sys.exit(1 if failed else 0)
+          PY
+          python "$RUNNER_TEMP/drive.py"
