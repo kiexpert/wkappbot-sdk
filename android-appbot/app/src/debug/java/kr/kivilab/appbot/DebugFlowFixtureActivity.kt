@@ -40,6 +40,8 @@ class DebugFlowFixtureActivity : Activity() {
                 intent.getIntExtra("delay", 0).toLong())
         }
         add(button("삭제") { status.text = "deleted" })
+        add(button("→") { status.text = "arrowed" }.apply { id = R.id.btn_send })
+        add(button("확인") { status.text = "confirmed" })
         add(button("다음") {
             page.removeAllViews()
             add(status)

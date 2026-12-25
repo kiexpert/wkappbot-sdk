@@ -76,6 +76,44 @@ adb shell input keyevent 224
 adb shell locksettings clear --old 1234 >/dev/null
 adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 
+# -- what must never reach a file or a transcript: a web password, a one-time code, a card number
+absent() { silent "$1 is in no flow and no transcript" "$(adb shell "run-as $PKG grep -rlF '$2' files/flows files/sessions" 2>/dev/null || true)" 'files'; }
+web() { mcp_tool "$1" "$(python3 -c 'import json,sys; print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2]))))' "${@:2}")"; }
+web browser_open url 'data:text/html,%3Cinput%20id=pw%20type=password%3E%3Cinput%20id=otp%20autocomplete=one-time-code%3E%3Cinput%20id=q%3E' >/dev/null
+web browser_type selector '#pw' text 'wk-web-secret-7731' >/dev/null
+web browser_type selector '#otp' text 'otp-K7Q9' >/dev/null
+web browser_type selector '#q' text 'plain words' >/dev/null
+says "web typing is saved" "$(flow save web --last 3 || true)" '"ok":true'
+SHOWN="$(flow show web || true)"
+says "an ordinary web field keeps its words" "$SHOWN" 'plain words'
+says "a web password and a one-time code are two blanks" "$SHOWN" '@blank password2 secret'
+absent "the web password" wk-web-secret-7731
+absent "the one-time code" otp-K7Q9
+screen
+tool a11y_type '{"target":"flow name","text":"4111 1111 1111 1111"}' >/dev/null
+tool a11y_type '{"target":"flow name","text":"482913"}' >/dev/null
+says "key-like text is saved as blanks" "$(flow save card --last 2 || true)" '"ok":true'
+says "the card number and the code are secret blanks" "$(flow show card || true)" '@blank password2 secret'
+absent "the card number" '4111 1111 1111 1111'
+absent "the six-digit code" 482913
+
+# -- a step that sends must ask, however the button is named
+screen
+tool a11y_click '{"query":"→","exact":true}' >/dev/null
+says "a send button named only by its id is saved by that id" "$(flow save arrow --last 1 >/dev/null; flow show arrow || true)" '#btn_send'
+says "and asks for a yes" "$(flow show arrow || true)" '@confirm'
+screen
+tool a11y_type '{"target":"flow name","text":"hello"}' >/dev/null
+tool a11y_click '{"query":"확인","exact":true}' >/dev/null
+says "an OK right after typing asks too" "$(flow save okay --last 2 >/dev/null; flow show okay || true)" '@confirm'
+
+# -- the owner takes the phone while a run waits
+screen --ei delay 8000
+( sleep 3; adb shell am start -a android.settings.SETTINGS >/dev/null 2>&1 ) &
+says "a run stops when another app comes to the front" "$(flow run login password=x || true)" '"ok":false,.*came to the front'
+wait
+adb shell am force-stop com.android.settings >/dev/null 2>&1 || true
+
 says "the flows are listed" "$(flow list || true)" 'login'
 says "a flow can be removed" "$(flow rm pick || true)" '"ok":true'
 silent "a removed flow is still listed" "$(flow list || true)" 'pick'
