@@ -1,0 +1,33 @@
+name: core-script-test-1223
+on:
+  push:
+    branches: ['claude/first-line-d-1223d']
+    paths: ['.github/workflows/core-script-test-1223.yml']
+permissions:
+  contents: read
+jobs:
+  first:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ver: ['7.14.172', '7.14.174']
+    steps:
+      - name: first bytes of an exec output
+        shell: pwsh
+        env:
+          VER: ${{ matrix.ver }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; New-Item -ItemType Directory -Force $dir | Out-Null; $exe = "$dir\wkappbot.exe"
+          $base = "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:VER)-sdk"
+          Invoke-WebRequest "$base/wkappbot.exe" -OutFile $exe; Invoke-WebRequest "$base/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+          $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+          & $exe eye tick *> tick.log; Start-Sleep 30
+          foreach ($i in 1..3) {
+            $p = Start-Process $exe -ArgumentList '--only-eye exec cmd /c "(for /L %i in (1,1,3) do @(echo line-%i & ping -n 2 127.0.0.1 >nul)) & echo long-done"' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\o$i" -RedirectStandardError "$PWD\e$i"; $null = $p.Handle; $null = $p.WaitForExit(90000)
+            $s = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes("$PWD\o$i")); $b = [Text.Encoding]::ASCII.GetBytes($s)
+            foreach ($m in [regex]::Matches($s, 'line-\d')) { $at = $m.Index; Write-Host "run $i $($m.Value) at=$at line-start=$($at -eq 0 -or $s[$at-1] -eq [char]10) before=$([BitConverter]::ToString($b, [Math]::Max(0,$at-4), [Math]::Min(4,$at)))" }
+          }
+          exit 0
