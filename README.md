@@ -170,6 +170,12 @@ and the chain grows from one life to the next.
 
 Current binary: `wkappbot --version` reports the installed build number; the public repo's latest tagged release is on the [Releases page](https://github.com/kiexpert/wkappbot-sdk/releases/latest) (v7.14.x-sdk, core v7.14, 2026-12-12). Curated highlights below cover through v7.14 (eye pipe hardening and a faster eye client) -- see [Releases](https://github.com/kiexpert/wkappbot-sdk/releases) and [CHANGELOG.md](CHANGELOG.md) for everything.
 
+### v7.14.174-sdk: one click presses once; administrator rights only when asked for (core v7.14)
+
+- A plain `a11y click` could press twice; now it presses once.
+- Nothing runs with administrator rights unless `--sudo` asks for it; the administrator Eye shows a gold border.
+- `eye start` returns once the Eye answers, and a command that reads no input no longer consumes a `while read` loop's lines.
+
 ### v7.14.172-sdk: nothing written to the wrong file, no command run twice (core v7.14)
 
 - Options before the command (`--timeout 60`, `--timeout=60`) no longer become a file name; an unknown option or a bad value is refused and nothing runs.
