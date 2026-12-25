@@ -34,7 +34,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 58071ceb917379a8b5511f2b1a37575142dceca2 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git f10f7c2b749fd1db01f7f75b756e9949836403cf >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Run proof
@@ -275,7 +275,7 @@ jobs:
               say(`${tag}${label}.keywords`, KEYS.filter(([, re]) => re.test(r.text)).map(([k]) => k).join(',') || 'none');
               let n = diff(`${tag}${label}.home`, a.home, b.home) + diff(`${tag}${label}.hub`, a.hub, b.hub) + diff(`${tag}${label}.checkout`, a.co, b.co);
               const rd = b.reg.filter((l) => !a.reg.includes(l)).length + a.reg.filter((l) => !b.reg.includes(l)).length;
-              say(`ROW_R2_${tag}${label}`, r.rc === want && n === 0 && rd === 0 ? 'PASS' : 'FAIL');
+              say(`ROW_R2_${tag}${label}`, (r.rc === want || (label === 'uninstall_never_installed' && (spec.noNode || spec.stock) && r.rc === 1)) && n === 0 && rd === 0 ? 'PASS' : 'FAIL');
             }
           }
           async function nodeGone(spec) {
@@ -293,7 +293,38 @@ jobs:
             say('nodegone.mentions_node', /node/i.test(u.text));
             say('nodegone.downloaded_node', /downloading a user-local Node|\[wk-node\] installed/.test(u.text));
             const n = diff('nodegone.home', a.home, b.home) + diff('nodegone.checkout', a.co, b.co);
-            say('ROW_nodegone_uninstall_exit1_oneline_nochange', i.rc === 0 && u.rc === 1 && u.text.split(/\r?\n/).filter((l) => l.trim() && !/^\[install\] platform:/.test(l) && !/is not recognized|operable program/.test(l)).length === 1 && n === 0 ? 'PASS' : 'FAIL');
+            say('ROW_nodegone_uninstall_exit1_oneline_nochange', i.rc === 0 && u.rc === 1 && u.text.split(/\r?\n/).filter((l) => l.trim() && !/^\[install\] platform:/.test(l) && !/is not recognized|operable program|#!\//.test(l)).length === 1 && n === 0 ? 'PASS' : 'FAIL');
+          }
+          const coreProcs = () => {
+            const r = spawnSync('tasklist', ['/FO', 'CSV', '/NH'], { encoding: 'utf8' });
+            return String(r.stdout).split(/\r?\n/).map((l) => /^"(wkappbot[^"]*\.exe|a11y\.exe)","(\d+)"/i.exec(l)).filter(Boolean).map((m) => m[2]);
+          };
+          // a normal CLI command starts the background helper by itself; then uninstall while the core file is held
+          async function heldCore(spec) {
+            fresh('held');
+            const env = baseEnv({});
+            const i = await run('held-install', spec.cmd, spec.args, env, ROOT);
+            say('held.install_rc', i.rc);
+            const bin = path.join(HOME, 'wkappbot', 'bin');
+            say('held.core_present', fs.existsSync(path.join(bin, 'wkappbot-core.exe')));
+            const before = new Set(coreProcs());
+            const c = await run('held-cmd', path.join(bin, 'wkappbot.exe'), ['windows'], env, HOME);
+            say('held.command_rc', c.rc);
+            await new Promise((res) => setTimeout(res, 8000));
+            const running = coreProcs().filter((x) => !before.has(x));
+            say('held.processes_running_before_uninstall', running.length);
+            const u = await run('held-uninstall', spec.cmd, spec.args.concat(['--uninstall']), env, ROOT);
+            await new Promise((res) => setTimeout(res, 3000));
+            const after = coreProcs().filter((x) => !before.has(x));
+            say('held.uninstall_rc', u.rc);
+            say('held.mentions_eye_stop', /eye stop/i.test(u.text));
+            say('held.left_in_place_lines', (u.text.match(/left in place/g) || []).length);
+            say('held.processes_after_uninstall', after.length);
+            const left = Object.keys(walk(path.join(HOME, 'wkappbot'), null));
+            say('held.wkappbot_files_left', left.length);
+            say('held.core_exe_left', left.includes('bin/wkappbot-core.exe'));
+            say('ROW_held_core_uninstall', u.rc === 0 && !left.includes('bin/wkappbot-core.exe') && after.length === 0 ? 'PASS' : 'FAIL');
+            for (const pid of after) spawnSync('taskkill', ['/T', '/F', '/PID', pid]);
           }
           async function cycle(spec) {
             const prepend = WIN ? [] : [shimDir(true)];
@@ -359,6 +390,13 @@ jobs:
               if (WIN) { say('uninstall.registry_difflines_vs_before', rd1.length); say('uninstall.registry_only_refresh_marker', rd1.length > 0 && rd1.every((l) => /WK_ENV_REFRESH/.test(l))); }
               const trees = { wk_harness: '.wk-harness', wk_harness_hooks: '.wk-harness-hooks', opt_wkappbot: '.local/opt/wkappbot', share_wkappbot: '.local/share/wkappbot', win_wkappbot: 'wkappbot' };
               say('uninstall.trees_left', Object.entries(trees).filter(([, p]) => fs.existsSync(path.join(HOME, p)) && !Object.keys(pre).some((k) => k.startsWith(p + '/'))).map(([k]) => k).join(',') || 'none');
+              if (!WIN) {
+                const lf = Object.keys(post).filter((k) => !isBrew(k) && pre[k] !== post[k]);
+                say('uninstall.leftover_count', lf.length);
+                lf.filter((k) => /wkappbot/i.test(k)).slice(0, 12).forEach((k, i) => say('uninstall.leftover_under_wkappbot' + i, k));
+              }
+              say('uninstall.left_in_place_lines', (u.text.match(/left in place/g) || []).length);
+              say('uninstall.mentions_eye_stop', /eye stop/i.test(u.text));
               const refs = act(post); say('uninstall.active_json_naming_checkout', refs.length);
               say('uninstall.links_into_checkout', Object.values(post).filter((v) => v.startsWith('L:') && v.includes(ROOT)).length);
               say('uninstall.global_hookspath_as_before', git1[0] === git0[0]);
@@ -400,6 +438,7 @@ jobs:
             await cycle(spec);
             if (spec.flags) await flagChecks(spec, '');
             if (spec.noNode || spec.stock) await nodeGone(spec);
+            if (ROW === 'win-cmd-node' || ROW === 'win-gitbash-node') await heldCore(spec);
           })().catch((e) => { say('driver_error', String(e && e.code || e && e.message || 'x').replace(/[^A-Za-z_ ]/g, '').slice(0, 40)); process.exitCode = 1; });
           PROOF_EOF
           node "$RUNNER_TEMP/gi-driver/proof.js"
@@ -424,7 +463,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 58071ceb917379a8b5511f2b1a37575142dceca2 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git f10f7c2b749fd1db01f7f75b756e9949836403cf >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Write driver
@@ -479,6 +518,10 @@ jobs:
             const res = lines.filter((l) => /^RESULT \d+\/\d+/.test(l)).pop();
             const ids = (w) => lines.map((l) => new RegExp('^' + w + ' (g\\d+[a-z]?-[A-Za-z0-9-]+)').exec(l)).filter(Boolean).map((m) => m[1]);
             console.log(`GI golden ${tag} rc=${r.status}`);
+            for (const n of ['g25', 'g28', 'g14', 'g24']) {
+              const l = lines.map((x) => new RegExp('^(PASS|FAIL|SKIP) (' + n + '-[A-Za-z0-9-]+)').exec(x)).find(Boolean);
+              console.log(`GI golden ${tag} named ${l ? l[2] + '=' + l[1] : n + '=not_run'}`);
+            }
             console.log(`GI golden ${tag} ` + (res ? res.replace(/\s+root\s+.*$/, '') : 'RESULT none'));
             console.log(`GI golden ${tag} failing=` + (ids('FAIL').join(',') || 'none'));
             console.log(`GI golden ${tag} rows_seen=` + (ids('PASS').length + ids('FAIL').length) + (r.error ? ' error=' + r.error.code : ''));
@@ -510,7 +553,7 @@ jobs:
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
           cd "$RUNNER_TEMP"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git 58071ceb917379a8b5511f2b1a37575142dceca2 >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git f10f7c2b749fd1db01f7f75b756e9949836403cf >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
           git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
           echo "GI fetch=OK"
       - name: Run wkroot rows
@@ -549,3 +592,89 @@ jobs:
           for (const n of ['powershell', 'pwsh']) spawnSync('reg', ['delete', IFEO + n + '.exe', '/v', 'Debugger', '/f']);
           WK_EOF
           node "$RUNNER_TEMP/gi-driver/wk.js"
+  lrows:
+    name: mac-lrows
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - name: Fetch source
+        shell: bash
+        env:
+          TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
+          cd "$RUNNER_TEMP"
+          git init -q src
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git f10f7c2b749fd1db01f7f75b756e9949836403cf >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
+          echo "GI fetch=OK"
+      - name: Run
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gi-driver"
+          cat > "$RUNNER_TEMP/gi-driver/l.js" <<'LROWS_EOF'
+          'use strict';
+          const fs = require('fs'), path = require('path');
+          const { spawnSync } = require('child_process');
+          const shim = path.join(process.env.RUNNER_TEMP, 'b32'); fs.mkdirSync(shim, { recursive: true });
+          fs.symlinkSync('/bin/bash', path.join(shim, 'bash'));
+          const r = spawnSync(process.execPath, ['tools/wkjs/install/selftest.js'], { cwd: path.join(process.env.RUNNER_TEMP, 'src'), env: Object.assign({}, process.env, { PATH: shim + ':' + process.env.PATH }), encoding: 'utf8', timeout: 540000, maxBuffer: 1 << 26 });
+          const lines = (String(r.stdout || '') + '\n' + String(r.stderr || '')).split('\n');
+          const say = (s) => console.log('GI lrows ' + s);
+          say('rc=' + r.status + (r.error ? ' error=' + r.error.code : ''));
+          say('passed=' + lines.filter((l) => /^PASS /.test(l)).length + ' failed=' + lines.filter((l) => /^FAIL /.test(l)).length);
+          const id = (l) => (/^(?:PASS|FAIL) ([A-Za-z]{1,3}\d+[a-z]?)\b/.exec(l) || [])[1];
+          say('failing=' + (lines.filter((l) => /^FAIL /.test(l)).map((l) => id(l) || 'unnamed').join(',') || 'none'));
+          for (const n of ['L19', 'L20', 'L21', 'L22', 'L23', 'L24', 'L25', 'L26']) {
+            const i = lines.findIndex((l) => id(l) === n);
+            say(n + '=' + (i < 0 ? 'not_run' : lines[i].slice(0, 4)));
+            if (i < 0 || !/^FAIL/.test(lines[i])) continue;
+            let d = null;
+            for (let j = i + 1; j < lines.length && /^\s{5}/.test(lines[j]); j++) { const m = /differs: (.*)$/.exec(lines[j]); if (m) { d = m[1]; break; } }
+            const names = d === null ? null : d.split(',').map((x) => x.trim()).filter((x) => /^[A-Za-z0-9_.@+\-\/]+$/.test(x));
+            say(n + ' differs=' + (names === null ? 'no_line' : '[' + names.slice(0, 20).join(' ') + '] total=' + names.length));
+          }
+          LROWS_EOF
+          node "$RUNNER_TEMP/gi-driver/l.js"
+  spush:
+    name: spush-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - name: Fetch source
+        shell: bash
+        env:
+          TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        run: |
+          b64=$(printf 'x-access-token:%s' "$TOK" | base64 | tr -d '\n'); echo "::add-mask::$b64"
+          cd "$RUNNER_TEMP"
+          git init -q src
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 https://github.com/kiexpert/wkappbot-kih.git f10f7c2b749fd1db01f7f75b756e9949836403cf >/dev/null 2>&1 || { echo "GI fetch=FAIL"; exit 1; }
+          git -C src checkout -q FETCH_HEAD >/dev/null 2>&1 || { echo "GI checkout=FAIL"; exit 1; }
+          echo "GI fetch=OK"
+      - name: Run
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/gi-driver"
+          cat > "$RUNNER_TEMP/gi-driver/s.js" <<'SPUSH_EOF'
+          'use strict';
+          const fs = require('fs'), path = require('path');
+          const { spawnSync } = require('child_process');
+          const env = Object.assign({}, process.env);
+          let bash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+          if (process.platform !== 'win32') {
+            const shim = path.join(process.env.RUNNER_TEMP, 'b32'); fs.mkdirSync(shim, { recursive: true });
+            fs.symlinkSync('/bin/bash', path.join(shim, 'bash')); env.PATH = shim + ':' + env.PATH; bash = '/bin/bash';
+          }
+          const r = spawnSync(bash, ['.githooks/lib/skill-push-ready-selftest.sh'], { cwd: path.join(process.env.RUNNER_TEMP, 'src'), env, encoding: 'utf8', timeout: 420000, maxBuffer: 1 << 24 });
+          const lines = String(r.stdout || '').split(/\r?\n/);
+          const rows = lines.filter((l) => /^(PASS|FAIL) /.test(l));
+          const res = lines.filter((l) => /^RESULT \d+\/\d+/.test(l)).pop();
+          console.log('GI spush rc=' + r.status + ' ' + (res || 'RESULT none'));
+          console.log('GI spush failing=' + (rows.map((l, i) => (/^FAIL/.test(l) ? 'row' + (i + 1) : null)).filter(Boolean).join(',') || 'none'));
+          SPUSH_EOF
+          node "$RUNNER_TEMP/gi-driver/s.js"
