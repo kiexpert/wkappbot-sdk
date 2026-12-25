@@ -108,7 +108,25 @@ jobs:
           print("lines=%d %s"%(len(L),' ; '.join("%dx %s"%(v,k) for k,v in c.most_common(6))))
           PY
           }
+          pool() { "$q/wkappbot" eye status 2>/dev/null | grep -o -E 'parked=[0-9]+/[0-9]+' | head -1; }
+          for i in $(seq 1 60); do p=$(pool); v=${p#parked=}; [ -n "$v" ] && [ "${v%/*}" = "${v#*/}" ] && break; sleep 0.5; done; echo "PARKPOOL before timing: $p"
           sleep 1; t0=$(taken); WKSH_PARK_LOG="$L/timed.log" bash -c 'true'; export WKSH_PARK_LOG="$L/timed.log"; echo "MEDIAN parked $(med "$q/wksh" -c true)"; unset WKSH_PARK_LOG; echo "PARKTIMED taken-before=$t0 taken-after=$(taken) of 11 calls; log $(why "$L/timed.log")"
+          t1=$(taken); : > "$L/sp.log"; echo "PARKSPACED $(WKSH_PARK_LOG="$L/sp.log" python3 - "$q/wksh" "$q/wkappbot" <<'PY'
+          import subprocess,sys,time,re,statistics as s
+          w,k=sys.argv[1:3]; x=[];y=[]
+          def full():
+              for i in range(40):
+                  o=subprocess.run([k,'eye','status'],capture_output=True,text=True,errors='replace').stdout
+                  m=re.search(r'parked=(\d+)/(\d+)',o)
+                  if m and m[1]==m[2]: return
+                  time.sleep(0.25)
+          def one(a):
+              t=time.perf_counter(); subprocess.run(a,stdin=subprocess.DEVNULL); return (time.perf_counter()-t)*1000
+          for i in range(10):
+              full(); x.append(one([w,'-c','true'])); y.append(one(['/bin/bash','-c','true']))
+          print("wksh median=%.2f min=%.2f max=%.2f bash median=%.2f ms"%(s.median(x),min(x),max(x),s.median(y)))
+          PY
+          ) taken-before=$t1 taken-after=$(taken) of 10 calls; log $(why "$L/sp.log")"
           bash $t/wksh-start/run.sh "$q/wksh" "$q/wkappbot" > "$L/s2.log" 2>&1; echo "wksh-start rc=$?"; clean "$L/s2.log"
           totals parked
           "$q/wkappbot" eye status 2>/dev/null | grep -o -E 'taken=[0-9]+' | head -1
