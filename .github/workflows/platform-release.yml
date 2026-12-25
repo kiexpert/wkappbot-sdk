@@ -110,7 +110,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: v${{ steps.p.outputs.version }}-sdk
         run: |
-          if bash .github/scripts/release-upload.sh --complete "$TAG" wkappbot.exe wkappbot-core.exe wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64; then
+          if bash .github/scripts/release-upload.sh --complete "$TAG" wkappbot.exe wkappbot-core.exe wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot-linux-arm64 wksh-linux-x64 wksh-linux-arm64 wksh-osx-arm64 wksh-osx-x64; then
             echo "complete=true" >> "$GITHUB_OUTPUT"
             echo "::notice::$TAG already holds its files: nothing is built (run the workflow by hand to build it again)"
           fi
@@ -128,6 +128,7 @@ jobs:
       matrix:
         include:
           - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
           - { rid: osx-arm64, os: macos-latest }
           - { rid: osx-x64,   os: macos-latest }
     steps:
@@ -150,6 +151,17 @@ jobs:
             -p:WKAppBotPatch=${{ needs.resolve.outputs.patch }} -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o "publish/${{ matrix.rid }}"
           mkdir -p "$GITHUB_WORKSPACE/out"
           cp "publish/${{ matrix.rid }}/wkappbot" "$GITHUB_WORKSPACE/out/wkappbot-${{ matrix.rid }}"
+          ls -la "$GITHUB_WORKSPACE/out"
+      - name: Publish wksh-${{ matrix.rid }} (native AOT, a regular file; a failed AOT build fails the job)
+        working-directory: core/csharp/src/WKAppBot.CLI.Linux
+        run: |
+          set -eu
+          rm -rf bin obj
+          dotnet publish WKAppBot.CLI.Linux.csproj -c Release -r ${{ matrix.rid }} --self-contained true \
+            -p:WKAppBotPatch=${{ needs.resolve.outputs.patch }} -p:WkshAot=true -p:EnableSourceControlManagerQueries=false -o "wksh-publish"
+          # an AOT publish holds no managed assembly: anything else is a fallback and fails
+          [ -x wksh-publish/wkappbot ] && [ ! -e wksh-publish/wkappbot.dll ] && [ ! -e wksh-publish/System.Private.CoreLib.dll ] || { echo "::error::wksh-${{ matrix.rid }} is not a native AOT build"; exit 1; }
+          cp wksh-publish/wkappbot "$GITHUB_WORKSPACE/out/wksh-${{ matrix.rid }}"
           ls -la "$GITHUB_WORKSPACE/out"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         with:
@@ -254,6 +266,48 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  wksh-qa:
+    name: wksh QA ${{ matrix.rid }} (start time, own command, compat, bytes)
+    needs: [resolve, build-portable]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
+          - { rid: osx-arm64, os: macos-latest }
+          - { rid: osx-x64,   os: macos-latest }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4
+        with:
+          name: bin-${{ matrix.rid }}
+          path: dist
+      - name: Clone core (tests only)
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REF: ${{ needs.resolve.outputs.sha }}
+          CORE_CLONE: tree
+        run: bash .github/scripts/clone-core.sh
+      - name: Start time against bash, one own command with the Eye running
+        run: |
+          mkdir -p "$RUNNER_TEMP/q" && cp "dist/wkappbot-${{ matrix.rid }}" "$RUNNER_TEMP/q/wkappbot" && cp "dist/wksh-${{ matrix.rid }}" "$RUNNER_TEMP/q/wksh" && chmod +x "$RUNNER_TEMP/q/"*
+          PATH="$RUNNER_TEMP/q:$PATH" bash .github/scripts/wksh-aot-qa.sh "$RUNNER_TEMP/q/wksh" "$RUNNER_TEMP/q/wkappbot"
+      - name: wksh-compat and wksh-bytes
+        if: always()
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install coreutils gnu-sed bash >/dev/null 2>&1; export PATH="$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin:$(brew --prefix)/bin:$PATH"; fi
+          set +e; bad=0
+          for s in wksh-compat wksh-bytes; do
+            WKSH="$RUNNER_TEMP/q/wksh" timeout 900 bash core/csharp/tests/$s/run.sh > "$RUNNER_TEMP/$s.log" 2>&1; rc=$?
+            [ $rc = 0 ] || bad=1
+            echo "SUITE $s rc=$rc fail-rows=$(grep -c '^FAIL' "$RUNNER_TEMP/$s.log")"
+          done
+          exit $bad
+
   build-wasm:
     name: build + smoke browser-wasm (advisory)
     needs: resolve
@@ -311,6 +365,7 @@ jobs:
       matrix:
         include:
           - { rid: linux-x64, os: ubuntu-latest }
+          - { rid: linux-arm64, os: ubuntu-24.04-arm }
           - { rid: osx-arm64, os: macos-latest }
           - { rid: osx-x64,   os: macos-latest }   # Intel binary under Rosetta 2 on Apple silicon
     steps:
@@ -323,7 +378,7 @@ jobs:
         shell: bash
         run: |
           asset="wkappbot-${{ matrix.rid }}"
-          (cd dist && shasum -a 256 "$asset" > SHA256SUMS)
+          (cd dist && shasum -a 256 "$asset" "wksh-${{ matrix.rid }}" > SHA256SUMS)
           echo "runner: $(uname -s) $(uname -m)"
           if [ "${{ matrix.rid }}" = osx-x64 ]; then
             # install.sh picks the native asset; on Apple silicon force the Intel one by name.
@@ -342,13 +397,12 @@ jobs:
       - name: REQUIRED smoke (--version + label, skill read/search/list, file write/read/edit/new folder)
         shell: bash
         run: bash .github/scripts/portable-smoke.sh "$RUNNER_TEMP/bin/wkappbot" ${{ matrix.rid }}
-      - name: wksh smoke (the same binary started under the name wksh; required on Linux, a warning on macOS)
+      - name: REQUIRED wksh smoke (the released wksh file, installed beside wkappbot)
         shell: bash
         run: |
-          ln -sf wkappbot "$RUNNER_TEMP/bin/wksh"
+          [ -f "$RUNNER_TEMP/bin/wksh" ] && [ ! -L "$RUNNER_TEMP/bin/wksh" ] || { cp "dist/wksh-${{ matrix.rid }}" "$RUNNER_TEMP/bin/wksh"; chmod +x "$RUNNER_TEMP/bin/wksh"; }
           got="$("$RUNNER_TEMP/bin/wksh" -c 'n=0; for w in a b c; do n=$((n+1)); done; printf "%s\n" "$n $(echo hi | tr a-z A-Z)" | cat' 2>&1 || true)"
-          echo "wksh: ${got:0:200}"; [ "$got" = "3 HI" ] && exit 0
-          case "${{ matrix.rid }}" in osx-*) echo "::warning::wksh does not answer on ${{ matrix.rid }} yet";; *) echo "::error::wksh did not print '3 HI'"; exit 1;; esac
+          echo "wksh: ${got:0:200}"; [ "$got" = "3 HI" ] || { echo "::error::wksh did not print '3 HI'"; exit 1; }
       - name: ADVISORY smoke (help, suggest list)
         shell: bash
         continue-on-error: true
@@ -497,8 +551,8 @@ jobs:
         run: |
           for f in packed/*.xz; do mv "$f" dist/ && rm "dist/$(basename "$f" .xz)"; done
           cd dist
-          chmod +x wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64
-          sha256sum wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot.exe wkappbot-core.exe* wksh.exe.xz > SHA256SUMS
+          chmod +x wkappbot-linux-* wkappbot-osx-* wksh-linux-* wksh-osx-*
+          sha256sum wkappbot-linux-x64 wkappbot-linux-arm64 wkappbot-osx-arm64 wkappbot-osx-x64 wksh-linux-x64 wksh-linux-arm64 wksh-osx-arm64 wksh-osx-x64 wkappbot.exe wkappbot-core.exe* wksh.exe.xz > SHA256SUMS
           cat SHA256SUMS
           ls -la
           {
@@ -584,7 +638,7 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 || \
             gh release create "$TAG" --title "WKAppBot $TAG" --notes-file notes.md "${target[@]}" $pre
           # never changes a release that already holds its files (the script says which happened)
-          bash .github/scripts/release-upload.sh "$TAG" dist wkappbot.exe wkappbot-core.exe wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64
+          bash .github/scripts/release-upload.sh "$TAG" dist wkappbot.exe wkappbot-core.exe wkappbot-linux-x64 wkappbot-osx-arm64 wkappbot-osx-x64 wkappbot-linux-arm64 wksh-linux-x64 wksh-linux-arm64 wksh-osx-arm64 wksh-osx-x64
           echo "release: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
           gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
 

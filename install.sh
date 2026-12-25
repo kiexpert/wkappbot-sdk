@@ -32,7 +32,7 @@ case "$arch" in
 esac
 asset="wkappbot-$os_id-$arch_id"
 case "$asset" in
-  wkappbot-linux-x64|wkappbot-osx-arm64|wkappbot-osx-x64) ;;
+  wkappbot-linux-x64|wkappbot-linux-arm64|wkappbot-osx-arm64|wkappbot-osx-x64) ;;
   *) die "no prebuilt binary for $os/$arch ($asset)" ;;
 esac
 
@@ -77,6 +77,17 @@ mkdir -p "$INSTALL_DIR"
 chmod +x "$tmp/$asset"
 mv -f "$tmp/$asset" "$INSTALL_DIR/wkappbot"
 echo "Installed $INSTALL_DIR/wkappbot"
+
+# wksh, the bash-compatible shell: its own native file beside wkappbot (releases that list it)
+wksh_asset="wksh-$os_id-$arch_id"
+wksh_sum=$(awk -v f="$wksh_asset" '{ n = $2; sub(/^\*/, "", n); if (n == f) print $1 }' "$tmp/SHA256SUMS")
+if [ -n "$wksh_sum" ]; then
+  fetch "$base/$wksh_asset" "$tmp/$wksh_asset" || die "download failed: $base/$wksh_asset"
+  [ "$(sha256 "$tmp/$wksh_asset")" = "$wksh_sum" ] || die "checksum mismatch for $wksh_asset"
+  chmod +x "$tmp/$wksh_asset"
+  mv -f "$tmp/$wksh_asset" "$INSTALL_DIR/wksh"
+  echo "Installed $INSTALL_DIR/wksh"
+fi
 
 case ":$PATH:" in
   *":$INSTALL_DIR:"*) ;;
