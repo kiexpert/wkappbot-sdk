@@ -97,4 +97,15 @@ says "the second caller gets its own page" "$SECOND" 'site-second'
 says "the first caller is told its page was replaced" "$(cat browser-first.txt)" 'another call opened'
 says "a jump inside the same page still answers" "$(b_open "$SITE_URL/second#part" || true)" '"finished":true'
 kill "$SITE_PID" 2>/dev/null || true
+echo "--- in-app browser: tabs ---"
+TAB_PAGE='data:text/html,%3Ctitle%3Et%3C/title%3E'
+for n in 2 3 4 5 6 7 8 9; do cdp open "$TAB_PAGE" --tab "$n" >/dev/null; done
+cdp eval 1 --tab 2 >/dev/null # tab 2, opened first, is the one being used
+says "when all tabs are taken, the one in use is not recycled" "$(cdp open "$TAB_PAGE" --tab 0 || true)" '"slot":3'
+says "cdp close closes a tab" "$(cdp close --tab 9 || true)" '"ok":true'
+says "a closed tab is gone" "$(cdp eval 1 --tab 9 || true)" 'no browser tab in slot 9'
+says "closing a tab that is not there says so" "$(cdp close --tab 9 || true)" 'no browser tab in slot 9'
+says "the SDK tab is never closed" "$(cdp close --tab 1 || true)" 'SDK tab'
+says "a new tab takes the free number" "$(cdp open "$TAB_PAGE" --tab 0 || true)" '"slot":9'
+for n in 3 4 5 6 7 8 9; do cdp close --tab "$n" >/dev/null 2>&1 || true; done
 [ "$WRONG" = 0 ] || { adb logcat -d | grep -E 'AppBotBrowser|CONSOLE' | tail -20; exit 1; }
