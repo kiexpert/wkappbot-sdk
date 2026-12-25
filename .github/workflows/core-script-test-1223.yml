@@ -1,0 +1,104 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/core-test-1224-cv1
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  red:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+    - name: Check out the private core (full history)
+      shell: bash
+      env:
+        WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        STAGES: new
+      run: 'b64=$(printf ''x-access-token:%s'' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+
+        echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+
+        add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+
+        add src-new 95f0e8d49bbaeb94b34be3ad7ba164b15eba0449
+
+        case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+
+        case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+
+        '
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+    - name: Build the stages
+      shell: pwsh
+      env:
+        STAGES: new
+        SINGLE: 'true'
+      run: "function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {\n  & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log\n  if ($LASTEXITCODE) {\n    Get-Content build.log | Select-String -Pattern '\\b(error [A-Z]+\\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host\n    Write-Host \"BUILD $label failed\"; exit 1\n  }\n  Write-Host \"BUILD $label ok\"\n}\nforeach ($n in ($env:STAGES -split ' ')) {\n  Publish \"$n core\" \"src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj\" \"stage-$n\" @(\"-p:PublishSingleFile=$env:SINGLE\", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')\n  Publish \"$n launcher\" \"src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj\" \"launcher-$n\" @('-p:SkipDeployLauncher=true')\n  Copy-Item \"launcher-$n/wkappbot.exe\" \"stage-$n\" -Force\n  Write-Host \"\
+        -- stage $n core version $(((Get-Item \"stage-$n/wkappbot-core.exe\").VersionInfo.ProductVersion -split '\\+')[0])\"\n}\n"
+    - &id001
+      name: covered type
+      shell: pwsh
+      run: '$ErrorActionPreference = ''Continue''
+
+        & pwsh -NoProfile -File src-new/qa/a11y/covered-type.ps1 -Exe (Resolve-Path stage-new/wkappbot.exe).Path *> c.log
+
+        $c = $LASTEXITCODE
+
+        Get-Content c.log | Where-Object { $_ -cmatch ''^(PASS |FAIL |TOTAL )'' -or $_ -cmatch ''^DIAG words=[A-Za-z_ ,\[\]\-]*\s*$'' -or $_ -cmatch ''^DIAG exit=(-?\d+|timeout)? typed-len=\d+\s*$'' } | ForEach-Object { $x = "covered: " + ($_ -replace ''[A-Za-z]:\\[^\s''''"]*'', ''PATH''); Write-Host $x.Substring(0, [Math]::Min(200, $x.Length)) }
+
+        Write-Host "covered: exit $c"
+
+        exit 0
+
+        '
+  fix:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+    - name: Check out the private core (full history)
+      shell: bash
+      env:
+        WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        STAGES: new
+      run: 'b64=$(printf ''x-access-token:%s'' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+
+        echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+
+        add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+
+        add src-new b92343b891a7544e88a4b0b08f42f55e6ff1a36f
+
+        case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+
+        case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+
+        '
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+    - name: Build the stages
+      shell: pwsh
+      env:
+        STAGES: new
+        SINGLE: 'true'
+      run: "function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {\n  & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log\n  if ($LASTEXITCODE) {\n    Get-Content build.log | Select-String -Pattern '\\b(error [A-Z]+\\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host\n    Write-Host \"BUILD $label failed\"; exit 1\n  }\n  Write-Host \"BUILD $label ok\"\n}\nforeach ($n in ($env:STAGES -split ' ')) {\n  Publish \"$n core\" \"src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj\" \"stage-$n\" @(\"-p:PublishSingleFile=$env:SINGLE\", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')\n  Publish \"$n launcher\" \"src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj\" \"launcher-$n\" @('-p:SkipDeployLauncher=true')\n  Copy-Item \"launcher-$n/wkappbot.exe\" \"stage-$n\" -Force\n  Write-Host \"\
+        -- stage $n core version $(((Get-Item \"stage-$n/wkappbot-core.exe\").VersionInfo.ProductVersion -split '\\+')[0])\"\n}\n"
+    - *id001
+    - name: rows
+      shell: pwsh
+      run: "$ErrorActionPreference = 'Continue'\n& pwsh -NoProfile -File src-new/qa/flow/run.ps1 -Exe (Resolve-Path stage-new/wkappbot.exe).Path *> t.log\n$c = $LASTEXITCODE\nGet-Content t.log | Where-Object { $_ -cmatch '^(PASS |FAIL |TOTAL )' } | ForEach-Object { $x = $_ -replace '[A-Za-z]:\\\\[^\\s''\"]*', 'PATH'; Write-Host $x.Substring(0, [Math]::Min(200, $x.Length)) }\nGet-Content t.log | Where-Object { $_ -cmatch '^DIAG ' } | ForEach-Object {\n  if ($_ -cmatch '^DIAG (name|pass) len=\\d+ holds-secret=(True|False) holds-name=(True|False) chars=[0-9A-F.]*\\s*$' -or $_ -cmatch '^DIAG words=[A-Za-z_ ,]*\\s*$' -or $_ -cmatch '^DIAG step-exit=[-\\d,]* target-missed=(True|False) seconds=\\d+\\s*$' -or $_ -cmatch '^DIAG by hand right after: exit=(-?\\d+|timeout)? name-ok=(True|False)\\s*$' -or $_ -cmatch '^DIAG hand-typing roads=[A-Za-z_ ,]*\\s*$') { Write-Host $_ }\n  elseif ($_ -cmatch '^DIAG [^|]+\\| name-ok=(True|False) name-empty=(True|False) exit=-?\\d* pass-ok=(True|False) clicks=\\\
+        d*\\s*$') { Write-Host $_ }\n  elseif ($_ -cmatch '^DIAG \\[flow\\] (STOPPED|  expected|expected|waiting|done|\\d+/\\d+)') { $k = $Matches[1].Trim(); $tag = if ($_ -cmatch '\\[(A11Y|WAIT)\\]') { \" [$($Matches[1])]\" } else { '' }; Write-Host \"DIAGK $k$tag\" }\n  elseif ($_ -cmatch '^DIAG \\[flow\\]\\s+\\| \\[(A11Y|WAIT)\\]') { Write-Host \"DIAGK detail [$($Matches[1])]\" }\n}\nWrite-Host \"exit $c\"\nexit 0\n"
+      if: always()
