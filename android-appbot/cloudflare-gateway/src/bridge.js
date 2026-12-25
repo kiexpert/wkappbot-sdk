@@ -7,7 +7,7 @@ import { DEVICE_ID, deviceKeyValid, deviceRecords, enrollDevice, issuePairingCod
 import { isClaudeCallback, isRelayClient, relayHandle, relayMetadata, relayPhoneToken, revokeGrant } from "./relay-oauth.js";
 import { parseContinuation, continuationOwner, continuationRefusal, hasContinuationMaterial, refusalId, ISOLATED_DIAGNOSTIC_META } from "./explicit-continuation.js";
 
-import { onLoadTrace, hostedTrace, isOnLoadStatusProbe, namedWindowsProbe } from "./on-load-diagnostics.js";
+import { onLoadTrace, hostedTrace, isOnLoadStatusProbe, namedWindowsProbe, namedApkStatusProbe } from "./on-load-diagnostics.js";
 
 export async function bridgeRequest(request, env, url) {
   const stub = getDeviceStub(env);
@@ -267,7 +267,7 @@ export async function bridgeRequest(request, env, url) {
                            headers, body, ...(continuation ? { _continuationGeneration: continuationGeneration } : {}) })
   });
   if (relayGrant && reply.status === 401) await revokeGrant(store, relayGrant.grantId); // phone token revoked in the app
-  const namedProbe = url.pathname === "/mcp" && request.method === "POST" ? namedWindowsProbe(body) : null;
+  const namedProbe = url.pathname === "/mcp" && request.method === "POST" ? (namedWindowsProbe(body) || namedApkStatusProbe(body)) : null;
   if (url.pathname === "/mcp" && request.method === "POST" && auth && reply.ok && (isOnLoadStatusProbe(body) || namedProbe)) {
     const trace = await onLoadTrace(headers["mcp-session-id"]);
     if (trace) {

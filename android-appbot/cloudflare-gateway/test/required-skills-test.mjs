@@ -433,6 +433,20 @@ await test("hosted MCP client must retain the exact initialize session across sk
     assert.equal(result.isError, true);
     assert.ok(!result.content[0].text.includes("[on-load refusal diagnostic]"));
   }
+  const namedApkSame = (await (await named(tokenA, first, hostMeta, "apk_update_status")).json()).result;
+  assert.equal(namedApkSame.content[0].text, "fixture status reached");
+  const namedApkRefused = (await (await named(tokenA, second, hostMeta, "apk_update_status")).json()).result;
+  assert.equal(namedApkRefused.isError, true);
+  assert.equal(hostMatch(namedApkRefused.content[0].text), hostTrace);
+  assert.ok(namedApkRefused.content[0].text.endsWith("trace=" + refusalTrace));
+  for (const raw of [first, second, tokenA, hostMeta["openai/session"]]) assert.ok(!namedApkRefused.content[0].text.includes(raw));
+  for (const [args, id] of [[{extra: "secret-term"},7], [null,7], [[],7], ["",7], [false,7], [{},"named-mismatched"]]) {
+    const refusal = (await (await named(tokenA, second, hostMeta, "apk_update_status", args, id)).json()).result;
+    assert.equal(refusal.isError, true);
+    assert.ok(!refusal.content[0].text.includes("[on-load refusal diagnostic]"));
+    assert.ok(!refusal.content[0].text.includes("secret-term"));
+  }
+  assert.equal((await named(tokenB, first, hostMeta, "apk_update_status")).status, 404);
   const namedArgs = (await (await named(tokenA, second, hostMeta, "a11y_windows", {budget:40000, keep:["secret-term"]})).json()).result;
   assert.equal(hostMatch(namedArgs.content[0].text), hostTrace);
   assert.ok(!namedArgs.content[0].text.includes("secret-term"));
@@ -512,7 +526,7 @@ await test("hosted MCP client must retain the exact initialize session across sk
   const third = await init(tokenA);
   const after404 = (await (await probe(tokenA, third)).json()).result;
   assert.equal(after404.isError, true, "reinitialize does not inherit receipts");
-  assert.deepEqual(reached, [first, first, second]);
+  assert.deepEqual(reached, [first, first, first, second]);
   assert.equal(doBridge.pending.size, 0);
   assert.equal(doBridge.pendingReceipts.size, 0);
 });

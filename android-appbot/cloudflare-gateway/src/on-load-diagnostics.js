@@ -50,13 +50,25 @@ export function isOnLoadStatusProbe(body) {
   } catch { return false; }
 }
 
-// Diagnostic classification only: the only named tool added is the read-only
-// window list, with its existing optional arguments. No session or dispatch changes.
+// Diagnostic classification only: recognize read-only probes. No session or dispatch changes.
 export function namedWindowsProbe(body) {
   try {
     const m = JSON.parse(body), p = m?.params, a = p?.arguments ?? {};
     return m?.jsonrpc === "2.0" && (typeof m.id === "string" || Number.isFinite(m.id)) &&
       m.method === "tools/call" && p?.name === "a11y_windows" && a &&
       typeof a === "object" && !Array.isArray(a) && Object.keys(a).every(k => k === "budget" || k === "keep") ? m : null;
+  } catch { return null; }
+}
+
+
+// The hosted named APK status call has no arguments. Match that exact
+// read-only shape before decorating a genuine, authenticated refusal.
+export function namedApkStatusProbe(body) {
+  try {
+    const m = JSON.parse(body), p = m?.params, a = p?.arguments;
+    return m?.jsonrpc === "2.0" && (typeof m.id === "string" || Number.isFinite(m.id)) &&
+      m.method === "tools/call" && p?.name === "apk_update_status" &&
+      (a === undefined || (a !== null && typeof a === "object" && !Array.isArray(a) &&
+        Object.keys(a).length === 0)) ? m : null;
   } catch { return null; }
 }
