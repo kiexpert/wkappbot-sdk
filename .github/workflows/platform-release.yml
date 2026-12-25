@@ -409,6 +409,10 @@ jobs:
         env:
           SMOKE_TIER: advisory
         run: bash .github/scripts/portable-smoke.sh "$RUNNER_TEMP/bin/wkappbot" ${{ matrix.rid }}
+      - name: SKIPPED on linux-arm64 -- kih harness install + QA (the harness has no linux aarch64 support yet)
+        if: matrix.rid == 'linux-arm64'
+        run: |
+          echo "::notice::SKIP kih harness install + QA on linux-arm64: the harness has no linux aarch64 support yet (its QA answers \"unknown platform\")"
       - name: REQUIRED kih harness install + QA (installer wires the runner, then wk-harness-qa.sh)
         if: matrix.rid != 'linux-arm64'   # the harness has no linux aarch64 support yet (its QA answers "unknown platform")
         timeout-minutes: 25   # ~14 min on a healthy run; osx-arm64 once hung 46 min (2026-12-19) with no timeout(1) on macOS
