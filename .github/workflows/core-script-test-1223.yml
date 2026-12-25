@@ -17,13 +17,13 @@ jobs:
         shell: bash
         env:
           TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
-          REF: 05ec3cd97f
+          REF: 05ec3cd97febfa68acf0d5d8d65faa174006adf1
         run: |
           set -eu
           b64=$(printf 'x-access-token:%s' "$TOK" | base64 -w0); echo "::add-mask::$b64"
           git init -q src
-          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" main >/dev/null 2>&1
-          git -C src checkout -q "$REF"; echo "HEAD $(git -C src rev-parse --short HEAD)"
+          git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF" >/dev/null 2>&1
+          git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
           out="$RUNNER_TEMP/core-src"; mkdir -p "$out" "$RUNNER_TEMP/core"
           (cd src/wkappbot-code && node scripts/make-core-pkgs.mjs "$out" --core-version 7.14.181 > "$RUNNER_TEMP/mk.log" 2>&1)
           (cd "$out/wkappbot-core-linux-x64" && npm pack -s --pack-destination "$RUNNER_TEMP/core" >/dev/null 2>&1)
