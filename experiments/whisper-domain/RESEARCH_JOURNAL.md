@@ -44,6 +44,20 @@
 
 - 14:45 KST 후속: 동일 서명 APK 검증 job [159928085926](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51732474107/job/159928085926)도 성공. 업그레이드 설치 검증 job159925241030 및 공식 배포/버전은 아직 미확인.
 
+- 14:51 KST R6/R7 후속: #1254 동일 run의 업그레이드 설치 검증 [159925241030](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51732474107/job/159925241030) 성공, 서명 APK와 동일 패키지 실행 검증도 성공 상태 유지. MCP 에뮬레이터 검사 [159926439331](https://github.com/kiexpert/wkappbot-sdk/actions/runs/51732474107/job/159926439331) 진행 중이므로 공식 공개 배포는 아직 미확인. #1256 PR의 정확한 head `c78d0fa28e61232844f426a9fdc42deaaf5ba033`에 대한 Android·보안·템포 CI 모두 성공. PR 병합 및 서명 배포는 별도 검증 대상으로 유지한다.
+
+## R1 — 2026-12-25 14:55 KST, 전체 합성 발음의 속도 간 대조 검증
+
+- 가설: 실제 저장된 특징 중심과 속도별 편차로, 관측 특징의 거리 여유를 보수적으로 판정할 수 있는지 확인한다. 사전등록 `5ad4ac5d3a12dbbce3c85ba719574d5462eed0b5`; 모델 학습/튜닝 없이 원본 normal WAV hash 그룹 분할. DB SHA `cedf950525e1640c7569aec924d985073077c7cc9f34105e55cc9320bb3903b0`, 11,172 음절, 66,987 유효 관측, 개발 3,274 그룹/8,460 철자, 홀드아웃 1,046 그룹/2,712 철자, 그룹 교집합 0.
+- 실제 보수적 양수 거리 여유(MFCC/landmark, 임의 관측 속도): 초성 0/0 /533쌍, 유사 중성 45/111 /401, 대표 종성 49/171 /682, 동일 계열 종성 철자 0/0 /1,269, 모든 자소가 다른 대조군 2,496/2,575 /2,712. 정상 원본 동일 hash 종성 877/1,269. 4x 미지원 쌍과 동일-source holdout enrichment 별도 표시. 수치상 특징 불일치 증거이지 실제 음성 분류 정확도/원음 복원/인식률이 아니다.
+- 재현: [대조 분석](../pronunciation-tts/contrast-audit/README.md), report SHA `bd47446253290f2d46980c7c67d962aa6d2c2b0d7d3f2b9e073d367ec6d24663`, 원본 에이전트 로컬 커밋 `d2137266c01a299425d7072ef3c4afe06be4416e`, 동일 분석 결과 byte-identical, 자산 없는 테스트 7/7. 실제 사람 음성·속삭임·Fold5 검증 아님. 비슷한 발음 복수 후보 보존/문맥 검토, 자동 확정하지 않음. 제품 코드·서명 APK·공개 배포·실기 변경 없음. 연구 코드 CI 별도.
+
+## R2/R4 — 2026-12-25 14:56 KST, 실제 한국어 일반 발화 독립 출처 검토
+
+- Google FLEURS ko_kr TEST CC BY4.0, revision `70bb2e84b976b7e960aa89f1c648e09c59f894dd`, 정해진 순서로 사전 선별한 별개 파일/문장 8개. FLEURS는 일반 낭독 음성; 실제 속삭임·화자 독립 또는 모델 사전학습과 분리됨을 의미하지 않는다. 모델 Systran multilingual base MIT, revision `ebe41f70d5b6dfa9166e2c581c45c9c0cfc57b66`, CPU int8; 동일 모델 greedy1/beam5, VAD off. 정답 NFC/casefold, 문자/숫자만 CER로 비교.
+- 16회 실제 디코딩, 401 문자 기준 greedy 53 오류(13.22% CER), beam5 50(12.47%). 두 출력 5/8 불일치; 고정 검토 규칙 review 2/routine 후보 6, routine 후보에서 40/318 및 41/318 오류, 5/6 오류 포함. 같은 결과 10/38 오류 사례도 존재하고 greedy 평균 word score는 전부 .76 이상. 두 방식 합의/원시 점수로 자동 확정하지 않음. 일반 한국어만의 소규모 대조로 경쟁사 9배/속삭임 성능/실기 속도는 입증되지 않음.
+- [실험 코드와 결과](korean-ordinary-confidence/README.md), report SHA `717fd74433ce6aa2d3c905588d04c6c4b81ebc8742595ba21a08c8eaf3800c29`, 원본 로컬 커밋 `434b7c0e6905bdd5cdb7d430ac85dbb26970516c`; 호스트 median 0.829/1.030초(전화기 아님). 음원/정답/인식문은 저장소 미포함. 검토 전용, 제품·서명 APK·실기 변경 없음.
+
 ### 다음 순서 (동시에 진행)
 
 1. R2 독립 실제 한국어 속삭임 말뭉치 확보와 전사 정답 검수; R4 두 모델 합의의 과도한 검토 부담을 독립 출처 기반 평가로 낮추기.
