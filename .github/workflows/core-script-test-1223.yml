@@ -1,0 +1,80 @@
+name: core-script-test-1223
+on:
+  push:
+    branches: ['claude/wksh-measure-1223d']
+    paths: ['.github/workflows/core-script-test-1223.yml']
+permissions:
+  contents: read
+jobs:
+  win:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: measure wksh
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; New-Item -ItemType Directory -Force $dir | Out-Null; $exe = "$dir\wkappbot.exe"; $wksh = "$dir\wksh.exe"
+          $base = 'https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.181-sdk'
+          foreach ($a in 'wkappbot.exe', 'wkappbot-core.exe.xz', 'wksh.exe.xz') { Invoke-WebRequest "$base/$a" -OutFile "$dir\$a" }
+          $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'd="$(cygpath -u "$TODIR")"; xz -df "$d/wkappbot-core.exe.xz" "$d/wksh.exe.xz"'
+          $gb = 'C:\Program Files\Git\bin\bash.exe'
+          function Ms([string]$f, [string]$a) { $t = @(foreach ($i in 1..10) { $sw = [Diagnostics.Stopwatch]::StartNew(); $p = [Diagnostics.Process]::Start([Diagnostics.ProcessStartInfo]@{ FileName = $f; Arguments = $a; UseShellExecute = $false }); $p.WaitForExit(); $sw.Stop(); [Math]::Round($sw.Elapsed.TotalMilliseconds) }); $s = $t | Sort-Object; "median=$(($s[4] + $s[5]) / 2) ms  runs=$($t -join ',')  last-exit=$($p.ExitCode)" }
+          function Procs { @(Get-CimInstance Win32_Process) }
+          function Show([string]$label, $wk) {
+            $all = Procs
+            $mine = @($all | Where-Object { $_.Name -in 'wksh.exe', 'wkappbot.exe', 'wkappbot-core.exe' })
+            $kids = @($all | Where-Object { $_.ParentProcessId -eq $wk -and $_.Name -notin 'wksh.exe' })
+            Write-Host "  [$label] name pid ppid workingSetMB threads args"
+            foreach ($p in @($mine) + @($kids)) { $a = ($p.CommandLine -replace '^("[^"]*"|\S+)\s*', '') -replace '[A-Za-z]:[\\/][^\s''"]*', 'PATH'; if ($a.Length -gt 80) { $a = $a.Substring(0, 80) }; Write-Host "  $($p.Name) $($p.ProcessId) $($p.ParentProcessId) $([Math]::Round($p.WorkingSetSize/1MB,1)) $($p.ThreadCount) | $a" }
+            $eye = @($mine | Where-Object { $_.CommandLine -match '(^|["\s])eye(\s|$)' })
+            $w = $all | Where-Object ProcessId -eq $wk
+            Write-Host "  eye-processes=$($eye.Count) eye-is-parent-of-wksh=$([bool]($eye | Where-Object ProcessId -eq $w.ParentProcessId)) eye-pids=$($eye.ProcessId -join ',')"
+            Write-Host "  wk-named-pipes=$(@([IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'wkappbot' } | ForEach-Object { $_.Substring(9) }) -join ',')"
+          }
+          function Sleeper([string]$label) { $p = Start-Process $wksh -ArgumentList '-c "sleep 3"' -PassThru -WindowStyle Hidden; Start-Sleep -Milliseconds 1500; Show $label $p.Id; $null = $p.WaitForExit(30000) }
+          Write-Host "BLOCK1 (no Eye started) processes before: $(@(Procs | Where-Object Name -in 'wkappbot.exe','wkappbot-core.exe','wksh.exe').Count)"
+          Write-Host "  wksh.exe -c true : $(Ms $wksh '-c true')"
+          Write-Host "  Git bash.exe -c true : $(Ms $gb '-c true')"
+          Write-Host "  processes after: $((Procs | Where-Object Name -in 'wkappbot.exe','wkappbot-core.exe','wksh.exe' | ForEach-Object Name) -join ',')"
+          Write-Host 'BLOCK2 (during wksh -c "sleep 3", no Eye started)'; Sleeper 'cold'
+          & $exe eye tick *> tick.log; Start-Sleep 30
+          Write-Host 'BLOCK3 (Eye started by wkappbot eye tick)'; Sleeper 'warm'
+          Write-Host "  wksh.exe -c true, warm : $(Ms $wksh '-c true')"
+          Write-Host "  Git bash.exe -c true, warm : $(Ms $gb '-c true')"
+          Write-Host 'BLOCK4 files'
+          Get-ChildItem $dir -Filter *.exe | ForEach-Object { Write-Host "  $($_.Name) bytes=$($_.Length) sha256=$((Get-FileHash $_.FullName).Hash.Substring(0,16))" }
+          foreach ($f in 'wksh.exe', 'wkappbot.exe', 'wkappbot-core.exe') { $fs = [IO.File]::OpenRead("$dir\$f"); $r = New-Object IO.BinaryReader $fs; $fs.Position = 0x3c; $pe = $r.ReadInt32(); $fs.Position = $pe + 24; $magic = $r.ReadUInt16(); $fs.Position = $pe + 24 + 112 + 14 * 8; $clr = $r.ReadUInt32(); $r.Close(); Write-Host "  $f dotnet-CLR-header=$([bool]$clr) (false = native code image)" }
+          exit 0
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: measure wksh
+        shell: bash
+        run: |
+          set +e
+          d="$HOME/.local/bin"; mkdir -p "$d"
+          curl -fsSL -o "$d/wkappbot" https://github.com/kiexpert/wkappbot-sdk/releases/download/v7.14.181-sdk/wkappbot-osx-arm64; chmod +x "$d/wkappbot"; ln -sf wkappbot "$d/wksh"; export PATH="$d:$PATH"
+          ms() { python3 -c 'import subprocess,sys,time,statistics as s
+          t=[]
+          for i in range(10):
+              a=time.perf_counter(); r=subprocess.run(sys.argv[1:],stdin=subprocess.DEVNULL); t.append((time.perf_counter()-a)*1000)
+          print("median=%.0f ms  runs=%s  last-exit=%d"%(s.median(t),",".join("%.0f"%x for x in t),r.returncode))' "$@"; }
+          show() {
+            "$d/wksh" -c "sleep 3" </dev/null >/dev/null 2>&1 & w=$!; sleep 1.5
+            echo "  [$1] pid ppid rssMB threads command   (wksh pid $w)"
+            ps -axo pid=,ppid=,rss=,command= | grep -E 'wkappbot|wksh|sleep 3' | grep -v grep | while read -r p pp rss cmd; do echo "  $p $pp $((rss/1024)) $(($(ps -M -p $p | wc -l)-1)) | $(echo "$cmd" | sed "s#$HOME#HOME#g" | cut -c1-90)"; done
+            echo "  wksh open unix sockets: $(lsof -a -p $w -U 2>/dev/null | tail -n +2 | wc -l | tr -d ' ')"; lsof -a -p $w -U 2>/dev/null | tail -n +2 | awk '{print "    "$1" "$5" "$8" "$9}' | sed "s#$HOME#HOME#g" | head -5
+            wait $w
+          }
+          echo "BLOCK1 (no Eye started)"
+          echo "  wksh -c true : $(ms "$d/wksh" -c true)"
+          echo "  /bin/bash -c true : $(ms /bin/bash -c true)"
+          echo "  processes after: $(ps -axo command= | grep -E 'wkappbot|wksh' | grep -v grep | sed "s#$HOME#HOME#g" | tr '\n' ';' | cut -c1-200)"
+          echo 'BLOCK2 (during wksh -c "sleep 3", no Eye started)'; show cold
+          "$d/wkappbot" eye tick > tick.log 2>&1; echo "  eye tick rc=$?"; sleep 30
+          echo 'BLOCK3 (after wkappbot eye tick)'; show warm
+          echo "  wksh -c true, warm : $(ms "$d/wksh" -c true)"
+          echo 'BLOCK4 files'; ls -l "$d" | tail -n +2 | awk '{print "  "$9" "$10" "$11" bytes="$5}'
+          exit 0
