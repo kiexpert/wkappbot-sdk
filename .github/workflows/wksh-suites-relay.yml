@@ -26,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: ef4b436a24f5ab03834543a62aa7e3262a6d87f0
+          CORE_REF: d0c6b4b908a11ac7fc7e02f8bdf4546f5f9e5794
           CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Linker and zlib (Linux)
@@ -96,7 +96,7 @@ jobs:
             local n="$1"; shift
             "$@" > "$L/$n.log" 2>&1; rc=$?
             [ $rc = 0 ] || failed=$((failed + 1))
-            echo "-- suite $n notrun=$(grep -a -c -i -E 'not.run|^SKIP' "$L/$n.log") rc=$rc ok=$(grep -c '^ok' "$L/$n.log") fail=$(grep -c '^FAIL' "$L/$n.log") loud=$(grep -c '^LOUD' "$L/$n.log")"
+            echo "-- suite $n notrun=$(grep -a -o -i -E 'not-run [0-9]+' "$L/$n.log" | tail -1 | grep -o -E '[0-9]+') skips=$(grep -a -c '^SKIP' "$L/$n.log") rc=$rc ok=$(grep -c '^ok' "$L/$n.log") fail=$(grep -c '^FAIL' "$L/$n.log") loud=$(grep -c '^LOUD' "$L/$n.log")"
             grep -a -E '^(RESULT|PASS)' "$L/$n.log" | names | tail -3 | sed "s/^/-- $n /"
             if [ $n = bytes ]; then echo "-- bytes rows $(python3 "$RUNNER_TEMP/rows.py" "$L/$n.log" $t/wksh-bytes/run.sh)"
             elif [ $n = files ]; then grep -a '^FAIL' "$L/$n.log" | names | head -16 | sed "s/^/-- $n /"; echo "-- files rows $(python3 - "$L/$n.log" $t/wksh-files/run.mjs <<'PY'
@@ -122,6 +122,10 @@ jobs:
           run env-take      bash $t/wksh-launch/env-take.sh "$c" "$w"
           run handed-fds    bash $t/wksh-launch/handed-fds.sh "$c" "$w"
           run counts        bash $t/wksh-launch/counts.sh "$i" "$w" "$c"
+          for n in spin finalize; do
+            if [ $n = spin ]; then run spin bash $t/wksh-start/spin.sh "$w"; else run finalize bash $t/wksh-start/finalize.sh; fi
+            grep -a -E '^(ok|FAIL|-- )' "$L/$n.log" | sed -E "s#/(home|Users|private|var|tmp|opt)/[^ '\"]*#<path>#g" | tr -cd 'A-Za-z0-9 _=.:/,<>()%;+\n-' | cut -c1-140 | head -12 | sed "s/^/-- $n row /"
+          done
           run compat        env WKSH="$w" bash $t/wksh-compat/run.sh
           run bytes         env WKSH="$w" bash $t/wksh-bytes/run.sh
           run system        env WKSH="$w" bash $t/wksh-system/run.sh
