@@ -11,6 +11,22 @@
   "candidate_review_count": 4,
   "evidence_kind": "ACTUAL_AUTHORIZED_AUDIO_INTEGRATION_AGGREGATE",
   "executed_version": "3.0.0-research",
+  "hardened_retest": {
+    "accepted": 0,
+    "actual_local_packet_sha256": "c29c1334d317e02de4d4ded6aadfcc8f92f9ec12b03634df82534d562e5a0590",
+    "actual_transcript_included": false,
+    "asr_status_counts": {
+      "EMPTY": 1,
+      "LANGUAGE_UNVERIFIED": 1,
+      "NOISE_HINT_REVIEW_REQUIRED": 1,
+      "REVIEW_ONLY": 4
+    },
+    "caller_root_importpath_guard_separately_tested": true,
+    "isolated_dependency_snapshots": true,
+    "packet_schema_passed": 7,
+    "packets": 7,
+    "strict_model_reference_bank_asset_pins": true
+  },
   "input_kind_counts": {
     "existing_pcm_mixture_fixture": 2,
     "public_environment_fixture": 1,

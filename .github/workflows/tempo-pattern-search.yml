@@ -9,6 +9,7 @@ on:
       - 'experiments/hangul-shorthand/**'
       - 'experiments/noise-robust-pattern/**'
       - 'experiments/dictation-v3-pipeline/**'
+      - 'experiments/dictation-background-study/**'
       - '.github/workflows/tempo-pattern-search.yml'
 permissions:
   contents: read
@@ -40,3 +41,5 @@ jobs:
       - run: |
           /tmp/wk-token-venv/bin/pip install --disable-pip-version-check jsonschema==4.23.0
           /tmp/wk-token-venv/bin/python ../dictation-v3-pipeline/test_schema_fixture.py
+          /tmp/wk-token-venv/bin/python ../dictation-v3-pipeline/test_security_pins.py
+      - run: python3 ../dictation-background-study/test_review_scheduler.py

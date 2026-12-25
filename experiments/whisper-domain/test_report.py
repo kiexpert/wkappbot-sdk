@@ -25,3 +25,17 @@ assert [k['aggregates'][z]['char_edits'] for z in ('clean','10','0')]==[91,90,16
 assert all(k['aggregates'][z]['bus_target_absent_chars']==0 for z in ('10','0'))
 assert all(x['raw']['output_chars']==0 for x in k['nonspeech_controls'])
 print('English whisper and Korean normal bus metrics PASS; severe-noise negative retained')
+raw=json.loads((root/'korean-overlap-results.json').read_text())
+cal=json.loads((root/'korean-overlap-calibrated-results.json').read_text())
+res=json.loads((root/'korean-overlap-residual-results.json').read_text())
+signed=json.loads((root/'korean-overlap-signed-results.json').read_text())
+assert raw['chars']==cal['chars']==res['reference_chars']==signed['reference_chars']==314
+assert [raw['aggregates'][k]['char_edits'] for k in ('clean','mixed','separated')]==[93,281,314]
+assert cal['aggregates']['separated']['char_edits']==209
+assert sum(x['raw']['char_edits'] for x in cal['single_source_controls'])==35
+assert sum(x['best_source']['char_edits'] for x in cal['single_source_controls'])==42
+assert all(x['accepted'] and x['post_mismatch_relative']<0.018 and x['prior_mismatch_relative']>1 for x in signed['fit_diagnostics'])
+assert signed['metrics']['direct']['char_edits']==204 and signed['metrics']['residual']['char_edits']==207
+assert res['metrics']['residual']['char_edits']==217
+assert signed['metrics']['residual']['mean_si_sdr']>9 and res['metrics']['residual']['mean_si_sdr']<2.1
+print('Actual Korean overlap aggregate checks PASS; same holdout and single-source failure retained')

@@ -3,38 +3,83 @@ import argparse, copy,hashlib,json,sys,tempfile,time,wave
 from pathlib import Path
 import importlib.util
 _DEPENDENCIES=None
+_PINNED_SNAPSHOT=None
 def configure_dependencies(feature_deps,pilot_deps,routing_deps):
-    """Explicit dependency roots, file-hash pinned before executing their modules."""
-    global _DEPENDENCIES,np,SessionRouter,Chunk,State,Search,CompactSearch,pack,encode,Bank,read,write,mix,load,rep,shorthand,hash_file
+    """Validate exact source-only inputs; execute an isolated byte-identical snapshot."""
+    global _DEPENDENCIES,_PINNED_SNAPSHOT,np,SessionRouter,Chunk,State,Search,CompactSearch,pack,encode,Bank,read,write,mix,load,rep,shorthand,hash_file
     roots={k:Path(v).resolve() for k,v in [('feature',feature_deps),('pilot',pilot_deps),('routing',routing_deps)]}
     if _DEPENDENCIES is not None:
         if roots!=_DEPENDENCIES:raise ValueError('dependency roots cannot change in process')
         return
     pins=json.loads(Path(__file__).with_name('dependency-pins.json').read_text())
-    by_module={}
+    verified={}
     for role,root in roots.items():
+        expected=set(pins[role]['files'])
+        # Source-only dependency trees, not arbitrary Python environments. Extra .py rejected.
+        actual={str(f.relative_to(root)) for f in root.rglob('*.py')}
+        if actual!=expected:raise ValueError('dependency source inventory mismatch: '+role)
         for rel,digest in pins[role]['files'].items():
             f=(root/rel).resolve()
-            if not f.is_relative_to(root) or not f.is_file() or hashlib.sha256(f.read_bytes()).hexdigest()!=digest:raise ValueError('missing or changed pinned dependency: '+role+'/'+rel)
-            by_module[f.stem]=f
-    # Explicit roots only; dependency modules may add their own package-local paths.
-    sys.path[:0]=[str(roots['routing']),str(roots['feature']),str(roots['pilot']/'phase3'),str(roots['pilot']/'phase4'),str(roots['pilot']/'phase5'),str(roots['pilot']/'phase6-four')]
-    # Pre-import each exact pinned module in dependency order so nested imports resolve to verified files.
-    for name in ('routing_contract','build_fast','normal_tts','evaluate_holdout','tempo_invariance','pattern_search','compact_token_v2','full_compact_index','double_tempo','quadruple_tempo','noise_robust_token','noise_matched_candidates'):
-        module=sys.modules.get(name)
-        if module is None:
-            spec=importlib.util.spec_from_file_location(name,by_module[name]);module=importlib.util.module_from_spec(spec);sys.modules[name]=module;spec.loader.exec_module(module)
-        if Path(module.__file__).resolve()!=by_module[name]:raise ValueError('unexpected dependency path: '+name)
+            if not f.is_relative_to(root) or not f.is_file():raise ValueError('missing pinned dependency: '+role+'/'+rel)
+            data=f.read_bytes()
+            if hashlib.sha256(data).hexdigest()!=digest:raise ValueError('changed pinned dependency: '+role+'/'+rel)
+            verified[(role,rel)]=data
+    if any(Path(entry or '.').resolve().is_relative_to(root) for entry in sys.path for root in roots.values()):raise ValueError('dependency root already on Python import path')
+    # Third-party imports use the ordinary trusted Python installation BEFORE any local source execution.
+    # Caller roots are never inserted into sys.path.
     import numpy as np
-    from routing_contract import SessionRouter,Chunk,State
-    from pattern_search import Search
-    from compact_token_v2 import CompactSearch,pack,encode
-    from noise_matched_candidates import Bank
-    from noise_robust_token import read,write,mix
-    from tempo_invariance import load,rep
-    from normal_tts import shorthand
-    from evaluate_holdout import hash_file
+    import scipy.fft,scipy.signal
+    import concurrent.futures,sqlite3,statistics,base64,array,struct,dataclasses,enum,re,typing
+    order=('routing_contract','build_fast','normal_tts','evaluate_holdout','tempo_invariance','pattern_search','compact_token_v2','full_compact_index','double_tempo','quadruple_tempo','noise_robust_token','noise_matched_candidates')
+    if any(n in sys.modules for n in order):raise ValueError('pinned dependency module already loaded outside isolated snapshot')
+    snapshot=tempfile.TemporaryDirectory(prefix='v3-pinned-source-')
+    by_module={}
+    for (role,rel),data in verified.items():
+        f=Path(snapshot.name)/role/rel;f.parent.mkdir(parents=True,exist_ok=True);f.write_bytes(data);by_module[f.stem]=f.resolve()
+    original_path=list(sys.path)
+    loaded=[]
+    try:
+        # Each module is explicitly loaded from its copied verified bytes. Their nested pinned imports
+        # resolve via already-loaded modules; restore path even if a legacy module changes it.
+        for name in order:
+            module=sys.modules.get(name)
+            if module is not None:raise ValueError('unexpected preloaded pinned module: '+name)
+            spec=importlib.util.spec_from_file_location(name,by_module[name]);module=importlib.util.module_from_spec(spec);sys.modules[name]=module;loaded.append(name)
+            try:spec.loader.exec_module(module)
+            finally:sys.path[:]=original_path
+            if Path(module.__file__).resolve()!=by_module[name]:raise ValueError('unexpected dependency path: '+name)
+        from routing_contract import SessionRouter,Chunk,State
+        from pattern_search import Search
+        from compact_token_v2 import CompactSearch,pack,encode
+        from noise_matched_candidates import Bank
+        from noise_robust_token import read,write,mix
+        from tempo_invariance import load,rep
+        from normal_tts import shorthand
+        from evaluate_holdout import hash_file
+    except BaseException:
+        for name in loaded:sys.modules.pop(name,None)
+        snapshot.cleanup()
+        raise
+    finally:sys.path[:]=original_path
+    _PINNED_SNAPSHOT=snapshot
     _DEPENDENCIES=roots
+
+def approved_pins():return json.loads(Path(__file__).with_name('approved-reference-pins.json').read_text())
+def verified_db_bytes(db):
+    data=Path(db).read_bytes()
+    if hashlib.sha256(data).hexdigest()!=approved_pins()['reference_db_sha256']:raise ValueError('unapproved research reference DB')
+    return data
+def verify_bank_asset(kind,path):
+    if sha(Path(path))!=approved_pins()['optional_bank_assets_sha256'][kind]:raise ValueError('unapproved research bank asset: '+kind)
+def verified_asr_spec(manifest=None):
+    pins=approved_pins();spec=pins['asr']
+    if manifest is not None:
+        data=Path(manifest).read_bytes()
+        if hashlib.sha256(data).hexdigest()!=pins['reviewed_asr_manifest_sha256']:raise ValueError('unapproved ASR review manifest')
+        supplied=json.loads(data)
+        if any(supplied.get(k)!=v for k,v in spec.items()):raise ValueError('ASR reviewed manifest mismatch')
+    return spec
+
 
 V='3.0.0-research'
 MODES=('ordinary','whisper','unresolved')
@@ -62,15 +107,27 @@ def ranks(e,ids,scores,k=5):
              'rank_max':int(sum(x[1]<=s+1e-7 for x in rank_pairs))}
             for i,s in rank_pairs if s<=edge+1e-7]
 class ASRReview:
-    def __init__(self,model,manifest):
+    def __init__(self,model,manifest=None):
+        spec=verified_asr_spec(manifest)
         import sherpa_onnx
-        spec=json.loads(manifest.read_text())
-        if spec['model']!='sherpa-onnx-zipformer-korean-2024-06-24':raise ValueError('unexpected review model')
         self.model_id=spec['model']
         if sherpa_onnx.__version__ != spec['runtime_version']:raise ValueError('review runtime mismatch')
-        files={k:next(model.glob(k+'*.int8.onnx')) for k in ('encoder','decoder','joiner')};files['tokens']=model/'tokens.txt'
-        if {k:sha(p) for k,p in files.items()}!=spec['file_hashes']:raise ValueError('review model checksum mismatch')
-        self.r=sherpa_onnx.OfflineRecognizer.from_transducer(**{k:str(p) for k,p in files.items()},num_threads=2,sample_rate=16000,feature_dim=80,decoding_method='greedy_search',provider='cpu',debug=False)
+        files={}
+        for k in ('encoder','decoder','joiner'):
+            candidates=list(model.glob(k+'*.int8.onnx'))
+            if len(candidates)!=1:raise ValueError('ambiguous or missing review model component')
+            files[k]=candidates[0]
+        files['tokens']=model/'tokens.txt'
+        self._snapshot=tempfile.TemporaryDirectory(prefix='v3-reviewed-model-')
+        snapshot_files={}
+        try:
+            for k,p in files.items():
+                data=p.read_bytes()
+                if hashlib.sha256(data).hexdigest()!=spec['file_hashes'][k]:raise ValueError('review model checksum mismatch')
+                dst=Path(self._snapshot.name)/p.name;dst.write_bytes(data);snapshot_files[k]=dst
+            self.r=sherpa_onnx.OfflineRecognizer.from_transducer(**{k:str(p) for k,p in snapshot_files.items()},num_threads=2,sample_rate=16000,feature_dim=80,decoding_method='greedy_search',provider='cpu',debug=False)
+        except BaseException:
+            self._snapshot.cleanup();raise
     def review(self,pcm,language):
         if language!='ko':return {'status':'LANGUAGE_UNVERIFIED','model':self.model_id,'text':None,'accepted':False}
         s=self.r.create_stream();s.accept_waveform(16000,pcm);self.r.decode_stream(s)
@@ -79,14 +136,20 @@ class ASRReview:
 class Pipeline:
     def __init__(self,db,normal=None,bus=None,fan=None,asr=None,whisper=None):
         if _DEPENDENCIES is None:raise ValueError('configure explicit dependency roots first')
-        self.engine=Search(db);self.db_hash=sha(db);self.clean=CompactSearch(self.engine);self.asr=asr
+        db_data=verified_db_bytes(db);self.db_hash=hashlib.sha256(db_data).hexdigest()
+        with tempfile.TemporaryDirectory(prefix='v3-reviewed-db-') as td:
+            pinned_db=Path(td)/'reference.sqlite';pinned_db.write_bytes(db_data);self.engine=Search(pinned_db)
+        if len(self.engine.labels)!=approved_pins()['reference_label_count'] or len(set(self.engine.labels))!=len(self.engine.labels) or any(len(s)!=1 or not 44032<=ord(s)<=55203 for s in self.engine.labels):raise ValueError('bad approved reference inventory')
+        self.clean=CompactSearch(self.engine);self.asr=asr
         self.bank=None;self.router=SessionRouter('local-review-session');self.counter=0;self.whisper_engine=None;self.whisper_clean=None;self.whisper_bank=None
         self.profile_sha=hashlib.sha256((self.db_hash+V).encode()).hexdigest();self.whisper_profile_sha=None
         if any(x is not None for x in (normal,bus,fan)):
             if not all(x is not None for x in (normal,bus,fan)):raise ValueError('noise bank requires all three fixture sources')
+            verify_bank_asset('normal_manifest',normal/'normal.jsonl');verify_bank_asset('bus_pcm',bus);verify_bank_asset('fan_pcm',fan)
             self.bank=self.build_bank(self.engine,dict(load(normal,'normal')),bus,fan)
             self.profile_sha=hashlib.sha256((self.db_hash+sha(normal/'normal.jsonl')+sha(bus)+sha(fan)+V).encode()).hexdigest()
         if whisper is not None:
+            verify_bank_asset('whisper_manifest',whisper/'whisper.jsonl')
             sources={}
             for line in (whisper/'whisper.jsonl').read_text().splitlines():
                 r=json.loads(line);cp=r['cp'];label=chr(cp);p=whisper/r['wav']
@@ -174,7 +237,7 @@ def main():
  a=p.parse_args()
  configure_dependencies(a.feature_deps,a.pilot_deps,a.routing_deps)
  if a.output.exists():raise FileExistsError(a.output)
- if bool(a.asr_model)!=bool(a.asr_spec):raise ValueError('ASR requires model + pinned spec')
+ if a.asr_spec and not a.asr_model:raise ValueError('ASR spec requires model')
  asr=ASRReview(a.asr_model,a.asr_spec) if a.asr_model else None
  pipeline=Pipeline(a.db,a.normal,a.bus,a.fan,asr,a.whisper)
  rows=json.loads(a.manifest.read_text());out=[]
