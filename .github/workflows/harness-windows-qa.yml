@@ -592,6 +592,83 @@ jobs:
           AI_CLI_REQUIRED: claude codex
         run: bash sdk-qa/scripts/qa/ai-cli-cases.sh
 
+      # A real CLI with no login must leave its login error in the agent-run ledger. Only case names, rc and marks are
+      # printed (no CLI output, paths or account text). A missing CLI or ledger row fails; nothing is skipped.
+      - name: 5e. Live -- each CLI run with no login lands its login error in the agent-run ledger (agent.js)
+        if: env.LEG_OFF != '1'
+        shell: bash
+        working-directory: kih
+        run: |
+          cat > "$RUNNER_TEMP/live-login.js" <<'EOF'
+          const fs = require('fs'), os = require('os'), path = require('path'), cp = require('child_process');
+          const win = process.platform === 'win32';
+          const which = (n) => {
+            for (const d of (process.env.PATH || '').split(path.delimiter)) {
+              for (const x of win ? ['.exe', '.cmd', '.bat'] : ['']) {
+                const p = path.join(d, n + x);
+                if (d && fs.existsSync(p) && fs.statSync(p).isFile()) return p;
+              }
+            }
+            return '';
+          };
+          const py = which('python3') || which('python');
+          const userBase = py ? String(cp.spawnSync(py, ['-m', 'site', '--user-base'], { encoding: 'utf8' }).stdout || '').trim() : '';
+          const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wk-login-live-'));
+          const run = (env) => new Promise((done) => {
+            // claude is not a model word of agent.js: its family is asked for with haiku.
+            const model = env.FAMILY === 'claude' ? 'haiku' : env.FAMILY;
+            const c = cp.spawn(process.execPath, ['tools/agent/agent.js', '-Model', model, '-BackendOnly', 'say hi'], { env, stdio: 'ignore', detached: !win });
+            let timedOut = false;
+            const t = setTimeout(() => {
+              timedOut = true;
+              try { if (win) cp.spawnSync('taskkill', ['/T', '/F', '/PID', String(c.pid)], { stdio: 'ignore' }); else process.kill(-c.pid, 'SIGKILL'); } catch (e) { /* gone */ }
+            }, 90000);
+            c.on('error', () => { clearTimeout(t); done({ rc: -1, timedOut }); });
+            c.on('exit', (rc) => { clearTimeout(t); done({ rc: rc === null ? -1 : rc, timedOut }); });
+          });
+          (async () => {
+            let pass = 0;
+            const families = ['claude', 'codex', 'grok', 'muse', 'agy'];
+            for (const fam of families) {
+              const home = path.join(root, fam);
+              const runs = path.join(home, 'agent-runs');
+              for (const d of [runs, path.join(home, '.codex')]) fs.mkdirSync(d, { recursive: true });
+              const env = {};
+              for (const [k, v] of Object.entries(process.env)) {
+                if (!/^(ANTHROPIC|CLAUDE|OPENAI|CODEX|XAI|GROK|GEMINI|GOOGLE|MUSE|WKAGENT|WK_|GH_|GITHUB_TOKEN)/i.test(k)) env[k] = v;
+              }
+              Object.assign(env, { FAMILY: fam, HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, '.codex'),
+                XDG_CONFIG_HOME: path.join(home, '.config'), APPDATA: path.join(home, 'AppData', 'Roaming'),
+                LOCALAPPDATA: path.join(home, 'AppData', 'Local'), WK_AGENT_RUNS_DIR: runs, WK_MUSE_WAIT: '5',
+                MUSE_NO_UPDATE_CHECK: '1', CI: '1' });
+              if (userBase) env.PYTHONUSERBASE = userBase;
+              let tool;
+              if (fam === 'muse') {
+                tool = !!py && cp.spawnSync(py, ['-c', 'import muse_cli'], { env, stdio: 'ignore' }).status === 0;
+                env.PYTHON_CMD = py;
+              } else {
+                const exe = which(fam);
+                tool = !!exe;
+                if (fam === 'grok' && exe) env.WK_GROK_CMD = exe;
+              }
+              const r = tool ? await run(env) : { rc: -1, timedOut: false };
+              const rows = [];
+              for (const day of fs.readdirSync(runs)) {
+                for (const f of fs.readdirSync(path.join(runs, day))) rows.push(JSON.parse(fs.readFileSync(path.join(runs, day, f), 'utf8')));
+              }
+              const row = rows.length === 1 ? rows[0] : null;
+              const login = !!(row && row.login_error);
+              const ok = tool && !!row && row.family === fam && login && Number(row.rc) !== 0;
+              if (ok) pass++;
+              console.log(`CASE live-login-${fam} ${ok ? 'PASS' : 'FAIL'} (tool=${tool ? 'yes' : 'MISSING'} rc=${r.rc} timeout=${r.timedOut ? 'yes' : 'no'} rows=${rows.length} row-rc=${row ? row.rc : 'none'} login_error=${login ? 'yes' : 'no'})`);
+            }
+            try { fs.rmSync(root, { recursive: true, force: true }); } catch (e) { /* a CLI may still hold a file */ }
+            console.log(`RESULT ${pass}/${families.length}`);
+            process.exit(pass === families.length ? 0 : 1);
+          })().catch((e) => { console.log(`FAIL live-login loop (${e.code || e.name})`); process.exit(1); });
+          EOF
+          node "$RUNNER_TEMP/live-login.js"
+
       - name: 5f. One installer -- install.cmd from bash (Linux, macOS, Git Bash) and cmd
         if: env.LEG_OFF != '1'
         shell: bash
