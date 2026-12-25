@@ -1,0 +1,83 @@
+name: wksh-compat-diag
+on:
+  push:
+    branches: ['claude/wksh-compat-diag-1223d']
+    paths: ['.github/workflows/wksh-compat-diag.yml']
+permissions:
+  contents: read
+jobs:
+  suites:
+    name: wksh suites ${{ matrix.rid }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { rid: osx-arm64, os: macos-latest }
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4
+      - uses: actions/setup-dotnet@c2fa09f4bde5ebb9d1777cf28262a3eb3db3ced7  # v5
+        with:
+          dotnet-version: 8.0.428
+      - name: Clone core
+        env:
+          GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
+          CORE_REPO: kiexpert/WKAppBot
+          CORE_REF: 3d1cc9237e3e4cb2158cb88806954c8fc72e6089
+          CORE_CLONE: tree
+        run: bash .github/scripts/clone-core.sh
+      - name: Linker and zlib (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q > /dev/null && sudo apt-get install -y -q clang zlib1g-dev > /dev/null
+      - name: A bash 5 to compare with (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install bash > /dev/null 2>&1
+          dir="$(brew --prefix bash)/bin"
+          echo "$dir" >> "$GITHUB_PATH"
+          echo "WKSH_REF_BASH=$dir/bash" >> "$GITHUB_ENV"
+      - name: The bash the suites compare with
+        shell: bash
+        run: |
+          onpath=$(bash -c 'echo "$BASH_VERSION"')
+          ref=$("${WKSH_REF_BASH:-bash}" -c 'echo "$BASH_VERSION"')
+          echo "-- PATH bash $onpath, reference bash $ref"
+          if [ "$RUNNER_OS" = macOS ]; then
+            case "$onpath" in 5.*) ;; *) echo "FAIL PATH bash is not 5"; exit 1 ;; esac
+            [ "$ref" = "$onpath" ] && [ "$(command -v bash)" -ef "$WKSH_REF_BASH" ] || { echo "FAIL two different bashes"; exit 1; }
+          fi
+      - name: Build shell and launcher, stage
+        shell: bash
+        run: |
+          st="$RUNNER_TEMP/stage"; L="$RUNNER_TEMP/log"; mkdir -p "$st/direct" "$st/inst" "$st/launch" "$L"
+          cd core
+          if bash csharp/src/WKAppBot.CLI.Linux/build-wksh.sh ${{ matrix.rid }} > "$L/build.log" 2>&1; then echo "ok build wksh"
+          else echo "FAIL build wksh"; grep -oE 'error [A-Z]+[0-9]+' "$L/build.log" | sort -u | sed 's/^/-- /'; exit 1; fi
+          if bash csharp/src/WKAppBot.CLI.Linux/launch/build-launch.sh "$st/launch" > "$L/launch.log" 2>&1; then echo "ok build launcher"
+          else echo "FAIL build launcher"; exit 1; fi
+          f="csharp/src/WKAppBot.CLI.Linux/publish/${{ matrix.rid }}/wksh"
+          for to in direct/wksh direct/wkappbot inst/wksh-shell; do cp "$f" "$st/$to"; chmod +x "$st/$to"; done
+          if [ -x "$st/launch/wksh-launch-raw" ]; then cp "$st/launch/wksh-launch-raw" "$st/inst/wksh"; echo "-- launcher raw"; else cp "$st/launch/wksh-launch" "$st/inst/wksh"; echo "-- launcher c"; fi
+      - name: compat variants
+        shell: bash
+        run: |
+          set +e
+          cd core
+          st="$RUNNER_TEMP/stage"; L="$RUNNER_TEMP/log"; t=csharp/tests
+          echo "-- env LANG=${LANG:-unset} LC_ALL=${LC_ALL:-unset} LC_CTYPE=${LC_CTYPE:-unset}"
+          brew install coreutils gnu-sed > /dev/null 2>&1
+          GNU="$(brew --prefix coreutils)/libexec/gnubin:$(brew --prefix gnu-sed)/libexec/gnubin"
+          v() {  # label, then env settings and the wksh file
+            local n="$1" w="$2"; shift 2
+            env "$@" WKSH="$w" bash $t/wksh-compat/run.sh > "$L/$n.log" 2>&1; rc=$?
+            echo "-- $n rc=$rc $(grep -a -E '^RESULT' "$L/$n.log" | tr -cd 'A-Za-z0-9 ' )"
+            grep -a '^FAIL' "$L/$n.log" | head -3 | grep -a -o -E 'bash/wksh rc=[0-9]+/[0-9]+ out=[0-9]+/[0-9]+ err=[0-9]+/[0-9]+$' | sed "s/^/-- $n first /"
+          }
+          v direct-as-relay   "$st/direct/wksh"
+          v installed-launcher "$st/inst/wksh" WKSH_SHELL="$st/inst/wksh-shell"
+          v direct-gnubin     "$st/direct/wksh" PATH="$GNU:$PATH"
+          v launcher-gnubin   "$st/inst/wksh" WKSH_SHELL="$st/inst/wksh-shell" PATH="$GNU:$PATH"
+          mkdir -p "$RUNNER_TEMP/alone" && cp "$st/direct/wksh" "$RUNNER_TEMP/alone/wksh"
+          v alone-file        "$RUNNER_TEMP/alone/wksh"
+          exit 0
