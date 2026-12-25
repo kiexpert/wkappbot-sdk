@@ -1,0 +1,33 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/q140-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  hippo-win:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+    - name: Fetch the package (the head under test)
+      env:
+        TOK: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        REF: 62dc011abb89aababba1f2c9e6240fe10079132b
+      run: 'set -eu
+
+        b64=$(printf ''x-access-token:%s'' "$TOK" | base64 -w0); echo "::add-mask::$b64"
+
+        git init -q src; git -C src -c http.https://github.com/.extraheader="AUTHORIZATION: basic $b64" fetch -q --depth 1 "https://github.com/${{ github.repository_owner }}/wkappbot-kih.git" "$REF"
+
+        git -C src checkout -q FETCH_HEAD; echo "HEAD $(git -C src rev-parse --short HEAD)"
+
+        echo "PKGDIR=$PWD/src/wkappbot-code" >> "$GITHUB_ENV"
+
+        '
+      shell: bash
+    - name: where the four cases differ (positions only)
+      shell: bash
+      run: "export PYTHONUTF8=1; cd src\nPY=$(command -v python3 || command -v python)\n\"$PY\" bin/wkhippo-lib/wkhippo_session_find_selftest.py > \"$RUNNER_TEMP/st.log\" 2>/dev/null\ncat > \"$RUNNER_TEMP/where.py\" <<'PY'\nimport ast,re,sys\nfor line in open(sys.argv[1],encoding='utf-8',errors='replace'):\n    if not line.startswith('FAIL'): continue\n    name=line[5:].split(' -- ')[0].strip()[:70]\n    m=re.search(r\"golden rc=(-?\\d+) got rc=(-?\\d+); first differing line (\\d+): golden=(.*) got=(.*)$\", line.rstrip('\\n'))\n    if not m: print('WHERE %s | detail not in the line-diff form, length=%d' % (name,len(line))); continue\n    try: g,n=ast.literal_eval(m.group(4)),ast.literal_eval(m.group(5))\n    except Exception: print('WHERE %s | unreadable detail' % name); continue\n    g_,n_=g or '',n or ''\n    col=next((i for i in range(min(len(g_),len(n_))) if g_[i]!=n_[i]), min(len(g_),len(n_)))\n    at=lambda s: ord(s[col]) if col<len(s) else None\n    same=[k for k,f in (('slashes',lambda s:s.replace('\\\\','/')),('CR',lambda s:s.replace('\\r','')),('trailing-space',str.rstrip),('case',str.lower),\n          ('drive-letter',lambda s:re.sub(r'[A-Za-z]:','',s)),('digits',lambda s:re.sub(r'\\d+','0',s)),('slashes+drive',lambda s:re.sub(r'[A-Za-z]:','',s.replace('\\\\','/')))) if f(g_)==f(n_)]\n    print('WHERE %s | rc %s/%s line %s | golden len=%s got len=%s | first differing column %d, char codes golden=%s got=%s | equal after ignoring: %s | backslashes golden=%d got=%d'\n          % (name,m.group(1),m.group(2),m.group(3),None if g is None else len(g),None if n is None else len(n),col+1,at(g_),at(n_),','.join(same) or 'none',g_.count('\\\\'),n_.count('\\\\')))\nPY\n\"$PY\" \"$RUNNER_TEMP/where.py\" \"$RUNNER_TEMP/st.log\"\n"
