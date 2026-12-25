@@ -386,7 +386,7 @@ jobs:
           const { spawnSync } = require('child_process');
           const path = require('path');
           const root = path.join(process.env.RUNNER_TEMP, 'golden-root');
-          const fs = require('fs'), path = require('path');
+          const fs = require('fs');
           const patchManifest = (root) => {
             const mf = path.join(root, 'tools', 'wk-harness-min-manifest.txt');
             const have = new Set(fs.readFileSync(mf, 'utf8').split(/\r?\n/).map((l) => l.trim()));
