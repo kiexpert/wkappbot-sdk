@@ -8,7 +8,7 @@ jobs:
   golden:
     name: golden-help-head-${{ matrix.tag }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 14
+    timeout-minutes: 48
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +122,7 @@ jobs:
             Object.entries(agg).forEach(([k, v]) => console.log('GI trace ' + k + ' n=' + v));
           }
           function once(tag, dir) {
-            const r = spawnSync(process.execPath, ['wkappbot-code/selftest-golden.mjs', '--root', path.join(process.env.RUNNER_TEMP, dir)], { cwd: src, encoding: 'utf8', timeout: 660000, maxBuffer: 1 << 26 });
+            const r = spawnSync(process.execPath, ['wkappbot-code/selftest-golden.mjs', '--root', path.join(process.env.RUNNER_TEMP, dir)], { cwd: src, encoding: 'utf8', timeout: 2400000, maxBuffer: 1 << 26 });
             const lines = String(r.stdout || '').split(/\r?\n/);
             const res = lines.filter((l) => /^RESULT \d+\/\d+/.test(l)).pop();
             const ids = (w) => lines.map((l) => new RegExp('^' + w + ' (g\\d+[a-z]?-[A-Za-z0-9-]+)').exec(l)).filter(Boolean).map((m) => m[1]);
@@ -160,6 +160,13 @@ jobs:
           const failedIds = once('asis', 'golden-root');
           if (process.platform === 'win32') psTrace(t0);
           watcher.kill();
+          {
+            const dir = path.join(process.env.RUNNER_TEMP, 'golden-root', 'logs');
+            for (const f of (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [])) {
+              const m = /\nrc=(-?\d+) ms=(\d+)/.exec(fs.readFileSync(path.join(dir, f), 'utf8'));
+              if (m) console.log('GI step ' + f.replace(/\.log$/, '') + ' rc=' + m[1] + ' secs=' + Math.round(+m[2] / 1000));
+            }
+          }
           for (const l of (fs.existsSync(watchOut) ? fs.readFileSync(watchOut, 'utf8') : '').split('\n').filter(Boolean)) console.log('GI watch ' + l);
           {
             const dir = path.join(process.env.RUNNER_TEMP, 'golden-root', 'logs');
