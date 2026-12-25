@@ -1,0 +1,87 @@
+name: core-script-test-1223
+on:
+  push:
+    branches:
+    - claude/core-once-ff4a-1223d
+    paths:
+    - .github/workflows/core-script-test-1223.yml
+permissions:
+  contents: read
+jobs:
+  once:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+    - name: Check out the private core (full history)
+      shell: bash
+      env:
+        WKAPPBOT_CORE_PAT: ${{ secrets.WKAPPBOT_CORE_PAT }}
+        STAGES: new
+      run: 'b64=$(printf ''x-access-token:%s'' "$WKAPPBOT_CORE_PAT" | base64 -w0)
+
+        echo "::add-mask::$b64"
+
+        export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $b64"
+
+        for i in 1 2 3 4; do git clone -q --no-checkout https://github.com/kiexpert/WKAppBot.git repo && break; rm -rf repo; sleep $((i*5)); done; [ -d repo ] || { echo "CLONE failed"; exit 1; }
+
+        add() { git -C repo cat-file -e "$2^{commit}" 2>/dev/null || git -C repo fetch -q origin "$2"; git -C repo -c advice.detachedHead=false worktree add -q --detach "../$1" "$2" || { echo "CHECKOUT $1 failed"; exit 1; }; echo "CLONE $1: $(git -C "$1" rev-parse HEAD)"; }
+
+        add src-new ff4a0ce25cc2a0e56c3bf93a2c556543c4b3acfa
+
+        case " $STAGES " in *" be7 "*) add src-be7 be7ac0df2a4bef6073686e1e41bed39e14c4e801;; esac
+
+        case " $STAGES " in *" old "*) add src-old 3abce70bc0e2c9cf3db23bd67bcf55afd8ecc475; add src-red 9b5e9fa137bef512964adfe27a2e2ac97fc8a5ca;; esac
+
+        '
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.x
+    - name: Build the stages
+      shell: pwsh
+      env:
+        STAGES: new
+        SINGLE: 'true'
+      run: "function Publish([string]$label, [string]$project, [string]$out, [string[]]$more) {\n  & dotnet publish $project -c Release @more -p:UseSharedCompilation=false --disable-build-servers -o $out -v q -nologo *> build.log\n  if ($LASTEXITCODE) {\n    Get-Content build.log | Select-String -Pattern '\\b(error [A-Z]+\\d+)' | ForEach-Object { $_.Matches[0].Value } | Sort-Object -Unique | Select-Object -First 20 | Write-Host\n    Write-Host \"BUILD $label failed\"; exit 1\n  }\n  Write-Host \"BUILD $label ok\"\n}\nforeach ($n in ($env:STAGES -split ' ')) {\n  Publish \"$n core\" \"src-$n/csharp/src/WKAppBot.CLI/WKAppBot.CLI.csproj\" \"stage-$n\" @(\"-p:PublishSingleFile=$env:SINGLE\", '-p:SkipDeployCore=true', '-p:SkipDeployLauncher=true', '-p:SkipLauncherPublish=true')\n  Publish \"$n launcher\" \"src-$n/csharp/src/WKAppBot.Launcher/WKAppBot.Launcher.csproj\" \"launcher-$n\" @('-p:SkipDeployLauncher=true')\n  Copy-Item \"launcher-$n/wkappbot.exe\" \"stage-$n\" -Force\n  Write-Host \"\
+        -- stage $n core version $(((Get-Item \"stage-$n/wkappbot-core.exe\").VersionInfo.ProductVersion -split '\\+')[0])\"\n}\n"
+    - name: click-once
+      shell: pwsh
+      run: '$exe = (Resolve-Path stage-new\wkappbot-core.exe).Path
+
+        $env:WKAPPBOT_HQ_DIR = "$PWD\ck\hq"; $env:WKAPPBOT_EYE_AUTOSTART = ''0''; $env:WKAPPBOT_SKILL_REMOTE = ''0''
+
+        $f = ''src-new\csharp\tests\click-once\run.ps1''; $t = Get-Content $f -Raw
+
+        $row = @''
+
+        else { $marks = @(''[OVERLAP]'',''[BROKER]'',''FOCUS-GUARD BLOCKED'',''physical blocked by'',''UIA scope not found'',''not pressed:'' | Where-Object { $out.IndexOf($_, [StringComparison]::OrdinalIgnoreCase) -ge 0 }) -join '';''; Write-Output "FAIL $id"; Write-Output "DIAG $id code=$code hwnd=$([bool]$hwnd) got=$($got -join '','') says=$($out.Contains($says)) marks=$marks"; $c = if ($out -match ''not pressed: (.*?) covers it'') { $w = $Matches[1]; $k = @(''click-once target'',''palette'',''second step'',''cover'') | Where-Object { $w.Contains($_) } | Select-Object -First 1; if ($k) { $k } else { ''other'' } } else { ''none'' }; Write-Output "DIAG $id cover=$c" }
+
+        }
+
+        ''@
+
+        $mcp = @''
+
+        else { Write-Output "FAIL $id"; Write-Output "DIAG $id hwnd=$([bool]$hwnd) got=$($got -join '','') answered=$([bool]$answer)" }
+
+        }
+
+        ''@
+
+        $i = $t.IndexOf(''function McpRow''); $k = $t.IndexOf(''else { Write-Output "FAIL $id" }'', $i); $old = ''else { Write-Output "FAIL $id" }'' + [char]10
+
+        $head = $t.Substring(0, $k); $rest = $t.Substring($k)
+
+        $rx = [regex]''else \{ Write-Output "FAIL \$id" \}\s*\r?\n\}''
+
+        $rest = $rx.Replace($rest, { param($m) $mcp }, 1); $rest = $rx.Replace($rest, { param($m) $row }, 1, $rest.IndexOf(''function Row''))
+
+        $all = ($head + $rest); Set-Content $f $all.Replace(''-PassThru -WindowStyle Hidden'', ''-PassThru -WindowStyle Normal'')
+
+        $out = @(& pwsh -NoProfile -File src-new\csharp\tests\click-once\run.ps1 -Exe $exe)
+
+        $out | Where-Object { $_ -cmatch ''^(ok|FAIL) [a-z0-9-]+$'' -or $_ -cmatch ''^RESULT \d+/\d+$'' -or $_ -cmatch ''^DIAG [a-z0-9-]+ (code=-?\d* )?hwnd=(True|False) got=[a-z,-]* (says=(True|False) marks=[A-Za-z\[\];:\- ]*|answered=(True|False))$'' -or $_ -cmatch ''^DIAG [a-z0-9-]+ cover=[a-z -]+$'' } | Write-Host
+
+        exit 0
+
+        '
