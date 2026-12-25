@@ -13,6 +13,8 @@ class AsyncDictationPipelineTest {
     private class Source : LocalPcmCapture.Source {
         val frames = ConcurrentLinkedQueue<Short>()
         val device = AtomicReference<Int?>(1)
+        /** How often the reader has been told the device is 2. */
+        val secondDeviceSeen = AtomicInteger()
         val reads = AtomicInteger()
         val closes = AtomicInteger()
         val reader = AtomicReference<Thread?>()
@@ -23,7 +25,7 @@ class AsyncDictationPipelineTest {
         override fun restartAfterDiscontinuity(): Boolean {
             check(needsRestart);onRestart();needsRestart=false;return true
         }
-        override fun activeDeviceId() = device.get()
+        override fun activeDeviceId() = device.get().also { if (it == 2) secondDeviceSeen.incrementAndGet() }
         override fun read(buffer: ShortArray): Int {
             val current = Thread.currentThread()
             reader.compareAndSet(null, current)
@@ -214,6 +216,9 @@ class AsyncDictationPipelineTest {
                 f.add(9)
                 until { f.source.reads.get() == 2 && f.graph.backlogged }
                 f.source.device.set(2)
+                // A frame read while the device changes is dropped, rightly. Add the next one only when the reader has
+                // had a whole pass on the new device: it asks twice a pass, and the first pass may have seen both.
+                until { f.source.secondDeviceSeen.get() >= 4 }
                 f.add(2)
                 until { f.source.reads.get() == 3 && f.graph.backlogged && f.loss.get() && f.lifecycle.state == DictationCaptureLifecycle.State.LISTENING }
             } catch (t: Throwable) { failure.set(t) } finally { release.countDown() }
