@@ -1,5 +1,6 @@
 """Asset-free deterministic research fixture tests (not performance claims)."""
 import unittest
+import random
 from fractions import Fraction
 from grouped_review import (CandidateLink, ObservedView, candidate_links,
                             grouped_rows, FULL_MASK)
@@ -55,6 +56,46 @@ class GroupedReviewTests(unittest.TestCase):
         self.assertEqual([(r.standard, r.link.variant if r.link else None) for r in rows],
                          [(a, None), (a, "v1"), (a, "v2"), (b, None), (b, "v1")])
         self.assertEqual(bank, [b, a])
+
+    def test_integer_order_matches_rational_oracle(self):
+        rng = random.Random(20261225)
+        for size in (1, 31, 4320):
+            bank = [hexkey(x) for x in sorted({rng.getrandbits(256) for _ in range(size)})]
+            self.assertEqual(len(bank), size)
+            for count in (1, 2, 3):
+                raw = [(rng.getrandbits(256), rng.getrandbits(256)) for _ in range(count)]
+                for method in ("sum", "majority"):
+                    pairs = raw
+                    if method == "majority":
+                        value = mask = 0
+                        for bit in range(256):
+                            votes = [(v >> bit) & 1 for v, m in raw if (m >> bit) & 1]
+                            if votes and votes.count(1) != votes.count(0):
+                                mask |= 1 << bit
+                                if votes.count(1) > votes.count(0):
+                                    value |= 1 << bit
+                        pairs = [(value, mask)]
+                    den = sum(m.bit_count() for _, m in pairs)
+                    ranked = sorted((Fraction(sum(((int(k,16) ^ v) & m).bit_count()
+                                                   for v,m in pairs),den), k)
+                                    for k in bank)
+                    for limit in (1, 5, size + 1):
+                        cutoff = ranked[min(limit,size)-1][0]
+                        expected = [(score, k) for score,k in ranked if score <= cutoff]
+                        actual = candidate_links(reversed(bank), "fixture", [view(v,m) for v,m in raw],
+                                                 shortlist=limit, method=method)
+                        self.assertEqual([(l.distance,l.standard) for l in actual], expected)
+                        self.assertTrue(all(l.distance_den == den and l.variant == "fixture" for l in actual))
+
+    def test_all_boundary_ties_and_empty_inventory(self):
+        bank = [hexkey(i) for i in range(64)]
+        # Every candidate differs only in erased positions.
+        views = [view(123, 1 << 200), view(456, 1 << 200), view(789, 1 << 200)]
+        links = candidate_links(reversed(bank), "v", views, shortlist=1)
+        self.assertEqual([l.standard for l in links], bank)
+        self.assertTrue(all((l.distance_num,l.distance_den)==(0,3) for l in links))
+        self.assertEqual(candidate_links([], "v", views), ())
+        self.assertEqual(candidate_links(bank, "v", [view(9,0)]), ())
 
     def test_invalid_inputs(self):
         a = hexkey(0)

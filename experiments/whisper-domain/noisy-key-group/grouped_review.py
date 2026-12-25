@@ -89,14 +89,15 @@ def candidate_links(standard_keys, variant, views, *, shortlist=5, method="sum")
     denominator = sum(mask.bit_count() for _, mask in pairs)
     if not denominator or not inventory:
         return ()
-    links = [
-        CandidateLink(key, variant, sum(((ref ^ value) & mask).bit_count()
-                                        for value, mask in pairs), denominator)
-        for key, ref in inventory
-    ]
-    links.sort(key=lambda link: (link.distance, link.standard))
-    cutoff = links[min(shortlist, len(links)) - 1].distance
-    return tuple(link for link in links if link.distance <= cutoff)
+    # Every candidate in this query shares the same positive denominator.
+    # Integer mismatch ordering and the boundary are therefore exactly the
+    # rational ordering, including ties. Only materialize returned links.
+    ranked = sorted((sum(((ref ^ value) & mask).bit_count()
+                         for value, mask in pairs), key)
+                    for key, ref in inventory)
+    cutoff = ranked[min(shortlist, len(ranked)) - 1][0]
+    return tuple(CandidateLink(key, variant, mismatch, denominator)
+                 for mismatch, key in ranked if mismatch <= cutoff)
 
 
 @dataclass(frozen=True)
