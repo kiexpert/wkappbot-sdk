@@ -519,6 +519,10 @@ def diagnostics():
                         r"tombstone|UnsatisfiedLink|quickjs|16 ?KB|kivilab\.appbot.*(died|crash|kill)|ActivityManager.*kivilab|"
                         r"lowmemorykiller|AppBotMcp|McpServer")
     print(f"app pid now: {adb('shell', 'pidof', PKG, check=False).strip() or 'none'}")
+    try:
+        print(f"core_status runtimes: {json.loads(tool('core_status', {}))['runtimes']}")
+    except (Exception, SystemExit) as error:  # the app may be gone; the rest is still wanted
+        print(f"core_status runtimes: not read ({type(error).__name__})")
     # a device that ran out of memory: who holds it (native children such as python3 and node are not in lmkd's lines)
     print("--- memory ---")
     print(adb("shell", "head", "-n", "8", "/proc/meminfo", check=False).strip())

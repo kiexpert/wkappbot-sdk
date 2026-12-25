@@ -196,12 +196,12 @@ class McpServer : Service() {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (RuntimePolicy.isMemoryPressure(level)) RuntimeHost.memoryPressure()
+        if (RuntimePolicy.isMemoryPressure(level)) RuntimeHost.memoryPressure(level)
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
-        RuntimeHost.memoryPressure()
+        RuntimeHost.memoryPressure(null)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
