@@ -54,14 +54,32 @@ public:
     const std::size_t n=refs.size();
     if(!finite(q.t)||!finite(q.l)||!n||!shortlist||shortlist>n||!top||top>n)throw std::invalid_argument("invalid search limits");
     work.resize(n);matches.clear();matches.reserve(n);
-    for(std::size_t i=0;i<n;++i)work[i]={distance(refs[i].l,q.l,refs[i].lw),i};
+    for(std::size_t i=0;i<n;++i) {
+      const float coarse=distance(refs[i].l,q.l,refs[i].lw);
+      if(!std::isfinite(coarse))throw std::invalid_argument("non-finite coarse distance");
+      work[i]={coarse,i};
+    }
     float threshold=INFINITY;
     if(shortlist<n) {
       std::nth_element(work.begin(),work.begin()+shortlist-1,work.end(),[](const Work&a,const Work&b){return a.coarse<b.coarse;});
       threshold=work[shortlist-1].coarse+1e-7f;
     }
     for(const auto& x:work)if(x.coarse<=threshold) {
-      const auto& r=refs[x.index];matches.push_back({r.cp,.65f*distance(r.t,q.t,r.tw)+.35f*x.coarse});
+      const auto& r=refs[x.index];
+      const float score=.65f*distance(r.t,q.t,r.tw)+.35f*x.coarse;
+      if(!std::isfinite(score))throw std::invalid_argument("non-finite match distance");
+      matches.push_back({r.cp,score});
+    }
+    // Retain the original full sort for small candidate sets. For large
+    // sets, find the exact distance boundary first, retain every tie, then
+    // sort only the retained entries by the original deterministic order.
+    constexpr std::size_t partialSelectionMinimum=512;
+    if(matches.size()>partialSelectionMinimum && matches.size()>top) {
+      std::nth_element(matches.begin(),matches.begin()+top-1,matches.end(),
+        [](const Match&a,const Match&b){return a.distance<b.distance;});
+      const float edge=matches[top-1].distance+1e-7f;
+      matches.erase(std::remove_if(matches.begin(),matches.end(),
+        [edge](const Match&a){return a.distance>edge;}),matches.end());
     }
     std::sort(matches.begin(),matches.end(),[](const Match&a,const Match&b){return a.distance==b.distance?a.cp<b.cp:a.distance<b.distance;});
     if(matches.size()>top) {
