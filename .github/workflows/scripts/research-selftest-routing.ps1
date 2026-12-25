@@ -1,0 +1,50 @@
+param([switch]$SelfTest, [string]$SyntaxFile)
+
+if ($SyntaxFile) {
+    $tokens = $null
+    $errors = $null
+    [System.Management.Automation.Language.Parser]::ParseFile($SyntaxFile, [ref]$tokens, [ref]$errors) | Out-Null
+    if ($errors.Count) {
+        $errors | ForEach-Object { Write-Error $_.Message }
+        exit 1
+    }
+    exit 0
+}
+
+# Registered research roots have a dedicated Ubuntu workflow with its required
+# arguments and dependencies. Unknown research roots are NOT silently excluded.
+function Get-ResearchSelftestWorkflow([string]$File) {
+    $path = $File.Replace('\', '/')
+    if ($path.StartsWith('experiments/pronunciation-tts/', [StringComparison]::Ordinal)) {
+        return 'pronunciation-tts-experiment.yml'
+    }
+    foreach ($root in @(
+        'tempo-pattern-search', 'whisper-domain', 'compact-token-v2',
+        'anonymous-speaker-study', 'hangul-shorthand', 'noise-robust-pattern',
+        'dictation-v3-pipeline', 'dictation-background-study'
+    )) {
+        if ($path.StartsWith("experiments/$root/", [StringComparison]::Ordinal)) {
+            return 'tempo-pattern-search.yml'
+        }
+    }
+    return $null
+}
+
+if ($SelfTest) {
+    $cases = @(
+        @('experiments/dictation-v3-pipeline/pipeline_v3.py', 'tempo-pattern-search.yml'),
+        @('experiments\anonymous-speaker-study\continuity_test.py', 'tempo-pattern-search.yml'),
+        @('experiments/pronunciation-tts/normal_tts.py', 'pronunciation-tts-experiment.yml'),
+        @('experiments/pronunciation-tts-old/script.py', $null),
+        @('experiments/unknown/script.py', $null),
+        @('scripts/normal_tts.py', $null),
+        @('android-local-runner/prepare-harness.py', $null),
+        @('experimentsX/whisper-domain/script.sh', $null)
+    )
+    foreach ($case in $cases) {
+        if ((Get-ResearchSelftestWorkflow $case[0]) -cne $case[1]) {
+            throw "Research workflow routing regression: $($case[0])"
+        }
+    }
+    Write-Host 'Research workflow routing self-test PASS'
+}

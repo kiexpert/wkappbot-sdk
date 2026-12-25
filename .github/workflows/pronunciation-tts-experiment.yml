@@ -1,9 +1,16 @@
 name: Pronunciation TTS experiment
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/pronunciation-tts/**'
+      - '.github/workflows/pronunciation-tts-experiment.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
   pull_request:
     paths:
       - 'experiments/pronunciation-tts/**'
       - '.github/workflows/pronunciation-tts-experiment.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
   workflow_dispatch:
 permissions:
   contents: read

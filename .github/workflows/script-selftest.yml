@@ -123,6 +123,7 @@ jobs:
         $commit = '${{ steps.find_scripts.outputs.commit }}'
         $bash   = Get-Command bash -ErrorAction SilentlyContinue
         $failed = @()
+        . .github/workflows/scripts/research-selftest-routing.ps1 -SelfTest
 
         foreach ($file in $files) {
           Write-Host "== SELF-TEST: $file =="
@@ -138,7 +139,20 @@ jobs:
             'android-local-runner/emulator-qa.sh'
           )
           $path = $file.Replace('\', '/')
-          if ($androidSyntaxOnly -ccontains $path) {
+          $researchWorkflow = Get-ResearchSelftestWorkflow $path
+          if ($researchWorkflow) {
+            # Retain a Windows syntax smoke; actual research tests run in the
+            # dedicated workflow with its own explicit fixtures/dependencies.
+            $lines = @("Scope: Windows syntax only; full research QA: $researchWorkflow.")
+            if ($file.EndsWith('.py')) {
+              $lines += & python -c "import ast, sys, tokenize; ast.parse(tokenize.open(sys.argv[1]).read(), filename=sys.argv[1])" $file 2>&1
+            } elseif ($file.EndsWith('.sh')) {
+              if (-not $bash) { throw 'bash not found on runner' }
+              $lines += & bash -n $file 2>&1
+            } elseif ($file.EndsWith('.ps1')) {
+              $lines += & pwsh -NoProfile -ExecutionPolicy Bypass -File .github/workflows/scripts/research-selftest-routing.ps1 -SyntaxFile $file 2>&1
+            }
+          } elseif ($androidSyntaxOnly -ccontains $path) {
             if (-not $bash) { throw 'bash not found on runner' }
             $lines = @('Scope: Windows syntax only; Android workflow performs emulator QA.')
             $lines += & bash -n $file 2>&1

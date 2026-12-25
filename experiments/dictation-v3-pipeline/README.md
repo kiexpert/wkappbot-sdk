@@ -22,7 +22,9 @@ The optional actual-audio test needs NumPy 2.3.5, SciPy 1.17.0, FFmpeg, jsonsche
 
 `python -m pip install jsonschema==4.26.0` and `python test_schema_fixture.py` plus `python test_security_pins.py`. The intentionally illustrative packet has dummy zero reference hashes and no speech transcript or real source path. Validates JSON schema, rejects identity/coordinates/raw-audio/automatic-accept fields, checks all twelve bundled source pins, and executes CLI help without research dependency trees or audio assets. Security fixture checks an extra malicious numpy.py sentinel is rejected without execution, pre-existing caller import path rejects, modified pinned source rejects, counterfeit review manifest and DB reject. This is schema/entry-point/security QA only, not audio evidence.
 
-## Optional actual local integration (no media in repository)
+## Asset-dependent local integration (no media in repository)
+
+Both `integration_test.py` and `test_packet_edges.py` require approved reference/media assets not bundled with CI. They are explicitly inventoried as asset-dependent, not counted as passing in asset-free CI; use the exact commands below for actual fixture QA.
 
 Set the following variables to authorized local dependencies and assets, then:
 
