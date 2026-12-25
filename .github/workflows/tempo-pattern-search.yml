@@ -8,6 +8,7 @@ on:
       - 'experiments/anonymous-speaker-study/**'
       - 'experiments/hangul-shorthand/**'
       - 'experiments/noise-robust-pattern/**'
+      - 'experiments/dictation-v3-pipeline/**'
       - '.github/workflows/tempo-pattern-search.yml'
 permissions:
   contents: read
@@ -32,6 +33,10 @@ jobs:
           /tmp/wk-token-venv/bin/pip install --disable-pip-version-check numpy==2.2.6
           /tmp/wk-token-venv/bin/python ../compact-token-v2/test_token.py
       - run: python3 ../anonymous-speaker-study/test_report.py
+      - run: python3 ../anonymous-speaker-study/test_routing_contract.py
       - run: /tmp/wk-token-venv/bin/python ../compact-token-v2/test_full_index.py
       - run: python3 ../hangul-shorthand/test_code.py
       - run: python3 ../noise-robust-pattern/test_summary.py
+      - run: |
+          /tmp/wk-token-venv/bin/pip install --disable-pip-version-check jsonschema==4.23.0
+          /tmp/wk-token-venv/bin/python ../dictation-v3-pipeline/test_schema_fixture.py

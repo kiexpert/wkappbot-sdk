@@ -1,0 +1,39 @@
+{
+  "accepted": 0,
+  "actual_local_packet_sha256": "509b582b89da155d06f0125ecfaf4e954af1942a2e34f64bd4f8ee1ac522dbc8",
+  "actual_transcript_included": false,
+  "asr_status_counts": {
+    "EMPTY": 1,
+    "LANGUAGE_UNVERIFIED": 1,
+    "NOISE_HINT_REVIEW_REQUIRED": 1,
+    "REVIEW_ONLY": 4
+  },
+  "candidate_review_count": 4,
+  "evidence_kind": "ACTUAL_AUTHORIZED_AUDIO_INTEGRATION_AGGREGATE",
+  "executed_version": "3.0.0-research",
+  "input_kind_counts": {
+    "existing_pcm_mixture_fixture": 2,
+    "public_environment_fixture": 1,
+    "public_human_licensed": 2,
+    "synthetic_tts_fixture": 2
+  },
+  "packet_schema_passed": 7,
+  "packets": 7,
+  "portable_retest": {
+    "accepted": 0,
+    "actual_local_packet_sha256": "266d31dabd3f319c318947c4e915f68b8ad9a8f1258be0a13d942948dd3047cb",
+    "actual_transcript_included": false,
+    "asr_status_counts": {
+      "EMPTY": 1,
+      "LANGUAGE_UNVERIFIED": 1,
+      "NOISE_HINT_REVIEW_REQUIRED": 1,
+      "REVIEW_ONLY": 4
+    },
+    "non_sibling_dependency_trees": true,
+    "packet_schema_passed": 7,
+    "packets": 7,
+    "unrelated_working_directory": true
+  },
+  "source_media_included": false,
+  "source_paths_included": false
+}
