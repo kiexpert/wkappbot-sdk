@@ -1,0 +1,77 @@
+name: Pronunciation TTS experiment
+on:
+  pull_request:
+    paths:
+      - 'experiments/pronunciation-tts/**'
+      - '.github/workflows/pronunciation-tts-experiment.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pronunciation-tts-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 16
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
+        sector: [normal-fast, whisper]
+    defaults:
+      run:
+        working-directory: experiments/pronunciation-tts
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Korean speech fixture tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng ffmpeg
+          espeak-ng --version
+          ffmpeg -version | head -1
+      - name: Build all Hangul course slots
+        run: python3 course.py course.sqlite
+      - name: Generate normal and tempo-derived speech
+        if: matrix.sector == 'normal-fast'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 normal_tts.py --course-db course.sqlite --output normal --limit 11172 --shards 8 --shard-index "$SHARD"
+          python3 fast_tts.py --normal-dir normal --output fast
+          python3 mapping.py --normal normal --fast fast --output mapping.sqlite
+      - name: Generate synthetic whisper variant
+        if: matrix.sector == 'whisper'
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 whisper_tts.py --course-db course.sqlite --output whisper --limit 11172 --shards 8 --shard-index "$SHARD"
+          python3 mapping.py --whisper whisper --output mapping.sqlite
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pronunciation-map-${{ matrix.sector }}-${{ matrix.shard }}
+          path: experiments/pronunciation-tts/mapping.sqlite
+          if-no-files-found: error
+          retention-days: 14
+  aggregate:
+    needs: generate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: pronunciation-map-*
+          path: maps
+      - run: python3 experiments/pronunciation-tts/mapping.py --aggregate maps --output pronunciation-synthetic.sqlite
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pronunciation-synthetic-database
+          path: pronunciation-synthetic.sqlite
+          if-no-files-found: error
+          retention-days: 30
