@@ -19,6 +19,7 @@ class AsyncDictationPipelineTest {
         val closes = AtomicInteger()
         val reader = AtomicReference<Thread?>()
         val restartRequest = AtomicBoolean(false)
+        val beforeRead = AtomicReference<(() -> Unit)?>(null)
         var onRestart: () -> Unit = {}
         override var needsRestart = false
             private set
@@ -30,6 +31,7 @@ class AsyncDictationPipelineTest {
             val current = Thread.currentThread()
             reader.compareAndSet(null, current)
             check(reader.get() === current)
+            beforeRead.get()?.invoke()
             if (restartRequest.getAndSet(false)) { needsRestart=true; return 0 }
             val sample = frames.poll() ?: return 0
             buffer.fill(sample)
@@ -144,6 +146,9 @@ class AsyncDictationPipelineTest {
         until { f.lifecycle.state == DictationCaptureLifecycle.State.INTERRUPTED }
         check(f.graph.captureLiveProgress() == null)
         f.source.device.set(2)
+        // Revocation can happen before the old null-route read finishes.
+        // Observe a stable new route before enqueueing its five-frame window.
+        until { f.source.secondDeviceSeen.get() >= 4 }
         repeat(5) { f.add(80) }
         until { f.graph.captureLiveProgress()?.shorthand == "▁" }
         check(f.graph.currentPreview() == null && f.rows.isEmpty())
@@ -297,11 +302,37 @@ class AsyncDictationPipelineTest {
             val first = checkNotNull(cached.get())
             check(first.second.shorthand == "▁▃" && first.first.isAuthorized())
             check(first.second.stage == DictationLiveProgress.Stage.COLLECTING)
+            // Pin the original race: the producer has already revoked the old
+            // route but is still inside the read whose before-device was null.
+            val crossingRead = CountDownLatch(1)
+            val finishCrossing = CountDownLatch(1)
+            val readsBeforeCrossing = source.reads.get()
+            source.beforeRead.set {
+                if (source.device.get() == null && !first.first.isAuthorized()) {
+                    crossingRead.countDown()
+                    await(finishCrossing)
+                }
+            }
             source.device.set(null)
-            until { !first.first.isAuthorized() }
-            check(!idle.first.isAuthorized())
+            try {
+                await(crossingRead)
+                check(!first.first.isAuthorized())
+                check(!idle.first.isAuthorized())
+                check(cached.get()?.takeIf { it.first.isAuthorized() } == null)
+                source.device.set(2)
+                // This frame is read across the transition and must be discarded.
+                source.frames.add(1400.toShort())
+            } finally {
+                source.beforeRead.set(null)
+                finishCrossing.countDown()
+            }
+            // Device is queried twice per pass. Four observations guarantee a
+            // complete stable pass even if the first was the old read's after-device.
+            until { source.reads.get() == readsBeforeCrossing + 1 &&
+                source.secondDeviceSeen.get() >= 4 }
+            check(!graph.backlogged)
             check(cached.get()?.takeIf { it.first.isAuthorized() } == null)
-            source.device.set(2)
+            // Only now supply the first unambiguously new-route frame.
             source.frames.add(1400.toShort())
             until { graph.backlogged }
             graph.advance()
