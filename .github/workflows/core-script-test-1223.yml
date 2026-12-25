@@ -1,0 +1,32 @@
+name: core-script-test-1223
+on:
+  push:
+    branches: ['claude/first-line-b-1223d']
+    paths: ['.github/workflows/core-script-test-1223.yml']
+permissions:
+  contents: read
+jobs:
+  first:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ver: ['7.14.172', '7.14.174']
+    steps:
+      - name: first bytes of an exec output
+        shell: pwsh
+        env:
+          VER: ${{ matrix.ver }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $dir = Join-Path $env:USERPROFILE '.local\share\wkappbot'; New-Item -ItemType Directory -Force $dir | Out-Null; $exe = "$dir\wkappbot.exe"
+          $base = "https://github.com/kiexpert/wkappbot-sdk/releases/download/v$($env:VER)-sdk"
+          Invoke-WebRequest "$base/wkappbot.exe" -OutFile $exe; Invoke-WebRequest "$base/wkappbot-core.exe.xz" -OutFile "$dir\wkappbot-core.exe.xz"
+          $env:TODIR = $dir; & 'C:\Program Files\Git\bin\bash.exe' -c 'xz -df "$(cygpath -u "$TODIR")/wkappbot-core.exe.xz"'
+          & $exe eye tick *> tick.log; Start-Sleep 30
+          foreach ($i in 1..3) {
+            $p = Start-Process $exe -ArgumentList '--only-eye exec cmd /c "echo line-1"' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$PWD\o$i" -RedirectStandardError "$PWD\e$i"; $null = $p.Handle; $null = $p.WaitForExit(90000)
+            foreach ($f in "o$i", "e$i") { $b = [IO.File]::ReadAllBytes("$PWD\$f"); $at = [Text.Encoding]::ASCII.GetString($b).IndexOf('line-1'); Write-Host "run $i $($f.Substring(0,1)) bytes=$($b.Length) text-at=$at before=$(if ($at -ge 4) { ($b[($at-4)..($at-1)] | ForEach-Object { $_.ToString("X2") }) -join "" }) first=$((($b | Select-Object -First 6) | ForEach-Object { $_.ToString('X2') }) -join '')" }
+          }
+          exit 0
