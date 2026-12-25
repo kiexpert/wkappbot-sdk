@@ -1,0 +1,188 @@
+{
+  "method": "256-bit fixed SHA256-sign projections, signed 2.0 prefix, equal MFCC24/landmark component weighting, clipping +/-6, reference-only normalization, no holdout fitting. Comparison old byte-token normalized Edit distance versus v2 Hamming and hamming tie-inclusive32 shortlist rerank by original fixed robust MFCC/landmarks. Existing waveform retimes, same-source synthetic retrieval only. Human separate independent 5 samples. No auto commit; OOV cannot be identified by nearest distance alone.",
+  "db_sha256": "9ef19e441db46a47d4ba22c50dc1c9b774127db38aab10c468dfb606d20bd7d8",
+  "old_distinct_tokens": 133,
+  "new_distinct_tokens": 394,
+  "old_collision_labels": 266,
+  "new_collision_labels": 5,
+  "token_chars": 46,
+  "reference_count": 399,
+  "old_collision_detail": {
+    "distinct": 133,
+    "duplicate_excess": 266,
+    "labels_in_collision_groups": 336,
+    "collision_pairs": 1153,
+    "largest_group": 19
+  },
+  "v2_collision_detail": {
+    "distinct": 394,
+    "duplicate_excess": 5,
+    "labels_in_collision_groups": 10,
+    "collision_pairs": 5,
+    "largest_group": 2
+  },
+  "synthetic_1.25x": {
+    "old": {
+      "in_vocab": 399,
+      "oov": 0,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 0,
+      "top5_guaranteed": 5,
+      "top1_possible": 27,
+      "top5_possible": 55,
+      "median_correct_tie_width": 45
+    },
+    "v2_hamming": {
+      "in_vocab": 399,
+      "oov": 0,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 332,
+      "top5_guaranteed": 390,
+      "top1_possible": 352,
+      "top5_possible": 391,
+      "median_correct_tie_width": 1
+    },
+    "v2_rerank": {
+      "in_vocab": 399,
+      "oov": 0,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 360,
+      "top5_guaranteed": 396,
+      "top1_possible": 370,
+      "top5_possible": 396,
+      "median_correct_tie_width": 1
+    },
+    "unsupported": 0,
+    "median_us": {
+      "prepare": 4386.643,
+      "old": 4178.384,
+      "v2_token": 115.604,
+      "v2_hamming": 71.424,
+      "v2_rerank": 147.512
+    },
+    "max_examined": 39
+  },
+  "synthetic_2.5x": {
+    "old": {
+      "in_vocab": 399,
+      "oov": 0,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 0,
+      "top5_guaranteed": 4,
+      "top1_possible": 23,
+      "top5_possible": 54,
+      "median_correct_tie_width": 66
+    },
+    "v2_hamming": {
+      "in_vocab": 399,
+      "oov": 0,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 359,
+      "top5_guaranteed": 397,
+      "top1_possible": 378,
+      "top5_possible": 397,
+      "median_correct_tie_width": 1
+    },
+    "v2_rerank": {
+      "in_vocab": 399,
+      "oov": 0,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 372,
+      "top5_guaranteed": 399,
+      "top1_possible": 382,
+      "top5_possible": 399,
+      "median_correct_tie_width": 1
+    },
+    "unsupported": 0,
+    "median_us": {
+      "prepare": 2883.568,
+      "old": 2046.57,
+      "v2_token": 103.34,
+      "v2_hamming": 69.594,
+      "v2_rerank": 148.482
+    },
+    "max_examined": 40
+  },
+  "synthetic_3.5x": {
+    "old": {
+      "in_vocab": 399,
+      "oov": 0,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 0,
+      "top5_guaranteed": 3,
+      "top1_possible": 61,
+      "top5_possible": 91,
+      "median_correct_tie_width": 64
+    },
+    "v2_hamming": {
+      "in_vocab": 399,
+      "oov": 0,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 244,
+      "top5_guaranteed": 363,
+      "top1_possible": 257,
+      "top5_possible": 366,
+      "median_correct_tie_width": 1
+    },
+    "v2_rerank": {
+      "in_vocab": 399,
+      "oov": 0,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 282,
+      "top5_guaranteed": 379,
+      "top1_possible": 288,
+      "top5_possible": 379,
+      "median_correct_tie_width": 1
+    },
+    "unsupported": 0,
+    "median_us": {
+      "prepare": 2560.982,
+      "old": 1412.91,
+      "v2_token": 100.985,
+      "v2_hamming": 69.615,
+      "v2_rerank": 138.912
+    },
+    "max_examined": 38
+  },
+  "human_original": {
+    "old": {
+      "in_vocab": 4,
+      "oov": 1,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 0,
+      "top5_guaranteed": 0,
+      "top1_possible": 0,
+      "top5_possible": 0,
+      "median_correct_tie_width": 145.5
+    },
+    "v2_hamming": {
+      "in_vocab": 4,
+      "oov": 1,
+      "shortlist_missed": 0,
+      "top1_guaranteed": 0,
+      "top5_guaranteed": 1,
+      "top1_possible": 0,
+      "top5_possible": 1,
+      "median_correct_tie_width": 7.5
+    },
+    "v2_rerank": {
+      "in_vocab": 4,
+      "oov": 1,
+      "shortlist_missed": 3,
+      "top1_guaranteed": 0,
+      "top5_guaranteed": 0,
+      "top1_possible": 0,
+      "top5_possible": 0,
+      "median_correct_tie_width": 1
+    },
+    "unsupported": 0,
+    "median_us": {
+      "prepare": 4134.718,
+      "old": 3983.144,
+      "v2_token": 117.808,
+      "v2_hamming": 75.856,
+      "v2_rerank": 184.207
+    },
+    "max_examined": 37
+  }
+}

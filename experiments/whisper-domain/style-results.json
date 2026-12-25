@@ -1,0 +1,446 @@
+{
+  "evaluation": "clip-level speaking-style routing, not ASR CER/WER or frame-level VAD; English only",
+  "features": [
+    "75th percentile frame RMS dBFS",
+    "high/low spectral ratio dB",
+    "max normalized autocorrelation median",
+    "90-10 percentile frame RMS modulation"
+  ],
+  "gain_shift": "analytical RMS offset only; assumes no clipping, no newly generated audio",
+  "metrics": {
+    "rms_only": {
+      "-12": {
+        "confusion": {
+          "nonspeech": {
+            "nonspeech": 5,
+            "normal": 0,
+            "whisper": 5
+          },
+          "normal": {
+            "nonspeech": 0,
+            "normal": 0,
+            "whisper": 8
+          },
+          "whisper": {
+            "nonspeech": 0,
+            "normal": 0,
+            "whisper": 8
+          }
+        },
+        "correct": 13,
+        "total": 26
+      },
+      "-24": {
+        "confusion": {
+          "nonspeech": {
+            "nonspeech": 9,
+            "normal": 0,
+            "whisper": 1
+          },
+          "normal": {
+            "nonspeech": 0,
+            "normal": 0,
+            "whisper": 8
+          },
+          "whisper": {
+            "nonspeech": 8,
+            "normal": 0,
+            "whisper": 0
+          }
+        },
+        "correct": 9,
+        "total": 26
+      },
+      "0": {
+        "confusion": {
+          "nonspeech": {
+            "nonspeech": 4,
+            "normal": 0,
+            "whisper": 6
+          },
+          "normal": {
+            "nonspeech": 0,
+            "normal": 8,
+            "whisper": 0
+          },
+          "whisper": {
+            "nonspeech": 0,
+            "normal": 0,
+            "whisper": 8
+          }
+        },
+        "correct": 20,
+        "total": 26
+      },
+      "12": {
+        "confusion": {
+          "nonspeech": {
+            "nonspeech": 3,
+            "normal": 2,
+            "whisper": 5
+          },
+          "normal": {
+            "nonspeech": 0,
+            "normal": 8,
+            "whisper": 0
+          },
+          "whisper": {
+            "nonspeech": 0,
+            "normal": 7,
+            "whisper": 1
+          }
+        },
+        "correct": 12,
+        "total": 26
+      }
+    },
+    "spectral_periodicity_modulation": {
+      "-12": {
+        "confusion": {
+          "nonspeech": {
+            "nonspeech": 9,
+            "normal": 1,
+            "whisper": 0
+          },
+          "normal": {
+            "nonspeech": 0,
+            "normal": 8,
+            "whisper": 0
+          },
+          "whisper": {
+            "nonspeech": 0,
+            "normal": 0,
+            "whisper": 8
+          }
+        },
+        "correct": 25,
+        "total": 26
+      },
+      "-24": {
+        "confusion": {
+          "nonspeech": {
+            "nonspeech": 9,
+            "normal": 1,
+            "whisper": 0
+          },
+          "normal": {
+            "nonspeech": 0,
+            "normal": 8,
+            "whisper": 0
+          },
+          "whisper": {
+            "nonspeech": 0,
+            "normal": 0,
+            "whisper": 8
+          }
+        },
+        "correct": 25,
+        "total": 26
+      },
+      "0": {
+        "confusion": {
+          "nonspeech": {
+            "nonspeech": 9,
+            "normal": 1,
+            "whisper": 0
+          },
+          "normal": {
+            "nonspeech": 0,
+            "normal": 8,
+            "whisper": 0
+          },
+          "whisper": {
+            "nonspeech": 0,
+            "normal": 0,
+            "whisper": 8
+          }
+        },
+        "correct": 25,
+        "total": 26
+      },
+      "12": {
+        "confusion": {
+          "nonspeech": {
+            "nonspeech": 9,
+            "normal": 1,
+            "whisper": 0
+          },
+          "normal": {
+            "nonspeech": 0,
+            "normal": 8,
+            "whisper": 0
+          },
+          "whisper": {
+            "nonspeech": 0,
+            "normal": 0,
+            "whisper": 8
+          }
+        },
+        "correct": 25,
+        "total": 26
+      }
+    }
+  },
+  "rows": [
+    {
+      "features": [
+        -35.81529,
+        -3.85411,
+        0.28876,
+        20.94441
+      ],
+      "file": "en-dictation-whisper/043-slack-whisper.wav",
+      "sample_count": 207531
+    },
+    {
+      "features": [
+        -34.39954,
+        -4.58891,
+        0.30561,
+        21.18971
+      ],
+      "file": "en-dictation-whisper/041-slack-whisper.wav",
+      "sample_count": 256683
+    },
+    {
+      "features": [
+        -30.57,
+        -1.63236,
+        0.33689,
+        24.11546
+      ],
+      "file": "en-dictation-whisper/055-google-docs-whisper.wav",
+      "sample_count": 264875
+    },
+    {
+      "features": [
+        -34.79511,
+        -2.49878,
+        0.29441,
+        22.51013
+      ],
+      "file": "en-dictation-whisper/046-slack-whisper.wav",
+      "sample_count": 330411
+    },
+    {
+      "features": [
+        -32.33405,
+        -2.42207,
+        0.31271,
+        22.07909
+      ],
+      "file": "en-dictation-whisper/058-google-docs-whisper.wav",
+      "sample_count": 361814
+    },
+    {
+      "features": [
+        -37.84692,
+        -6.1307,
+        0.27227,
+        18.44514
+      ],
+      "file": "en-dictation-whisper/118-cursor-whisper.wav",
+      "sample_count": 415062
+    },
+    {
+      "features": [
+        -34.00643,
+        -2.14907,
+        0.26885,
+        23.23731
+      ],
+      "file": "en-dictation-whisper/108-claude-code-whisper.wav",
+      "sample_count": 424619
+    },
+    {
+      "features": [
+        -29.96955,
+        -8.27753,
+        0.38165,
+        20.63231
+      ],
+      "file": "en-dictation-whisper/063-google-docs-whisper.wav",
+      "sample_count": 446464
+    },
+    {
+      "features": [
+        -15.52849,
+        -30.02548,
+        0.77296,
+        34.25244
+      ],
+      "file": "en-dictation/048-google-docs.wav",
+      "sample_count": 158379
+    },
+    {
+      "features": [
+        -16.9933,
+        -25.53905,
+        0.7771,
+        38.50649
+      ],
+      "file": "en-dictation/146-mail.wav",
+      "sample_count": 165206
+    },
+    {
+      "features": [
+        -14.87506,
+        -26.41959,
+        0.73158,
+        34.63401
+      ],
+      "file": "en-dictation/065-notion.wav",
+      "sample_count": 169302
+    },
+    {
+      "features": [
+        -17.70276,
+        -25.88549,
+        0.75003,
+        42.70465
+      ],
+      "file": "en-dictation/026-slack.wav",
+      "sample_count": 170667
+    },
+    {
+      "features": [
+        -15.06889,
+        -32.14724,
+        0.79192,
+        34.43614
+      ],
+      "file": "en-dictation/068-notion.wav",
+      "sample_count": 174763
+    },
+    {
+      "features": [
+        -14.70707,
+        -25.34801,
+        0.77426,
+        38.57819
+      ],
+      "file": "en-dictation/081-whatsapp.wav",
+      "sample_count": 182955
+    },
+    {
+      "features": [
+        -16.22324,
+        -24.97396,
+        0.78494,
+        39.07012
+      ],
+      "file": "en-dictation/082-whatsapp.wav",
+      "sample_count": 193878
+    },
+    {
+      "features": [
+        -18.19273,
+        -14.29511,
+        0.6427,
+        42.80955
+      ],
+      "file": "en-dictation/011-x-twitter.wav",
+      "sample_count": 210262
+    },
+    {
+      "features": [
+        -140.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "file": "nonspeech/silence-3s.wav",
+      "sample_count": 48000
+    },
+    {
+      "features": [
+        -29.28287,
+        -0.57294,
+        0.19154,
+        4.33759
+      ],
+      "file": "nonspeech/noise-burst.wav",
+      "sample_count": 96000
+    },
+    {
+      "features": [
+        -140.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "file": "nonspeech/silence-10s.wav",
+      "sample_count": 160000
+    },
+    {
+      "features": [
+        -59.63403,
+        -0.50205,
+        0.18792,
+        4.13982
+      ],
+      "file": "nonspeech/room-noise-60dbfs.wav",
+      "sample_count": 160000
+    },
+    {
+      "features": [
+        -44.38288,
+        -0.58839,
+        0.17566,
+        4.2824
+      ],
+      "file": "nonspeech/room-noise-45dbfs.wav",
+      "sample_count": 160000
+    },
+    {
+      "features": [
+        -34.61617,
+        -0.58976,
+        0.18959,
+        4.21658
+      ],
+      "file": "nonspeech/room-noise-35dbfs.wav",
+      "sample_count": 160000
+    },
+    {
+      "features": [
+        -40.01105,
+        -53.27218,
+        0.56154,
+        0.0
+      ],
+      "file": "nonspeech/hum-50hz.wav",
+      "sample_count": 160000
+    },
+    {
+      "features": [
+        -39.84657,
+        -54.94059,
+        0.33796,
+        1.08782
+      ],
+      "file": "nonspeech/hum-60hz.wav",
+      "sample_count": 160000
+    },
+    {
+      "features": [
+        -39.9352,
+        -60.75344,
+        0.79475,
+        0.32746
+      ],
+      "file": "nonspeech/hum-120hz.wav",
+      "sample_count": 160000
+    },
+    {
+      "features": [
+        -140.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "file": "nonspeech/silence-30s.wav",
+      "sample_count": 480000
+    }
+  ]
+}

@@ -1,0 +1,210 @@
+[
+  {
+    "file_name": "en-dictation-whisper/043-slack-whisper.wav",
+    "set": "en-dictation-whisper",
+    "condition": "whispered",
+    "duration_s": "12.97",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation-whisper/043-slack-whisper.wav",
+    "sha256": "9b39abc5ad31a6c66ccaa53d8f6e9e43872309f948ddc8619b340826061c7bcc"
+  },
+  {
+    "file_name": "en-dictation-whisper/041-slack-whisper.wav",
+    "set": "en-dictation-whisper",
+    "condition": "whispered",
+    "duration_s": "16.04",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation-whisper/041-slack-whisper.wav",
+    "sha256": "e31a462d6fe88b2efd5539596c2e153ee0c88ef5592ff7321ee00b34df8cdaec"
+  },
+  {
+    "file_name": "en-dictation-whisper/055-google-docs-whisper.wav",
+    "set": "en-dictation-whisper",
+    "condition": "whispered",
+    "duration_s": "16.55",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation-whisper/055-google-docs-whisper.wav",
+    "sha256": "a693eb259a67122c9f9bceeffd818db61cddf4b69eee46079df10d8070040275"
+  },
+  {
+    "file_name": "en-dictation-whisper/046-slack-whisper.wav",
+    "set": "en-dictation-whisper",
+    "condition": "whispered",
+    "duration_s": "20.65",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation-whisper/046-slack-whisper.wav",
+    "sha256": "69cd6631684f51694e129cd5458326a8debe89ff5dad6c351d22178e9aaf3ddd"
+  },
+  {
+    "file_name": "en-dictation-whisper/058-google-docs-whisper.wav",
+    "set": "en-dictation-whisper",
+    "condition": "whispered",
+    "duration_s": "22.61",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation-whisper/058-google-docs-whisper.wav",
+    "sha256": "a790d651537ace31a00c4e2184d1fbfe273580aa38e7a8f264ece34352e0fe2d"
+  },
+  {
+    "file_name": "en-dictation-whisper/118-cursor-whisper.wav",
+    "set": "en-dictation-whisper",
+    "condition": "whispered",
+    "duration_s": "25.94",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation-whisper/118-cursor-whisper.wav",
+    "sha256": "b68bf95627894c7176ab95bb07914a649972444994d35b48687d88c86a1bdb7f"
+  },
+  {
+    "file_name": "en-dictation-whisper/108-claude-code-whisper.wav",
+    "set": "en-dictation-whisper",
+    "condition": "whispered",
+    "duration_s": "26.54",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation-whisper/108-claude-code-whisper.wav",
+    "sha256": "c990241e39a20499e129cd5aae973576a9c82956b392c2853fc504164547d2e8"
+  },
+  {
+    "file_name": "en-dictation-whisper/063-google-docs-whisper.wav",
+    "set": "en-dictation-whisper",
+    "condition": "whispered",
+    "duration_s": "27.90",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation-whisper/063-google-docs-whisper.wav",
+    "sha256": "9bc97ae3971f311c86ea5533bf894cc79c247d52e61c8a2b38d1634cd8f41f62"
+  },
+  {
+    "file_name": "en-dictation/048-google-docs.wav",
+    "set": "en-dictation",
+    "condition": "quiet",
+    "duration_s": "9.90",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation/048-google-docs.wav",
+    "sha256": "87e31e753c5188196a13a65c7f4d8645748e6dfbd62c33c722f8a793c423c5f6"
+  },
+  {
+    "file_name": "en-dictation/146-mail.wav",
+    "set": "en-dictation",
+    "condition": "quiet",
+    "duration_s": "10.33",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation/146-mail.wav",
+    "sha256": "15e80c2e42cd726e6138cebaf45c1d469b9ef9fa355ea6fc2d6a0f5ea32f4600"
+  },
+  {
+    "file_name": "en-dictation/065-notion.wav",
+    "set": "en-dictation",
+    "condition": "quiet",
+    "duration_s": "10.58",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation/065-notion.wav",
+    "sha256": "b6a242ef2538d6160d3de485dded5096cc0c5cb0e010d16dcf7df90cc9f98c55"
+  },
+  {
+    "file_name": "en-dictation/026-slack.wav",
+    "set": "en-dictation",
+    "condition": "quiet",
+    "duration_s": "10.67",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation/026-slack.wav",
+    "sha256": "225255b91010c6a1c4938b3e9d751a54d5df69d6fcd1095c0dad639d9056afc6"
+  },
+  {
+    "file_name": "en-dictation/068-notion.wav",
+    "set": "en-dictation",
+    "condition": "quiet",
+    "duration_s": "10.92",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation/068-notion.wav",
+    "sha256": "644f1209df1e7fc023a426c0e78872f6cf1a2bb45bd5a7c7e231e5362e7d12df"
+  },
+  {
+    "file_name": "en-dictation/081-whatsapp.wav",
+    "set": "en-dictation",
+    "condition": "quiet",
+    "duration_s": "11.43",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation/081-whatsapp.wav",
+    "sha256": "5c158ad01d404433ace27fb0931aaaa14b4b952371837d57ef0be1fc705d05bd"
+  },
+  {
+    "file_name": "en-dictation/082-whatsapp.wav",
+    "set": "en-dictation",
+    "condition": "quiet",
+    "duration_s": "12.12",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation/082-whatsapp.wav",
+    "sha256": "8d82f30b9efd1615fef4aee5c66379f266952bf96364886946a0f9748c652227"
+  },
+  {
+    "file_name": "en-dictation/011-x-twitter.wav",
+    "set": "en-dictation",
+    "condition": "quiet",
+    "duration_s": "13.14",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/en-dictation/011-x-twitter.wav",
+    "sha256": "1cb7447ca39311532a27dbcceaa98829ab69c915f82adb2fb49d82bb9f5936b1"
+  },
+  {
+    "file_name": "nonspeech/silence-3s.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "3.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/silence-3s.wav",
+    "sha256": "d303811b8c84619667cd0501342f84ec6cbe69f7aa3856dcf52fabda374c92b8"
+  },
+  {
+    "file_name": "nonspeech/noise-burst.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "6.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/noise-burst.wav",
+    "sha256": "3fb1e9b0ea2d3e80222acd7c473ce54d845a375477f8390977d2676acf3071ba"
+  },
+  {
+    "file_name": "nonspeech/silence-10s.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "10.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/silence-10s.wav",
+    "sha256": "ee7bea4232762775f8fce9b3e27e4d3948c8ac6a45a87ca769f703d6eed0b448"
+  },
+  {
+    "file_name": "nonspeech/room-noise-60dbfs.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "10.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/room-noise-60dbfs.wav",
+    "sha256": "05d1987112801b7ade9194e0854c18b6e13100f6caea648308b728c139e5e051"
+  },
+  {
+    "file_name": "nonspeech/room-noise-45dbfs.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "10.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/room-noise-45dbfs.wav",
+    "sha256": "ef41fc890843ee4df8478e1dd0f4f4d8fd57443b216983c20e7ba29d0b986e2b"
+  },
+  {
+    "file_name": "nonspeech/room-noise-35dbfs.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "10.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/room-noise-35dbfs.wav",
+    "sha256": "8e9e6f093142ff1eaafeb0ac29cf3660c5519e814d405f4f41bd23d7b698ce3c"
+  },
+  {
+    "file_name": "nonspeech/hum-50hz.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "10.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/hum-50hz.wav",
+    "sha256": "af760cc7de86a2c5f048744bee8bb41e1de450a5846be7d55dd6c02baaffd089"
+  },
+  {
+    "file_name": "nonspeech/hum-60hz.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "10.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/hum-60hz.wav",
+    "sha256": "12e7e3742aeb34eed18706fda3610e930c2f074ca1611e195ad64f4514472134"
+  },
+  {
+    "file_name": "nonspeech/hum-120hz.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "10.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/hum-120hz.wav",
+    "sha256": "ea99cc048b64610dad907e013e591abaf12f9d388ff78599b79dff77a39fe437"
+  },
+  {
+    "file_name": "nonspeech/silence-30s.wav",
+    "set": "nonspeech",
+    "condition": "no speech",
+    "duration_s": "30.00",
+    "url": "https://huggingface.co/datasets/hey-lemon/streaming-dictation-asr/resolve/1aa347ee84acd5f8c83e8d0e23532c2e170062b6/data/nonspeech/silence-30s.wav",
+    "sha256": "40abc924dc63f75aafb2400bb99fd66741e22eb9ff2450973a18db53a06286ac"
+  }
+]

@@ -1,0 +1,238 @@
+{
+  "aggregates": {
+    "en-dictation": {
+      "clips": 4,
+      "high_tilt3_rms_preserved": {
+        "wer_percent": 33.67,
+        "word_edits": 33
+      },
+      "raw": {
+        "wer_percent": 33.67,
+        "word_edits": 33
+      },
+      "words": 98
+    },
+    "en-dictation-whisper": {
+      "clips": 4,
+      "high_tilt3_rms_preserved": {
+        "wer_percent": 55.63,
+        "word_edits": 79
+      },
+      "raw": {
+        "wer_percent": 54.23,
+        "word_edits": 77
+      },
+      "words": 142
+    },
+    "nonspeech": {
+      "clips": 4,
+      "high_tilt3_rms_preserved": {
+        "wer_percent": null,
+        "word_edits": 2
+      },
+      "raw": {
+        "wer_percent": null,
+        "word_edits": 2
+      },
+      "words": 0
+    }
+  },
+  "clips": [
+    {
+      "file": "en-dictation-whisper/043-slack-whisper.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 14,
+        "elapsed_s": 3.697,
+        "recognized_words": 23
+      },
+      "raw": {
+        "edits": 12,
+        "elapsed_s": 3.343,
+        "recognized_words": 25
+      },
+      "reference_words": 26,
+      "set": "en-dictation-whisper",
+      "sha256": "9b39abc5ad31a6c66ccaa53d8f6e9e43872309f948ddc8619b340826061c7bcc"
+    },
+    {
+      "file": "en-dictation-whisper/041-slack-whisper.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 16,
+        "elapsed_s": 5.601,
+        "recognized_words": 31
+      },
+      "raw": {
+        "edits": 16,
+        "elapsed_s": 4.353,
+        "recognized_words": 32
+      },
+      "reference_words": 34,
+      "set": "en-dictation-whisper",
+      "sha256": "e31a462d6fe88b2efd5539596c2e153ee0c88ef5592ff7321ee00b34df8cdaec"
+    },
+    {
+      "file": "en-dictation-whisper/055-google-docs-whisper.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 19,
+        "elapsed_s": 3.942,
+        "recognized_words": 32
+      },
+      "raw": {
+        "edits": 19,
+        "elapsed_s": 4.329,
+        "recognized_words": 32
+      },
+      "reference_words": 34,
+      "set": "en-dictation-whisper",
+      "sha256": "a693eb259a67122c9f9bceeffd818db61cddf4b69eee46079df10d8070040275"
+    },
+    {
+      "file": "en-dictation-whisper/046-slack-whisper.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 30,
+        "elapsed_s": 6.356,
+        "recognized_words": 42
+      },
+      "raw": {
+        "edits": 30,
+        "elapsed_s": 5.166,
+        "recognized_words": 42
+      },
+      "reference_words": 48,
+      "set": "en-dictation-whisper",
+      "sha256": "69cd6631684f51694e129cd5458326a8debe89ff5dad6c351d22178e9aaf3ddd"
+    },
+    {
+      "file": "en-dictation/048-google-docs.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 15,
+        "elapsed_s": 2.603,
+        "recognized_words": 30
+      },
+      "raw": {
+        "edits": 15,
+        "elapsed_s": 3.671,
+        "recognized_words": 30
+      },
+      "reference_words": 24,
+      "set": "en-dictation",
+      "sha256": "87e31e753c5188196a13a65c7f4d8645748e6dfbd62c33c722f8a793c423c5f6"
+    },
+    {
+      "file": "en-dictation/146-mail.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 3,
+        "elapsed_s": 1.888,
+        "recognized_words": 27
+      },
+      "raw": {
+        "edits": 3,
+        "elapsed_s": 1.987,
+        "recognized_words": 27
+      },
+      "reference_words": 28,
+      "set": "en-dictation",
+      "sha256": "15e80c2e42cd726e6138cebaf45c1d469b9ef9fa355ea6fc2d6a0f5ea32f4600"
+    },
+    {
+      "file": "en-dictation/065-notion.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 8,
+        "elapsed_s": 2.679,
+        "recognized_words": 25
+      },
+      "raw": {
+        "edits": 8,
+        "elapsed_s": 2.131,
+        "recognized_words": 25
+      },
+      "reference_words": 23,
+      "set": "en-dictation",
+      "sha256": "b6a242ef2538d6160d3de485dded5096cc0c5cb0e010d16dcf7df90cc9f98c55"
+    },
+    {
+      "file": "en-dictation/026-slack.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 7,
+        "elapsed_s": 3.128,
+        "recognized_words": 25
+      },
+      "raw": {
+        "edits": 7,
+        "elapsed_s": 2.338,
+        "recognized_words": 25
+      },
+      "reference_words": 23,
+      "set": "en-dictation",
+      "sha256": "225255b91010c6a1c4938b3e9d751a54d5df69d6fcd1095c0dad639d9056afc6"
+    },
+    {
+      "file": "nonspeech/silence-3s.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 0,
+        "elapsed_s": 0.559,
+        "recognized_words": 0
+      },
+      "raw": {
+        "edits": 0,
+        "elapsed_s": 0.527,
+        "recognized_words": 0
+      },
+      "reference_words": 0,
+      "set": "nonspeech",
+      "sha256": "d303811b8c84619667cd0501342f84ec6cbe69f7aa3856dcf52fabda374c92b8"
+    },
+    {
+      "file": "nonspeech/noise-burst.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 1,
+        "elapsed_s": 0.757,
+        "recognized_words": 1
+      },
+      "raw": {
+        "edits": 1,
+        "elapsed_s": 0.741,
+        "recognized_words": 1
+      },
+      "reference_words": 0,
+      "set": "nonspeech",
+      "sha256": "3fb1e9b0ea2d3e80222acd7c473ce54d845a375477f8390977d2676acf3071ba"
+    },
+    {
+      "file": "nonspeech/silence-10s.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 0,
+        "elapsed_s": 1.219,
+        "recognized_words": 0
+      },
+      "raw": {
+        "edits": 0,
+        "elapsed_s": 0.818,
+        "recognized_words": 0
+      },
+      "reference_words": 0,
+      "set": "nonspeech",
+      "sha256": "ee7bea4232762775f8fce9b3e27e4d3948c8ac6a45a87ca769f703d6eed0b448"
+    },
+    {
+      "file": "nonspeech/room-noise-60dbfs.wav",
+      "high_tilt3_rms_preserved": {
+        "edits": 1,
+        "elapsed_s": 0.828,
+        "recognized_words": 1
+      },
+      "raw": {
+        "edits": 1,
+        "elapsed_s": 0.986,
+        "recognized_words": 1
+      },
+      "reference_words": 0,
+      "set": "nonspeech",
+      "sha256": "05d1987112801b7ade9194e0854c18b6e13100f6caea648308b728c139e5e051"
+    }
+  ],
+  "fixed_candidate": "gentle +3 dB high-band tilt, approximate high shelf via 2nd order 1kHz highpass addition; RMS preserved, peak limited",
+  "language": "English",
+  "model": "vosk-model-small-en-us-0.15",
+  "reference": "script WER; no independent verbatim adjudication"
+}

@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'experiments/tempo-pattern-search/**'
+      - 'experiments/whisper-domain/**'
+      - 'experiments/compact-token-v2/**'
       - '.github/workflows/tempo-pattern-search.yml'
 permissions:
   contents: read
@@ -21,3 +23,8 @@ jobs:
           g++ -std=c++17 -O3 -Wall -Wextra -Werror test.cpp -o /tmp/tempo-pattern-test
           /tmp/tempo-pattern-test
           g++ -std=c++17 -O3 -Wall -Wextra -Werror -Wno-misleading-indentation native_bench.cpp -o /tmp/tempo-pattern-bench
+      - run: python3 ../whisper-domain/test_report.py
+      - run: |
+          python3 -m venv /tmp/wk-token-venv
+          /tmp/wk-token-venv/bin/pip install --disable-pip-version-check numpy==2.2.6
+          /tmp/wk-token-venv/bin/python ../compact-token-v2/test_token.py
