@@ -69,6 +69,7 @@ jobs:
       - run: python3 ../whisper-domain/native-host-speech/language-review/test_metrics.py
       - run: python3 ../whisper-domain/native-host-speech/early-lid-sector/test_metrics.py
       - run: python3 ../whisper-domain/native-host-speech/second-prefix-sector/test_metrics.py
+      - run: python3 -S ../whisper-domain/diarization-provider-review/association/test_association.py
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/kitchen-noise-pilot/test_evaluate.py
       - run: python3 ../anonymous-speaker-study/test_report.py
       - run: python3 ../anonymous-speaker-study/test_routing_contract.py
