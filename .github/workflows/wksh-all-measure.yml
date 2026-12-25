@@ -26,7 +26,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.WKAPPBOT_CORE_PAT }}
           CORE_REPO: kiexpert/WKAppBot
-          CORE_REF: 418da30563e2ec24bba66cc655e18e75f8d66cfb
+          CORE_REF: ec6d8de22a40b646b57e7771ab40e6663d0e7c5f
           CORE_CLONE: tree
         run: bash .github/scripts/clone-core.sh
       - name: Build core, AOT shell and launcher
@@ -42,7 +42,8 @@ jobs:
           cp "$RUNNER_TEMP/corepub/wkappbot" "$q/wkappbot"; cp $p/publish/${{ matrix.rid }}/wksh "$q/wksh-shell"
           cp "$RUNNER_TEMP/launch/wksh-launch" "$q/wksh-c"
           if [ -f "$RUNNER_TEMP/launch/wksh-launch-raw" ]; then cp "$RUNNER_TEMP/launch/wksh-launch-raw" "$q/wksh"; echo "launcher: raw"; else cp "$q/wksh-c" "$q/wksh"; echo "launcher: c-library"; fi
-          chmod +x "$q"/*
+          q2="$RUNNER_TEMP/q2"; mkdir -p "$q2"; cp "$q/wksh-shell" "$q2/wksh"
+          chmod +x "$q"/* "$q2"/*
           echo "SIZE $(cd "$q" && wc -c wkappbot wksh-shell wksh | head -3 | tr -s ' ' | tr '\n' ';')"
       - name: Time, rows and suites
         shell: bash
@@ -131,13 +132,14 @@ jobs:
           totals parked
           "$q/wkappbot" eye status 2>/dev/null | grep -o -E 'taken=[0-9]+' | head -1
           node $t/wksh-kill/run.mjs "$q/wksh" /bin/bash > "$L/kp.log" 2>&1; echo "kill with parked shells rc=$?"; grep -a -E '^(FAIL|RESULT)' "$L/kp.log" | sed -E 's/ -- .*//; s/ :: .*//' | tr -cd 'A-Za-z0-9 _=.:/()%,\n-' | cut -c1-100 | head -10 | sed 's/^/KILLP /'
+          "$q/wksh-c" --park-counts 2>&1 | tr -cd 'A-Za-z0-9 _=.:/()%,;+\n-' | cut -c1-110 | head -20 | sed 's/^/COUNTS /'; echo "COUNTS rc=${PIPESTATUS[0]}"
           "$q/wkappbot" eye stop >/dev/null 2>&1
           unset WKSH_PARK_DIR WKSH_PARK_SESSION; totals unparked
           rows noEye wksh
           fails() { grep -a -E '^(FAIL|RESULT)' "$1" | sed -E 's/ -- .*//; s/ :: .*//' | tr -cd 'A-Za-z0-9 _=.:/()%,\n-' | cut -c1-100 | head -10; }
-          if [ "$RUNNER_OS" = Linux ]; then bash $t/wksh-launch/env-take.sh "$q/wksh" "$q/wksh-shell" > "$L/et.log" 2>&1; echo "envtake rc=$?"; fails "$L/et.log" | sed 's/^/ET /'; else echo "envtake: Linux only"; fi
+          q2="$RUNNER_TEMP/q2"; if true; then bash $t/wksh-launch/env-take.sh "$q/wksh-c" "$q2/wksh" > "$L/et.log" 2>&1; echo "envtake rc=$?"; fails "$L/et.log" | sed 's/^/ET /'; fi
           node $t/wksh-kill/run.mjs "$q/wksh" /bin/bash > "$L/k.log" 2>&1; echo "kill rc=$?"; fails "$L/k.log" | sed 's/^/KILL /'
-          bash $t/wksh-launch/handed-fds.sh "$q/wksh" "$q/wksh-shell" > "$L/h.log" 2>&1; echo "handed-fds rc=$?"; fails "$L/h.log" | sed 's/^/FDS /'
+          bash $t/wksh-launch/handed-fds.sh "$q/wksh" "$q2/wksh" > "$L/h.log" 2>&1; echo "handed-fds rc=$?"; fails "$L/h.log" | sed 's/^/FDS /'
           if grep -q '^FAIL' "$L/k.log" "$L/kp.log"; then
             echo "SETUP $(uname -r) nproc=$(nproc 2>/dev/null) tty=$([ -t 0 ] && echo yes || echo no) nofile=$(ulimit -n) nproc-limit=$(ulimit -u) cgroup-v2=$([ -f /sys/fs/cgroup/cgroup.controllers ] && echo yes || echo no) sigign=$(grep SigIgn /proc/self/status 2>/dev/null | awk '{print $2}') userns=$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null || echo n/a)"
             export WKSH_PARK_LOG="$L/klog"; node $t/wksh-kill/run.mjs "$q/wksh" /bin/bash > "$L/k2.log" 2>&1; echo "kill with WKSH_PARK_LOG rc=$?"; unset WKSH_PARK_LOG
