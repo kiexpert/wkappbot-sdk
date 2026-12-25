@@ -596,3 +596,18 @@ rows; no UI-side cache resurrects them. The existing bounded capture/decode
 buffers, actual single-stream endpoint behavior, archive and IME admission
 remain unchanged. Debug multi-source samples demonstrate presentation only,
 not a product diarization or utterance-boundary guarantee.
+
+### Noise advisory and repeated status rows
+
+The latest view groups exact, unedited digital-silence review rows under a
+single expandable advisory; the underlying text is retained. The SILENT hint
+requires the entire measured PCM span to be exactly zero, including any
+incomplete FFT tail. Other spectral hints remain visible by default, because
+a weak whisper or speech mixed with noise is not confirmed noise. An explicit
+owner fold is reversible and scoped to the current view/review capture.
+Advisories are not speaker labels. Actual active source rows, archive/IME
+content and microphone controls remain unchanged.
+
+Identical adjacent status events in the merged displayed timeline are shown
+once with a ×N count. Actual sentences, other notices or differing severity
+break the group; repeated spoken text is never collapsed by this rule.

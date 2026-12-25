@@ -38,6 +38,7 @@ internal object DictationStatus {
         fun counter(c: DictationWorkerTiming.Counter) = JSONObject()
             .put("count", c.count).put("last_ms", c.lastMs).put("last_audio_ms", c.lastAudioMs)
             .put("max_ms", c.maxMs).put("max_audio_ms", c.maxAudioMs)
+            .put("total_wall_ms", c.totalWallMs).put("total_audio_ms", c.totalAudioMs)
         return JSONObject().put("plain_asr", counter(timing.plainAsr))
             .put("lexical_asr", counter(timing.lexicalAsr)).put("acoustic_hint", counter(timing.acousticHint))
     }

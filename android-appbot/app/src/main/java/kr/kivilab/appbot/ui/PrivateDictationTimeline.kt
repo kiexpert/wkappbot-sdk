@@ -67,6 +67,7 @@ private data class TimelineItem(
     val at: Long,
     val entry: PrivateDictationArchive.Entry? = null,
     val status: DictationStatusEvents.Event? = null,
+    val repeatCount: Int = 1,
 )
 
 private data class HistoryRequest(
@@ -161,7 +162,7 @@ internal fun PrivateDictationTimeline(
         }
     }
     val notice = draft.result
-    val rows = DictationFeedOrder.rows(buildList {
+    val orderedRows = DictationFeedOrder.rows(buildList {
         if (latest && notice != null) add(TimelineItem("notice", draft.submittedAt))
         if (latest) {
             // The compact feed only shows events in the visible recent-sentence
@@ -184,6 +185,9 @@ internal fun PrivateDictationTimeline(
     }, compact) { item ->
         DictationFeedRowKey(item.id, item.at, item.entry?.session(), item.entry?.sequence())
     }
+    val rows = DictationFeedOrder.coalesceAdjacentStatus(orderedRows,
+        { item -> item.status?.let { it.text to it.error } },
+        { item, count -> item.copy(repeatCount = count) })
     val pageControls: @Composable () -> Unit = {
         if (!compact) {
             val ready = loadedRequest == request && !archiveUnavailable
@@ -224,8 +228,8 @@ internal fun PrivateDictationTimeline(
     val neutralShadow = dictationNeutralShadow(memoStyle)
     val editLabel = stringResource(R.string.dictation_edit_title)
     // Match exact visible rows after the recent-nine/page selection. Hints are
-    // not speech classification. Only an explicit owner fold hides candidates
-    // in this view; a changed group or page starts expanded again.
+    // not speech classification. Exact digital silence is folded by default;
+    // all other hints stay visible unless the owner explicitly folds this page.
     val matchedNoiseReviews = if (latest && loadedRequest == request && !archiveUnavailable)
         rows.mapNotNull { item ->
             item.entry?.takeUnless { it.eligible() }?.let {
@@ -233,19 +237,24 @@ internal fun PrivateDictationTimeline(
                     it.spokenAt(), it.revision())
             }
         } else emptyList()
-    val noiseKeys = WhisperReviewPresentation.noiseCandidateKeys(matchedNoiseReviews)
     val noiseSummary = WhisperReviewPresentation.noiseSummary(matchedNoiseReviews)
-    var noiseFolded by remember(request, noiseKeys) { mutableStateOf(false) }
-    val shownRows = WhisperReviewPresentation.afterOwnerFold(rows, noiseKeys, noiseFolded) { item ->
+    // Retain an explicit fold while new candidates arrive in the same capture,
+    // not across a replaced/ended review session or a browsed history page.
+    var noiseMode by remember(request, reviewRows.firstOrNull()?.key?.session) {
+        mutableStateOf(WhisperReviewPresentation.FoldMode.AUTO)
+    }
+    val hiddenNoiseKeys = WhisperReviewPresentation.hiddenNoiseKeys(matchedNoiseReviews, noiseMode)
+    val shownRows = WhisperReviewPresentation.afterOwnerFold(rows, hiddenNoiseKeys, true) { item ->
         item.entry?.takeIf { !it.eligible() && it.revision() == 0L }?.let {
             DeferredRecognitionQueue.Key(it.session(), it.sequence(), it.spokenAt())
         }
     }
     val renderNoiseSummary: @Composable (String) -> Unit = { summary ->
-        val action = if (noiseFolded) "원문 펼치기" else "후보 원문 접기"
-        Text("$summary · $action", modifier = Modifier.fillMaxWidth().testTag("dictation_noise_summary")
-            .clickable(role = Role.Button, onClickLabel = action) { noiseFolded = !noiseFolded },
-            color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle, softWrap = true)
+        val folded = hiddenNoiseKeys.isNotEmpty()
+        DictationNoiseSummaryRow(summary, folded, memoStyle) {
+            noiseMode = if (folded) WhisperReviewPresentation.FoldMode.EXPANDED
+                else WhisperReviewPresentation.FoldMode.OWNER_FOLDED
+        }
     }
     val renderRow: @Composable (TimelineItem) -> Unit = { item ->
         val entry = item.entry
@@ -267,9 +276,7 @@ internal fun PrivateDictationTimeline(
                     style = memoStyle, maxLines = 1, softWrap = false)
             }
         } else if (item.status != null) {
-            Text(item.status.text, modifier = Modifier.fillMaxWidth().testTag("dictation_status_event"),
-                color = if (item.status.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                style = memoStyle, softWrap = true)
+            DictationStatusEventRow(item.status, item.repeatCount, memoStyle)
         } else if (notice != null) AiNotificationStatus(notice, timelineSummary = true)
     }
     val renderLive: @Composable (DictationLiveRows.Row) -> Unit = { row ->
@@ -455,6 +462,23 @@ internal fun PrivateDictationTimeline(
             },
         )
     }
+}
+
+@Composable
+internal fun DictationNoiseSummaryRow(summary: String, folded: Boolean, memoStyle: TextStyle,
+    onToggle: () -> Unit) {
+    val action = if (folded) "원문 펼치기" else "후보 원문 접기"
+    Text("$summary · $action", modifier = Modifier.fillMaxWidth().testTag("dictation_noise_summary")
+        .clickable(role = Role.Button, onClickLabel = action, onClick = onToggle),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = memoStyle, softWrap = true)
+}
+
+@Composable
+internal fun DictationStatusEventRow(event: DictationStatusEvents.Event, count: Int, memoStyle: TextStyle) {
+    val statusText = event.text + if (count > 1) " ×$count" else ""
+    Text(statusText, modifier = Modifier.fillMaxWidth().testTag("dictation_status_event"),
+        color = if (event.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        style = memoStyle, softWrap = true)
 }
 
 @Composable

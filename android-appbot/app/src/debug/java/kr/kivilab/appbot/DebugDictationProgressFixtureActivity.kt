@@ -39,6 +39,14 @@ import kr.kivilab.appbot.ui.DictationLiveRows
 import kr.kivilab.appbot.ui.DictationLiveProgressRow
 import kr.kivilab.appbot.ui.DictationLiveSourceRow
 import kr.kivilab.appbot.ui.LocalCaptionPreview
+import kr.kivilab.appbot.ui.DictationFeedOrder
+import kr.kivilab.appbot.ui.DictationStatusEvents
+import kr.kivilab.appbot.ui.DictationNoiseSummaryRow
+import kr.kivilab.appbot.ui.DictationStatusEventRow
+import kr.kivilab.appbot.ui.WhisperReviewStore
+import kr.kivilab.appbot.ui.WhisperReviewPresentation
+import kr.kivilab.appbot.ui.WhisperSoundCode
+import kr.kivilab.appbot.ui.DeferredRecognitionQueue
 
 /** Debug-only synthetic presentation fixture: never starts capture or reads owner data. */
 class DebugDictationProgressFixtureActivity : ComponentActivity() {
@@ -54,10 +62,14 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
                 var showVisual by remember { mutableStateOf(false) }
                 var showShadow by remember { mutableStateOf(false) }
                 var showSources by remember { mutableStateOf(false) }
+                var showNoise by remember { mutableStateOf(false) }
                 val visual = if (showVisual) DictationAcousticEvidence.project(progress) else null
                 Column(Modifier.fillMaxWidth().semantics { testTagsAsResourceId = true }) {
-                    if (showSources) {
+                    if (showNoise) {
+                        noiseSamples()
+                    } else if (showSources) {
                         sourceSamples()
+                        TextButton(onClick = { showNoise = true }) { Text("fixture noise rows") }
                     } else if (showShadow) {
                         shadowSamples()
                         TextButton(onClick = { showSources = true }) { Text("fixture source rows") }
@@ -109,6 +121,32 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
         TextButton(onClick = { step = 3 }) { Text("fixture first token gap") }
         TextButton(onClick = { step = 4 }) { Text("fixture first source ends") }
         TextButton(onClick = { step = 5 }) { Text("fixture revoke sources") }
+    }
+
+    /** Synthetic facts only; no archive access or owner audio. */
+    @Composable
+    private fun noiseSamples() {
+        val silent = DeferredRecognitionQueue.Key("synthetic-noise", 1, 1)
+        val weak = DeferredRecognitionQueue.Key("synthetic-noise", 2, 2)
+        val facts = listOf(
+            WhisperReviewStore.View(silent, .1, 1, true, noiseHint =
+                WhisperSoundCode.hint(ShortArray(673), 673)),
+            WhisperReviewStore.View(weak, .1, 1, true, noiseHint = WhisperSoundCode.Hint.DIFFUSE),
+        )
+        val entries = listOf(silent to "synthetic digital silence original", weak to "synthetic weak whisper original")
+        var mode by remember { mutableStateOf(WhisperReviewPresentation.FoldMode.AUTO) }
+        val hidden = WhisperReviewPresentation.hiddenNoiseKeys(facts, mode)
+        val style = MaterialTheme.typography.bodyMedium
+        DictationNoiseSummaryRow(checkNotNull(WhisperReviewPresentation.noiseSummary(facts)), hidden.isNotEmpty(), style) {
+            mode = if (hidden.isNotEmpty()) WhisperReviewPresentation.FoldMode.EXPANDED
+                else WhisperReviewPresentation.FoldMode.OWNER_FOLDED
+        }
+        for (entry in WhisperReviewPresentation.afterOwnerFold(entries, hidden, true) { it.first })
+            Text(entry.second, style = style)
+        val events = (1L..3L).map { DictationStatusEvents.Event(it,it,"합성 안내") to 1 }
+        val merged = DictationFeedOrder.coalesceAdjacentStatus(events,
+            { it.first.text to it.first.error }, { item,count -> item.first to count })
+        for ((event,count) in merged) DictationStatusEventRow(event,count,style)
     }
 
     @Composable

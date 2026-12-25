@@ -37,7 +37,12 @@ internal object WhisperSoundCode {
             rms[f] = sqrt(power/N)
             maxRms = max(maxRms, rms[f])
         }
-        if (maxRms == 0.0) return if (allowed()) Hint.SILENT else null
+        if (maxRms == 0.0) {
+            // The final FFT hop may leave a short tail unexamined. SILENT is
+            // exact digital silence only, not a low-energy or partial-window guess.
+            for (i in 0 until count) if (pcm[i] != 0.toShort()) return null
+            return if (allowed()) Hint.SILENT else null
+        }
         val re = DoubleArray(N); val im = DoubleArray(N)
         var active = 0; var lowT = 0; var highT = 0; var flatN = 0
         for (f in 0 until frames) {
@@ -78,7 +83,10 @@ internal object WhisperSoundCode {
             rms[f] = sqrt(power/N)
             maxRms = max(maxRms, rms[f])
         }
-        if (maxRms == 0.0) return if (allowed()) Descriptor(Hint.SILENT,0.0,0.0, emptyList(),frames,0) else null
+        if (maxRms == 0.0) {
+            for (i in 0 until count) if (pcm[i] != 0.toShort()) return null
+            return if (allowed()) Descriptor(Hint.SILENT,0.0,0.0, emptyList(),frames,0) else null
+        }
         val re = DoubleArray(N); val im = DoubleArray(N); val bins = DoubleArray(BANDS)
         val pooled = DoubleArray(POOLS * BANDS); val poolN = IntArray(POOLS)
         var active = 0; var lowT = 0; var highT = 0; var flatN = 0

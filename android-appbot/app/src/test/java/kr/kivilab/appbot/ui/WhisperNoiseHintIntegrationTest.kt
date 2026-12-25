@@ -133,8 +133,8 @@ class WhisperNoiseHintIntegrationTest {
                 it.key.spokenAt, if (it.key.sequence == 1L) 1L else 0L)
         }
         val summary = WhisperReviewPresentation.noiseSummary(matched + matched.first())
-        assertEquals("익명 · 잡음 가능성 1건 (원문 유지)", summary)
-        assertEquals("익명 · 잡음 가능성 2건 (원문 유지)", WhisperReviewPresentation.noiseSummary(snapshot))
+        assertEquals("잡음 가능성 1건 (원문 유지)", summary)
+        assertEquals("잡음 가능성 2건 (원문 유지)", WhisperReviewPresentation.noiseSummary(snapshot))
         assertNull(WhisperReviewPresentation.noiseSummary(matched.filter { it.key.sequence != 0L }))
         val candidateKeys = WhisperReviewPresentation.noiseCandidateKeys(matched)
         assertEquals(setOf(key(0)), candidateKeys)
@@ -154,6 +154,33 @@ class WhisperNoiseHintIntegrationTest {
         assertNull(WhisperReviewPresentation.noiseSummary(store.snapshot()))
     }
 
+
+    @Test fun automaticFoldOnlyExactDigitalSilenceNeverWeakOrUncertainSpeech() {
+        val store = WhisperReviewStore()
+        val capture = store.beginAuthorizedDefault { true }!!
+        for (n in 0L..4L) assertTrue(capture.recordArchived(key(n), low, .55))
+        val silent = checkNotNull(WhisperSoundCode.hint(ShortArray(673), 673))
+        assertEquals(WhisperSoundCode.Hint.SILENT, silent)
+        capture.showNoiseHint(key(0), silent)
+        capture.showNoiseHint(key(1), WhisperSoundCode.Hint.DIFFUSE)
+        capture.showNoiseHint(key(2), WhisperSoundCode.Hint.LOW_TONE)
+        capture.showNoiseHint(key(3), WhisperSoundCode.Hint.TRANSIENT)
+        val matched = store.snapshot()
+        val visible = (0L..5L).map(::key)
+        val auto = WhisperReviewPresentation.hiddenNoiseKeys(matched, WhisperReviewPresentation.FoldMode.AUTO)
+        assertEquals(setOf(key(0)), auto)
+        assertEquals(visible.drop(1), WhisperReviewPresentation.afterOwnerFold(visible, auto, true) { it })
+        assertEquals(visible, WhisperReviewPresentation.afterOwnerFold(visible, auto, true) {
+            it.takeUnless { it == key(0) } // owner corrected, exact unedited identity absent
+        })
+        val expand = WhisperReviewPresentation.hiddenNoiseKeys(matched, WhisperReviewPresentation.FoldMode.EXPANDED)
+        assertEquals(visible, WhisperReviewPresentation.afterOwnerFold(visible, expand, true) { it })
+        assertEquals("디지털 무음 1건 · 잡음 가능성 3건 (원문 유지)",
+            WhisperReviewPresentation.noiseSummary(matched))
+        assertEquals(5, store.snapshot().size)
+        capture.close()
+        assertTrue(WhisperReviewPresentation.hiddenNoiseKeys(store.snapshot(), WhisperReviewPresentation.FoldMode.AUTO).isEmpty())
+    }
 
     @Test fun noiseHintCannotDropOrPromoteAnAudioBackedReviewSentence() {
         val writes = mutableListOf<Pair<String, Boolean>>()

@@ -455,7 +455,19 @@ class DictationLocalGitInstrumentation : Instrumentation() {
                         while (SystemClock.uptimeMillis() < revokeUntil) {
                             val current = uiAutomation.rootInActiveWindow
                             if (owned(current) && nodes(current).none { it.isVisibleToUser &&
-                                    it.viewIdResourceName?.substringAfterLast('/')?.startsWith("fixture_source_") == true }) return
+                                    it.viewIdResourceName?.substringAfterLast('/')?.startsWith("fixture_source_") == true }) {
+                                click("fixture noise rows")
+                                find("디지털 무음 1건 · 잡음 가능성 1건 (원문 유지) · 원문 펼치기")
+                                find("synthetic weak whisper original")
+                                find("합성 안내 ×3")
+                                val noiseRoot = uiAutomation.rootInActiveWindow
+                                check(owned(noiseRoot) && nodes(noiseRoot).none { it.isVisibleToUser &&
+                                    it.text?.toString() == "synthetic digital silence original" })
+                                click("디지털 무음 1건 · 잡음 가능성 1건 (원문 유지) · 원문 펼치기")
+                                find("synthetic digital silence original")
+                                find("synthetic weak whisper original")
+                                return
+                            }
                             SystemClock.sleep(100)
                         }
                         error("Revoked source rows remain visible")
