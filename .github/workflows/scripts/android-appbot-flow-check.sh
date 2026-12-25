@@ -35,6 +35,7 @@ says "a blank is asked for before anything runs" "$(flow run login || true)" '"o
 silent "nothing ran without the blank" "$(shows 'saved:' || true)" '"found":true'
 says "the flow replays with the blank given" "$(flow run login password=wk-secret-7731 || true)" '"ok":true'
 says "the replay did it" "$(shows 'saved:김철수' || true)" '"found":true'
+silent "the given secret is in no transcript" "$(adb shell "run-as $PKG grep -rl wk-secret-7731 files/sessions" 2>/dev/null || true)" 'files'
 silent "the given secret was written down" "$(adb shell "run-as $PKG grep -rl wk-secret-7731 files/flows" 2>/dev/null || true)" 'files'
 
 screen --ei delay 4000

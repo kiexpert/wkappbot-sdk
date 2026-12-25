@@ -48,6 +48,7 @@ class McpServer : Service() {
         const val NOTIF_ID = 8765
         const val ACTION_STOP = "kr.kivilab.appbot.STOP"
         private const val ACTION_DICTATION_STOP = "kr.kivilab.appbot.DICTATION_STOP"
+        private const val ACTION_FLOW_STOP = "kr.kivilab.appbot.FLOW_STOP"
         private const val EXTRA_DICTATION_NOTICE = "dictation_notice"
         const val PREFS = "appbot"
         const val KEY_TOKEN = "token"
@@ -159,6 +160,10 @@ class McpServer : Service() {
                 DictationAutoStartup.stop(this)
             } else if (!running && notice == null) stopSelf(startId)
             return if (running || notice != null) START_STICKY else START_NOT_STICKY
+        }
+        if (intent?.action == ACTION_FLOW_STOP) {
+            FlowRunner.current?.cancel()
+            return START_STICKY
         }
         if (intent?.action == ACTION_STOP) {
             // MCP kill switch remains under Home > Advanced. The microphone notice only stops dictation.
@@ -439,6 +444,13 @@ class McpServer : Service() {
                 "받아쓰기 중지", stopPi,
             ).build())
         }
+        FlowRunner.current?.let {
+            val stopPi = android.app.PendingIntent.getService(this, 1,
+                Intent(this, McpServer::class.java).setAction(ACTION_FLOW_STOP), android.app.PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+                "흐름 중지", stopPi).build())
+        }
         return builder.build()
     }
 
@@ -682,6 +694,32 @@ class McpServer : Service() {
         override fun playIsAction(tool: String) = Distribution.PLAY && Distribution.isAction(tool)
         override fun playBegin() = Distribution.beginAction()
         override fun playEnd() = Distribution.endAction()
+
+        override fun flowDescribe(tool: String, args: JSONObject, argv: List<String>): JSONObject? {
+            val svc = AppBotA11yService.instance ?: return null
+            return runCatching {
+                if (argv.isEmpty()) A11yLlmTools.describe(svc, tool, args)
+                else PhoneSteps.call(argv)?.let { (name, a) -> A11yLlmTools.describe(svc, name, a) }
+            }.getOrNull()
+        }
+
+        override fun flowLocked(): Boolean =
+            getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked ||
+                !getSystemService(android.os.PowerManager::class.java).isInteractive
+
+        override fun flowAwait(words: List<String>, timeoutMs: Long): String? {
+            if (words.firstOrNull() != "a11y") return null
+            val (pkg, target) = FlowSteps.target(words.getOrNull(2).orEmpty()) ?: return "not a phone target"
+            val svc = AppBotA11yService.instance ?: return "the accessibility service is off"
+            // --launch brings the app up as part of the step itself
+            if ("--launch" in words) return null
+            val end = android.os.SystemClock.uptimeMillis() + timeoutMs
+            while (true) {
+                val there = A11yLlmTools.missing(svc, pkg, target, words[1] == "type") ?: return null
+                if (android.os.SystemClock.uptimeMillis() >= end) return there
+                Thread.sleep(250)
+            }
+        }
     }
 
     private val dispatcher by lazy {
@@ -981,6 +1019,8 @@ class McpServer : Service() {
                 val result = CdpAdapter.run(applicationContext, parsed)
                 return textResult(result.toString(), !result.optBoolean("ok"))
             }
+            // `a11y click|type|scroll-to "phone:<package>#<name>"`: the line a recorded flow holds, also typed by hand
+            if (FlowSteps.cliTargeted(argv)) return phoneStep(argv)
             // App launch changes Android state and must use the Android host that can verify
             // the resulting window. The JS core can return a terminal "unsupported" response.
             if (argv.take(2) == listOf("app", "launch")) {
@@ -1145,6 +1185,18 @@ class McpServer : Service() {
      *  "app launch" and "exec". */
     private fun appLaunchArg(target: String) =
         JSONObject().put(if (target.contains('.')) "packageName" else "label", target)
+
+    private fun phoneStep(argv: List<String>): JSONObject {
+        val (tool, args) = PhoneSteps.call(argv)
+            ?: return textResult("usage: a11y click|scroll-to \"phone:<package>#<name>\" | a11y type \"phone:<package>#<field>\" <text> [--launch]", true)
+        if ("--launch" in argv) {
+            val launched = appLaunchCliResult(args.getString("package"))
+            if (launched.optBoolean("isError")) return launched
+        }
+        val out = A11yLlmTools.call(applicationContext, tool, args)
+            ?: return textResult("Accessibility service is not enabled. Enable WKAppBot in Settings > Accessibility.", true)
+        return textResult(out, out.contains("\"ok\":false"))
+    }
 
     private fun appLaunchCliResult(target: String): JSONObject {
         if (target.isBlank()) return textResult("usage: app launch <package-or-label> (or: exec <package-or-label>)", true)

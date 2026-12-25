@@ -1,0 +1,77 @@
+package kr.kivilab.appbot
+
+import java.io.File
+
+/**
+ * What each client session just did that changed the screen (in memory, newest last), and the flows saved from it
+ * (one `.flow` file and one `.owner` file each). No Android types.
+ */
+internal class FlowBook(private val dir: () -> File?) {
+    /** One successful changing call: its command words, or why it cannot be replayed. */
+    data class Done(val words: List<String>?, val secret: Boolean = false, val why: String? = null)
+
+    private val done = HashMap<String, ArrayDeque<Pair<Long, Done>>>()
+    private val marks = HashMap<String, Pair<String, Long>>()
+    private var seq = 0L
+
+    @Synchronized fun add(session: String, call: Done) {
+        val list = done.getOrPut(session) { ArrayDeque() }
+        list.addLast(++seq to call)
+        while (list.size > KEEP) list.removeFirst()
+    }
+
+    @Synchronized fun last(session: String, n: Int): List<Done> = done[session].orEmpty().toList().takeLast(n).map { it.second }
+
+    @Synchronized fun record(session: String, name: String) { marks[session] = name to seq }
+
+    /** Ends a recording: its name and what was done since. */
+    @Synchronized fun stop(session: String): Pair<String, List<Done>>? {
+        val (name, from) = marks.remove(session) ?: return null
+        return name to done[session].orEmpty().filter { it.first > from }.map { it.second }
+    }
+
+    private fun file(name: String, ext: String): File? =
+        if (NAME.matches(name)) dir()?.let { File(it, "$name.$ext") } else null
+
+    /** The flow those calls make, with a blank for each thing typed into a password field. */
+    fun flowOf(calls: List<Done>): FlowFormat.Flow {
+        require(calls.isNotEmpty()) { "there is nothing to save yet: act on the screen first" }
+        val blanks = mutableListOf<FlowFormat.Blank>()
+        val steps = calls.mapIndexed { i, call ->
+            val words = requireNotNull(call.words) { "call ${i + 1} cannot be replayed: ${call.why}" }
+            val literal = words.map(FlowFormat::literal)
+            val filled = if (!call.secret) literal else {
+                val name = if (blanks.isEmpty()) "password" else "password${blanks.size + 1}"
+                blanks.add(FlowFormat.Blank(name, true))
+                literal.dropLast(1) + "\${$name}"
+            }
+            val label = words.getOrNull(2).orEmpty().substringAfter('#')
+            FlowFormat.Step(filled, confirm = words.getOrNull(1) == "click" && FlowFormat.risky(label))
+        }
+        return FlowFormat.Flow(blanks, steps)
+    }
+
+    fun save(name: String, owner: String, flow: FlowFormat.Flow) {
+        val text = requireNotNull(file(name, "flow")) { "a flow name is 1 to 40 letters, digits, _ or -" }
+        val holder = owner(name)
+        require(holder == null || holder == owner) { "a flow of that name belongs to another client" }
+        text.parentFile?.mkdirs()
+        text.writeText(FlowFormat.write(flow))
+        file(name, "owner")!!.writeText(owner)
+    }
+
+    fun text(name: String): String? = file(name, "flow")?.takeIf { it.isFile }?.readText()
+    fun owner(name: String): String? = file(name, "owner")?.takeIf { it.isFile }?.readText()
+    fun names(owner: String): List<String> = dir()?.listFiles { f -> f.name.endsWith(".flow") }.orEmpty()
+        .map { it.name.removeSuffix(".flow") }.filter { owner(it) == owner }.sorted()
+
+    fun remove(name: String) {
+        file(name, "flow")?.delete()
+        file(name, "owner")?.delete()
+    }
+
+    private companion object {
+        const val KEEP = 50
+        val NAME = Regex("[A-Za-z0-9_-]{1,40}")
+    }
+}

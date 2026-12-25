@@ -30,8 +30,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * a11y_click / a11y_type / a11y_scroll are answered here only when the call carries one of the new arguments
  * (package, windowId, ref, nth, exact, compact); otherwise [call] returns null and the core answers as before.
  *
- * Safety is the existing MCP bearer token plus: no password field is ever read or typed into, taps and swipes stay
- * inside the display, and every refusal says why.
+ * Safety is the existing MCP bearer token plus: no password field's text is ever read, taps and swipes stay inside the
+ * display, and every refusal says why. a11y_type does type into a password field it is aimed at; what it typed there is
+ * never written to a flow or a log.
  *
  * A node ref is its child-index path from the window root ("0" is the root, "0.3.1" its 4th child's 2nd child). It names
  * a position in the tree the client just read, so it can go stale: an action on a ref whose node no longer exists
@@ -306,6 +307,64 @@ object A11yLlmTools {
     }
 
     // ---- matching --------------------------------------------------------------------------------------------------
+
+    /** A name the node can be found by on another day: its resource id, else its description, else (not for inputs) its text. */
+    private fun nameOf(n: AccessibilityNodeInfo): String? {
+        val id = n.viewIdResourceName?.substringAfter(":id/")?.takeIf { it.isNotBlank() }
+        val desc = n.contentDescription?.toString()?.takeIf { it.isNotBlank() }
+        val text = n.text?.toString()?.takeIf { it.isNotBlank() && !n.isEditable && !n.isPassword }
+        return listOfNotNull(desc, text, id).firstOrNull { '\n' !in it && '#' !in it }
+    }
+
+    private fun named(root: AccessibilityNodeInfo, name: String, editable: Boolean): List<AccessibilityNodeInfo> {
+        val out = mutableListOf<AccessibilityNodeInfo>()
+        walk(root, 2500) { _, n ->
+            if (n.isVisibleToUser && (!editable || n.isEditable) && matches(n, name, true)) out.add(n)
+            out.size < 3
+        }
+        return out
+    }
+
+    /**
+     * What a click, type or scroll-to call is about to aim at, read before it runs: {package, name, password}, or
+     * {why} when it could not be found by name again.
+     */
+    internal fun describe(svc: AppBotA11yService, tool: String, a: JSONObject): JSONObject? {
+        val root = resolveRoot(svc, argStr(a, "package"), argInt(a, "windowId"), argInt(a, "displayId")) ?: return null
+        val pkg = root.packageName?.toString() ?: return null
+        if (tool == "a11y_scroll_to") return JSONObject().put("package", pkg).put("name", a.optString("text"))
+        val editable = tool == "a11y_type"
+        val ref = argStr(a, "ref")
+        val node = if (ref != null) nodeAt(root, ref) else if (editable) {
+            val q = argStr(a, "target")
+            var found: AccessibilityNodeInfo? = null
+            walk(root, 2500) { _, n ->
+                if (n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, a.optBoolean("exact", false)))) found = n
+                found == null
+            }
+            found
+        } else argStr(a, "query")?.let { q ->
+            findMatches(root, q, a.optBoolean("exact", false), 200).getOrNull((argInt(a, "nth") ?: 0).coerceAtLeast(0))?.second
+        }
+        node ?: return null
+        val out = JSONObject().put("package", pkg).put("password", node.isPassword)
+        val name = nameOf(node) ?: return out.put("why", "its target has no text, description or id")
+        val same = named(root, name, editable)
+        if (same.size != 1) return out.put("why", "several things on that screen are called \"$name\"")
+        return out.put("name", name)
+    }
+
+    /** null when [name] is on [pkg]'s screen, else a short list of what can be pressed or typed into there. */
+    internal fun missing(svc: AppBotA11yService, pkg: String, name: String, editable: Boolean): String? {
+        val root = resolveRoot(svc, pkg, null) ?: return "$pkg is not on the screen"
+        if (named(root, name, editable).isNotEmpty()) return null
+        val there = mutableListOf<String>()
+        walk(root, 1500) { _, n ->
+            if (n.isVisibleToUser && (n.isClickable || n.isEditable)) nameOf(n)?.let { there.add(it.take(30)) }
+            there.size < 12
+        }
+        return "on screen: " + there.joinToString(", ").ifEmpty { "nothing with a name" }
+    }
 
     private fun matches(n: AccessibilityNodeInfo, q: String, exact: Boolean): Boolean {
         val text = n.text?.toString().orEmpty()
@@ -633,8 +692,9 @@ object A11yLlmTools {
             val q = argStr(a, "target")
             var found: AccessibilityNodeInfo? = null
             var second = false
+            val exact = a.optBoolean("exact", false)
             walk(root, 2500) { _, n ->
-                if (n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, false))) {
+                if (n.isEditable && n.isVisibleToUser && (q == null || matches(n, q, exact))) {
                     if (found == null) found = n else second = true
                 }
                 !second
