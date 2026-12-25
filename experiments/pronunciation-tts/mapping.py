@@ -18,6 +18,9 @@ def ingest(c,root,mode):
         if r['wav']!=f'audio/{cp}.wav' or p.resolve().parent!=root/'audio' or hashlib.sha256(p.read_bytes()).hexdigest()!=r['wav_sha256']:raise ValueError('wav hash mismatch')
         n,token,peak=inspect(p)
         if peak<32: raise ValueError('silent fixture')
+        for key, value in [('sample_count',n),('live_token',token),('peak',peak)]:
+            if key in r and r[key]!=value:raise ValueError('stale waveform metadata: '+key)
+            r[key]=value
         if mode=='fast1.5_pitch_preserved' and r.get('tempo')!=1.5:raise ValueError('invalid retiming')
         c.execute('INSERT INTO candidate VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',(cp,chr(cp),mode,token,r['wav_sha256'],r['source_sha256'],n,peak,r['source'],r['voice'],json.dumps(r,ensure_ascii=False,sort_keys=True),'SYNTHETIC_ONLY',0))
 def aggregate(root,out):

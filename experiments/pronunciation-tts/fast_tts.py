@@ -2,6 +2,7 @@
 The origin is retained; no speech synthesis or new independent evidence.
 """
 import argparse, hashlib, json, pathlib, subprocess, wave
+from normal_tts import inspect
 
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -40,6 +41,9 @@ def build(normal_dir, output):
                 raise ValueError('unexpected tempo duration')
             record=dict(r)
             record.update(mode='fast1.5_pitch_preserved',wav=f'audio/{cp}.wav',wav_sha256=sha(dst),parent_wav_sha256=src_hash,tempo=1.5,transform='ffmpeg_atempo',normal_samples=n,fast_samples=nfast,sample_rate=16000,asr_verified=False)
+            actual_count,actual_token,actual_peak=inspect(dst)
+            if actual_count!=nfast:raise ValueError('converted sample mismatch')
+            record.update(sample_count=actual_count,live_token=actual_token,peak=actual_peak)
             f.write(json.dumps(record,ensure_ascii=False,sort_keys=True)+'\n')
     print(f'{len(rows)} derived clips')
 
