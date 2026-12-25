@@ -1,0 +1,498 @@
+{
+  "status": "complete",
+  "reference_db_sha256": "cedf950525e1640c7569aec924d985073077c7cc9f34105e55cc9320bb3903b0",
+  "priority_sha256": "c0252b303079fd39366ca7c43cf76179f7a0b9dfb8a7ec16908493b2bed2b681",
+  "source_provenance": "CC0 isolated Korean public samples already used in earlier independent human holdout; not new speakers or new clips; synthetic reference only",
+  "numpy": "2.3.5",
+  "reference_sizes": {
+    "full": 11172,
+    "top399": 399
+  },
+  "setup_s": {
+    "full": 3.38807903299994,
+    "top399": 0.08811808600012228
+  },
+  "full_index_sha256": "7307baddce2be592028ad7a8c2192002a68c5617185c7540e23a42b67918349d",
+  "full_index_unique_tokens": 4320,
+  "policy": "review-only; all abstain from acceptance. Diagnostic gate unique top1 in both full spectral and compact rerank and same first codepoint (not calibrated).",
+  "rows": [
+    {
+      "codepoint": 44053,
+      "source_page": "https://commons.wikimedia.org/wiki/File:LL-Q9176_%28kor%29-Jeebeen_%28%ED%98%B8%EB%A1%9C%EC%A1%B0%29-%EA%B0%95.wav",
+      "source_sha256": "32b9da05ea989e978a2e2cba5728eb604203daaea897d71ef6e2937f3d43497b",
+      "top399": {
+        "input_duration_s": 0.816,
+        "wall_s": 0.23868040100001053,
+        "rtf": 0.2925004914215816,
+        "excess_s": 0.0,
+        "feature_s": 0.007695321000028343,
+        "compact_lookup_s": 0.0008395570000629959,
+        "full_spectral_lookup_s": 0.0005268759998671158,
+        "compact": {
+          "candidate_count": 37,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 47141,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.0033216476440429688
+        },
+        "spectral_full": {
+          "candidate_count": 399,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            95,
+            95
+          ],
+          "first_cp": 52395,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.00791323184967041
+        },
+        "in_vocab": true,
+        "agreement_unique_review": false,
+        "accepted": false
+      },
+      "full": {
+        "input_duration_s": 0.816,
+        "wall_s": 0.11944711799992547,
+        "rtf": 0.1463812720587322,
+        "excess_s": 0.0,
+        "feature_s": 0.004266705000190996,
+        "compact_lookup_s": 0.0015838869999242888,
+        "full_spectral_lookup_s": 0.017613760999893202,
+        "compact": {
+          "candidate_count": 43,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 53721,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.014458894729614258
+        },
+        "spectral_full": {
+          "candidate_count": 11172,
+          "top1_tie_count": 4,
+          "top1_unique": false,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            4612,
+            4612
+          ],
+          "first_cp": 53151,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.0
+        },
+        "in_vocab": true,
+        "agreement_unique_review": false,
+        "accepted": false
+      }
+    },
+    {
+      "codepoint": 44396,
+      "source_page": "https://commons.wikimedia.org/wiki/File:LL-Q9176_%28kor%29-%ED%98%B8%EB%A1%9C%EC%A1%B0-%EA%B5%AC.wav",
+      "source_sha256": "9b24fe10c81060c66c8034305e7e5c4d4fd491b9e941994a9234df6820588d11",
+      "top399": {
+        "input_duration_s": 0.8186875,
+        "wall_s": 0.09647461800000201,
+        "rtf": 0.11784058996870235,
+        "excess_s": 0.0,
+        "feature_s": 0.004751414999873305,
+        "compact_lookup_s": 0.00022192400001586066,
+        "full_spectral_lookup_s": 0.0004349959999672137,
+        "compact": {
+          "candidate_count": 37,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 54253,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.022772908210754395
+        },
+        "spectral_full": {
+          "candidate_count": 399,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            257,
+            257
+          ],
+          "first_cp": 54253,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.022772908210754395
+        },
+        "in_vocab": true,
+        "agreement_unique_review": true,
+        "accepted": false
+      },
+      "full": {
+        "input_duration_s": 0.8186875,
+        "wall_s": 0.12252532999991672,
+        "rtf": 0.1496606824947452,
+        "excess_s": 0.0,
+        "feature_s": 0.005424448999974629,
+        "compact_lookup_s": 0.0016766109999934997,
+        "full_spectral_lookup_s": 0.016675221000014062,
+        "compact": {
+          "candidate_count": 32,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 53833,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.014540553092956543
+        },
+        "spectral_full": {
+          "candidate_count": 11172,
+          "top1_tie_count": 5,
+          "top1_unique": false,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            8472,
+            8472
+          ],
+          "first_cp": 54263,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.0
+        },
+        "in_vocab": true,
+        "agreement_unique_review": false,
+        "accepted": false
+      }
+    },
+    {
+      "codepoint": 47928,
+      "source_page": "https://commons.wikimedia.org/wiki/File:LL-Q9176_%28kor%29-%ED%98%B8%EB%A1%9C%EC%A1%B0-%EB%AC%B8.wav",
+      "source_sha256": "4bff8f72432db0351346bb31c53c49b7129e1413457edd0cd635619bcfe0b5fb",
+      "top399": {
+        "input_duration_s": 0.7946875,
+        "wall_s": 0.0874068839998472,
+        "rtf": 0.10998900070763312,
+        "excess_s": 0.0,
+        "feature_s": 0.005596679000063887,
+        "compact_lookup_s": 0.0007943959999465733,
+        "full_spectral_lookup_s": 0.000724324999964665,
+        "compact": {
+          "candidate_count": 37,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 47549,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.10618221759796143
+        },
+        "spectral_full": {
+          "candidate_count": 399,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            348,
+            348
+          ],
+          "first_cp": 47549,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.10618221759796143
+        },
+        "in_vocab": true,
+        "agreement_unique_review": true,
+        "accepted": false
+      },
+      "full": {
+        "input_duration_s": 0.7946875,
+        "wall_s": 0.13261577499997657,
+        "rtf": 0.1668778922532147,
+        "excess_s": 0.0,
+        "feature_s": 0.005123145999959888,
+        "compact_lookup_s": 0.0019405660000302305,
+        "full_spectral_lookup_s": 0.014923126999974556,
+        "compact": {
+          "candidate_count": 44,
+          "top1_tie_count": 5,
+          "top1_unique": false,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 53899,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.0
+        },
+        "spectral_full": {
+          "candidate_count": 11172,
+          "top1_tie_count": 5,
+          "top1_unique": false,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            10589,
+            10591
+          ],
+          "first_cp": 53899,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.0
+        },
+        "in_vocab": true,
+        "agreement_unique_review": false,
+        "accepted": false
+      }
+    },
+    {
+      "codepoint": 51086,
+      "source_page": "https://commons.wikimedia.org/wiki/File:LL-Q9176_%28kor%29-%ED%98%B8%EB%A1%9C%EC%A1%B0-%EC%9E%8E.wav",
+      "source_sha256": "8e226c2a178ee4904a685188cc8f3aed37f57a156dff7d86bbc549792a39cbd1",
+      "top399": {
+        "input_duration_s": 0.6186875,
+        "wall_s": 0.08490649200007283,
+        "rtf": 0.13723647560371405,
+        "excess_s": 0.0,
+        "feature_s": 0.003183517000024949,
+        "compact_lookup_s": 0.0004343279999829974,
+        "full_spectral_lookup_s": 0.0004500400000324589,
+        "compact": {
+          "candidate_count": 34,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 47549,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.08474147319793701
+        },
+        "spectral_full": {
+          "candidate_count": 399,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 47549,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.08474147319793701
+        },
+        "in_vocab": false,
+        "agreement_unique_review": true,
+        "accepted": false
+      },
+      "full": {
+        "input_duration_s": 0.6186875,
+        "wall_s": 0.1040246909999496,
+        "rtf": 0.16813769633288148,
+        "excess_s": 0.0,
+        "feature_s": 0.0036509750000277563,
+        "compact_lookup_s": 0.001840853999965475,
+        "full_spectral_lookup_s": 0.01495193300002029,
+        "compact": {
+          "candidate_count": 42,
+          "top1_tie_count": 2,
+          "top1_unique": false,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 46378,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.0
+        },
+        "spectral_full": {
+          "candidate_count": 11172,
+          "top1_tie_count": 2,
+          "top1_unique": false,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            191,
+            195
+          ],
+          "first_cp": 46378,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.0
+        },
+        "in_vocab": true,
+        "agreement_unique_review": false,
+        "accepted": false
+      }
+    },
+    {
+      "codepoint": 52264,
+      "source_page": "https://commons.wikimedia.org/wiki/File:LL-Q9176_%28kor%29-%ED%98%B8%EB%A1%9C%EC%A1%B0-%EC%B0%A8.wav",
+      "source_sha256": "cf184350b1718d18b56580d46497afdcd39ad81e0d9362cc1ba3ea3837e30515",
+      "top399": {
+        "input_duration_s": 0.7946875,
+        "wall_s": 0.11588855700006206,
+        "rtf": 0.14582909256791138,
+        "excess_s": 0.0,
+        "feature_s": 0.005916979999938121,
+        "compact_lookup_s": 0.00026033499989353004,
+        "full_spectral_lookup_s": 0.00048176700011026696,
+        "compact": {
+          "candidate_count": 35,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            6,
+            6
+          ],
+          "first_cp": 51105,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.05706864595413208
+        },
+        "spectral_full": {
+          "candidate_count": 399,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            7,
+            7
+          ],
+          "first_cp": 51105,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.05706864595413208
+        },
+        "in_vocab": true,
+        "agreement_unique_review": true,
+        "accepted": false
+      },
+      "full": {
+        "input_duration_s": 0.7946875,
+        "wall_s": 0.10804189999998925,
+        "rtf": 0.13595520251669901,
+        "excess_s": 0.0,
+        "feature_s": 0.0040335959999993065,
+        "compact_lookup_s": 0.0017736409999997704,
+        "full_spectral_lookup_s": 0.016745510999953694,
+        "compact": {
+          "candidate_count": 65,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": false,
+          "rank_interval": null,
+          "first_cp": 53441,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.02224832773208618
+        },
+        "spectral_full": {
+          "candidate_count": 11172,
+          "top1_tie_count": 1,
+          "top1_unique": true,
+          "target_in_shortlist": true,
+          "rank_interval": [
+            539,
+            539
+          ],
+          "first_cp": 52545,
+          "top1_guaranteed": false,
+          "top5_guaranteed": false,
+          "top5_possible": false,
+          "first_error": 1,
+          "margin": 0.013452768325805664
+        },
+        "in_vocab": true,
+        "agreement_unique_review": false,
+        "accepted": false
+      }
+    }
+  ],
+  "aggregate": {
+    "top399": {
+      "n": 5,
+      "in_vocab": 4,
+      "candidate_rows": 5,
+      "guaranteed_top1": 0,
+      "guaranteed_top5": 0,
+      "full_top1": 0,
+      "full_top5": 0,
+      "hypothetical_forced_single_char_errors": 5,
+      "unique_agreement_review_eligible": 4,
+      "unique_agreement_correct": 0,
+      "accepted": 0,
+      "abstention": 5,
+      "median_host_wall_s": 0.09647461800000201,
+      "median_rtf": 0.13723647560371405,
+      "total_excess_s": 0.0,
+      "total_input_duration_s": 3.8427499999999997,
+      "total_host_wall_s": 0.6233569519999946,
+      "aggregate_rtf": 0.16221636900656944
+    },
+    "full": {
+      "n": 5,
+      "in_vocab": 5,
+      "candidate_rows": 5,
+      "guaranteed_top1": 0,
+      "guaranteed_top5": 0,
+      "full_top1": 0,
+      "full_top5": 0,
+      "hypothetical_forced_single_char_errors": 5,
+      "unique_agreement_review_eligible": 0,
+      "unique_agreement_correct": 0,
+      "accepted": 0,
+      "abstention": 5,
+      "median_host_wall_s": 0.11944711799992547,
+      "median_rtf": 0.1496606824947452,
+      "total_excess_s": 0.0,
+      "total_input_duration_s": 3.8427499999999997,
+      "total_host_wall_s": 0.5866548139997576,
+      "aggregate_rtf": 0.1526653604839653
+    }
+  },
+  "source_checkout": "fe97e7235733f7b5a286df7e820e2379417ee015"
+}

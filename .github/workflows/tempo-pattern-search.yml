@@ -73,6 +73,7 @@ jobs:
       - run: python3 ../whisper-domain/diarization-provider-review/accepted-sample-interval/test_interval.py
       - run: python3 ../whisper-domain/diarization-provider-review/token-timing/test_token_timing.py --fetch-headers
       - run: /tmp/wk-token-venv/bin/python ../whisper-domain/kitchen-noise-pilot/test_evaluate.py
+      - run: /tmp/wk-token-venv/bin/python ../whisper-domain/system-80-audit/test_audit.py
       - run: python3 ../anonymous-speaker-study/test_report.py
       - run: python3 ../anonymous-speaker-study/test_routing_contract.py
       - run: python3 ../anonymous-speaker-study/test_review_ranking.py
