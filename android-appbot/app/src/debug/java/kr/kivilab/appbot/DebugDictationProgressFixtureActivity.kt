@@ -113,6 +113,7 @@ class DebugDictationProgressFixtureActivity : ComponentActivity() {
             androidx.compose.runtime.key(row.key) {
                 val tag = when (row.streamId) { "synthetic-a" -> "a"; "synthetic-b" -> "b"; else -> "unknown" }
                 DictationLiveSourceRow(row, MaterialTheme.typography.bodyMedium,
+                    stageLabels = if (row.streamId == null) listOf("음향 수집 중", "인식 중") else emptyList(),
                     modifier = Modifier.testTag("fixture_source_$tag"))
             }
         }
