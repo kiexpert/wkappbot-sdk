@@ -1,5 +1,18 @@
 name: Tempo pattern search experiment
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'experiments/tempo-pattern-search/**'
+      - 'experiments/whisper-domain/**'
+      - 'experiments/compact-token-v2/**'
+      - 'experiments/anonymous-speaker-study/**'
+      - 'experiments/hangul-shorthand/**'
+      - 'experiments/noise-robust-pattern/**'
+      - 'experiments/dictation-v3-pipeline/**'
+      - 'experiments/dictation-background-study/**'
+      - '.github/workflows/tempo-pattern-search.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
   pull_request:
     paths:
       - 'experiments/tempo-pattern-search/**'
@@ -11,6 +24,7 @@ on:
       - 'experiments/dictation-v3-pipeline/**'
       - 'experiments/dictation-background-study/**'
       - '.github/workflows/tempo-pattern-search.yml'
+      - '.github/workflows/scripts/research-selftest-routing.ps1'
 permissions:
   contents: read
 jobs:
